@@ -2,8 +2,9 @@
 /// segments, sealed to the sync key `identity.age` holds, reach the others.
 ///
 /// `SBM_E2E_WEBDAV_URL`, `_USER`, `_PASSWORD` in the environment or the
-/// workspace-root `.env`; `SBM_E2E_SEGMENT_OUT`: a directory the key file
-/// and a segment are copied to, for the `age` CLI to open.
+/// workspace-root `.env`; `SBM_E2E_SEGMENT_OUT`: a directory the key file, a
+/// segment and the key file's passphrase (the backup password with the
+/// secret key) are copied to, for the `age` CLI to open.
 ///
 /// `scripts/app-backup-e2e.sh` starts rclone's WebDAV and runs this. What it
 /// puts on the remote it removes.
@@ -45,14 +46,22 @@ void main() {
   final folder = '${Webdav.defaultPrefix}srvbox_sync/';
   final client = WebdavClient.basicAuth(url: url, user: user ?? '', pwd: pwd ?? '');
 
+  /// The secret key the first device made, entered on the others.
+  String? secretKey;
+
   /// A device of its own: an empty database, a new device id, and only the
-  /// backup password in the keychain (the sync key is read from the remote).
+  /// backup password and the secret key in the keychain (the sync key is read
+  /// from the remote).
   Future<String> becomeDevice() async {
     if (SqliteDb.isOpen) {
+      secretKey ??= await SecureStoreProps.syncSecretKey.read(limited: false);
       await getIt.reset();
       await SqliteDb.close();
     }
-    FlutterSecureStorage.setMockInitialValues({SecureStoreProps.bakPwd.key: _password});
+    FlutterSecureStorage.setMockInitialValues({
+      SecureStoreProps.bakPwd.key: _password,
+      SecureStoreProps.syncSecretKey.key: ?secretKey,
+    });
     SqliteDb.openInMemory();
     await Stores.init();
     SyncRecorder.resetForTest();
@@ -83,6 +92,8 @@ void main() {
     Paths.doc = dir.path;
     SharedPreferences.setMockInitialValues({});
     await PrefStore.shared.init();
+    // The mock keeps one map whatever the store's options: one store here.
+    SecureProp.legacyApart = false;
     await PrefProps.syncAppSettings.set(true);
     await PrefProps.webdavSync.set(true);
     await removeOurs();
@@ -108,6 +119,8 @@ void main() {
       for (final name in ['identity.age', 'seg-$a-1.age']) {
         await File('$out/$name').writeAsBytes(await client.read('$folder$name'));
       }
+      final key = (await SecureStoreProps.syncSecretKey.read(limited: false))!;
+      await File('$out/identity.pass').writeAsString(SyncKeyring.derivePassphrase(_password, key)!);
     }
 
     final b = await becomeDevice();

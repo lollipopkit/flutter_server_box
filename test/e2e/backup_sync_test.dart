@@ -1,12 +1,13 @@
 /// Opt-in end-to-end test of the backup sync (#1772) against a real WebDAV,
 /// configured as the backup page does: the upload is sealed to the sync key
 /// under the v5 name, the key in `srvbox_sync/identity.age` sealed with the
-/// backup password; another device restores it, and a remote holding only
+/// backup password and the secret key; another device restores it, and a remote holding only
 /// an older name is inherited once and moved to v5.
 ///
 /// In the environment or the workspace-root `.env`: `SBM_E2E_WEBDAV_URL`,
 /// `_USER`, `_PASSWORD`; `SBM_E2E_BACKUP_OUT`: a directory the uploaded
-/// backup and its key file are copied to, for the `age` CLI to open.
+/// backup, its key file and that file's passphrase (the backup password with
+/// the secret key) are copied to, for the `age` CLI to open.
 ///
 /// `scripts/app-backup-e2e.sh` starts rclone's WebDAV and runs this against
 /// it. What it puts on the remote it removes.
@@ -126,6 +127,7 @@ void main() {
     if (e2eEnv('SBM_E2E_BACKUP_OUT') case final out?) {
       await File(out.joinPath('backup.age')).writeAsBytes(bytes);
       await File(out.joinPath('identity.age')).writeAsBytes(keyFile);
+      await File(out.joinPath('identity.pass')).writeAsString(SyncKeyring.derivePassphrase(_password, secretKey)!);
     }
   });
 

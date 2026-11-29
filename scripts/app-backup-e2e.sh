@@ -6,11 +6,12 @@
 #    the sync key under the v5 name, another device restores it, a device on
 #    another password syncs nothing, a v4- or v3-only remote is inherited and
 #    moved to v5;
-# 3. the key file opened with the `age` CLI and the backup password, nothing
-#    of ServerBox's, and the backup with that key, and what is in it read;
+# 3. the key file opened with the `age` CLI and its passphrase (the backup
+#    password with the secret key, as the test derives it), nothing of
+#    ServerBox's, and the backup with that key, and what is in it read;
 # 4. `test/e2e/segment_sync_test.dart` against the WebDAV: the log sync's
-#    segments reach other devices; the sync key opened with the backup
-#    password, and a segment with that key, by the `age` CLI.
+#    segments reach other devices; the sync key opened with its passphrase,
+#    and a segment with that key, by the `age` CLI.
 #
 #     scripts/app-backup-e2e.sh
 #
@@ -21,9 +22,6 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/sbm-app-backup-e2e.XXXXXX")
 WEBDAV_PORT=18090
-# The test's own (`_password` in backup_sync_test.dart).
-BACKUP_PASSWORD=e2e-backup-password
-
 PIDS=""
 cleanup() {
     for p in $PIDS; do kill "$p" 2>/dev/null || true; done
@@ -45,13 +43,14 @@ wait_for() { # url
     done
 }
 
-# The key file opened with the password, as `age -d` asks for it: IN, OUT.
+# The key file opened with the passphrase the test wrote beside it, as
+# `age -d` asks for it: IN, OUT.
 open_key() {
-    BACKUP_PASSWORD=$BACKUP_PASSWORD IN=$1 OUT=$2 expect -c '
+    PASSPHRASE=$(cat "${1%.age}.pass") IN=$1 OUT=$2 expect -c '
         log_user 0
         spawn age -d -o $env(OUT) $env(IN)
         expect "passphrase"
-        send "$env(BACKUP_PASSWORD)\r"
+        send "$env(PASSPHRASE)\r"
         expect eof
         catch wait result
         exit [lindex $result 3]'
