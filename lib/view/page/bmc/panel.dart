@@ -120,9 +120,9 @@ final class BmcPowerActions extends ConsumerWidget {
     if (ok != true || !context.mounted) return;
 
     final currentTarget = ref.read(bmcTargetsProvider).targets[target.id];
-    if (currentTarget != null &&
-        (currentTarget.addr.trim() != expectedAddr ||
-            currentTarget.certSha256 != expectedCert)) {
+    if (currentTarget == null ||
+        currentTarget.addr.trim() != expectedAddr ||
+        currentTarget.certSha256 != expectedCert) {
       Toast.error(libL10n.fail, body: l10n.bmcStaleWrite);
       return;
     }
