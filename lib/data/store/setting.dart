@@ -563,6 +563,10 @@ class SettingStore extends SqliteStore with ThemeSettings {
     'agentLocalExec',
     'appMcp',
     'liveActivity',
+    // Whether the app switcher card blurs this device's content: the same
+    // "readable without unlocking" question as `liveActivity`, answered about
+    // this machine's screen, not a preference worth carrying.
+    'privacyBlur',
     // Whether this device keeps key passphrases: one that does not neither
     // sends nor takes them (`SyncCategory.passphrases`).
     'rememberKeyPassphrase',

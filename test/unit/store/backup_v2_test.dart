@@ -673,6 +673,49 @@ void main() {
       }
     });
 
+    test('the privacy blur switch travels no further either', () async {
+      // The same "readable without unlocking" question as `liveActivity`, one
+      // screen out: whether the app switcher's card shows this device's
+      // content. That is about this device's screen, so the answer belongs to
+      // the device that answered it.
+      Stores.setting.privacyBlur.put(true);
+
+      final backup = await BackupV2.loadFromStore();
+
+      expect(backup.settings.containsKey('privacyBlur'), isFalse);
+    });
+
+    test('and a file cannot switch it either way', () async {
+      // Both directions: a backup from a device that blurs must not blind one
+      // that shows, and one from a device that shows must not expose a device
+      // that blurs.
+      for (final (before, inFile) in [(false, true), (true, false)]) {
+        Stores.setting.privacyBlur.put(before);
+
+        final backup = BackupV2(
+          version: BackupV2.formatVer,
+          date: 1,
+          spis: const {},
+          snippets: const {},
+          keys: const {},
+          container: const {},
+          history: const {},
+          settings: {
+            'privacyBlur': inFile,
+            'timeOut': 9,
+            Stores.setting.lastUpdateTsKey: <String, int>{},
+          },
+        );
+        await backup.merge(force: true);
+
+        expect(
+          Stores.setting.privacyBlur.fetch(),
+          before,
+          reason: 'a backup holding $inFile changed a device answering $before',
+        );
+      }
+    });
+
     test('a file carrying no settings leaves the local ones alone', () async {
       Stores.setting.homeTabs.put(const [
         AppTab.server,
