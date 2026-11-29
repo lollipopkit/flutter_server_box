@@ -17,11 +17,11 @@
   },
   "dependencies": {
     "clsx": "^2.1.1",
-    "tailwind-merge": "^3.7.0",
+    "tailwind-merge": "^3.7.1",
     "tailwind-variants": "^4.0.2"
   },
   "devDependencies": {
-    "svelte": "^5.57.3",
+    "svelte": "^5.59.1",
     "typescript": "^7.0.2"
   }
 }
