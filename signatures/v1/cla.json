@@ -51,6 +51,13 @@
       "signedAt": "2026-09-08T21:42:14.601Z"
     },
     {
+      "login": "pwu2775-dev",
+      "id": 267844174,
+      "pullRequest": 2000,
+      "commit": "979c9fa722017d0785e0abb809bb9700a542e1d2",
+      "signedAt": "2026-11-29T15:11:31.476Z"
+    },
+    {
       "login": "YangYuS8",
       "id": 107938462,
       "pullRequest": 1327,
