@@ -178,6 +178,7 @@
 
 - [LLMBox](https://github.com/lollipopkit/llmbox)：OpenAI API 的第三方客户端。
 - [MFuse](https://mfuse.lollipopkit.com)：通过 File Provider 把 SFTP、S3、WebDAV 等挂载到 macOS 访达。
+- [MosaicIt](https://mosaic.lollipopkit.com)：完全离线地给截图中的姓名、电话、证件号、二维码、人脸等打码。
 
 ## 证书
 

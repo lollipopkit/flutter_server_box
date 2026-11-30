@@ -176,6 +176,7 @@ If I forgot to add your name to the contributors list, please add a comment in t
 
 - [LLMBox](https://github.com/lollipopkit/llmbox): a third-party client for the OpenAI API.
 - [MFuse](https://mfuse.lollipopkit.com): mounts SFTP, S3, WebDAV and more in macOS Finder through File Provider.
+- [MosaicIt](https://mosaic.lollipopkit.com): redacts names, phone numbers, IDs, QR codes, faces and more in screenshots, completely offline.
 
 ## License
 
