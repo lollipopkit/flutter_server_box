@@ -69,8 +69,9 @@ final class _Log implements SyncLogStore {
   }
 
   @override
-  Future<bool> putSnapshot(int seq, Uint8List body) async {
-    if ((snap?.seq ?? 0) >= seq) return false;
+  Future<bool> putSnapshot(String log, int seq, Uint8List body) async {
+    // As LK Cloud's: one signed for another log is not this one's.
+    if (log != 'L1' || (snap?.seq ?? 0) >= seq) return false;
     snap = (seq: seq, body: body);
     return true;
   }
