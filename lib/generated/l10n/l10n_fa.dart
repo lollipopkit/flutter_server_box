@@ -7645,86 +7645,86 @@ class AppLocalizationsFa extends AppLocalizations {
       'انتخاب کلیدهای زیاد ممکن است به حد مجاز تلاش‌های احراز هویت سرور برسد یا باعث مسدود شدن IP شود.';
 
   @override
-  String get syncSecretKey => 'Secret key';
+  String get syncSecretKey => 'کلید مخفی';
 
   @override
-  String get syncSecretKeyMissing => 'Secret key required';
+  String get syncSecretKeyMissing => 'کلید مخفی لازم است';
 
   @override
   String get syncSecretKeyMissingDetail =>
-      'Enter or scan the secret key from another device.';
+      'کلید مخفی دستگاه دیگر را وارد یا اسکن کنید.';
 
   @override
-  String get syncSecretKeyInvalid => 'Invalid secret key';
+  String get syncSecretKeyInvalid => 'کلید مخفی نامعتبر است';
 
   @override
-  String get syncSecretKeySaved => 'Secret key saved';
+  String get syncSecretKeySaved => 'کلید مخفی ذخیره شد';
 
   @override
   String get syncSecretKeyBackupNote =>
-      'To defend against increasingly frequent breaches and data leaks, sync now requires a secret key.';
+      'برای محافظت در برابر نفوذها و نشت‌های داده که روزبه‌روز بیشتر می‌شوند، همگام‌سازی اکنون به کلید مخفی نیاز دارد.';
 
   @override
   String get syncSecretKeyZeroKnowledgeWarn =>
-      'ServerBox cannot see your data and cannot recover this key. If your secret key is lost, synced data cannot be recovered. Keep it safe in a password manager or offline.';
+      'ServerBox داده‌های شما را نمی‌بیند و نمی‌تواند این کلید را بازیابی کند. اگر کلید مخفی گم شود، داده‌های همگام‌شده قابل بازیابی نیستند. آن را در یک مدیر گذرواژه یا به‌صورت آفلاین امن نگه دارید.';
 
   @override
   String get syncSecretKeyAck =>
-      'I understand a lost secret key cannot be recovered and have saved it safely';
+      'می‌دانم کلید مخفی گم‌شده قابل بازیابی نیست و آن را امن ذخیره کرده‌ام';
 
   @override
-  String get syncSecretKeySavedBtn => 'Saved';
+  String get syncSecretKeySavedBtn => 'ذخیره شد';
 
   @override
   String get syncSecretKeyReplaceConfirm =>
-      'Replace the current secret key? Overwriting it in synced keychain affects all devices sharing it.';
+      'کلید مخفی فعلی جایگزین شود؟ بازنویسی آن در جاکلیدی همگام‌شده روی همهٔ دستگاه‌هایی که از آن استفاده می‌کنند اثر می‌گذارد.';
 
   @override
-  String get syncSecretKeyReplace => 'Replace';
+  String get syncSecretKeyReplace => 'جایگزینی';
 
   @override
-  String get syncSecretKeyScan => 'Scan QR';
+  String get syncSecretKeyScan => 'اسکن QR';
 
   @override
-  String get syncUntrusted => 'Sync verification failed';
+  String get syncUntrusted => 'تأیید همگام‌سازی ناموفق بود';
 
   @override
   String get syncUntrustedDetail =>
-      'Remote sync data failed integrity or signature verification.';
+      'داده‌های همگام‌سازی راه دور در بررسی یکپارچگی یا امضا رد شدند.';
 
   @override
   String get syncSecretKeyIntroFresh =>
-      'To protect synced data against breaches and leaks, cloud sync requires a secret key alongside your backup password.';
+      'برای محافظت از داده‌های همگام‌شده در برابر نفوذ و نشت، همگام‌سازی ابری علاوه بر گذرواژهٔ پشتیبان به کلید مخفی نیاز دارد.';
 
   @override
   String get syncSecretKeyIntroUpgradeA =>
-      'To defend against increasingly frequent breaches and data leaks, sync now requires a secret key. Your backup password stays unchanged and the remote key upgrades automatically.';
+      'برای محافظت در برابر نفوذها و نشت‌های داده که روزبه‌روز بیشتر می‌شوند، همگام‌سازی اکنون به کلید مخفی نیاز دارد. گذرواژهٔ پشتیبان شما تغییر نمی‌کند و کلید راه دور به‌طور خودکار ارتقا می‌یابد.';
 
   @override
   String get syncSecretKeyIntroUpgradeB =>
-      'Another device has enabled a secret key. Enter or scan it from Backup → Secret key on that device to resume sync.';
+      'دستگاه دیگری کلید مخفی را فعال کرده است. برای ادامهٔ همگام‌سازی، آن را از پشتیبان ← کلید مخفی در آن دستگاه وارد یا اسکن کنید.';
 
   @override
   String get syncSecretKeyIntroSynced =>
-      'A synced secret key was found on this device.';
+      'یک کلید مخفی همگام‌شده روی این دستگاه پیدا شد.';
 
   @override
   String get syncSecretKeyIntroSyncedTip =>
-      'Keep a copy in a password manager or offline for other devices or recovery.';
+      'یک نسخه را برای دستگاه‌های دیگر یا بازیابی در مدیر گذرواژه یا به‌صورت آفلاین نگه دارید.';
 
   @override
-  String get syncSecretKeyTabGenerate => 'Generate new key';
+  String get syncSecretKeyTabGenerate => 'ساخت کلید جدید';
 
   @override
-  String get syncSecretKeyTabImport => 'I have a secret key';
+  String get syncSecretKeyTabImport => 'کلید مخفی دارم';
 
   @override
-  String get syncSecretKeySkipNew => 'Skip sync for now';
+  String get syncSecretKeySkipNew => 'فعلاً از همگام‌سازی بگذر';
 
   @override
-  String get syncSecretKeySkipLater => 'Set up later (pause sync)';
+  String get syncSecretKeySkipLater => 'بعداً تنظیم کن (توقف همگام‌سازی)';
 
   @override
   String get syncSecretKeyUnavailable =>
-      'Secret key module is unavailable right now. Restart the app or try again later.';
+      'ماژول کلید مخفی اکنون در دسترس نیست. برنامه را دوباره راه‌اندازی کنید یا بعداً دوباره امتحان کنید.';
 }

@@ -47,8 +47,12 @@ void installAppRoutes() {
   );
 }
 
+/// The home page in place of [HomePage], for a test that goes past the intro.
+@visibleForTesting
+Widget Function()? debugHomeOverride;
+
 Widget _buildHomeWithWindowFrame() {
-  return VirtualWindowFrame(title: BuildData.name, child: const HomePage());
+  return debugHomeOverride?.call() ?? VirtualWindowFrame(title: BuildData.name, child: const HomePage());
 }
 
 ThemeData _theme({Color? seed, Brightness? brightness}) => buildAppTheme(
@@ -278,3 +282,4 @@ class _MyAppState extends State<MyApp> {
     );
   }
 }
+

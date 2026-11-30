@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/core/sync/file_log.dart';
 import 'package:server_box/core/sync/lkc_log.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
@@ -88,12 +89,18 @@ void main() {
     expect(find.text(AppLocalizationsEn().syncSecretKeyMissingDetail), findsOneWidget);
 
     SyncKeyring.secretKeyMissing.value = false;
+    // Another destination's failure is not WebDAV's.
     lkcLog.lastFailure.value = const SyncUntrusted('bad batch signature');
     addTearDown(() => lkcLog.lastFailure.value = null);
     await tester.pump();
+    expect(find.text(AppLocalizationsEn().syncUntrusted), findsNothing);
+    lkcLog.lastFailure.value = null;
+    fileLog.lastFailure.value = const SyncUntrusted('bad batch signature');
+    addTearDown(() => fileLog.lastFailure.value = null);
+    await tester.pump();
     expect(find.text(AppLocalizationsEn().syncUntrusted), findsOneWidget);
     expect(find.text(AppLocalizationsEn().syncUntrustedDetail), findsOneWidget);
-    lkcLog.lastFailure.value = null;
+    fileLog.lastFailure.value = null;
 
     // Tapping Secret key when set renders the QR + zero-knowledge warning sheet
     // without layout overflow.

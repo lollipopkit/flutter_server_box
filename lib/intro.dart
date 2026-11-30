@@ -23,6 +23,10 @@ final class _IntroPage extends StatefulWidget {
   });
 
   final List<_IntroPageEntry> pages;
+
+  /// Disposes [pages] whenever this unmounts; otherwise, by [onDisposed],
+  /// only once finished: one unmounted before (its app made anew for a
+  /// locale) is built again from them.
   final bool disposeOnUnmount;
   final VoidCallback? onDisposed;
   final void Function(BuildContext)? onDoneOverride;
@@ -34,7 +38,14 @@ final class _IntroPage extends StatefulWidget {
   /// The steps this launch should show, in the order they are shown.
   static Future<List<_IntroPageEntry>> get builders async {
     final firstLaunch = await _isFirstLaunch();
-    final secretKeyCtrl = await SecretKeyIntroController.detect(firstLaunch: firstLaunch);
+    // A key that cannot be read is neither shown nor made anew: its step
+    // waits for a launch that reads it, the others go on.
+    SecretKeyIntroController? secretKeyCtrl;
+    try {
+      secretKeyCtrl = await SecretKeyIntroController.detect(firstLaunch: firstLaunch);
+    } catch (e, s) {
+      Loggers.app.warning('Intro: secret key not read', e, s);
+    }
     final entries = <_IntroPageEntry>[];
     if (firstLaunch) {
       final bio = await PlatformPublicSettings.bioAuthAvailable;
@@ -46,13 +57,13 @@ final class _IntroPage extends StatefulWidget {
         dispose: null,
       ));
     }
-    if (secretKeyCtrl != null) {
+    if (secretKeyCtrl case final ctrl?) {
       entries.add((
         build: (BuildContext ctx, double padTop) =>
-            SecretKeyIntroPage(controller: secretKeyCtrl, padTop: padTop),
-        canProceed: secretKeyCtrl.canProceed,
-        onBeforeNext: secretKeyCtrl.commit,
-        dispose: secretKeyCtrl.dispose,
+            SecretKeyIntroPage(controller: ctrl, padTop: padTop),
+        canProceed: ctrl.canProceed,
+        onBeforeNext: ctrl.commit,
+        dispose: ctrl.dispose,
       ));
     }
     final remaining = <_IntroStep>[
@@ -290,12 +301,17 @@ Future<Widget?> introForTest({void Function(BuildContext)? onDone}) async {
 }
 
 final class _IntroPageState extends State<_IntroPage> {
+  var _done = false;
+
   @override
   void dispose() {
+    // Gone once its route is: the pages it builds no longer need them.
     if (widget.disposeOnUnmount) {
       for (final entry in widget.pages) {
         entry.dispose?.call();
       }
+    } else if (_done) {
+      widget.onDisposed?.call();
     }
     super.dispose();
   }
@@ -312,8 +328,8 @@ final class _IntroPageState extends State<_IntroPage> {
             canProceed: (index) => widget.pages[index].canProceed,
             onBeforeNext: (index) => widget.pages[index].onBeforeNext,
             onDone: (ctx) {
+              _done = true;
               (widget.onDoneOverride ?? _IntroPage._onDone)(ctx);
-              widget.onDisposed?.call();
             },
           ),
         );

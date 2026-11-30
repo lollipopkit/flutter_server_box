@@ -109,7 +109,7 @@
 
     <div class="code-block sec-diagram" dir="ltr">
       <span class="prompt"># {$LL.security.diagramStep1()}</span>
-      <span class="command">passphrase = BLAKE3_derive_key("lkc sync v1 secret-key passphrase", secret_key || len(password) || password)</span>
+      <span class="command">passphrase = hex(BLAKE3_derive_key("lkc sync v1 secret-key passphrase", u32_be(len(password)) || password || secret_key))</span>
       <span class="prompt"># {$LL.security.diagramStep2()}</span>
       <span class="command">identity.age = age_scrypt(passphrase, X25519_sync_keypair)</span>
       <span class="prompt"># {$LL.security.diagramStep3()}</span>

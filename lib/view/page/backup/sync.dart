@@ -287,10 +287,14 @@ extension _SyncWidgets on _BackupPageState {
           future: dest == _SyncDest.icloud ? _icloudConflict : null,
           builder: (context, icloudStatus) {
             final scheme = Theme.of(context).colorScheme;
+            // The log of [dest] only: another's failure is not this one's.
             final failures = [
               bakSync.lastFailure.value,
-              lkcLog.lastFailure.value,
-              fileLog.lastFailure.value,
+              switch (dest) {
+                _SyncDest.lkc => lkcLog.lastFailure.value,
+                _SyncDest.icloud || _SyncDest.webdav => fileLog.lastFailure.value,
+                _SyncDest.off => null,
+              },
             ].nonNulls;
             final failure = failures.whereType<SyncUntrusted>().firstOrNull ??
                 failures.whereType<SyncSecretKeyMissing>().firstOrNull ??

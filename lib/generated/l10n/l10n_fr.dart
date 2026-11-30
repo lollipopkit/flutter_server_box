@@ -7704,86 +7704,88 @@ class AppLocalizationsFr extends AppLocalizations {
       'Sélectionner trop de clés peut atteindre la limite de tentatives d\'authentification du serveur ou déclencher un bannissement IP.';
 
   @override
-  String get syncSecretKey => 'Secret key';
+  String get syncSecretKey => 'Clé secrète';
 
   @override
-  String get syncSecretKeyMissing => 'Secret key required';
+  String get syncSecretKeyMissing => 'Clé secrète requise';
 
   @override
   String get syncSecretKeyMissingDetail =>
-      'Enter or scan the secret key from another device.';
+      'Saisissez ou scannez la clé secrète d’un autre appareil.';
 
   @override
-  String get syncSecretKeyInvalid => 'Invalid secret key';
+  String get syncSecretKeyInvalid => 'Clé secrète invalide';
 
   @override
-  String get syncSecretKeySaved => 'Secret key saved';
+  String get syncSecretKeySaved => 'Clé secrète enregistrée';
 
   @override
   String get syncSecretKeyBackupNote =>
-      'To defend against increasingly frequent breaches and data leaks, sync now requires a secret key.';
+      'Pour se protéger des fuites et violations de données de plus en plus fréquentes, la synchronisation exige désormais une clé secrète.';
 
   @override
   String get syncSecretKeyZeroKnowledgeWarn =>
-      'ServerBox cannot see your data and cannot recover this key. If your secret key is lost, synced data cannot be recovered. Keep it safe in a password manager or offline.';
+      'ServerBox ne peut pas voir vos données et ne peut pas récupérer cette clé. Si vous perdez votre clé secrète, les données synchronisées ne pourront pas être récupérées. Conservez-la dans un gestionnaire de mots de passe ou hors ligne.';
 
   @override
   String get syncSecretKeyAck =>
-      'I understand a lost secret key cannot be recovered and have saved it safely';
+      'Je comprends qu’une clé secrète perdue ne peut pas être récupérée et je l’ai conservée en lieu sûr';
 
   @override
-  String get syncSecretKeySavedBtn => 'Saved';
+  String get syncSecretKeySavedBtn => 'Enregistrée';
 
   @override
   String get syncSecretKeyReplaceConfirm =>
-      'Replace the current secret key? Overwriting it in synced keychain affects all devices sharing it.';
+      'Remplacer la clé secrète actuelle ? L’écraser dans le trousseau synchronisé affecte tous les appareils qui la partagent.';
 
   @override
-  String get syncSecretKeyReplace => 'Replace';
+  String get syncSecretKeyReplace => 'Remplacer';
 
   @override
-  String get syncSecretKeyScan => 'Scan QR';
+  String get syncSecretKeyScan => 'Scanner un QR';
 
   @override
-  String get syncUntrusted => 'Sync verification failed';
+  String get syncUntrusted => 'Échec de la vérification de la synchronisation';
 
   @override
   String get syncUntrustedDetail =>
-      'Remote sync data failed integrity or signature verification.';
+      'Les données de synchronisation distantes ont échoué à la vérification d’intégrité ou de signature.';
 
   @override
   String get syncSecretKeyIntroFresh =>
-      'To protect synced data against breaches and leaks, cloud sync requires a secret key alongside your backup password.';
+      'Pour protéger les données synchronisées contre les violations et les fuites, la synchronisation cloud exige une clé secrète en plus de votre mot de passe de sauvegarde.';
 
   @override
   String get syncSecretKeyIntroUpgradeA =>
-      'To defend against increasingly frequent breaches and data leaks, sync now requires a secret key. Your backup password stays unchanged and the remote key upgrades automatically.';
+      'Pour se protéger des fuites et violations de données de plus en plus fréquentes, la synchronisation exige désormais une clé secrète. Votre mot de passe de sauvegarde reste inchangé et la clé distante est mise à niveau automatiquement.';
 
   @override
   String get syncSecretKeyIntroUpgradeB =>
-      'Another device has enabled a secret key. Enter or scan it from Backup → Secret key on that device to resume sync.';
+      'Un autre appareil a activé une clé secrète. Saisissez-la ou scannez-la depuis Sauvegarde → Clé secrète sur cet appareil pour reprendre la synchronisation.';
 
   @override
   String get syncSecretKeyIntroSynced =>
-      'A synced secret key was found on this device.';
+      'Une clé secrète synchronisée a été trouvée sur cet appareil.';
 
   @override
   String get syncSecretKeyIntroSyncedTip =>
-      'Keep a copy in a password manager or offline for other devices or recovery.';
+      'Conservez-en une copie dans un gestionnaire de mots de passe ou hors ligne, pour d’autres appareils ou une récupération.';
 
   @override
-  String get syncSecretKeyTabGenerate => 'Generate new key';
+  String get syncSecretKeyTabGenerate => 'Générer une nouvelle clé';
 
   @override
-  String get syncSecretKeyTabImport => 'I have a secret key';
+  String get syncSecretKeyTabImport => 'J’ai une clé secrète';
 
   @override
-  String get syncSecretKeySkipNew => 'Skip sync for now';
+  String get syncSecretKeySkipNew =>
+      'Ignorer la synchronisation pour l’instant';
 
   @override
-  String get syncSecretKeySkipLater => 'Set up later (pause sync)';
+  String get syncSecretKeySkipLater =>
+      'Configurer plus tard (suspendre la synchronisation)';
 
   @override
   String get syncSecretKeyUnavailable =>
-      'Secret key module is unavailable right now. Restart the app or try again later.';
+      'Le module de clé secrète est indisponible pour le moment. Redémarrez l’app ou réessayez plus tard.';
 }

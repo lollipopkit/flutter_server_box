@@ -7578,86 +7578,86 @@ class AppLocalizationsAz extends AppLocalizations {
       'Çox sayda açar seçmək serverin autentifikasiya cəhdi limitinə çata və ya IP bloklanmasına səbəb ola bilər.';
 
   @override
-  String get syncSecretKey => 'Secret key';
+  String get syncSecretKey => 'Gizli açar';
 
   @override
-  String get syncSecretKeyMissing => 'Secret key required';
+  String get syncSecretKeyMissing => 'Gizli açar tələb olunur';
 
   @override
   String get syncSecretKeyMissingDetail =>
-      'Enter or scan the secret key from another device.';
+      'Başqa cihazdakı gizli açarı daxil edin və ya skan edin.';
 
   @override
-  String get syncSecretKeyInvalid => 'Invalid secret key';
+  String get syncSecretKeyInvalid => 'Yanlış gizli açar';
 
   @override
-  String get syncSecretKeySaved => 'Secret key saved';
+  String get syncSecretKeySaved => 'Gizli açar saxlanıldı';
 
   @override
   String get syncSecretKeyBackupNote =>
-      'To defend against increasingly frequent breaches and data leaks, sync now requires a secret key.';
+      'Getdikcə tezləşən sındırmalardan və məlumat sızmalarından qorunmaq üçün sinxronizasiya indi gizli açar tələb edir.';
 
   @override
   String get syncSecretKeyZeroKnowledgeWarn =>
-      'ServerBox cannot see your data and cannot recover this key. If your secret key is lost, synced data cannot be recovered. Keep it safe in a password manager or offline.';
+      'ServerBox məlumatlarınızı görə bilmir və bu açarı bərpa edə bilmir. Gizli açar itərsə, sinxronlaşdırılmış məlumatlar bərpa oluna bilməz. Onu parol menecerində və ya oflayn təhlükəsiz saxlayın.';
 
   @override
   String get syncSecretKeyAck =>
-      'I understand a lost secret key cannot be recovered and have saved it safely';
+      'İtmiş gizli açarın bərpa oluna bilmədiyini anlayıram və onu təhlükəsiz saxlamışam';
 
   @override
-  String get syncSecretKeySavedBtn => 'Saved';
+  String get syncSecretKeySavedBtn => 'Saxlanıldı';
 
   @override
   String get syncSecretKeyReplaceConfirm =>
-      'Replace the current secret key? Overwriting it in synced keychain affects all devices sharing it.';
+      'Cari gizli açar əvəz edilsin? Sinxronlaşdırılmış açar zəncirində üzərinə yazmaq onu paylaşan bütün cihazlara təsir edir.';
 
   @override
-  String get syncSecretKeyReplace => 'Replace';
+  String get syncSecretKeyReplace => 'Əvəz et';
 
   @override
-  String get syncSecretKeyScan => 'Scan QR';
+  String get syncSecretKeyScan => 'QR skan et';
 
   @override
-  String get syncUntrusted => 'Sync verification failed';
+  String get syncUntrusted => 'Sinxronizasiyanın yoxlanışı alınmadı';
 
   @override
   String get syncUntrustedDetail =>
-      'Remote sync data failed integrity or signature verification.';
+      'Uzaq sinxronizasiya məlumatları bütövlük və ya imza yoxlamasından keçmədi.';
 
   @override
   String get syncSecretKeyIntroFresh =>
-      'To protect synced data against breaches and leaks, cloud sync requires a secret key alongside your backup password.';
+      'Sinxronlaşdırılmış məlumatları sındırma və sızmalardan qorumaq üçün bulud sinxronizasiyası ehtiyat nüsxə parolunuzla yanaşı gizli açar tələb edir.';
 
   @override
   String get syncSecretKeyIntroUpgradeA =>
-      'To defend against increasingly frequent breaches and data leaks, sync now requires a secret key. Your backup password stays unchanged and the remote key upgrades automatically.';
+      'Getdikcə tezləşən sındırmalardan və məlumat sızmalarından qorunmaq üçün sinxronizasiya indi gizli açar tələb edir. Ehtiyat nüsxə parolunuz dəyişmir və uzaq açar avtomatik yenilənir.';
 
   @override
   String get syncSecretKeyIntroUpgradeB =>
-      'Another device has enabled a secret key. Enter or scan it from Backup → Secret key on that device to resume sync.';
+      'Başqa cihaz gizli açarı aktivləşdirib. Sinxronizasiyanı davam etdirmək üçün həmin cihazda Ehtiyat nüsxə → Gizli açar bölməsindən daxil edin və ya skan edin.';
 
   @override
   String get syncSecretKeyIntroSynced =>
-      'A synced secret key was found on this device.';
+      'Bu cihazda sinxronlaşdırılmış gizli açar tapıldı.';
 
   @override
   String get syncSecretKeyIntroSyncedTip =>
-      'Keep a copy in a password manager or offline for other devices or recovery.';
+      'Digər cihazlar və ya bərpa üçün surətini parol menecerində və ya oflayn saxlayın.';
 
   @override
-  String get syncSecretKeyTabGenerate => 'Generate new key';
+  String get syncSecretKeyTabGenerate => 'Yeni açar yarat';
 
   @override
-  String get syncSecretKeyTabImport => 'I have a secret key';
+  String get syncSecretKeyTabImport => 'Gizli açarım var';
 
   @override
-  String get syncSecretKeySkipNew => 'Skip sync for now';
+  String get syncSecretKeySkipNew => 'Hələlik sinxronizasiyanı ötür';
 
   @override
-  String get syncSecretKeySkipLater => 'Set up later (pause sync)';
+  String get syncSecretKeySkipLater => 'Sonra qur (sinxronizasiyanı dayandır)';
 
   @override
   String get syncSecretKeyUnavailable =>
-      'Secret key module is unavailable right now. Restart the app or try again later.';
+      'Gizli açar modulu hazırda əlçatan deyil. Tətbiqi yenidən başladın və ya sonra yenidən cəhd edin.';
 }

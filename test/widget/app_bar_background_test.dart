@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_lib/theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -10,6 +11,7 @@ import 'package:server_box/app.dart';
 import 'package:server_box/data/store/pve.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_db.dart';
 
@@ -38,6 +40,8 @@ void main() {
     getIt.registerSingleton<SettingStore>(setting);
     getIt.registerSingleton<PveStore>(PveStore());
     FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({});
+    await PrefStore.shared.init();
   });
 
   tearDown(() async {
@@ -114,6 +118,9 @@ void main() {
     setting.appBackgroundPath.put(file.path);
 
     await tester.pumpWidget(const ProviderScope(child: MyApp()));
+    // The intro's steps are decided outside the fake clock (the secret key's
+    // step asks Rust).
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pumpAndSettle();
 
     final (light, dark) = themesOf(tester);
@@ -136,6 +143,9 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(const ProviderScope(child: MyApp()));
+    // The intro's steps are decided outside the fake clock (the secret key's
+    // step asks Rust).
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pumpAndSettle();
 
     final (light, dark) = themesOf(tester);

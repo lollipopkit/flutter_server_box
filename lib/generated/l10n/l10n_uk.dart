@@ -7639,86 +7639,87 @@ class AppLocalizationsUk extends AppLocalizations {
       'Вибір надто великої кількості ключів може перевищити ліміт спроб автентифікації сервера або спричинити блокування IP.';
 
   @override
-  String get syncSecretKey => 'Secret key';
+  String get syncSecretKey => 'Секретний ключ';
 
   @override
-  String get syncSecretKeyMissing => 'Secret key required';
+  String get syncSecretKeyMissing => 'Потрібен секретний ключ';
 
   @override
   String get syncSecretKeyMissingDetail =>
-      'Enter or scan the secret key from another device.';
+      'Введіть або відскануйте секретний ключ з іншого пристрою.';
 
   @override
-  String get syncSecretKeyInvalid => 'Invalid secret key';
+  String get syncSecretKeyInvalid => 'Недійсний секретний ключ';
 
   @override
-  String get syncSecretKeySaved => 'Secret key saved';
+  String get syncSecretKeySaved => 'Секретний ключ збережено';
 
   @override
   String get syncSecretKeyBackupNote =>
-      'To defend against increasingly frequent breaches and data leaks, sync now requires a secret key.';
+      'Для захисту від дедалі частіших зламів і витоків даних синхронізація тепер потребує секретного ключа.';
 
   @override
   String get syncSecretKeyZeroKnowledgeWarn =>
-      'ServerBox cannot see your data and cannot recover this key. If your secret key is lost, synced data cannot be recovered. Keep it safe in a password manager or offline.';
+      'ServerBox не бачить ваших даних і не може відновити цей ключ. Якщо секретний ключ втрачено, синхронізовані дані відновити неможливо. Зберігайте його в менеджері паролів або офлайн.';
 
   @override
   String get syncSecretKeyAck =>
-      'I understand a lost secret key cannot be recovered and have saved it safely';
+      'Я розумію, що втрачений секретний ключ неможливо відновити, і надійно його зберіг(ла)';
 
   @override
-  String get syncSecretKeySavedBtn => 'Saved';
+  String get syncSecretKeySavedBtn => 'Збережено';
 
   @override
   String get syncSecretKeyReplaceConfirm =>
-      'Replace the current secret key? Overwriting it in synced keychain affects all devices sharing it.';
+      'Замінити поточний секретний ключ? Перезапис у синхронізованій зв’язці ключів вплине на всі пристрої, що його використовують.';
 
   @override
-  String get syncSecretKeyReplace => 'Replace';
+  String get syncSecretKeyReplace => 'Замінити';
 
   @override
-  String get syncSecretKeyScan => 'Scan QR';
+  String get syncSecretKeyScan => 'Сканувати QR';
 
   @override
-  String get syncUntrusted => 'Sync verification failed';
+  String get syncUntrusted => 'Помилка перевірки синхронізації';
 
   @override
   String get syncUntrustedDetail =>
-      'Remote sync data failed integrity or signature verification.';
+      'Віддалені дані синхронізації не пройшли перевірку цілісності або підпису.';
 
   @override
   String get syncSecretKeyIntroFresh =>
-      'To protect synced data against breaches and leaks, cloud sync requires a secret key alongside your backup password.';
+      'Щоб захистити синхронізовані дані від зламів і витоків, хмарна синхронізація потребує секретного ключа разом із паролем резервної копії.';
 
   @override
   String get syncSecretKeyIntroUpgradeA =>
-      'To defend against increasingly frequent breaches and data leaks, sync now requires a secret key. Your backup password stays unchanged and the remote key upgrades automatically.';
+      'Для захисту від дедалі частіших зламів і витоків даних синхронізація тепер потребує секретного ключа. Пароль резервної копії не змінюється, а віддалений ключ оновлюється автоматично.';
 
   @override
   String get syncSecretKeyIntroUpgradeB =>
-      'Another device has enabled a secret key. Enter or scan it from Backup → Secret key on that device to resume sync.';
+      'Інший пристрій увімкнув секретний ключ. Введіть або відскануйте його в розділі «Резервна копія → Секретний ключ» на тому пристрої, щоб відновити синхронізацію.';
 
   @override
   String get syncSecretKeyIntroSynced =>
-      'A synced secret key was found on this device.';
+      'На цьому пристрої знайдено синхронізований секретний ключ.';
 
   @override
   String get syncSecretKeyIntroSyncedTip =>
-      'Keep a copy in a password manager or offline for other devices or recovery.';
+      'Збережіть копію в менеджері паролів або офлайн — для інших пристроїв або відновлення.';
 
   @override
-  String get syncSecretKeyTabGenerate => 'Generate new key';
+  String get syncSecretKeyTabGenerate => 'Створити новий ключ';
 
   @override
-  String get syncSecretKeyTabImport => 'I have a secret key';
+  String get syncSecretKeyTabImport => 'У мене є секретний ключ';
 
   @override
-  String get syncSecretKeySkipNew => 'Skip sync for now';
+  String get syncSecretKeySkipNew => 'Поки що пропустити синхронізацію';
 
   @override
-  String get syncSecretKeySkipLater => 'Set up later (pause sync)';
+  String get syncSecretKeySkipLater =>
+      'Налаштувати пізніше (призупинити синхронізацію)';
 
   @override
   String get syncSecretKeyUnavailable =>
-      'Secret key module is unavailable right now. Restart the app or try again later.';
+      'Модуль секретного ключа зараз недоступний. Перезапустіть застосунок або спробуйте пізніше.';
 }

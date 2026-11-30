@@ -7572,86 +7572,87 @@ class AppLocalizationsTr extends AppLocalizations {
       'Çok fazla anahtar seçmek sunucunun kimlik doğrulama deneme sınırına ulaşabilir veya IP engellemesine yol açabilir.';
 
   @override
-  String get syncSecretKey => 'Secret key';
+  String get syncSecretKey => 'Gizli anahtar';
 
   @override
-  String get syncSecretKeyMissing => 'Secret key required';
+  String get syncSecretKeyMissing => 'Gizli anahtar gerekli';
 
   @override
   String get syncSecretKeyMissingDetail =>
-      'Enter or scan the secret key from another device.';
+      'Başka bir cihazdaki gizli anahtarı girin veya tarayın.';
 
   @override
-  String get syncSecretKeyInvalid => 'Invalid secret key';
+  String get syncSecretKeyInvalid => 'Geçersiz gizli anahtar';
 
   @override
-  String get syncSecretKeySaved => 'Secret key saved';
+  String get syncSecretKeySaved => 'Gizli anahtar kaydedildi';
 
   @override
   String get syncSecretKeyBackupNote =>
-      'To defend against increasingly frequent breaches and data leaks, sync now requires a secret key.';
+      'Giderek sıklaşan ihlallere ve veri sızıntılarına karşı korunmak için senkronizasyon artık bir gizli anahtar gerektiriyor.';
 
   @override
   String get syncSecretKeyZeroKnowledgeWarn =>
-      'ServerBox cannot see your data and cannot recover this key. If your secret key is lost, synced data cannot be recovered. Keep it safe in a password manager or offline.';
+      'ServerBox verilerinizi göremez ve bu anahtarı kurtaramaz. Gizli anahtarınızı kaybederseniz senkronize edilen veriler kurtarılamaz. Bir parola yöneticisinde veya çevrimdışı olarak güvenle saklayın.';
 
   @override
   String get syncSecretKeyAck =>
-      'I understand a lost secret key cannot be recovered and have saved it safely';
+      'Kaybolan bir gizli anahtarın kurtarılamayacağını anlıyorum ve onu güvenle sakladım';
 
   @override
-  String get syncSecretKeySavedBtn => 'Saved';
+  String get syncSecretKeySavedBtn => 'Kaydedildi';
 
   @override
   String get syncSecretKeyReplaceConfirm =>
-      'Replace the current secret key? Overwriting it in synced keychain affects all devices sharing it.';
+      'Mevcut gizli anahtar değiştirilsin mi? Senkronize anahtar zincirinde üzerine yazmak, onu paylaşan tüm cihazları etkiler.';
 
   @override
-  String get syncSecretKeyReplace => 'Replace';
+  String get syncSecretKeyReplace => 'Değiştir';
 
   @override
-  String get syncSecretKeyScan => 'Scan QR';
+  String get syncSecretKeyScan => 'QR tara';
 
   @override
-  String get syncUntrusted => 'Sync verification failed';
+  String get syncUntrusted => 'Senkronizasyon doğrulaması başarısız';
 
   @override
   String get syncUntrustedDetail =>
-      'Remote sync data failed integrity or signature verification.';
+      'Uzak senkronizasyon verileri bütünlük veya imza doğrulamasını geçemedi.';
 
   @override
   String get syncSecretKeyIntroFresh =>
-      'To protect synced data against breaches and leaks, cloud sync requires a secret key alongside your backup password.';
+      'Senkronize verileri ihlallere ve sızıntılara karşı korumak için bulut senkronizasyonu, yedekleme parolanızın yanında bir gizli anahtar gerektirir.';
 
   @override
   String get syncSecretKeyIntroUpgradeA =>
-      'To defend against increasingly frequent breaches and data leaks, sync now requires a secret key. Your backup password stays unchanged and the remote key upgrades automatically.';
+      'Giderek sıklaşan ihlallere ve veri sızıntılarına karşı korunmak için senkronizasyon artık bir gizli anahtar gerektiriyor. Yedekleme parolanız değişmez ve uzak anahtar otomatik olarak yükseltilir.';
 
   @override
   String get syncSecretKeyIntroUpgradeB =>
-      'Another device has enabled a secret key. Enter or scan it from Backup → Secret key on that device to resume sync.';
+      'Başka bir cihaz gizli anahtarı etkinleştirdi. Senkronizasyonu sürdürmek için o cihazdaki Yedekleme → Gizli anahtar bölümünden girin veya tarayın.';
 
   @override
   String get syncSecretKeyIntroSynced =>
-      'A synced secret key was found on this device.';
+      'Bu cihazda senkronize bir gizli anahtar bulundu.';
 
   @override
   String get syncSecretKeyIntroSyncedTip =>
-      'Keep a copy in a password manager or offline for other devices or recovery.';
+      'Diğer cihazlar veya kurtarma için bir parola yöneticisinde ya da çevrimdışı bir kopyasını saklayın.';
 
   @override
-  String get syncSecretKeyTabGenerate => 'Generate new key';
+  String get syncSecretKeyTabGenerate => 'Yeni anahtar oluştur';
 
   @override
-  String get syncSecretKeyTabImport => 'I have a secret key';
+  String get syncSecretKeyTabImport => 'Gizli anahtarım var';
 
   @override
-  String get syncSecretKeySkipNew => 'Skip sync for now';
+  String get syncSecretKeySkipNew => 'Şimdilik senkronizasyonu atla';
 
   @override
-  String get syncSecretKeySkipLater => 'Set up later (pause sync)';
+  String get syncSecretKeySkipLater =>
+      'Daha sonra ayarla (senkronizasyonu duraklat)';
 
   @override
   String get syncSecretKeyUnavailable =>
-      'Secret key module is unavailable right now. Restart the app or try again later.';
+      'Gizli anahtar modülü şu anda kullanılamıyor. Uygulamayı yeniden başlatın veya daha sonra tekrar deneyin.';
 }

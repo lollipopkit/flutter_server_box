@@ -14444,4 +14444,80 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get sshTooManyKeysWarning => '選擇過多私鑰可能觸發伺服器認證重試上限或導致 IP 被封鎖。';
+
+  @override
+  String get syncSecretKey => '安全金鑰';
+
+  @override
+  String get syncSecretKeyMissing => '需要安全金鑰';
+
+  @override
+  String get syncSecretKeyMissingDetail => '輸入或掃描另一台裝置上的安全金鑰。';
+
+  @override
+  String get syncSecretKeyInvalid => '安全金鑰無效';
+
+  @override
+  String get syncSecretKeySaved => '已儲存安全金鑰';
+
+  @override
+  String get syncSecretKeyBackupNote => '為了防範日益頻繁的入侵與資料外洩，同步現在需要安全金鑰。';
+
+  @override
+  String get syncSecretKeyZeroKnowledgeWarn =>
+      'ServerBox 無法看到你的資料，也無法找回此金鑰。安全金鑰一旦遺失，已同步的資料將無法復原。請妥善保存在密碼管理器或離線處。';
+
+  @override
+  String get syncSecretKeyAck => '我了解安全金鑰遺失後無法找回，並已妥善保存';
+
+  @override
+  String get syncSecretKeySavedBtn => '已儲存';
+
+  @override
+  String get syncSecretKeyReplaceConfirm =>
+      '要取代目前的安全金鑰嗎?在同步的鑰匙圈中覆寫會影響所有共用它的裝置。';
+
+  @override
+  String get syncSecretKeyReplace => '取代';
+
+  @override
+  String get syncSecretKeyScan => '掃描 QR';
+
+  @override
+  String get syncUntrusted => '同步驗證失敗';
+
+  @override
+  String get syncUntrustedDetail => '遠端同步資料未通過完整性或簽章驗證。';
+
+  @override
+  String get syncSecretKeyIntroFresh => '為了保護同步資料免於入侵與外洩，雲端同步除了備份密碼外還需要安全金鑰。';
+
+  @override
+  String get syncSecretKeyIntroUpgradeA =>
+      '為了防範日益頻繁的入侵與資料外洩，同步現在需要安全金鑰。備份密碼保持不變，遠端金鑰會自動升級。';
+
+  @override
+  String get syncSecretKeyIntroUpgradeB =>
+      '另一台裝置已啟用安全金鑰。請在該裝置的「備份 → 安全金鑰」中輸入或掃描，以恢復同步。';
+
+  @override
+  String get syncSecretKeyIntroSynced => '在此裝置上找到已同步的安全金鑰。';
+
+  @override
+  String get syncSecretKeyIntroSyncedTip => '請在密碼管理器或離線處保存一份副本，供其他裝置或復原使用。';
+
+  @override
+  String get syncSecretKeyTabGenerate => '產生新金鑰';
+
+  @override
+  String get syncSecretKeyTabImport => '我已有安全金鑰';
+
+  @override
+  String get syncSecretKeySkipNew => '暫時略過同步';
+
+  @override
+  String get syncSecretKeySkipLater => '稍後設定(暫停同步)';
+
+  @override
+  String get syncSecretKeyUnavailable => '安全金鑰模組目前無法使用。請重新啟動 App 或稍後再試。';
 }

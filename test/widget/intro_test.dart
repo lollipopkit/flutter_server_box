@@ -16,6 +16,7 @@ import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
+import 'package:server_box/generated/l10n/l10n_zh.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_db.dart';
@@ -225,8 +226,11 @@ void main() {
 
     await tester.tap(navButton(lib.done));
     await tester.pump();
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-    await tester.pump();
+    // Each of the store's calls into Rust ends outside the fake clock.
+    for (var i = 0; i < 20 && !doneCalled; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
     expect(doneCalled, isTrue);
     expect(await SecureStoreProps.syncSecretKey.read(limited: false), validKey);
     expect(tester.takeException(), isNull);
@@ -289,7 +293,51 @@ void main() {
     await tester.tap(nextBtn);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('安全密钥'), findsOneWidget);
+    expect(find.text(AppLocalizationsZh().syncSecretKey), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('a locale change after Done opens on the home page, not the finished intro', (tester) async {
+    debugHomeOverride = () => const Scaffold(body: Text('home'));
+    addTearDown(() => debugHomeOverride = null);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    setting.introVer.put(1);
+    setting.diagnosticsConsentVer.put(1 << 20);
+    await PrefProps.webdavSync.set(true);
+    await SyncSecretKeyPrefs.backupPending.set(true);
+    FlutterSecureStorage.setMockInitialValues({
+      SecureStoreProps.syncSecretKey.key: 'S1-7K4M9-2P8QX-5R3VN-8W6YB-4C9DF-3H2JK',
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [serversProvider.overrideWith(_NoServers.new)],
+        child: const MyApp(),
+      ),
+    );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pump(const Duration(milliseconds: 500));
+    await scrollAndTap(tester, find.text(en.syncSecretKeyAck));
+    await tester.pump();
+    await tester.tap(navButton(LibLocalizationsEn().done));
+    for (var i = 0; i < 20 && find.text('home').evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('home'), findsOneWidget);
+    expect(find.text(en.syncSecretKeyIntroUpgradeA), findsNothing);
+
+    setting.locale.put('zh');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('home'), findsOneWidget);
+    expect(find.text(AppLocalizationsZh().syncSecretKeyIntroUpgradeA), findsNothing);
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox.shrink());

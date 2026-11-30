@@ -54,9 +54,14 @@ void main() {
     await PrefStore.shared.init();
     FlutterSecureStorage.setMockInitialValues({SecureStoreProps.bakPwd.key: password});
     addTearDown(SyncKeyring.resetForTest);
+    // The mock keeps one map whatever the store's options: one store here.
+    SecureProp.legacyApart = false;
+    addTearDown(() => SecureProp.legacyApart = null);
     final file = MemoryKeyFile()..put(File('$dir/sync_key_v5.txt').readAsBytesSync());
     final key = await keyOf(file);
-    expect(file.writes, 0, reason: 'opened as it is');
+    // Sealed with the password alone: sealed again with a secret key too.
+    expect(file.writes, 1, reason: 'upgraded to two factors');
+    expect(await SecureStoreProps.syncSecretKey.read(limited: false), isNotNull);
 
     final data = File('$dir/sync_v5.age').readAsBytesSync();
     expect(SyncKeyring.sealedToKey(data), isTrue);

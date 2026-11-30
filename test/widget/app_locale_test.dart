@@ -1,3 +1,4 @@
+import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
 import 'package:server_box/generated/l10n/l10n_zh.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_db.dart';
 
@@ -23,6 +25,8 @@ void main() {
     getIt.registerSingleton<SettingStore>(setting);
     getIt.registerSingleton<PveStore>(PveStore());
     FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({});
+    await PrefStore.shared.init();
   });
 
   tearDown(() async {
@@ -34,6 +38,9 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(const ProviderScope(child: MyApp()));
+    // The intro's steps are decided outside the fake clock (the secret key's
+    // step asks Rust).
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await tester.pumpAndSettle();
 
     expect(find.text(en), findsOneWidget);

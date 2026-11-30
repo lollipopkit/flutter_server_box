@@ -64,11 +64,16 @@ const _compactEvery = 32;
 var _keyFile = MemoryKeyFile('folder');
 late SyncKeyHandle _key;
 
+/// The person's secret key, on every device of theirs (iCloud Keychain, or
+/// entered).
+final _secretKey = SyncKeyring.generateSecretKey();
+
 /// This device's keychain: [kept], the keys it holds (none: only the
-/// password), opening [_keyFile].
+/// password and the secret key), opening [_keyFile].
 Future<void> _keychain([String? kept]) async {
   FlutterSecureStorage.setMockInitialValues({
     SecureStoreProps.bakPwd.key: 'pw',
+    SecureStoreProps.syncSecretKey.key: _secretKey,
     'syncIdentity.${_keyFile.id}': ?kept,
   });
   SecureProp.resetRateLimits();

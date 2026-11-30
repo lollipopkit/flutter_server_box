@@ -13,7 +13,12 @@ To defend against server breaches and data leaks, ServerBox automatic sync (iClo
 2. **Secret Key (`S1-...`)**: 128 bits of OS CSPRNG entropy encoded as 30 Crockford Base32 characters (`S1-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`) with a 22-bit BLAKE3 checksum. Mistyped characters are caught locally before any key derivation runs, and confusable characters (`I`/`L`→`1`, `O`→`0`) are normalized.
 3. **Passphrase derivation**:
    ```text
-   passphrase = BLAKE3_derive_key("lkc sync v1 secret-key passphrase", secret_key || len(password) || password)
+   passphrase = hex(BLAKE3_derive_key("lkc sync v1 secret-key passphrase", u32_be(len(password)) || password || secret_key))
+   ```
+   `password` is its UTF-8 bytes and `len` their count; `secret_key` is the 16 bytes the `S1-` text encodes (its checksum left out). Test vector: password `pw`, secret key bytes `01` × 16:
+   ```sh
+   { printf '\000\000\000\002pw'; head -c 16 /dev/zero | tr '\0' '\1'; } | b3sum --derive-key "lkc sync v1 secret-key passphrase" --no-names
+   # 38457e5d3b3d925032e8bcb4c94702d5c3905df6438412314d2bc51cd10af7b7
    ```
 4. **Sync key sealing (`identity.age`)**: The X25519 sync keypair is stored in `identity.age`, encrypted via `age scrypt` with the derived `passphrase`.
 5. **Payload sealing**: Synced backup files, incremental logs, and snapshots are encrypted with `age` to the X25519 public key. Automatic remote sync rejects plaintext JSON and password-only payloads.

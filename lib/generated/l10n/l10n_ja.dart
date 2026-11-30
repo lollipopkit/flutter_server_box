@@ -7297,86 +7297,82 @@ class AppLocalizationsJa extends AppLocalizations {
       '多数の鍵を選択すると、サーバーの認証試行上限に達したり IP ブロックを引き起こす可能性があります。';
 
   @override
-  String get syncSecretKey => 'Secret key';
+  String get syncSecretKey => 'シークレットキー';
 
   @override
-  String get syncSecretKeyMissing => 'Secret key required';
+  String get syncSecretKeyMissing => 'シークレットキーが必要です';
 
   @override
-  String get syncSecretKeyMissingDetail =>
-      'Enter or scan the secret key from another device.';
+  String get syncSecretKeyMissingDetail => '別のデバイスのシークレットキーを入力するかスキャンしてください。';
 
   @override
-  String get syncSecretKeyInvalid => 'Invalid secret key';
+  String get syncSecretKeyInvalid => '無効なシークレットキー';
 
   @override
-  String get syncSecretKeySaved => 'Secret key saved';
+  String get syncSecretKeySaved => 'シークレットキーを保存しました';
 
   @override
   String get syncSecretKeyBackupNote =>
-      'To defend against increasingly frequent breaches and data leaks, sync now requires a secret key.';
+      '増え続ける侵害やデータ漏えいから守るため、同期にはシークレットキーが必要になりました。';
 
   @override
   String get syncSecretKeyZeroKnowledgeWarn =>
-      'ServerBox cannot see your data and cannot recover this key. If your secret key is lost, synced data cannot be recovered. Keep it safe in a password manager or offline.';
+      'ServerBox はあなたのデータを見ることができず、このキーを復元することもできません。シークレットキーを失うと、同期したデータは復元できません。パスワードマネージャーやオフラインで安全に保管してください。';
 
   @override
-  String get syncSecretKeyAck =>
-      'I understand a lost secret key cannot be recovered and have saved it safely';
+  String get syncSecretKeyAck => 'シークレットキーを失うと復元できないことを理解し、安全に保存しました';
 
   @override
-  String get syncSecretKeySavedBtn => 'Saved';
+  String get syncSecretKeySavedBtn => '保存済み';
 
   @override
   String get syncSecretKeyReplaceConfirm =>
-      'Replace the current secret key? Overwriting it in synced keychain affects all devices sharing it.';
+      '現在のシークレットキーを置き換えますか?同期されたキーチェーンで上書きすると、共有しているすべてのデバイスに影響します。';
 
   @override
-  String get syncSecretKeyReplace => 'Replace';
+  String get syncSecretKeyReplace => '置き換え';
 
   @override
-  String get syncSecretKeyScan => 'Scan QR';
+  String get syncSecretKeyScan => 'QR をスキャン';
 
   @override
-  String get syncUntrusted => 'Sync verification failed';
+  String get syncUntrusted => '同期の検証に失敗しました';
 
   @override
-  String get syncUntrustedDetail =>
-      'Remote sync data failed integrity or signature verification.';
+  String get syncUntrustedDetail => 'リモートの同期データが整合性または署名の検証に失敗しました。';
 
   @override
   String get syncSecretKeyIntroFresh =>
-      'To protect synced data against breaches and leaks, cloud sync requires a secret key alongside your backup password.';
+      '同期データを侵害や漏えいから守るため、クラウド同期にはバックアップパスワードに加えてシークレットキーが必要です。';
 
   @override
   String get syncSecretKeyIntroUpgradeA =>
-      'To defend against increasingly frequent breaches and data leaks, sync now requires a secret key. Your backup password stays unchanged and the remote key upgrades automatically.';
+      '増え続ける侵害やデータ漏えいから守るため、同期にはシークレットキーが必要になりました。バックアップパスワードは変わらず、リモートのキーは自動的にアップグレードされます。';
 
   @override
   String get syncSecretKeyIntroUpgradeB =>
-      'Another device has enabled a secret key. Enter or scan it from Backup → Secret key on that device to resume sync.';
+      '別のデバイスでシークレットキーが有効になっています。そのデバイスの「バックアップ → シークレットキー」から入力またはスキャンして、同期を再開してください。';
 
   @override
-  String get syncSecretKeyIntroSynced =>
-      'A synced secret key was found on this device.';
+  String get syncSecretKeyIntroSynced => 'このデバイスで同期されたシークレットキーが見つかりました。';
 
   @override
   String get syncSecretKeyIntroSyncedTip =>
-      'Keep a copy in a password manager or offline for other devices or recovery.';
+      'ほかのデバイスや復元のために、パスワードマネージャーやオフラインにコピーを保管してください。';
 
   @override
-  String get syncSecretKeyTabGenerate => 'Generate new key';
+  String get syncSecretKeyTabGenerate => '新しいキーを生成';
 
   @override
-  String get syncSecretKeyTabImport => 'I have a secret key';
+  String get syncSecretKeyTabImport => 'シークレットキーを持っています';
 
   @override
-  String get syncSecretKeySkipNew => 'Skip sync for now';
+  String get syncSecretKeySkipNew => '今は同期をスキップ';
 
   @override
-  String get syncSecretKeySkipLater => 'Set up later (pause sync)';
+  String get syncSecretKeySkipLater => '後で設定(同期を一時停止)';
 
   @override
   String get syncSecretKeyUnavailable =>
-      'Secret key module is unavailable right now. Restart the app or try again later.';
+      'シークレットキーモジュールは現在利用できません。アプリを再起動するか、後でもう一度お試しください。';
 }

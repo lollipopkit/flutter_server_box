@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
@@ -45,13 +46,15 @@ void main() {
 
   tearDownAll(() => root.delete(recursive: true));
 
+  late MemoryKeyFile keyFile;
+
   setUp(() async {
     tempDir = await root.createTemp();
     phone = await Directory(tempDir.path.joinPath('phone')).create();
     desktop = await Directory(tempDir.path.joinPath('desktop')).create();
     remote = _FileRemote(File(tempDir.path.joinPath('remote')));
     // The remote's `identity.age`; both devices keep its keys in one keychain.
-    final keyFile = MemoryKeyFile();
+    keyFile = MemoryKeyFile();
     BakSyncer.keyForTest = (_) => keyOf(keyFile);
     checkpoints.clear();
     current = null;
@@ -236,11 +239,9 @@ void main() {
     )..remove('s2');
     spis[EntityStore.lastModKey] = stamps;
     final short = full.copyWith(spis: spis);
-    await remote.file.writeAsString(
-      await AgeCryptor.encrypt(
-        gzip.encode(utf8.encode(short.toJsonString())),
-        'remote-password',
-      ),
+    final key = await keyOf(keyFile);
+    await remote.file.writeAsBytes(
+      await key.seal(plain: Uint8List.fromList(gzip.encode(utf8.encode(short.toJsonString())))),
     );
     remote.uploads++;
     final before = remote.uploads;

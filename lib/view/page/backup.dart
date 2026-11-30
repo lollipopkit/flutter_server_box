@@ -319,7 +319,7 @@ final class _BackupPageState extends ConsumerState<BackupPage>
           TextButton(
             onPressed: () {
               context.popSheet(false);
-              unawaited(_confirmReplaceSecretKey(context));
+              unawaited(_confirmReplaceSecretKey(context, key));
             },
             child: Text(l10n.syncSecretKeyReplace),
           ),
@@ -349,18 +349,25 @@ final class _BackupPageState extends ConsumerState<BackupPage>
     return false;
   }
 
-  Future<void> _confirmReplaceSecretKey(BuildContext context) async {
+  /// [held] replaced with one the person enters, once they confirm.
+  Future<void> _confirmReplaceSecretKey(BuildContext context, String held) async {
+    if (!await _askReplace(context) || !context.mounted) return;
+    await _onTapEnterSecretKey(context, allowGenerate: false, replacing: held);
+  }
+
+  Future<bool> _askReplace(BuildContext context) async {
     final ok = await context.showSheet<bool>(
       title: l10n.syncSecretKeyReplace,
       child: Text(l10n.syncSecretKeyReplaceConfirm),
       actions: Btnx.cancelRedOk,
     );
-    if (ok != true || !context.mounted) return;
-    await _onTapEnterSecretKey(context, allowGenerate: false);
+    return ok == true;
   }
 
-  Future<void> _saveSecretKeyAndResume(String normalized) async {
-    await SyncKeyring.storeSecretKey(normalized);
+  /// [normalized] stored over [replacing], the key the person was shown
+  /// ([SyncKeyring.storeSecretKey]).
+  Future<void> _saveSecretKeyAndResume(String normalized, {required String? replacing}) async {
+    await SyncKeyring.storeSecretKey(normalized, replacing: replacing);
     await SyncSecretKeyPrefs.backupPending.set(false);
     await SyncSecretKeyPrefs.introDeferred.set(false);
     if (Lkc.enabled) {
@@ -397,25 +404,26 @@ final class _BackupPageState extends ConsumerState<BackupPage>
     if (!context.mounted) return false;
     final confirmed = await _showSecretKeySheet(context, generated, justGenerated: true);
     if (!confirmed) return false;
-    // Never overwrite a key that arrived concurrently via platform keychain sync.
-    final concurrent = await SecureStoreProps.syncSecretKey.read(limited: false);
-    if (concurrent != null && concurrent.isNotEmpty) {
+    try {
+      await _saveSecretKeyAndResume(generated, replacing: null);
+    } on SyncSecretKeyChanged catch (e) {
+      // One arrived through iCloud Keychain meanwhile: a key made here
+      // yields to it.
       await SyncSecretKeyPrefs.backupPending.set(false);
       await SyncSecretKeyPrefs.introDeferred.set(false);
       if (mounted) {
         setState(() {
-          _secretKey = Future.value(concurrent);
+          _secretKey = Future.value(e.held);
         });
       }
-      return true;
     }
-    await _saveSecretKeyAndResume(generated);
     return true;
   }
 
   Future<bool> _onTapEnterSecretKey(
     BuildContext context, {
     bool allowGenerate = true,
+    String? replacing,
   }) async {
     final controller = TextEditingController();
     final node = FocusNode();
@@ -484,7 +492,15 @@ final class _BackupPageState extends ConsumerState<BackupPage>
       Toast.show(l10n.syncSecretKeyInvalid);
       return false;
     }
-    await _saveSecretKeyAndResume(normalized);
+    try {
+      await _saveSecretKeyAndResume(normalized, replacing: replacing);
+    } on SyncSecretKeyChanged catch (e) {
+      // Another arrived since the person was shown [replacing]: replaced
+      // only once they confirm.
+      if (mounted) setState(() => _secretKey = Future.value(e.held));
+      if (!context.mounted || !await _askReplace(context)) return false;
+      await _saveSecretKeyAndResume(normalized, replacing: e.held);
+    }
     return true;
   }
 

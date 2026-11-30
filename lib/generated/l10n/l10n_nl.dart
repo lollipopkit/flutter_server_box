@@ -7655,86 +7655,87 @@ class AppLocalizationsNl extends AppLocalizations {
       'Het selecteren van veel sleutels kan de limiet voor authenticatiepogingen van de server bereiken of een IP-ban veroorzaken.';
 
   @override
-  String get syncSecretKey => 'Secret key';
+  String get syncSecretKey => 'Geheime sleutel';
 
   @override
-  String get syncSecretKeyMissing => 'Secret key required';
+  String get syncSecretKeyMissing => 'Geheime sleutel vereist';
 
   @override
   String get syncSecretKeyMissingDetail =>
-      'Enter or scan the secret key from another device.';
+      'Voer de geheime sleutel van een ander apparaat in of scan deze.';
 
   @override
-  String get syncSecretKeyInvalid => 'Invalid secret key';
+  String get syncSecretKeyInvalid => 'Ongeldige geheime sleutel';
 
   @override
-  String get syncSecretKeySaved => 'Secret key saved';
+  String get syncSecretKeySaved => 'Geheime sleutel opgeslagen';
 
   @override
   String get syncSecretKeyBackupNote =>
-      'To defend against increasingly frequent breaches and data leaks, sync now requires a secret key.';
+      'Ter bescherming tegen steeds vaker voorkomende inbreuken en datalekken vereist synchronisatie nu een geheime sleutel.';
 
   @override
   String get syncSecretKeyZeroKnowledgeWarn =>
-      'ServerBox cannot see your data and cannot recover this key. If your secret key is lost, synced data cannot be recovered. Keep it safe in a password manager or offline.';
+      'ServerBox kan je gegevens niet zien en kan deze sleutel niet herstellen. Als je geheime sleutel verloren gaat, kunnen gesynchroniseerde gegevens niet worden hersteld. Bewaar hem veilig in een wachtwoordbeheerder of offline.';
 
   @override
   String get syncSecretKeyAck =>
-      'I understand a lost secret key cannot be recovered and have saved it safely';
+      'Ik begrijp dat een verloren geheime sleutel niet kan worden hersteld en heb hem veilig bewaard';
 
   @override
-  String get syncSecretKeySavedBtn => 'Saved';
+  String get syncSecretKeySavedBtn => 'Opgeslagen';
 
   @override
   String get syncSecretKeyReplaceConfirm =>
-      'Replace the current secret key? Overwriting it in synced keychain affects all devices sharing it.';
+      'De huidige geheime sleutel vervangen? Overschrijven in de gesynchroniseerde sleutelhanger heeft gevolgen voor alle apparaten die hem delen.';
 
   @override
-  String get syncSecretKeyReplace => 'Replace';
+  String get syncSecretKeyReplace => 'Vervangen';
 
   @override
-  String get syncSecretKeyScan => 'Scan QR';
+  String get syncSecretKeyScan => 'QR scannen';
 
   @override
-  String get syncUntrusted => 'Sync verification failed';
+  String get syncUntrusted => 'Verificatie van synchronisatie mislukt';
 
   @override
   String get syncUntrustedDetail =>
-      'Remote sync data failed integrity or signature verification.';
+      'De externe synchronisatiegegevens zijn niet door de integriteits- of handtekeningcontrole gekomen.';
 
   @override
   String get syncSecretKeyIntroFresh =>
-      'To protect synced data against breaches and leaks, cloud sync requires a secret key alongside your backup password.';
+      'Om gesynchroniseerde gegevens te beschermen tegen inbreuken en lekken, vereist cloudsynchronisatie naast je back-upwachtwoord een geheime sleutel.';
 
   @override
   String get syncSecretKeyIntroUpgradeA =>
-      'To defend against increasingly frequent breaches and data leaks, sync now requires a secret key. Your backup password stays unchanged and the remote key upgrades automatically.';
+      'Ter bescherming tegen steeds vaker voorkomende inbreuken en datalekken vereist synchronisatie nu een geheime sleutel. Je back-upwachtwoord blijft ongewijzigd en de externe sleutel wordt automatisch bijgewerkt.';
 
   @override
   String get syncSecretKeyIntroUpgradeB =>
-      'Another device has enabled a secret key. Enter or scan it from Backup → Secret key on that device to resume sync.';
+      'Een ander apparaat heeft een geheime sleutel ingeschakeld. Voer hem in of scan hem via Back-up → Geheime sleutel op dat apparaat om de synchronisatie te hervatten.';
 
   @override
   String get syncSecretKeyIntroSynced =>
-      'A synced secret key was found on this device.';
+      'Er is een gesynchroniseerde geheime sleutel op dit apparaat gevonden.';
 
   @override
   String get syncSecretKeyIntroSyncedTip =>
-      'Keep a copy in a password manager or offline for other devices or recovery.';
+      'Bewaar een kopie in een wachtwoordbeheerder of offline, voor andere apparaten of herstel.';
 
   @override
-  String get syncSecretKeyTabGenerate => 'Generate new key';
+  String get syncSecretKeyTabGenerate => 'Nieuwe sleutel genereren';
 
   @override
-  String get syncSecretKeyTabImport => 'I have a secret key';
+  String get syncSecretKeyTabImport => 'Ik heb een geheime sleutel';
 
   @override
-  String get syncSecretKeySkipNew => 'Skip sync for now';
+  String get syncSecretKeySkipNew => 'Synchronisatie voorlopig overslaan';
 
   @override
-  String get syncSecretKeySkipLater => 'Set up later (pause sync)';
+  String get syncSecretKeySkipLater =>
+      'Later instellen (synchronisatie pauzeren)';
 
   @override
   String get syncSecretKeyUnavailable =>
-      'Secret key module is unavailable right now. Restart the app or try again later.';
+      'De module voor de geheime sleutel is nu niet beschikbaar. Start de app opnieuw of probeer het later nog eens.';
 }

@@ -13,7 +13,12 @@ description: ServerBox 如何通过备份密码与 128 位客户端安全密钥�
 2. **安全密钥（`S1-...`）**：由操作系统 CSPRNG 生成 128 位随机熵，编码为 30 位 Crockford Base32 字符（`S1-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`），附带 22 位 BLAKE3 校验和。输入错误在密钥派生前即可在本地检出，且自动归一化易混字符（`I`/`L`→`1`，`O`→`0`）。
 3. **派生口令**：
    ```text
-   passphrase = BLAKE3_derive_key("lkc sync v1 secret-key passphrase", secret_key || len(password) || password)
+   passphrase = hex(BLAKE3_derive_key("lkc sync v1 secret-key passphrase", u32_be(len(password)) || password || secret_key))
+   ```
+   `password` 取其 UTF-8 字节,`len` 为字节数;`secret_key` 为 `S1-` 文本编码的 16 字节(不含校验和)。测试向量：密码 `pw`,安全密钥字节为 16 个 `01`:
+   ```sh
+   { printf '\000\000\000\002pw'; head -c 16 /dev/zero | tr '\0' '\1'; } | b3sum --derive-key "lkc sync v1 secret-key passphrase" --no-names
+   # 38457e5d3b3d925032e8bcb4c94702d5c3905df6438412314d2bc51cd10af7b7
    ```
 4. **同步密钥封装（`identity.age`）**：X25519 同步密钥对保存在 `identity.age` 中，使用上述派生口令经 `age scrypt` 加密。
 5. **数据封装**：同步备份、增量日志与快照均使用 X25519 公钥通过 `age` 加密；自动远程同步拒绝明文 JSON 与仅口令加密的数据。

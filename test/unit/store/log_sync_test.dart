@@ -109,11 +109,16 @@ const _inlineMax = 64 << 10;
 final _keyFile = MemoryKeyFile();
 late SyncKeyHandle _key;
 
+/// The person's secret key, on every device of theirs (iCloud Keychain, or
+/// entered).
+final _secretKey = SyncKeyring.generateSecretKey();
+
 /// This device's keychain: [kept], the keys it holds (none: a device that
-/// has only the password), and the backup password.
+/// has only the password and the secret key), and both.
 Future<void> _keychain([String? kept]) async {
   FlutterSecureStorage.setMockInitialValues({
     SecureStoreProps.bakPwd.key: 'pw',
+    SecureStoreProps.syncSecretKey.key: _secretKey,
     'syncIdentity.${_keyFile.id}': ?kept,
   });
   SecureProp.resetRateLimits();
@@ -512,7 +517,8 @@ void main() {
     expect(await _key.open(sealed: before), [1]);
     expect(await _key.open(sealed: after), [2]);
 
-    // A device with only the password reads both from the account's file.
+    // A device with only the password and the secret key reads both from
+    // the account's file.
     await _device();
     await _keychain();
     expect(await _key.open(sealed: before), [1]);

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/app_navigator.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/lkc.dart';
 import 'package:server_box/core/sync/file_log.dart';
@@ -275,15 +276,7 @@ final class SecretKeyIntroController {
             _switchToImportOnly();
             return false;
           }
-          // Never overwrite a key that arrived via platform keychain sync
-          // while this page was open.
-          final concurrent = await SecureStoreProps.syncSecretKey.read(limited: false);
-          if (concurrent != null && concurrent.isNotEmpty) {
-            displayKey.value = concurrent;
-            toSave = null;
-          } else {
-            toSave = displayKey.value;
-          }
+          toSave = displayKey.value;
         }
       } else {
         if (importedKey.value == null) return false;
@@ -291,7 +284,23 @@ final class SecretKeyIntroController {
       }
 
       if (toSave != null) {
-        await SyncKeyring.storeSecretKey(toSave);
+        try {
+          await SyncKeyring.storeSecretKey(toSave, replacing: null);
+        } on SyncSecretKeyChanged catch (e) {
+          // One arrived through iCloud Keychain while this page was open:
+          // a key made here yields to it, a typed one replaces it only once
+          // confirmed.
+          if (!generating && await _confirmReplace()) {
+            await SyncKeyring.storeSecretKey(toSave, replacing: e.held);
+          } else {
+            displayKey.value = e.held;
+            if (!generating) {
+              mode.value = SecretKeyIntroMode.newSynced;
+              _refreshCanProceed();
+              return false;
+            }
+          }
+        }
       }
       await SyncSecretKeyPrefs.backupPending.set(false);
       await SyncSecretKeyPrefs.introDeferred.set(false);
@@ -308,6 +317,18 @@ final class SecretKeyIntroController {
       Toast.show('$e');
       return false;
     }
+  }
+
+  /// Whether the person replaces the key that arrived here with theirs.
+  static Future<bool> _confirmReplace() async {
+    final ctx = AppNavigator.context;
+    if (ctx == null || !ctx.mounted) return false;
+    final ok = await ctx.showSheet<bool>(
+      title: l10n.syncSecretKeyReplace,
+      child: Text(l10n.syncSecretKeyReplaceConfirm),
+      actions: Btnx.cancelRedOk,
+    );
+    return ok == true;
   }
 
   static Future<void> _recheckAndSync() async {
