@@ -13,19 +13,19 @@ abstract final class AgentPermissions {
   );
 }
 
-/// A monitor agent's (`/api/v1/agent/permissions`), over the server's shared
-/// [MonitorClientLease].
+/// A monitor agent's (`/api/v1/agent/permissions`), over a client of its own:
+/// the settings form replaces its client when the server's login changes.
 final class MonitorPermissionsSource extends PermissionsSource {
-  MonitorPermissionsSource(MonitorHttpCredential cred) : _lease = MonitorClientLease(cred);
+  MonitorPermissionsSource(MonitorHttpCredential cred) : _client = MonitorHttpClient(cred);
 
-  final MonitorClientLease _lease;
-
-  @override
-  Future<LlmPermissionsView> load() => _lease.client.agentPermissions();
+  final MonitorHttpClient _client;
 
   @override
-  Future<LlmPermissionsView> save(LlmPermissions p) => _lease.client.saveAgentPermissions(p);
+  Future<LlmPermissionsView> load() => _client.agentPermissions();
 
   @override
-  void dispose() => _lease.release();
+  Future<LlmPermissionsView> save(LlmPermissions p) => _client.saveAgentPermissions(p);
+
+  @override
+  void dispose() => _client.dispose();
 }

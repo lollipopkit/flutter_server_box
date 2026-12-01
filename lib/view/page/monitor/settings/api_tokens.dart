@@ -32,8 +32,7 @@ final class MonitorApiTokensPage extends StatefulWidget {
 }
 
 final class _MonitorApiTokensPageState extends State<MonitorApiTokensPage> {
-  late var _lease = MonitorClientLease(widget.args.monitor);
-  MonitorHttpClient get _client => _lease.client;
+  late var _client = MonitorHttpClient(widget.args.monitor);
 
   List<MonitorApiToken>? _tokens;
   MonitorMcpPolicy? _policy;
@@ -49,8 +48,8 @@ final class _MonitorApiTokensPageState extends State<MonitorApiTokensPage> {
   void didUpdateWidget(covariant MonitorApiTokensPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.args.monitor == oldWidget.args.monitor) return;
-    _lease.release();
-    _lease = MonitorClientLease(widget.args.monitor);
+    _client.dispose();
+    _client = MonitorHttpClient(widget.args.monitor);
     setState(() {
       _tokens = null;
       _policy = null;
@@ -61,7 +60,7 @@ final class _MonitorApiTokensPageState extends State<MonitorApiTokensPage> {
 
   @override
   void dispose() {
-    _lease.release();
+    _client.dispose();
     super.dispose();
   }
 

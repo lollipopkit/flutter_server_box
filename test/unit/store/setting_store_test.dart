@@ -259,8 +259,26 @@ void main() {
       expect(store.get<int>('featureIntroVer'), isNull);
       expect(store.get<String>('serverPageSortBy'), isNull);
       expect(store.get<bool>('serverPageSortAsc'), isNull);
+      expect(store.serverListSort.fetch()[''], 'uptime:desc');
       expect(store.get<List<dynamic>>('detailCardOrder'), isNull);
       expect(store.get<bool>('recordHistory'), isFalse);
+    },
+  );
+
+  test(
+    'removeRetiredKeys preserves existing all-list sort when dropping legacy sort keys',
+    () async {
+      store.setAll({
+        'serverListSort': {'': 'cpu:asc', 'prod': 'mem:desc'},
+        'serverPageSortBy': 'uptime',
+        'serverPageSortAsc': false,
+      });
+
+      await store.removeRetiredKeys();
+
+      expect(store.get<String>('serverPageSortBy'), isNull);
+      expect(store.get<bool>('serverPageSortAsc'), isNull);
+      expect(store.serverListSort.fetch(), {'': 'cpu:asc', 'prod': 'mem:desc'});
     },
   );
 

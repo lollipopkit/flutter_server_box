@@ -11,6 +11,7 @@ import 'package:server_box/data/model/app/motion.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/app/tray.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
+import 'package:server_box/data/model/server/server_sort.dart';
 import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/model/terminal/virtual_key.dart';
 import 'package:server_box/data/res/default.dart';
@@ -1149,6 +1150,21 @@ class SettingStore extends SqliteStore with ThemeSettings {
   /// installs are cleaned without another migration flag becoming permanent
   /// state of its own.
   Future<void> removeRetiredKeys() async {
+    // Carry the pre-per-tag sort choice into the "all" entry before dropping
+    // the legacy keys, without overwriting an explicit per-list choice or
+    // stamping a user edit for sync.
+    final rawSortBy = get<Object>('serverPageSortBy');
+    final rawSortAsc = get<Object>('serverPageSortAsc');
+    if (rawSortBy != null || rawSortAsc != null) {
+      final current = Map<String, String>.from(serverListSort.fetch());
+      if (!current.containsKey('')) {
+        final field = ServerSortField.fromStored(rawSortBy);
+        final ascending = field.directional ? rawSortAsc != false : true;
+        current[''] = '${field.name}:${ascending ? 'asc' : 'desc'}';
+        set(serverListSort.key, current, updateLastUpdateTsOnSet: false);
+      }
+    }
+
     // Only ever after `Stores.init` has refused storage a newer build wrote.
     for (final key in const [
       'moveOutServerTabFuncBtns',

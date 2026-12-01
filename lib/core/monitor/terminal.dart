@@ -168,6 +168,10 @@ class MonitorShellSession implements ShellSession {
   Future<void> _start() async {
     final ready = Completer<void>();
     _ready = ready;
+    // Observe readiness errors before awaiting `_connect()` so a concurrent
+    // `close()`/`_finish()` while connecting never leaves an unhandled error on
+    // `ready.future`.
+    unawaited(ready.future.then((_) {}, onError: (_) {}));
     try {
       await _connect();
     } catch (_) {
