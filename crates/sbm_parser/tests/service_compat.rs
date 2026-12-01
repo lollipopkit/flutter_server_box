@@ -626,3 +626,42 @@ fn the_timestamp_and_memory_parsers_refuse_what_they_cannot_read() {
     }
     assert_eq!(parse_memory(" 950272 "), Some(950_272));
 }
+
+#[test]
+fn a_journal_read_that_failed_is_not_an_empty_log() {
+    // journalctl exits non-zero with an empty stdout where it cannot run at
+    // all: that machine has no log to read by unit, not an empty one.
+    let failed = CommandOutput::failed("System has not been booted with systemd");
+    assert_eq!(parse_recent_log(ServiceManagerType::Systemd, &failed), None);
+
+    // Not one journal file opened for lack of permission also exits non-zero;
+    // that is the unreadable hint, not a missing log.
+    let denied = CommandOutput::failed("No journal files were opened due to insufficient permissions.");
+    let log = parse_recent_log(ServiceManagerType::Systemd, &denied).expect("denied is an answer");
+    assert!(log.lines.is_empty());
+    assert!(log.unreadable);
+
+    // What was printed before a failure is still a log.
+    let partial = CommandOutput::new("2026-12-01T10:00:00+00:00 host unit[1]: line\n", "some late error", false);
+    let log = parse_recent_log(ServiceManagerType::Systemd, &partial).expect("partial log parses");
+    assert_eq!(log.lines.len(), 1);
+
+    // Some files readable: exit zero, entries hidden, the hint on stderr.
+    let hidden = CommandOutput::new(
+        "-- No entries --\n",
+        "Hint: You are currently not seeing messages from other users and the system.",
+        true,
+    );
+    let log = parse_recent_log(ServiceManagerType::Systemd, &hidden).expect("empty is a log");
+    assert!(log.lines.is_empty());
+    assert!(log.unreadable);
+
+    // A unit that has written nothing.
+    let empty = CommandOutput::new("-- No entries --\n", "", true);
+    let log = parse_recent_log(ServiceManagerType::Systemd, &empty).expect("empty is a log");
+    assert!(log.lines.is_empty());
+    assert!(!log.unreadable);
+
+    let procd_failed = CommandOutput::failed("-ash: logread: not found");
+    assert_eq!(parse_recent_log(ServiceManagerType::Procd, &procd_failed), None);
+}
