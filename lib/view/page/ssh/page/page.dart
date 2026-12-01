@@ -994,8 +994,14 @@ class SSHPageState extends ConsumerState<SSHPage>
       final selected = picked?.firstOrNull;
       if (selected == null) return;
 
+      // A snippet can wait (`${sleep N}`) through a reconnect or a switch to
+      // tmux, and what is left must not be typed into the shell that replaced
+      // it — the same rule the startup snippet path runs under (_runStartupInput).
+      final shell = _session;
+      bool alive() => mounted && identical(_session, shell);
+
       try {
-        await selected.runInTerm(_terminal, spi);
+        await selected.runInTerm(_terminal, spi, alive: alive);
       } catch (e, s) {
         if (!mounted) return;
         context.showErrSheet(e, s, '${libL10n.snippet}: ${selected.name}');
