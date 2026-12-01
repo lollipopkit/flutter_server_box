@@ -566,6 +566,13 @@ packages:
       relative: true
     source: path
     version: "0.0.1"
+  fl_lib_scan:
+    dependency: "direct main"
+    description:
+      path: "packages/fl_lib/packages/fl_lib_scan"
+      relative: true
+    source: path
+    version: "0.0.1"
   fl_pi_llm:
     dependency: "direct main"
     description:
@@ -1581,10 +1588,10 @@ packages:
     dependency: transitive
     description:
       name: rage
-      sha256: efb7255460061c2de173e6a58f4a4c4885826ebf9e3d62af4be76964f52579cb
+      sha256: "72f6639e6056a0b8490a72281909b21f08ae90e41173deaeba23421b8403964b"
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.1"
+    version: "0.1.2"
   re_editor:
     dependency: transitive
     description:
