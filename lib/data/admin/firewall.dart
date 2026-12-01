@@ -6,6 +6,9 @@ import 'package:server_box/data/model/server/server_exec.dart';
 abstract final class FirewallProbe {
   static Future<FirewallProbeResult> run(CommandExec exec) async {
     final result = await exec.run(firewallProbeScript(), entry: 'sh');
+    if (!result.succeeded) {
+      throw CommandFailed('firewall probe', result);
+    }
     return firewallParseProbe(output: result.stdout);
   }
 }

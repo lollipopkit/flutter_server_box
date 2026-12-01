@@ -131,7 +131,7 @@ void main() {
     getIt.registerSingleton<SnippetStore>(SnippetStore());
     getIt.registerSingleton<HistoryStore>(HistoryStore('history_test'));
     getIt.registerSingleton<ConnectionStatsStore>(
-      ConnectionStatsStore.instance,
+      ConnectionStatsStore(),
     );
     getIt.registerSingleton<PortForwardStore>(PortForwardStore());
   });

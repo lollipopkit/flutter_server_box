@@ -32,7 +32,7 @@ class EnumNamesMigration extends SchemaMigration {
   Future<void> apply() async => applySync();
 
   void applySync() {
-    final store = SettingStore.instance;
+    final store = SettingStore.resolve();
 
     final btns = store.get<Object>(btnsKey);
     if (btns is List || btns is Map) {

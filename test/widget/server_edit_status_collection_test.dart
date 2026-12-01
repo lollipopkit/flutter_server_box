@@ -10,6 +10,7 @@ import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/pve.dart';
+import 'package:server_box/data/store/secret.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
@@ -21,14 +22,14 @@ import '../helpers/test_db.dart';
 void main() {
   setUp(() async {
     await openTestDb();
-    if (!getIt.isRegistered<PveStore>()) {
-      getIt.registerSingleton<PveStore>(PveStore());
-    }
-    if (!getIt.isRegistered<ServerStore>()) {
-      getIt.registerSingleton<ServerStore>(ServerStore());
-    }
+    getIt.registerSingleton<PveStore>(PveStore());
+    getIt.registerSingleton<ServerStore>(ServerStore());
+    getIt.registerSingleton<SudoPasswordStore>(SudoPasswordStore());
   });
-  tearDown(closeTestDb);
+  tearDown(() async {
+    await getIt.reset();
+    await closeTestDb();
+  });
 
   const server = Spi(
     name: 'srv',

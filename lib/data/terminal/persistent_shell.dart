@@ -221,14 +221,11 @@ final class PersistentShell {
 
       try {
         session.stdin.add(Uint8List.fromList(utf8.encode(wrappedCommand)));
-      } catch (error, stackTrace) {
+      } catch (_) {
         _pending = null;
         _pendingCommandId = null;
         await _disposeSession();
-        return _StartedCommand(
-          Future<PersistentShellCommandResult>.error(error, stackTrace),
-          commandId,
-        );
+        rethrow;
       }
 
       return _StartedCommand(completer.future, commandId);

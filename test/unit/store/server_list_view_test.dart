@@ -20,7 +20,7 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore.instance);
+    getIt.registerSingleton<SettingStore>(SettingStore());
   });
 
   tearDown(() async {
@@ -74,34 +74,6 @@ void main() {
       ).save('prod');
 
       expect(ServerSortOrder.of('prod').ascending, isTrue);
-    });
-
-    test('what a pre-per-tag install chose is what "all" opens on', () {
-      // The two globals this replaced, written the way that build wrote them.
-      Stores.setting.serverPageSortBy.put(ServerSortField.uptime.name);
-      Stores.setting.serverPageSortAsc.put(false);
-
-      final got = ServerSortOrder.of(all);
-      expect(got.field, ServerSortField.uptime);
-      expect(got.ascending, isFalse);
-
-      // Only for "all". A tag that install never had a separate answer for
-      // gets the default rather than the one it chose for the whole list.
-      expect(ServerSortOrder.of('prod').field, ServerSortField.manual);
-    });
-
-    test('and choosing again writes to the map, not back to the globals', () {
-      Stores.setting.serverPageSortBy.put(ServerSortField.uptime.name);
-      const ServerSortOrder(
-        ServerSortField.cpu,
-        ascending: true,
-      ).save(all);
-
-      expect(ServerSortOrder.of(all).field, ServerSortField.cpu);
-      expect(
-        Stores.setting.serverPageSortBy.fetch(),
-        ServerSortField.uptime.name,
-      );
     });
   });
 

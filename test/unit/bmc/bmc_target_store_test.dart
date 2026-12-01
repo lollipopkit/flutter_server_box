@@ -17,6 +17,7 @@ import 'package:server_box/data/store/port_forward.dart';
 import 'package:server_box/data/store/private_key.dart';
 import 'package:server_box/data/store/pve.dart';
 import 'package:server_box/data/store/remote_desktop.dart';
+import 'package:server_box/data/store/secret.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/snippet.dart';
@@ -44,6 +45,9 @@ void main() {
     getIt.registerSingleton<SnippetStore>(SnippetStore());
     getIt.registerSingleton<PortForwardStore>(PortForwardStore());
     getIt.registerSingleton<RemoteDesktopStore>(RemoteDesktopStore());
+    getIt.registerSingleton<SudoPasswordStore>(SudoPasswordStore());
+    getIt.registerSingleton<KeyPassphraseStore>(KeyPassphraseStore());
+    getIt.registerSingleton<SyncRemoteStore>(SyncRemoteStore());
   });
 
   tearDown(() async {

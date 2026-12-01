@@ -1204,11 +1204,8 @@ class _VirtCreateViewState extends ConsumerState<VirtCreateView>
         Toast.success(l10n.virtCreated(spec.name));
       }
       if (mounted) widget.onCreated(created.id);
-    } on VirtErr catch (e) {
-      Toast.error(e.title, body: e.detail);
     } catch (e, s) {
-      Loggers.app.warning('Creating a guest', e, s);
-      Toast.error(libL10n.fail, body: '$e');
+      toastVirtError(e, s, 'Creating a guest');
     } finally {
       if (mounted) setState(() => _busy = false);
     }

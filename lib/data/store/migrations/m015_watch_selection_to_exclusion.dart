@@ -31,7 +31,7 @@ class WatchSelectionToExclusionMigration extends SchemaMigration {
 
   @override
   Future<void> apply() async {
-    final setting = SettingStore.instance;
+    final setting = SettingStore.resolve();
     final selected = setting.watchServerIds.fetch();
     if (selected.isEmpty) return;
 

@@ -178,12 +178,20 @@ Future<void> configureAppMcp(
     } catch (_) {
       await replacement?.close(force: true);
       if (overlap) {
-        appMcpListener.value = await bindAppMcp(
-          previousRegistry,
-          container,
-          address: previousEndpoint.host,
-          port: previousEndpoint.port,
-        );
+        try {
+          appMcpListener.value = await bindAppMcp(
+            previousRegistry,
+            container,
+            address: previousEndpoint.host,
+            port: previousEndpoint.port,
+          );
+        } catch (rollbackErr, rollbackStack) {
+          _log.warning(
+            'App MCP listener rollback failed: ${rollbackErr.runtimeType}',
+            rollbackErr,
+            rollbackStack,
+          );
+        }
       }
       rethrow;
     }
@@ -203,8 +211,12 @@ Future<void> startAppMcp(ProviderContainer container) async {
       return;
     }
     await configureAppMcp(container, enabled: true, remember: false);
-  } catch (_) {
-    _log.warning('Could not start the configured App MCP listener.');
+  } catch (e, s) {
+    _log.warning(
+      'Could not start the configured App MCP listener: ${e.runtimeType}',
+      e,
+      s,
+    );
   }
 }
 
@@ -331,7 +343,8 @@ Future<void> _handle(
       _log.info('${call.tool} caller=$callerId host=${call.host ?? '-'}');
     }
     await answer(response.status, response.body);
-  } catch (_) {
+  } catch (e, s) {
+    _log.warning('App MCP request failed: ${e.runtimeType}', e, s);
     try {
       await answer(503);
     } catch (_) {
@@ -448,7 +461,18 @@ Future<ffi.AppMcpRan> _run(
     };
   } on SshInteractionRequired {
     return _failed(ffi.AppMcpFailure.needsUser);
-  } catch (_) {
+  } on ServerChangedConcurrently {
+    return _failed(ffi.AppMcpFailure.hostChanged);
+  } on MonitorHttpErr catch (e, s) {
+    _log.warning('App MCP command failed on $host: ${e.type.name}', e, s);
+    final failure = switch (e.type) {
+      MonitorHttpErrType.certUnconfirmed ||
+      MonitorHttpErrType.certChanged => ffi.AppMcpFailure.needsUser,
+      _ => ffi.AppMcpFailure.unavailable,
+    };
+    return _failed(failure);
+  } catch (e, s) {
+    _log.warning('App MCP command failed on $host: ${e.runtimeType}', e, s);
     return _failed(ffi.AppMcpFailure.unavailable);
   }
 }
@@ -511,7 +535,8 @@ Future<ffi.AppMcpRan> _bounded(
       timedOut:
           timedOut || (result is MonitorExecResult && result.timedOut),
     );
-  } catch (e) {
+  } catch (e, s) {
+    _log.warning('App MCP command execution error: ${e.runtimeType}', e, s);
     return _failed(_failureOf(e));
   } finally {
     timer.cancel();

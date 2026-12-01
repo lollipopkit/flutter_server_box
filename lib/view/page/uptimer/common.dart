@@ -40,14 +40,14 @@ String uptimerStatusText(UptimerMonitorStatus status) => switch (status) {
 };
 
 String uptimerTestStatusText(UptimerTestResult res) => switch (res.status) {
-  'up' => l10n.uptimerStatusUp,
-  'down' => l10n.uptimerStatusDown,
+  UptimerMonitorStatus.up => l10n.uptimerStatusUp,
+  UptimerMonitorStatus.down => l10n.uptimerStatusDown,
   _ => l10n.uptimerStatusUnknown,
 };
 
 Color uptimerTestStatusColor(UptimerTestResult res) => switch (res.status) {
-  'up' => StatePalette.running,
-  'down' => StatePalette.failed,
+  UptimerMonitorStatus.up => StatePalette.running,
+  UptimerMonitorStatus.down => StatePalette.failed,
   _ => StatePalette.idle,
 };
 
@@ -223,8 +223,8 @@ final class UptimerHeartbeatStrip extends StatelessWidget {
     required Color ringColor,
   }) {
     final color = switch (beat?.status) {
-      'up' => StatePalette.running,
-      'down' => StatePalette.failed,
+      UptimerMonitorStatus.up => StatePalette.running,
+      UptimerMonitorStatus.down => StatePalette.failed,
       null => emptyColor,
       _ => StatePalette.idle,
     };

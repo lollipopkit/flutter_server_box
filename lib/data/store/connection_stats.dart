@@ -15,9 +15,7 @@ import 'package:sqlite3/sqlite3.dart';
 /// encrypted, because it was a Hive box opened without a cipher. Being a table
 /// in the shared database, this is behind the same key as everything else.
 class ConnectionStatsStore {
-  ConnectionStatsStore._();
-
-  static final instance = ConnectionStatsStore._();
+  ConnectionStatsStore();
 
   /// Kept per server, oldest dropped first.
   static const _maxRecordsPerServer = 100;

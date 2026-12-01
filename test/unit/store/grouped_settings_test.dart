@@ -36,7 +36,7 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    store = SettingStore.instance;
+    store = SettingStore();
     migration = GroupedSettingsMigration();
   });
 

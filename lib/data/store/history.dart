@@ -47,8 +47,6 @@ class _MapHistory {
 class HistoryStore extends SqliteStore {
   HistoryStore([super.storeName = 'history']);
 
-  static final instance = HistoryStore();
-
   late final sftpGoPath = _ListHistory(store: this, name: 'sftpPath');
 
   late final sftpLastPath = _MapHistory(store: this, name: 'sftpLastPath');

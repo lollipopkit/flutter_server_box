@@ -249,7 +249,7 @@ class _RemoteTaskViewState extends State<RemoteTaskView> {
   Widget _buildReply(BuildContext context) {
     final flow = _flow;
     // A sudo password is answered in its card, never as a reply.
-    final blocked = _pending?.kind == 'sudo' || flow == null;
+    final blocked = _pending?.kind == MonitorAgentAsk.sudo || flow == null;
     // Running, and not waiting on the person: an empty box stops it.
     final running = (flow?.status.active ?? false) && _pending == null;
     // Inset and as wide as the messages above it, as a chat's composer is.
@@ -373,7 +373,7 @@ class _PendingCardState extends State<_PendingCard> {
       if (p.summary case final s? when s.isNotEmpty) Text(s),
     ];
     switch (p.kind) {
-      case 'confirm':
+      case MonitorAgentAsk.confirm:
         children.addAll([
           if (p.command case final c?)
             SelectableText(c, style: mono)
@@ -394,7 +394,7 @@ class _PendingCardState extends State<_PendingCard> {
             ],
           ),
         ]);
-      case 'danger':
+      case MonitorAgentAsk.danger:
         final confirm = p.confirmText ?? '';
         children.addAll([
           if (p.command case final c?) SelectableText(c, style: mono),
@@ -422,7 +422,7 @@ class _PendingCardState extends State<_PendingCard> {
             ],
           ),
         ]);
-      case 'sudo':
+      case MonitorAgentAsk.sudo:
         children.addAll([
           if (p.command case final c?) SelectableText(c, style: mono),
           TextField(
@@ -456,7 +456,7 @@ class _PendingCardState extends State<_PendingCard> {
             ],
           ),
         ]);
-      case 'clarify':
+      case MonitorAgentAsk.clarify:
         children.addAll([
           for (final (i, o) in p.options.indexed)
             OutlinedButton(
@@ -466,11 +466,13 @@ class _PendingCardState extends State<_PendingCard> {
           // Anything else is a reply, typed below.
           cancel,
         ]);
+      case MonitorAgentAsk.unknown:
+        children.add(cancel);
     }
     return Container(
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
-        border: Border.all(color: p.kind == 'danger' ? scheme.error : scheme.primary),
+        border: Border.all(color: p.kind == MonitorAgentAsk.danger ? scheme.error : scheme.primary),
         borderRadius: BorderRadius.circular(11),
       ),
       child: Column(

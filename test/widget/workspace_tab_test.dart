@@ -56,7 +56,7 @@ void main() {
     getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     getIt.registerSingleton<HistoryStore>(HistoryStore('history_test'));
     getIt.registerSingleton<SnippetStore>(SnippetStore());
-    getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore.instance);
+    getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore());
     // Not connected at launch: its tabs come back asleep, which is what these
     // tests look at, and nothing here opens a real connection.
     Stores.server.put(

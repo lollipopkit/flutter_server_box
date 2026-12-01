@@ -366,78 +366,6 @@ extension AppSettingEntries on AppSettingsHost {
     final rawMap = Stores.setting.getAllMap(includeInternalKeys: true);
     final map = Map<String, Object?>.from(rawMap);
     final initialKeys = Set<String>.from(map.keys);
-    Map<String, Object?> mapForEditor = map;
-    String? encryptedKey;
-    String? passwordUsed;
-
-    Future<String?> resolvePassword() async {
-      final backupPwd = await SecureStoreProps.bakPwd.read();
-      if (backupPwd?.isNotEmpty == true) return backupPwd;
-      final controller = TextEditingController();
-      final result = await context.showSheet<String>(
-        title: libL10n.pwd,
-        child: DisposeWith(
-          notifiers: [controller],
-          child: Input(
-            controller: controller,
-            label: libL10n.pwd,
-            obscureText: true,
-            onSubmitted: (_) => context.popSheet(controller.text.trim()),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => context.popSheet(null),
-            child: Text(libL10n.cancel),
-          ),
-          TextButton(
-            onPressed: () => context.popSheet(controller.text.trim()),
-            child: Text(libL10n.ok),
-          ),
-        ],
-      );
-      return result?.trim();
-    }
-
-    for (final entry in map.entries) {
-      final value = entry.value;
-      if (value is String && Cryptor.isEncrypted(value)) {
-        final password = await resolvePassword();
-        if (password == null || password.isEmpty) {
-          Toast.show(libL10n.cancel);
-          return;
-        }
-        try {
-          final decrypted = Cryptor.decrypt(value, password);
-          final decoded = json.decode(decrypted);
-          if (decoded is Map<String, dynamic>) {
-            mapForEditor = Map<String, Object?>.from(decoded);
-            encryptedKey = entry.key;
-            passwordUsed = password;
-            break;
-          } else {
-            _showInvalidDialog();
-            return;
-          }
-        } on WrongPasswordException catch (e, stack) {
-          Loggers.app.warning('Decrypt raw settings failed', e, stack);
-          if (!mounted) return;
-          await context.showSheet(
-            title: libL10n.fail,
-            child: Text(l10n.backupPasswordWrong),
-          );
-          return;
-        } catch (e, stack) {
-          Loggers.app.warning('Decrypt raw settings failed', e, stack);
-          if (!mounted) return;
-          await context.showSheet(
-            title: libL10n.fail,
-            child: Text('${libL10n.error}:\n$e'),
-          );
-          return;
-        }
-      }
-    }
 
     void onSave(EditorPageRet ret) {
       if (ret.typ != EditorPageRetType.text) {
@@ -446,64 +374,44 @@ extension AppSettingEntries on AppSettingsHost {
       }
       try {
         final newSettings = json.decode(ret.val) as Map<String, dynamic>;
-        if (encryptedKey != null) {
-          final pwd = passwordUsed;
-          if (pwd == null || pwd.isEmpty) {
-            _showInvalidDialog();
-            return;
-          }
-          final encrypted = Cryptor.encrypt(json.encode(newSettings), pwd);
-          // Not stamping `lastUpdateTs`, which is what going straight to the
-          // box used to do.
-          //
-          // TODO: decide whether that was intentional. Editing the raw settings
-          // is a user edit, so leaving the timestamps alone means sync will not
-          // carry it to another device until something else is changed.
-          Stores.setting.set(
-            encryptedKey,
-            encrypted,
-            updateLastUpdateTsOnSet: false,
-          );
-        } else {
-          // One transaction, as `Backup.merge` does: this rewrites the whole
-          // settings store, and half of an edit is not a state to leave behind.
-          SqliteStore.transact(() {
-            for (final entry in newSettings.entries) {
-              // Internal keys are shown but not the user's to change either:
-              // an edited schema version would have the next launch migrate
-              // from a version the data is not at, or refuse the store.
-              if (Stores.setting.isInternalKey(entry.key)) continue;
-              final value = entry.value;
-              // A key set to null means "clear this". Skipping it instead left
-              // the previous value in place, and the key being present kept it
-              // out of `removedKeys` below too — so the edit reported success and
-              // changed nothing.
-              if (value == null) {
-                Stores.setting.remove(
-                  entry.key,
-                  updateLastUpdateTsOnRemove: false,
-                );
-                continue;
-              }
-              Stores.setting.set(
+        // One transaction, as `Backup.merge` does: this rewrites the whole
+        // settings store, and half of an edit is not a state to leave behind.
+        SqliteStore.transact(() {
+          for (final entry in newSettings.entries) {
+            // Internal keys are shown but not the user's to change either:
+            // an edited schema version would have the next launch migrate
+            // from a version the data is not at, or refuse the store.
+            if (Stores.setting.isInternalKey(entry.key)) continue;
+            final value = entry.value;
+            // A key set to null means "clear this". Skipping it instead left
+            // the previous value in place, and the key being present kept it
+            // out of `removedKeys` below too — so the edit reported success and
+            // changed nothing.
+            if (value == null) {
+              Stores.setting.remove(
                 entry.key,
-                value as Object,
-                updateLastUpdateTsOnSet: false,
+                updateLastUpdateTsOnRemove: false,
               );
+              continue;
             }
-            final newKeys = newSettings.keys.toSet();
-            // Internal keys are shown by the editor (it reads with
-            // `includeInternalKeys: true`) but are not the user's to delete: one
-            // of them records that the Hive import already ran, and dropping it
-            // makes the next launch copy the retained boxes back over everything.
-            final removedKeys = initialKeys.where(
-              (e) => !newKeys.contains(e) && !Stores.setting.isInternalKey(e),
+            Stores.setting.set(
+              entry.key,
+              value as Object,
+              updateLastUpdateTsOnSet: false,
             );
-            for (final key in removedKeys) {
-              Stores.setting.remove(key, updateLastUpdateTsOnRemove: false);
-            }
-          });
-        }
+          }
+          final newKeys = newSettings.keys.toSet();
+          // Internal keys are shown by the editor (it reads with
+          // `includeInternalKeys: true`) but are not the user's to delete: one
+          // of them records that the Hive import already ran, and dropping it
+          // makes the next launch copy the retained boxes back over everything.
+          final removedKeys = initialKeys.where(
+            (e) => !newKeys.contains(e) && !Stores.setting.isInternalKey(e),
+          );
+          for (final key in removedKeys) {
+            Stores.setting.remove(key, updateLastUpdateTsOnRemove: false);
+          }
+        });
       } catch (e, trace) {
         context.showSheet(
           title: libL10n.error,
@@ -514,7 +422,7 @@ extension AppSettingEntries on AppSettingsHost {
     }
 
     /// Encode [map] to String with indent `\t`
-    final text = jsonIndentEncoder.convert(mapForEditor);
+    final text = jsonIndentEncoder.convert(map);
     final editorFont = setting.editorFontFamily.fetch();
     await EditorPage.route.go(
       context,

@@ -502,11 +502,8 @@ VirtGuestViewKind.overview => _buildOverview(st, guest, state),
         );
       }
       Toast.success(libL10n.success);
-    } on VirtErr catch (e) {
-      Toast.error(e.title, body: e.detail);
     } catch (e, s) {
-      Loggers.app.warning('Reverting pending changes', e, s);
-      Toast.error(libL10n.fail, body: '$e');
+      toastVirtError(e, s, 'Reverting pending changes');
     }
     if (mounted) {
       ref.invalidate(virtHardwareProvider(widget.serverId, guest.id));
@@ -615,11 +612,8 @@ extension _GuestActions on _VirtGuestViewState {
   Future<void> _restartToApply(VirtGuest guest) async {
     try {
       await _notifier.restartToApply(guest.id);
-    } on VirtErr catch (e) {
-      Toast.error(e.title, body: e.detail);
     } catch (e, s) {
-      Loggers.app.warning('Restarting to apply hardware changes', e, s);
-      Toast.error(libL10n.fail, body: '$e');
+      toastVirtError(e, s, 'Restarting to apply hardware changes');
     }
   }
 
@@ -707,11 +701,8 @@ extension _GuestActions on _VirtGuestViewState {
       // Only while this still shows it: a view closed since, or moved to
       // another guest, would close what the user went to instead.
       if (mounted && _guestId == guest.id) widget.onDeleted?.call();
-    } on VirtErr catch (e) {
-      Toast.error(e.title, body: e.detail);
     } catch (e, s) {
-      Loggers.app.warning('Deleting a guest', e, s);
-      Toast.error(libL10n.fail, body: '$e');
+      toastVirtError(e, s, 'Deleting a guest');
     }
   }
 
@@ -726,11 +717,8 @@ extension _GuestActions on _VirtGuestViewState {
     if (ok != true || !mounted) return;
     try {
       await _notifier.power(guest.id, action);
-    } on VirtErr catch (e) {
-      Toast.error(e.title, body: e.detail);
     } catch (e, s) {
-      Loggers.app.warning('Virtualization power action', e, s);
-      Toast.error(libL10n.fail, body: '$e');
+      toastVirtError(e, s, 'Virtualization power action');
     }
   }
 

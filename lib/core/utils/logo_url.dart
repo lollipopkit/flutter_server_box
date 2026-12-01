@@ -47,8 +47,8 @@ bool isFetchableLogoUrl(String url) {
 
 /// The placeholders an address may carry: the distribution's file name, and
 /// `light` or `dark`.
-const distToken = '{DIST}';
-const brightToken = '{BRIGHT}';
+const distPlaceholder = '{DIST}';
+const brightPlaceholder = '{BRIGHT}';
 
 /// The address a server's mark is fetched from, or null if there is none.
 ///
@@ -72,11 +72,11 @@ String? distMarkUrl({required Dist? dist, required bool dark}) {
   if (configured.isEmpty) return null;
 
   var url = resolveLogoUrl(configured);
-  if (url.contains(distToken)) {
+  if (url.contains(distPlaceholder)) {
     if (dist == null) return null;
-    url = url.replaceAll(distToken, distFileName(dist));
+    url = url.replaceAll(distPlaceholder, distFileName(dist));
   }
-  url = url.replaceAll(brightToken, dark ? 'dark' : 'light');
+  url = url.replaceAll(brightPlaceholder, dark ? 'dark' : 'light');
   if (!isFetchableLogoUrl(url)) return null;
   return url;
 }

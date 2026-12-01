@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/local/device.dart';
 import 'package:server_box/data/model/ai/ask_ai_models.dart';
 import 'package:server_box/data/provider/ai/agent_scope.dart';
 import 'package:server_box/data/provider/ai/global_agent_tools.dart';
 import 'package:server_box/data/provider/app_container.dart';
+import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/view/agent/app_tools.dart';
 import 'package:server_box/view/agent/tool_preview.dart';
@@ -33,8 +35,23 @@ abstract final class AgentTools {
   /// a tool that runs none.
   static String? shellOf(AskAiCommand command) => command.toolName == 'run_shell_command' ? command.command : null;
 
+  static bool _isConfiguredLocal(Map<String, Object?> args) {
+    final raw = args['server_id'];
+    if (raw is! String) return false;
+    final id = raw.trim();
+    if (id.isEmpty || id == LocalDevice.id) return false;
+    final container = AppContainer.maybeContainer;
+    if (container == null) return false;
+    return container.read(serversProvider).servers[id]?.local ?? false;
+  }
+
   static AskAiCommand commandOf(String name, Map<String, Object?> args) =>
-      AskAiCommand.fromToolCall(id: name, name: name, args: args);
+      AskAiCommand.fromToolCall(
+        id: name,
+        name: name,
+        args: args,
+        targetIsLocal: _isConfiguredLocal(args),
+      );
 
   /// Ends the call when the user stops the reply, not when [run] does: a
   /// command the server will not let go of would otherwise hold the reply

@@ -29,7 +29,7 @@ void main() {
     // the real one would be.
     SqliteDb.instance.execute('PRAGMA foreign_keys = ON;');
     await createTables(SqliteDb.instance);
-    store = SettingStore.instance;
+    store = SettingStore();
     migration = KnownHostsToSettingsMigration();
   });
 

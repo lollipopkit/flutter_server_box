@@ -100,7 +100,7 @@ Future<void> main() async {
   setUpAll(() async {
     await initRustLibForTest();
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore.instance);
+    getIt.registerSingleton<SettingStore>(SettingStore());
     Stores.setting.agentLocalExec.put(true);
     final container = ProviderContainer(
       overrides: [serversProvider.overrideWith(() => _Servers([?ssh, ?monitor]))],

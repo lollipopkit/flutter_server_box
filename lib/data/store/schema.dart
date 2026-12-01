@@ -132,12 +132,14 @@ abstract final class SchemaVersion {
   /// v45: `server_key`, ordered stored private keys per server
   static const current = 45;
 
+  static SettingStore get _setting => SettingStore.resolve();
+
   /// Persisted locally, never included in a backup: it describes *this
   /// device's* storage, and restoring another device's number would make the
   /// migrator skip or repeat steps.
-  static int get stored => SettingStore.instance.schemaVersion.fetch();
+  static int get stored => _setting.schemaVersion.fetch();
 
-  static void _store(int v) => SettingStore.instance.schemaVersion.put(v);
+  static void _store(int v) => _setting.schemaVersion.put(v);
 
   /// The lowest [current] of a build that reads storage at [version]: below
   /// [version] by every step under it that [SchemaMigration.olderBuildsRead].
@@ -162,10 +164,11 @@ abstract final class SchemaVersion {
   /// build and the newer build that wrote it did not record this one as a
   /// reader. Returns whether it is ahead: then nothing may migrate it.
   static bool checkReadable() {
-    if (!readsAhead) return false;
-    final from = stored;
+    final setting = _setting;
+    final from = setting.schemaVersion.fetch();
+    if (from <= current) return false;
     // 0 when the build that wrote it predates the record: nothing older reads.
-    final min = SettingStore.instance.schemaMinReader.fetch();
+    final min = setting.schemaMinReader.fetch();
     if (min == 0 || min > current) {
       throw SchemaTooNewException(stored: from, supported: current);
     }
@@ -199,8 +202,9 @@ abstract final class SchemaVersion {
       return;
     }
 
-    final from = stored;
-    final minStore = SettingStore.instance.schemaMinReader;
+    final setting = _setting;
+    final from = setting.schemaVersion.fetch();
+    final minStore = setting.schemaMinReader;
     // Cleared before the first step writes: storage a run stopped partway
     // through is read by no older build.
     if (from < current && minStore.fetch() != 0) minStore.put(0);

@@ -47,7 +47,7 @@ void main() {
       expect(list.next, isNull, reason: 'an agent that does not page lists it all');
       expect(list.defaultMode, LlmPermissionMode.auto);
       final f = list.flows.single;
-      expect((f.id, f.title, f.status, f.waiting), ('f1', 'Disk usage', MonitorAgentStatus.waiting, 'sudo'));
+      expect((f.id, f.title, f.status, f.waiting), ('f1', 'Disk usage', MonitorAgentStatus.waiting, MonitorAgentAsk.sudo));
       expect(f.status.active, isTrue);
       expect(f.updatedAt.toUtc(), DateTime.utc(2026, 10, 12, 8, 1));
     });
@@ -81,7 +81,7 @@ void main() {
       });
       expect(d.entries.single['id'], '7');
       final p = d.pending!;
-      expect((p.kind, p.command, p.confirmText), ('danger', 'rm -rf /tmp/x', 'host'));
+      expect((p.kind, p.command, p.confirmText), (MonitorAgentAsk.danger, 'rm -rf /tmp/x', 'host'));
       expect(p.alternatives, ['rm -ri /tmp/x']);
       expect(d.output!.lines, ['a', 'b']);
       expect(d.output!.omitted, 3);
@@ -96,6 +96,7 @@ void main() {
           {'text': 'Think'},
         ],
       });
+      expect(plan.kind, MonitorAgentAsk.confirm);
       expect(plan.command, isNull);
       expect(plan.steps.map((s) => (s.text, s.command)), [('Look', 'df -h'), ('Think', null)]);
       final ask = MonitorAgentPending.fromJson({
@@ -106,7 +107,13 @@ void main() {
           {'label': 'B'},
         ],
       });
+      expect(ask.kind, MonitorAgentAsk.clarify);
       expect(ask.options.map((o) => (o.label, o.hint)), [('A', 'first'), ('B', null)]);
+      expect(MonitorAgentAsk.of('later'), MonitorAgentAsk.unknown);
+      expect(MonitorAgentAsk.of(null), MonitorAgentAsk.unknown);
+      expect(MonitorAgentPending.fromJson({'id': 'u', 'kind': 'future'}).kind, MonitorAgentAsk.unknown);
+      expect(MonitorAgentFlow.fromJson({...flow, 'waiting': null}).waiting, isNull);
+      expect(MonitorAgentFlow.fromJson({...flow, 'waiting': 'future'}).waiting, MonitorAgentAsk.unknown);
     });
   });
 

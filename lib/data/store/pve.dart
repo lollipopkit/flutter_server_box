@@ -16,8 +16,6 @@ import 'package:sqlite3/sqlite3.dart';
 class PveStore {
   PveStore();
 
-  static final instance = PveStore();
-
   Database get _db => SqliteDb.instance;
 
   final _changes = StreamController<void>.broadcast();

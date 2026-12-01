@@ -37,8 +37,6 @@ class SelfAddrStore extends SqliteStore {
         updateLastUpdateTsOnClear: false,
       );
 
-  static final instance = SelfAddrStore();
-
   /// How long an answer is trusted before the server is asked again.
   ///
   /// A machine's address changes when it moves or its lease does, which is

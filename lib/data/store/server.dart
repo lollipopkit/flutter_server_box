@@ -29,14 +29,6 @@ class ServerStore extends EntityStore<Spi> {
     this._bmcTargets,
   });
 
-  static final instance = ServerStore(
-    portForwards: PortForwardStore.instance,
-    remoteDesktops: RemoteDesktopStore.instance,
-    snippets: SnippetStore.instance,
-    pve: PveStore.instance,
-    bmcTargets: BmcTargetStore.instance,
-  );
-
   final PortForwardStore? _portForwards;
   final RemoteDesktopStore? _remoteDesktops;
   final SnippetStore? _snippets;

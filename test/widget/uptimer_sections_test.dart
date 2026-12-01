@@ -26,8 +26,8 @@ void main() {
     lastLatencyMs: 42,
     uptime30d: UptimerTotals(uptimePct: 99.95, downtimeSec: 30),
     heartbeats: [
-      UptimerHeartbeat(checkedAt: 1700000060, status: 'down'),
-      UptimerHeartbeat(checkedAt: 1700000000, status: 'up', latencyMs: 42),
+      UptimerHeartbeat(checkedAt: 1700000060, status: UptimerMonitorStatus.down),
+      UptimerHeartbeat(checkedAt: 1700000000, status: UptimerMonitorStatus.up, latencyMs: 42),
     ],
     uptimeDays: [
       UptimerDay(
@@ -60,9 +60,9 @@ void main() {
       avgLatencyMs: 45,
       p95LatencyMs: 88,
       points: [
-        UptimerHeartbeat(checkedAt: 1700000000, status: 'up', latencyMs: 42),
-        UptimerHeartbeat(checkedAt: 1700000060, status: 'down'),
-        UptimerHeartbeat(checkedAt: 1700000120, status: 'up', latencyMs: 50),
+        UptimerHeartbeat(checkedAt: 1700000000, status: UptimerMonitorStatus.up, latencyMs: 42),
+        UptimerHeartbeat(checkedAt: 1700000060, status: UptimerMonitorStatus.down),
+        UptimerHeartbeat(checkedAt: 1700000120, status: UptimerMonitorStatus.up, latencyMs: 50),
       ],
     ),
     outages: [
@@ -74,7 +74,7 @@ void main() {
         lastError: '502 Bad Gateway',
       ),
     ],
-    lastTest: UptimerTestResult(status: 'up', latencyMs: 39, httpStatus: 200),
+    lastTest: UptimerTestResult(status: UptimerMonitorStatus.up, latencyMs: 39, httpStatus: 200),
   );
 
   Future<void> pump(WidgetTester tester, Widget child) async {
@@ -179,8 +179,8 @@ void main() {
         rangeStartAt: 1700000000,
         rangeEndAt: 1700000060,
         points: [
-          UptimerHeartbeat(checkedAt: 1700000000, status: 'up'),
-          UptimerHeartbeat(checkedAt: 1700000060, status: 'down'),
+          UptimerHeartbeat(checkedAt: 1700000000, status: UptimerMonitorStatus.up),
+          UptimerHeartbeat(checkedAt: 1700000060, status: UptimerMonitorStatus.down),
         ],
       ),
     );
@@ -200,7 +200,7 @@ void main() {
         rangeStartAt: 1700000000,
         rangeEndAt: 1700000060,
         points: [
-          UptimerHeartbeat(checkedAt: 1700000000, status: 'up', latencyMs: 0),
+          UptimerHeartbeat(checkedAt: 1700000000, status: UptimerMonitorStatus.up, latencyMs: 0),
         ],
       ),
     );

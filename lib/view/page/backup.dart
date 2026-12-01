@@ -17,6 +17,7 @@ import 'package:server_box/core/sync/lkc_log.dart';
 import 'package:server_box/core/sync/lkc_prefs.dart';
 import 'package:server_box/core/sync/remotes.dart';
 import 'package:server_box/core/sync/sync.dart';
+import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/core/utils/pending_ops.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/app/bak/backup_reader.dart';
@@ -246,6 +247,7 @@ final class _BackupPageState extends ConsumerState<BackupPage>
               controller: controller,
               node: node,
               obscureText: true,
+              onReveal: (currentPwd?.isNotEmpty ?? false) ? AppAuth.confirm : null,
               onSubmitted: (_) => context.popSheet(true),
             ),
           ],
@@ -410,15 +412,15 @@ final class _BackupPageState extends ConsumerState<BackupPage>
             errs.add(e.toString());
           }
         }
-        if (snippets.isEmpty) {
-          Toast.show(libL10n.empty);
-          return;
-        }
         if (errs.isNotEmpty) {
           await context.showSheet(
             title: libL10n.error,
             child: SingleChildScrollView(child: Text(errs.join('\n'))),
           );
+          return;
+        }
+        if (snippets.isEmpty) {
+          Toast.show(libL10n.empty);
           return;
         }
         final snippetNames = snippets.map((e) => e.name).join(', ');
@@ -812,6 +814,7 @@ extension on _BackupPageState {
                       controller: pwd,
                       node: nodePwd,
                       obscureText: true,
+                      onReveal: (SyncRemotes.webdavPwd?.isNotEmpty ?? false) ? AppAuth.confirm : null,
                       suggestion: false,
                       enabled: !isBusy,
                       onChanged: clearError,

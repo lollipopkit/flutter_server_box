@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:server_box/core/service/diagnostics_upload.dart';
 import 'package:server_box/core/service/known_identifiers.dart';
 import 'package:server_box/core/service/native_exit.dart';
+import 'package:server_box/core/service/report_filter.dart';
 import 'package:server_box/data/model/file/backend/ssh.dart';
 import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/data/store/bmc_target.dart';
@@ -71,6 +72,10 @@ abstract final class CrashReport {
     // says where the failure came from.
     if (error is SftpUnavailable) return isAppFault(error.cause);
     if (error is AsyncError) return isAppFault(error.error);
+
+    // Any external/account/sync/MCP failure already excluded from diagnostics
+    // should never prompt the user to file a crash report either.
+    if (!ReportFilter.isDefect(error)) return false;
 
     // The whole `dart:io` family: a socket that would not open, a TLS
     // handshake that failed, a process that would not start, a file the OS

@@ -337,11 +337,8 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
     try {
       await editNotifier.makeTemplate(editGuest.id);
       Toast.success(l10n.virtTemplateCreated(editGuest.name));
-    } on VirtErr catch (e) {
-      Toast.error(e.title, body: e.detail);
     } catch (e, s) {
-      Loggers.app.warning('Virtualization template', e, s);
-      Toast.error(libL10n.fail, body: '$e');
+      toastVirtError(e, s, 'Virtualization template');
     } finally {
       if (mounted) setState(() => _toTemplate = false);
     }
@@ -886,10 +883,8 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
       );
       Toast.success(l10n.virtCloned(name));
       if (mounted) widget.onCloned(id);
-    } on VirtErr catch (e) {
-      Toast.error(e.title, body: e.detail);
-    } catch (e) {
-      Toast.error(libL10n.fail, body: '$e');
+    } catch (e, s) {
+      toastVirtError(e, s, 'Virtualization clone');
     } finally {
       if (mounted) setState(() => _cloning = false);
     }

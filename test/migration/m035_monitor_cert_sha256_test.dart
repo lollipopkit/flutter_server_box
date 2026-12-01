@@ -154,7 +154,7 @@ void main() {
       await const MonitorCertSha256Migration().apply();
 
       expect(
-        ServerStore.instance.fetchOneRaw('s-1')!.monitorHttp,
+        ServerStore().fetchOneRaw('s-1')!.monitorHttp,
         const MonitorHttpCredential(
           addr: 'https://h:3770',
           pwd: 'pw',

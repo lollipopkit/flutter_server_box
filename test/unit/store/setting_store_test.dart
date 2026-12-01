@@ -20,7 +20,7 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    store = SettingStore.instance;
+    store = SettingStore();
     migration = SettingsFixupsMigration();
   });
 
@@ -243,6 +243,8 @@ void main() {
         'noNotiPerm': true,
         'showDistIcon': true,
         'featureIntroVer': 1,
+        'serverPageSortBy': 'uptime',
+        'serverPageSortAsc': false,
         'detailCardOrder': ['about', 'cpu'],
         'recordHistory': false,
       });
@@ -255,6 +257,8 @@ void main() {
       expect(store.get<bool>('noNotiPerm'), isNull);
       expect(store.get<bool>('showDistIcon'), isNull);
       expect(store.get<int>('featureIntroVer'), isNull);
+      expect(store.get<String>('serverPageSortBy'), isNull);
+      expect(store.get<bool>('serverPageSortAsc'), isNull);
       expect(store.get<List<dynamic>>('detailCardOrder'), isNull);
       expect(store.get<bool>('recordHistory'), isFalse);
     },

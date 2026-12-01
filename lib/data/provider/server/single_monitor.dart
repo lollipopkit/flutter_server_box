@@ -32,9 +32,6 @@ mixin _MonitorStatus on _ScriptStatus {
     final sid = spi.id;
 
     if (!_beginRefresh(spi)) return;
-    if (state.conn < ServerConn.connecting) {
-      updateConnection(ServerConn.connecting);
-    }
     if (state.conn != ServerConn.finished) {
       updateConnection(ServerConn.loading);
     }

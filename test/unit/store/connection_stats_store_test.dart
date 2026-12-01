@@ -31,7 +31,7 @@ void main() {
       "('s0', 's0', '10.0.1.0'), ('s1', 's1', '10.0.1.1'), "
       "('s2', 's2', '10.0.1.2'), ('s3', 's3', '10.0.1.3');",
     );
-    store = ConnectionStatsStore.instance;
+    store = ConnectionStatsStore();
     store.init();
   });
 

@@ -151,6 +151,16 @@ extension VirtErrUi on VirtErr {
   }
 }
 
+/// Reports a virtualization action failure consistently across virt pages.
+void toastVirtError(Object e, StackTrace s, String label) {
+  if (e is VirtErr) {
+    Toast.error(e.title, body: e.detail);
+    return;
+  }
+  Loggers.app.warning(label, e, s);
+  Toast.error(libL10n.fail, body: '$e');
+}
+
 /// A dot in a state's colour, the mark a guest carries in every list.
 class VirtStateDot extends StatelessWidget {
   const VirtStateDot(this.state, {super.key, this.size = 7});

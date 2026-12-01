@@ -212,6 +212,25 @@ void main() {
       queueWidgetRevoke: (spi) => queued.add('widget ${spi.id}'),
     );
     expect(queued, isEmpty);
+
+    // Turning off Monitor (while preserving its saved config) revokes tokens
+    // and excludes the server from token reuse.
+    final disabled = old.copyWith(monitorEnabled: false);
+    revokeScopedTokensLeftBehind(
+      old,
+      disabled,
+      queueWatchRevoke: (spi) => queued.add('watch ${spi.id}'),
+      queueWidgetRevoke: (spi) => queued.add('widget ${spi.id}'),
+    );
+    expect(queued, ['watch s1', 'widget s1']);
+
+    final reusable = reusableScopedTokens(
+      serverIds: const ['s1'],
+      lookup: (_) => disabled,
+      existing: {'s1': tok('live-token')},
+      now: DateTime.utc(2026, 1, 1),
+    );
+    expect(reusable, isEmpty);
   });
 
   group('what a widget is told about a server', () {

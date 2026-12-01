@@ -5,7 +5,6 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/virt/virt.dart';
 import 'package:server_box/data/model/virt/virt_create.dart';
 import 'package:server_box/data/model/virt/virt_hardware.dart';
@@ -833,11 +832,8 @@ class _VirtPoolViewState extends ConsumerState<VirtPoolView>
           iso ? l10n.virtVolInserted(guest.name) : l10n.virtVolAttached(guest.name),
         );
       }
-    } on VirtErr catch (e) {
-      Toast.error(e.title, body: e.detail);
     } catch (e, s) {
-      Loggers.app.warning('Virtualization attach', e, s);
-      Toast.error(libL10n.fail, body: '$e');
+      toastVirtError(e, s, 'Virtualization attach');
     } finally {
       if (mounted) setState(() => _working.remove(v.id));
     }
@@ -995,11 +991,8 @@ class _VirtPoolViewState extends ConsumerState<VirtPoolView>
       } else {
         Toast.info(libL10n.cancelled);
       }
-    } on VirtErr catch (e) {
-      Toast.error(e.title, body: e.detail);
     } catch (e, s) {
-      Loggers.app.warning('Virtualization upload', e, s);
-      Toast.error(libL10n.fail, body: '$e');
+      toastVirtError(e, s, 'Virtualization upload');
     }
   }
 
@@ -1249,11 +1242,8 @@ class _VirtPoolCreateViewState extends ConsumerState<VirtPoolCreateView>
       if (!mounted) return;
       Toast.success(libL10n.success);
       widget.onCreated(pve ? '${change.node}/${change.name}' : change.name);
-    } on VirtErr catch (e) {
-      Toast.error(e.title, body: e.detail);
     } catch (e, s) {
-      Loggers.app.warning('Virtualization new pool', e, s);
-      Toast.error(libL10n.fail, body: '$e');
+      toastVirtError(e, s, 'Virtualization new pool');
     } finally {
       if (mounted) setState(() => _creating = false);
     }

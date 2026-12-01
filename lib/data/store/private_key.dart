@@ -12,8 +12,6 @@ import 'package:sqlite3/sqlite3.dart';
 class PrivateKeyStore extends EntityStore<PrivateKeyInfo> {
   PrivateKeyStore();
 
-  static final instance = PrivateKeyStore();
-
   @override
   String get table => 'private_key';
 

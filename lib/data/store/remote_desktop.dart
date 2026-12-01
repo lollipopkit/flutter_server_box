@@ -6,8 +6,6 @@ import 'package:sqlite3/sqlite3.dart';
 class RemoteDesktopStore extends EntityStore<RemoteDesktopProfile> {
   RemoteDesktopStore();
 
-  static final instance = RemoteDesktopStore();
-
   @override
   String get table => 'remote_desktop_profile';
 

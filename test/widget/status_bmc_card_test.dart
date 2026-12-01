@@ -61,7 +61,7 @@ void main() {
       ServerStore(bmcTargets: Stores.bmcTarget),
     );
     getIt.registerSingleton<PveStore>(PveStore());
-    getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore.instance);
+    getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore());
     getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
 
     Stores.setting.serverStatusUpdateInterval.put(0);

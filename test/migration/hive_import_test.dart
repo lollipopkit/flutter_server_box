@@ -368,8 +368,8 @@ void main() {
       () async {
     // Build the SQLite side without running the import yet, so a trigger can
     // model a transient destination failure during the first import.
-    getIt.registerLazySingleton<SettingStore>(() => SettingStore.instance);
-    getIt.registerLazySingleton<HistoryStore>(() => HistoryStore.instance);
+    getIt.registerLazySingleton<SettingStore>(() => SettingStore());
+    getIt.registerLazySingleton<HistoryStore>(() => HistoryStore());
     await Stores.setting.init();
     await Stores.history.init();
     await createTables(SqliteDb.instance);

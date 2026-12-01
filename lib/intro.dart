@@ -11,8 +11,6 @@ final class _IntroPage extends StatelessWidget {
 
   final List<IntroPageBuilder> pages;
 
-  static final _setting = Stores.setting;
-
   static const _kHeadPad = EdgeInsets.symmetric(horizontal: 13);
 
   /// Every step there is, in the order they are shown.
@@ -43,7 +41,8 @@ final class _IntroPage extends StatelessWidget {
   // — When a step applies ————————————————————————————————————————————
 
   /// Nothing has ever completed the intro on this install.
-  static Future<bool> _isFirstLaunch() async => _setting.introVer.fetch() == 0;
+  static Future<bool> _isFirstLaunch() async =>
+      Stores.setting.introVer.fetch() == 0;
 
   /// The user has not seen the current diagnostics arrangement.
   ///
@@ -53,7 +52,7 @@ final class _IntroPage extends StatelessWidget {
   /// `SENTRY_DSN`), where every level behaves the same.
   static Future<bool> _needsDiagnosticsConsent() async {
     if (!DiagnosticsUpload.availableInBuild) return false;
-    return _setting.diagnosticsConsentVer.fetch() < kDiagnosticsConsentVer;
+    return Stores.setting.diagnosticsConsentVer.fetch() < kDiagnosticsConsentVer;
   }
 
   /// A first launch, on a device with something to discover.
@@ -81,15 +80,16 @@ final class _IntroPage extends StatelessWidget {
   }
 
   static void _onDone(BuildContext ctx) {
+    final setting = Stores.setting;
     SqliteStore.transact(() {
-      _setting.introVer.putSync(BuildData.build);
-      final lastVer = _setting.lastVer;
+      setting.introVer.putSync(BuildData.build);
+      final lastVer = setting.lastVer;
       if (lastVer.fetch() == 0) lastVer.putSync(BuildData.build);
       // Written here rather than on the page itself, so that leaving the intro
       // without reaching the end counts as unanswered and asks again. Only in
       // a build that shows the page.
       if (DiagnosticsUpload.availableInBuild) {
-        _setting.diagnosticsConsentVer.putSync(kDiagnosticsConsentVer);
+        setting.diagnosticsConsentVer.putSync(kDiagnosticsConsentVer);
       }
     });
     // Nothing has been uploaded before this point: `DiagnosticsUpload.sync`

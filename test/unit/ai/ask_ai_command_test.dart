@@ -55,5 +55,20 @@ void main() {
       expect(call.risk, AskAiCommandRisk.destructive);
       expect(call.claimedEffect, LlmEffect.danger);
     });
+
+    test('configured local server raises read-only command to change', () {
+      final call = AskAiCommand.fromToolCall(
+        id: 'c-local',
+        name: 'run_shell_command',
+        args: const {
+          'server_id': 'my-mac',
+          'command': 'ls',
+          'safe_to_run': true,
+        },
+        targetIsLocal: true,
+      );
+      expect(call.onThisDevice, isTrue);
+      expect(call.claimedEffect, LlmEffect.change);
+    });
   });
 }

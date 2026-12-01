@@ -463,11 +463,8 @@ class _VirtBackupJobViewState extends ConsumerState<VirtBackupJobView>
       );
       Toast.success(l10n.virtBackupJobSaved);
       if (_isNew && mounted) widget.onDeleted?.call();
-    } on VirtErr catch (e) {
-      Toast.error(e.title, body: e.detail);
     } catch (e, s) {
-      Loggers.app.warning('Virtualization backup job', e, s);
-      Toast.error(libL10n.fail, body: '$e');
+      toastVirtError(e, s, 'Virtualization backup job');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -483,11 +480,8 @@ class _VirtBackupJobViewState extends ConsumerState<VirtBackupJobView>
       await _notifier.deleteBackupJob(job);
       Toast.success(l10n.virtBackupJobDeleted);
       widget.onDeleted?.call();
-    } on VirtErr catch (e) {
-      Toast.error(e.title, body: e.detail);
     } catch (e, s) {
-      Loggers.app.warning('Virtualizing backup job delete', e, s);
-      Toast.error(libL10n.fail, body: '$e');
+      toastVirtError(e, s, 'Virtualization backup job delete');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -504,11 +498,8 @@ class _VirtBackupJobViewState extends ConsumerState<VirtBackupJobView>
     try {
       await _notifier.runBackupJob(job);
       Toast.success(l10n.virtBackupJobStarted);
-    } on VirtErr catch (e) {
-      Toast.error(e.title, body: e.detail);
     } catch (e, s) {
-      Loggers.app.warning('Virtualization backup job run', e, s);
-      Toast.error(libL10n.fail, body: '$e');
+      toastVirtError(e, s, 'Virtualization backup job run');
     } finally {
       if (mounted) setState(() => _saving = false);
     }

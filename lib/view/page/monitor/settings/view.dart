@@ -98,7 +98,8 @@ final class MonitorSettingsView extends StatefulWidget {
 }
 
 final class _MonitorSettingsViewState extends State<MonitorSettingsView> {
-  late var _client = MonitorHttpClient(widget.monitor);
+  late var _lease = MonitorClientLease(widget.monitor);
+  MonitorHttpClient get _client => _lease.client;
 
   /// Bumped by every [_load]. An answer that comes back from an earlier one —
   /// after the credential was edited under this view, which the tab's key does
@@ -207,8 +208,8 @@ final class _MonitorSettingsViewState extends State<MonitorSettingsView> {
   void didUpdateWidget(covariant MonitorSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.monitor == oldWidget.monitor) return;
-    _client.dispose();
-    _client = MonitorHttpClient(widget.monitor);
+    _lease.release();
+    _lease = MonitorClientLease(widget.monitor);
     Future.microtask(_load);
   }
 
@@ -226,7 +227,7 @@ final class _MonitorSettingsViewState extends State<MonitorSettingsView> {
     ]) {
       ctrl.dispose();
     }
-    _client.dispose();
+    _lease.release();
     super.dispose();
   }
 
@@ -758,8 +759,8 @@ extension on _MonitorSettingsViewState {
     if (!mounted) return;
     // The session this view holds logged in with the old one, and logs in
     // again when it expires.
-    _client.dispose();
-    _client = MonitorHttpClient(widget.monitor.withPwd(next));
+    _lease.release();
+    _lease = MonitorClientLease(widget.monitor.withPwd(next));
     // Not a success when the app still holds the old password: the agent has
     // the new one, and the next login from here would fail.
     if (saved) {

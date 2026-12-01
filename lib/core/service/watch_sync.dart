@@ -289,7 +289,7 @@ final class WatchSync {
     );
     for (final entry in reusable.entries) {
       final spi = Stores.server.fetchOneRaw(entry.key);
-      final monitor = spi?.monitor;
+      final monitor = spi?.monitorOn;
       if (spi == null || monitor == null) continue;
       final slot = _slot(entry.key);
       // Do not overwrite a slot that has already started revoking or minting.
@@ -523,7 +523,7 @@ final class WatchSync {
       if (_issueToken case final issueToken?) {
         return await issueToken(spi, endpoint);
       }
-      final monitor = spi.monitor;
+      final monitor = spi.monitorOn;
       if (monitor == null) return null;
       final client = MonitorHttpClient(monitor);
       try {
@@ -692,7 +692,7 @@ final class WatchSync {
     final servers = <Map<String, dynamic>>[];
     for (final id in selectedIds) {
       final spi = lookup(id);
-      final monitor = spi?.monitor;
+      final monitor = spi?.monitorOn;
       if (spi == null || monitor == null) continue;
       final token = tokens[id];
       if (token == null || token.isEmpty) continue;

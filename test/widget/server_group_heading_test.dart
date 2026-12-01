@@ -37,7 +37,7 @@ void main() {
     getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
     getIt.registerSingleton<ServerStore>(ServerStore());
     getIt.registerSingleton<ConnectionStatsStore>(
-      ConnectionStatsStore.instance,
+      ConnectionStatsStore(),
     );
     getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     Stores.setting.serverStatusUpdateInterval.put(0);

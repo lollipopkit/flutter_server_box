@@ -31,7 +31,7 @@ class AiEndpointVersionMigration extends SettingsMigration {
 
   @override
   void applySync() {
-    final store = SettingStore.instance;
+    final store = SettingStore.resolve();
     final raw = store.get<Object>(key);
     if (raw is! Map) return;
 

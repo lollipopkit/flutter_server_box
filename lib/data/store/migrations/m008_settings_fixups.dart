@@ -58,7 +58,7 @@ class SettingsFixupsMigration extends SettingsMigration {
   /// Runs the conversion inside a caller-owned SQLite transaction.
   @override
   void applySync() {
-    final store = SettingStore.instance;
+    final store = SettingStore.resolve();
     _migrateSshConnectionMode(store);
     _migrateHomeTabsAgent(store);
   }

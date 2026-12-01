@@ -643,7 +643,7 @@ extension _Actions on _SSHTabPageState {
     icon: Icons.auto_awesome,
     label: l10n.askAi,
     onTap: () =>
-        _sessions.current?.data.pageKey.currentState?.openAgentFromToolbar(),
+        _sessions.current?.data.pageKey.currentState?.openAgent(),
   );
 
   /// Shows and hides the server's readings under the terminal: the setting,
@@ -713,18 +713,18 @@ extension _Actions on _SSHTabPageState {
   }
 
   /// Re-establishes the link of the terminal on screen, for one that looks
-  /// alive and is not; see [SSHPageState.reconnectFromToolbar].
+  /// alive and is not; see [SSHPageState.reconnect].
   BarAction get _reconnectAction => BarAction(
     icon: Icons.refresh,
     label: l10n.reconnect,
-    onTap: () => _sessions.current?.data.pageKey.currentState?.reconnectFromToolbar(),
+    onTap: () => _sessions.current?.data.pageKey.currentState?.reconnect(),
   );
 
   BarAction get _snippetAction => BarAction(
     icon: Icons.code,
     label: libL10n.snippet,
     onTap: () =>
-        _sessions.current?.data.pageKey.currentState?.pickSnippetFromToolbar(),
+        _sessions.current?.data.pageKey.currentState?.pickSnippet(),
   );
 
   BarAction get _textViewAction => BarAction(

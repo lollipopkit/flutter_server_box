@@ -3,6 +3,7 @@ import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
 import 'package:flutter/foundation.dart';
 import 'package:server_box/data/store/benchmark.dart';
 import 'package:server_box/data/store/picked_files.dart';
+import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_skills.dart';
 import 'package:server_box/data/store/sync_themes.dart';
@@ -47,17 +48,26 @@ enum SyncCategory {
   /// said.
   SyncGroup get group => _groups[this]!;
 
-  static final _groups = {
-    for (final cat in values)
-      cat: SyncGroup(
-        name: cat.name,
-        pref: cat.pref,
-        collections: {for (final MapEntry(:key, :value) in _byCollection.entries) if (value == cat) key},
-        // Passphrases also need this device to keep them.
-        also: [if (cat == passphrases) Stores.setting.rememberKeyPassphrase.listenable()],
-        extra: cat == passphrases ? () => Stores.setting.rememberKeyPassphrase.fetch() : null,
-      ),
-  };
+  static SettingStore? _groupsSetting;
+  static Map<SyncCategory, SyncGroup>? _groupsCache;
+
+  static Map<SyncCategory, SyncGroup> get _groups {
+    final setting = Stores.setting;
+    final cached = _groupsCache;
+    if (cached != null && identical(_groupsSetting, setting)) return cached;
+    _groupsSetting = setting;
+    return _groupsCache = {
+      for (final cat in values)
+        cat: SyncGroup(
+          name: cat.name,
+          pref: cat.pref,
+          collections: {for (final MapEntry(:key, :value) in _byCollection.entries) if (value == cat) key},
+          // Passphrases also need this device to keep them.
+          also: [if (cat == passphrases) setting.rememberKeyPassphrase.listenable()],
+          extra: cat == passphrases ? () => setting.rememberKeyPassphrase.fetch() : null,
+        ),
+    };
+  }
 
   /// Whether this device syncs it now.
   bool get on => group.on;
@@ -74,15 +84,16 @@ enum SyncCategory {
   static void define() => SyncGroups.define([for (final cat in values) cat.group]);
 
   static final _byCollection = <String, SyncCategory>{
-    'kv:${Stores.setting.name}': settings,
+    'kv:setting': settings,
     SyncThemes.c: settings,
     PickedFiles.c: files,
     SyncSkills.c: files,
     BenchmarkStore.c: benchmarks,
     for (final store in [LlmStores.llm, LlmStores.tool, LlmStores.memory]) 'kv:${store.name}': ai,
-    for (final store in [LlmStores.credential, LlmStores.mcpSecret, Stores.sudoPassword, Stores.syncRemote])
-      'kv:${store.name}': secrets,
-    'kv:${Stores.keyPassphrase.name}': passphrases,
+    for (final store in [LlmStores.credential, LlmStores.mcpSecret]) 'kv:${store.name}': secrets,
+    'kv:sudoPassword': secrets,
+    'kv:syncRemote': secrets,
+    'kv:keyPassphrase': passphrases,
   };
 
   /// The categories this device syncs now.
