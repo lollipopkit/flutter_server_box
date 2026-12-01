@@ -32,7 +32,7 @@ class VirtKeyRowsMigration extends SettingsMigration {
   /// Runs the conversion inside a caller-owned SQLite transaction.
   @override
   void applySync() {
-    final store = SettingStore.instance;
+    final store = SettingStore.resolve();
     // Already converted, or set by hand since. A second pass is what a process
     // stopped between this returning and the version being recorded comes back
     // to, and without this it would put the count back to 1 over whatever the

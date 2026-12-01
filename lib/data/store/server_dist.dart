@@ -17,8 +17,6 @@ import 'package:sqlite3/sqlite3.dart';
 class ServerDistStore {
   ServerDistStore([this._table = 'server_dist']);
 
-  static final instance = ServerDistStore();
-
   final String _table;
 
   Database get _db => SqliteDb.instance;

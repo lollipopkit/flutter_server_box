@@ -24,8 +24,8 @@ void main() {
     // a test the same way they need one on a device.
     SharedPreferences.setMockInitialValues({});
     await PrefStore.shared.init();
-    SettingStore.instance.watchLegacyUrls.put([]);
-    SettingStore.instance.legacyStatusNoticePending.put(false);
+    SettingStore().watchLegacyUrls.put([]);
+    SettingStore().legacyStatusNoticePending.put(false);
     for (final key in PrefStore.shared.keys().toList()) {
       if (key.startsWith(LegacyStatusUrlsMigration.androidWidgetPrefix)) {
         await PrefStore.shared.remove(key);
@@ -34,10 +34,10 @@ void main() {
   });
   tearDown(closeTestDb);
 
-  bool notice() => SettingStore.instance.legacyStatusNoticePending.fetch();
+  bool notice() => SettingStore().legacyStatusNoticePending.fetch();
 
   test('a watch configured with status URLs is told', () async {
-    SettingStore.instance.watchLegacyUrls.put([
+    SettingStore().watchLegacyUrls.put([
       'http://10.0.0.2:3770/status',
     ]);
 
@@ -50,13 +50,13 @@ void main() {
     // A bare address cannot reach the authenticated API — the login it would
     // need is exactly what these existed to avoid needing. Keeping them would
     // leave the app syncing and backing up a setting with no reader.
-    SettingStore.instance.watchLegacyUrls.put([
+    SettingStore().watchLegacyUrls.put([
       'http://10.0.0.2:3770/status',
     ]);
 
     await const LegacyStatusUrlsMigration().apply();
 
-    expect(SettingStore.instance.watchLegacyUrls.fetch(), isEmpty);
+    expect(SettingStore().watchLegacyUrls.fetch(), isEmpty);
   });
 
   test('an Android widget configured with a status URL is told', () async {
@@ -103,7 +103,7 @@ void main() {
     // partway means the whole thing runs again — this time with the URLs
     // already cleared. The flag it set the first time must survive that, or
     // the interruption is what decides whether the user is ever told.
-    SettingStore.instance.watchLegacyUrls.put([
+    SettingStore().watchLegacyUrls.put([
       'http://10.0.0.2:3770/status',
     ]);
 

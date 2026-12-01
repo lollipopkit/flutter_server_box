@@ -158,7 +158,7 @@ class ServicesNotifier extends _$ServicesNotifier {
           .ensureExec();
       return await manager.recentLog(exec, unit, lines: lines);
     } catch (e, s) {
-      dprint('Service log', e, s);
+      Loggers.app.warning('Service log', e, s);
       return null;
     }
   }
@@ -213,7 +213,7 @@ class ServicesNotifier extends _$ServicesNotifier {
     try {
       exec = await ref.read(serverProvider(_spi.id).notifier).ensureExec();
     } catch (e, s) {
-      dprint('Services exec', e, s);
+      Loggers.app.warning('Services exec', e, s);
       if (!ref.mounted) return;
       state = state.copyWith(
         isBusy: false,
@@ -265,7 +265,7 @@ class ServicesNotifier extends _$ServicesNotifier {
         failure: null,
       );
     } catch (e, s) {
-      dprint('Services refresh', e, s);
+      Loggers.app.warning('Services refresh', e, s);
       if (!ref.mounted) return;
       state = state.copyWith(
         units: const [],

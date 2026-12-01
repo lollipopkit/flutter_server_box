@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/server/sudo_error.dart';
+import 'package:server_box/data/store/secret.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 
 import '../helpers/test_db.dart';
@@ -13,9 +15,13 @@ import '../helpers/test_db.dart';
 void main() {
   setUp(() async {
     await openTestDb();
+    getIt.registerSingleton<SudoPasswordStore>(SudoPasswordStore());
     SudoPassword.forget('s');
   });
-  tearDown(closeTestDb);
+  tearDown(() async {
+    await getIt.reset();
+    await closeTestDb();
+  });
 
   late BuildContext ctx;
   Future<void> pump(WidgetTester tester) => tester.pumpWidget(

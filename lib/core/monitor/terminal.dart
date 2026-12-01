@@ -66,13 +66,19 @@ class MonitorShellBackend implements ShellBackend {
         message: 'Monitor terminal backend is closed',
       );
     }
+    _session?.close();
     final session = MonitorShellSession._(
-      MonitorHttpClient(monitor),
+      MonitorClientLease(monitor),
       cols: width,
       rows: height,
     );
     _session = session;
-    await session._start();
+    try {
+      await session._start();
+    } catch (_) {
+      if (identical(_session, session)) _session = null;
+      rethrow;
+    }
     return session;
   }
 
@@ -109,7 +115,7 @@ class MonitorShellBackend implements ShellBackend {
 
 /// One PTY on the agent, kept alive across reconnects.
 class MonitorShellSession implements ShellSession {
-  MonitorShellSession._(this._client, {required this._cols, required this._rows});
+  MonitorShellSession._(this._lease, {required this._cols, required this._rows});
 
   /// Missing this much heartbeat means the link is gone. The agent sends one
   /// every 15s; three misses rather than one, so a stalled radio isn't
@@ -124,7 +130,7 @@ class MonitorShellSession implements ShellSession {
   /// screen isn't a silent mix of old and new output.
   static const _reset = [0x1b, 0x63];
 
-  final MonitorHttpClient _client;
+  final MonitorClientLease _lease;
 
   final _output = StreamController<Uint8List>.broadcast();
   final _done = Completer<void>();
@@ -162,22 +168,37 @@ class MonitorShellSession implements ShellSession {
   Future<void> _start() async {
     final ready = Completer<void>();
     _ready = ready;
-    await _connect();
-    await ready.future.timeout(
-      const Duration(seconds: 20),
-      onTimeout: () {
-        close();
-        throw const MonitorHttpErr(
-          type: MonitorHttpErrType.net,
-          message: 'The Monitor did not open a shell in time',
-        );
-      },
-    );
+    // Observe readiness errors before awaiting `_connect()` so a concurrent
+    // `close()`/`_finish()` while connecting never leaves an unhandled error on
+    // `ready.future`.
+    unawaited(ready.future.then((_) {}, onError: (_) {}));
+    try {
+      await _connect();
+    } catch (_) {
+      _ready = null;
+      _finish();
+      rethrow;
+    }
+    try {
+      await ready.future.timeout(
+        const Duration(seconds: 20),
+        onTimeout: () {
+          close();
+          throw const MonitorHttpErr(
+            type: MonitorHttpErrType.net,
+            message: 'The Monitor did not open a shell in time',
+          );
+        },
+      );
+    } catch (_) {
+      _finish();
+      rethrow;
+    }
   }
 
   Future<void> _connect() async {
     if (_finished) return;
-    final socket = await _client.openTerminal();
+    final socket = await _lease.client.openTerminal();
     if (_finished) {
       unawaited(socket.close());
       return;
@@ -408,7 +429,7 @@ class MonitorShellSession implements ShellSession {
     );
     _ready = null;
     unawaited(_output.close());
-    _client.dispose();
+    _lease.release();
     if (!_done.isCompleted) _done.complete();
   }
 }

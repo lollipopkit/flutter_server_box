@@ -92,21 +92,12 @@ class ServerSortOrder {
 
   /// How the list under [tag] is ordered. The empty tag is "all".
   ///
-  /// Per tag for the reason the density is — see
-  /// `SettingStore.serverListSort`. An install that chose before this was per
-  /// tag has its one answer read as the answer for "all", which is the list it
-  /// was looking at when it chose.
+  /// Per tag for the reason the density is — see `SettingStore.serverListSort`.
   static ServerSortOrder of(String tag) {
     final stored = Stores.setting.serverListSort.fetch()[tag];
     final (name, direction) = switch (stored?.split(':')) {
       [final name] => (name, null),
       [final name, final direction] => (name, direction),
-      // TODO: the pair below is the pre-per-tag setting, kept only as the
-      // default for "all". Delete it, and this branch, 5 releases after v1.0.1574.
-      _ when tag.isEmpty => (
-        Stores.setting.serverPageSortBy.fetch(),
-        Stores.setting.serverPageSortAsc.fetch() ? 'asc' : 'desc',
-      ),
       _ => (null, null),
     };
 

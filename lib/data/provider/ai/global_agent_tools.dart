@@ -765,13 +765,7 @@ class GlobalAgentToolService {
   ///
   /// No SSH client. The file tools do not need one here: they are `dart:io`
   /// against a path resolved through [LocalExec.hostPathOf].
-  AgentShellHandle _thisDevice() {
-    final exec = LocalExec.forThisDevice();
-    if (exec == null) {
-      throw LlmException(
-        'This build cannot run commands on the device it is installed on.',
-      );
-    }
+  void _requireLocalExecConsent() {
     if (!Stores.setting.agentLocalExec.fetch()) {
       throw LlmException(
         'Running commands on this device is turned off. The user can enable '
@@ -779,6 +773,16 @@ class GlobalAgentToolService {
         'they decline.',
       );
     }
+  }
+
+  AgentShellHandle _thisDevice() {
+    final exec = LocalExec.forThisDevice();
+    if (exec == null) {
+      throw LlmException(
+        'This build cannot run commands on the device it is installed on.',
+      );
+    }
+    _requireLocalExecConsent();
     // On the two platforms with a userland the local target is that userland or
     // it is nothing. Android's host shell is toybox running as the app, next to
     // its stores and its keys; iOS has no host shell at all. The guest is a
@@ -853,6 +857,9 @@ class GlobalAgentToolService {
   Future<AgentShellHandle> _connectedServer(String serverId) async {
     final state = _server(serverId);
     final spi = state.spi;
+    if (spi.local) {
+      _requireLocalExecConsent();
+    }
     final existing = state.client;
     if (existing != null && !existing.isClosed) {
       return (

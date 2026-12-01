@@ -208,7 +208,7 @@ CREATE TABLE IF NOT EXISTS server_pve (
   }
 
   void _addTab() {
-    final setting = SettingStore.instance;
+    final setting = SettingStore.resolve();
     final raw = setting.get<Object>(homeTabsKey);
     if (raw is! List || raw.contains(virtTab) || raw.length >= barRoom) {
       return;

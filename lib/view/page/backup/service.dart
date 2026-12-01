@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/app/bak/backup_reader.dart';
 import 'package:server_box/view/page/backup/source.dart';
@@ -14,6 +15,8 @@ import 'package:server_box/view/page/backup/source.dart';
 class BackupService {
   /// Creates a backup and writes it to [source].
   static Future<void> backup(BuildContext context, BackupSource source) async {
+    if (!await AppAuth.confirm()) return;
+    if (!context.mounted) return;
     // The destination's kind, never its address or its credentials. Whether a
     // backup is encrypted is the other half: an unencrypted one going to a
     // third party is the case worth being able to count.

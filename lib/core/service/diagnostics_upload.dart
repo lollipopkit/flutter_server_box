@@ -186,23 +186,6 @@ abstract final class DiagnosticsUpload {
     }
   }
 
-  /// [scrub], with what this install currently knows to be the user's — or
-  /// null, which drops the event.
-  ///
-  /// Read per event rather than kept: a server added since launch is one whose
-  /// name would otherwise still go out. It is a store read on the way to the
-  /// network, which is not a hot path — an event is a crash.
-  ///
-  /// **An event this cannot promise to have scrubbed does not go.** The
-  /// records are the whole of what separates a report from a disclosure, so
-  /// sending one without them would upload an unaudited string on the single
-  /// path where nothing was able to check it. The failure is narrow — an error
-  /// raised from an isolate that never opened a store, or while the app is
-  /// coming down — and what is given up is one report, while the error is
-  /// still written to the on-device log by the sink beside this one.
-  ///
-  /// An install with *no servers* is not this case. It has nothing to
-  /// substitute, and its events go as they are.
   /// Groups a [RangeError] by where it was thrown rather than by its text.
   ///
   /// The message carries the bad value and the bounds, and GlitchTip groups an
@@ -227,6 +210,23 @@ abstract final class DiagnosticsUpload {
     return event;
   }
 
+  /// [scrub], with what this install currently knows to be the user's — or
+  /// null, which drops the event.
+  ///
+  /// Read per event rather than kept: a server added since launch is one whose
+  /// name would otherwise still go out. It is a store read on the way to the
+  /// network, which is not a hot path — an event is a crash.
+  ///
+  /// **An event this cannot promise to have scrubbed does not go.** The
+  /// records are the whole of what separates a report from a disclosure, so
+  /// sending one without them would upload an unaudited string on the single
+  /// path where nothing was able to check it. The failure is narrow — an error
+  /// raised from an isolate that never opened a store, or while the app is
+  /// coming down — and what is given up is one report, while the error is
+  /// still written to the on-device log by the sink beside this one.
+  ///
+  /// An install with *no servers* is not this case. It has nothing to
+  /// substitute, and its events go as they are.
   @visibleForTesting
   static sentry.SentryEvent? scrubWithStoredIdentifiers(
     sentry.SentryEvent event,

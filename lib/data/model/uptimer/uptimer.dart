@@ -116,7 +116,7 @@ Map<String, String>? _asStringMapOrNull(Object? v) {
 @immutable
 final class UptimerHeartbeat {
   final int checkedAt;
-  final String status;
+  final UptimerMonitorStatus status;
   final int? latencyMs;
 
   const UptimerHeartbeat({
@@ -125,13 +125,13 @@ final class UptimerHeartbeat {
     this.latencyMs,
   });
 
-  bool get isUp => status == 'up';
-  bool get isDown => status == 'down';
+  bool get isUp => status == UptimerMonitorStatus.up;
+  bool get isDown => status == UptimerMonitorStatus.down;
 
   factory UptimerHeartbeat.fromJson(Map<String, dynamic> json) =>
       UptimerHeartbeat(
         checkedAt: _asInt(json['checked_at']),
-        status: (json['status'] as String?) ?? 'unknown',
+        status: UptimerMonitorStatus.fromWire(json['status']),
         latencyMs: _asIntOrNull(json['latency_ms']),
       );
 
@@ -846,7 +846,7 @@ final class UptimerOutagesPage {
 
 @immutable
 final class UptimerTestResult {
-  final String status;
+  final UptimerMonitorStatus status;
   final int? latencyMs;
   final int? httpStatus;
   final String? error;
@@ -860,14 +860,14 @@ final class UptimerTestResult {
     this.attempts = 1,
   });
 
-  bool get isUp => status == 'up';
+  bool get isUp => status == UptimerMonitorStatus.up;
 
   factory UptimerTestResult.fromJson(Map<String, dynamic> json) {
     final raw = json['result'] is Map<String, dynamic>
         ? json['result'] as Map<String, dynamic>
         : json;
     return UptimerTestResult(
-      status: (raw['status'] as String?) ?? 'unknown',
+      status: UptimerMonitorStatus.fromWire(raw['status']),
       latencyMs: _asIntOrNull(raw['latency_ms']),
       httpStatus: _asIntOrNull(raw['http_status']),
       error: _asNonEmptyString(raw['error']),

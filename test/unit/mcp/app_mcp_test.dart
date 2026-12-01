@@ -156,7 +156,7 @@ void main() {
     await initRustLibForTest();
     await openTestDb();
     addTearDown(closeTestDb);
-    getIt.registerSingleton<SettingStore>(SettingStore.instance);
+    getIt.registerSingleton<SettingStore>(SettingStore());
     addTearDown(getIt.unregister<SettingStore>);
     final dir = await Directory.systemTemp.createTemp();
     addTearDown(() => dir.delete(recursive: true));
@@ -185,7 +185,7 @@ void main() {
       await initRustLibForTest();
       await openTestDb();
       addTearDown(closeTestDb);
-      getIt.registerSingleton<SettingStore>(SettingStore.instance);
+      getIt.registerSingleton<SettingStore>(SettingStore());
       addTearDown(getIt.unregister<SettingStore>);
       final dir = await Directory.systemTemp.createTemp();
       addTearDown(() => dir.delete(recursive: true));
@@ -252,7 +252,7 @@ void main() {
     await initRustLibForTest();
     await openTestDb();
     addTearDown(closeTestDb);
-    getIt.registerSingleton<SettingStore>(SettingStore.instance);
+    getIt.registerSingleton<SettingStore>(SettingStore());
     addTearDown(getIt.unregister<SettingStore>);
     final agent = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => agent.close(force: true));

@@ -26,6 +26,7 @@ mixin _LocalStatus on _ScriptStatus {
         LocalServerErrType.unsupported,
         'Local server on ${Pfs.type.name}',
         operation: operation,
+        spi: spi,
         countAttempt: false,
       );
       return;
@@ -47,7 +48,7 @@ mixin _LocalStatus on _ScriptStatus {
     try {
       exec = await ensureScriptExec();
     } catch (e) {
-      _failLocal(LocalServerErrType.writeScript, e, operation: operation);
+      _failLocal(LocalServerErrType.writeScript, e, operation: operation, spi: spi);
       return;
     }
     if (!_isRefreshCurrent(operation, spi)) return;
@@ -75,12 +76,18 @@ mixin _LocalStatus on _ScriptStatus {
       if (!ffi.containsScriptSegment(raw: raw) &&
           _hasEnabledStatusCommands(spi, system)) {
         _forgetInstalledScript(extended: false);
-        throw raw.isEmpty
-            ? 'Empty response from this device'
-            : 'No status segments in response, raw:\n$raw';
+        _failLocal(
+          LocalServerErrType.getStatus,
+          raw.isEmpty
+              ? 'Empty response from this device'
+              : 'No status segments in response, raw:\n$raw',
+          operation: operation,
+          spi: spi,
+        );
+        return;
       }
     } catch (e) {
-      _failLocal(LocalServerErrType.getStatus, e, operation: operation);
+      _failLocal(LocalServerErrType.getStatus, e, operation: operation, spi: spi);
       return;
     }
 
@@ -99,6 +106,7 @@ mixin _LocalStatus on _ScriptStatus {
         LocalServerErrType.getStatus,
         e,
         operation: operation,
+        spi: spi,
         message: 'Parse failed: $e\n\n$raw',
       );
       return;
@@ -134,11 +142,12 @@ mixin _LocalStatus on _ScriptStatus {
     LocalServerErrType type,
     Object e, {
     required int operation,
+    required Spi spi,
     bool countAttempt = true,
     String? message,
   }) {
-    if (!_isRefreshCurrent(operation, state.spi)) return;
-    if (countAttempt) TryLimiter.inc(state.spi.id);
+    if (!ref.mounted || !_isRefreshCurrent(operation, spi)) return;
+    if (countAttempt) TryLimiter.inc(spi.id);
     final err = LocalServerErr(
       type: type,
       // The inner error's own words when it has them, such as the
@@ -146,6 +155,6 @@ mixin _LocalStatus on _ScriptStatus {
       message: message ?? (e is Err ? e.message : null) ?? e.toString(),
     );
     _setFailedState(_copyStatus(state.status, err: err, setErr: true));
-    Loggers.app.warning('Local ${state.spi.name}', err);
+    Loggers.app.warning('Local ${spi.name}', err);
   }
 }

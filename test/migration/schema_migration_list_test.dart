@@ -119,7 +119,7 @@ void main() {
       // install is at. Checked only where the walk crosses it, an install
       // already past that point launches and says nothing — and the step that
       // lost the collision never ran on any of the installs that needed it.
-      SettingStore.instance.schemaVersion.put(SchemaVersion.current);
+      SettingStore().schemaVersion.put(SchemaVersion.current);
 
       expect(
         () => SchemaVersion.migrate(const [_Noop(4), _Noop(4)]),
@@ -128,7 +128,7 @@ void main() {
     });
 
     test('refuses a version with no step, as it did before', () {
-      SettingStore.instance.schemaVersion.put(SchemaVersion.hiveImportProduces);
+      SettingStore().schemaVersion.put(SchemaVersion.hiveImportProduces);
 
       expect(
         () => SchemaVersion.migrate(const [
@@ -139,7 +139,7 @@ void main() {
     });
 
     test('refuses data written by a build newer than this one', () {
-      SettingStore.instance.schemaVersion.put(SchemaVersion.current + 1);
+      SettingStore().schemaVersion.put(SchemaVersion.current + 1);
 
       expect(
         () => SchemaVersion.migrate(kSchemaMigrations),
@@ -148,8 +148,8 @@ void main() {
     });
 
     test('refuses it when the newer build names a reader above this one', () {
-      SettingStore.instance.schemaVersion.put(SchemaVersion.current + 2);
-      SettingStore.instance.schemaMinReader.put(SchemaVersion.current + 1);
+      SettingStore().schemaVersion.put(SchemaVersion.current + 2);
+      SettingStore().schemaMinReader.put(SchemaVersion.current + 1);
 
       expect(
         () => SchemaVersion.migrate(kSchemaMigrations),
@@ -158,38 +158,38 @@ void main() {
     });
 
     test('opens it, unchanged and not synced, when this build is a reader', () async {
-      SettingStore.instance.schemaVersion.put(SchemaVersion.current + 2);
-      SettingStore.instance.schemaMinReader.put(SchemaVersion.current);
+      SettingStore().schemaVersion.put(SchemaVersion.current + 2);
+      SettingStore().schemaMinReader.put(SchemaVersion.current);
 
       await SchemaVersion.migrate(kSchemaMigrations);
 
       expect(SchemaVersion.readsAhead, isTrue);
       expect(fileLog.on(), isFalse);
       expect(SchemaVersion.stored, SchemaVersion.current + 2);
-      expect(SettingStore.instance.schemaMinReader.fetch(), SchemaVersion.current);
+      expect(SettingStore().schemaMinReader.fetch(), SchemaVersion.current);
     });
 
     test('a run stopped partway leaves no older reader recorded', () async {
       const from = SchemaVersion.current - 1;
-      SettingStore.instance.schemaVersion.put(from);
-      SettingStore.instance.schemaMinReader.put(from);
+      SettingStore().schemaVersion.put(from);
+      SettingStore().schemaMinReader.put(from);
 
       await expectLater(
         SchemaVersion.migrate(const [_Throws(from)]),
         throwsA(isA<StateError>()),
       );
 
-      expect(SettingStore.instance.schemaMinReader.fetch(), 0);
+      expect(SettingStore().schemaMinReader.fetch(), 0);
     });
 
     test('records the oldest reader of what it leaves', () async {
-      SettingStore.instance.schemaVersion.put(SchemaVersion.current);
+      SettingStore().schemaVersion.put(SchemaVersion.current);
 
       await SchemaVersion.migrate(kSchemaMigrations);
 
       expect(SchemaVersion.readsAhead, isFalse);
       expect(
-        SettingStore.instance.schemaMinReader.fetch(),
+        SettingStore().schemaMinReader.fetch(),
         SchemaVersion.minReader(kSchemaMigrations, SchemaVersion.current),
       );
     });

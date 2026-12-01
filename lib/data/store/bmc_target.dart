@@ -8,8 +8,6 @@ import 'package:sqlite3/sqlite3.dart';
 class BmcTargetStore extends EntityStore<BmcTarget> {
   BmcTargetStore();
 
-  static final instance = BmcTargetStore();
-
   @override
   String get table => 'bmc_target';
 

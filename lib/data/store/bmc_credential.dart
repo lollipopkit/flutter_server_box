@@ -10,8 +10,6 @@ import 'package:sqlite3/sqlite3.dart';
 class BmcCredentialStore extends EntityStore<BmcCredential> {
   BmcCredentialStore();
 
-  static final instance = BmcCredentialStore();
-
   @override
   String get table => 'bmc_credential';
 

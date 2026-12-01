@@ -154,11 +154,7 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
         final clipdata = value.text?.trim() ?? '';
         if (clipdata.startsWith('-----BEGIN') && clipdata.endsWith('-----')) {
           if (!mounted || _keyController.text.isNotEmpty) return;
-          try {
-            _keyController.text = clipdata;
-          } catch (_) {
-            // Controller may be disposed if page was popped.
-          }
+          _keyController.text = clipdata;
         }
       });
     }
@@ -494,41 +490,25 @@ extension _Actions on _PrivateKeyEditPageState {
     if (path == null || !mounted) return;
 
     final file = File(path);
-    bool exists;
+    final String content;
     try {
-      exists = await file.exists();
-    } catch (e) {
+      if (!await file.exists()) {
+        if (!mounted) return;
+        Toast.show(libL10n.notExistFmt(path));
+        return;
+      }
+      final size = (await file.stat()).size;
       if (!mounted) return;
-      Toast.error('${libL10n.fail}: $e');
-      return;
-    }
-    if (!mounted) return;
-    if (!exists) {
-      Toast.show(libL10n.notExistFmt(path));
-      return;
-    }
-    int size;
-    try {
-      size = (await file.stat()).size;
-    } catch (e) {
-      if (!mounted) return;
-      Toast.error('${libL10n.fail}: $e');
-      return;
-    }
-    if (!mounted) return;
-    if (size > Miscs.privateKeyMaxSize) {
-      Toast.show(
-        l10n.fileTooLarge(
-          path,
-          size.bytes2Str,
-          Miscs.privateKeyMaxSize.bytes2Str,
-        ),
-      );
-      return;
-    }
-
-    String content;
-    try {
+      if (size > Miscs.privateKeyMaxSize) {
+        Toast.show(
+          l10n.fileTooLarge(
+            path,
+            size.bytes2Str,
+            Miscs.privateKeyMaxSize.bytes2Str,
+          ),
+        );
+        return;
+      }
       content = await file.readAsString();
     } catch (e) {
       if (!mounted) return;
@@ -537,12 +517,8 @@ extension _Actions on _PrivateKeyEditPageState {
     }
     if (!mounted) return;
     // dartssh2 accepts only LF (but not CRLF or CR)
-    try {
-      _keyController.text = standardizePrivateKeyLineSeparators(content.trim());
-      // A key the user picked is theirs to see.
-      _keyShown.value = true;
-    } catch (_) {
-      // Controller disposed.
-    }
+    _keyController.text = standardizePrivateKeyLineSeparators(content.trim());
+    // A key the user picked is theirs to see.
+    _keyShown.value = true;
   }
 }

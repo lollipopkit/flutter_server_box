@@ -656,11 +656,8 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
       await op();
       Toast.success(done);
       return true;
-    } on VirtErr catch (e) {
-      Toast.error(e.title, body: e.detail);
-      return false;
-    } catch (e) {
-      Toast.error(libL10n.fail, body: '$e');
+    } catch (e, s) {
+      toastVirtError(e, s, 'Virtualization backup');
       return false;
     } finally {
       // A view closed while this ran has nothing to show it in, and no

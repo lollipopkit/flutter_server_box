@@ -39,7 +39,7 @@ class KnownHostsToSettingsMigration extends SchemaMigration {
 
   @override
   Future<void> apply() async {
-    final store = SettingStore.instance;
+    final store = SettingStore.resolve();
 
     final rows = _db.select(
       'SELECT server_id, key_type, fingerprint FROM known_host;',

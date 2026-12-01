@@ -34,9 +34,9 @@ const _monitor = UptimerMonitorCard(
   lastCheckedAt: 1700000000,
   lastLatencyMs: 42,
   heartbeats: [
-    UptimerHeartbeat(checkedAt: 1700000000, status: 'up', latencyMs: 42),
-    UptimerHeartbeat(checkedAt: 1699999940, status: 'down', latencyMs: null),
-    UptimerHeartbeat(checkedAt: 1699999880, status: 'up', latencyMs: 39),
+    UptimerHeartbeat(checkedAt: 1700000000, status: UptimerMonitorStatus.up, latencyMs: 42),
+    UptimerHeartbeat(checkedAt: 1699999940, status: UptimerMonitorStatus.down, latencyMs: null),
+    UptimerHeartbeat(checkedAt: 1699999880, status: UptimerMonitorStatus.up, latencyMs: 39),
   ],
   uptime30d: UptimerTotals(
     totalSec: 1000,

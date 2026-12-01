@@ -31,6 +31,7 @@ import 'package:server_box/data/store/history.dart';
 import 'package:server_box/data/store/port_forward.dart';
 import 'package:server_box/data/store/private_key.dart';
 import 'package:server_box/data/store/pve.dart';
+import 'package:server_box/data/store/secret.dart';
 import 'package:server_box/data/store/self_addr.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/server_dist.dart';
@@ -420,11 +421,14 @@ void main() {
     getIt.registerSingleton<SnippetStore>(SnippetStore());
     getIt.registerSingleton<BmcCredentialStore>(BmcCredentialStore());
     getIt.registerSingleton<BmcTargetStore>(BmcTargetStore());
-    getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore.instance);
+    getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore());
     getIt.registerSingleton<SelfAddrStore>(SelfAddrStore('self_addr_test'));
     getIt.registerSingleton<PortForwardStore>(PortForwardStore());
     getIt.registerSingleton<PveStore>(PveStore());
     getIt.registerSingleton<BenchmarkStore>(BenchmarkStore());
+    getIt.registerSingleton<SudoPasswordStore>(SudoPasswordStore());
+    getIt.registerSingleton<KeyPassphraseStore>(KeyPassphraseStore());
+    getIt.registerSingleton<SyncRemoteStore>(SyncRemoteStore());
     // A terminal holds the screen on while it is shown.
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMessageHandler(

@@ -15,9 +15,9 @@ import 'package:sqlite3/sqlite3.dart';
 /// history page and the runner polling one run, so keeping every run of every
 /// server in memory would cost far more than the query it saves.
 class BenchmarkStore {
-  BenchmarkStore([this._table = 'benchmark_run']);
+  static const _defaultTable = 'benchmark_run';
 
-  static final instance = BenchmarkStore();
+  BenchmarkStore([this._table = _defaultTable]);
 
   /// The record kind a finished run syncs as, by its id (`SyncRecorder`).
   /// One running is this device's: its directory is on the server, polled
@@ -143,7 +143,7 @@ class BenchmarkStore {
   void put(BenchmarkRun run) {
     _write(run);
     _prune(run.serverId);
-    if (run.status != BenchmarkStatus.running && _table == instance._table) SyncRecorder.record(c, run.id);
+    if (run.status != BenchmarkStatus.running && _table == _defaultTable) SyncRecorder.record(c, run.id);
   }
 
   void _write(BenchmarkRun run) {
@@ -191,7 +191,7 @@ class BenchmarkStore {
 
   void remove(String id) {
     _db.execute('DELETE FROM $_table WHERE id = ?;', [id]);
-    if (_table == instance._table) SyncRecorder.record(c, id);
+    if (_table == _defaultTable) SyncRecorder.record(c, id);
   }
 
   /// The finished run [id] as an op carries it; null when it is not here.

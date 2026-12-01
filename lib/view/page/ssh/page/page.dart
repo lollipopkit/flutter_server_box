@@ -323,10 +323,10 @@ class SSHPageState extends ConsumerState<SSHPage>
   late final VoidCallback _programStatusListener = _onProgramStatus;
   late final int _sessionStartMs = DateTime.now().millisecondsSinceEpoch;
 
-  Future<void> pickSnippetFromToolbar() => _pickSnippet();
+  Future<void> pickSnippet() => _pickSnippet();
 
-  /// The tab bar's reconnect button; see [reconnect].
-  Future<void> reconnectFromToolbar() => reconnect();
+  /// Re-establishes the link of this terminal session.
+  Future<void> reconnect() => _reconnectUser();
 
   /// The output as plain text, for a screen reader or for selecting by line.
   void openTextView() => TerminalTextPage.route.go(context, _terminal);
@@ -361,7 +361,7 @@ class SSHPageState extends ConsumerState<SSHPage>
     );
   }
 
-  Future<void> openAgentFromToolbar() => _showAskAiPanel();
+  Future<void> openAgent() => _showAskAiPanel();
 
   @override
   void deactivate() {
@@ -925,7 +925,7 @@ class SSHPageState extends ConsumerState<SSHPage>
       // that do not mention a server run here fine — see [_pickSnippet].
       if (widget.args.spi != null)
         IconButton(
-          onPressed: openAgentFromToolbar,
+          onPressed: openAgent,
           tooltip: 'SSH Agent',
           icon: const Icon(Icons.auto_awesome),
         ),

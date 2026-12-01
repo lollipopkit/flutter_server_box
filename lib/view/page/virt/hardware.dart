@@ -1723,10 +1723,8 @@ extension _Actions on _VirtHardwareViewState {
         if (!mounted) return;
         _rebuild(() => _addNet = _nets?.firstOrNull);
       }
-    } on VirtErr catch (e) {
-      Toast.error(e.title, body: e.detail);
-    } catch (e) {
-      Toast.error(libL10n.fail, body: '$e');
+    } catch (e, s) {
+      toastVirtError(e, s, 'Virtualization hardware');
     }
   }
 

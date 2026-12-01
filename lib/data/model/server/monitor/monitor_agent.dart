@@ -30,7 +30,10 @@ final class MonitorAgentFlow {
     createdAt: _time(j['createdAt']) ?? DateTime.fromMillisecondsSinceEpoch(0),
     updatedAt: _time(j['updatedAt']) ?? DateTime.fromMillisecondsSinceEpoch(0),
     finishedAt: _time(j['finishedAt']),
-    waiting: j['waiting'] as String?,
+    waiting: switch (j['waiting']) {
+      final String s => MonitorAgentAsk.of(s),
+      _ => null,
+    },
     model: MonitorAgentModel.maybe(j['model']),
     thinkingLevel: j['thinkingLevel'] as String?,
   );
@@ -48,9 +51,8 @@ final class MonitorAgentFlow {
   final DateTime updatedAt;
   final DateTime? finishedAt;
 
-  /// What it waits on while [status] is waiting: `confirm`, `danger`, `sudo`
-  /// or `clarify`.
-  final String? waiting;
+  /// What it waits on while [status] is waiting.
+  final MonitorAgentAsk? waiting;
 
   /// What its account picked; null is the machine's.
   final MonitorAgentModel? model;
@@ -193,6 +195,23 @@ final class MonitorAgentDetail {
   final MonitorAgentOutput? output;
 }
 
+/// What a waiting agent task asks the account for.
+enum MonitorAgentAsk {
+  confirm,
+  danger,
+  sudo,
+  clarify,
+  unknown;
+
+  static MonitorAgentAsk of(Object? raw) => switch (raw) {
+    'confirm' => confirm,
+    'danger' => danger,
+    'sudo' => sudo,
+    'clarify' => clarify,
+    _ => unknown,
+  };
+}
+
 /// What a task waits on the account for.
 final class MonitorAgentPending {
   const MonitorAgentPending(this.json);
@@ -204,8 +223,8 @@ final class MonitorAgentPending {
   String get id => json['id'] as String;
 
   /// `confirm` (a command, or a plan when [command] is null), `danger`,
-  /// `sudo` or `clarify`.
-  String get kind => json['kind'] as String? ?? '';
+  /// `sudo`, `clarify`, or `unknown`.
+  MonitorAgentAsk get kind => MonitorAgentAsk.of(json['kind']);
   String get toolCallId => json['toolCallId'] as String? ?? '';
   String get title => json['title'] as String? ?? '';
   String? get summary => json['summary'] as String?;

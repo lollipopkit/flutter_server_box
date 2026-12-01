@@ -10,8 +10,6 @@ import 'package:sqlite3/sqlite3.dart';
 class PortForwardStore extends EntityStore<PortForwardConfig> {
   PortForwardStore();
 
-  static final instance = PortForwardStore();
-
   @override
   String get table => 'port_forward';
 

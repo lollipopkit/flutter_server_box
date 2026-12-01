@@ -48,6 +48,7 @@ class AskAiCommand {
     this.rawArguments = '',
     this.modelSafeToRun = false,
     this.modelDestructive = false,
+    this.targetIsLocal = false,
   });
 
   /// The call the model made to tool [name] with [args], as the app reviews
@@ -61,6 +62,7 @@ class AskAiCommand {
     required String id,
     required String name,
     required Map<String, Object?> args,
+    bool targetIsLocal = false,
   }) {
     final command = switch (name) {
       'read_file' || 'write_file' => args['path'],
@@ -81,6 +83,7 @@ class AskAiCommand {
       modelSafeToRun: lenientBool(args['safe_to_run']) ?? false,
       // False when the model left it out; the local list still answers.
       modelDestructive: lenientBool(args['destructive']) ?? false,
+      targetIsLocal: targetIsLocal,
     );
   }
 
@@ -241,9 +244,12 @@ class AskAiCommand {
         : risk;
   }
 
+  /// True when the resolved server target is a configured `Spi.local` server.
+  final bool targetIsLocal;
+
   /// This device holds the app's own stores, the user's keys and their
   /// files: a read-only command there is still one they did not see.
-  bool get onThisDevice => serverId == LocalDevice.id;
+  bool get onThisDevice => serverId == LocalDevice.id || targetIsLocal;
 
   /// What the call is said to do, for the permissions: a read only when the
   /// model calls it safe, nothing about it says otherwise and it is not on

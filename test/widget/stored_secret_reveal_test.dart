@@ -17,6 +17,7 @@ import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/bmc_credential.dart';
 import 'package:server_box/data/store/private_key.dart';
 import 'package:server_box/data/store/pve.dart';
+import 'package:server_box/data/store/secret.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -41,6 +42,7 @@ void main() {
     getIt.registerSingleton<PveStore>(PveStore());
     getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     getIt.registerSingleton<BmcCredentialStore>(BmcCredentialStore());
+    getIt.registerSingleton<SudoPasswordStore>(SudoPasswordStore());
     Stores.setting.useBioAuth.put(true);
     asked = 0;
     auth = AuthResult.success;

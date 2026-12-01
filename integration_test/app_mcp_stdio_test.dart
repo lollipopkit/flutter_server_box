@@ -36,8 +36,8 @@ void main() {
     });
     await openTestDb();
     addTearDown(closeTestDb);
-    getIt.registerSingleton<SettingStore>(SettingStore.instance);
-    getIt.registerSingleton<ServerStore>(ServerStore.instance);
+    getIt.registerSingleton<SettingStore>(SettingStore());
+    getIt.registerSingleton<ServerStore>(ServerStore());
     addTearDown(getIt.unregister<ServerStore>);
     addTearDown(getIt.unregister<SettingStore>);
     const port = int.fromEnvironment('MCP_SSH_PORT');

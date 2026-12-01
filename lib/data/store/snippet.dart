@@ -10,8 +10,6 @@ import 'package:server_box/data/store/entity_store.dart';
 class SnippetStore extends EntityStore<Snippet> {
   SnippetStore();
 
-  static final instance = SnippetStore();
-
   @override
   String get table => 'snippet';
 

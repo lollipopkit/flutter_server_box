@@ -277,7 +277,7 @@ final class WidgetSync {
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final entries = <Map<String, dynamic>>[];
     for (final spi in ordered) {
-      final monitor = spi.monitor;
+      final monitor = spi.monitorOn;
       if (monitor == null) continue;
       final token = tokens[spi.id];
       entries.add({

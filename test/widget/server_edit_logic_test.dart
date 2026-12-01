@@ -13,6 +13,7 @@ import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/pve.dart';
+import 'package:server_box/data/store/secret.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
@@ -25,11 +26,13 @@ void main() {
   // own rather than part of the record the overridden provider persists.
   setUp(() async {
     await openTestDb();
-    if (!getIt.isRegistered<PveStore>()) {
-      getIt.registerSingleton<PveStore>(PveStore());
-    }
+    getIt.registerSingleton<PveStore>(PveStore());
+    getIt.registerSingleton<SudoPasswordStore>(SudoPasswordStore());
   });
-  tearDown(closeTestDb);
+  tearDown(() async {
+    await getIt.reset();
+    await closeTestDb();
+  });
 
   group('Server Edit Page Logic Tests', () {
     testWidgets('server editor preserves combined SSH credentials', (

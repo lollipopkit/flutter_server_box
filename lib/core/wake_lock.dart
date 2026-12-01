@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -9,11 +10,21 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 final class WakeLock {
   WakeLock({required this.general, required this.terminal, required this.apply});
 
-  static final instance = WakeLock(
-    general: Stores.setting.generalWakeLock.listenable(),
-    terminal: Stores.setting.sshWakeLock.listenable(),
-    apply: (held) => unawaited(WakelockPlus.toggle(enable: held)),
-  );
+  static SettingStore? _instanceSetting;
+  static WakeLock? _instance;
+
+  static WakeLock get instance {
+    final setting = Stores.setting;
+    final cached = _instance;
+    if (cached != null && identical(_instanceSetting, setting)) return cached;
+    cached?.stop();
+    _instanceSetting = setting;
+    return _instance = WakeLock(
+      general: setting.generalWakeLock.listenable(),
+      terminal: setting.sshWakeLock.listenable(),
+      apply: (held) => unawaited(WakelockPlus.toggle(enable: held)),
+    );
+  }
 
   final ValueListenable<bool> general;
   final ValueListenable<bool> terminal;

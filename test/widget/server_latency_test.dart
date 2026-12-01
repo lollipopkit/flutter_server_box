@@ -50,7 +50,7 @@ void main() {
     getIt.registerSingleton<PveStore>(PveStore());
     // The list draws what has happened to these machines lately, which is
     // the one thing in the app that records a time.
-    getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore.instance);
+    getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore());
     getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     // 0 is off: a periodic refresh outliving the tree fails the run, and
     // nothing here should reach for a socket.

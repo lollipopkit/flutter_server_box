@@ -32,7 +32,7 @@ class LegacyStatusUrlsMigration extends SchemaMigration {
 
   @override
   Future<void> apply() async {
-    final setting = SettingStore.instance;
+    final setting = SettingStore.resolve();
 
     final hadWatchUrls = setting.watchLegacyUrls.fetch().isNotEmpty;
     final hadWidgetUrls = PrefStore.shared

@@ -63,7 +63,6 @@ Map<String, McpPreference> mcpPreferences(ProviderContainer container) {
     s.serverOverview,
     s.serverTabConnBadge,
     s.termMetricsBar,
-    s.serverPageSortAsc,
     s.sshPageSortAsc,
     s.remoteDesktopSortAsc,
   ]) {

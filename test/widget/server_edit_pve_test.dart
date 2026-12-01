@@ -18,6 +18,7 @@ import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/private_key.dart';
 import 'package:server_box/data/store/pve.dart';
+import 'package:server_box/data/store/secret.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
@@ -32,20 +33,16 @@ const _pin =
 void main() {
   setUp(() async {
     await openTestDb();
-    if (!getIt.isRegistered<ServerStore>()) {
-      getIt.registerSingleton<ServerStore>(ServerStore());
-    }
-    if (!getIt.isRegistered<PveStore>()) {
-      getIt.registerSingleton<PveStore>(PveStore());
-    }
-    if (!getIt.isRegistered<PrivateKeyStore>()) {
-      getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
-    }
-    Stores.server.dropCache();
-    Stores.key.dropCache();
+    getIt.registerSingleton<ServerStore>(ServerStore());
+    getIt.registerSingleton<PveStore>(PveStore());
+    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
+    getIt.registerSingleton<SudoPasswordStore>(SudoPasswordStore());
     FlutterSecureStorage.setMockInitialValues({});
   });
-  tearDown(closeTestDb);
+  tearDown(() async {
+    await getIt.reset();
+    await closeTestDb();
+  });
 
   /// Opens the editor on [server], runs [whileOpen], and saves unless
   /// [save] is off.

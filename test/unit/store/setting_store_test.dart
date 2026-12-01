@@ -20,7 +20,7 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    store = SettingStore.instance;
+    store = SettingStore();
     migration = SettingsFixupsMigration();
   });
 
@@ -243,6 +243,8 @@ void main() {
         'noNotiPerm': true,
         'showDistIcon': true,
         'featureIntroVer': 1,
+        'serverPageSortBy': 'uptime',
+        'serverPageSortAsc': false,
         'detailCardOrder': ['about', 'cpu'],
         'recordHistory': false,
       });
@@ -255,8 +257,28 @@ void main() {
       expect(store.get<bool>('noNotiPerm'), isNull);
       expect(store.get<bool>('showDistIcon'), isNull);
       expect(store.get<int>('featureIntroVer'), isNull);
+      expect(store.get<String>('serverPageSortBy'), isNull);
+      expect(store.get<bool>('serverPageSortAsc'), isNull);
+      expect(store.serverListSort.fetch()[''], 'uptime:desc');
       expect(store.get<List<dynamic>>('detailCardOrder'), isNull);
       expect(store.get<bool>('recordHistory'), isFalse);
+    },
+  );
+
+  test(
+    'removeRetiredKeys preserves existing all-list sort when dropping legacy sort keys',
+    () async {
+      store.setAll({
+        'serverListSort': {'': 'cpu:asc', 'prod': 'mem:desc'},
+        'serverPageSortBy': 'uptime',
+        'serverPageSortAsc': false,
+      });
+
+      await store.removeRetiredKeys();
+
+      expect(store.get<String>('serverPageSortBy'), isNull);
+      expect(store.get<bool>('serverPageSortAsc'), isNull);
+      expect(store.serverListSort.fetch(), {'': 'cpu:asc', 'prod': 'mem:desc'});
     },
   );
 

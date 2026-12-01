@@ -20,11 +20,11 @@ void main() {
   setUp(() async {
     await openTestDb();
     // Explicit rather than relying on the fresh database, so no test here
-    // depends on running after another one. `SettingStore` is a singleton and
-    // the empty case below is the one that would silently pass for the wrong
-    // reason if a previous test's selection were still readable.
-    SettingStore.instance.watchServerIds.put([]);
-    SettingStore.instance.watchExcludedServerIds.put([]);
+    // depends on running after another one: the empty case below would
+    // silently pass for the wrong reason if a previous test's selection were
+    // still readable.
+    SettingStore().watchServerIds.put([]);
+    SettingStore().watchExcludedServerIds.put([]);
   });
   tearDown(closeTestDb);
 
@@ -42,7 +42,7 @@ void main() {
   }
 
   List<String> excluded() =>
-      SettingStore.instance.watchExcludedServerIds.fetch();
+      SettingStore().watchExcludedServerIds.fetch();
 
   test('an explicit selection becomes its inverse', () async {
     // The case this migration exists for. Two of three were chosen; after it
@@ -51,7 +51,7 @@ void main() {
     seedMonitorServer('a', 'A');
     seedMonitorServer('b', 'B');
     seedMonitorServer('c', 'C');
-    SettingStore.instance.watchServerIds.put(['a', 'b']);
+    SettingStore().watchServerIds.put(['a', 'b']);
 
     await const WatchSelectionToExclusionMigration().apply();
 
@@ -78,7 +78,7 @@ void main() {
     // server gains an agent one day and is the only one mysteriously missing.
     seedMonitorServer('a', 'A');
     seedSshServer('ssh', 'SSH only');
-    SettingStore.instance.watchServerIds.put(['a']);
+    SettingStore().watchServerIds.put(['a']);
 
     await const WatchSelectionToExclusionMigration().apply();
 
@@ -89,7 +89,7 @@ void main() {
     // A selection outlives the server it named — the id is simply absent from
     // the store. Nothing should be excluded on its account.
     seedMonitorServer('a', 'A');
-    SettingStore.instance.watchServerIds.put(['a', 'deleted']);
+    SettingStore().watchServerIds.put(['a', 'deleted']);
 
     await const WatchSelectionToExclusionMigration().apply();
 
@@ -99,7 +99,7 @@ void main() {
   test('selecting every server excludes none', () async {
     seedMonitorServer('a', 'A');
     seedMonitorServer('b', 'B');
-    SettingStore.instance.watchServerIds.put(['a', 'b']);
+    SettingStore().watchServerIds.put(['a', 'b']);
 
     await const WatchSelectionToExclusionMigration().apply();
 
@@ -113,7 +113,7 @@ void main() {
     // to reach the same answer.
     seedMonitorServer('a', 'A');
     seedMonitorServer('b', 'B');
-    SettingStore.instance.watchServerIds.put(['a']);
+    SettingStore().watchServerIds.put(['a']);
 
     await const WatchSelectionToExclusionMigration().apply();
     await const WatchSelectionToExclusionMigration().apply();

@@ -26,15 +26,16 @@ mixin _SshStatus on _ScriptStatus {
     Object? e, {
     StackTrace? stack,
     required int operation,
+    required Spi spi,
     bool closeClient = false,
     bool countAttempt = true,
     String? message,
   }) {
-    if (!_isRefreshCurrent(operation, state.spi)) {
-      Loggers.app.info('SSH ${state.spi.name}: dropping a superseded failure');
+    if (!ref.mounted || !_isRefreshCurrent(operation, spi)) {
+      Loggers.app.info('SSH ${spi.name}: dropping a superseded failure');
       return;
     }
-    if (countAttempt) TryLimiter.inc(state.spi.id);
+    if (countAttempt) TryLimiter.inc(spi.id);
     final err = SSHErr(type: type, message: message ?? '$e', cause: e);
     _setFailedState(
       _copyStatus(state.status, err: err, setErr: true),
@@ -44,7 +45,7 @@ mixin _SshStatus on _ScriptStatus {
       _statusSessionId,
       TermSessionStatus.disconnected,
     );
-    Loggers.app.warning('SSH ${state.spi.name}: ${err.message}', e ?? err, stack);
+    Loggers.app.warning('SSH ${spi.name}: ${err.message}', e ?? err, stack);
   }
 
   /// Whether [client]'s server answers a keep-alive within the status timeout.
@@ -75,8 +76,6 @@ mixin _SshStatus on _ScriptStatus {
       TermSessionManager.updateStatus(_statusSessionId, TermSessionStatus.connected);
       if (!await _installScriptSsh(spi, operation: operation)) return;
     }
-
-    if (state.conn == ServerConn.connecting) return;
 
     // Keep finished status to prevent UI from refreshing to loading state
     if (state.conn != ServerConn.finished) {
@@ -274,15 +273,16 @@ mixin _SshStatus on _ScriptStatus {
         }
       return true;
     } on SSHAuthAbortError catch (e) {
-      _failSsh(SSHErrType.auth, e, operation: operation, closeClient: true);
+      _failSsh(SSHErrType.auth, e, operation: operation, spi: spi, closeClient: true);
     } on SSHAuthFailError catch (e) {
-      _failSsh(SSHErrType.auth, e, operation: operation, closeClient: true);
+      _failSsh(SSHErrType.auth, e, operation: operation, spi: spi, closeClient: true);
     } catch (e, s) {
       _failSsh(
         SSHErrType.writeScript,
         e,
         stack: s,
         operation: operation,
+        spi: spi,
         closeClient: true,
       );
     }
@@ -336,6 +336,7 @@ mixin _SshStatus on _ScriptStatus {
           SSHErrType.segments,
           null,
           operation: operation,
+          spi: spi,
           message: raw.isEmpty
               ? 'Empty response from server'
               : 'No status segments in response, raw:\n$raw',
@@ -361,6 +362,7 @@ mixin _SshStatus on _ScriptStatus {
           SSHErrType.getStatus,
           e,
           operation: operation,
+          spi: spi,
           closeClient: true,
           // The server did nothing wrong: the next refresh reconnects, and
           // the limiter is for when that fails.
@@ -387,7 +389,7 @@ mixin _SshStatus on _ScriptStatus {
       );
       return null;
     } catch (e, s) {
-      _failSsh(SSHErrType.getStatus, e, stack: s, operation: operation);
+      _failSsh(SSHErrType.getStatus, e, stack: s, operation: operation, spi: spi);
       return null;
     }
 
@@ -432,6 +434,7 @@ mixin _SshStatus on _ScriptStatus {
         SSHErrType.getStatus,
         e,
         operation: operation,
+        spi: spi,
         message: 'Parse failed: $e\n\n$raw',
       );
       Loggers.app.warning('Server status', e, trace);

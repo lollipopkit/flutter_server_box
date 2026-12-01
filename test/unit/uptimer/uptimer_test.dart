@@ -242,7 +242,7 @@ void main() {
         for (var i = 0; i < 60; i++)
           UptimerHeartbeat(
             checkedAt: (60 - i) * 100,
-            status: 'up',
+            status: UptimerMonitorStatus.up,
             latencyMs: 20 + i,
           ),
       ];

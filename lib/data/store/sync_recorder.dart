@@ -1,25 +1,29 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
+import 'package:get_it/get_it.dart';
 import 'package:server_box/data/store/secret.dart';
 import 'package:server_box/data/store/setting.dart';
 
 /// What ServerBox records for fl_lib's [SyncRecorder]: the kv stores that
 /// sync, and the sync roots' tables, whose rows [SyncedTable] stamps.
 abstract final class SyncedStores {
+  static T _storeOrNew<T extends SqliteStore>(T Function() create) =>
+      GetIt.instance.isRegistered<T>() ? GetIt.instance<T>() : create();
+
   /// The kv stores that sync, by name: the settings, the Agent's providers,
   /// tool switches and memory, and the secrets. Every other one stays on the
   /// device: `history` (what was typed and visited here) and the chats.
-  static final byName = <String, SqliteStore>{
+  static Map<String, SqliteStore> get byName => <String, SqliteStore>{
     for (final store in [
-      SettingStore.instance,
+      _storeOrNew(SettingStore.new),
       LlmStores.llm,
       LlmStores.tool,
       LlmStores.memory,
       LlmStores.credential,
       LlmStores.mcpSecret,
-      SudoPasswordStore.instance,
-      KeyPassphraseStore.instance,
-      SyncRemoteStore.instance,
+      _storeOrNew(SudoPasswordStore.new),
+      _storeOrNew(KeyPassphraseStore.new),
+      _storeOrNew(SyncRemoteStore.new),
     ])
       store.name: store,
   };

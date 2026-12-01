@@ -38,7 +38,7 @@ void main() {
     getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
     getIt.registerSingleton<ServerStore>(ServerStore());
     getIt.registerSingleton<PveStore>(PveStore());
-    getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore.instance);
+    getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore());
     getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     // Off, so no periodic timer outlives the tree.
     Stores.setting.serverStatusUpdateInterval.put(0);

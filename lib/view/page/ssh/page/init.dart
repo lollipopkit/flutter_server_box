@@ -240,71 +240,37 @@ extension _Init on SSHPageState {
     _tmuxPageController.detach();
   }
 
-  Future<void> _selectTmuxWindow(TmuxWindowId windowId) async {
+  Future<void> _runTmuxControl(
+    String action,
+    Future<void> Function(TmuxControlClient control) op,
+  ) async {
     final control = _tmuxControl;
     if (control == null) return;
     try {
-      await control.selectWindow(windowId);
+      await op(control);
     } catch (e, st) {
-      Loggers.app.warning('Failed to select tmux window', e, st);
+      Loggers.app.warning('Failed to $action', e, st);
       if (mounted) Toast.error(libL10n.fail);
     }
   }
 
-  Future<void> _selectTmuxPane(TmuxPaneId paneId) async {
-    final control = _tmuxControl;
-    if (control == null) return;
-    try {
-      await control.selectPane(paneId);
-    } catch (e, st) {
-      Loggers.app.warning('Failed to select tmux pane', e, st);
-      if (mounted) Toast.error(libL10n.fail);
-    }
-  }
+  Future<void> _selectTmuxWindow(TmuxWindowId windowId) =>
+      _runTmuxControl('select tmux window', (c) => c.selectWindow(windowId));
 
-  Future<void> _closeTmuxPane(TmuxPaneId paneId) async {
-    final control = _tmuxControl;
-    if (control == null) return;
-    try {
-      await control.closePane(paneId);
-    } catch (e, st) {
-      Loggers.app.warning('Failed to close tmux pane', e, st);
-      if (mounted) Toast.error(libL10n.fail);
-    }
-  }
+  Future<void> _selectTmuxPane(TmuxPaneId paneId) =>
+      _runTmuxControl('select tmux pane', (c) => c.selectPane(paneId));
 
-  Future<void> _createTmuxWindow() async {
-    final control = _tmuxControl;
-    if (control == null) return;
-    try {
-      await control.newWindow();
-    } catch (e, st) {
-      Loggers.app.warning('Failed to create tmux window', e, st);
-      if (mounted) Toast.error(libL10n.fail);
-    }
-  }
+  Future<void> _closeTmuxPane(TmuxPaneId paneId) =>
+      _runTmuxControl('close tmux pane', (c) => c.closePane(paneId));
 
-  Future<void> _closeTmuxWindow(TmuxWindowId windowId) async {
-    final control = _tmuxControl;
-    if (control == null) return;
-    try {
-      await control.closeWindow(windowId);
-    } catch (e, st) {
-      Loggers.app.warning('Failed to close tmux window', e, st);
-      if (mounted) Toast.error(libL10n.fail);
-    }
-  }
+  Future<void> _createTmuxWindow() =>
+      _runTmuxControl('create tmux window', (c) => c.newWindow());
 
-  Future<void> _toggleTmuxZoom() async {
-    final control = _tmuxControl;
-    if (control == null) return;
-    try {
-      await control.toggleZoom();
-    } catch (e, st) {
-      Loggers.app.warning('Failed to toggle tmux zoom', e, st);
-      if (mounted) Toast.error(libL10n.fail);
-    }
-  }
+  Future<void> _closeTmuxWindow(TmuxWindowId windowId) =>
+      _runTmuxControl('close tmux window', (c) => c.closeWindow(windowId));
+
+  Future<void> _toggleTmuxZoom() =>
+      _runTmuxControl('toggle tmux zoom', (c) => c.toggleZoom());
 
   Future<ShellSession?> _openForegroundSession() async {
     final plan = await _resolveForegroundLaunchPlan();
@@ -674,7 +640,7 @@ extension _Init on SSHPageState {
   /// A link that still answers is not closed: it may be the status poller's,
   /// shared with other tabs and the file browser. Only this terminal's shell
   /// is replaced then.
-  Future<void> reconnect() async {
+  Future<void> _reconnectUser() async {
     if (!mounted || !widget.args.canReconnect) return;
     if (_disconnectDialogOpen || _openingTerminal) return;
     _endRequested = false;

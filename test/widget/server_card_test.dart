@@ -58,7 +58,7 @@ void main() {
     getIt.registerSingleton<ServerStore>(ServerStore());
     // The list draws what has happened to these machines lately, which is
     // the one thing in the app that records a time.
-    getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore.instance);
+    getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore());
     getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     Stores.setting.serverStatusUpdateInterval.put(0);
   });

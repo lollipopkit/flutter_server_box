@@ -71,7 +71,7 @@ final class UptimerTestResultBanner extends StatelessWidget {
               Icon(
                 test.isUp
                     ? Icons.check_circle_outline
-                    : test.status == 'down'
+                    : test.status == UptimerMonitorStatus.down
                     ? Icons.cancel_outlined
                     : Icons.help_outline,
                 size: 16,

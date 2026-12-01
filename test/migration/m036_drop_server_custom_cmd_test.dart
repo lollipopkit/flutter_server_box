@@ -73,7 +73,7 @@ void main() {
     expect(_count('server_env'), 1);
     expect(_count('server_disabled_cmd'), 1);
 
-    final spi = ServerStore.instance.fetchOneRaw('s-1')!;
+    final spi = ServerStore().fetchOneRaw('s-1')!;
     expect(spi.name, 'router');
     expect(spi.tags, ['prod']);
     expect(spi.envs, {'TERM': 'xterm'});

@@ -774,11 +774,8 @@ extension _SnapshotActions on _VirtSnapshotsViewState {
   Future<void> _run(Future<void> Function() op) async {
     try {
       await op();
-    } on VirtErr catch (e) {
-      Toast.error(e.title, body: e.detail);
     } catch (e, s) {
-      Loggers.app.warning('Virtualization snapshot', e, s);
-      Toast.error(libL10n.fail, body: '$e');
+      toastVirtError(e, s, 'Virtualization snapshot');
     } finally {
       if (mounted) {
         ref.invalidate(_provider);

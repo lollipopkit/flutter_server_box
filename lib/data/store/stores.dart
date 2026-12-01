@@ -72,9 +72,9 @@ abstract final class Stores {
 
   /// Saved sudo passwords, key passphrases and where the backup syncs to:
   /// the secrets this app keeps beside the data they open.
-  static SudoPasswordStore get sudoPassword => SudoPasswordStore.instance;
-  static KeyPassphraseStore get keyPassphrase => KeyPassphraseStore.instance;
-  static SyncRemoteStore get syncRemote => SyncRemoteStore.instance;
+  static SudoPasswordStore get sudoPassword => getIt<SudoPasswordStore>();
+  static KeyPassphraseStore get keyPassphrase => getIt<KeyPassphraseStore>();
+  static SyncRemoteStore get syncRemote => getIt<SyncRemoteStore>();
 
   /// What each server was last seen running. A cache of an observation, not a
   /// record anyone edits — see [ServerDistStore].
@@ -110,35 +110,32 @@ abstract final class Stores {
   static Map<String, EntityStore> get syncedEntities => {for (final store in _entityStores) store.table: store};
 
   static Future<void> init() async {
-    getIt.registerLazySingleton<SettingStore>(() => SettingStore.instance);
-    getIt.registerLazySingleton<ServerStore>(() => ServerStore.instance);
-    getIt.registerLazySingleton<ContainerStore>(() => ContainerStore.instance);
-    getIt.registerLazySingleton<PveStore>(() => PveStore.instance);
-    getIt.registerLazySingleton<PrivateKeyStore>(
-      () => PrivateKeyStore.instance,
+    getIt.registerLazySingleton<SettingStore>(SettingStore.new);
+    getIt.registerLazySingleton<ServerStore>(
+      () => ServerStore(
+        portForwards: portForward,
+        remoteDesktops: remoteDesktop,
+        snippets: snippet,
+        pve: pve,
+        bmcTargets: bmcTarget,
+      ),
     );
-    getIt.registerLazySingleton<BmcCredentialStore>(
-      () => BmcCredentialStore.instance,
-    );
-    getIt.registerLazySingleton<BmcTargetStore>(
-      () => BmcTargetStore.instance,
-    );
-    getIt.registerLazySingleton<SnippetStore>(() => SnippetStore.instance);
-    getIt.registerLazySingleton<HistoryStore>(() => HistoryStore.instance);
-    getIt.registerLazySingleton<ServerDistStore>(
-      () => ServerDistStore.instance,
-    );
-    getIt.registerLazySingleton<ConnectionStatsStore>(
-      () => ConnectionStatsStore.instance,
-    );
-    getIt.registerLazySingleton<PortForwardStore>(
-      () => PortForwardStore.instance,
-    );
-    getIt.registerLazySingleton<RemoteDesktopStore>(
-      () => RemoteDesktopStore.instance,
-    );
-    getIt.registerLazySingleton<SelfAddrStore>(() => SelfAddrStore.instance);
-    getIt.registerLazySingleton<BenchmarkStore>(() => BenchmarkStore.instance);
+    getIt.registerLazySingleton<ContainerStore>(ContainerStore.new);
+    getIt.registerLazySingleton<PveStore>(PveStore.new);
+    getIt.registerLazySingleton<PrivateKeyStore>(PrivateKeyStore.new);
+    getIt.registerLazySingleton<BmcCredentialStore>(BmcCredentialStore.new);
+    getIt.registerLazySingleton<BmcTargetStore>(BmcTargetStore.new);
+    getIt.registerLazySingleton<SnippetStore>(SnippetStore.new);
+    getIt.registerLazySingleton<HistoryStore>(HistoryStore.new);
+    getIt.registerLazySingleton<ServerDistStore>(ServerDistStore.new);
+    getIt.registerLazySingleton<ConnectionStatsStore>(ConnectionStatsStore.new);
+    getIt.registerLazySingleton<PortForwardStore>(PortForwardStore.new);
+    getIt.registerLazySingleton<RemoteDesktopStore>(RemoteDesktopStore.new);
+    getIt.registerLazySingleton<SelfAddrStore>(SelfAddrStore.new);
+    getIt.registerLazySingleton<BenchmarkStore>(BenchmarkStore.new);
+    getIt.registerLazySingleton<SudoPasswordStore>(SudoPasswordStore.new);
+    getIt.registerLazySingleton<KeyPassphraseStore>(KeyPassphraseStore.new);
+    getIt.registerLazySingleton<SyncRemoteStore>(SyncRemoteStore.new);
 
     // First and on its own: everything below reaches the database, and a
     // `Future.wait` invokes every element before awaiting any of them — so
@@ -151,19 +148,6 @@ abstract final class Stores {
     // here rather than done inside a migration: a migration runs in one
     // synchronous transaction and cannot await anything.
     await createTables(SqliteDb.instance);
-
-    // The entity stores are singletons holding a list cache, and this may not
-    // be the database they last read: the sandbox import closes one, restores
-    // the previous file and calls back in here. A cache from the old one would
-    // outlive it, and nothing else would ever drop it.
-    for (final store in _entityStores) {
-      store.dropCache();
-    }
-    // And the dist cache, for the same reason. It is not an `EntityStore` and
-    // so not in that list, but it is the same singleton holding the same kind
-    // of copy — and its `put` short-circuits on what the cache says, so a
-    // stale one would also stop the correct reading ever being written.
-    serverDist.dropCache();
 
     await Future.wait([
       ..._kvStores.map((store) => store.init()),

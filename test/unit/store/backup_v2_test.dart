@@ -13,8 +13,10 @@ import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/server_sort.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/provider/server/sort.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m008_settings_fixups.dart';
 import 'package:server_box/data/store/migrations/m009_grouped_settings.dart';
@@ -857,6 +859,33 @@ void main() {
         'https://api.openai.com/v1',
       );
     });
+
+    test(
+      'restoring legacy serverPageSortBy/Asc takes effect immediately without Stores.init',
+      () async {
+        final backup = BackupV2(
+          version: BackupV2.formatVer,
+          date: 1,
+          spis: const {},
+          snippets: const {},
+          keys: const {},
+          container: const {},
+          history: const {},
+          settings: const {
+            'serverPageSortBy': 'uptime',
+            'serverPageSortAsc': false,
+          },
+        );
+
+        await backup.merge(force: true);
+
+        final order = ServerSortOrder.of('');
+        expect(order.field, ServerSortField.uptime);
+        expect(order.ascending, isFalse);
+        expect(Stores.setting.get<Object>('serverPageSortBy'), isNull);
+        expect(Stores.setting.get<Object>('serverPageSortAsc'), isNull);
+      },
+    );
 
     test('restore settings steps are schema steps, in schema order', () {
       final froms = [for (final m in kRestoreSettingsMigrations) m.from];

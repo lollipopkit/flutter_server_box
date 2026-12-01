@@ -7,6 +7,10 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:server_box/core/sync/category.dart';
+import 'package:server_box/data/model/server/dist.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/hive/legacy_adapters.dart';
@@ -142,5 +146,44 @@ void main() {
 
     expect(Stores.setting.get<bool>(marker), isTrue);
     expect(SchemaVersion.stored, SchemaVersion.current);
+  });
+
+  test('getIt.reset() rebuilds fresh store instances without retaining old caches', () async {
+    await Stores.init();
+    final firstSetting = Stores.setting;
+    final firstServer = Stores.server;
+    final firstDist = Stores.serverDist;
+    final firstSudo = Stores.sudoPassword;
+    final firstGroup = SyncCategory.passphrases.group;
+
+    // Populate both EntityStore and ServerDistStore caches, then wipe the DB
+    // behind the scenes before resetting GetIt.
+    Stores.server.put(
+      const Spi(
+        id: 'cached-srv',
+        name: 'cached',
+        ssh: SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+      ),
+    );
+    Stores.serverDist.put('cached-srv', Dist.debian);
+    expect(Stores.server.fetch().map((s) => s.id), contains('cached-srv'));
+    expect(Stores.serverDist.get('cached-srv'), Dist.debian);
+
+    // Delete the rows directly via SQL so only an uncleared in-memory cache
+    // would still report them after reset + init.
+    SqliteDb.instance.execute("DELETE FROM server WHERE id = 'cached-srv';");
+    SqliteDb.instance.execute("DELETE FROM server_dist WHERE server_id = 'cached-srv';");
+
+    await getIt.reset();
+    await SqliteDb.close();
+    await Stores.init();
+
+    expect(identical(Stores.setting, firstSetting), isFalse);
+    expect(identical(Stores.server, firstServer), isFalse);
+    expect(identical(Stores.serverDist, firstDist), isFalse);
+    expect(identical(Stores.sudoPassword, firstSudo), isFalse);
+    expect(identical(SyncCategory.passphrases.group, firstGroup), isFalse);
+    expect(Stores.server.fetch().map((s) => s.id), isNot(contains('cached-srv')));
+    expect(Stores.serverDist.get('cached-srv'), isNull);
   });
 }

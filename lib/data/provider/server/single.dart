@@ -726,24 +726,26 @@ class ServerNotifier extends _$ServerNotifier
     final gen = _operationGeneration;
     final origSpi = state.spi;
     final exec = unattended ? await ensureUnattendedExec() : await ensureExec(onSshDial: onSshDial);
+    if (!ref.mounted || !_isRefreshCurrent(gen, origSpi)) {
+      throw const ServerChangedConcurrently();
+    }
     if (_scriptWritten) return exec;
 
-    final spi = state.spi;
     final system = state.status.system;
     final result = await exec.run(
       ShellFuncManager.installPayload(
         ShellFuncManager.allScript(
           systemType: system,
-          disabledCmdTypes: spi.disabledCmdTypes,
+          disabledCmdTypes: origSpi.disabledCmdTypes,
         ),
         systemType: system,
       ),
       // The same shape the SSH path uses: the install command reads the script
       // on stdin, so its content never has to survive shell quoting.
       entry: ShellFuncManager.getInstallShellCmd(
-        spi.id,
+        origSpi.id,
         systemType: system,
-        customDir: spi.custom?.scriptDir,
+        customDir: origSpi.custom?.scriptDir,
       ),
     );
     if (!result.succeeded) {
@@ -751,15 +753,15 @@ class ServerNotifier extends _$ServerNotifier
       // read-only or mounted `noexec`, and the next attempt should try the
       // other one rather than the one that just failed. Skipped when the user
       // named a directory — that one is their decision, not ours to move.
-      if (spi.custom?.scriptDir == null) {
-        ShellFuncManager.switchScriptDir(spi.id, systemType: system);
+      if (ref.mounted && _isRefreshCurrent(gen, origSpi) && origSpi.custom?.scriptDir == null) {
+        ShellFuncManager.switchScriptDir(origSpi.id, systemType: system);
       }
       throw ScriptErr(
         type: ScriptErrType.writeScript,
-        message: 'Write script to ${spi.name}: ${result.combined}',
+        message: 'Write script to ${origSpi.name}: ${result.combined}',
       );
     }
-    if (gen == _operationGeneration && origSpi == state.spi) {
+    if (ref.mounted && _isRefreshCurrent(gen, origSpi)) {
       _scriptWritten = true;
     }
     return exec;

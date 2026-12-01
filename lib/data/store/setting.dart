@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_lib/theme.dart';
 import 'package:fl_tty/fl_tty.dart';
+import 'package:get_it/get_it.dart';
 import 'package:server_box/data/model/app/diagnostics_level.dart';
 import 'package:server_box/data/model/app/float_shell_config.dart';
 import 'package:server_box/data/model/app/menu/server_func.dart';
@@ -31,7 +32,15 @@ List<String> _virtKeyNames(Object? raw) =>
 class SettingStore extends SqliteStore with ThemeSettings {
   SettingStore([super.storeName = 'setting']);
 
-  static final instance = SettingStore();
+  /// The registered default `'setting'` store when initialized, otherwise a
+  /// fresh instance over the open database for standalone migrations and tests.
+  static SettingStore resolve() {
+    if (GetIt.instance.isRegistered<SettingStore>()) {
+      final registered = GetIt.instance<SettingStore>();
+      if (registered.name == 'setting') return registered;
+    }
+    return SettingStore();
+  }
 
   /// Timeout for server connections and related operations.
   late final timeout = propertyDefault('timeOut', 5);
@@ -593,6 +602,7 @@ class SettingStore extends SqliteStore with ThemeSettings {
     'lastVer',
     // What this install has been shown or asked.
     'introVer',
+    // TODO(migration): drop with removeRetiredKeys once no supported build writes `featureIntroVer`.
     'featureIntroVer',
     'diagnosticsConsentVer',
     // The App Store build's, retired: an older build still writes it, and it
@@ -1000,20 +1010,6 @@ class SettingStore extends SqliteStore with ThemeSettings {
     true,
   );
 
-  /// How the server list is ordered, as an index into `_SortField` and a
-  /// direction — the same pair, stored the same way, as the two above.
-  ///
-  /// The defaults are the first field ascending, which is the order the user
-  /// arranged in the settings. Sorting the list some other way is a view of
-  /// it, and this is where that view is remembered; [serverOrder] stays the
-  /// arrangement itself.
-  late final serverPageSortBy = propertyDefault<String>(
-    'serverPageSortBy',
-    ServerSortField.manual.name,
-    fromObj: (obj) => ServerSortField.fromStored(obj).name,
-  );
-  late final serverPageSortAsc = propertyDefault('serverPageSortAsc', true);
-
   /// Whether to automatically start/attach tmux on SSH connect.
   late final tmuxAuto = propertyDefault('tmuxAuto', false);
 
@@ -1074,12 +1070,7 @@ class SettingStore extends SqliteStore with ThemeSettings {
   /// Per tag for the reason the density is: `#prod` with forty in it wants to
   /// be read busiest-first, and `#local` with two wants the arrangement it was
   /// given. One field and one direction, written `<field>:<asc|desc>` — a bare
-  /// field name reads as ascending, which is what the pair below used to be
-  /// stored as.
-  ///
-  /// TODO: [serverPageSortBy] and [serverPageSortAsc] are only still read as
-  /// this map's empty-key default, for installs that chose before it existed.
-  /// Delete both, and the fallback in `ServerSortOrder.of`, 5 releases after v1.0.1715.
+  /// field name reads as ascending.
   late final serverListSort = propertyDefault<Map<String, String>>(
     'serverListSort',
     const {},
@@ -1155,10 +1146,36 @@ class SettingStore extends SqliteStore with ThemeSettings {
     fromObj: (obj) => obj is int && obj >= 0 ? obj : null,
   );
 
+  /// Copies pre-per-tag `serverPageSortBy` / `serverPageSortAsc` into
+  /// `serverListSort['']` when absent, then removes the retired keys.
+  ///
+  /// Idempotent; called by both [removeRetiredKeys] at startup and backup
+  /// restores so restored legacy sort choices take effect immediately.
+  /// Returns true when `serverListSort` was updated.
+  bool migrateLegacyServerSort() {
+    final rawSortBy = get<Object>('serverPageSortBy');
+    final rawSortAsc = get<Object>('serverPageSortAsc');
+    if (rawSortBy == null && rawSortAsc == null) return false;
+    var updated = false;
+    final current = Map<String, String>.from(serverListSort.fetch());
+    if (!current.containsKey('')) {
+      final field = ServerSortField.fromStored(rawSortBy);
+      final ascending = field.directional ? rawSortAsc != false : true;
+      current[''] = '${field.name}:${ascending ? 'asc' : 'desc'}';
+      set(serverListSort.key, current, updateLastUpdateTsOnSet: false);
+      updated = true;
+    }
+    remove('serverPageSortBy', updateLastUpdateTsOnRemove: false);
+    remove('serverPageSortAsc', updateLastUpdateTsOnRemove: false);
+    return updated;
+  }
+
   /// Removes settings for UI choices that no longer exist. Idempotent so old
   /// installs are cleaned without another migration flag becoming permanent
   /// state of its own.
   Future<void> removeRetiredKeys() async {
+    migrateLegacyServerSort();
+
     // Only ever after `Stores.init` has refused storage a newer build wrote.
     for (final key in const [
       'moveOutServerTabFuncBtns',
@@ -1167,6 +1184,8 @@ class SettingStore extends SqliteStore with ThemeSettings {
       // reader now, so keeping them only inflates backups and raw dumps.
       'fgService',
       'featureIntroVer',
+      'serverPageSortBy',
+      'serverPageSortAsc',
       'noNotiPerm',
       'showDistIcon',
       // The platform now selects launcher icon appearances automatically.

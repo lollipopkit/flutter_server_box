@@ -56,7 +56,7 @@ class MonitorExec implements CommandExec {
         // a request that errors after the caller walked away is an unhandled
         // asynchronous error.
         unawaited(request.then((_) {}, onError: (_) {}));
-        return const ExecResult(exitCode: null, stdout: '', stderr: '');
+        return const ExecResult(exitCode: null, stdout: '', stderr: '', mayStillRun: true);
       }
     }
 

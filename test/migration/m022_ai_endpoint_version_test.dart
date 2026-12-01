@@ -85,7 +85,7 @@ void main() {
 
     setUp(() {
       SqliteDb.openInMemory();
-      store = SettingStore.instance;
+      store = SettingStore();
     });
 
     tearDown(closeTestDb);
