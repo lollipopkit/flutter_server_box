@@ -224,7 +224,10 @@ def abiCodes = ["x86_64": 1, "armeabi-v7a": 2, "arm64-v8a": 3]
 // Flutter 3.50 sets per-ABI version codes (`abiOffset * 1000 + versionCode`)
 // in its own `androidComponents.onVariants` callback before this runs. Set
 // ours in `onVariants` too, from the un-offset `flutter.versionCode`, so our
-// `<build>0<abi>` scheme replaces Flutter's instead of multiplying it.
+// `<build>00<abi>` scheme replaces Flutter's instead of multiplying it.
+// The factor is 1000 because v1.0.1962 shipped up to 596201 (#2005); kept equal
+// to scripts/release/verify_android_version_codes.dart and F-Droid's
+// VercodeOperation.
 androidComponents {
     onVariants(selector().all()) { variant ->
         def baseVersionCode = flutter.versionCode
@@ -237,7 +240,7 @@ androidComponents {
                 if (abiVersionCode == null) {
                     throw new IllegalStateException("Unsupported split ABI: ${abi}")
                 }
-                output.versionCode.set(baseVersionCode * 100 + abiVersionCode)
+                output.versionCode.set(baseVersionCode * 1000 + abiVersionCode)
             }
         }
     }

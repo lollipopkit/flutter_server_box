@@ -31,13 +31,13 @@ void main() {
     'outputFile': file,
   };
 
-  test('accepts all three split ABIs with expected <build>0<abi> codes', () {
+  test('accepts all three split ABIs with expected <build>00<abi> codes', () {
     final pubspec = writePubspec('name: server_box\nversion: 1.0.1962+1962\n');
     final meta = writeMetadata({
       'elements': [
-        element('x86_64', 196201, 'app-x86_64-release-unsigned.apk'),
-        element('armeabi-v7a', 196202, 'app-armeabi-v7a-release-unsigned.apk'),
-        element('arm64-v8a', 196203, 'app-arm64-v8a-release-unsigned.apk'),
+        element('x86_64', 1962001, 'app-x86_64-release-unsigned.apk'),
+        element('armeabi-v7a', 1962002, 'app-armeabi-v7a-release-unsigned.apk'),
+        element('arm64-v8a', 1962003, 'app-arm64-v8a-release-unsigned.apk'),
       ],
     });
 
@@ -53,6 +53,14 @@ void main() {
     expect(checked, 3);
   });
 
+  // What v1.0.1962 shipped on GitHub; every later build must install over it.
+  test('codes from v1.0.1986 on exceed the codes v1.0.1962 shipped', () {
+    const shipped1962 = {'x86_64': 596201, 'armeabi-v7a': 296202, 'arm64-v8a': 396203};
+    for (final MapEntry(key: abi, value: code) in verifier.kAndroidAbiCodes.entries) {
+      expect(verifier.androidVersionCode(1986, code), greaterThan(shipped1962[abi]!));
+    }
+  });
+
   test('supports quoted top-level pubspec version and ignores indented keys', () {
     final pubspec = writePubspec('''
 name: server_box
@@ -66,27 +74,29 @@ version: "1.0.1962+1962" # comment
     expect(verifier.readPubspecBuildNumber(singleQuoted), 1963);
   });
 
-  test('rejects Flutter 3.50 double-offset versionCode (596201 vs 196201)', () {
+  test('rejects the old <build>0<abi> and Flutter 3.50 double-offset codes', () {
     final pubspec = writePubspec('version: 1.0.1962+1962\n');
-    final meta = writeMetadata({
-      'elements': [
-        element('x86_64', 596201, 'app-x86_64-release-unsigned.apk'),
-      ],
-    });
+    for (final code in [196201, 596201]) {
+      final meta = writeMetadata({
+        'elements': [
+          element('x86_64', code, 'app-x86_64-release-unsigned.apk'),
+        ],
+      });
 
-    expect(
-      () => verifier.verifyAndroidVersionCodes(
-        metadataFile: meta,
-        pubspecFile: pubspec,
-      ),
-      throwsA(
-        isA<FormatException>().having(
-          (e) => e.message,
-          'message',
-          allOf(contains('596201'), contains('196201')),
+      expect(
+        () => verifier.verifyAndroidVersionCodes(
+          metadataFile: meta,
+          pubspecFile: pubspec,
         ),
-      ),
-    );
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('$code'), contains('1962001')),
+          ),
+        ),
+      );
+    }
   });
 
   test('rejects missing ABI filter, duplicate ABI, and outputFile set mismatch', () {
@@ -112,8 +122,8 @@ version: "1.0.1962+1962" # comment
 
     final dupAbi = writeMetadata({
       'elements': [
-        element('x86_64', 196201, 'app-x86_64-release-unsigned.apk'),
-        element('x86_64', 196201, 'app-x86_64-dup.apk'),
+        element('x86_64', 1962001, 'app-x86_64-release-unsigned.apk'),
+        element('x86_64', 1962001, 'app-x86_64-dup.apk'),
       ],
     });
     expect(
@@ -126,7 +136,7 @@ version: "1.0.1962+1962" # comment
 
     final missingExpected = writeMetadata({
       'elements': [
-        element('x86_64', 196201, 'app-x86_64-release-unsigned.apk'),
+        element('x86_64', 1962001, 'app-x86_64-release-unsigned.apk'),
       ],
     });
     expect(
@@ -160,7 +170,7 @@ version: "1.0.1962+1962" # comment
           'filters': [
             {'filterType': 'ABI', 'value': 'x86_64'},
           ],
-          'versionCode': '196201',
+          'versionCode': '1962001',
           'outputFile': 'app-x86_64-release-unsigned.apk',
         },
       ],

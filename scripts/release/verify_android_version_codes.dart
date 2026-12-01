@@ -7,9 +7,14 @@ const kAndroidAbiCodes = <String, int>{
   'arm64-v8a': 3,
 };
 
-/// Verifies that split-per-ABI release APKs carry the expected `<build>0<abi>`
-/// versionCode (matching F-Droid's recipe and Google Play release ordering)
-/// rather than Flutter's default `abiOffset * 1000 + build` offset.
+/// Split-per-ABI versionCode: `<build>00<abi>`. 1000, not 100: v1.0.1962
+/// shipped Flutter's offset multiplied by ours (296202, 396203, 596201), and
+/// Android refuses to install a lower code over it (#2005).
+int androidVersionCode(int build, int abiCode) => build * 1000 + abiCode;
+
+/// Verifies that split-per-ABI release APKs carry [androidVersionCode]
+/// (matching F-Droid's recipe) rather than Flutter's default
+/// `abiOffset * 1000 + build` offset.
 void main(List<String> args) {
   final metadataPath = args.isNotEmpty
       ? args[0]
@@ -117,7 +122,7 @@ int verifyAndroidVersionCodes({
         'Invalid versionCode for $abi ($outputFile): expected int, got $actual',
       );
     }
-    final expected = baseVersionCode * 100 + abiCode;
+    final expected = androidVersionCode(baseVersionCode, abiCode);
     if (actual != expected) {
       throw FormatException(
         'Unexpected versionCode for $abi ($outputFile): '
