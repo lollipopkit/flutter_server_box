@@ -429,8 +429,8 @@ async fn fill_log(m: &dyn Machine, response: &mut ServiceListResponse, manager: 
     let output = command_output(raw);
     match sbm_parser::service::parse_recent_log(manager, &output) {
         Some(log) => response.log = Some(log),
-        // `logread` absent is a machine with no log to read, which is the
-        // same answer as OpenRC's and not an empty log.
+        // `logread` absent, or a `journalctl` that could not run, is a
+        // machine with no log to read: OpenRC's answer, not an empty log.
         None => {
             response.available = false;
             response.reason_kind = Some(ServiceReason::NoLog);

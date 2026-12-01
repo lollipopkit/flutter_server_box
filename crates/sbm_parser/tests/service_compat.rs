@@ -629,40 +629,39 @@ fn the_timestamp_and_memory_parsers_refuse_what_they_cannot_read() {
 
 #[test]
 fn a_journal_read_that_failed_is_not_an_empty_log() {
-    // journald missing from the image, "System has not been booted with
-    // systemd", a user-scope bus that will not connect: journalctl exits
-    // non-zero with an empty stdout and the real error on stderr. That is
-    // "this machine cannot say", the one answer that must not read as "the
-    // unit has written nothing" — the caller reports no log for the machine,
-    // not an empty log for the unit.
+    // journalctl exits non-zero with an empty stdout where it cannot run at
+    // all: that machine has no log to read by unit, not an empty one.
     let failed = CommandOutput::failed("System has not been booted with systemd");
-    assert_eq!(
-        parse_recent_log(ServiceManagerType::Systemd, &failed),
-        None
-    );
+    assert_eq!(parse_recent_log(ServiceManagerType::Systemd, &failed), None);
 
-    // A partial listing printed before the failure still parses: what the
-    // command did print is a log, whatever its exit said.
-    let partial = CommandOutput::new(
-        "2026-12-01T10:00:00+00:00 host unit[1]: line\n",
-        "some late error",
-        false,
-    );
+    // Not one journal file opened for lack of permission also exits non-zero;
+    // that is the unreadable hint, not a missing log.
+    let denied = CommandOutput::failed("No journal files were opened due to insufficient permissions.");
+    let log = parse_recent_log(ServiceManagerType::Systemd, &denied).expect("denied is an answer");
+    assert!(log.lines.is_empty());
+    assert!(log.unreadable);
+
+    // What was printed before a failure is still a log.
+    let partial = CommandOutput::new("2026-12-01T10:00:00+00:00 host unit[1]: line\n", "some late error", false);
     let log = parse_recent_log(ServiceManagerType::Systemd, &partial).expect("partial log parses");
     assert_eq!(log.lines.len(), 1);
 
-    // A zero exit with nothing on stdout is a unit that has genuinely written
-    // nothing: still an answer, with the permission hint read off stderr.
-    let empty_ok = CommandOutput::new(
-        "",
-        "-- Journal begins at ... --\n-- No entries --\ninsufficient permissions to read",
+    // Some files readable: exit zero, entries hidden, the hint on stderr.
+    let hidden = CommandOutput::new(
+        "-- No entries --\n",
+        "Hint: You are currently not seeing messages from other users and the system.",
         true,
     );
-    let empty = parse_recent_log(ServiceManagerType::Systemd, &empty_ok).expect("empty is a log");
-    assert!(empty.lines.is_empty());
-    assert!(empty.unreadable);
+    let log = parse_recent_log(ServiceManagerType::Systemd, &hidden).expect("empty is a log");
+    assert!(log.lines.is_empty());
+    assert!(log.unreadable);
 
-    // The Procd arm's own rule, unchanged.
+    // A unit that has written nothing.
+    let empty = CommandOutput::new("-- No entries --\n", "", true);
+    let log = parse_recent_log(ServiceManagerType::Systemd, &empty).expect("empty is a log");
+    assert!(log.lines.is_empty());
+    assert!(!log.unreadable);
+
     let procd_failed = CommandOutput::failed("-ash: logread: not found");
     assert_eq!(parse_recent_log(ServiceManagerType::Procd, &procd_failed), None);
 }
