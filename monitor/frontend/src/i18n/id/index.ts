@@ -157,6 +157,7 @@ const id = {
 	containerErrControlCharacter: 'Suatu nilai berisi karakter kontrol (baris baru atau NUL).',
 	containerErrEmpty: 'Nilai yang wajib diisi kosong.',
 	containerErrInvalidArgs: 'Tanda kutip pada argumen tambahan tidak berpasangan.',
+	containerActionNoRuntime: 'Docker maupun Podman tidak merespons di mesin ini.',
 	containerErrInvalidName: 'Nama kontainer ini tidak diterima oleh runtime.',
 	containerErrInvalidReference: 'Referensi image mengandung karakter yang tidak diizinkan.',
 	containerErrLeadingDash: 'Nilai tidak boleh diawali tanda hubung karena runtime akan menganggapnya sebagai opsi.',

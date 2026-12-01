@@ -106,7 +106,10 @@ pub async fn act(
     };
     match containers::apply(&Here::recorded(&state, gated.remote_ip), action).await {
         Ok(response) => Ok(HttpResponse::Ok().json(&response)),
-        Err(issue) => Ok(HttpResponse::BadRequest().json(&json!({ "error": "invalid_input", "issue": issue }))),
+        Err(issue) if issue.is_input() => {
+            Ok(HttpResponse::BadRequest().json(&json!({ "error": "invalid_input", "issue": issue })))
+        }
+        Err(issue) => Ok(HttpResponse::Conflict().json(&json!({ "error": "no_runtime", "issue": issue }))),
     }
 }
 

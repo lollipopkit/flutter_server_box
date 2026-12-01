@@ -675,6 +675,10 @@ type RootTranslation = {
 	 */
 	containerErrInvalidArgs: string
 	/**
+	 * N​e​i​t​h​e​r​ ​D​o​c​k​e​r​ ​n​o​r​ ​P​o​d​m​a​n​ ​a​n​s​w​e​r​e​d​ ​o​n​ ​t​h​i​s​ ​m​a​c​h​i​n​e​.
+	 */
+	containerActionNoRuntime: string
+	/**
 	 * T​h​e​ ​c​o​n​t​a​i​n​e​r​ ​r​u​n​t​i​m​e​ ​d​o​e​s​ ​n​o​t​ ​a​c​c​e​p​t​ ​t​h​i​s​ ​n​a​m​e​.
 	 */
 	containerErrInvalidName: string
@@ -11344,6 +11348,10 @@ export type TranslationFunctions = {
 	 * Quotation marks in the extra arguments are unmatched.
 	 */
 	containerErrInvalidArgs: () => LocalizedString
+	/**
+	 * Neither Docker nor Podman answered on this machine.
+	 */
+	containerActionNoRuntime: () => LocalizedString
 	/**
 	 * The container runtime does not accept this name.
 	 */

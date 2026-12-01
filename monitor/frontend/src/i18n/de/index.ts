@@ -157,6 +157,7 @@ const de = {
 	containerErrControlCharacter: 'Ein Wert enthält ein Steuerzeichen (einen Zeilenumbruch oder ein NUL).',
 	containerErrEmpty: 'Ein erforderlicher Wert ist leer.',
 	containerErrInvalidArgs: 'Die Anführungszeichen in den zusätzlichen Argumenten sind nicht korrekt gesetzt.',
+	containerActionNoRuntime: 'Weder Docker noch Podman hat auf diesem Rechner geantwortet.',
 	containerErrInvalidName: 'Die Container-Laufzeit akzeptiert diesen Namen nicht.',
 	containerErrInvalidReference: 'Die Image-Referenz enthält ein unzulässiges Zeichen.',
 	containerErrLeadingDash: 'Ein Wert darf nicht mit einem Bindestrich beginnen, da die Laufzeit ihn sonst als Option interpretiert.',

@@ -465,6 +465,33 @@ async fn a_machine_tool_refuses_before_it_acts() {
     assert_eq!(body["result"]["isError"], true, "{body}");
 }
 
+/// A container action where neither runtime answers is a tool error, never a
+/// listing that reads as done. Only where none is installed, as
+/// `containers_api::an_action_without_a_runtime_is_refused` (and with its
+/// `SBM_E2E_NO_RUNTIME`).
+#[ntex::test]
+async fn a_container_action_without_a_runtime_is_a_tool_error() {
+    let (srv, _) = server().await;
+    let (_, token) = mint(&srv, "t", &["read", "container"]).await;
+    let mcp = Mcp::new(&srv, Some(token));
+    let (_, listing) = mcp
+        .post(rpc(1, "tools/call", json!({ "name": "containers", "arguments": {} })))
+        .await;
+    if listing["result"]["structuredContent"]["reason_kind"] != "not_installed" {
+        assert!(std::env::var_os("SBM_E2E_NO_RUNTIME").is_none(), "a runtime answered: {listing}");
+        return;
+    }
+    let (_, body) = mcp
+        .post(rpc(
+            2,
+            "tools/call",
+            json!({ "name": "container_action", "arguments": { "action": "stop", "id": "sbm-no-such-container" } }),
+        ))
+        .await;
+    assert_eq!(body["result"]["isError"], true, "{body}");
+    assert!(body.to_string().contains("no_runtime"), "{body}");
+}
+
 #[ntex::test]
 async fn a_token_minted_with_read_scope_reads_the_machine() {
     let (srv, _) = server().await;

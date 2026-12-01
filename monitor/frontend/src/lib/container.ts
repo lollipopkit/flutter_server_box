@@ -28,13 +28,16 @@ export function issueText(issue: string): string {
       return ll.containerErrInvalidName()
     case 'invalid_args':
       return ll.containerErrInvalidArgs()
+    case 'no_runtime':
+      return ll.containerActionNoRuntime()
     default:
       return issue
   }
 }
 
 /// A refusal from a container action: the agent answers
-/// `400 {error:"invalid_input", issue:<code>}`, which `errorFrom` turns into an
+/// `400 {error:"invalid_input", issue:<code>}` (`409 {error:"no_runtime"}` when
+/// no runtime answers), which `errorFrom` turns into an
 /// `ApiError` whose `message` is the code and whose `body.issue` is the issue.
 /// Falls back to the message for anything else.
 export function refusalText(error: unknown): string {

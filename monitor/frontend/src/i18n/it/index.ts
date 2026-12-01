@@ -157,6 +157,7 @@ const it = {
 	containerErrControlCharacter: 'Un valore contiene un carattere di controllo (un a capo o un NUL).',
 	containerErrEmpty: 'Un valore obbligatorio è vuoto.',
 	containerErrInvalidArgs: 'Le virgolette negli argomenti aggiuntivi non sono abbinate.',
+	containerActionNoRuntime: 'Né Docker né Podman hanno risposto su questa macchina.',
 	containerErrInvalidName: 'Il runtime non accetta questo nome di container.',
 	containerErrInvalidReference: 'Il riferimento all’immagine contiene un carattere non consentito.',
 	containerErrLeadingDash: 'Un valore non può iniziare con un trattino: il runtime lo interpreterebbe come un’opzione.',

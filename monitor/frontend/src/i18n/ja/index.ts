@@ -157,6 +157,7 @@ const ja = {
 	containerErrControlCharacter: '値に制御文字（改行や NUL）が含まれています。',
 	containerErrEmpty: '必須の値が空です。',
 	containerErrInvalidArgs: '追加の引数の引用符が対応していません。',
+	containerActionNoRuntime: 'このマシンでは Docker も Podman も応答しませんでした。',
 	containerErrInvalidName: 'このコンテナ名はランタイムで使用できません。',
 	containerErrInvalidReference: 'イメージ参照に使用できない文字が含まれています。',
 	containerErrLeadingDash: '値の先頭にハイフンは使えません。ランタイムがオプションとして解釈します。',

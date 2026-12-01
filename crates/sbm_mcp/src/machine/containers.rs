@@ -167,6 +167,8 @@ pub async fn listing(
 
 /// Performs one container action and answers the refreshed listing, with the
 /// action's own `exit_code` and `output` when it ran.
+/// Refused, and recorded as refused, when a value cannot be used or no
+/// runtime answers.
 pub async fn apply(m: &dyn Machine, action: ContainerAction) -> Result<Value, ContainerActionError> {
     let what = format!("containers {}", action_subject(&action));
     // Refused before the runtime is probed, let alone run: a value that could
@@ -176,8 +178,9 @@ pub async fn apply(m: &dyn Machine, action: ContainerAction) -> Result<Value, Co
         return Err(issue);
     }
     let Some(runtime) = detect_runtime(m).await else {
-        let part = refresh_part(&action);
-        return Ok(serde_json::to_value(read(m, part, None, None).await).unwrap_or_default());
+        let issue = ContainerActionError::NoRuntime;
+        change(m, Stage::Refused, &what, Some(issue.code())).await;
+        return Err(issue);
     };
     let command = action.exec(runtime)?;
 
@@ -545,5 +548,15 @@ mod tests {
         let answer = apply(&m, action).await.unwrap();
         assert!(answer["outcome_unknown"].is_string(), "{answer}");
         assert_eq!(answer["exit_code"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn an_action_without_a_runtime_is_refused() {
+        let m = Fake::new(SystemType::Linux, vec![("", failed("sh: docker: not found", 127))]);
+        let action: ContainerAction = serde_json::from_value(serde_json::json!({ "action": "stop", "id": "web" })).unwrap();
+        assert_eq!(apply(&m, action).await.unwrap_err(), ContainerActionError::NoRuntime);
+        assert_eq!(m.audits.lock().unwrap().len(), 1);
+        // The two version probes, and not the action.
+        assert_eq!(m.asked.lock().unwrap().len(), 2, "{:?}", m.asked.lock().unwrap());
     }
 }
