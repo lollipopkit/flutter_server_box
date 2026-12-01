@@ -626,3 +626,43 @@ fn the_timestamp_and_memory_parsers_refuse_what_they_cannot_read() {
     }
     assert_eq!(parse_memory(" 950272 "), Some(950_272));
 }
+
+#[test]
+fn a_journal_read_that_failed_is_not_an_empty_log() {
+    // journald missing from the image, "System has not been booted with
+    // systemd", a user-scope bus that will not connect: journalctl exits
+    // non-zero with an empty stdout and the real error on stderr. That is
+    // "this machine cannot say", the one answer that must not read as "the
+    // unit has written nothing" — the caller reports no log for the machine,
+    // not an empty log for the unit.
+    let failed = CommandOutput::failed("System has not been booted with systemd");
+    assert_eq!(
+        parse_recent_log(ServiceManagerType::Systemd, &failed),
+        None
+    );
+
+    // A partial listing printed before the failure still parses: what the
+    // command did print is a log, whatever its exit said.
+    let partial = CommandOutput::new(
+        "2026-12-01T10:00:00+00:00 host unit[1]: line\n",
+        "some late error",
+        false,
+    );
+    let log = parse_recent_log(ServiceManagerType::Systemd, &partial).expect("partial log parses");
+    assert_eq!(log.lines.len(), 1);
+
+    // A zero exit with nothing on stdout is a unit that has genuinely written
+    // nothing: still an answer, with the permission hint read off stderr.
+    let empty_ok = CommandOutput::new(
+        "",
+        "-- Journal begins at ... --\n-- No entries --\ninsufficient permissions to read",
+        true,
+    );
+    let empty = parse_recent_log(ServiceManagerType::Systemd, &empty_ok).expect("empty is a log");
+    assert!(empty.lines.is_empty());
+    assert!(empty.unreadable);
+
+    // The Procd arm's own rule, unchanged.
+    let procd_failed = CommandOutput::failed("-ash: logread: not found");
+    assert_eq!(parse_recent_log(ServiceManagerType::Procd, &procd_failed), None);
+}

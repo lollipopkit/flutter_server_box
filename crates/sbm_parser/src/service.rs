@@ -1441,6 +1441,13 @@ pub fn parse_listing(
 /// answer as a unit that has written nothing.
 pub fn parse_recent_log(manager: ServiceManagerType, output: &CommandOutput) -> Option<ServiceLog> {
     match manager {
+        // A journalctl that could not run is not a unit that has written
+        // nothing: journald missing from the image, "System has not been
+        // booted with systemd", a user-scope bus that will not connect — all
+        // fail with an empty stdout and a real error on stderr. Reporting
+        // those as an empty log says the unit never logged, which is the one
+        // thing they did not say. Same rule as the Procd arm below.
+        ServiceManagerType::Systemd if !output.succeeded && output.stdout.trim().is_empty() => None,
         ServiceManagerType::Systemd => Some(parse_journal(&output.stdout, &output.stderr)),
         ServiceManagerType::Procd if !output.succeeded && output.stdout.trim().is_empty() => None,
         ServiceManagerType::Procd => Some(ServiceLog { lines: parse_logread(&output.stdout), unreadable: false }),
