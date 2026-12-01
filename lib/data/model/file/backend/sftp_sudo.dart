@@ -17,33 +17,22 @@ final class SftpSudoHelper {
   /// Asks for the sudo password; null when the user declines.
   final Future<String?> Function() askPassword;
 
-  /// Whether a password may be kept in memory for a while.
-  final bool Function() rememberPwd;
+  /// Returns an already-known (session or saved) sudo password, if any.
+  final String? Function()? knownPassword;
 
-  String? _cachedPassword;
-  Timer? _cacheTimer;
+  /// Remembers a user-entered sudo password for the session.
+  final void Function(String password)? rememberPassword;
 
-  static const _cacheTtl = Duration(minutes: 5);
-
-  void _scheduleCacheExpiry() {
-    _cacheTimer?.cancel();
-    _cacheTimer = Timer(_cacheTtl, () {
-      _cachedPassword = null;
-      Loggers.app.info('SFTP sudo password cache expired for ${spi.id}');
-    });
-  }
-
-  void clearCache() {
-    _cachedPassword = null;
-    _cacheTimer?.cancel();
-    _cacheTimer = null;
-  }
+  /// Forgets a rejected session sudo password.
+  final void Function()? forgetPassword;
 
   SftpSudoHelper({
     required this.spi,
     required this.exec,
     required this.askPassword,
-    required this.rememberPwd,
+    this.knownPassword,
+    this.rememberPassword,
+    this.forgetPassword,
   });
 
   bool get enabled => !spi.isRoot;
@@ -52,17 +41,14 @@ final class SftpSudoHelper {
     if (!enabled) return '';
 
     if (force) {
-      clearCache();
-    } else if (rememberPwd() && _cachedPassword != null) {
-      return _cachedPassword;
+      forgetPassword?.call();
+    } else if (knownPassword?.call() case final known? when known.isNotEmpty) {
+      return known;
     }
 
     final pwd = await askPassword();
     if (pwd == null || pwd.isEmpty) return null;
-    if (rememberPwd()) {
-      _cachedPassword = pwd;
-      _scheduleCacheExpiry();
-    }
+    rememberPassword?.call(pwd);
     return pwd;
   }
 
@@ -198,12 +184,12 @@ final class SftpSudoHelper {
 
     var result = await exec(_buildSudoCommand(innerCommand, pwd));
     if (result.rejected) {
-      clearCache();
+      forgetPassword?.call();
       final retryPwd = await ensurePassword(force: true);
       if (retryPwd == null) throw const SudoCancelled();
       result = await exec(_buildSudoCommand(innerCommand, retryPwd));
       if (result.rejected) {
-        clearCache();
+        forgetPassword?.call();
         throw const SudoRejected();
       }
     }

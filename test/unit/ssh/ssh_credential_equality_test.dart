@@ -13,7 +13,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 
 void main() {
-  const legacy = SshCredential(ip: '10.0.0.1', user: 'me', jumpId: 'j-1');
+  final legacy = SshCredential.fromJson({
+    'ip': '10.0.0.1',
+    'user': 'me',
+    'jumpId': 'j-1',
+  });
   const current = SshCredential(
     ip: '10.0.0.1',
     user: 'me',

@@ -7,6 +7,7 @@ import 'package:server_box/data/admin/service_manager.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/service.dart';
+import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 
 part 'services.freezed.dart';
@@ -56,7 +57,7 @@ abstract class ServicesState with _$ServicesState {
 
 @riverpod
 class ServicesNotifier extends _$ServicesNotifier {
-  late final Spi _spi;
+  late final String _serverId;
   ServiceManager? _manager;
 
   /// Whether the account commands run as is root, asked of the server once.
@@ -64,9 +65,17 @@ class ServicesNotifier extends _$ServicesNotifier {
   /// monitor agent runs commands as whoever the agent runs as.
   bool? _root;
 
+  Spi? get _spi => ref.read(serversProvider).servers[_serverId];
+
   @override
-  ServicesState build(Spi spi) {
-    _spi = spi;
+  ServicesState build(String serverId) {
+    _serverId = serverId;
+    ref.listen(serversProvider, (prev, next) {
+      if (prev?.servers[serverId] != next.servers[serverId]) {
+        _root = null;
+        _manager = null;
+      }
+    });
     return const ServicesState();
   }
 
@@ -101,7 +110,7 @@ class ServicesNotifier extends _$ServicesNotifier {
     if (manager == null) return null;
     final needsRoot = manager.needsRoot(unit);
     final exec = needsRoot
-        ? await ref.read(serverProvider(_spi.id).notifier).ensureExec()
+        ? await ref.read(serverProvider(_serverId).notifier).ensureExec()
         : null;
     return terminalCommand(
       manager.commandFor(unit, action),
@@ -129,7 +138,7 @@ class ServicesNotifier extends _$ServicesNotifier {
       'action',
       data: {'action': action.name, 'via': state.manager?.name ?? '-'},
     );
-    final exec = await ref.read(serverProvider(_spi.id).notifier).ensureExec();
+    final exec = await ref.read(serverProvider(_serverId).notifier).ensureExec();
     final command = manager.commandFor(unit, action);
     if (!manager.needsRoot(unit)) return exec.run(command);
     return PrivilegedExec.run(
@@ -141,7 +150,6 @@ class ServicesNotifier extends _$ServicesNotifier {
   }
 
   Future<bool> _isRoot(CommandExec exec) async {
-    if (_spi.isRoot) return true;
     if (_root case final root?) return root;
     final result = await exec.run('id -u');
     return _root = result.succeeded && result.stdout.trim() == '0';
@@ -154,7 +162,7 @@ class ServicesNotifier extends _$ServicesNotifier {
     if (manager == null) return null;
     try {
       final exec = await ref
-          .read(serverProvider(_spi.id).notifier)
+          .read(serverProvider(_serverId).notifier)
           .ensureExec();
       return await manager.recentLog(exec, unit, lines: lines);
     } catch (e, s) {
@@ -171,7 +179,7 @@ class ServicesNotifier extends _$ServicesNotifier {
     return terminalCommand(
       command,
       needsRoot: manager.needsRoot(unit),
-      isRoot: _spi.isRoot,
+      isRoot: _spi?.isRoot ?? false,
     );
   }
 
@@ -186,7 +194,7 @@ class ServicesNotifier extends _$ServicesNotifier {
       manager.unitStatusCommand(unit),
       needsRoot:
           manager.type != ServiceManagerType.systemd && manager.needsRoot(unit),
-      isRoot: _spi.isRoot,
+      isRoot: _spi?.isRoot ?? false,
     );
   }
 
@@ -201,17 +209,14 @@ class ServicesNotifier extends _$ServicesNotifier {
 
   /// Lists the units, and writes nothing once this provider is gone.
   ///
-  /// **Every write below an `await` is guarded.** This is keyed by the whole
-  /// [Spi], so saving an edit makes a *different* provider and disposes this
-  /// one — while a listing started before the edit is still in flight. Writing
-  /// `state` then throws `UnmountedRefException` out of a `Future` nobody is
-  /// awaiting, which reaches the zone handler and is reported as a crash.
+  /// **Every write below an `await` is guarded** so an in-flight listing that
+  /// settles after disposal cannot throw `UnmountedRefException`.
   Future<void> refresh() async {
     state = state.copyWith(isBusy: true);
 
     final CommandExec exec;
     try {
-      exec = await ref.read(serverProvider(_spi.id).notifier).ensureExec();
+      exec = await ref.read(serverProvider(_serverId).notifier).ensureExec();
     } catch (e, s) {
       Loggers.app.warning('Services exec', e, s);
       if (!ref.mounted) return;

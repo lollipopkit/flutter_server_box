@@ -355,7 +355,9 @@ abstract final class ServerShareCodec {
           final legacyBmc = BmcCfg.fromJson(
             Map<String, dynamic>.from((decoded['spi'] as Map)['bmc'] as Map),
           );
-          share = rawShare.copyWith(bmc: legacyBmc.copyWith(credId: null));
+          share = rawShare.copyWith(
+            bmc: legacyBmc.copyWith(credId: () => null),
+          );
         } else {
           share = rawShare;
         }
@@ -379,7 +381,7 @@ abstract final class ServerShareCodec {
       final legacyBmc = decoded['bmc'] is Map
           ? BmcCfg.fromJson(
               Map<String, dynamic>.from(decoded['bmc'] as Map),
-            ).copyWith(credId: null)
+            ).copyWith(credId: () => null)
           : null;
       return ServerShare(
         version: ServerShare.formatVer,
@@ -464,8 +466,8 @@ abstract final class ServerShareInstaller {
       ];
       spi = spi.copyWith(
         ssh: spi.ssh?.copyWith(
-          keyId: mapped.firstOrNull,
-          keyIds: mapped.isEmpty ? null : mapped,
+          keyId: () => mapped.firstOrNull,
+          keyIds: () => mapped.isEmpty ? null : mapped,
         ),
       );
     }

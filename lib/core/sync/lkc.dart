@@ -87,7 +87,7 @@ final class LkcThemeBlobs implements ThemeBlobStore {
     try {
       final path = '${dir.path}/$name';
       final fetched = await (await _client).download(name: name, to: path);
-      if (fetched.missing) throw StateError('Theme package $name is gone');
+      if (fetched.missing) throw ThemeBlobMissingException(name);
       // A restore: a key file is not made for it on an account that never synced.
       return await (await lkcLog.key(create: false)).open(sealed: await File(path).readAsBytes());
     } finally {
@@ -159,3 +159,13 @@ final class LkcThemeBlobs implements ThemeBlobStore {
 
 /// Restores fetch the theme packages a backup keeps apart from LK Cloud.
 void installThemeBlobs() => BackupThemeBlobs.source = () => LkcThemeBlobs.available;
+
+/// Thrown when a theme blob referenced by a backup is no longer present on LK Cloud.
+class ThemeBlobMissingException implements Exception {
+  const ThemeBlobMissingException(this.name);
+
+  final String name;
+
+  @override
+  String toString() => 'Theme package $name is gone';
+}

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
 import 'package:server_box/core/utils/refresh_interval.dart';
+import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/menu/container.dart';
 import 'package:server_box/data/model/app/menu/image.dart';
@@ -78,11 +79,7 @@ class _ContainerPageState extends ConsumerState<ContainerPage>
   @override
   void initState() {
     super.initState();
-    _provider = containerProvider(
-      widget.args.spi.ssh?.user ?? '',
-      widget.args.spi.id,
-      context,
-    );
+    _provider = containerProvider(widget.args.spi.id);
     _tabCtrl.addListener(_onContainerTabChanged);
     _initAutoRefresh();
     WidgetsBinding.instance.addPostFrameCallback((_) {

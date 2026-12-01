@@ -132,7 +132,7 @@ class _BmcCredentialEditPageState extends ConsumerState<BmcCredentialEditPage> {
 }
 
 extension on _BmcCredentialEditPageState {
-  Future<void> _onSave() async {
+  void _onSave() {
     final name = _nameCtrl.text.trim();
     final user = _userCtrl.text.trim();
     if (name.isEmpty || user.isEmpty) {
@@ -143,7 +143,7 @@ extension on _BmcCredentialEditPageState {
 
     final existing = cred;
     final saved =
-        existing?.copyWith(name: name, user: user, pwd: pwd) ??
+        existing?.copyWith(name: name, user: user, pwd: () => pwd) ??
         BmcCredential(
           id: ShortId.generate(),
           name: name,
@@ -167,7 +167,7 @@ extension on _BmcCredentialEditPageState {
       Toast.error(libL10n.fail, body: '$e');
       return;
     }
-    if (mounted) context.pop(saved);
+    context.pop(saved);
   }
 
   Future<void> _onDelete(BmcCredential existing, int shared) async {
@@ -183,7 +183,7 @@ extension on _BmcCredentialEditPageState {
     );
     if (sure != true) return;
 
-    await _notifier.delete(existing);
+    _notifier.delete(existing);
     // The page is closed by the code that awaited the dialog, on the page's own
     // navigator — see the dialog rules in CLAUDE.md.
     if (mounted) context.pop();

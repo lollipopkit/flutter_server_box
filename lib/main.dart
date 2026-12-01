@@ -168,7 +168,7 @@ String? _logDir() {
 Future<void> _initApp(ProviderContainer container) async {
   // Publish the app-wide container before any startup hook (such as
   // `StoreReload`) can fire.
-  AppContainer.container = container;
+  AppContainer.bind(container);
   // The app's own, which is what lets its motion setting reach the
   // framework's animations — see [AppBinding].
   AppBinding();
@@ -250,7 +250,7 @@ Future<void> _initApp(ProviderContainer container) async {
   await _initData();
   // After the stores and their migrations, before the first frame: a chat the
   // Agent tab opens at once needs the runtime already there.
-  await LlmHost.init(container);
+  await LlmHost.init();
   // After the settings are open, and before the first frame is drawn with a
   // preference it has not read.
   await AppMotion.init();

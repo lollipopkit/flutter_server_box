@@ -401,24 +401,9 @@ Future<void> _download(
         final remaining = size - offset;
         final length = remaining < segmentSize ? remaining : segmentSize;
 
-        Timer? idleTimer;
-        final idleTimeout = Completer<Never>();
-
-        void resetIdleTimer() {
-          if (idleTimeout.isCompleted) return;
-          idleTimer?.cancel();
-          idleTimer = Timer(timeout, () {
-            if (!idleTimeout.isCompleted) {
-              idleTimeout.completeError(
-                TimeoutException('Transfer download idle timed out', timeout),
-              );
-            }
-          });
-        }
-
+        final watchdog = SftpIdleWatchdog('download', timeout);
         Future<int>? pending;
         try {
-          resetIdleTimer();
           pending = openedRemoteFile.downloadToRandomAccess(
             localFile,
             length: length,
@@ -426,7 +411,7 @@ Future<void> _download(
             chunkSize: _sftpChunkSize,
             maxPendingRequests: _sftpDownloadMaxPendingRequests,
             onProgress: (bytes) {
-              resetIdleTimer();
+              watchdog.beat();
               final transferred = totalBytes + bytes;
               final progress =
                   (transferred / size * 100 * 10).roundToDouble() / 10;
@@ -447,7 +432,7 @@ Future<void> _download(
               }
             },
           );
-          final segmentBytes = await Future.any([pending, idleTimeout.future]);
+          final segmentBytes = await watchdog.guard(pending);
 
           totalBytes += segmentBytes;
           chunkCount += (segmentBytes / _sftpChunkSize).ceil();
@@ -464,8 +449,6 @@ Future<void> _download(
           } catch (_) {}
           remoteFile = null;
           throw SftpError('Download timed out at offset=$offset');
-        } finally {
-          idleTimer?.cancel();
         }
 
         if (length > 0 && totalBytes <= offset) {

@@ -37,6 +37,7 @@ void main() {
   late List<String?> answers;
   late int asked;
   var remember = false;
+  String? stored;
 
   SftpSudoHelper helper() => SftpSudoHelper(
     spi: spiFixture(name: 'box', id: 'box', ip: '10.0.0.1', user: 'alice'),
@@ -45,7 +46,11 @@ void main() {
       asked++;
       return answers.isEmpty ? null : answers.removeAt(0);
     },
-    rememberPwd: () => remember,
+    knownPassword: () => remember ? stored : null,
+    rememberPassword: (pwd) {
+      if (remember) stored = pwd;
+    },
+    forgetPassword: () => stored = null,
   );
 
   setUp(() {
@@ -53,6 +58,7 @@ void main() {
     answers = [];
     asked = 0;
     remember = false;
+    stored = null;
   });
 
   test('a password accepted the first time runs the command once', () async {
@@ -137,8 +143,6 @@ void main() {
     await kept.runAsRoot('true');
     await kept.runAsRoot('true');
     expect(asked, 1);
-    kept.clearCache();
-    h.clearCache();
   });
 
   group('finishUploadAsRoot', () {

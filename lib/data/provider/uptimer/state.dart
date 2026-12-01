@@ -70,30 +70,26 @@ final class UptimerState {
   }
 
   UptimerState copyWith({
-    Object? userId = _sentinel,
+    String? Function()? userId,
     bool? isLoading,
     bool? hasLoaded,
-    Object? error = _sentinel,
-    Object? page = _sentinel,
+    Object? Function()? error,
+    UptimerPageData? Function()? page,
     Map<int, UptimerMonitorCard>? monitors,
     Map<int, UptimerMonitorConfig>? configs,
-    Object? quota = _sentinel,
+    UptimerAccountQuota? Function()? quota,
     Set<int>? busyIds,
     List<String>? sortedGroupNames,
   }) => UptimerState(
-    userId: identical(userId, _sentinel) ? this.userId : userId as String?,
+    userId: userId != null ? userId() : this.userId,
     isLoading: isLoading ?? this.isLoading,
     hasLoaded: hasLoaded ?? this.hasLoaded,
-    error: identical(error, _sentinel) ? this.error : error,
-    page: identical(page, _sentinel) ? this.page : page as UptimerPageData?,
+    error: error != null ? error() : this.error,
+    page: page != null ? page() : this.page,
     monitors: monitors ?? this.monitors,
     configs: configs ?? this.configs,
-    quota: identical(quota, _sentinel)
-        ? this.quota
-        : quota as UptimerAccountQuota?,
+    quota: quota != null ? quota() : this.quota,
     busyIds: busyIds ?? this.busyIds,
     sortedGroupNames: sortedGroupNames ?? this.sortedGroupNames,
   );
 }
-
-const _sentinel = Object();

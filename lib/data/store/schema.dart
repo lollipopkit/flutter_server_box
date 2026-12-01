@@ -1,5 +1,4 @@
 import 'package:fl_lib/fl_lib.dart';
-import 'package:server_box/data/store/setting.dart';
 
 /// Raised when the stored data was written by a newer build than this one.
 ///
@@ -132,14 +131,24 @@ abstract final class SchemaVersion {
   /// v45: `server_key`, ordered stored private keys per server
   static const current = 45;
 
-  static SettingStore get _setting => SettingStore.resolve();
+  /// Internal key names in the `'setting'` SQLite KV store.
+  static const versionKey = '${StoreDefaults.prefixKey}schemaVersion';
+  static const minReaderKey = '${StoreDefaults.prefixKey}schemaMinReader';
+
+  static final _kv = SqliteStore('setting');
+
+  static int get _minReaderStored => _kv.get<int>(minReaderKey) ?? 0;
+
+  static void _storeMinReader(int v) =>
+      _kv.set(minReaderKey, v, updateLastUpdateTsOnSet: false);
 
   /// Persisted locally, never included in a backup: it describes *this
   /// device's* storage, and restoring another device's number would make the
   /// migrator skip or repeat steps.
-  static int get stored => _setting.schemaVersion.fetch();
+  static int get stored => _kv.get<int>(versionKey) ?? oldestSupported;
 
-  static void _store(int v) => _setting.schemaVersion.put(v);
+  static void _store(int v) =>
+      _kv.set(versionKey, v, updateLastUpdateTsOnSet: false);
 
   /// The lowest [current] of a build that reads storage at [version]: below
   /// [version] by every step under it that [SchemaMigration.olderBuildsRead].
@@ -155,24 +164,22 @@ abstract final class SchemaVersion {
     return v;
   }
 
-  /// Whether this build opened storage a newer one wrote ([checkReadable]).
+  /// Whether this build opened storage a newer one wrote ([ensureReadable]).
   /// Nothing syncs then: a record this build sends lacks the fields it does
   /// not know, and a peer applying it would clear them.
   static bool get readsAhead => stored > current;
 
   /// Throws [SchemaTooNewException] when the stored version is ahead of this
   /// build and the newer build that wrote it did not record this one as a
-  /// reader. Returns whether it is ahead: then nothing may migrate it.
-  static bool checkReadable() {
-    final setting = _setting;
-    final from = setting.schemaVersion.fetch();
-    if (from <= current) return false;
+  /// reader. Callers check [readsAhead] afterwards to skip writes/migrations.
+  static void ensureReadable() {
+    final from = stored;
+    if (from <= current) return;
     // 0 when the build that wrote it predates the record: nothing older reads.
-    final min = setting.schemaMinReader.fetch();
+    final min = _minReaderStored;
     if (min == 0 || min > current) {
       throw SchemaTooNewException(stored: from, supported: current);
     }
-    return true;
   }
 
   /// Brings local storage up to [current], one ordered step at a time.
@@ -197,17 +204,16 @@ abstract final class SchemaVersion {
       byFrom[m.from] = m;
     }
 
-    if (checkReadable()) {
+    ensureReadable();
+    if (readsAhead) {
       Loggers.app.info('Schema v$stored, read as v$current');
       return;
     }
 
-    final setting = _setting;
-    final from = setting.schemaVersion.fetch();
-    final minStore = setting.schemaMinReader;
+    final from = stored;
     // Cleared before the first step writes: storage a run stopped partway
     // through is read by no older build.
-    if (from < current && minStore.fetch() != 0) minStore.put(0);
+    if (from < current && _minReaderStored != 0) _storeMinReader(0);
     for (var v = from; v < current; v++) {
       final step = byFrom[v];
       if (step == null) {
@@ -221,7 +227,7 @@ abstract final class SchemaVersion {
       _store(v + 1);
     }
     final min = minReader(migrations, current);
-    if (minStore.fetch() != min) minStore.put(min);
+    if (_minReaderStored != min) _storeMinReader(min);
   }
 
   /// Marks a fresh install as already current, so its empty stores aren't put

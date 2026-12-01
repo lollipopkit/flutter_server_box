@@ -15,12 +15,32 @@ extension on _ContainerPageState {
     return trimmed?.isNotEmpty == true ? trimmed! : libL10n.fail;
   }
 
+  bool _needsSudoPrompt(ContainerErr? err) =>
+      err?.type == ContainerErrType.sudoPasswordRequired ||
+      err?.type == ContainerErrType.sudoPasswordIncorrect;
+
+  Future<bool> _promptSudoPassword() async {
+    if (!mounted) return false;
+    final pwd = await SudoPassword.ask(
+      context,
+      widget.args.spi.id,
+      label: widget.args.spi.ssh?.user,
+    );
+    return pwd != null && mounted;
+  }
+
   /// Execute a container action with loading dialog and error handling.
   Future<void> _execContainerAction(
     Future<ContainerErr?> Function() action,
   ) async {
-    final (result, err) = await context.showLoadingSheet(fn: action);
+    var (result, err) = await context.showLoadingSheet<ContainerErr?>(
+      fn: action,
+    );
     if (!mounted) return;
+    if (err == null && _needsSudoPrompt(result) && await _promptSudoPassword()) {
+      (result, err) = await context.showLoadingSheet<ContainerErr?>(fn: action);
+      if (!mounted) return;
+    }
     if (err != null || result != null) {
       final e = result?.message ?? err?.toString();
       await context.showSheet(
@@ -241,10 +261,7 @@ extension on _ContainerPageState {
       actions: Btn.ok(
         onTap: () async {
           context.popSheet();
-          final result = await _containerNotifier.removeImage(id);
-          if (result != null) {
-            if (mounted) Toast.error(_errorMessage(result.message));
-          }
+          await _execContainerAction(() => _containerNotifier.removeImage(id));
         },
         red: true,
       ).toList,
@@ -390,7 +407,7 @@ extension on _ContainerPageState {
     bool isAuto = false,
     bool showLoading = false,
   }) async {
-    final Future<void> Function()? action = switch (tab) {
+    final Future<ContainerErr?> Function()? action = switch (tab) {
       _ContainerTabs.ps => () =>
           _containerNotifier.refreshContainers(isAuto: isAuto),
       _ContainerTabs.images => () =>
@@ -398,10 +415,20 @@ extension on _ContainerPageState {
       _ContainerTabs.settings => null,
     };
     if (action == null) return;
-    if (showLoading) {
-      await context.showLoadingSheet(fn: action);
-    } else {
-      await action();
+    Future<ContainerErr?> runRefresh() async {
+      if (showLoading) {
+        final (res, _) = await context.showLoadingSheet<ContainerErr?>(
+          fn: action,
+        );
+        return res;
+      }
+      return action();
+    }
+
+    final err = await runRefresh();
+    if (isAuto || !mounted) return;
+    if (_needsSudoPrompt(err) && await _promptSudoPassword()) {
+      await runRefresh();
     }
   }
 }

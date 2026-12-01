@@ -2,7 +2,6 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/block_device.dart';
 import 'package:server_box/data/model/server/dist.dart';
-import 'package:server_box/data/model/server/status/amd.dart';
 import 'package:server_box/data/model/server/status/battery.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
@@ -11,7 +10,6 @@ import 'package:server_box/data/model/server/status/disk_smart.dart';
 import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
-import 'package:server_box/data/model/server/status/nvdia.dart';
 import 'package:server_box/data/model/server/status/sensors.dart';
 import 'package:server_box/data/model/server/status/status_history.dart';
 import 'package:server_box/data/model/server/status/swap_area.dart';
@@ -43,8 +41,6 @@ class ServerStatus {
   /// frequency keeps a disk from spinning down — so a reading here is older
   /// than everything else on the page, and by an amount worth saying.
   DateTime? diskSmartAt;
-  List<NvidiaSmiItem>? nvidia;
-  List<AmdSmiItem>? amd;
   List<GpuItem> gpus;
   final List<Battery> batteries = [];
   final Map<StatusCmdType, String> more = {};
@@ -126,7 +122,6 @@ class ServerStatus {
     this.diskSmart = const [],
     this.diskSmartAt,
     this.err,
-    this.nvidia,
     this.gpus = const [],
     StatusHistory? history,
   }) : history = history ?? StatusHistory();

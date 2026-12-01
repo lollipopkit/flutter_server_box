@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -274,8 +275,15 @@ typedef RemoteDesktopTargetOpener = Future<RemoteDesktopTarget> Function();
 @Riverpod(keepAlive: true)
 class RemoteDesktopProfiles extends _$RemoteDesktopProfiles {
   @override
-  List<RemoteDesktopProfile> build(String serverId) =>
-      Stores.remoteDesktop.fetchForServer(serverId);
+  List<RemoteDesktopProfile> build(String serverId) {
+    final sub = Stores.remoteDesktop.watch().listen((_) {
+      if (!ref.mounted) return;
+      final next = Stores.remoteDesktop.fetchForServer(serverId);
+      if (!listEquals(state, next)) state = next;
+    });
+    ref.onDispose(() => unawaited(sub.cancel()));
+    return Stores.remoteDesktop.fetchForServer(serverId);
+  }
 
   void reload() {
     state = Stores.remoteDesktop.fetchForServer(serverId);

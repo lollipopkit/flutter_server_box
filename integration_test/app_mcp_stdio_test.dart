@@ -70,19 +70,19 @@ void main() {
     final onlyLocked = remote.copyWith(
       id: 'mcp-locked',
       name: 'Locked fixture',
-      ssh: remote.ssh!.copyWith(identityFiles: [locked.path]),
+      ssh: remote.ssh!.copyWith(identityFiles: () => [locked.path]),
     );
     final targets = [
       remote,
       remote.copyWith(
         id: 'mcp-jump-target',
         name: 'Jump target',
-        ssh: remote.ssh!.copyWith(port: 22, jumpIds: [remote.id]),
+        ssh: remote.ssh!.copyWith(port: 22, jumpIds: () => [remote.id]),
       ),
       remote.copyWith(
         id: 'mcp-proxy-target',
         name: 'Proxy target',
-        ssh: remote.ssh!.copyWith(proxyCommand: '/usr/bin/nc %h %p'),
+        ssh: remote.ssh!.copyWith(proxyCommand: () => '/usr/bin/nc %h %p'),
       ),
     ];
     if (port != 0) {

@@ -35,13 +35,13 @@ extension _FullScreen on _ServerPageState {
       child: PopScope(
         canPop: !(manual && BackScope.of(context)),
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && manual) unawaited(_exitFullScreen());
+          if (!didPop && manual) _exitFullScreen();
         },
         child: CallbackShortcuts(
           bindings: {
             if (manual)
               const SingleActivator(LogicalKeyboardKey.escape): () =>
-                  unawaited(_exitFullScreen()),
+                  _exitFullScreen(),
           },
           child: Focus(
             focusNode: _fsKeys,
@@ -302,7 +302,7 @@ extension _FullScreen on _ServerPageState {
 }
 
 extension _FullScreenActions on _ServerPageState {
-  Future<void> _enterFullScreen() async {
+  void _enterFullScreen() {
     _fsManual.value = true;
     // Deliberately, as [_keys] is: this tab is kept alive behind the others.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -321,7 +321,7 @@ extension _FullScreenActions on _ServerPageState {
   }
 
   /// Leaves full screen; [window] is false when the window has already left.
-  Future<void> _exitFullScreen({bool window = true}) async {
+  void _exitFullScreen({bool window = true}) {
     if (!_fsManual.value) return;
     _fsManual.value = false;
     if (!isDesktop || !window || _fsWindowWasFull) return;

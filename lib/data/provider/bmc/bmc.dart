@@ -48,6 +48,19 @@ enum BmcPowerResult {
   failed,
 }
 
+/// Outcome of a BMC configuration write (`setBoot`, `setLocator`).
+///
+/// Unlike [power] (which returns [BmcPowerResult] without throwing), write
+/// mutators throw [BmcError] on every failure mode (including concurrent writes
+/// and stale generations) and return this enum only when the write succeeded.
+enum BmcWriteOutcome {
+  /// The BMC applied the change synchronously.
+  applied,
+
+  /// The BMC accepted the change as an asynchronous task.
+  queued,
+}
+
 @freezed
 abstract class BmcState with _$BmcState {
   const factory BmcState({
@@ -414,10 +427,10 @@ class BmcNotifier extends _$BmcNotifier {
   }
 
   /// Sets the next boot's device, then reads the system back so the card
-  /// shows what the service kept. A service doing the work as a task is
-  /// `accepted`, never applied: what the card shows until then is the old
-  /// value.
-  Future<BmcPowerResult> setBoot(
+  /// shows what the service kept. A service doing the work as a task returns
+  /// [BmcWriteOutcome.queued] rather than [BmcWriteOutcome.applied].
+  /// Throws [BmcError] on failure.
+  Future<BmcWriteOutcome> setBoot(
     BootRequest request, {
     int? expectedGeneration,
   }) async {
@@ -432,7 +445,8 @@ class BmcNotifier extends _$BmcNotifier {
     );
   }
 
-  Future<BmcPowerResult> setLocator(
+  /// Sets the chassis locator LED; throws [BmcError] on failure.
+  Future<BmcWriteOutcome> setLocator(
     bool lit, {
     int? expectedGeneration,
   }) async {
@@ -443,9 +457,9 @@ class BmcNotifier extends _$BmcNotifier {
     );
   }
 
-  /// One write, then the system read back; `accepted` when the service
-  /// answered with a task rather than having done it.
-  Future<BmcPowerResult> _write(
+  /// One write, then the system read back; [BmcWriteOutcome.queued] when the
+  /// service answered with a task rather than having applied it synchronously.
+  Future<BmcWriteOutcome> _write(
     Future<BmcOutcome> Function(BmcClient client, RedfishTopology topology) fn, {
     int? expectedGeneration,
   }) async {
@@ -454,15 +468,20 @@ class BmcNotifier extends _$BmcNotifier {
     }
     // One at a time, as `power()`: two writes racing would each read the
     // system back and the slower answer would outlive the newer one.
-    if (_writing) return BmcPowerResult.failed;
+    if (_writing) {
+      throw const BmcError(
+        failure: RedfishFailure.preconditionRequired,
+        detail: 'Another BMC write is already in progress',
+      );
+    }
     _writing = true;
     try {
       _writes++;
       final outcome = await _with(fn, expectedGeneration: expectedGeneration);
       await _reread();
       return outcome.task == null
-          ? BmcPowerResult.confirmed
-          : BmcPowerResult.accepted;
+          ? BmcWriteOutcome.applied
+          : BmcWriteOutcome.queued;
     } finally {
       _writing = false;
       // A rebuild meanwhile skipped its first read, which `refresh` does

@@ -142,7 +142,7 @@ class BenchmarkNotifier extends _$BenchmarkNotifier {
         entry: ffi.benchStartEntry(options: options.rust, runId: run.id),
       );
       if (!ffi.benchStarted(output: res.combined)) {
-        throw StateError(
+        throw BenchmarkException(
           'The server did not confirm the run started: '
           '${res.exitCode} ${res.combined.trim()}',
         );
@@ -196,7 +196,7 @@ class BenchmarkNotifier extends _$BenchmarkNotifier {
       entry: ffi.benchInstallEntry(),
     );
     if (!ffi.benchScriptInstalled(output: res.combined)) {
-      throw StateError(
+      throw BenchmarkException(
         'Could not install the benchmark script: '
         '${res.exitCode} ${res.combined.trim()}',
       );
@@ -401,4 +401,14 @@ class BenchmarkNotifier extends _$BenchmarkNotifier {
   }
 
   void clearError() => state = state.copyWith(error: null);
+}
+
+/// Failure while installing or starting a remote benchmark run.
+class BenchmarkException implements Exception {
+  const BenchmarkException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
 }

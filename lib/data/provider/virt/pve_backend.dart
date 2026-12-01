@@ -652,9 +652,9 @@ class PveBackend implements VirtBackend {
         );
       }
       throw _toErr(e);
-    } catch (_) {
+    } catch (e, s) {
       if (cancelled) return false;
-      rethrow;
+      Error.throwWithStackTrace(_toErr(e), s);
     } finally {
       dio.close(force: true);
     }

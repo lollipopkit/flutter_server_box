@@ -77,7 +77,7 @@ class TrayService with WidgetsBindingObserver {
   Timer? _debounce;
   var _disposed = false;
 
-  Future<void> init() async {
+  void init() {
     if (!isDesktop) return;
     _channel.setMethodCallHandler(_onNative);
     _ensureWindow();
@@ -137,7 +137,7 @@ class TrayService with WidgetsBindingObserver {
   /// changing one is a push like any other — except that the model has to be
   /// forgotten first, since the rows may be identical and only the shape
   /// different.
-  Future<void> applySetting() async {
+  void applySetting() {
     _ensureWindow();
     _shown = null;
     _schedule();
@@ -255,22 +255,22 @@ class TrayService with WidgetsBindingObserver {
   Future<Object?> _onNative(MethodCall call) async {
     switch (call.method) {
       case 'open':
-        await _showWindow();
+        _showWindow();
       case 'settings':
-        await _openSettings();
+        _openSettings();
       case 'quit':
         // Past the keep-running interception, which is the point of the item:
         // the window hides on close while the app is meant to stay resident,
         // and this is the way out that leaves.
-        await _quitWindow();
+        _quitWindow();
       case 'server':
         final id = call.arguments;
-        if (id is String) await _openServer(id);
+        if (id is String) _openServer(id);
     }
     return null;
   }
 
-  Future<void> _quitWindow() async {
+  void _quitWindow() {
     _quitting = true;
     try {
       final window = _ensureWindow();
@@ -282,7 +282,7 @@ class TrayService with WidgetsBindingObserver {
     exit(0);
   }
 
-  Future<void> _showWindow() async {
+  void _showWindow() {
     try {
       final window = _ensureWindow();
       window?.show();
@@ -294,8 +294,8 @@ class TrayService with WidgetsBindingObserver {
 
   /// The settings, where the home page shows them: beside the rail on a wide
   /// window, as a page on a narrow one.
-  Future<void> _openSettings() async {
-    await _showWindow();
+  void _openSettings() {
+    _showWindow();
     _ref.read(settingsRequestProvider.notifier).go();
   }
 
@@ -303,8 +303,8 @@ class TrayService with WidgetsBindingObserver {
   ///
   /// The window first: selecting a server rebuilds a page nobody can see yet,
   /// and the other order showed the previous selection for a frame.
-  Future<void> _openServer(String id) async {
-    await _showWindow();
+  void _openServer(String id) {
+    _showWindow();
     if (_ref.read(serversProvider).servers[id] == null) return;
     _ref.read(homeTabRequestProvider.notifier).go(AppTab.server);
     _ref.read(serverSelectionProvider.notifier).select(id);
@@ -336,6 +336,6 @@ class TrayService with WidgetsBindingObserver {
 final trayServiceProvider = Provider<TrayService>((ref) {
   final service = TrayService(ref);
   ref.onDispose(service.dispose);
-  unawaited(service.init());
+  service.init();
   return service;
 });

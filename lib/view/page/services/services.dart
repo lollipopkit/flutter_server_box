@@ -50,7 +50,7 @@ final class ServicesPage extends ConsumerStatefulWidget {
 }
 
 final class _ServicesPageState extends ConsumerState<ServicesPage> {
-  late final _pro = servicesProvider(widget.args.spi);
+  late final _pro = servicesProvider(widget.args.spi.id);
   late final _notifier = ref.read(_pro.notifier);
   final _searchCtrl = TextEditingController();
 

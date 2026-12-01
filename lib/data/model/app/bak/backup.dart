@@ -156,7 +156,7 @@ class BackupV1 implements Mergeable {
             when ssh.resolvedKeyIds.any(restored.containsKey))
           spi.copyWith(
             ssh: ssh.copyWith(
-              keyIds: [
+              keyIds: () => [
                 for (final id in ssh.resolvedKeyIds) restored[id] ?? id,
               ],
             ),

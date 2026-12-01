@@ -2,8 +2,7 @@ library;
 
 // Parsing implementations migrated to the shared Rust library sbm_parser.
 // This file is the single source for vendor-neutral GPU, memory and process
-// models. Vendor-specific item wrappers remain in amd.dart / nvdia.dart for
-// backward compatibility.
+// models.
 
 class GpuItem {
   final String id;
@@ -29,35 +28,61 @@ class GpuItem {
   });
 
   factory GpuItem.fromJson(Map<String, dynamic> json) {
-    final memory = json['memory'] as Map<String, dynamic>?;
+    final rawMemory = json['memory'];
+    final memory = rawMemory is Map ? rawMemory : null;
+    final rawProcesses = memory?['processes'];
     return GpuItem(
-      id: json['id'] as String,
-      vendor: json['vendor'] as String,
-      name: json['name'] as String,
-      utilization: (json['utilization'] as num?)?.toDouble(),
-      temperature: json['temperature'] as int?,
-      power: json['power'] as String?,
+      id: json['id'] is String ? json['id'] as String : '',
+      vendor: json['vendor'] is String ? json['vendor'] as String : '',
+      name: json['name'] is String ? json['name'] as String : '',
+      utilization: switch (json['utilization']) {
+        final num n => n.toDouble(),
+        _ => null,
+      },
+      temperature: switch (json['temperature']) {
+        final num n => n.toInt(),
+        _ => null,
+      },
+      power: json['power'] is String ? json['power'] as String : null,
       memory: memory == null
           ? null
           : GpuSmiMem(
-              memory['total'] as int,
-              memory['used'] as int,
-              memory['unit'] as String,
-              (memory['processes'] as List)
-                  .map(
-                    (rawProcess) {
-                      final process = rawProcess as Map<String, dynamic>;
-                      return GpuSmiMemProcess(
-                      process['pid'] as int,
-                      process['name'] as String,
-                      process['memory'] as int,
-                      );
-                    },
-                  )
-                  .toList(),
+              switch (memory['total']) {
+                final num n => n.toInt(),
+                _ => 0,
+              },
+              switch (memory['used']) {
+                final num n => n.toInt(),
+                _ => 0,
+              },
+              memory['unit'] is String ? memory['unit'] as String : '',
+              [
+                if (rawProcesses is List)
+                  for (final rawProcess in rawProcesses)
+                    if (rawProcess is Map)
+                      GpuSmiMemProcess(
+                        switch (rawProcess['pid']) {
+                          final num n => n.toInt(),
+                          _ => 0,
+                        },
+                        rawProcess['name'] is String
+                            ? rawProcess['name'] as String
+                            : '',
+                        switch (rawProcess['memory']) {
+                          final num n => n.toInt(),
+                          _ => 0,
+                        },
+                      ),
+              ],
             ),
-      fanSpeed: json['fan_speed'] as int?,
-      clockSpeed: json['clock_speed'] as int?,
+      fanSpeed: switch (json['fan_speed']) {
+        final num n => n.toInt(),
+        _ => null,
+      },
+      clockSpeed: switch (json['clock_speed']) {
+        final num n => n.toInt(),
+        _ => null,
+      },
     );
   }
 }

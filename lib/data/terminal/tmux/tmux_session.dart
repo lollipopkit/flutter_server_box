@@ -54,10 +54,10 @@ final class TmuxSession {
   TmuxSessionScanner get scanner => _scanner;
 
   /// Whether tmux is available on the remote server.
-  Future<bool> get isAvailable => _scanner.isTmuxAvailable();
+  Future<bool> isAvailable() => _scanner.isTmuxAvailable();
 
   /// Discover available sessions; null when listing them failed.
-  Future<List<TmuxSessionInfo>?> get sessions => _scanner.tryListSessions();
+  Future<List<TmuxSessionInfo>?> tryListSessions() => _scanner.tryListSessions();
 
   /// List windows while preserving command failure as null.
   Future<List<TmuxWindowInfo>?> tryListWindows(String sessionTarget) =>

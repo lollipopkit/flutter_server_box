@@ -2,6 +2,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/app/scripts/shell_func.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -102,18 +103,16 @@ abstract final class ServerPower {
         customDir: spi.custom?.scriptDir,
       );
 
-      // Tried without one first. The script only reaches for `sudo` when the
-      // account is not root, and an account with NOPASSWD needs nothing after
-      // that — asking up front would put a password prompt in front of
-      // everyone to serve the ones who need it.
-      var result = await exec.runWithSudo(cmd);
-      if (result.sudoRejected) {
-        if (!context.mounted) return;
-        final pwd = await _askPassword(context, spi);
-        // Closing the prompt is an answer: they did not want to after all.
-        if (pwd == null) return;
-        result = await exec.runWithSudo(cmd, password: pwd);
-      }
+      // Tried without one first, then any known (session or saved) password,
+      // then prompting through the shared [SudoPassword] flow.
+      final result = await SudoPassword.retry(
+        context,
+        spi.id,
+        label: spi.ssh?.user,
+        attempt: (pwd) => exec.runWithSudo(cmd, password: pwd),
+        rejected: (r) => r.sudoRejected,
+      );
+      if (result == null) return;
 
       // Checked rather than assumed: powering a machine down and being told
       // nothing is indistinguishable from it having worked, right up until the
@@ -126,18 +125,5 @@ abstract final class ServerPower {
       Loggers.app.warning('${func.name} ${spi.name}', e, s);
       if (context.mounted) Toast.error('$e');
     }
-  }
-
-  static Future<String?> _askPassword(BuildContext context, Spi spi) async {
-    final remember = Stores.setting.rememberPwdInMem.fetch();
-    final pwd = await context.showPwdSheet(
-      title: libL10n.pwd,
-      label: spi.ssh?.user,
-      // Its own key rather than the SSH one: sudo's password and the account's
-      // SSH password are not always the same thing.
-      id: '${spi.id}_sudo',
-      remember: remember,
-    );
-    return (pwd == null || pwd.isEmpty) ? null : pwd;
   }
 }

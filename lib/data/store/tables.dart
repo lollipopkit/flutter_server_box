@@ -37,5 +37,17 @@ Future<void> closeTables() async {
   await appDb?.close();
 }
 
+/// Promotes each server's lowest-order remaining `server_key` into
+/// `server.ssh_key_id` after a key deletion cleared it via `ON DELETE SET NULL`.
+void backfillServerPrimaryKeys(Database db) {
+  db.execute(
+    'UPDATE server SET ssh_key_id = ('
+    '  SELECT key_id FROM server_key'
+    '  WHERE server_id = server.id ORDER BY ord LIMIT 1'
+    ') WHERE ssh_key_id IS NULL'
+    '  AND EXISTS (SELECT 1 FROM server_key WHERE server_id = server.id);',
+  );
+}
+
 AppDb? _appDb;
 Database? _over;

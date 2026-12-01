@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/files.dart';
 import 'package:server_box/core/ssh/exec.dart';
+import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/file/backend/sftp_escalation.dart';
 import 'package:server_box/data/model/file/backend/sftp_sudo.dart';
 import 'package:server_box/data/model/file/backend/sftp_timeout.dart';
@@ -255,19 +256,14 @@ extension _Open on _SftpPageState {
         .read(serverProvider(spi.id).notifier)
         .ensureShellClient();
     _client = client;
-    bool rememberPwd() => Stores.setting.rememberPwdInMem.fetch();
     _sudoHelper = SftpSudoHelper(
       spi: spi,
       exec: SshExec(client).runSudo,
-      rememberPwd: rememberPwd,
+      knownPassword: () => SudoPassword.known(spi.id),
+      forgetPassword: () => SudoPassword.forget(spi.id),
       askPassword: () async {
         if (!mounted) return null;
-        return context.showPwdSheet(
-          title: l10n.trySudo,
-          label: spi.ssh?.user,
-          id: '${spi.id}_sftp_sudo',
-          remember: rememberPwd(),
-        );
+        return SudoPassword.ask(context, spi.id, label: spi.ssh?.user);
       },
     );
     _escalation = _SudoEscalation(

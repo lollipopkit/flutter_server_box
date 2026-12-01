@@ -117,7 +117,7 @@ Future<void> configureAppMcp(
   String? listen,
   bool remember = true,
 }) async {
-  if (_changingListener) throw StateError(l10n.appMcpListenBusy);
+  if (_changingListener) throw AppMcpException(l10n.appMcpListenBusy);
   _changingListener = true;
   try {
     final endpointText = (listen ?? appMcpListen).trim();

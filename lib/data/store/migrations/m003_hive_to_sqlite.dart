@@ -2,9 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:get_it/get_it.dart';
+import 'package:server_box/data/store/history.dart';
 import 'package:server_box/data/store/migrations/m004_kv_to_tables.dart';
 import 'package:server_box/data/store/schema.dart';
-import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/hive/legacy_adapters.dart';
 import 'package:server_box/hive/spi_legacy_adapter.dart';
 
@@ -42,9 +44,12 @@ abstract final class HiveImport {
   /// `conn_stats_index` is deliberately absent: it held nothing that is not
   /// derivable from the records, and it is the one box that was never
   /// encrypted — so it is deleted below rather than carried across.
-  static Map<String, bool Function(String, Object)> get _boxes => {
-    'setting': _intoKv(Stores.setting),
-    'history': _intoKv(Stores.history),
+  static Map<String, bool Function(String, Object)> _boxes(
+    SettingStore setting,
+    HistoryStore history,
+  ) => {
+    'setting': _intoKv(setting),
+    'history': _intoKv(history),
     'key': _intoKvTable('key'),
     'server': _intoKvTable('server'),
     'docker': _intoKvTable('docker'),
@@ -104,9 +109,19 @@ abstract final class HiveImport {
   /// overwrites whatever the user changed between the two launches. Recording
   /// which boxes landed avoids both: a box is copied once, and one that could
   /// not be read is retried until it can.
-  static Future<void> runIfNeeded() async {
-    if (Stores.setting.get<bool>(_markerKey) == true) return;
+  static Future<void> runIfNeeded({
+    SettingStore? setting,
+    HistoryStore? history,
+  }) async {
+    final settingStore = setting ?? SettingStore.resolve();
+    final historyStore =
+        history ??
+        (GetIt.instance.isRegistered<HistoryStore>()
+            ? GetIt.instance<HistoryStore>()
+            : HistoryStore());
+    if (settingStore.get<bool>(_markerKey) == true) return;
     final schemaAtStart = SchemaVersion.stored;
+    final boxes = _boxes(settingStore, historyStore);
 
     // The same directory `HiveStore.init` opens from, asked of it rather than
     // recomputed: the macOS sandbox and the mobile platforms each answer this
@@ -118,7 +133,7 @@ abstract final class HiveImport {
     // read that device as a fresh install and dropped everything it had.
     // `_importBox` goes through `HiveStore`, so it handles either.
     final present = <String>[];
-    for (final name in _boxes.keys) {
+    for (final name in boxes.keys) {
       if (await File(dir.joinPath('${name}_enc.hive')).exists() ||
           await File(dir.joinPath('$name.hive')).exists()) {
         present.add(name);
@@ -129,11 +144,11 @@ abstract final class HiveImport {
       // walk it through steps written for data it never had.
       SchemaVersion.initFresh();
       if (!_dropPlaintextIndex(dir)) return;
-      Stores.setting.set(_markerKey, true);
+      settingStore.set(_markerKey, true);
       return;
     }
 
-    final done = _doneBoxes();
+    final done = _doneBoxes(settingStore);
     final pending = present.where((name) => !done.contains(name)).toList();
     Loggers.app.info(
       'Importing ${pending.length} Hive boxes into SQLite, '
@@ -153,7 +168,7 @@ abstract final class HiveImport {
         );
         continue;
       }
-      final result = await _importBox(name, _boxes[name]!);
+      final result = await _importBox(name, boxes[name]!);
       copied += result.copied;
       if (result.opened && !result.hadWriteFailures) {
         done.add(name);
@@ -168,7 +183,7 @@ abstract final class HiveImport {
       // device still locked at launch, on iOS — and an install old enough to
       // predate box encryption has some boxes that need it and some that do
       // not, so this is reached with part of the data across and part not.
-      _setDoneBoxes(done);
+      _setDoneBoxes(settingStore, done);
       Loggers.app.warning(
         'Imported $copied rows from Hive; $unread unread, '
         'left to the next launch',
@@ -187,7 +202,7 @@ abstract final class HiveImport {
       return;
     }
     if (hadWriteFailures) {
-      _setDoneBoxes(done);
+      _setDoneBoxes(settingStore, done);
       Loggers.app.warning(
         'Imported $copied rows from Hive; some rows failed to persist, '
         'will retry failed boxes',
@@ -199,7 +214,7 @@ abstract final class HiveImport {
 
     Loggers.app.info('Imported $copied rows from Hive, every box read');
     if (!_dropPlaintextIndex(dir)) {
-      _setDoneBoxes(done);
+      _setDoneBoxes(settingStore, done);
       return;
     }
 
@@ -210,10 +225,10 @@ abstract final class HiveImport {
     // Persist this before schema migration: if that succeeds and the process
     // dies before the final marker, the next launch must not copy every box a
     // second time into an already-current database.
-    _setDoneBoxes(done);
+    _setDoneBoxes(settingStore, done);
     await _prepareSchemaAfterImport(schemaAtStart, copied);
-    Stores.setting.set(_markerKey, true);
-    Stores.setting.remove(_doneKey);
+    settingStore.set(_markerKey, true);
+    settingStore.remove(_doneKey);
   }
 
   static Future<void> _prepareSchemaAfterImport(
@@ -232,14 +247,14 @@ abstract final class HiveImport {
     }
   }
 
-  static Set<String> _doneBoxes() {
-    final raw = Stores.setting.get<List<Object?>>(_doneKey);
+  static Set<String> _doneBoxes(SettingStore setting) {
+    final raw = setting.get<List<Object?>>(_doneKey);
     if (raw == null) return <String>{};
     return raw.whereType<String>().toSet();
   }
 
-  static void _setDoneBoxes(Set<String> names) =>
-      Stores.setting.set(_doneKey, names.toList());
+  static void _setDoneBoxes(SettingStore setting, Set<String> names) =>
+      setting.set(_doneKey, names.toList());
 
   static Future<({bool opened, int copied, bool hadWriteFailures})> _importBox(
     String name,

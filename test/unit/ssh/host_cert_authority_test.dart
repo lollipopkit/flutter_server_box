@@ -191,7 +191,7 @@ void main() {
       final ssh = viaAlter
           ? spi.ssh!.copyWith(
               port: await _closedPort(),
-              alterUrl: 'u@localhost:${server.port}',
+              alterUrl: () => 'u@localhost:${server.port}',
             )
           : spi.ssh!.copyWith(port: server.port);
       final client = await genClient(

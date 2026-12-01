@@ -155,7 +155,7 @@ final class WatchSync {
     }
     _paired = paired;
     if (!paired) {
-      await _revokeSelectedServers();
+      _revokeSelectedServers();
       return;
     }
 
@@ -594,7 +594,7 @@ final class WatchSync {
   ///
   /// Persists the selection immediately and reconciles per-server revocations
   /// and mints in the background.
-  Future<void> updateExclusions(List<String> next) async {
+  void updateExclusions(List<String> next) {
     final previously = Stores.setting.watchExcludedServerIds.fetch().toSet();
     final nowExcluded = next.toSet();
     final toRevoke = <Spi>[
@@ -619,7 +619,7 @@ final class WatchSync {
   ///
   /// Uses the pre-deletion [spi] snapshot inside the server's slot so the
   /// revoke runs asynchronously without blocking deletion UI.
-  Future<void> revokeServer(Spi spi) async {
+  void revokeServer(Spi spi) {
     if (_disposed) return;
     _slot(spi.id).deleting = true;
     _scheduleRevoke(spi);
@@ -642,7 +642,7 @@ final class WatchSync {
   }
 
   /// Hands every credential back, because there is no watch to use them.
-  Future<void> _revokeSelectedServers() async {
+  void _revokeSelectedServers() {
     for (final id in syncedServerIds()) {
       final spi = Stores.server.fetchOneRaw(id);
       if (spi == null) continue;

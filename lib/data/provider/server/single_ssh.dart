@@ -475,7 +475,7 @@ mixin _SshStatus on _ScriptStatus {
     }
 
     try {
-      final shell = await _getPersistentShell();
+      final shell = _getPersistentShell();
       await shell.ensureSession();
       final elapsed = Stopwatch()..start();
       final result = await shell.run(statusCmd, timeout: _timeout);
@@ -522,7 +522,7 @@ mixin _SshStatus on _ScriptStatus {
     );
   }
 
-  Future<PersistentShell> _getPersistentShell() async {
+  PersistentShell _getPersistentShell() {
     final client = state.client;
     if (client == null) {
       throw const SSHErr(

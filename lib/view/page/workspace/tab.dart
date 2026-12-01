@@ -373,7 +373,7 @@ class _WorkspaceTabState extends ConsumerState<WorkspaceTabPage>
     if (!_ws.reopen()) Toast.show(l10n.workspaceNothingToReopen);
   }
 
-  Future<void> _saveTemplate() async {
+  void _saveTemplate() {
     final ws = _state.current;
     if (ws.isEmpty) {
       Toast.show(l10n.workspaceEmptyTemplate);

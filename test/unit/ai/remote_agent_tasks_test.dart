@@ -152,8 +152,11 @@ void main() {
         serverProvider.overrideWith2((_) => _Server()),
       ],
     );
-    // Set once per isolate.
-    AppContainer.container = container;
+    final unbind = AppContainer.bind(container);
+    addTearDown(() {
+      unbind();
+      container.dispose();
+    });
   });
 
   setUp(() async {

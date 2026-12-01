@@ -68,16 +68,16 @@ void main() {
     expect(multi.isSameAs(reordered), isFalse);
 
     // Legacy copyWith(keyId: ...) and copyWith(keyIds: ...) normalize cleanly.
-    final singleReplaced = multi.copyWith(keyId: 'k3');
+    final singleReplaced = multi.copyWith(keyId: () => 'k3');
     expect(singleReplaced.resolvedKeyIds, ['k3']);
-    final cleared = multi.copyWith(keyId: null);
+    final cleared = multi.copyWith(keyId: () => null);
     expect(cleared.resolvedKeyIds, isEmpty);
     expect(cleared.toJson().containsKey('keyIds'), isFalse);
-    final clearedList = multi.copyWith(keyIds: const <String>[]);
+    final clearedList = multi.copyWith(keyIds: () => const <String>[]);
     expect(clearedList.resolvedKeyIds, isEmpty);
     expect(clearedList.toJson().containsKey('keyIds'), isFalse);
-    expect(multi.copyWith(keyId: '').resolvedKeyIds, isEmpty);
-    expect(multi.copyWith(keyIds: const ['', 'k2']).keyId, 'k2');
+    expect(multi.copyWith(keyId: () => '').resolvedKeyIds, isEmpty);
+    expect(multi.copyWith(keyIds: () => const ['', 'k2']).keyId, 'k2');
   });
 
   test('privateKeyDisplayName strips keyRef prefixes and resolves store name', () {

@@ -2,14 +2,13 @@
 /// handle a tool works on once it is resolved ([AgentShellHandle]).
 library;
 
-import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_pi_llm/fl_pi_llm.dart' show LlmException;
 import 'package:fl_tty/fl_tty.dart';
 import 'package:meta/meta.dart';
 import 'package:server_box/core/local/device.dart';
 import 'package:server_box/data/model/ai/ask_ai_models.dart';
+import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 
 /// A machine a tool call is about, ready to be worked on.
 ///
@@ -18,16 +17,14 @@ import 'package:server_box/data/model/server/ssh_credential.dart';
 /// reached only over its monitor agent answer at all — it has no `SSHClient`
 /// to hand anybody, and asking for one is what used to refuse it.
 ///
-/// [client] is the SSH connection when there is one, and only the file tools
-/// need it: SFTP is a byte stream, and there is no equivalent over the agent's
-/// HTTP API. Null means those tools have to say so rather than assume.
+/// [openFileBackend] opens a transport-agnostic [FileBackend] for the file
+/// tools (SFTP/SCP over SSH, or [MonitorFileBackend] over a Monitor agent's
+/// `/api/v1/fs/*`). Null for local targets (which use `dart:io` directly) or
+/// hosts with no file transport available.
 ///
 /// [serverId] is null for a connection that is not a configured server — it is
 /// what makes a result say "no particular server" rather than name someone
 /// else's.
-/// [fileTransport] is which protocol carries this host's files, so the file
-/// tools open a backend rather than insisting on SFTP — a server told to use
-/// `scp` has no subsystem to open.
 ///
 /// [expectedSpi] is the server as it was when this handle was resolved, and
 /// null where there is no configured server to compare against. Every await in
@@ -36,9 +33,8 @@ import 'package:server_box/data/model/server/ssh_credential.dart';
 /// result under the new one's name.
 typedef AgentShellHandle = ({
   CommandExec exec,
-  SSHClient? client,
+  Future<FileBackend> Function()? openFileBackend,
   String? serverId,
-  SshFileTransport fileTransport,
   Spi? expectedSpi,
 });
 

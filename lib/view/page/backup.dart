@@ -28,6 +28,7 @@ import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/provider/snippet.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/schema.dart';
+import 'package:server_box/data/store/store_reload.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/backup/service.dart';
 import 'package:server_box/view/page/backup/source.dart';
@@ -923,6 +924,8 @@ extension on _BackupPageState {
           },
         );
         if (err != null || suc != true) return;
+        StoreReload.after(const {ReloadedStore.servers});
+        bakSync.syncSoon();
         Toast.success(libL10n.success);
       }
     } catch (e, s) {

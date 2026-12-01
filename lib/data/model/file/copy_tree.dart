@@ -89,6 +89,16 @@ class CopyCancelled implements Exception {
   String toString() => 'Transfer cancelled';
 }
 
+/// Thrown out of [runCopy] when a target directory path is occupied by a file.
+class CopyConflictException implements Exception {
+  const CopyConflictException(this.path);
+
+  final String path;
+
+  @override
+  String toString() => 'Copy destination exists and is not a directory: $path';
+}
+
 /// Copies everything [plan] found, reporting bytes as they land.
 ///
 /// [onProgress] is called with the running total, not with each chunk: the
@@ -115,9 +125,7 @@ Future<void> runCopy(
     final existing = await dest.stat(dir);
     if (existing != null) {
       if (!existing.isDir) {
-        throw StateError(
-          'Copy destination exists and is not a directory: $dir',
-        );
+        throw CopyConflictException(dir);
       }
       continue;
     }

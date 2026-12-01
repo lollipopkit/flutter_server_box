@@ -81,7 +81,12 @@ class MonitorFileBackend implements FileBackend {
   Future<void> rename(String from, String to) => _client.fsRename(from, to);
 
   @override
-  Future<void> chmod(String path, int mode) => _client.fsChmod(path, mode);
+  Future<void> chmod(String path, int mode) {
+    if (!_permissions) {
+      throw UnsupportedError('This Monitor does not expose file permissions');
+    }
+    return _client.fsChmod(path, mode);
+  }
 
   @override
   Stream<List<int>> read(String path, {int offset = 0}) async* {

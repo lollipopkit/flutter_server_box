@@ -207,7 +207,7 @@ extension _Actions on _ServerEditPageState {
   Future<bool> Function() _revealStored(TextEditingController ctrl) =>
       () async => !_storedSecrets.contains(ctrl) || await AppAuth.confirm();
 
-  Future<void> _setPendingSudoPassword(String? value) async {
+  void _setPendingSudoPassword(String? value) {
     _pendingSudoPassword = value;
     _sudoPasswordDirty = true;
     _hasStoredSudoPassword.value = value != null && value.isNotEmpty;
@@ -456,7 +456,7 @@ extension _Actions on _ServerEditPageState {
         if (_hasStoredSudoPassword.value == true)
           TextButton(
             onPressed: () async {
-              await _setPendingSudoPassword(null);
+              _setPendingSudoPassword(null);
               if (!mounted) return;
               context.popSheet();
             },
@@ -476,7 +476,7 @@ extension _Actions on _ServerEditPageState {
       Toast.show(libL10n.empty);
       return;
     }
-    await _setPendingSudoPassword(value);
+    _setPendingSudoPassword(value);
     if (!mounted) return;
     // `popSheet`, not `pop`. This runs from the dialog's Save button but
     // `context` is the *page's*, and `showSheet` puts the dialog on the
@@ -485,7 +485,7 @@ extension _Actions on _ServerEditPageState {
     context.popSheet();
   }
 
-  Future<bool> _persistPendingSudoPassword() async {
+  bool _persistPendingSudoPassword() {
     if (!_sudoPasswordDirty) return true;
     // The one saved here is the one meant from now on, not one typed earlier
     // this session (`SudoPassword.known` tries that first).
@@ -498,9 +498,7 @@ extension _Actions on _ServerEditPageState {
       return true;
     } catch (e, s) {
       Loggers.app.warning('Failed to persist sudo password override', e, s);
-      if (mounted) {
-        Toast.error(libL10n.saveFailed);
-      }
+      Toast.error(libL10n.saveFailed);
       return false;
     }
   }
@@ -884,10 +882,10 @@ extension _Actions on _ServerEditPageState {
           Toast.show('${l10n.sameIdServerExist}: ${spi.id}');
           return false;
         }
-        if (!await _persistPendingSudoPassword()) return false;
+        if (!_persistPendingSudoPassword()) return false;
         await ref.read(serversProvider.notifier).addServer(spi);
       } else {
-        if (!await _persistPendingSudoPassword()) return false;
+        if (!_persistPendingSudoPassword()) return false;
         await ref.read(serversProvider.notifier).updateServer(this.spi!, spi);
       }
       // A child of the server row, so only once that row exists.

@@ -246,7 +246,7 @@ extension _Actions on _SshDiscoveryViewState {
         main.server.copyWith(
           ssh: main.server.ssh!.copyWith(
             user: user,
-            alterUrl: alt == null ? null : '$user@${alt.host}:${alt.port}',
+            alterUrl: () => alt == null ? null : '$user@${alt.host}:${alt.port}',
           ),
         ),
       );
@@ -411,8 +411,7 @@ extension _Actions on _SshDiscoveryViewState {
       switch (spi.ssh) {
         final ssh? when ssh.resolvedJumpIds.isNotEmpty => spi.copyWith(
           ssh: ssh.copyWith(
-            jumpId: null,
-            jumpIds: [for (final id in ssh.resolvedJumpIds) ids[id] ?? id],
+            jumpIds: () => [for (final id in ssh.resolvedJumpIds) ids[id] ?? id],
           ),
         ),
         _ => spi,

@@ -538,11 +538,11 @@ final class _DetailFakeBmc extends BmcNotifier {
   void setPowering(bool v) => state = state.copyWith(isPowering: v);
 
   @override
-  Future<BmcPowerResult> setLocator(
+  Future<BmcWriteOutcome> setLocator(
     bool lit, {
     int? expectedGeneration,
   }) async {
     locatorCalls.add((lit, expectedGeneration));
-    return BmcPowerResult.confirmed;
+    return BmcWriteOutcome.applied;
   }
 }

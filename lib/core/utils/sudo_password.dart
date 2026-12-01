@@ -168,7 +168,7 @@ abstract final class SudoPassword {
     if (_typed[spi.id] case final typed?) return typed;
     await _adopting;
     if (saved(spi.id) case final saved?) return saved;
-    if (_unread.contains(spi.id)) throw StateError('The saved sudo password of ${spi.id} is unreadable');
+    if (_unread.contains(spi.id)) throw SudoPasswordUnreadable(spi.id);
 
     final pwd = spi.ssh?.pwd;
     if (pwd == null || pwd.isEmpty) return null;
@@ -217,4 +217,15 @@ final class _Tried<T extends Object> {
     }
     return value!;
   }
+}
+
+/// Thrown when a server's saved sudo password could not be read from secure
+/// storage, so callers do not silently fall back to the SSH login password.
+class SudoPasswordUnreadable implements Exception {
+  const SudoPasswordUnreadable(this.serverId);
+
+  final String serverId;
+
+  @override
+  String toString() => 'The saved sudo password of $serverId is unreadable';
 }

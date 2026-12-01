@@ -63,11 +63,11 @@ void main() {
     addTearDown(container.dispose);
     // Listened to, as the page does: the listing waits on the Rust side, and
     // an unlistened provider is disposed in the meantime.
-    container.listen(servicesProvider(spi), (_, _) {});
-    final notifier = container.read(servicesProvider(spi).notifier);
+    container.listen(servicesProvider(sid), (_, _) {});
+    final notifier = container.read(servicesProvider(sid).notifier);
     await notifier.refresh();
     final unit = container
-        .read(servicesProvider(spi))
+        .read(servicesProvider(sid))
         .units
         .firstWhere((u) => u.scope == ServiceScope.system);
     return (notifier, unit);

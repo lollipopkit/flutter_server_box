@@ -50,8 +50,8 @@ Spi _spi({
     user: 'root',
     pwd: 'hunter2',
     keyId: keyId,
-    keyPath: keyPath,
-    jumpId: jumpId,
+    identityFiles: keyPath == null ? null : [keyPath],
+    jumpIds: jumpId == null ? null : [jumpId],
   ),
 );
 

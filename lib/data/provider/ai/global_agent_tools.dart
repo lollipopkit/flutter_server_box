@@ -12,6 +12,7 @@ import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/device.dart';
+import 'package:server_box/core/monitor/exec.dart';
 import 'package:server_box/core/ssh/adhoc_prompt.dart';
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/client.dart';
@@ -20,7 +21,9 @@ import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/ai/ask_ai_models.dart';
 import 'package:server_box/data/model/app/tab.dart';
+import 'package:server_box/data/model/file/backend/monitor.dart';
 import 'package:server_box/data/model/file/backend/ssh.dart';
+import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -662,16 +665,10 @@ class AgentToolExecutionResult {
   }
 }
 
-/// What the file tools say when there is no byte stream to carry a file.
-///
-/// Told as a way forward rather than as a refusal: the machine is reachable
-/// and `cat` and `tee` are right there, so a model that reads this can finish
-/// the job instead of reporting the server unusable.
-const _noSftp = LlmException(
-  'Reading and writing files here needs a byte stream, which travels over '
-  'SSH. This server is reached only through its Monitor, which carries '
-  'none. Use run_shell_command instead — `cat path` to read, and a heredoc '
-  'into `tee path` to write.',
+/// What the file tools say when there is no file backend available on this host.
+const _noFileBackend = LlmException(
+  'No file transport is available for this host. Use run_shell_command instead '
+  '— `cat path` to read, and a heredoc into `tee path` to write.',
 );
 
 final globalAgentToolServiceProvider = Provider<GlobalAgentToolService>((ref) {
@@ -799,11 +796,8 @@ class GlobalAgentToolService {
     // and this is not one of them.
     return (
       exec: exec,
-      client: null,
+      openFileBackend: null,
       serverId: null,
-      // Never read: with no client there is no file backend to build, and the
-      // file tools take the `dart:io` path here.
-      fileTransport: SshFileTransport.sftp,
       expectedSpi: null,
     );
   }
@@ -833,12 +827,12 @@ class GlobalAgentToolService {
     // would point at somebody else's server.
     return (
       exec: SshExec(session.client),
-      client: session.client,
+      openFileBackend: () => openSshFileBackend(
+        session.client,
+        transport: SshFileTransport.sftp,
+        timeout: _sftpTimeout,
+      ),
       serverId: null,
-      // Nothing was configured for this host — it was reached by address a
-      // moment ago — so it gets the protocol every server starts on, and there
-      // is no stored record for a later check to compare against.
-      fileTransport: SshFileTransport.sftp,
       expectedSpi: null,
     );
   }
@@ -862,14 +856,18 @@ class GlobalAgentToolService {
     }
     final existing = state.client;
     if (existing != null && !existing.isClosed) {
+      final transport = spi.ssh?.fileTransport ?? SshFileTransport.sftp;
       return (
         exec: SshExec(
           existing,
           sudoPassword: () => SudoPassword.known(spi.id),
         ),
-        client: existing,
+        openFileBackend: () => openSshFileBackend(
+          existing,
+          transport: transport,
+          timeout: _sftpTimeout,
+        ),
         serverId: spi.id,
-        fileTransport: spi.ssh?.fileTransport ?? SshFileTransport.sftp,
         expectedSpi: spi,
       );
     }
@@ -896,13 +894,22 @@ class GlobalAgentToolService {
     if (stored != spi || !notifier.isExecCurrent(exec, spi)) {
       throw LlmException('${spi.name} changed while connecting; try again.');
     }
+    final transport = spi.ssh?.fileTransport ?? SshFileTransport.sftp;
+    final monitor = spi.monitorOn;
+    final Future<FileBackend> Function()? openFileBackend = switch (exec) {
+      SshExec(:final client) => () => openSshFileBackend(
+        client,
+        transport: transport,
+        timeout: _sftpTimeout,
+      ),
+      MonitorExec() when monitor != null => () async =>
+          MonitorFileBackend(monitor),
+      _ => null,
+    };
     return (
       exec: exec,
-      client: exec is SshExec ? exec.client : null,
+      openFileBackend: openFileBackend,
       serverId: spi.id,
-      // From what was just checked against the store rather than read back off
-      // the provider, which by now may hold a different server entirely.
-      fileTransport: spi.ssh?.fileTransport ?? SshFileTransport.sftp,
       expectedSpi: spi,
     );
   }
@@ -1032,21 +1039,13 @@ class GlobalAgentToolService {
   ) async {
     final handle = await _shellFor(proposal);
     final exec = handle.exec;
-    final client = handle.client;
     final serverId = handle.serverId;
     final path = proposal.path;
     if (path == null) throw const LlmException('path is required');
     if (exec is LocalExec) return _readLocalFile(proposal, watch, path, exec);
-    if (client == null) throw _noSftp;
-    // Through the backend rather than through `client.sftp()` directly, which
-    // is what this used to do: a server told to move its files over `scp` has
-    // no SFTP subsystem to open, and the tool would be the one part of the app
-    // that still insisted on one.
-    final backend = await openSshFileBackend(
-      client,
-      transport: handle.fileTransport,
-      timeout: _sftpTimeout,
-    );
+    final openBackend = handle.openFileBackend;
+    if (openBackend == null) throw _noFileBackend;
+    final backend = await openBackend();
     try {
       _requireCurrent(handle);
       final entry = await backend.stat(path);
@@ -1316,7 +1315,6 @@ class GlobalAgentToolService {
   ) async {
     final handle = await _shellFor(proposal);
     final exec = handle.exec;
-    final client = handle.client;
     final serverId = handle.serverId;
     final path = proposal.path;
     final content = proposal.arguments['content'];
@@ -1326,17 +1324,14 @@ class GlobalAgentToolService {
     if (exec is LocalExec) {
       return _writeLocalFile(proposal, watch, path, bytes, exec);
     }
-    if (client == null) throw _noSftp;
+    final openBackend = handle.openFileBackend;
+    if (openBackend == null) throw _noFileBackend;
     if (bytes.length > _maxWriteBytes) {
       throw LlmException(
         'File content exceeds the $_maxWriteBytes byte Agent limit.',
       );
     }
-    final backend = await openSshFileBackend(
-      client,
-      transport: handle.fileTransport,
-      timeout: _sftpTimeout,
-    );
+    final backend = await openBackend();
     try {
       _requireCurrent(handle);
       // The staging file, the mode carried onto it and the rename over it were

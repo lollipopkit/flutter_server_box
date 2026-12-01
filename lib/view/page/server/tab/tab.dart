@@ -33,6 +33,7 @@ import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/server/selection.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/sort.dart';
+import 'package:server_box/data/provider/status/selection.dart';
 import 'package:server_box/data/provider/uptimer/detail.dart';
 import 'package:server_box/data/provider/uptimer/selection.dart';
 import 'package:server_box/data/provider/uptimer/uptimer.dart';
@@ -348,7 +349,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
   void _onWindowEvent(WindowEvent event) {
     switch (event) {
       case WindowExitedFullScreenEvent():
-        unawaited(_exitFullScreen(window: false));
+        _exitFullScreen(window: false);
       case WindowClosedEvent():
         _detachWindow();
       default:
