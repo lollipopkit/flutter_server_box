@@ -157,6 +157,7 @@ const nl = {
 	containerErrControlCharacter: 'Een waarde bevat een stuurteken (een nieuwe regel of een NUL).',
 	containerErrEmpty: 'Een vereiste waarde is leeg.',
 	containerErrInvalidArgs: 'De aanhalingstekens rond de extra argumenten zijn niet in balans.',
+	containerActionNoRuntime: 'Docker en Podman reageerden geen van beide op deze machine.',
 	containerErrInvalidName: 'De containerruntime accepteert deze naam niet.',
 	containerErrInvalidReference: 'De imagereferentie bevat een niet-toegestaan teken.',
 	containerErrLeadingDash: 'Een waarde mag niet met een streepje beginnen; de runtime ziet dit anders als een optie.',

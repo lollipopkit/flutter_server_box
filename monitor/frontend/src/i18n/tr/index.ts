@@ -157,6 +157,7 @@ const tr = {
 	containerErrControlCharacter: 'Bir değer kontrol karakteri (satır sonu veya NUL) içeriyor.',
 	containerErrEmpty: 'Zorunlu bir değer boş.',
 	containerErrInvalidArgs: 'Ek bağımsız değişkenlerde açılış ve kapanış tırnakları eşleşmiyor.',
+	containerActionNoRuntime: 'Bu makinede ne Docker ne de Podman yanıt verdi.',
 	containerErrInvalidName: 'Konteyner çalışma zamanı bu adı kabul etmiyor.',
 	containerErrInvalidReference: 'İmaj başvurusu izin verilmeyen karakterler içeriyor.',
 	containerErrLeadingDash: 'Değer tireyle başlayamaz; aksi hâlde çalışma zamanı bunu seçenek olarak algılar.',

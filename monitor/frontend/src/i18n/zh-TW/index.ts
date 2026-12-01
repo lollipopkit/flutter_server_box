@@ -157,6 +157,7 @@ const zh_TW = {
 	containerErrControlCharacter: '值中包含控制字元（換行字元或 NUL）。',
 	containerErrEmpty: '必填值為空。',
 	containerErrInvalidArgs: '額外引數中的引號沒有成對匹配。',
+	containerActionNoRuntime: '這台機器上的 Docker 和 Podman 都沒有回應。',
 	containerErrInvalidName: '容器執行時不接受此名稱。',
 	containerErrInvalidReference: '映像檔引用包含不允許使用的字元。',
 	containerErrLeadingDash: '值不能以連字元開頭，否則執行時會將其識別為選項。',

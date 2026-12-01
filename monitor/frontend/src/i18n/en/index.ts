@@ -160,6 +160,7 @@ const en = {
 	containerErrControlCharacter: 'A value contains a control character (a newline or a NUL).',
 	containerErrEmpty: 'A required value is empty.',
 	containerErrInvalidArgs: 'Quotation marks in the extra arguments are unmatched.',
+	containerActionNoRuntime: 'Neither Docker nor Podman answered on this machine.',
 	containerErrInvalidName: 'The container runtime does not accept this name.',
 	containerErrInvalidReference: 'The image reference contains a character that is not allowed.',
 	containerErrLeadingDash: 'A value cannot start with a hyphen because the runtime would treat it as an option.',

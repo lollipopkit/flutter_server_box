@@ -401,7 +401,8 @@ pub fn build_system_prune_cmd(all_unused_images: bool, include_volumes: bool) ->
     format!("system prune {}", flags.join(" "))
 }
 
-/// Why an action's values could not be used.
+/// Why an action was refused before it ran: a value that could not be used,
+/// or no runtime to run it with.
 ///
 /// A value reaches a runtime as an argument, so what is refused is what could
 /// stop being one: a control character that ends the line, a leading `-` the
@@ -427,9 +428,17 @@ pub enum ContainerActionError {
     InvalidName,
     /// The extra arguments could not be split — an unterminated quote.
     InvalidArgs,
+    /// Neither Docker nor Podman answered: nothing to run the action with.
+    NoRuntime,
 }
 
 impl ContainerActionError {
+    /// Whether the refusal is about the values asked for, rather than the
+    /// machine.
+    pub fn is_input(self) -> bool {
+        self != Self::NoRuntime
+    }
+
     /// The wire code, also what a refusal is recorded under.
     pub fn code(self) -> &'static str {
         match self {
@@ -440,6 +449,7 @@ impl ContainerActionError {
             Self::InvalidReference => "invalid_reference",
             Self::InvalidName => "invalid_name",
             Self::InvalidArgs => "invalid_args",
+            Self::NoRuntime => "no_runtime",
         }
     }
 }
@@ -454,6 +464,7 @@ impl std::fmt::Display for ContainerActionError {
             Self::InvalidReference => "the image reference contains a character it cannot",
             Self::InvalidName => "the container name is not one a runtime accepts",
             Self::InvalidArgs => "the extra arguments are not quoted correctly",
+            Self::NoRuntime => "neither Docker nor Podman answered on this machine",
         })
     }
 }

@@ -159,6 +159,7 @@ const zh_CN = {
 	containerErrControlCharacter: '值中包含控制字符（换行符或 NUL）。',
 	containerErrEmpty: '必填值为空。',
 	containerErrInvalidArgs: '额外参数中的引号没有成对匹配。',
+	containerActionNoRuntime: '这台机器上的 Docker 和 Podman 都没有响应。',
 	containerErrInvalidName: '容器运行时不接受此名称。',
 	containerErrInvalidReference: '镜像引用包含不允许使用的字符。',
 	containerErrLeadingDash: '值不能以连字符开头，否则运行时会将其识别为选项。',

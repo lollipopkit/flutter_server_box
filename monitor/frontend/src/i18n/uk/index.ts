@@ -157,6 +157,7 @@ const uk = {
 	containerErrControlCharacter: 'Значення містить керуючий символ (переведення рядка або NUL).',
 	containerErrEmpty: 'Обов\'язкове значення порожнє.',
 	containerErrInvalidArgs: 'У додаткових аргументах не збігаються відкривальні та закривальні лапки.',
+	containerActionNoRuntime: 'На цій машині не відповіли ні Docker, ні Podman.',
 	containerErrInvalidName: 'Середовище виконання контейнерів не приймає цю назву.',
 	containerErrInvalidReference: 'Посилання на образ містить неприпустимі символи.',
 	containerErrLeadingDash: 'Значення не може починатися з дефіса: середовище виконання сприйме його як параметр.',

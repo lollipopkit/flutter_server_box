@@ -157,6 +157,7 @@ const es = {
 	containerErrControlCharacter: 'Un valor contiene un carácter de control (un salto de línea o un NUL).',
 	containerErrEmpty: 'Un valor obligatorio está vacío.',
 	containerErrInvalidArgs: 'Hay comillas sin pareja en los argumentos adicionales.',
+	containerActionNoRuntime: 'Ni Docker ni Podman respondieron en esta máquina.',
 	containerErrInvalidName: 'El runtime de contenedores no acepta este nombre.',
 	containerErrInvalidReference: 'La referencia de la imagen contiene un carácter no permitido.',
 	containerErrLeadingDash: 'Un valor no puede empezar por un guion, porque el runtime lo interpretaría como una opción.',

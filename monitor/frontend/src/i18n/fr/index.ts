@@ -157,6 +157,7 @@ const fr = {
 	containerErrControlCharacter: 'Une valeur contient un caractère de contrôle (un saut de ligne ou un NUL).',
 	containerErrEmpty: 'Une valeur requise est vide.',
 	containerErrInvalidArgs: 'Les guillemets des arguments supplémentaires ne sont pas correctement appariés.',
+	containerActionNoRuntime: 'Ni Docker ni Podman n’a répondu sur cette machine.',
 	containerErrInvalidName: 'Le runtime de conteneurs n’accepte pas ce nom.',
 	containerErrInvalidReference: 'La référence de l’image contient un caractère interdit.',
 	containerErrLeadingDash: 'Une valeur ne peut pas commencer par un tiret : le runtime l’interpréterait comme une option.',

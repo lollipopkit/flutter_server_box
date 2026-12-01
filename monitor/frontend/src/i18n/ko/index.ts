@@ -157,6 +157,7 @@ const ko = {
 	containerErrControlCharacter: '값에 제어 문자(줄 바꿈 또는 NUL)가 들어 있습니다.',
 	containerErrEmpty: '필수 값이 비어 있습니다.',
 	containerErrInvalidArgs: '추가 인수의 따옴표가 짝을 이루지 않습니다.',
+	containerActionNoRuntime: '이 머신에서 Docker와 Podman 모두 응답하지 않았습니다.',
 	containerErrInvalidName: '컨테이너 런타임에서 허용하지 않는 이름입니다.',
 	containerErrInvalidReference: '이미지 참조에 사용할 수 없는 문자가 포함되어 있습니다.',
 	containerErrLeadingDash: '값을 하이픈으로 시작할 수 없습니다. 런타임이 옵션으로 처리합니다.',

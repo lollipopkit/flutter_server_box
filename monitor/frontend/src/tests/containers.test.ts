@@ -217,6 +217,21 @@ describe('Containers page on the images tab', () => {
     expect(await screen.findByText(ll.containerErrInvalidReference())).toBeInTheDocument()
   })
 
+  it('says no runtime answered when the action found none', async () => {
+    actContainer.mockRejectedValueOnce(
+      new ApiError('no_runtime', 409, undefined, { error: 'no_runtime', issue: 'no_runtime' }),
+    )
+    render(Containers)
+    await fireEvent.click(await screen.findByRole('button', { name: ll.containerImages() }))
+    await fireEvent.click(await screen.findByText(/alpine/))
+
+    await fireEvent.click(screen.getByRole('button', { name: ll.containerRemove() }))
+    const buttons = await screen.findAllByRole('button', { name: ll.containerRemove() })
+    await fireEvent.click(buttons.at(-1)!)
+
+    expect(await screen.findByText(ll.containerActionNoRuntime())).toBeInTheDocument()
+  })
+
   it('drops an answer that arrives after the server changed', async () => {
     servers.list = [{ id: 'local', url: '', token: 't' }]
     servers.currentId = 'local'

@@ -1051,9 +1051,10 @@ export interface ContainerView {
   logs: string | null
 }
 
-/// Why an action's values were refused before anything ran
+/// Why an action was refused before anything ran
 /// (`sbm_parser::container::ContainerActionError`), as a code the page
-/// phrases. The agent answers `400 {error:"invalid_input", issue:<code>}`.
+/// phrases. The agent answers `400 {error:"invalid_input", issue:<code>}`, or
+/// `409 {error:"no_runtime", issue:"no_runtime"}`.
 export type ContainerIssue =
   | 'empty'
   | 'control_character'
@@ -1062,6 +1063,7 @@ export type ContainerIssue =
   | 'invalid_reference'
   | 'invalid_name'
   | 'invalid_args'
+  | 'no_runtime'
 
 /// One change to one container.
 ///

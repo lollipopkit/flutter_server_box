@@ -623,8 +623,8 @@ export const api = {
     ),
   /// One change, answered in one round trip with the refreshed listing and
   /// `exit_code`/`output`, what the runtime said about the change. A refusal
-  /// arrives as `ApiError.message` holding `invalid_input`, with the issue in
-  /// `body.issue`.
+  /// arrives as `ApiError.message` holding `invalid_input` (`no_runtime` when
+  /// no runtime answers), with the issue in `body.issue`.
   ///
   /// The agent bounds every action by `[remote_access.exec]`, which this side
   /// cannot read. A pull and a run fetch image layers, so they are the ones an

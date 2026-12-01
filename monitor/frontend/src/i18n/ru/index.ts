@@ -157,6 +157,7 @@ const ru = {
 	containerErrControlCharacter: 'Значение содержит управляющий символ (перевод строки или NUL).',
 	containerErrEmpty: 'Обязательное значение пусто.',
 	containerErrInvalidArgs: 'В дополнительных аргументах не совпадают открывающие и закрывающие кавычки.',
+	containerActionNoRuntime: 'На этой машине не ответили ни Docker, ни Podman.',
 	containerErrInvalidName: 'Среда выполнения контейнеров не принимает это имя.',
 	containerErrInvalidReference: 'В ссылке на образ есть недопустимые символы.',
 	containerErrLeadingDash: 'Значение не может начинаться с дефиса: среда выполнения воспримет его как параметр.',

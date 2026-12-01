@@ -85,6 +85,28 @@ async fn capabilities_list_the_containers_page() {
     assert!(caps["features"].as_array().unwrap().iter().any(|f| f == "container_exec"), "{caps}");
 }
 
+/// An action on a machine where neither runtime answers is refused as such,
+/// and recorded. Only where the listing says none is installed: on any other
+/// machine the action would act on the runtime there. Run it there with a
+/// `PATH` that leaves both out and `SBM_E2E_NO_RUNTIME=1`, which turns a
+/// runtime found into a failure rather than a skip.
+#[ntex::test]
+async fn an_action_without_a_runtime_is_refused() {
+    let (srv, db) = server().await;
+    let (_, listing) = get(&srv, "").await;
+    if listing["reason_kind"] != "not_installed" {
+        assert!(std::env::var_os("SBM_E2E_NO_RUNTIME").is_none(), "a runtime answered: {listing}");
+        return;
+    }
+    let (status, answer) = post(&srv, json!({ "action": "stop", "id": "sbm-no-such-container" })).await;
+    assert_eq!(status, 409, "{answer}");
+    assert_eq!(answer["error"], "no_runtime", "{answer}");
+    assert_eq!(answer["issue"], "no_runtime", "{answer}");
+    let rows = audit(&db).await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!((rows[0].0.as_str(), rows[0].1.as_str()), ("denied", "denied"), "{rows:?}");
+}
+
 /// A value the runtime would read as an option, or one it cannot take, is
 /// refused before the runtime is probed or anything runs.
 #[ntex::test]

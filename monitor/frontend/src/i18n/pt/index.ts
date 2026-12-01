@@ -157,6 +157,7 @@ const pt = {
 	containerErrControlCharacter: 'Um valor contém um caractere de controlo (uma nova linha ou um NUL).',
 	containerErrEmpty: 'Um valor obrigatório está vazio.',
 	containerErrInvalidArgs: 'As aspas dos argumentos adicionais não estão emparelhadas.',
+	containerActionNoRuntime: 'Nem o Docker nem o Podman responderam nesta máquina.',
 	containerErrInvalidName: 'O runtime não aceita este nome de contêiner.',
 	containerErrInvalidReference: 'A referência da imagem contém um carácter não permitido.',
 	containerErrLeadingDash: 'Um valor não pode começar por hífen, pois o runtime irá interpretá-lo como uma opção.',

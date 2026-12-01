@@ -167,6 +167,8 @@ pub async fn listing(
 
 /// Performs one container action and answers the refreshed listing, with the
 /// action's own `exit_code` and `output` when it ran.
+/// Refused, and recorded as refused, when a value cannot be used or no
+/// runtime answers.
 pub async fn apply(m: &dyn Machine, action: ContainerAction) -> Result<Value, ContainerActionError> {
     let what = format!("containers {}", action_subject(&action));
     // Refused before the runtime is probed, let alone run: a value that could
@@ -176,18 +178,9 @@ pub async fn apply(m: &dyn Machine, action: ContainerAction) -> Result<Value, Co
         return Err(issue);
     }
     let Some(runtime) = detect_runtime(m).await else {
-        // Nothing ran, and there was nothing to run it with — but the caller
-        // asked for a change, so it is on the audit log like any other
-        // refusal, and the answer says the outcome is unknown rather than
-        // letting a bare listing read as the action having gone through.
-        change(m, Stage::Refused, &what, Some("no container runtime")).await;
-        let part = refresh_part(&action);
-        let mut response = serde_json::to_value(read(m, part, None, None).await).unwrap_or_default();
-        if let Some(object) = response.as_object_mut() {
-            object.insert("exit_code".to_owned(), Value::Null);
-            object.insert("outcome_unknown".to_owned(), "no container runtime".into());
-        }
-        return Ok(response);
+        let issue = ContainerActionError::NoRuntime;
+        change(m, Stage::Refused, &what, Some(issue.code())).await;
+        return Err(issue);
     };
     let command = action.exec(runtime)?;
 
@@ -558,24 +551,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_action_without_a_runtime_is_refused_and_said_so() {
-        // The version probe fails on both runtimes: the action has nothing to
-        // run on. The listing that comes back must not read as the action
-        // having gone through — the outcome is unknown, and the refusal is on
-        // the audit log like any other.
+    async fn an_action_without_a_runtime_is_refused() {
         let m = Fake::new(SystemType::Linux, vec![("", failed("sh: docker: not found", 127))]);
         let action: ContainerAction = serde_json::from_value(serde_json::json!({ "action": "stop", "id": "web" })).unwrap();
-        let answer = apply(&m, action).await.unwrap();
-        assert_eq!(answer["exit_code"], Value::Null, "{answer}");
-        assert_eq!(answer["outcome_unknown"], "no container runtime", "{answer}");
-        // The refusal is on the audit log, one entry: nothing ran.
+        assert_eq!(apply(&m, action).await.unwrap_err(), ContainerActionError::NoRuntime);
         assert_eq!(m.audits.lock().unwrap().len(), 1);
-        // And nothing but the runtime probes ever ran — the action's command
-        // is not among what the machine was asked.
-        assert!(
-            !m.asked.lock().unwrap().iter().any(|text| text.contains(" stop ") || text.contains("stop ")),
-            "{:?}",
-            m.asked.lock().unwrap()
-        );
+        // The two version probes, and not the action.
+        assert_eq!(m.asked.lock().unwrap().len(), 2, "{:?}", m.asked.lock().unwrap());
     }
 }
