@@ -268,14 +268,15 @@ class _SnippetRunViewState extends State<_SnippetRunView> {
       // is at a prompt and can finish the line themselves, whereas this dialog
       // exists to run the thing and show what it printed.
       //
-      // A `${sleep N}` step can outlive its shell — the foreground one ends
-      // for good, or the session is handed over to a tab while waiting. What
-      // is left of the script must not be typed into whatever replaces it.
+      // A `${sleep N}` step can outlive its shell, and what is left is not
+      // typed into one that replaced it. Not `mounted`: continued in the
+      // terminal tab, the session and its shell carry on there, the snippet
+      // with them; closed, the session goes and its shell with it.
       await widget.snippet.runInTerm(
         _sess.terminal,
         widget.spi,
         autoEnter: true,
-        alive: () => mounted && identical(_sess.foreground, shell),
+        alive: () => identical(_sess.foreground, shell),
       );
     } catch (e, s) {
       Loggers.app.warning('Snippet run failed', e, s);
