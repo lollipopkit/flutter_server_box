@@ -165,6 +165,9 @@ extension BackupV2Restore on BackupV2 {
         for (final step in restoreSettingsMigrationsFor(version)) {
           step.applySync();
         }
+        if (Stores.setting.migrateLegacyServerSort()) {
+          settingNotifications.add(Stores.setting.serverListSort.key);
+        }
       }
       return (
         keys: keysChanged,

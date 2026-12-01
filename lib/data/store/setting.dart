@@ -1146,24 +1146,35 @@ class SettingStore extends SqliteStore with ThemeSettings {
     fromObj: (obj) => obj is int && obj >= 0 ? obj : null,
   );
 
+  /// Copies pre-per-tag `serverPageSortBy` / `serverPageSortAsc` into
+  /// `serverListSort['']` when absent, then removes the retired keys.
+  ///
+  /// Idempotent; called by both [removeRetiredKeys] at startup and backup
+  /// restores so restored legacy sort choices take effect immediately.
+  /// Returns true when `serverListSort` was updated.
+  bool migrateLegacyServerSort() {
+    final rawSortBy = get<Object>('serverPageSortBy');
+    final rawSortAsc = get<Object>('serverPageSortAsc');
+    if (rawSortBy == null && rawSortAsc == null) return false;
+    var updated = false;
+    final current = Map<String, String>.from(serverListSort.fetch());
+    if (!current.containsKey('')) {
+      final field = ServerSortField.fromStored(rawSortBy);
+      final ascending = field.directional ? rawSortAsc != false : true;
+      current[''] = '${field.name}:${ascending ? 'asc' : 'desc'}';
+      set(serverListSort.key, current, updateLastUpdateTsOnSet: false);
+      updated = true;
+    }
+    remove('serverPageSortBy', updateLastUpdateTsOnRemove: false);
+    remove('serverPageSortAsc', updateLastUpdateTsOnRemove: false);
+    return updated;
+  }
+
   /// Removes settings for UI choices that no longer exist. Idempotent so old
   /// installs are cleaned without another migration flag becoming permanent
   /// state of its own.
   Future<void> removeRetiredKeys() async {
-    // Carry the pre-per-tag sort choice into the "all" entry before dropping
-    // the legacy keys, without overwriting an explicit per-list choice or
-    // stamping a user edit for sync.
-    final rawSortBy = get<Object>('serverPageSortBy');
-    final rawSortAsc = get<Object>('serverPageSortAsc');
-    if (rawSortBy != null || rawSortAsc != null) {
-      final current = Map<String, String>.from(serverListSort.fetch());
-      if (!current.containsKey('')) {
-        final field = ServerSortField.fromStored(rawSortBy);
-        final ascending = field.directional ? rawSortAsc != false : true;
-        current[''] = '${field.name}:${ascending ? 'asc' : 'desc'}';
-        set(serverListSort.key, current, updateLastUpdateTsOnSet: false);
-      }
-    }
+    migrateLegacyServerSort();
 
     // Only ever after `Stores.init` has refused storage a newer build wrote.
     for (final key in const [

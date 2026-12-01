@@ -122,6 +122,7 @@ class BackupV1 implements Mergeable {
           for (final step in kRestoreSettingsMigrations) {
             step.applySync();
           }
+          Stores.setting.migrateLegacyServerSort();
         }
       }
     });
