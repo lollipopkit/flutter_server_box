@@ -511,7 +511,7 @@ jobs:
   iulEngine:
     name: iOS Linux engine
     if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 45
 
     steps:
@@ -521,6 +521,8 @@ jobs:
           fetch-depth: 1
           submodules: recursive
           persist-credentials: false
+
+      - uses: ./.github/actions/setup-xcode
 
       - uses: ./.github/actions/setup-flutter
 
@@ -578,7 +580,7 @@ jobs:
   macosBuild:
     name: macOS build
     if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 45
 
     steps:
@@ -588,6 +590,8 @@ jobs:
           fetch-depth: 1
           submodules: recursive
           persist-credentials: false
+
+      - uses: ./.github/actions/setup-xcode
 
       - uses: ./.github/actions/setup-flutter
 

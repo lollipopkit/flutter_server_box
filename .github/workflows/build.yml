@@ -268,7 +268,7 @@ jobs:
           - arch: amd64
             xcarch: x86_64
             impeller: 'NO'
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 45
     # Read-only, on a release run as on any other. Nothing here writes to the
     # repository, and nothing it builds is published: it checks the build and
@@ -283,6 +283,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
           fetch-depth: 1
+      - uses: ./.github/actions/setup-xcode
       - name: Install Flutter
         uses: ./.github/actions/setup-flutter
       # sbm_ffi is built by the build hook, into a target directory and on a
@@ -696,7 +697,7 @@ jobs:
     env:
       APP_NAME: ${{ needs.reproducibilityCheck.outputs.appName }}
       BUILD_NUMBER: ${{ needs.reproducibilityCheck.outputs.buildNumber }}
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 45
     # See `buildMacOS` — publication is one job, and it is the only one that
     # needs to write.
@@ -710,6 +711,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
           fetch-depth: 0
+      - uses: ./.github/actions/setup-xcode
       - name: Install Flutter
         uses: ./.github/actions/setup-flutter
       - name: Setup Rust targets

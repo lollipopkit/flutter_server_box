@@ -1,0 +1,14 @@
+name: Select the release Xcode
+description: >-
+  The Xcode the iOS and macOS releases are built with, on the `xcode-27` runner
+  image (its default is 27.1). The image's major version is the job's
+  `runs-on`, which cannot be set from here.
+runs:
+  using: composite
+  steps:
+    - name: Select the release Xcode
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo xcode-select -s /Applications/Xcode_27.2.app
+        xcodebuild -version
