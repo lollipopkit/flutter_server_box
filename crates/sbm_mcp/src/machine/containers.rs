@@ -557,6 +557,7 @@ mod tests {
         assert_eq!(apply(&m, action).await.unwrap_err(), ContainerActionError::NoRuntime);
         assert_eq!(m.audits.lock().unwrap().len(), 1);
         // The two version probes, and not the action.
-        assert_eq!(m.asked.lock().unwrap().len(), 2, "{:?}", m.asked.lock().unwrap());
+        let asked = m.asked.lock().unwrap();
+        assert_eq!(asked.len(), 2, "{asked:?}");
     }
 }
