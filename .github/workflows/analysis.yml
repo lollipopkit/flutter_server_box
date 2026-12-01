@@ -463,8 +463,10 @@ jobs:
             --bundle "$RUNNER_TEMP/fake-bundle" \
             --version 1.0.9999 \
             --out "$RUNNER_TEMP/dist"
-          dpkg-deb --contents "$RUNNER_TEMP/dist/ServerBox_v1.0.9999_amd64.deb" \
-            | grep -Fq "./opt/serverbox/lib/libayatana-appindicator3.so.1 -> libayatana-appindicator3.so.1.0.0"
+          # Read whole, not piped: `grep -q` stops at the match and closes the
+          # pipe, and under pipefail the listing cut short fails the step.
+          contents="$(dpkg-deb --contents "$RUNNER_TEMP/dist/ServerBox_v1.0.9999_amd64.deb")"
+          grep -Fq "./opt/serverbox/lib/libayatana-appindicator3.so.1 -> libayatana-appindicator3.so.1.0.0" <<<"$contents"
       - name: Render and check Flathub manifest
         env:
           URL: https://github.com/${{ github.repository }}/releases/download/v1.0.0/ServerBox_v1.0.0_linux_amd64.tar.gz
