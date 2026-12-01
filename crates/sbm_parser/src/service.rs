@@ -1436,19 +1436,18 @@ pub fn parse_listing(
 }
 
 /// A unit's last lines, from what [`ServiceManagerType::recent_log_command`]
-/// printed. `None` where the machine keeps no log to ask for by unit:
-/// OpenRC, and a procd machine without `logread` — which is not the same
-/// answer as a unit that has written nothing.
+/// printed. `None` where the machine keeps no log to ask for by unit: OpenRC,
+/// a procd machine without `logread`, and a `journalctl` that failed without
+/// printing anything (no journald, not booted with systemd, no user bus) —
+/// none of which is the same answer as a unit that has written nothing.
 pub fn parse_recent_log(manager: ServiceManagerType, output: &CommandOutput) -> Option<ServiceLog> {
     match manager {
-        // A journalctl that could not run is not a unit that has written
-        // nothing: journald missing from the image, "System has not been
-        // booted with systemd", a user-scope bus that will not connect — all
-        // fail with an empty stdout and a real error on stderr. Reporting
-        // those as an empty log says the unit never logged, which is the one
-        // thing they did not say. Same rule as the Procd arm below.
-        ServiceManagerType::Systemd if !output.succeeded && output.stdout.trim().is_empty() => None,
-        ServiceManagerType::Systemd => Some(parse_journal(&output.stdout, &output.stderr)),
+        ServiceManagerType::Systemd => {
+            // Opening no journal file at all for lack of permission also exits
+            // non-zero with an empty stdout; that one is still an answer.
+            let log = parse_journal(&output.stdout, &output.stderr);
+            (output.succeeded || !log.lines.is_empty() || log.unreadable).then_some(log)
+        }
         ServiceManagerType::Procd if !output.succeeded && output.stdout.trim().is_empty() => None,
         ServiceManagerType::Procd => Some(ServiceLog { lines: parse_logread(&output.stdout), unreadable: false }),
         ServiceManagerType::Openrc => None,
