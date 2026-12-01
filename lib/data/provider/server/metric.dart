@@ -2,6 +2,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/utils/refresh_interval.dart';
 import 'package:server_box/data/model/app/server_detail_card.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/battery.dart';
@@ -298,15 +299,14 @@ bool serverDetailHasContent(ServerState state) {
 
 /// How long without a sample counts as the readings having stopped.
 ///
-/// Three polls, and never under half a minute: one poll running long is a slow
-/// script rather than a stopped app, and a card that says "stale" every time a
-/// refresh takes its time teaches the reader to ignore it.
+/// Three polls at the interval the poller runs at, and never under half a
+/// minute: one poll running long is a slow script rather than a stopped app,
+/// and a card that says "stale" every time a refresh takes its time teaches the
+/// reader to ignore it. Manual refresh polls nothing and gets the floor.
 Duration get serverStaleAfter {
-  final seconds = Stores.setting.serverStatusUpdateInterval.fetch();
-  final polls = Duration(seconds: (seconds > 0 ? seconds : 10) * 3);
-  return polls < const Duration(seconds: 30)
-      ? const Duration(seconds: 30)
-      : polls;
+  const floor = Duration(seconds: 30);
+  final polls = (serverStatusRefreshInterval() ?? Duration.zero) * 3;
+  return polls < floor ? floor : polls;
 }
 
 /// When the last sample landed, if that was long enough ago to say so.
