@@ -2,6 +2,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/utils/refresh_interval.dart';
 import 'package:server_box/data/model/app/server_detail_card.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/battery.dart';
@@ -9,7 +10,6 @@ import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/chart_palette.dart';
-import 'package:server_box/data/res/default.dart';
 import 'package:server_box/data/store/stores.dart';
 
 /// A metric's name where only a few letters fit, upper-cased: whole up to four
@@ -299,30 +299,14 @@ bool serverDetailHasContent(ServerState state) {
 
 /// How long without a sample counts as the readings having stopped.
 ///
-/// Three polls, and never under half a minute: one poll running long is a slow
-/// script rather than a stopped app, and a card that says "stale" every time a
-/// refresh takes its time teaches the reader to ignore it.
-///
-/// The poller reads the setting through [normalizeServerStatusRefreshSeconds];
-/// this stays in step with it, rather than reading the raw number: a value
-/// outside the picker's `[0, 2..10]` range — hand-edited storage, an older
-/// backup — polls at the fallback while the raw number once computed three
-/// polls of itself, so the badge almost never fired. A manual choice (0) keeps
-/// the same floor as every other value: it stops the polling, and a reading
-/// then simply ages until it is old enough to be said so.
+/// Three polls at the interval the poller runs at, and never under half a
+/// minute: one poll running long is a slow script rather than a stopped app,
+/// and a card that says "stale" every time a refresh takes its time teaches the
+/// reader to ignore it. Manual refresh polls nothing and gets the floor.
 Duration get serverStaleAfter {
-  final seconds = Stores.setting.serverStatusUpdateInterval.fetch();
-  // What the poller would actually run, in the one part it differs here: a
-  // value it falls back to the default for. The manual 0 is not a poll length,
-  // but the floor below is what every other value bottoms out at, and a
-  // reading that stopped ages past it just the same.
-  final effective = (seconds >= 2 && seconds <= 10)
-      ? seconds
-      : Defaults.updateInterval;
-  final threshold = Duration(seconds: effective * 3);
-  return threshold < const Duration(seconds: 30)
-      ? const Duration(seconds: 30)
-      : threshold;
+  const floor = Duration(seconds: 30);
+  final polls = (serverStatusRefreshInterval() ?? Duration.zero) * 3;
+  return polls < floor ? floor : polls;
 }
 
 /// When the last sample landed, if that was long enough ago to say so.
