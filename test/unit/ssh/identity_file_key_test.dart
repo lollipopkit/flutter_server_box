@@ -83,6 +83,36 @@ void main() {
       expect(withoutPath.toJson().containsKey('identityFiles'), isFalse);
     });
 
+    test('empty-only identityFiles and jumpIds fall back to legacy keys', () {
+      final liftedFiles = SshCredential.fromJson({
+        'ip': 'a',
+        'identityFiles': [''],
+        'keyPath': '/home/me/.ssh/legacy',
+      });
+      expect(liftedFiles.resolvedIdentityFiles, ['/home/me/.ssh/legacy']);
+
+      final usableFiles = SshCredential.fromJson({
+        'ip': 'a',
+        'identityFiles': ['', '/home/me/.ssh/current'],
+        'keyPath': '/home/me/.ssh/legacy',
+      });
+      expect(usableFiles.resolvedIdentityFiles, ['/home/me/.ssh/current']);
+
+      final liftedJumps = SshCredential.fromJson({
+        'ip': 'a',
+        'jumpIds': [''],
+        'jumpId': 'bastion-old',
+      });
+      expect(liftedJumps.resolvedJumpIds, ['bastion-old']);
+
+      final usableJumps = SshCredential.fromJson({
+        'ip': 'a',
+        'jumpIds': ['', 'bastion-new'],
+        'jumpId': 'bastion-old',
+      });
+      expect(usableJumps.resolvedJumpIds, ['bastion-new']);
+    });
+
     test('a key id shaped like a path reference cannot collide with one', () {
       // A key's id is its user-typed name, so somebody can call one exactly
       // what a path reference looks like. Both sides are prefixed for this.

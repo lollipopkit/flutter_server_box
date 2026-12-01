@@ -90,6 +90,7 @@ void main() {
 
     await expectLater(h.runAsRoot('true'), throwsA(isA<SudoRejected>()));
     expect(asked, 2);
+    expect(stored, isNull);
     await h.runAsRoot('true');
     expect(asked, 3);
   });

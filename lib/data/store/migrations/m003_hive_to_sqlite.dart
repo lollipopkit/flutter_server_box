@@ -144,7 +144,7 @@ abstract final class HiveImport {
       // walk it through steps written for data it never had.
       SchemaVersion.initFresh();
       if (!_dropPlaintextIndex(dir)) return;
-      settingStore.set(_markerKey, true);
+      settingStore.set(_markerKey, true, updateLastUpdateTsOnSet: false);
       return;
     }
 
@@ -227,8 +227,8 @@ abstract final class HiveImport {
     // second time into an already-current database.
     _setDoneBoxes(settingStore, done);
     await _prepareSchemaAfterImport(schemaAtStart, copied);
-    settingStore.set(_markerKey, true);
-    settingStore.remove(_doneKey);
+    settingStore.set(_markerKey, true, updateLastUpdateTsOnSet: false);
+    settingStore.remove(_doneKey, updateLastUpdateTsOnRemove: false);
   }
 
   static Future<void> _prepareSchemaAfterImport(
@@ -254,7 +254,7 @@ abstract final class HiveImport {
   }
 
   static void _setDoneBoxes(SettingStore setting, Set<String> names) =>
-      setting.set(_doneKey, names.toList());
+      setting.set(_doneKey, names.toList(), updateLastUpdateTsOnSet: false);
 
   static Future<({bool opened, int copied, bool hadWriteFailures})> _importBox(
     String name,

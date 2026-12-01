@@ -64,10 +64,17 @@ class ContainerNotifier extends _$ContainerNotifier {
   /// page each time, disabling and re-enabling every button on it, whether or
   /// not anything had actually changed.
   var _refreshing = false;
-  ({ContainerRefreshTarget target, bool isAuto})? _pendingRefresh;
+  ({
+    ContainerRefreshTarget target,
+    bool isAuto,
+    String? password,
+    Completer<ContainerErr?> completer,
+  })?
+  _pendingRefresh;
 
   @override
   ContainerState build(String serverId) {
+    ref.onDispose(_clearPendingRefresh);
     final type = Stores.container.getType(serverId);
     return ContainerState(type: type);
   }
@@ -94,25 +101,54 @@ class ContainerNotifier extends _$ContainerNotifier {
     state = state.copyWith(isBusy: false, runLog: null);
   }
 
+  void _clearPendingRefresh() {
+    final pending = _pendingRefresh;
+    _pendingRefresh = null;
+    if (pending != null && !pending.completer.isCompleted) {
+      pending.completer.complete(null);
+    }
+  }
+
   int _resetSudoProbe() {
     for (final t in ContainerRefreshTarget.values) {
       final previous = _sudoCompleters[t];
       if (previous != null && !previous.isCompleted) previous.complete(false);
       _sudoCompleters[t] = Completer<bool>();
     }
-    _pendingRefresh = null;
+    _clearPendingRefresh();
     // Whatever was running is now stale and will return without finishing, so
     // the guard has to be lifted here or nothing could ever refresh again.
     _refreshing = false;
     return ++_refreshGeneration;
   }
 
-  void _queueRefresh(ContainerRefreshTarget target, bool isAuto) {
+  Future<ContainerErr?> _queueRefresh(
+    ContainerRefreshTarget target,
+    bool isAuto, {
+    String? password,
+  }) {
     final pending = _pendingRefresh;
+    if (pending != null && pending.target == target) {
+      _pendingRefresh = (
+        target: target,
+        isAuto: isAuto && pending.isAuto,
+        password: password ?? pending.password,
+        completer: pending.completer,
+      );
+      return pending.completer.future;
+    }
+    if (pending != null && !pending.isAuto && isAuto) {
+      return Future.value(null);
+    }
+    _clearPendingRefresh();
+    final completer = Completer<ContainerErr?>();
     _pendingRefresh = (
       target: target,
-      isAuto: pending?.target == target ? isAuto && pending!.isAuto : isAuto,
+      isAuto: isAuto,
+      password: password,
+      completer: completer,
     );
+    return completer.future;
   }
 
   bool _isStaleRefresh(int generation) {
@@ -173,11 +209,23 @@ class ContainerNotifier extends _$ContainerNotifier {
     }
   }
 
-  Future<ContainerErr?> refreshContainers({bool isAuto = false}) =>
-      refresh(ContainerRefreshTarget.containers, isAuto: isAuto);
+  Future<ContainerErr?> refreshContainers({
+    bool isAuto = false,
+    String? password,
+  }) => refresh(
+    ContainerRefreshTarget.containers,
+    isAuto: isAuto,
+    password: password,
+  );
 
-  Future<ContainerErr?> refreshImages({bool isAuto = false}) =>
-      refresh(ContainerRefreshTarget.images, isAuto: isAuto);
+  Future<ContainerErr?> refreshImages({
+    bool isAuto = false,
+    String? password,
+  }) => refresh(
+    ContainerRefreshTarget.images,
+    isAuto: isAuto,
+    password: password,
+  );
 
   /// Fetches `system df` on its own connection turn, outside [refresh].
   ///
@@ -283,10 +331,11 @@ class ContainerNotifier extends _$ContainerNotifier {
     ContainerRefreshTarget target, {
     bool isAuto = false,
     int? generation,
+    String? password,
   }) async {
     if (_refreshing || state.runLog != null) {
-      _queueRefresh(target, isAuto);
-      return null;
+      final queued = _queueRefresh(target, isAuto, password: password);
+      return isAuto ? null : queued;
     }
     _refreshing = true;
     final refreshGeneration = generation ?? _refreshGeneration;
@@ -327,12 +376,17 @@ class ContainerNotifier extends _$ContainerNotifier {
       /// unless a password was typed this session: it would ask again and
       /// again. The typed one is dropped on a refusal, so this does not keep
       /// sending a wrong one.
-      if (needSudo && isAuto && SudoPassword.typed(serverId) == null) {
+      if (needSudo &&
+          isAuto &&
+          password == null &&
+          SudoPassword.typed(serverId) == null) {
         return null;
       }
 
-      final password = needSudo ? SudoPassword.known(serverId) : null;
-      if (needSudo && password == null) {
+      final sudoPassword = needSudo
+          ? (password ?? SudoPassword.known(serverId))
+          : null;
+      if (needSudo && sudoPassword == null) {
         refreshErr = ContainerErr(
           type: ContainerErrType.sudoPasswordRequired,
           message: l10n.containerSudoPasswordRequired,
@@ -375,11 +429,19 @@ class ContainerNotifier extends _$ContainerNotifier {
         // has no connection sitting there until something needs one, and a
         // failure to open one is reported below like any other.
         final exec = await serverNotifier.ensureExec();
+        if (_isStaleRefresh(refreshGeneration)) {
+          shouldFinish = false;
+          return null;
+        }
         if (serverChanged() || !serverNotifier.isExecCurrent(exec, spi)) {
           shouldFinish = false;
           return await _restartAfterServerChange(target, isAuto);
         }
-        result = await exec.runWithSudo(cmd, password: password);
+        result = await exec.runWithSudo(cmd, password: sudoPassword);
+        if (_isStaleRefresh(refreshGeneration)) {
+          shouldFinish = false;
+          return null;
+        }
         if (serverChanged() || !serverNotifier.isExecCurrent(exec, spi)) {
           shouldFinish = false;
           return await _restartAfterServerChange(target, isAuto);
@@ -587,19 +649,23 @@ class ContainerNotifier extends _$ContainerNotifier {
   }
 
   Future<void> _refreshPendingIfNeeded(int generation) async {
+    if (_isStaleRefresh(generation)) return;
     final pending = _pendingRefresh;
-    if (_isStaleRefresh(generation) ||
-        pending == null ||
-        state.isBusy ||
-        state.runLog != null) {
-      return;
-    }
+    if (pending == null || state.isBusy || state.runLog != null) return;
     _pendingRefresh = null;
-    await refresh(
-      pending.target,
-      isAuto: pending.isAuto,
-      generation: generation,
-    );
+    ContainerErr? err;
+    try {
+      err = await refresh(
+        pending.target,
+        isAuto: pending.isAuto,
+        generation: generation,
+        password: pending.password,
+      );
+    } finally {
+      if (!pending.completer.isCompleted) {
+        pending.completer.complete(err);
+      }
+    }
   }
 
   String get _runtime => state.type.name;
@@ -609,6 +675,7 @@ class ContainerNotifier extends _$ContainerNotifier {
     String? id,
     bool force = false,
     ContainerRefreshTarget? refreshTarget = ContainerRefreshTarget.containers,
+    String? password,
   }) => run(
     ffi.containerActionCommand(
       runtimeName: _runtime,
@@ -617,30 +684,37 @@ class ContainerNotifier extends _$ContainerNotifier {
       force: force,
     ),
     refreshTarget: refreshTarget,
+    password: password,
   );
 
-  Future<ContainerErr?> stop(String id) => _action('stop', id: id);
+  Future<ContainerErr?> stop(String id, {String? password}) =>
+      _action('stop', id: id, password: password);
 
-  Future<ContainerErr?> start(String id) => _action('start', id: id);
+  Future<ContainerErr?> start(String id, {String? password}) =>
+      _action('start', id: id, password: password);
 
-  Future<ContainerErr?> delete(String id, bool force) =>
-      _action('remove', id: id, force: force);
+  Future<ContainerErr?> delete(String id, bool force, {String? password}) =>
+      _action('remove', id: id, force: force, password: password);
 
-  Future<ContainerErr?> restart(String id) => _action('restart', id: id);
+  Future<ContainerErr?> restart(String id, {String? password}) =>
+      _action('restart', id: id, password: password);
 
-  Future<ContainerErr?> pruneContainers() => _action('prune_containers');
+  Future<ContainerErr?> pruneContainers({String? password}) =>
+      _action('prune_containers', password: password);
 
-  Future<ContainerErr?> pruneVolumes() =>
-      _action('prune_volumes', refreshTarget: null);
+  Future<ContainerErr?> pruneVolumes({String? password}) =>
+      _action('prune_volumes', refreshTarget: null, password: password);
 
-  Future<ContainerErr?> removeImage(String id) => run(
+  Future<ContainerErr?> removeImage(String id, {String? password}) => run(
     ffi.containerImageRemoveCommand(runtimeName: _runtime, id: id),
     refreshTarget: ContainerRefreshTarget.images,
+    password: password,
   );
 
-  Future<ContainerErr?> pullImage(String reference) => run(
+  Future<ContainerErr?> pullImage(String reference, {String? password}) => run(
     ffi.containerImagePullCommand(runtimeName: _runtime, reference: reference),
     refreshTarget: ContainerRefreshTarget.images,
+    password: password,
   );
 
   /// The command [pruneImages] runs, for the dialog that asks first.
@@ -678,14 +752,19 @@ class ContainerNotifier extends _$ContainerNotifier {
   String shellCommand(String id) =>
       ffi.containerShellCommand(runtimeName: _runtime, id: id);
 
-  Future<ContainerErr?> pruneImages({bool allUnused = false}) => run(
+  Future<ContainerErr?> pruneImages({
+    bool allUnused = false,
+    String? password,
+  }) => run(
     imagePruneCommand(allUnused: allUnused),
     refreshTarget: ContainerRefreshTarget.images,
+    password: password,
   );
 
   Future<ContainerErr?> pruneSystem({
     bool allUnusedImages = false,
     bool includeVolumes = false,
+    String? password,
   }) async {
     final result = await run(
       systemPruneCommand(
@@ -693,10 +772,11 @@ class ContainerNotifier extends _$ContainerNotifier {
         includeVolumes: includeVolumes,
       ),
       refreshTarget: null,
+      password: password,
     );
     if (result != null) return result;
-    await refreshContainers();
-    await refreshImages();
+    await refreshContainers(password: password);
+    await refreshImages(password: password);
     return null;
   }
 
@@ -712,6 +792,7 @@ class ContainerNotifier extends _$ContainerNotifier {
   Future<ContainerErr?> run(
     String cmd, {
     ContainerRefreshTarget? refreshTarget = ContainerRefreshTarget.containers,
+    String? password,
   }) async {
     // The runtime's name is cut off first, so the verb is what
     // `Redact.command` keeps; it drops the argument, which is a container the
@@ -730,7 +811,11 @@ class ContainerNotifier extends _$ContainerNotifier {
       );
     }
 
-    final err = await _run(cmd, refreshTarget: refreshTarget);
+    final err = await _run(
+      cmd,
+      refreshTarget: refreshTarget,
+      password: password,
+    );
 
     if (Diag.enabled) {
       Diag.crumb(
@@ -752,6 +837,7 @@ class ContainerNotifier extends _$ContainerNotifier {
   Future<ContainerErr?> _run(
     String cmd, {
     ContainerRefreshTarget? refreshTarget = ContainerRefreshTarget.containers,
+    String? password,
   }) async {
     if (state.isBusy || state.runLog != null) {
       return ContainerErr(
@@ -778,8 +864,10 @@ class ContainerNotifier extends _$ContainerNotifier {
         shouldFinish = false;
         return null;
       }
-      final password = needSudo ? SudoPassword.known(serverId) : null;
-      if (needSudo && password == null) {
+      final sudoPassword = needSudo
+          ? (password ?? SudoPassword.known(serverId))
+          : null;
+      if (needSudo && sudoPassword == null) {
         return ContainerErr(
           type: ContainerErrType.sudoPasswordRequired,
           message: l10n.containerSudoPasswordRequired,
@@ -801,7 +889,7 @@ class ContainerNotifier extends _$ContainerNotifier {
         }
         result = await exec.runWithSudo(
           _wrap(cmd, sudo: needSudo, type: type, containerHost: containerHost),
-          password: password,
+          password: sudoPassword,
           onStdout: appendOutput,
           onStderr: appendOutput,
         );
@@ -832,18 +920,37 @@ class ContainerNotifier extends _$ContainerNotifier {
       finishRefreshTarget = refreshTarget;
       return null;
     } finally {
-      if (shouldFinish) await _finishRun(refreshTarget: finishRefreshTarget);
+      if (shouldFinish) {
+        await _finishRun(
+          refreshTarget: finishRefreshTarget,
+          password: password,
+        );
+      }
     }
   }
 
-  Future<void> _finishRun({ContainerRefreshTarget? refreshTarget}) async {
+  Future<void> _finishRun({
+    ContainerRefreshTarget? refreshTarget,
+    String? password,
+  }) async {
     if (!ref.mounted) return;
     state = state.copyWith(runLog: null);
     if (refreshTarget != null) {
-      if (_pendingRefresh?.target == refreshTarget) {
-        _pendingRefresh = null;
+      final pending = _pendingRefresh?.target == refreshTarget
+          ? _pendingRefresh
+          : null;
+      if (pending != null) _pendingRefresh = null;
+      ContainerErr? err;
+      try {
+        err = await refresh(
+          refreshTarget,
+          password: password ?? pending?.password,
+        );
+      } finally {
+        if (pending != null && !pending.completer.isCompleted) {
+          pending.completer.complete(err);
+        }
       }
-      await refresh(refreshTarget);
     } else {
       await _refreshPendingIfNeeded(_refreshGeneration);
     }

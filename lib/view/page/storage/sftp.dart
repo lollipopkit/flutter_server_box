@@ -607,12 +607,31 @@ extension _Edit on _SftpPageState {
       return;
     }
 
-    final size = await _sizeFor(entry, remotePath, useSudo: useSudo);
+    String? sudoPassword;
+    if (useSudo) {
+      sudoPassword = await _sudoHelper.ensurePassword();
+      if (sudoPassword == null || !mounted) return;
+    }
+
+    final size = await _sizeFor(
+      entry,
+      remotePath,
+      useSudo: useSudo,
+      password: sudoPassword,
+      onPasswordAccepted: (pwd) => sudoPassword = pwd,
+    );
     if (size == null || !mounted) return;
     if (!fitsEditor(entry.name, size)) return;
 
     final localPath = serverLocalPath(_spi.id, remotePath);
-    if (!await _fetch(remotePath, localPath, useSudo: useSudo)) return;
+    if (!await _fetch(
+      remotePath,
+      localPath,
+      useSudo: useSudo,
+      password: sudoPassword,
+    )) {
+      return;
+    }
     if (!mounted) return;
 
     await EditorPage.route.go(
@@ -630,6 +649,8 @@ extension _Edit on _SftpPageState {
     FileEntry entry,
     String remotePath, {
     required bool useSudo,
+    String? password,
+    void Function(String password)? onPasswordAccepted,
   }) async {
     if (!useSudo) {
       // A link's listed size is the link's own, not its target's.
@@ -649,10 +670,14 @@ extension _Edit on _SftpPageState {
       }
       return err == null ? size : null;
     }
-    final pwd = await _sudoHelper.ensurePassword();
+    final pwd = password ?? await _sudoHelper.ensurePassword();
     if (pwd == null || !mounted) return null;
     final (size, err) = await context.showLoadingSheet(
-      fn: () => _sudoHelper.getFileSize(remotePath, password: pwd),
+      fn: () => _sudoHelper.getFileSize(
+        remotePath,
+        password: pwd,
+        onPasswordAccepted: onPasswordAccepted,
+      ),
     );
     return err == null ? size : null;
   }
@@ -661,9 +686,10 @@ extension _Edit on _SftpPageState {
     String remotePath,
     String localPath, {
     required bool useSudo,
+    String? password,
   }) async {
     if (useSudo) {
-      final pwd = await _sudoHelper.ensurePassword();
+      final pwd = password ?? await _sudoHelper.ensurePassword();
       if (pwd == null || !mounted) return false;
       final (_, err) = await context.showLoadingSheet(
         fn: () async {

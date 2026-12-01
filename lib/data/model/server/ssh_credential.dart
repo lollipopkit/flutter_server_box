@@ -135,18 +135,18 @@ final class SshCredential {
   });
 
   /// Lifts pre-v1.0.1538 single-value `keyPath`/`jumpId` JSON keys into
-  /// `identityFiles`/`jumpIds` when the list fields are absent or empty.
+  /// `identityFiles`/`jumpIds` when the list fields have no usable entries.
   factory SshCredential.fromJson(Map<String, dynamic> json) {
     final legacyKeyPath = json['keyPath'];
     final legacyJumpId = json['jumpId'];
     final rawFiles = json['identityFiles'];
     final rawJumps = json['jumpIds'];
     final liftFiles =
-        (rawFiles is! List || rawFiles.isEmpty) &&
+        !_hasUsableString(rawFiles) &&
         legacyKeyPath is String &&
         legacyKeyPath.isNotEmpty;
     final liftJumps =
-        (rawJumps is! List || rawJumps.isEmpty) &&
+        !_hasUsableString(rawJumps) &&
         legacyJumpId is String &&
         legacyJumpId.isNotEmpty;
     if (!liftFiles && !liftJumps) return _$SshCredentialFromJson(json);
@@ -156,6 +156,9 @@ final class SshCredential {
       if (liftJumps) 'jumpIds': [legacyJumpId],
     });
   }
+
+  static bool _hasUsableString(Object? raw) =>
+      raw is List && raw.any((e) => e is String && e.isNotEmpty);
 
   /// Mirrors `pubKeyId` from [resolvedKeyIds] for older readers (see [keyId]).
   Map<String, dynamic> toJson() {

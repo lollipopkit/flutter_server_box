@@ -51,14 +51,24 @@ enum BmcPowerResult {
 /// Outcome of a BMC configuration write (`setBoot`, `setLocator`).
 ///
 /// Unlike [power] (which returns [BmcPowerResult] without throwing), write
-/// mutators throw [BmcError] on every failure mode (including concurrent writes
-/// and stale generations) and return this enum only when the write succeeded.
+/// mutators throw [BmcWriteInProgressException] on concurrent writes and
+/// [BmcError] on Redfish/stale-generation failures, returning this enum only
+/// when the write succeeded.
 enum BmcWriteOutcome {
   /// The BMC applied the change synchronously.
   applied,
 
   /// The BMC accepted the change as an asynchronous task.
   queued,
+}
+
+/// Thrown when a BMC write mutator (`setBoot`, `setLocator`) is invoked while
+/// another write on the same target is already in progress.
+final class BmcWriteInProgressException implements Exception {
+  const BmcWriteInProgressException();
+
+  @override
+  String toString() => 'Another BMC write is already in progress';
 }
 
 @freezed
@@ -429,7 +439,8 @@ class BmcNotifier extends _$BmcNotifier {
   /// Sets the next boot's device, then reads the system back so the card
   /// shows what the service kept. A service doing the work as a task returns
   /// [BmcWriteOutcome.queued] rather than [BmcWriteOutcome.applied].
-  /// Throws [BmcError] on failure.
+  /// Throws [BmcWriteInProgressException] if another write is active, or
+  /// [BmcError] on Redfish/stale-generation failure.
   Future<BmcWriteOutcome> setBoot(
     BootRequest request, {
     int? expectedGeneration,
@@ -445,7 +456,9 @@ class BmcNotifier extends _$BmcNotifier {
     );
   }
 
-  /// Sets the chassis locator LED; throws [BmcError] on failure.
+  /// Sets the chassis locator LED; throws [BmcWriteInProgressException] if
+  /// another write is active, or [BmcError] on Redfish/stale-generation
+  /// failure.
   Future<BmcWriteOutcome> setLocator(
     bool lit, {
     int? expectedGeneration,
@@ -469,10 +482,7 @@ class BmcNotifier extends _$BmcNotifier {
     // One at a time, as `power()`: two writes racing would each read the
     // system back and the slower answer would outlive the newer one.
     if (_writing) {
-      throw const BmcError(
-        failure: RedfishFailure.preconditionRequired,
-        detail: 'Another BMC write is already in progress',
-      );
+      throw const BmcWriteInProgressException();
     }
     _writing = true;
     try {

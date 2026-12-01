@@ -1248,7 +1248,11 @@ class VirtHostNotifier extends _$VirtHostNotifier {
     }
     SudoPassword.remember(serverId, password);
     backend.provideSudoPassword(password);
-    await refresh();
+    try {
+      await refresh();
+    } finally {
+      backend.clearTransientSudoPassword();
+    }
   }
 }
 

@@ -64,6 +64,8 @@ class ServicesNotifier extends _$ServicesNotifier {
   /// [Spi.isRoot] only knows the SSH user, and a server reached through its
   /// monitor agent runs commands as whoever the agent runs as.
   bool? _root;
+  var _configVersion = 0;
+  var _refreshId = 0;
 
   Spi? get _spi => ref.read(serversProvider).servers[_serverId];
 
@@ -72,6 +74,7 @@ class ServicesNotifier extends _$ServicesNotifier {
     _serverId = serverId;
     ref.listen(serversProvider, (prev, next) {
       if (prev?.servers[serverId] != next.servers[serverId]) {
+        _configVersion++;
         _root = null;
         _manager = null;
       }
@@ -109,13 +112,14 @@ class ServicesNotifier extends _$ServicesNotifier {
     final manager = _manager;
     if (manager == null) return null;
     final needsRoot = manager.needsRoot(unit);
+    final version = _configVersion;
     final exec = needsRoot
         ? await ref.read(serverProvider(_serverId).notifier).ensureExec()
         : null;
     return terminalCommand(
       manager.commandFor(unit, action),
       needsRoot: needsRoot,
-      isRoot: exec != null && await _isRoot(exec),
+      isRoot: exec != null && await _isRoot(exec, version: version),
     );
   }
 
@@ -138,21 +142,24 @@ class ServicesNotifier extends _$ServicesNotifier {
       'action',
       data: {'action': action.name, 'via': state.manager?.name ?? '-'},
     );
+    final version = _configVersion;
     final exec = await ref.read(serverProvider(_serverId).notifier).ensureExec();
     final command = manager.commandFor(unit, action);
     if (!manager.needsRoot(unit)) return exec.run(command);
     return PrivilegedExec.run(
       exec,
       command,
-      isRoot: password == null && await _isRoot(exec),
+      isRoot: password == null && await _isRoot(exec, version: version),
       password: password,
     );
   }
 
-  Future<bool> _isRoot(CommandExec exec) async {
+  Future<bool> _isRoot(CommandExec exec, {required int version}) async {
     if (_root case final root?) return root;
     final result = await exec.run('id -u');
-    return _root = result.succeeded && result.stdout.trim() == '0';
+    final isRoot = result.succeeded && result.stdout.trim() == '0';
+    if (ref.mounted && version == _configVersion) _root = isRoot;
+    return isRoot;
   }
 
   /// The unit's last few log lines. Null where the manager keeps no log it can
@@ -212,23 +219,26 @@ class ServicesNotifier extends _$ServicesNotifier {
   /// **Every write below an `await` is guarded** so an in-flight listing that
   /// settles after disposal cannot throw `UnmountedRefException`.
   Future<void> refresh() async {
+    final version = _configVersion;
+    final id = ++_refreshId;
+    bool isCurrent() =>
+        ref.mounted && version == _configVersion && id == _refreshId;
+
     state = state.copyWith(isBusy: true);
-
-    final CommandExec exec;
     try {
-      exec = await ref.read(serverProvider(_serverId).notifier).ensureExec();
-    } catch (e, s) {
-      Loggers.app.warning('Services exec', e, s);
-      if (!ref.mounted) return;
-      state = state.copyWith(
-        isBusy: false,
-        failure: ServiceFailure(ServiceIssue.unreachable, detail: '$e'),
-      );
-      return;
-    }
-    if (!ref.mounted) return;
+      final CommandExec exec;
+      try {
+        exec = await ref.read(serverProvider(_serverId).notifier).ensureExec();
+      } catch (e, s) {
+        Loggers.app.warning('Services exec', e, s);
+        if (!isCurrent()) return;
+        state = state.copyWith(
+          failure: ServiceFailure(ServiceIssue.unreachable, detail: '$e'),
+        );
+        return;
+      }
+      if (!isCurrent()) return;
 
-    try {
       final probe = await ServiceManager.probe(exec);
       final type = probe.type;
       // Which init system, or that there was none to find. This is the half
@@ -237,7 +247,7 @@ class ServicesNotifier extends _$ServicesNotifier {
       // rather than a systemd client. `none` is a real answer too — it is what
       // a container or a busybox appliance reports.
       Diag.crumb(SbDiag.service, 'list', data: {'via': type?.name ?? 'none'});
-      if (!ref.mounted) return;
+      if (!isCurrent()) return;
       if (type == null) {
         _manager = null;
         state = state.copyWith(
@@ -257,7 +267,7 @@ class ServicesNotifier extends _$ServicesNotifier {
 
       final manager = ServiceManager(type);
       final listing = await manager.list(exec);
-      if (!ref.mounted) return;
+      if (!isCurrent()) return;
       _manager = manager;
       state = state.copyWith(
         units: listing.units,
@@ -271,7 +281,7 @@ class ServicesNotifier extends _$ServicesNotifier {
       );
     } catch (e, s) {
       Loggers.app.warning('Services refresh', e, s);
-      if (!ref.mounted) return;
+      if (!isCurrent()) return;
       state = state.copyWith(
         units: const [],
         notice: null,
@@ -280,7 +290,9 @@ class ServicesNotifier extends _$ServicesNotifier {
       );
     } finally {
       // Also reached by every `return` above, which is why it is guarded too.
-      if (ref.mounted) state = state.copyWith(isBusy: false);
+      if (ref.mounted && id == _refreshId) {
+        state = state.copyWith(isBusy: false);
+      }
     }
   }
 

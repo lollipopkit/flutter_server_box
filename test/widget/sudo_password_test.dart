@@ -4,6 +4,7 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/server/sudo_error.dart';
 import 'package:server_box/data/store/secret.dart';
+import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 
@@ -186,6 +187,41 @@ void main() {
     expect(SudoPassword.known('s'), 'typed');
     // What runs unasked uses only the typed one.
     SudoPassword.forget('s');
+    expect(SudoPassword.typed('s'), isNull);
+  });
+
+  testWidgets('prompts again when rememberPwdInMem is disabled', (
+    tester,
+  ) async {
+    final setting = SettingStore();
+    getIt.registerSingleton<SettingStore>(setting);
+    setting.rememberPwdInMem.put(false);
+    await pump(tester);
+
+    final tried = <String?>[];
+    final first = SudoPassword.retry(
+      ctx,
+      's',
+      attempt: sudo('pw', tried),
+      rejected: (r) => r.single == 'refused',
+    );
+    await type(tester, 'pw');
+    expect((await first)?.single, 'ok');
+    expect(tried, [null, 'pw']);
+    expect(SudoPassword.typed('s'), isNull);
+
+    // Wait for sheet dismissal before triggering the second prompt.
+    await tester.pump(const Duration(milliseconds: 400));
+    tried.clear();
+    final second = SudoPassword.retry(
+      ctx,
+      's',
+      attempt: sudo('pw', tried),
+      rejected: (r) => r.single == 'refused',
+    );
+    await type(tester, 'pw');
+    expect((await second)?.single, 'ok');
+    expect(tried, [null, 'pw']);
     expect(SudoPassword.typed('s'), isNull);
   });
 }

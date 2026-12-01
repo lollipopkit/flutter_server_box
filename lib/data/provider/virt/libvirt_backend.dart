@@ -61,6 +61,8 @@ class LibvirtBackend extends _LibvirtCore with _Snapshots, _Storage, _Hardware, 
     super.now,
     super.knownSudoPassword,
     super.onSudoRejected,
+    super.rememberSudoPassword,
+    super.sudoSessionEpoch,
     @visibleForTesting super.seedTools,
     @visibleForTesting super.uploadReadyTimeout,
   });
@@ -75,6 +77,8 @@ class LibvirtBackend extends _LibvirtCore with _Snapshots, _Storage, _Hardware, 
       exec: () => ref.read(serverProvider(serverId).notifier).ensureExec(),
       knownSudoPassword: () => SudoPassword.known(serverId),
       onSudoRejected: () => SudoPassword.forget(serverId),
+      rememberSudoPassword: () => SudoPassword.rememberInMemory,
+      sudoSessionEpoch: () => SudoPassword.sessionEpoch,
       // TODO: upload over the Monitor too (its file API, or a byte-stream
       // exec); today an image goes up only through SSH or on this device.
       canStream: () =>
@@ -209,6 +213,8 @@ abstract class _LibvirtCore implements VirtBackend {
     DateTime Function()? now,
     this._knownSudoPassword,
     this._onSudoRejected,
+    this._rememberSudoPassword,
+    this._sudoSessionEpoch,
     @visibleForTesting this.seedTools,
     @visibleForTesting this.uploadReadyTimeout = const Duration(seconds: 60),
   }) : _now = now ?? DateTime.now;
@@ -236,6 +242,7 @@ abstract class _LibvirtCore implements VirtBackend {
   /// This account reaches the daemon only through sudo.
   bool _viaSudo = false;
   String? _sudoPassword;
+  String? _transientSudoPassword;
 
   /// The sudo password known before this backend asks: one typed for this
   /// server elsewhere this session, or saved with it (`SudoPassword`).
@@ -243,10 +250,37 @@ abstract class _LibvirtCore implements VirtBackend {
 
   /// Told when sudo refused the password, so it is not offered again.
   final void Function()? _onSudoRejected;
+
+  /// Whether typed sudo passwords may be kept in memory across operations.
+  final bool Function()? _rememberSudoPassword;
+  final int Function()? _sudoSessionEpoch;
   bool _knownSudoRead = false;
+  int? _sudoPasswordEpoch;
+
+  String? get _currentSudoPassword {
+    final epoch = _sudoSessionEpoch?.call();
+    final remember = _rememberSudoPassword?.call() ?? true;
+    if (!remember ||
+        (_sudoPasswordEpoch != null && epoch != _sudoPasswordEpoch)) {
+      _sudoPassword = null;
+      _knownSudoRead = false;
+      _sudoPasswordEpoch = null;
+      if (!remember) {
+        return _transientSudoPassword ?? _knownSudoPassword?.call();
+      }
+    }
+    if (!_knownSudoRead) {
+      _knownSudoRead = true;
+      _sudoPassword ??= _knownSudoPassword?.call();
+      _sudoPasswordEpoch = epoch;
+    }
+    return _transientSudoPassword ?? _sudoPassword;
+  }
 
   void _forgetSudoPassword() {
     _sudoPassword = null;
+    _transientSudoPassword = null;
+    _sudoPasswordEpoch = null;
     _onSudoRejected?.call();
   }
 
@@ -279,8 +313,22 @@ abstract class _LibvirtCore implements VirtBackend {
   /// life, and by `SudoPassword` for the session (the provider's
   /// `provideSudoPassword`); a rejected one is forgotten by both.
   void provideSudoPassword(String password) {
-    _sudoPassword = password.isEmpty ? null : password;
+    final value = password.isEmpty ? null : password;
+    if (_rememberSudoPassword?.call() ?? true) {
+      _sudoPassword = value;
+      _sudoPasswordEpoch = value == null ? null : _sudoSessionEpoch?.call();
+      _transientSudoPassword = null;
+    } else {
+      _sudoPassword = null;
+      _sudoPasswordEpoch = null;
+      _transientSudoPassword = value;
+    }
     _viaSudo = true;
+  }
+
+  /// Drops a one-time sudo password supplied while in-memory retention is off.
+  void clearTransientSudoPassword() {
+    _transientSudoPassword = null;
   }
 
   /// Runs [script] and parses its output, going through sudo when the daemon
@@ -312,13 +360,7 @@ abstract class _LibvirtCore implements VirtBackend {
       }
     }
 
-    // Asked once per backend: every call through sudo passes here, and the
-    // saved password is behind a rate-limited store.
-    if (!_knownSudoRead) {
-      _knownSudoRead = true;
-      _sudoPassword ??= _knownSudoPassword?.call();
-    }
-    final password = _sudoPassword;
+    final password = _currentSudoPassword;
     final result = await _exec1(
       () => PrivilegedExec.run(
         exec,

@@ -353,7 +353,7 @@ const _kMetricSections = <ServerMetricKind, List<String>>{
   ServerMetricKind.diskIo: ['diskio'],
   ServerMetricKind.netSpeed: ['net'],
   ServerMetricKind.netTraffic: ['net'],
-  ServerMetricKind.gpu: ['gpu', 'gpus'],
+  ServerMetricKind.gpu: ['gpu', 'gpus', 'nvidia'],
   ServerMetricKind.temp: ['temps'],
   ServerMetricKind.battery: ['battery'],
 };
@@ -629,6 +629,8 @@ List<DetailMetric> serverDetailMetrics(
         series: [HistorySeries(m.label, ChartPalette.accent, w.gpu)],
       ),
     );
+  } else if (_sectionErr(ss, ServerMetricKind.gpu) case final err?) {
+    views.add(_failedMetric(ServerMetricKind.gpu, err));
   }
 
   if (base[ServerMetricKind.temp] case final m?) {

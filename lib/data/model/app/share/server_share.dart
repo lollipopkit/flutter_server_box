@@ -138,7 +138,7 @@ abstract class ServerShare with _$ServerShare {
       if (ssh.resolvedJumpIds.isNotEmpty) {
         out.add(ServerShareOmission.jumpServer);
       }
-      if (ssh.resolvedIdentityFiles.isNotEmpty) {
+      if (ssh.identityFiles?.any((p) => p.isNotEmpty) == true) {
         out.add(ServerShareOmission.localKeyPath);
       }
       if (ssh.resolvedKeyIds.any((id) => Stores.key.fetchOne(id) == null)) {

@@ -5,6 +5,7 @@ import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/utils/logo_url.dart';
+import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/res/setting_range.dart';
 import 'package:server_box/data/res/url.dart';
@@ -180,7 +181,12 @@ extension ServerSettingEntries on AppSettingsHost {
       () => ListTile(
         leading: const Icon(Icons.password),
         title: TipText(label, l10n.rememberPwdInMemTip),
-        trailing: StoreSwitch(prop: setting.rememberPwdInMem),
+        trailing: StoreSwitch(
+          prop: setting.rememberPwdInMem,
+          callback: (on) {
+            if (!on) SudoPassword.forgetAll();
+          },
+        ),
       ),
       keywords: l10n.rememberPwdInMemTip,
     );

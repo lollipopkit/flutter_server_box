@@ -64,10 +64,15 @@ final class SftpSudoHelper {
   Future<bool> canWrite(String dir) async =>
       (await exec(files.filesWritableCommand(dir: dir))).exitCode == 0;
 
-  Future<int> getFileSize(String remotePath, {String? password}) async {
+  Future<int> getFileSize(
+    String remotePath, {
+    String? password,
+    void Function(String password)? onPasswordAccepted,
+  }) async {
     final output = await _runAndRead(
       files.filesSizeCommand(path: remotePath),
       password: password,
+      onPasswordAccepted: onPasswordAccepted,
     );
     final size = files.filesParseSize(output: output);
     if (size == null) {
@@ -178,21 +183,28 @@ final class SftpSudoHelper {
     }
   }
 
-  Future<String> _runAndRead(String innerCommand, {String? password}) async {
+  Future<String> _runAndRead(
+    String innerCommand, {
+    String? password,
+    void Function(String password)? onPasswordAccepted,
+  }) async {
     final pwd = password ?? await ensurePassword();
     if (pwd == null) throw const SudoCancelled();
 
+    var acceptedPassword = pwd;
     var result = await exec(_buildSudoCommand(innerCommand, pwd));
     if (result.rejected) {
       forgetPassword?.call();
       final retryPwd = await ensurePassword(force: true);
       if (retryPwd == null) throw const SudoCancelled();
+      acceptedPassword = retryPwd;
       result = await exec(_buildSudoCommand(innerCommand, retryPwd));
       if (result.rejected) {
         forgetPassword?.call();
         throw const SudoRejected();
       }
     }
+    onPasswordAccepted?.call(acceptedPassword);
     if (result.exitCode != 0) {
       final output = result.stdout.trim();
       throw SftpSudoFailed(output.isEmpty ? null : output);

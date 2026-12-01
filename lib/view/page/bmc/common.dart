@@ -45,8 +45,11 @@ String bmcFailureText(RedfishFailure failure, String? detail) =>
       RedfishFailure.closed => detail ?? libL10n.fail,
     };
 
-String bmcErrorText(Object e) =>
-    e is BmcError ? bmcFailureText(e.failure, e.detail) : '$e';
+String bmcErrorText(Object e) => switch (e) {
+  BmcWriteInProgressException() => e.toString(),
+  BmcError() => bmcFailureText(e.failure, e.detail),
+  _ => '$e',
+};
 
 String bmcIntentText(PowerIntent intent) => switch (intent) {
   PowerIntent.on_ => l10n.bmcPowerOnAction,

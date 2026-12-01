@@ -89,7 +89,7 @@ mixin _Manage on _LibvirtCore, _Storage {
       // needed it.
       var entry = !_viaSudo
           ? SudoEntry.direct
-          : _sudoPassword != null
+          : _currentSudoPassword != null
           ? SudoEntry.sudoPassword
           : SudoEntry.sudoNoPassword;
       var result = await _stream(
@@ -214,7 +214,7 @@ mixin _Manage on _LibvirtCore, _Storage {
     // no answer, and reading it as one would report a refusal.
     var stalled = false;
     try {
-      final password = _sudoPassword;
+      final password = _currentSudoPassword;
       try {
         if (entry == SudoEntry.sudoPassword &&
             password != null) {
@@ -317,6 +317,8 @@ mixin _Manage on _LibvirtCore, _Storage {
   @override
   Future<void> close() async {
     _sudoPassword = null;
+    _transientSudoPassword = null;
+    _sudoPasswordEpoch = null;
     _rates.clear();
     _storage = null;
   }
