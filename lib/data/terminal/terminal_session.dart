@@ -191,6 +191,10 @@ class TerminalSession {
   /// (set when the user chooses SSH fallback after a Mosh bootstrap/UDP failure).
   bool bypassMosh = false;
 
+  /// Called when a write to an active Mosh session is rejected (for example
+  /// when the 1 MiB unacknowledged input buffer is full).
+  void Function(MoshException error)? onMoshWriteError;
+
   /// Called when the foreground shell ends for good, and only for the shell
   /// that is still current — a session replaced by tmux or by a reconnect
   /// finishes too, and that is not the terminal ending.
@@ -595,7 +599,13 @@ class TerminalSession {
         if (!_writingOutput) drainOutput();
         _syncMoshCursor(mosh);
       }
-      session.write(utf8.encode(data));
+      try {
+        session.write(utf8.encode(data));
+      } on MoshException catch (e) {
+        Loggers.app.warning('Mosh write rejected: ${e.message}');
+        onMoshWriteError?.call(e);
+        return;
+      }
       // What the terminal answers on its own while output is being written —
       // a cursor position, a device attribute — is not typing, and sent to
       // another shell it would arrive there as input nobody gave.
@@ -838,6 +848,9 @@ class TerminalSession {
         _syncMoshCursor(shell);
       }
       shell.write(utf8.encode(data));
+    } on MoshException catch (e) {
+      Loggers.app.warning('Mirrored Mosh input rejected: ${e.message}');
+      onMoshWriteError?.call(e);
     } catch (e) {
       Loggers.app.info('Mirrored input not sent: $e');
     }

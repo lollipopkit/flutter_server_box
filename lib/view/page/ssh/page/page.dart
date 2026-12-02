@@ -445,9 +445,15 @@ class SSHPageState extends ConsumerState<SSHPage>
       if (session.onForegroundDone == _onForegroundSessionDone) {
         session.onForegroundDone = null;
       }
+      if (session.onMoshWriteError == _onMoshWriteError) {
+        session.onMoshWriteError = null;
+      }
     } else if (onLeave != null) {
       // This page's own handler would run on a page that no longer exists.
       session.onForegroundDone = null;
+      if (session.onMoshWriteError == _onMoshWriteError) {
+        session.onMoshWriteError = null;
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) => onLeave(session));
     } else if (widget.args.notFromTab && !_adopted) {
       _sess.close();
@@ -512,6 +518,7 @@ class SSHPageState extends ConsumerState<SSHPage>
     _sess.adopt(serverState?.client, granted: serverState?.agentAccess);
     _sess.onForegroundDone = _onForegroundSessionDone;
     _sess.onSwitched = _followBottom;
+    _sess.onMoshWriteError = _onMoshWriteError;
 
     WakeLock.instance.terminalOpened();
 
@@ -739,6 +746,20 @@ class SSHPageState extends ConsumerState<SSHPage>
       }
     }
     return _bgFile;
+  }
+
+  DateTime? _lastMoshWriteErrToastAt;
+
+  void _onMoshWriteError(MoshException error) {
+    if (!mounted) return;
+    final now = DateTime.now();
+    if (_lastMoshWriteErrToastAt != null &&
+        now.difference(_lastMoshWriteErrToastAt!) <
+            const Duration(seconds: 2)) {
+      return;
+    }
+    _lastMoshWriteErrToastAt = now;
+    Toast.error(l10n.mosh, body: error.message);
   }
 
   String? _bgPath;

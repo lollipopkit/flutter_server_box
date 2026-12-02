@@ -1,5 +1,7 @@
 part of 'page.dart';
 
+enum _DisconnectAction { stay, leave, useSsh }
+
 extension _Init on SSHPageState {
   void _logTmuxInfo(String message) {
     Loggers.app.info('[TMUX] $message');
@@ -458,11 +460,16 @@ extension _Init on SSHPageState {
   }
 
   /// Retries the terminal connection over plain SSH after a Mosh bootstrap or
-  /// UDP handshake failure.
+  /// UDP handshake failure. Works for both normal and adopted terminal pages.
   void _fallbackToSshFromMosh() {
     _sess.bypassMosh = true;
+    _moshFallbackAvailable = false;
     _sess.dropBackend(alive: true);
-    unawaited(_initTerminal());
+    if (_adopted) {
+      unawaited(_onConnectionLossSuspected());
+    } else {
+      unawaited(_initTerminal());
+    }
   }
 
   /// Auto-run snippets, then `initCmd`, then `initSnippet`, one after another:
@@ -825,17 +832,28 @@ extension _Init on SSHPageState {
   }
 
   Future<void> _showDisconnectDialog() async {
-    final shouldLeave = await context.showSheet<bool>(
+    final canSwitchToSsh = _moshFallbackAvailable;
+    final detail = canSwitchToSsh ? _connectionFailureDetail : null;
+    final body = detail != null && detail.isNotEmpty
+        ? '$detail\n\n${libL10n.goBackQ}'
+        : '${libL10n.disconnected}\n${libL10n.goBackQ}';
+
+    final action = await context.showSheet<_DisconnectAction>(
       title: libL10n.attention,
-      child: Text('${libL10n.disconnected}\n${libL10n.goBackQ}'),
+      child: Text(body),
       dismissible: false,
       actions: [
+        if (canSwitchToSsh)
+          TextButton(
+            onPressed: () => context.popSheet(_DisconnectAction.useSsh),
+            child: Text(l10n.moshUseSsh),
+          ),
         TextButton(
-          onPressed: () => context.popSheet(false),
+          onPressed: () => context.popSheet(_DisconnectAction.stay),
           child: Text(libL10n.cancel),
         ),
         TextButton(
-          onPressed: () => context.popSheet(true),
+          onPressed: () => context.popSheet(_DisconnectAction.leave),
           child: Text(libL10n.ok),
         ),
       ],
@@ -845,7 +863,12 @@ extension _Init on SSHPageState {
 
     _disconnectDialogOpen = false;
 
-    if (shouldLeave == true) {
+    if (action == _DisconnectAction.useSsh) {
+      _fallbackToSshFromMosh();
+      return;
+    }
+
+    if (action == _DisconnectAction.leave) {
       contextSafe?.pop(); // Pop the SSHPage
       return;
     }

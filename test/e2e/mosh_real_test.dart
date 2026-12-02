@@ -135,6 +135,7 @@ KbdInteractiveAuthentication no
 UsePAM no
 PermitEmptyPasswords no
 PrintMotd no
+AcceptEnv SBM_MOSH_ENV_TEST
 Subsystem sftp internal-sftp
 ''');
 
@@ -176,6 +177,7 @@ Subsystem sftp internal-sftp
         final spi = Spi(
           id: 'e2e-mosh',
           name: 'local-mosh',
+          envs: const {'SBM_MOSH_ENV_TEST': 'env_pass_ok'},
           ssh: SshCredential(
             ip: '127.0.0.1',
             port: sshPort,
@@ -211,12 +213,28 @@ Subsystem sftp internal-sftp
           termSession.predictionOverlay.addListener(overlayListener);
           termSession.bindForeground(mosh);
 
-          // 1. Basic command echo over Mosh UDP.
-          termSession.terminal.textInput('echo MOSH_E2E_ECHO_OK\r');
+          // 1. Basic command echo and forwarded environment over Mosh UDP.
+          termSession.terminal.textInput(
+            r'echo MOSH_E2E_ECHO_OK $SBM_MOSH_ENV_TEST'
+            '\r',
+          );
           await _waitUntil(
-            () => termSession.screenText.contains('MOSH_E2E_ECHO_OK'),
+            () =>
+                termSession.screenText.contains('MOSH_E2E_ECHO_OK env_pass_ok'),
             reason:
-                'Expected echoed output in terminal screen; got:\n${termSession.screenText}',
+                'Expected echoed output and env var in terminal screen; got:\n${termSession.screenText}',
+          );
+
+          // 1b. Oversized unacked write (> 1 MiB) propagates sendBufferFull synchronously.
+          expect(
+            () => mosh.write(List<int>.filled(1024 * 1024 + 1, 0x61)),
+            throwsA(
+              isA<MoshException>().having(
+                (e) => e.type,
+                'type',
+                MoshErrType.sendBufferFull,
+              ),
+            ),
           );
 
           // 2. Local echo prediction overlay fires in `always` mode and settles.

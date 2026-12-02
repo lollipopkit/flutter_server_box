@@ -21,6 +21,9 @@ enum MoshErrType {
   /// Invalid Mosh configuration (e.g. malformed port range or server path).
   invalidConfig,
 
+  /// Unacknowledged input buffer exceeded the 1 MiB transport limit.
+  sendBufferFull,
+
   /// Other bootstrap or transport failure.
   connectFailed,
 }
@@ -280,7 +283,7 @@ class MoshShellBackend implements ShellBackend {
         throw MoshException(MoshErrType.invalidConfig, e.toString());
       }
 
-      final bootstrap = await _runBootstrap(command);
+      final bootstrap = await _runBootstrap(command, environment: environment);
       lastBootstrap = bootstrap;
       connectInfo = _parseConnectFromStreams(bootstrap.stdout, bootstrap.stderr);
       if (connectInfo != null) break;
@@ -358,10 +361,11 @@ class MoshShellBackend implements ShellBackend {
   }
 
   Future<({String stdout, String stderr, int? exitCode})> _runBootstrap(
-    String command,
-  ) async {
+    String command, {
+    Map<String, String>? environment,
+  }) async {
     final exec = await client
-        .execute(command)
+        .execute(command, environment: environment)
         .timeout(
           bootstrapTimeout,
           onTimeout: () => throw const MoshException(
@@ -379,13 +383,31 @@ class MoshShellBackend implements ShellBackend {
       allowMalformed: true,
     ).startChunkedConversion(StringConversionSink.fromStringSink(stderrBuf));
 
+    final stdoutDone = Completer<void>();
+    final stderrDone = Completer<void>();
+    void completeOnce(Completer<void> c) {
+      if (!c.isCompleted) c.complete();
+    }
+
     final subs = <StreamSubscription<Uint8List>>[
-      exec.stdout.listen(stdoutSink.add),
-      exec.stderr.listen(stderrSink.add),
+      exec.stdout.listen(
+        stdoutSink.add,
+        onDone: () => completeOnce(stdoutDone),
+        onError: (Object _, StackTrace _) => completeOnce(stdoutDone),
+      ),
+      exec.stderr.listen(
+        stderrSink.add,
+        onDone: () => completeOnce(stderrDone),
+        onError: (Object _, StackTrace _) => completeOnce(stderrDone),
+      ),
     ];
 
     try {
-      await exec.done.timeout(
+      await Future.wait([
+        exec.done,
+        stdoutDone.future,
+        stderrDone.future,
+      ]).timeout(
         bootstrapTimeout,
         onTimeout: () {
           exec.close();
@@ -499,6 +521,9 @@ class MoshShellSession implements ShellSession {
   /// Called whenever UDP link health changes.
   void Function(MoshLinkStatus status)? onLinkStatus;
 
+  /// Called whenever [write] is rejected by the transport (e.g. 1 MiB unacked limit).
+  void Function(MoshException error)? onWriteError;
+
   bool get isClosed => _closed;
 
   MoshCloseReason get closeReason => _closeReason;
@@ -515,7 +540,17 @@ class MoshShellSession implements ShellSession {
     try {
       _bridge.write(data: data);
     } catch (e) {
-      Loggers.app.info('Mosh write ignored: $e');
+      if (_closed) return;
+      final msg = redactMoshSecrets(e.toString());
+      final lower = msg.toLowerCase();
+      final err = MoshException(
+        lower.contains('buffer') || lower.contains('limit')
+            ? MoshErrType.sendBufferFull
+            : MoshErrType.connectFailed,
+        msg,
+      );
+      onWriteError?.call(err);
+      throw err;
     }
   }
 
@@ -655,6 +690,7 @@ class MoshShellSession implements ShellSession {
       onPrediction?.call(TerminalPredictionOverlay.empty);
       onPrediction = null;
       onLinkStatus = null;
+      onWriteError = null;
       if (!_done.isCompleted) _done.complete();
       _bridge.dispose();
       // Do not await `_stdout.close()`: on a single-subscription controller
