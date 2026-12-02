@@ -9578,5 +9578,32 @@
   "moshUdpTimeout": "UDP handshake timed out. Ensure UDP ports 60000–61000 are open.",
   "appleWatchApp": "Watch app",
   "settingsGroupPreferences": "Preferences",
-  "settingsGroupDataAbout": "Data & About"
+  "settingsGroupDataAbout": "Data & About",
+  "syncReset": "Reset sync",
+  "syncResetLocal": "Reset local state",
+  "syncResetLocalTip": "Clear local sync state and pull again from {remote}. Cloud data is kept.",
+  "@syncResetLocalTip": {
+    "placeholders": {
+      "remote": {
+        "type": "String"
+      }
+    }
+  },
+  "syncResetRemote": "Reset cloud data",
+  "syncResetRemoteTip": "Delete synced data and key on {remote}, then upload from this device.",
+  "@syncResetRemoteTip": {
+    "placeholders": {
+      "remote": {
+        "type": "String"
+      }
+    }
+  },
+  "syncResetRemoteConfirm": "Delete synced data and the sync key on {remote}, then re-upload from this device? Other devices will need the current backup password to sync again.",
+  "@syncResetRemoteConfirm": {
+    "placeholders": {
+      "remote": {
+        "type": "String"
+      }
+    }
+  }
 }

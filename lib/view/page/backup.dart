@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dio/dio.dart' show CancelToken;
+import 'package:dio/dio.dart' show CancelToken, DioException;
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,6 +34,7 @@ import 'package:server_box/view/page/backup/service.dart';
 import 'package:server_box/view/page/backup/source.dart';
 import 'package:server_box/view/page/server/widget/server_share.dart';
 import 'package:server_box/view/page/setting/group.dart';
+import 'package:webdav_client_plus/webdav_client_plus.dart' show WebdavException;
 
 part 'backup/sync.dart';
 
@@ -201,22 +202,41 @@ final class _BackupPageState extends ConsumerState<BackupPage>
     }
     await SecureStoreProps.bakPwd.write(null);
     Toast.show(l10n.backupPasswordRemoved);
-    if (mounted) setState(() => _bakPwd = SecureStoreProps.bakPwd.read());
+    if (mounted) {
+      setState(() {
+        _bakPwd = SecureStoreProps.bakPwd.read();
+      });
+    }
   }
 
   bool get _hasEnabledRemoteSync => _SyncDest.current != _SyncDest.off;
 
   /// Says why the sync just run stopped, when one did ([SyncIface.lastFailure]);
-  /// false then, so the switch stays off.
-  bool _syncWent() {
+  /// false then, so the switch stays off. When [onResetRemote] is given and the
+  /// failure is a password mismatch, offers a destructive reset action.
+  Future<bool> _syncWent({Future<bool> Function()? onResetRemote}) async {
     final e = bakSync.lastFailure.value;
     if (e == null) return true;
     if (mounted) {
-      context.showSheet(
+      final canReset = (e is SyncPasswordMismatch || e is SyncKeyNotHere) && onResetRemote != null;
+      final wantReset = await context.showSheet<bool>(
         title: libL10n.fail,
         child: Text(syncFailureText(e) ?? '$e'),
-        actions: Btnx.oks,
+        actions: [
+          if (canReset)
+            TextButton(
+              onPressed: () => context.popSheet(true),
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+              ),
+              child: Text(l10n.syncResetRemote),
+            ),
+          Btn.ok(onTap: () => context.popSheet(false)),
+        ],
       );
+      if (wantReset == true && mounted) {
+        return await onResetRemote!();
+      }
     }
     return false;
   }
@@ -225,6 +245,7 @@ final class _BackupPageState extends ConsumerState<BackupPage>
     BuildContext context, {
     String? hint,
     String? emptyMessage,
+    bool resync = true,
   }) async {
     final currentPwd = await SecureStoreProps.bakPwd.read();
     if (!context.mounted) return false;
@@ -274,12 +295,19 @@ final class _BackupPageState extends ConsumerState<BackupPage>
       return false;
     }
     final previous = currentPwd;
+    final hadMismatch = SyncKeyring.passwordMismatch.value.isNotEmpty ||
+        bakSync.lastFailure.value is SyncPasswordMismatch ||
+        lkcLog.lastFailure.value is SyncPasswordMismatch ||
+        fileLog.lastFailure.value is SyncPasswordMismatch;
     if (previous != pwd) {
       // First: the remotes' keys are still sealed with it, and a restart
       // before they are sealed again must still open them.
       await SyncKeyring.passwordChanged(previous);
       await SecureStoreProps.bakPwd.write(pwd);
-      // Sealed again now; the syncs then go on with it.
+    }
+    if (resync && (previous != pwd || hadMismatch)) {
+      // Sealed again now (or re-checked after confirming the same password);
+      // the syncs then go on with it.
       unawaited(
         SyncKeyring.recheck().whenComplete(() {
           unawaited(lkcLog.sync());
@@ -291,7 +319,11 @@ final class _BackupPageState extends ConsumerState<BackupPage>
       );
     }
     Toast.show(l10n.backupPasswordSet);
-    if (mounted) setState(() => _bakPwd = SecureStoreProps.bakPwd.read());
+    if (mounted) {
+      setState(() {
+        _bakPwd = SecureStoreProps.bakPwd.read();
+      });
+    }
     return true;
   }
 
@@ -934,7 +966,7 @@ extension on _BackupPageState {
     }
   }
 
-  Future<bool> _ensureBakPwd(BuildContext context) async {
+  Future<bool> _ensureBakPwd(BuildContext context, {bool resync = true}) async {
     final saved = await SecureStoreProps.bakPwd.read();
     if (saved != null && saved.isNotEmpty) return true;
 
@@ -960,6 +992,7 @@ extension on _BackupPageState {
         context,
         hint: l10n.remoteBackupPasswordRequired,
         emptyMessage: l10n.remoteBackupPasswordRequired,
+        resync: resync,
       );
     }
 

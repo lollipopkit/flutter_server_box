@@ -13258,6 +13258,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Data & About'**
   String get settingsGroupDataAbout;
+
+  /// No description provided for @syncReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset sync'**
+  String get syncReset;
+
+  /// No description provided for @syncResetLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset local state'**
+  String get syncResetLocal;
+
+  /// No description provided for @syncResetLocalTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear local sync state and pull again from {remote}. Cloud data is kept.'**
+  String syncResetLocalTip(String remote);
+
+  /// No description provided for @syncResetRemote.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset cloud data'**
+  String get syncResetRemote;
+
+  /// No description provided for @syncResetRemoteTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete synced data and key on {remote}, then upload from this device.'**
+  String syncResetRemoteTip(String remote);
+
+  /// No description provided for @syncResetRemoteConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete synced data and the sync key on {remote}, then re-upload from this device? Other devices will need the current backup password to sync again.'**
+  String syncResetRemoteConfirm(String remote);
 }
 
 class _AppLocalizationsDelegate

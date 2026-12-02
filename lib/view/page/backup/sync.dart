@@ -62,6 +62,8 @@ enum _SyncDest {
 
 enum _WebdavEditOutcome { saved, removed }
 
+enum _SyncResetMode { local, remote }
+
 String? _webdavHostLabel(String? url) {
   if (url == null || url.isEmpty) return null;
   final uri = Uri.tryParse(url);
@@ -73,6 +75,7 @@ String? _webdavHostLabel(String? url) {
 bool _isSyncKeyOrVersionFailure(Object e) =>
     e is WrongPasswordException ||
     e is SyncPasswordMismatch ||
+    e is SyncKeyNotHere ||
     e is SyncPasswordMissing ||
     e is RemoteBackupPasswordMissing ||
     e is SchemaTooNewException ||
@@ -266,34 +269,68 @@ extension _SyncWidgets on _BackupPageState {
         libL10n.restore,
         () => Padding(
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
-          child: loading.listenVal((busy) {
-            if (busy) {
-              return const Align(
-                alignment: Alignment.centerRight,
-                child: SizedLoading.small,
-              );
-            }
-            return Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: () => _onTapDestRestore(dest),
-                  child: Text(libL10n.restore),
+          child: ListenableBuilder(
+            listenable: Listenable.merge([loading, _syncing]),
+            builder: (context, _) {
+              if (loading.value || _syncing.value) {
+                return const Align(
+                  alignment: Alignment.centerRight,
+                  child: SizedLoading.small,
+                );
+              }
+              final scheme = Theme.of(context).colorScheme;
+              return SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 7,
+                  runSpacing: 4,
+                  children: [
+                    TextButton(
+                      onPressed: () => _onTapResetSync(dest),
+                      style: TextButton.styleFrom(
+                        foregroundColor: scheme.error,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      child: Text(libL10n.reset),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton(
+                          onPressed: () => _onTapDestRestore(dest),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          child: Text(libL10n.restore),
+                        ),
+                        if (dest == _SyncDest.webdav) ...[
+                          UIs.width7,
+                          FilledButton.tonal(
+                            onPressed: () => _onTapWebdavUp(context),
+                            child: Text(libL10n.backup),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
                 ),
-                if (dest == _SyncDest.webdav) ...[
-                  UIs.width7,
-                  FilledButton.tonal(
-                    onPressed: () => _onTapWebdavUp(context),
-                    child: Text(libL10n.backup),
-                  ),
-                ],
-              ],
-            );
-          }),
+              );
+            },
+          ),
         ),
       ),
     ];
   }
+
+  /// Remote key id for [dest], matching the ids in [SyncKeyring.passwordMismatch].
+  String? _remoteIdOf(_SyncDest dest) => switch (dest) {
+    _SyncDest.off => null,
+    _SyncDest.icloud => fileLog.storeIdOf(icloud),
+    _SyncDest.webdav => fileLog.storeIdOf(SyncRemotes.webdav),
+    _SyncDest.lkc => Lkc.client.user.value?.id,
+  };
 
   /// How the last sync went, and when; the one thing to do about it where
   /// there is one (the password).
@@ -305,12 +342,30 @@ extension _SyncWidgets on _BackupPageState {
           future: dest == _SyncDest.icloud ? _icloudConflict : null,
           builder: (context, icloudStatus) {
             final scheme = Theme.of(context).colorScheme;
-            final failure = bakSync.lastFailure.value ??
-                switch (dest) {
-                  _SyncDest.lkc => lkcLog.lastFailure.value,
-                  _SyncDest.icloud || _SyncDest.webdav => fileLog.lastFailure.value,
-                  _SyncDest.off => null,
+            final mismatches = SyncKeyring.passwordMismatch.value;
+            final hasMismatch = mismatches.isNotEmpty &&
+                switch (_remoteIdOf(dest)) {
+                  final id? => mismatches.contains(id),
+                  null => false,
                 };
+            final isTooNew = SchemaVersion.readsAhead ||
+                BakSyncer.remoteTooNew.value != null ||
+                switch (dest) {
+                  _SyncDest.lkc => lkcLog.tooNew.value,
+                  _SyncDest.icloud || _SyncDest.webdav => fileLog.tooNew.value,
+                  _SyncDest.off => false,
+                };
+            Object? activeFailure(Object? e) =>
+                e is SyncPasswordMismatch && !hasMismatch ? null : e;
+            final logFailure = switch (dest) {
+              _SyncDest.lkc => lkcLog.lastFailure.value,
+              _SyncDest.icloud || _SyncDest.webdav => fileLog.lastFailure.value,
+              _SyncDest.off => null,
+            };
+            // Filter a stale SyncPasswordMismatch from bakSync before falling
+            // back to the selected log so log network errors are never masked.
+            final failure =
+                activeFailure(bakSync.lastFailure.value) ?? activeFailure(logFailure);
             final at = bakSync.syncCheckpoint?.$3;
             final last = at == null ? null : l10n.syncLastAt(DateTime.fromMillisecondsSinceEpoch(at).ymdhms());
             // A word for the state; what it is about, or when it last went
@@ -325,14 +380,14 @@ extension _SyncWidgets on _BackupPageState {
                 last,
                 null,
               ),
-              _ when SyncKeyring.passwordMismatch.value.isNotEmpty => (
+              _ when hasMismatch => (
                 Icons.key_off,
                 scheme.error,
                 l10n.syncStatePassword,
                 l10n.syncPasswordMismatch,
                 () => _onTapSetBakPwd(context),
               ),
-              _ when SchemaVersion.readsAhead || BakSyncer.remoteTooNew.value != null || lkcLog.tooNew.value || fileLog.tooNew.value => (
+              _ when isTooNew => (
                 Icons.system_update,
                 Colors.orange,
                 l10n.syncStateUpdate,
@@ -479,6 +534,10 @@ extension _SyncActions on _BackupPageState {
     }
     if (to != _SyncDest.off && !await _enable(to)) return;
     // The page may be gone; the choice stands.
+    if (to == _SyncDest.off) {
+      bakSync.lastFailure.value = null;
+      BakSyncer.remoteTooNew.value = null;
+    }
     for (final d in _SyncDest.offered) {
       final p = d.pref;
       if (p != null && d != to) await p.set(false);
@@ -494,6 +553,9 @@ extension _SyncActions on _BackupPageState {
       case _SyncDest.off:
         return true;
       case _SyncDest.icloud:
+        final prevFailure = bakSync.lastFailure.value;
+        final prevTooNew = BakSyncer.remoteTooNew.value;
+        final icloudId = fileLog.storeIdOf(icloud);
         _syncing.value = true;
         try {
           await bakSync.sync(rs: icloud, throttleMilli: 0);
@@ -501,7 +563,15 @@ extension _SyncActions on _BackupPageState {
           if (mounted) _syncing.value = false;
         }
         _refreshIcloudStatus();
-        return _syncWent();
+        final ok = await _syncWent(
+          onResetRemote: () => _confirmAndResetRemoteSync(_SyncDest.icloud, enabling: true),
+        );
+        if (!ok && _SyncDest.current != _SyncDest.icloud) {
+          if (icloudId != null) SyncKeyring.release(icloudId);
+          bakSync.lastFailure.value = prevFailure;
+          BakSyncer.remoteTooNew.value = prevTooNew;
+        }
+        return ok;
       case _SyncDest.webdav:
         final prevFailure = bakSync.lastFailure.value;
         final prevTooNew = BakSyncer.remoteTooNew.value;
@@ -538,7 +608,10 @@ extension _SyncActions on _BackupPageState {
           }
           if (err == null) return true;
           if (_isSyncKeyOrVersionFailure(err)) {
-            _syncWent();
+            final recovered = await _syncWent(
+              onResetRemote: () => _confirmAndResetRemoteSync(_SyncDest.webdav, enabling: true),
+            );
+            if (recovered) return true;
             rollbackAttempt();
             return false;
           }
@@ -578,6 +651,9 @@ extension _SyncActions on _BackupPageState {
           unawaited(LkcAccountPage.route.go(context, LkcPageArgs(Lkc.client)));
           return false;
         }
+        final prevFailure = bakSync.lastFailure.value;
+        final prevTooNew = BakSyncer.remoteTooNew.value;
+        final lkcId = Lkc.client.user.value?.id;
         final ok = await lkcOps.run('enable-sync', () async {
           try {
             final storage = LkcSyncPrefs.storage;
@@ -590,8 +666,18 @@ extension _SyncActions on _BackupPageState {
             // and says so only in the log.
             final after = storage.writtenTag(Miscs.bakFileName);
             if (after == null || after == before) {
-              if (_syncWent()) Toast.show(libL10n.fail);
-              return false;
+              if (bakSync.lastFailure.value == null) {
+                Toast.show(libL10n.fail);
+                return false;
+              }
+              final recovered = await _syncWent(
+                onResetRemote: () => _confirmAndResetRemoteSync(
+                  _SyncDest.lkc,
+                  enabling: true,
+                  inLkcOp: true,
+                ),
+              );
+              return recovered;
             }
             return true;
           } catch (e, s) {
@@ -599,6 +685,11 @@ extension _SyncActions on _BackupPageState {
             return false;
           }
         });
+        if (ok != true && _SyncDest.current != _SyncDest.lkc) {
+          if (lkcId != null) SyncKeyring.release(lkcId);
+          bakSync.lastFailure.value = prevFailure;
+          BakSyncer.remoteTooNew.value = prevTooNew;
+        }
         return ok == true;
     }
   }
@@ -620,6 +711,12 @@ extension _SyncActions on _BackupPageState {
     if (_syncing.value) return;
     _syncing.value = true;
     try {
+      if (SyncKeyring.passwordMismatch.value.isNotEmpty ||
+          bakSync.lastFailure.value is SyncPasswordMismatch ||
+          lkcLog.lastFailure.value is SyncPasswordMismatch ||
+          fileLog.lastFailure.value is SyncPasswordMismatch) {
+        await SyncKeyring.recheck();
+      }
       await bakSync.sync(throttleMilli: 0);
       await Future.wait([lkcLog.sync(), fileLog.sync()]);
     } catch (e, s) {
@@ -627,6 +724,249 @@ extension _SyncActions on _BackupPageState {
     } finally {
       if (mounted) _syncing.value = false;
       _refreshIcloudStatus();
+    }
+  }
+
+  Future<bool> _blockResetIfReadsAhead() async {
+    if (!SchemaVersion.readsAhead) return false;
+    if (mounted) {
+      await context.showSheet<void>(
+        title: l10n.syncStateUpdate,
+        child: Text(l10n.syncRemoteTooNew),
+        actions: Btnx.oks,
+      );
+    }
+    return true;
+  }
+
+  Future<void> _onTapResetSync(_SyncDest dest) async {
+    if (dest == _SyncDest.off || _syncing.value) return;
+    if (await _blockResetIfReadsAhead()) return;
+    if (!mounted) return;
+    final scheme = Theme.of(context).colorScheme;
+    final mode = await showRowsSheet<_SyncResetMode>(
+      context,
+      title: l10n.syncReset,
+      rows: (ctx) => [
+        ListTile(
+          leading: const Icon(Icons.restart_alt),
+          title: Text(l10n.syncResetLocal),
+          subtitle: Text(l10n.syncResetLocalTip(dest.name), style: UIs.textGrey),
+          onTap: () => Navigator.of(ctx).pop(_SyncResetMode.local),
+        ),
+        ListTile(
+          leading: Icon(Icons.delete_forever_outlined, color: scheme.error),
+          title: Text(l10n.syncResetRemote, style: TextStyle(color: scheme.error)),
+          subtitle: Text(l10n.syncResetRemoteTip(dest.name), style: UIs.textGrey),
+          onTap: () => Navigator.of(ctx).pop(_SyncResetMode.remote),
+        ),
+      ],
+    );
+    if (!mounted || mode == null) return;
+    switch (mode) {
+      case _SyncResetMode.local:
+        await _resetLocalSync(dest);
+      case _SyncResetMode.remote:
+        await _confirmAndResetRemoteSync(dest);
+    }
+  }
+
+  /// Clears local sync state for [dest] and re-syncs without modifying cloud data.
+  Future<void> _resetLocalSync(_SyncDest dest) async {
+    if (dest == _SyncDest.off || _syncing.value) return;
+    if (await _blockResetIfReadsAhead()) return;
+    if (!mounted) return;
+    Future<void> run() async {
+      _syncing.value = true;
+      try {
+        await bakSync.runPaused(() async {
+          await BakSyncer.forgetCheckpoint();
+          bakSync.lastFailure.value = null;
+          switch (dest) {
+            case _SyncDest.lkc:
+              LkcSyncPrefs.storage.clearCache();
+              await lkcLog.resetLocal();
+            case _SyncDest.icloud:
+              await fileLog.resetLocal(rs: icloud);
+            case _SyncDest.webdav:
+              await fileLog.resetLocal(rs: SyncRemotes.webdav);
+            case _SyncDest.off:
+              return;
+          }
+        });
+        await bakSync.sync(throttleMilli: 0);
+        await Future.wait([lkcLog.sync(), fileLog.sync()]);
+        final failed = bakSync.lastFailure.value != null ||
+            switch (dest) {
+              _SyncDest.lkc => lkcLog.lastFailure.value != null,
+              _SyncDest.icloud || _SyncDest.webdav => fileLog.lastFailure.value != null,
+              _SyncDest.off => false,
+            };
+        if (!failed) Toast.success(libL10n.success);
+      } catch (e, s) {
+        Loggers.app.warning('Reset local sync failed', e, s);
+        if (mounted) {
+          dest == _SyncDest.lkc
+              ? _showLkcErr(e, s, l10n.syncResetLocal)
+              : context.showErrSheet(syncFailureText(e) ?? e, s, l10n.syncResetLocal);
+        }
+      } finally {
+        if (mounted) _syncing.value = false;
+        _refreshIcloudStatus();
+      }
+    }
+
+    if (dest == _SyncDest.lkc) {
+      await lkcOps.run('reset-local', run);
+    } else {
+      remoteLoading.value = true;
+      try {
+        await run();
+      } finally {
+        if (mounted) remoteLoading.value = false;
+      }
+    }
+  }
+
+  /// Confirms and wipes remote sync data & key for [dest], then re-uploads from
+  /// this device. Returns true when reset and initial upload succeeded.
+  Future<bool> _confirmAndResetRemoteSync(
+    _SyncDest dest, {
+    bool enabling = false,
+    bool inLkcOp = false,
+  }) async {
+    if (dest == _SyncDest.off) return false;
+    if (await _blockResetIfReadsAhead()) return false;
+    if (!mounted) return false;
+    final confirmed = await context.showSheet<bool>(
+      title: l10n.syncResetRemote,
+      child: Text(l10n.syncResetRemoteConfirm(dest.name)),
+      actions: Btnx.cancelRedOk,
+    );
+    if (confirmed != true || !mounted) return false;
+    if (!await _ensureBakPwd(context, resync: false) || !mounted) return false;
+
+    Future<bool> reportFailure(Object? err) async {
+      final msg = err == null ? libL10n.fail : (syncFailureText(err) ?? '$err');
+      if (enabling && mounted) {
+        await context.showSheet<void>(
+          title: l10n.syncResetRemote,
+          child: Text(msg),
+          actions: Btnx.oks,
+        );
+      } else {
+        Toast.show(msg);
+      }
+      return false;
+    }
+
+    Future<bool> run() async {
+      _syncing.value = true;
+      try {
+        switch (dest) {
+          case _SyncDest.lkc:
+            await bakSync.runPaused(() async {
+              await lkcLog.resetRemote();
+              LkcSyncPrefs.storage.clearCache();
+              await BakSyncer.forgetCheckpoint();
+              bakSync.lastFailure.value = null;
+            });
+            await lkcLog.syncAndCompact(force: true);
+            await bakSync.sync(rs: LkcSyncPrefs.storage, throttleMilli: 0);
+            final err = bakSync.lastFailure.value ?? lkcLog.lastFailure.value;
+            if (err != null) return await reportFailure(err);
+            if (enabling && LkcSyncPrefs.storage.writtenTag(Miscs.bakFileName) == null) {
+              return await reportFailure(null);
+            }
+            Toast.success(libL10n.success);
+            return true;
+          case _SyncDest.icloud:
+          case _SyncDest.webdav:
+            final RemoteStorage<Object?> rs =
+                dest == _SyncDest.icloud ? icloud : SyncRemotes.webdav;
+            await bakSync.runPaused(() async {
+              await _deleteSyncedBackupFiles(rs);
+              await fileLog.resetRemote(rs);
+              await BakSyncer.forgetCheckpoint();
+              bakSync.lastFailure.value = null;
+            });
+            await bakSync.sync(rs: rs, throttleMilli: 0);
+            if (bakSync.lastFailure.value != null) {
+              return await reportFailure(bakSync.lastFailure.value);
+            }
+            await fileLog.syncAndCompact(rs: rs);
+            final err = bakSync.lastFailure.value ?? (!enabling ? fileLog.lastFailure.value : null);
+            if (err != null) return await reportFailure(err);
+            Toast.success(libL10n.success);
+            return true;
+          case _SyncDest.off:
+            return false;
+        }
+      } catch (e, s) {
+        Loggers.app.warning('Reset remote sync failed', e, s);
+        if (mounted) {
+          dest == _SyncDest.lkc
+              ? _showLkcErr(e, s, l10n.syncResetRemote)
+              : context.showErrSheet(syncFailureText(e) ?? e, s, l10n.syncResetRemote);
+        }
+        return false;
+      } finally {
+        if (mounted) _syncing.value = false;
+        _refreshIcloudStatus();
+      }
+    }
+
+    if (dest == _SyncDest.lkc) {
+      if (inLkcOp) return await run();
+      return (await lkcOps.run('reset-remote', run)) == true;
+    }
+    remoteLoading.value = true;
+    try {
+      return await run();
+    } finally {
+      if (mounted) remoteLoading.value = false;
+    }
+  }
+
+  /// Removes only auto-synced backup files (never dated manual WebDAV backups).
+  /// Uses a single [RemoteStorage.list] call so network/auth failures abort the
+  /// reset rather than silently skipping deletion as `exists()` would.
+  Future<void> _deleteSyncedBackupFiles(RemoteStorage<Object?> rs) async {
+    final targets = {Paths.bakName, ...Miscs.legacyBakFileNames};
+    final Set<String> existing;
+    try {
+      existing = switch (rs) {
+        final ICloud ic => {
+          for (final f in await ic.list())
+            if (!f.isDirectory) f.relativePath,
+        },
+        _ => {
+          for (final item in await rs.list())
+            if (item is String) item,
+        },
+      };
+    } catch (e) {
+      final status = switch (e) {
+        WebdavException(:final statusCode) => statusCode,
+        DioException(:final response) => response?.statusCode,
+        _ => null,
+      };
+      if (status == 404) return;
+      rethrow;
+    }
+    for (final name in targets) {
+      if (!existing.contains(name)) continue;
+      try {
+        await rs.delete(name);
+      } catch (e) {
+        final status = switch (e) {
+          WebdavException(:final statusCode) => statusCode,
+          DioException(:final response) => response?.statusCode,
+          _ => null,
+        };
+        if (status == 404) continue;
+        rethrow;
+      }
     }
   }
 

@@ -7743,4 +7743,28 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get settingsGroupDataAbout => 'Data & About';
+
+  @override
+  String get syncReset => 'Reset sync';
+
+  @override
+  String get syncResetLocal => 'Reset local state';
+
+  @override
+  String syncResetLocalTip(String remote) {
+    return 'Clear local sync state and pull again from $remote. Cloud data is kept.';
+  }
+
+  @override
+  String get syncResetRemote => 'Reset cloud data';
+
+  @override
+  String syncResetRemoteTip(String remote) {
+    return 'Delete synced data and key on $remote, then upload from this device.';
+  }
+
+  @override
+  String syncResetRemoteConfirm(String remote) {
+    return 'Delete synced data and the sync key on $remote, then re-upload from this device? Other devices will need the current backup password to sync again.';
+  }
 }

@@ -18,6 +18,7 @@ import 'dart:typed_data';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/sync/file_log.dart';
 import 'package:server_box/core/sync/remotes.dart';
 import 'package:server_box/core/sync/sync.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
@@ -67,7 +68,10 @@ void main() {
     for (final name in [Miscs.bakFileName, ...Miscs.legacyBakFileNames]) {
       if (await rs.exists(name)) await rs.delete(name);
     }
-    await WebdavSyncFiles(() => SyncRemotes.webdav, 'srvbox_sync').delete('identity.age');
+    final syncFiles = WebdavSyncFiles(() => SyncRemotes.webdav, 'srvbox_sync');
+    for (final f in await syncFiles.list('')) {
+      await syncFiles.delete(f.name);
+    }
     SyncKeyring.resetForTest();
     SyncKeyring.init(label: 'ServerBox sync key');
   }
@@ -134,7 +138,7 @@ void main() {
     expect(Stores.setting.timeout.fetch(), 17);
   });
 
-  test('a device whose password does not open the key syncs nothing', () async {
+  test('a device whose password does not open the key syncs nothing, and recovers immediately once updated', () async {
     await becomeDevice();
     final before = await downloaded(Miscs.bakFileName);
     await SecureStoreProps.bakPwd.write('another-password');
@@ -142,7 +146,96 @@ void main() {
     await bakSync.sync(throttleMilli: 0);
     expect(bakSync.lastFailure.value, isA<SyncPasswordMismatch>());
     expect(await downloaded(Miscs.bakFileName), before);
+
+    // Updating the password externally (e.g. iCloud Keychain) clears the cached
+    // mismatch immediately without waiting for the 60s recheck window.
     await SecureStoreProps.bakPwd.write(_password);
+    await bakSync.sync(throttleMilli: 0);
+    expect(bakSync.lastFailure.value, isNull);
+    expect(SyncKeyring.passwordMismatch.value, isEmpty);
+  });
+
+  test('changing password while sync is released reseals identity.age when sync resumes', () async {
+    await becomeDevice();
+    await bakSync.sync(throttleMilli: 0);
+    expect(bakSync.lastFailure.value, isNull);
+
+    // Disable/release sync before changing the backup password.
+    final id = fileLog.storeIdOf(rs)!;
+    SyncKeyring.release(id);
+    const rotated = 'e2e-rotated-password';
+    await SyncKeyring.passwordChanged(_password);
+    await SecureStoreProps.bakPwd.write(rotated);
+
+    // Re-enabling sync reseals identity.age with the new password (no mismatch).
+    await bakSync.sync(throttleMilli: 0);
+    expect(bakSync.lastFailure.value, isNull);
+    expect(SyncKeyring.passwordMismatch.value, isEmpty);
+    final keyFile = (await WebdavSyncFiles(() => SyncRemotes.webdav, 'srvbox_sync').read('identity.age'))!;
+    expect(await AgeCryptor.decrypt(keyFile, rotated), isNotEmpty);
+
+    // Restore original password so downstream fixture/CLI checks match _password.
+    await SyncKeyring.passwordChanged(rotated);
+    await SecureStoreProps.bakPwd.write(_password);
+    await SyncKeyring.recheck();
+    await bakSync.sync(throttleMilli: 0);
+    expect(bakSync.lastFailure.value, isNull);
+  });
+
+  test('remote reset wipes unreadable cloud key and data, then re-uploads cleanly with current password', () async {
+    await becomeDevice();
+    await bakSync.sync(throttleMilli: 0);
+    expect(bakSync.lastFailure.value, isNull);
+
+    // Upload a manual dated backup that must NOT be deleted by remote reset.
+    const manualName = '2026-01-01-srvbox_bak.json';
+    final manualFile = File(dir.path.joinPath(manualName))..writeAsStringSync('manual-backup');
+    await rs.upload(relativePath: manualName, localPath: manualFile.path);
+    addTearDown(() async {
+      if (await rs.exists(manualName)) await rs.delete(manualName);
+    });
+
+    // Another device with a different password hits password mismatch.
+    await becomeDevice();
+    const freshPwd = 'fresh-after-reset';
+    FlutterSecureStorage.setMockInitialValues({SecureStoreProps.bakPwd.key: freshPwd});
+    Stores.setting.timeout.put(42);
+    await bakSync.sync(throttleMilli: 0);
+    expect(bakSync.lastFailure.value, isA<SyncPasswordMismatch>());
+
+    // Perform remote reset: delete synced backup + resetRemote + clear checkpoint, then re-upload & compact.
+    for (final name in [Paths.bakName, ...Miscs.legacyBakFileNames]) {
+      if (await rs.exists(name)) await rs.delete(name);
+    }
+    await fileLog.resetRemote(rs);
+    await BakSyncer.forgetCheckpoint();
+    bakSync.lastFailure.value = null;
+    await bakSync.sync(throttleMilli: 0);
+    await fileLog.syncAndCompact(rs: rs);
+
+    expect(bakSync.lastFailure.value, isNull);
+    expect(fileLog.lastFailure.value, isNull);
+    expect(SyncKeyring.passwordMismatch.value, isEmpty);
+
+    // New identity.age opens with freshPwd (not old _password), backup carries timeout 42,
+    // a segment snapshot was written, and manual dated backup was untouched.
+    final syncFiles = WebdavSyncFiles(() => SyncRemotes.webdav, 'srvbox_sync');
+    final keyFile = (await syncFiles.read('identity.age'))!;
+    expect(await AgeCryptor.decrypt(keyFile, freshPwd), isNotEmpty);
+    expect(() => AgeCryptor.decrypt(keyFile, _password), throwsA(anything));
+    expect(await syncFiles.list('snap-'), isNotEmpty);
+    expect(await rs.exists(manualName), isTrue);
+
+    final key = await BakSyncer.keyOf(rs);
+    final v5 = BackupV2.fromPlainBytes(await key.open(sealed: Uint8List.fromList(await downloaded(Miscs.bakFileName))));
+    expect(v5.settings['timeOut'], 42);
+
+    // Restore original password & fixture state for downstream tests.
+    await SyncKeyring.passwordChanged(freshPwd);
+    await SecureStoreProps.bakPwd.write(_password);
+    await SyncKeyring.recheck();
+    await bakSync.sync(throttleMilli: 0);
+    expect(bakSync.lastFailure.value, isNull);
   });
 
   for (final (name, password, make) in [

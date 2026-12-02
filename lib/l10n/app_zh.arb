@@ -2186,5 +2186,11 @@
   "moshUdpTimeout": "UDP 握手超时，请确认服务端已放行 UDP 60000–61000 端口。",
   "appleWatchApp": "手表应用",
   "settingsGroupPreferences": "偏好设置",
-  "settingsGroupDataAbout": "数据与关于"
+  "settingsGroupDataAbout": "数据与关于",
+  "syncReset": "重置同步",
+  "syncResetLocal": "重置本机同步状态",
+  "syncResetLocalTip": "清除本机同步状态并重新从 {remote} 拉取，不删除云端数据。",
+  "syncResetRemote": "清空云端同步数据",
+  "syncResetRemoteTip": "删除 {remote} 上的同步数据与密钥，并以本机数据重新上传。",
+  "syncResetRemoteConfirm": "确定删除 {remote} 上的同步数据与同步密钥，并以本机数据重新上传吗？其他设备需使用当前备份密码重新同步。"
 }
