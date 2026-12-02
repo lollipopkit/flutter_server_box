@@ -29,6 +29,7 @@ import 'package:server_box/data/store/pve.dart';
 import 'package:server_box/data/store/secret.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/setting.dart';
+import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/card/card.dart';
@@ -71,6 +72,7 @@ void main() {
     // the one thing in the app that records a time.
     getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore());
     getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
+    getIt.registerSingleton<SshProxyStore>(SshProxyStore());
     getIt.registerSingleton<SudoPasswordStore>(SudoPasswordStore());
     // 0 is what `normalizeServerStatusRefreshSeconds` reads as off; its
     // periodic timer would otherwise outlive the tree and fail the run.

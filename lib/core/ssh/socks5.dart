@@ -19,25 +19,88 @@ class SocketHead {
   }
 
   late final StreamSubscription<List<int>> _sub;
-  final _buffer = BytesBuilder(copy: false);
+  Uint8List _buf = Uint8List(0);
+  var _bufLen = 0;
   Completer<Uint8List>? _waiting;
   var _wanted = 0;
+  List<int>? _delimiter;
+  var _maxBytes = 0;
+  var _scanOffset = 0;
   StreamController<List<int>>? _rest;
   Object? _error;
   var _ended = false;
+
+  void _append(List<int> chunk) {
+    if (chunk.isEmpty) return;
+    final needed = _bufLen + chunk.length;
+    if (needed > _buf.length) {
+      var nextCap = _buf.isEmpty ? 256 : _buf.length * 2;
+      while (nextCap < needed) {
+        nextCap *= 2;
+      }
+      final next = Uint8List(nextCap);
+      if (_bufLen > 0) next.setRange(0, _bufLen, _buf);
+      _buf = next;
+    }
+    _buf.setRange(_bufLen, needed, chunk);
+    _bufLen = needed;
+  }
 
   /// The next [count] bytes. Fails if the socket ends or errors first.
   Future<Uint8List> take(int count) {
     if (_waiting != null || _rest != null) {
       throw StateError('SocketHead is already being read');
     }
-    if (_buffer.length >= count) return Future.value(_split(count));
+    if (_bufLen >= count) return Future.value(_split(count));
     if (_error case final error?) return Future.error(error);
     if (_ended) return Future.error(const SocketException('Socket closed'));
     _wanted = count;
+    _delimiter = null;
     final waiting = _waiting = Completer<Uint8List>();
     _sub.resume();
     return waiting.future;
+  }
+
+  /// Reads up to and including [delimiter], failing if more than [maxBytes]
+  /// arrive without matching or if the socket ends first.
+  Future<Uint8List> takeUntil(List<int> delimiter, {required int maxBytes}) {
+    if (delimiter.isEmpty) {
+      throw ArgumentError.value(delimiter, 'delimiter', 'must not be empty');
+    }
+    if (_waiting != null || _rest != null) {
+      throw StateError('SocketHead is already being read');
+    }
+    _scanOffset = 0;
+    final matched = _findDelimiterEnd(delimiter, maxBytes);
+    if (matched != null) return Future.value(_split(matched));
+    if (_bufLen >= maxBytes) {
+      return Future.error(
+        FormatException('Delimiter not found within $maxBytes bytes'),
+      );
+    }
+    if (_error case final error?) return Future.error(error);
+    if (_ended) return Future.error(const SocketException('Socket closed'));
+    _wanted = 0;
+    _delimiter = delimiter;
+    _maxBytes = maxBytes;
+    final waiting = _waiting = Completer<Uint8List>();
+    _sub.resume();
+    return waiting.future;
+  }
+
+  int? _findDelimiterEnd(List<int> delimiter, int maxBytes) {
+    final limit = _bufLen < maxBytes ? _bufLen : maxBytes;
+    if (limit < delimiter.length) return null;
+    final lastStart = limit - delimiter.length;
+    outer:
+    for (var i = _scanOffset; i <= lastStart; i++) {
+      for (var j = 0; j < delimiter.length; j++) {
+        if (_buf[i + j] != delimiter[j]) continue outer;
+      }
+      return i + delimiter.length;
+    }
+    _scanOffset = lastStart + 1;
+    return null;
   }
 
   /// Everything after what was taken: what is buffered, then the socket.
@@ -51,7 +114,12 @@ class SocketHead {
       onCancel: _sub.cancel,
     );
     rest.onListen = () {
-      if (_buffer.isNotEmpty) rest.add(_buffer.takeBytes());
+      if (_bufLen > 0) {
+        final trailing = Uint8List.fromList(Uint8List.sublistView(_buf, 0, _bufLen));
+        _buf = Uint8List(0);
+        _bufLen = 0;
+        rest.add(trailing);
+      }
       if (_error case final error?) rest.addError(error);
       if (_ended) {
         unawaited(rest.close());
@@ -66,11 +134,14 @@ class SocketHead {
   Future<void> cancel() => _sub.cancel();
 
   Uint8List _split(int count) {
-    final bytes = _buffer.takeBytes();
-    if (bytes.length > count) {
-      _buffer.add(Uint8List.sublistView(bytes, count));
+    final out = Uint8List.fromList(Uint8List.sublistView(_buf, 0, count));
+    final remaining = _bufLen - count;
+    if (remaining > 0) {
+      _buf.setRange(0, remaining, _buf, count);
     }
-    return Uint8List.sublistView(bytes, 0, count);
+    _bufLen = remaining;
+    _scanOffset = 0;
+    return out;
   }
 
   void _onData(List<int> chunk) {
@@ -78,9 +149,30 @@ class SocketHead {
       rest.add(chunk);
       return;
     }
-    _buffer.add(chunk);
+    _append(chunk);
     final waiting = _waiting;
-    if (waiting == null || _buffer.length < _wanted) return;
+    if (waiting == null) return;
+    final delimiter = _delimiter;
+    if (delimiter != null) {
+      final matched = _findDelimiterEnd(delimiter, _maxBytes);
+      if (matched != null) {
+        _waiting = null;
+        _delimiter = null;
+        _sub.pause();
+        waiting.complete(_split(matched));
+        return;
+      }
+      if (_bufLen >= _maxBytes) {
+        _waiting = null;
+        _delimiter = null;
+        _sub.pause();
+        waiting.completeError(
+          FormatException('Delimiter not found within $_maxBytes bytes'),
+        );
+      }
+      return;
+    }
+    if (_bufLen < _wanted) return;
     _waiting = null;
     _sub.pause();
     waiting.complete(_split(_wanted));
@@ -94,6 +186,7 @@ class SocketHead {
     }
     final waiting = _waiting;
     _waiting = null;
+    _delimiter = null;
     waiting?.completeError(error, stackTrace);
   }
 
@@ -105,6 +198,7 @@ class SocketHead {
     }
     final waiting = _waiting;
     _waiting = null;
+    _delimiter = null;
     waiting?.completeError(const SocketException('Socket closed'));
   }
 }

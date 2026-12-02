@@ -12,29 +12,31 @@ import 'package:server_box/view/page/setting/entries/ai.dart';
 import 'package:server_box/view/page/setting/entries/app.dart';
 import 'package:server_box/view/page/setting/entries/container.dart';
 import 'package:server_box/view/page/setting/entries/editor.dart';
-import 'package:server_box/view/page/setting/entries/full_screen.dart';
 import 'package:server_box/view/page/setting/entries/linux.dart';
 import 'package:server_box/view/page/setting/entries/mcp.dart';
-import 'package:server_box/view/page/setting/entries/remote_desktop.dart';
 import 'package:server_box/view/page/setting/entries/server.dart';
 import 'package:server_box/view/page/setting/entries/sftp.dart';
 import 'package:server_box/view/page/setting/entries/ssh.dart';
 import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/page/setting/helpers.dart';
 import 'package:server_box/view/page/setting/menu.dart';
+import 'package:server_box/view/page/setting/platform/desktop.dart';
+import 'package:server_box/view/page/setting/platform/ios.dart';
 import 'package:server_box/view/page/setting/platform/platform_pub.dart';
 import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/marked_title.dart';
 
 /// Which group of settings [AppSettingsPage] is showing.
 ///
-/// One page rather than one per group, so that the state — and the four text
-/// controllers on it — survives moving between them.
+/// One page rather than one per group, so that the state survives moving
+/// between them.
 enum SettingsSection {
   app,
-  /// What the app looks like: the theme in all of its parts, and the font.
+  /// What the app looks like: theme, font, and full-screen display.
   appearance,
   privacy,
+  ios,
+  desktop,
   ai,
   mcp,
   server,
@@ -42,22 +44,15 @@ enum SettingsSection {
   linux,
   sftp,
   container,
-  /// The remote desktop tab's sessions and a guest's consoles: what they
-  /// have in common, which is how long one stays open once it is left.
-  remoteDesktop,
-  editor,
-  fullScreen;
+  editor;
 
   /// What this group is called when it is a page of its own.
-  ///
-  /// The *subject's* name rather than the leaf's. Inside the settings the menu
-  /// beside a group already says which subject you are in, so three of those
-  /// leaves are called "General" — which on a page with nothing beside it names
-  /// nothing at all.
   String get title => switch (this) {
     SettingsSection.app => libL10n.app,
     SettingsSection.appearance => libL10n.appearanceSettings,
     SettingsSection.privacy => l10n.privacy,
+    SettingsSection.ios => 'iOS',
+    SettingsSection.desktop => DesktopSettingsPage.platformName,
     SettingsSection.ai => libL10n.ai,
     SettingsSection.mcp => l10n.appMcpServer,
     SettingsSection.server => libL10n.server,
@@ -67,33 +62,49 @@ enum SettingsSection {
     SettingsSection.linux => 'Linux',
     SettingsSection.sftp => 'SFTP',
     SettingsSection.container => libL10n.container,
-    SettingsSection.remoteDesktop => l10n.remoteDesktop,
     SettingsSection.editor => libL10n.editor,
-    SettingsSection.fullScreen => l10n.fullScreen,
   };
 
   /// The feature this section is, whose mark [title] carries where it is
   /// shown.
   Feature? get feature => this == SettingsSection.linux ? Feature.linux : null;
 
+  /// The leaf node id in [buildSettingsNodes] that renders this section.
+  String get nodeId => switch (this) {
+    SettingsSection.app => 'app.setting',
+    SettingsSection.appearance => 'app.appearance',
+    SettingsSection.privacy => 'app.privacy',
+    SettingsSection.ios => 'app.ios',
+    SettingsSection.desktop => 'app.desktop',
+    SettingsSection.ai => 'ai.general',
+    SettingsSection.mcp => 'ai.mcp',
+    SettingsSection.server => 'server.setting',
+    SettingsSection.ssh => 'terminal.setting',
+    SettingsSection.linux => 'terminal.linux',
+    SettingsSection.sftp => 'file.sftp',
+    SettingsSection.container => 'container',
+    SettingsSection.editor => 'file.editor',
+  };
+
   /// The page this group is, inside the subject it is under.
   ///
-  /// What the search puts over a row it found: three of these pages are called
+  /// What the search puts over a row it found: multiple pages are called
   /// "General", and the subject is the half that tells them apart.
   String get breadcrumb => switch (this) {
     SettingsSection.app => '${libL10n.app} › ${libL10n.general}',
     SettingsSection.appearance => '${libL10n.app} › ${libL10n.appearanceSettings}',
     SettingsSection.privacy => '${libL10n.app} › ${l10n.privacy}',
-    SettingsSection.ai => libL10n.ai,
+    SettingsSection.ios => '${libL10n.app} › iOS',
+    SettingsSection.desktop =>
+      '${libL10n.app} › ${DesktopSettingsPage.platformName}',
+    SettingsSection.ai => '${libL10n.ai} › ${libL10n.general}',
     SettingsSection.mcp => '${libL10n.ai} › ${SettingsSection.mcp.title}',
-    SettingsSection.fullScreen => '${libL10n.app} › ${l10n.fullScreen}',
     SettingsSection.server => '${libL10n.server} › ${libL10n.general}',
     SettingsSection.ssh => '${libL10n.terminal} › ${libL10n.general}',
     SettingsSection.linux => '${libL10n.terminal} › Linux',
     SettingsSection.sftp => '${libL10n.file} › SFTP',
     SettingsSection.editor => '${libL10n.file} › ${libL10n.editor}',
     SettingsSection.container => libL10n.container,
-    SettingsSection.remoteDesktop => '${libL10n.server} › ${l10n.remoteDesktop}',
   };
 
   /// Whether this build has this group at all.
@@ -102,6 +113,8 @@ enum SettingsSection {
   /// one whose rows cannot be reached from a result either.
   bool get available => switch (this) {
     SettingsSection.linux => Rootfs.isAvailable,
+    SettingsSection.ios => isIOS,
+    SettingsSection.desktop => isDesktop,
     _ => true,
   };
 }
@@ -160,6 +173,7 @@ final class SettingsSearch {
     required this.query,
     required this.pages,
     required this.onPage,
+    this.onSection,
   });
 
   final String query;
@@ -168,6 +182,9 @@ final class SettingsSearch {
   final List<SettingsHit> pages;
 
   final void Function(SettingsHit hit) onPage;
+
+  /// Jumps straight to the page owning a matched [SettingsSection].
+  final void Function(SettingsSection section)? onSection;
 }
 
 final class AppSettingsPage extends ConsumerStatefulWidget {
@@ -209,20 +226,6 @@ final class _AppSettingsPageState extends AppSettingsHost<AppSettingsPage> {
   bool? get bioAuthAvail => _bioAuthAvail;
 
   @override
-  late final sshOpacityCtrl = TextEditingController(
-    text: setting.sshBgOpacity.fetch().toString(),
-  );
-  @override
-  late final sshBlurCtrl = TextEditingController(
-    text: setting.sshBlurRadius.fetch().toString(),
-  );
-  @override
-  late final textScalerCtrl = TextEditingController(
-    // `.fetch()`, as the three above: without it the field opened showing
-    // `Instance of 'SqlitePropDefault<double>'` and handed that to be parsed.
-    text: setting.textFactor.fetch().toString(),
-  );
-  @override
   late final serverLogoCtrl = TextEditingController(
     text: setting.serverLogoUrl.fetch(),
   );
@@ -230,10 +233,6 @@ final class _AppSettingsPageState extends AppSettingsHost<AppSettingsPage> {
   late final serverMarkCtrl = TextEditingController(
     text: setting.serverMarkUrl.fetch(),
   );
-
-  @override
-  void openMcpSettings() =>
-      SettingsSectionPage.route.go(context, SettingsSection.mcp);
 
   @override
   void initState() {
@@ -270,9 +269,6 @@ final class _AppSettingsPageState extends AppSettingsHost<AppSettingsPage> {
 
   @override
   void dispose() {
-    sshOpacityCtrl.dispose();
-    sshBlurCtrl.dispose();
-    textScalerCtrl.dispose();
     serverLogoCtrl.dispose();
     serverMarkCtrl.dispose();
     super.dispose();
@@ -286,6 +282,8 @@ final class _AppSettingsPageState extends AppSettingsHost<AppSettingsPage> {
     SettingsSection.app => buildAppSettings(),
     SettingsSection.appearance => buildAppearanceSettings(),
     SettingsSection.privacy => buildPrivacySettings(),
+    SettingsSection.ios => buildIosSettingsGroups(),
+    SettingsSection.desktop => buildDesktopSettingsGroups(context, ref),
     SettingsSection.ai => buildAskAiConfig(),
     SettingsSection.mcp => buildMcpSettings(),
     SettingsSection.server => buildServerSettings(),
@@ -293,9 +291,7 @@ final class _AppSettingsPageState extends AppSettingsHost<AppSettingsPage> {
     SettingsSection.linux => buildLinuxSettings(),
     SettingsSection.sftp => buildSftpSettings(),
     SettingsSection.container => buildContainerSettings(),
-    SettingsSection.remoteDesktop => buildRemoteDesktopSettings(),
     SettingsSection.editor => buildEditorSettings(),
-    SettingsSection.fullScreen => buildFullScreenSettings(),
   };
 
   /// Every row of every group there is, that [query] names.
@@ -303,23 +299,39 @@ final class _AppSettingsPageState extends AppSettingsHost<AppSettingsPage> {
   /// The rows themselves, drawn as they are drawn on their own page — so a
   /// switch found by searching is a switch, and flipping it here is flipping
   /// it. Each section's matches carry its own heading, which is where the row
-  /// lives; a breadcrumb repeated on every row would say it once per line.
-  List<SettingsGroup> _matchingGroups(String query) {
-    final needle = query.toLowerCase();
+  /// lives; tapping that heading jumps to the section itself.
+  List<SettingsGroup> _matchingGroups(SettingsSearch search) {
+    final needle = search.query.toLowerCase();
     final groups = <SettingsGroup>[];
     for (final section in SettingsSection.values) {
       if (!section.available) continue;
-      final rows = [
-        for (final group in _groupsOf(section))
-          ...group.rows.where((row) => row.matches(needle)),
+      final rows = <SettingsRow>[
+        for (final (groupIdx, group) in _groupsOf(section).indexed)
+          for (final (rowIdx, row) in group.rows.indexed)
+            if (row.matches(needle))
+              SettingsRow(
+                row.label,
+                row.build,
+                keywords: row.keywords,
+                id: '${section.name}:$groupIdx:$rowIdx:${row.id ?? row.label}',
+              ),
       ];
-      if (rows.isNotEmpty) groups.add(SettingsGroup(section.breadcrumb, rows));
+      if (rows.isNotEmpty) {
+        final onSection = search.onSection;
+        groups.add(
+          SettingsGroup(
+            section.breadcrumb,
+            rows,
+            onTitleTap: onSection == null ? null : () => onSection(section),
+          ),
+        );
+      }
     }
     return groups;
   }
 
   Widget _buildSearch(SettingsSearch search) {
-    final groups = _matchingGroups(search.query);
+    final groups = _matchingGroups(search);
     final pages = search.pages;
     final total = groups.fold<int>(pages.length, (n, g) => n + g.rows.length);
 
@@ -340,6 +352,7 @@ final class _AppSettingsPageState extends AppSettingsHost<AppSettingsPage> {
                   trailing: const Icon(Icons.keyboard_arrow_right),
                   onTap: () => search.onPage(hit),
                 ),
+                id: 'page:${hit.leaf.id}',
               ),
           ]);
 

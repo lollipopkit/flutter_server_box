@@ -91,7 +91,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _onSelect(SettingsNode node) async {
     if (!await _leavePushedPages() || !mounted) return;
-    setState(() => _selectedId = node.id);
+    setState(() {
+      if (_searching) {
+        _searchCtrl.clear();
+        _query = '';
+      }
+      _selectedId = node.id;
+    });
   }
 
   /// A row of the flat menu, which names a subject rather than a page.
@@ -133,8 +139,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     bool matches(SettingsNode leaf, SettingsNode? parent) =>
         leaf.title.toLowerCase().contains(needle) ||
         leaf.id.toLowerCase().contains(needle) ||
+        (leaf.keywords?.toLowerCase().contains(needle) ?? false) ||
         (leaf.beta && 'beta'.contains(needle)) ||
-        (parent?.title.toLowerCase().contains(needle) ?? false);
+        (parent?.title.toLowerCase().contains(needle) ?? false) ||
+        (parent?.keywords?.toLowerCase().contains(needle) ?? false);
 
     final hits = <SettingsHit>[];
     for (final node in nodes) {
@@ -168,6 +176,29 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ..clear()
         ..add(hit.parent ?? hit.leaf);
     });
+  }
+
+  /// Jumps directly to the settings page owning [section], closing the search.
+  Future<void> _onSectionJump(
+    SettingsSection section,
+    List<SettingsNode> nodes,
+  ) async {
+    final targetId = section.nodeId;
+    SettingsHit? found;
+    for (final node in nodes) {
+      if (node.isLeaf && node.id == targetId) {
+        found = SettingsHit(leaf: node);
+        break;
+      }
+      for (final child in node.children) {
+        if (child.isLeaf && child.id == targetId) {
+          found = SettingsHit(leaf: child, parent: node);
+          break;
+        }
+      }
+      if (found != null) break;
+    }
+    if (found != null) await _onHit(found);
   }
 
   /// The navigator holding the right-hand side, so a selection can reach it.

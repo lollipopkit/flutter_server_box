@@ -47,7 +47,7 @@ extension McpSettingEntries on AppSettingsHost {
               leading: const Icon(Icons.settings_ethernet),
               title: Text(l10n.virtHwListen),
               subtitle: Text(appMcpListen),
-              trailing: const Icon(Icons.chevron_right),
+              trailing: const Icon(Icons.keyboard_arrow_right),
               onTap: _chooseMcpListen,
             ),
           ),

@@ -46,13 +46,27 @@ void main() {
       expect(withMosh.isSameAs(base), isTrue);
     });
 
-    test('canUseMosh is false when jump host or ProxyCommand is set', () {
+    test('canUseMosh is false when jump host, proxy, or ProxyCommand is set', () {
       const withJump = SshCredential(
         ip: '192.0.2.10',
         moshEnabled: true,
         jumpIds: ['bastion'],
       );
       expect(withJump.canUseMosh, isFalse);
+
+      const withProxyId = SshCredential(
+        ip: '192.0.2.10',
+        moshEnabled: true,
+        proxyId: 'proxy-1',
+      );
+      expect(withProxyId.canUseMosh, isFalse);
+
+      const withBlankProxyId = SshCredential(
+        ip: '192.0.2.10',
+        moshEnabled: true,
+        proxyId: '   ',
+      );
+      expect(withBlankProxyId.canUseMosh, isTrue);
 
       const withProxy = SshCredential(
         ip: '192.0.2.10',

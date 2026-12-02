@@ -7195,6 +7195,44 @@ class AppLocalizationsZh extends AppLocalizations {
       '清除已保存的 WebDAV 地址与凭据并关闭自动同步？远端备份不会删除。';
 
   @override
+  String get sshProxy => '代理';
+
+  @override
+  String get sshProxies => '代理';
+
+  @override
+  String get sshRoute => '连接路由';
+
+  @override
+  String get sshRouteDirect => '直连';
+
+  @override
+  String get sshRouteJump => '跳板';
+
+  @override
+  String get sshRouteCommand => '命令';
+
+  @override
+  String get sshProxyConflict => '代理不能与跳板服务器或 ProxyCommand 同时使用。';
+
+  @override
+  String get sshProxySharedTip => '修改此代理将同步影响所有关联的服务器。';
+
+  @override
+  String sshProxyInUse(int count) {
+    return '有 $count 台服务器正在使用该代理，删除后将转为直连。';
+  }
+
+  @override
+  String get shareOmittedMissingProxy => 'SSH 代理，因为当前设备的代理列表中不存在该记录。';
+
+  @override
+  String get settingsCredentials => '连接与凭据';
+
+  @override
+  String get tray => '托盘';
+
+  @override
   String get mosh => 'Mosh';
 
   @override
@@ -7220,7 +7258,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get moshServerPath => 'mosh-server 路径';
 
   @override
-  String get moshUnavailableViaProxy => '使用跳板机或 ProxyCommand 时不可用。';
+  String get moshUnavailableViaProxy => '使用跳板机、代理或 ProxyCommand 时不可用。';
 
   @override
   String moshLastContactFmt(int sec) {
@@ -7235,6 +7273,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get moshUdpTimeout => 'UDP 握手超时，请确认服务端已放行 UDP 60000–61000 端口。';
+
+  @override
+  String get appleWatchApp => '手表应用';
+
+  @override
+  String get settingsGroupPreferences => '偏好设置';
+
+  @override
+  String get settingsGroupDataAbout => '数据与关于';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -14429,4 +14476,51 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String get webdavRemoveActiveConfirm =>
       '清除已儲存的 WebDAV 位址與憑據並關閉自動同步？遠端備份不會刪除。';
+
+  @override
+  String get sshProxy => '代理';
+
+  @override
+  String get sshProxies => '代理';
+
+  @override
+  String get sshRoute => '連線路由';
+
+  @override
+  String get sshRouteDirect => '直連';
+
+  @override
+  String get sshRouteJump => '跳板';
+
+  @override
+  String get sshRouteCommand => '命令';
+
+  @override
+  String get sshProxyConflict => '代理不能與跳板伺服器或 ProxyCommand 同時使用。';
+
+  @override
+  String get sshProxySharedTip => '修改此代理會同步影響所有關聯的伺服器。';
+
+  @override
+  String sshProxyInUse(int count) {
+    return '有 $count 台伺服器正在使用該代理，刪除後將轉為直連。';
+  }
+
+  @override
+  String get shareOmittedMissingProxy => 'SSH 代理，因為目前裝置的代理清單中不存在該紀錄。';
+
+  @override
+  String get settingsCredentials => '連線與憑證';
+
+  @override
+  String get tray => '托盤';
+
+  @override
+  String get appleWatchApp => '手錶應用';
+
+  @override
+  String get settingsGroupPreferences => '偏好設定';
+
+  @override
+  String get settingsGroupDataAbout => '資料與關於';
 }

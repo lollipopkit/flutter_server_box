@@ -16,6 +16,7 @@ class GroupTitle extends StatelessWidget {
     this.right,
     this.rightColor,
     this.tip,
+    this.onTap,
     this.padding = const EdgeInsets.fromLTRB(3, 17, 3, 7),
   });
 
@@ -29,6 +30,9 @@ class GroupTitle extends StatelessWidget {
 
   /// Markdown behind a help glyph after the name — see [TipButton].
   final String? tip;
+
+  /// Optional tap handler on the heading (e.g. jumping to a section from search).
+  final VoidCallback? onTap;
 
   final EdgeInsets padding;
 
@@ -56,17 +60,19 @@ class GroupTitle extends StatelessWidget {
           // value took the row past a phone's width.
           final bounded = cons.maxWidth.isFinite;
           final tipWidth = tip == null ? 0.0 : _tipGap + TipButton.size;
+          final tapWidth = onTap == null ? 0.0 : _tapGap + _tapIconSize;
           final titleMax = bounded
-              ? cons.maxWidth * 0.6 - tipWidth
+              ? math.max(0.0, cons.maxWidth * 0.6 - tipWidth - tapWidth)
               : double.infinity;
           final titleWidth = bounded
               ? math.min(_measure(context, title, titleStyle), titleMax) +
-                    tipWidth
+                    tipWidth +
+                    tapWidth
               : 0.0;
           final rightMax = bounded
               ? math.max(0.0, cons.maxWidth - titleWidth - 2 * 9 - _ruleMin)
               : double.infinity;
-          return Row(
+          final row = Row(
             children: [
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: titleMax),
@@ -74,9 +80,21 @@ class GroupTitle extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: titleStyle,
+                  style: onTap == null
+                      ? titleStyle
+                      : titleStyle.copyWith(
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
                 ),
               ),
+              if (onTap != null) ...[
+                const SizedBox(width: _tapGap),
+                Icon(
+                  Icons.north_east,
+                  size: _tapIconSize,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+              ],
               if (tip case final tip?) ...[
                 const SizedBox(width: _tipGap),
                 TipButton(tip, isMarkdown: true),
@@ -99,6 +117,15 @@ class GroupTitle extends StatelessWidget {
               ],
             ],
           );
+          if (onTap == null) return row;
+          return InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: row,
+            ),
+          );
         },
       ),
     );
@@ -108,6 +135,8 @@ class GroupTitle extends StatelessWidget {
   static const _ruleMin = 17.0;
 
   static const _tipGap = 5.0;
+  static const _tapGap = 4.0;
+  static const _tapIconSize = 13.0;
 
   /// [text]'s width as `Text` lays it out: [style] over the inherited one
   /// (the theme's font family and fallbacks), which `Text` merges and a bare

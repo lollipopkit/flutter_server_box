@@ -2,87 +2,96 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plain_notification_token/plain_notification_token.dart';
 import 'package:server_box/core/chan.dart';
-import 'package:server_box/core/extension/context/inset.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/service/watch_sync.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/widget/server_picker.dart';
 
-class IosSettingsPage extends StatefulWidget {
+/// Builds the iOS platform settings groups. Shared by [IosSettingsPage] and
+/// global settings search in [AppSettingsPage].
+List<SettingsGroup> buildIosSettingsGroups() {
+  return [
+    SettingsGroup(libL10n.system, [
+      SettingsRow(
+        l10n.pushToken,
+        () => const _PushTokenTile(),
+        keywords: 'apns push notification token',
+      ),
+      SettingsRow(
+        l10n.liveActivity,
+        () => const _LiveActivityTile(),
+        keywords: '${l10n.liveActivityTip} dynamic island lock screen',
+      ),
+      SettingsRow(
+        l10n.autoUpdateHomeWidget,
+        () => const _AutoUpdateHomeWidgetTile(),
+        keywords: '${l10n.whenOpenApp} widget home',
+      ),
+    ]),
+    SettingsGroup('Apple Watch', [
+      SettingsRow(
+        l10n.appleWatchApp,
+        () => const _WatchAppTile(),
+        keywords: '${l10n.watchServers} watch apple watch',
+      ),
+    ]),
+  ];
+}
+
+class IosSettingsPage extends StatelessWidget {
   /// Whether it is being shown inside the settings pane rather than pushed.
-  ///
-  /// The pane already names what it is showing, in the one bar the page has;
-  /// a second one under it would say it twice.
   final bool embedded;
 
   const IosSettingsPage({super.key, this.embedded = false});
-
-  @override
-  State<IosSettingsPage> createState() => _IosSettingsPageState();
 
   static const route = AppRouteNoArg(
     page: IosSettingsPage.new,
     path: '/settings/ios',
   );
-}
-
-class _IosSettingsPageState extends State<IosSettingsPage> {
-  final _pushToken = ValueNotifier<String?>(null);
-
-  /// Asked of [WatchSync] rather than of a fresh `WatchConnectivity`, which
-  /// would install itself as the channel's only method call handler and take
-  /// the callbacks away from it.
-  late final _watchPairedFuture = WatchSync.instance.isWatchPaired;
-  late final _pushTokenFuture = _requestPushToken();
-
-  /// Whether iOS itself would allow one. Read once per visit to this page: the
-  /// user can change it in Settings, but only by leaving this one.
-  late final _liveActivityAvailableFuture = MethodChans.liveActivityAvailable();
-
-  void _showCopyResult(bool success) {
-    if (success) {
-      Toast.success(libL10n.success);
-    } else {
-      Toast.error(libL10n.fail);
-    }
-  }
-
-  /// Every tile here reads straight from the store, so redrawing is all that
-  /// is needed after an edit. `setState` is protected, hence the indirection
-  /// for the actions extension.
-  void _refresh() {
-    if (mounted) setState(() {});
-  }
-
-  @override
-  void dispose() {
-    super.dispose();
-    _pushToken.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
-    final body = ListView(
-      padding: context.padBottom(const EdgeInsets.symmetric(horizontal: 17)),
-      children: [
-        _buildPushToken(),
-        _buildLiveActivity(),
-        _buildAutoUpdateHomeWidget(),
-        _buildWatchApp(),
-      ].nonNulls.map((e) => CardX(child: e)).toList(),
+    final groups = buildIosSettingsGroups();
+    final body = PageColumns(
+      padding: kSettingsGridPadding,
+      spacing: kSettingsGridSpacing,
+      bottomInset: MediaQuery.paddingOf(context).bottom,
+      children: [for (final group in groups) SettingsGroupView(group)],
     );
-    if (widget.embedded) return body;
+    if (embedded) return body;
     return Scaffold(
       appBar: CustomAppBar(title: const Text('iOS')),
       body: body,
     );
   }
+}
 
-  Widget _buildPushToken() {
+class _PushTokenTile extends StatefulWidget {
+  const _PushTokenTile();
+
+  @override
+  State<_PushTokenTile> createState() => _PushTokenTileState();
+}
+
+class _PushTokenTileState extends State<_PushTokenTile> {
+  final _pushToken = ValueNotifier<String?>(null);
+  late final _pushTokenFuture = _requestPushToken();
+
+  @override
+  void dispose() {
+    _pushToken.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return ListTile(
+      leading: const Icon(Icons.notifications_outlined),
       title: Text(l10n.pushToken),
-      trailing: IconButton(tooltip: libL10n.copy, 
+      trailing: IconButton(
+        tooltip: libL10n.copy,
         icon: const Icon(Icons.copy),
         alignment: Alignment.centerRight,
         padding: EdgeInsets.zero,
@@ -90,9 +99,9 @@ class _IosSettingsPageState extends State<IosSettingsPage> {
           final val = _pushToken.value;
           if (val != null) {
             Pfs.copy(val);
-            _showCopyResult(true);
+            Toast.success(libL10n.success);
           } else {
-            _showCopyResult(false);
+            Toast.error(libL10n.fail);
           }
         },
       ),
@@ -112,88 +121,73 @@ class _IosSettingsPageState extends State<IosSettingsPage> {
       ),
     );
   }
+}
 
-  /// One switch for every Live Activity this app raises.
-  ///
-  /// Off by default, and a change of behaviour: one used to appear whenever a
-  /// terminal connected, with nothing to stop it. What it shows — a server's
-  /// name, and the state of a connection to it — is readable without unlocking
-  /// the phone, so it is opted into rather than out of.
-  ///
-  /// The subtitle carries the system's answer as well as the app's, because
-  /// they fail identically from the user's side: the switch is on, nothing
-  /// appears, and only one of the two places says why.
-  Widget _buildLiveActivity() {
-    return ListTile(
-      title: Text(l10n.liveActivity),
-      subtitle: FutureWidget<bool>(
-        future: _liveActivityAvailableFuture,
-        loading: Text(l10n.liveActivityTip, style: UIs.textGrey),
-        error: (e, _) => Text('${libL10n.error}: $e', style: UIs.textGrey),
-        success: (available) => Text(
-          available == true
-              ? l10n.liveActivityTip
-              : l10n.liveActivitySystemDisabled,
-          style: UIs.textGrey,
-        ),
-      ),
-      trailing: StoreSwitch(prop: Stores.setting.liveActivity),
-    );
-  }
+class _LiveActivityTile extends StatefulWidget {
+  const _LiveActivityTile();
 
-  Widget _buildAutoUpdateHomeWidget() {
-    return ListTile(
-      title: Text(l10n.autoUpdateHomeWidget),
-      subtitle: Text(l10n.whenOpenApp, style: UIs.textGrey),
-      trailing: StoreSwitch(prop: Stores.setting.autoUpdateHomeWidget),
-    );
-  }
+  @override
+  State<_LiveActivityTile> createState() => _LiveActivityTileState();
+}
 
-  Widget _buildWatchApp() {
-    // What the watch will actually show, which is every monitor server bar the
-    // ones held back. Counted rather than taken from the exclusion list's
-    // length: an id outlives the monitor configuration that made it relevant,
-    // and `buildPayload` already skips those — so a raw length is a number the
-    // watch never agrees with.
-    final count = WatchSync.syncedServerIds().length;
-    return ListTile(
-      title: const Text('Watch app'),
-      // What the tile is for, which does not depend on whether a watch has
-      // turned up: the exclusions are stored here either way. Only a watch
-      // that is missing, or a lookup that failed, displaces it — both are
-      // things the reader can act on, and neither is worth a second line.
-      subtitle: FutureWidget<bool>(
-        future: _watchPairedFuture,
-        loading: Text(l10n.watchServers, style: UIs.textGrey),
-        error: (e, _) => Text('${libL10n.error}: $e', style: UIs.textGrey),
-        success: (paired) => Text(
-          paired == true ? l10n.watchServers : l10n.watchNotPaired,
-          style: UIs.textGrey,
-        ),
-      ),
-      // Shown whether or not a watch is paired, since it counts what would be
-      // sent to one rather than what a watch is currently showing.
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('$count / ${_monitorServers.length}', style: UIs.textGrey),
-          UIs.width7,
-          const Icon(Icons.keyboard_arrow_right),
-        ],
-      ),
-      onTap: _onTapWatchApp,
+class _LiveActivityTileState extends State<_LiveActivityTile> {
+  late final _availableFuture = MethodChans.liveActivityAvailable();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: _availableFuture,
+      builder: (context, snapshot) {
+        final String? statusSubtitle;
+        if (snapshot.hasError) {
+          statusSubtitle = '${libL10n.error}: ${snapshot.error}';
+        } else if (snapshot.hasData && snapshot.data == false) {
+          statusSubtitle = l10n.liveActivitySystemDisabled;
+        } else {
+          statusSubtitle = null;
+        }
+        return ListTile(
+          leading: const Icon(Icons.dynamic_feed_outlined),
+          title: TipText(l10n.liveActivity, l10n.liveActivityTip),
+          subtitle: statusSubtitle == null
+              ? null
+              : Text(statusSubtitle, style: UIs.textGrey),
+          trailing: StoreSwitch(prop: Stores.setting.liveActivity),
+        );
+      },
     );
   }
 }
 
-extension _Actions on _IosSettingsPageState {
-  /// Servers the watch can actually load: it talks to a monitor agent over
-  /// HTTP and has no SSH client of its own.
+class _AutoUpdateHomeWidgetTile extends StatelessWidget {
+  const _AutoUpdateHomeWidgetTile();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      leading: const Icon(Icons.widgets_outlined),
+      title: TipText(l10n.autoUpdateHomeWidget, l10n.whenOpenApp),
+      trailing: StoreSwitch(prop: Stores.setting.autoUpdateHomeWidget),
+    );
+  }
+}
+
+class _WatchAppTile extends StatefulWidget {
+  const _WatchAppTile();
+
+  @override
+  State<_WatchAppTile> createState() => _WatchAppTileState();
+}
+
+class _WatchAppTileState extends State<_WatchAppTile> {
+  late final _watchPairedFuture = WatchSync.instance.isWatchPaired;
+
   static bool _watchable(Spi spi) => spi.monitor != null;
 
-  List<Spi> get _monitorServers => Stores.server.fetch().where(_watchable).toList();
+  List<Spi> get _monitorServers =>
+      Stores.server.fetch().where(_watchable).toList();
 
-  void _onTapWatchApp() async {
+  Future<void> _onTapWatchApp() async {
     final servers = _monitorServers;
     if (servers.isEmpty) {
       Toast.show(l10n.watchNoMonitorServer);
@@ -223,12 +217,6 @@ extension _Actions on _IosSettingsPageState {
 
     final offered = servers.map((e) => e.id).toSet();
     final shown = picked.map((e) => e.id).toSet();
-    // Only servers that were on offer are decided here, in both directions.
-    // An id the picker never showed — one whose monitor configuration was
-    // removed while this page was open — has no business being added to the
-    // list by the act of not being ticked in a dialog it was absent from, and
-    // no business being *removed* from it either: it would silently come back
-    // to the watch the moment it had an agent again.
     final kept = Stores.setting.watchExcludedServerIds
         .fetch()
         .where((id) => !offered.contains(id));
@@ -237,7 +225,34 @@ extension _Actions on _IosSettingsPageState {
       ...offered.where((id) => !shown.contains(id)),
     ];
     WatchSync.instance.updateExclusions(next);
-    _refresh();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = WatchSync.syncedServerIds().length;
+    return ListTile(
+      leading: const Icon(Icons.watch_outlined),
+      title: Text(l10n.appleWatchApp),
+      subtitle: FutureWidget<bool>(
+        future: _watchPairedFuture,
+        loading: Text(l10n.watchServers, style: UIs.textGrey),
+        error: (e, _) => Text('${libL10n.error}: $e', style: UIs.textGrey),
+        success: (paired) => Text(
+          paired == true ? l10n.watchServers : l10n.watchNotPaired,
+          style: UIs.textGrey,
+        ),
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('$count / ${_monitorServers.length}', style: UIs.textGrey),
+          UIs.width7,
+          const Icon(Icons.keyboard_arrow_right),
+        ],
+      ),
+      onTap: _onTapWatchApp,
+    );
   }
 }
 
@@ -246,7 +261,6 @@ extension _Actions on _IosSettingsPageState {
 Future<String?> _requestPushToken() async {
   if (!isIOS) return null;
   final instance = ApnsToken()..requestPermission();
-  // Until the permission dialog is closed.
   await instance.onIosSettingsRegistered.first;
   return await instance.getToken();
 }

@@ -563,7 +563,10 @@ extension _Widgets on _ServerEditPageState {
   ///
   /// [ExpandTile] rather than a page each: a group's fields belong to the
   /// server being edited, and a page would be a second form with its own save.
-  Widget _buildOptionalGroup() {
+  Widget _buildOptionalGroup({
+    required Map<String, Spi> servers,
+    required List<SshProxy> proxies,
+  }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -574,8 +577,7 @@ extension _Widgets on _ServerEditPageState {
           title: l10n.sshAdvanced,
           summary: Text(l10n.sshAdvancedTip),
           children: [
-            _buildProxyCommand(),
-            _buildJumpServer(),
+            _buildSshRoute(servers: servers, proxies: proxies),
             if (controlMasterSupported) _buildControlPath(),
             _buildFileTransport(),
             _buildAllowLegacyAlgorithms(),
@@ -977,14 +979,19 @@ extension _Widgets on _ServerEditPageState {
         _useSsh,
         _moshEnabled,
         _moshPrediction,
+        _routeMode,
         _jumpServers,
+        _proxyId,
         _proxyCommandCtrl,
       ]),
       builder: (_, _) {
         if (!_useSsh.value) return UIs.placeholder;
-        final blockedByProxy =
-            _jumpServers.value.isNotEmpty ||
-            _proxyCommandCtrl.text.trim().isNotEmpty;
+        final blockedByProxy = switch (_routeMode.value) {
+          _SshRouteMode.direct => false,
+          _SshRouteMode.jump => _jumpServers.value.isNotEmpty,
+          _SshRouteMode.proxy => _proxyId.value != null,
+          _SshRouteMode.command => _proxyCommandCtrl.text.trim().isNotEmpty,
+        };
         final enabled = _moshEnabled.value && !blockedByProxy;
         final prediction = _moshPrediction.value;
         String predictionLabel(MoshPrediction mode) => switch (mode) {
@@ -1697,62 +1704,323 @@ extension _Widgets on _ServerEditPageState {
     );
   }
 
-  Widget _buildJumpServer() {
-    const padding = EdgeInsets.only(left: 13, right: 13, bottom: 7);
-    final srvs = ref
-        .watch(serversProvider)
-        .servers
-        .values
+  Widget _buildSshRoute({
+    required Map<String, Spi> servers,
+    required List<SshProxy> proxies,
+  }) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        _routeMode,
+        _jumpServers,
+        _proxyId,
+        _proxyCommandCtrl,
+      ]),
+      builder: (context, _) {
+        final mode = _routeMode.value;
+        final scheme = Theme.of(context).colorScheme;
+        final isNonDirect = mode != _SshRouteMode.direct;
+        final summary = _sshRouteSummary(
+          mode,
+          servers: servers,
+          proxies: proxies,
+        );
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.alt_route, size: 20),
+                  UIs.width13,
+                  Text(
+                    l10n.sshRoute,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  UIs.width13,
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isNonDirect
+                              ? scheme.primaryContainer
+                              : scheme.surfaceContainerHigh,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          summary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isNonDirect
+                                ? scheme.onPrimaryContainer
+                                : scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              UIs.height13,
+              _buildSshRouteSegments(context, mode),
+              if (mode != _SshRouteMode.direct) ...[
+                UIs.height13,
+                switch (mode) {
+                  _SshRouteMode.direct => UIs.placeholder,
+                  _SshRouteMode.jump => _buildJumpChoices(servers),
+                  _SshRouteMode.proxy => _buildProxyChoices(context, proxies),
+                  _SshRouteMode.command => _buildProxyCommand(),
+                },
+              ],
+            ],
+          ),
+        ).cardx;
+      },
+    );
+  }
+
+  String _sshRouteSummary(
+    _SshRouteMode mode, {
+    required Map<String, Spi> servers,
+    required List<SshProxy> proxies,
+  }) {
+    switch (mode) {
+      case _SshRouteMode.direct:
+        return l10n.sshRouteDirect;
+      case _SshRouteMode.jump:
+        final names = [
+          for (final id in _jumpServers.value) ?servers[id]?.name,
+        ];
+        return names.isEmpty ? l10n.sshRouteJump : names.join(' → ');
+      case _SshRouteMode.proxy:
+        final id = _proxyId.value;
+        if (id == null) return l10n.sshProxy;
+        final proxy = proxies.firstWhereOrNull((e) => e.id == id);
+        return proxy == null
+            ? l10n.sshProxy
+            : '${proxy.name} · ${proxy.type.label}';
+      case _SshRouteMode.command:
+        return l10n.sshRouteCommand;
+    }
+  }
+
+  Widget _buildSshRouteSegments(BuildContext context, _SshRouteMode current) {
+    final scheme = Theme.of(context).colorScheme;
+    final items = [
+      (_SshRouteMode.direct, l10n.sshRouteDirect),
+      (_SshRouteMode.jump, l10n.sshRouteJump),
+      (_SshRouteMode.proxy, l10n.sshProxy),
+      (_SshRouteMode.command, l10n.sshRouteCommand),
+    ];
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          for (final (mode, label) in items)
+            Expanded(
+              child: Material(
+                color: current == mode
+                    ? scheme.primaryContainer
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(9),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(9),
+                  onTap: () => _routeMode.value = mode,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 8,
+                      horizontal: 4,
+                    ),
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: current == mode
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: current == mode
+                            ? scheme.onPrimaryContainer
+                            : scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProxyChoices(BuildContext context, List<SshProxy> proxies) {
+    final scheme = Theme.of(context).colorScheme;
+    final selectedId = _proxyId.value;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final proxy in proxies) ...[
+          Material(
+            color: selectedId == proxy.id
+                ? scheme.primaryContainer
+                : scheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(11),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(11),
+              onTap: () {
+                _proxyId.value = selectedId == proxy.id ? null : proxy.id;
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 8,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      selectedId == proxy.id
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_off,
+                      size: 18,
+                      color: selectedId == proxy.id
+                          ? scheme.primary
+                          : scheme.onSurfaceVariant,
+                    ),
+                    UIs.width7,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            proxy.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w500,
+                              color: selectedId == proxy.id
+                                  ? scheme.onPrimaryContainer
+                                  : null,
+                            ),
+                          ),
+                          Text(
+                            proxy.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: UIs.text13Grey.copyWith(
+                              color: selectedId == proxy.id
+                                  ? scheme.onPrimaryContainer.withValues(
+                                      alpha: 0.78,
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        proxy.type.label,
+                        style: const TextStyle(fontSize: 10.5),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: libL10n.edit,
+                      icon: const Icon(Icons.edit, size: 18),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _onEditSshProxy(proxy),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+        ],
+        OutlinedButton.icon(
+          onPressed: _onAddSshProxy,
+          icon: const Icon(Icons.add, size: 18),
+          label: Text(libL10n.add),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildJumpChoices(Map<String, Spi> servers) {
+    final srvs = servers.values
         .where((e) => e.id != spi?.id)
         .where((e) => !_isInvalidJumpSelection(e.id))
         .toList();
-    final choice = _jumpServers.listenVal((val) {
-      final selectedSrvs = <Spi>[];
-      for (final id in val) {
-        final srv = srvs.firstWhereOrNull((e) => e.id == id);
-        if (srv != null) selectedSrvs.add(srv);
-      }
-      return Choice<Spi>(
-        multiple: true,
-        clearable: true,
-        value: selectedSrvs,
-        builder: (state, _) => Wrap(
-          children: List<Widget>.generate(srvs.length, (index) {
-            final item = srvs[index];
-            final selectedIndex = val.indexOf(item.id);
-            return ChoiceChipX<Spi>(
-              key: ValueKey(item),
-              label: selectedIndex == -1
-                  ? item.name
-                  : '${selectedIndex + 1}. ${item.name}',
-              state: state,
-              value: item,
-              onSelected: (srv, on) {
-                final next = List<String>.from(_jumpServers.value);
-                if (on) {
-                  if (next.contains(srv.id)) return;
-                  if (next.length >= 2) {
-                    Toast.show('${l10n.jumpServer}: 2');
-                    return;
-                  }
-                  next.add(srv.id);
-                } else {
-                  next.remove(srv.id);
-                }
-                _jumpServers.value = next;
-              },
-            );
-          }),
+    if (srvs.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Text(
+          libL10n.empty,
+          textAlign: TextAlign.center,
+          style: UIs.textGrey,
         ),
       );
-    });
-    return ExpandTile(
-      leading: const Icon(Icons.map),
-      initiallyExpanded: _jumpServers.value.isNotEmpty,
-      childrenPadding: padding,
-      title: Text(l10n.jumpServer),
-      children: [choice],
-    ).cardx;
+    }
+    final val = _jumpServers.value;
+    final selectedSrvs = <Spi>[
+      for (final id in val) ?srvs.firstWhereOrNull((e) => e.id == id),
+    ];
+    return Choice<Spi>(
+      multiple: true,
+      clearable: true,
+      value: selectedSrvs,
+      builder: (state, _) => Wrap(
+        children: List<Widget>.generate(srvs.length, (index) {
+          final item = srvs[index];
+          final selectedIndex = val.indexOf(item.id);
+          return ChoiceChipX<Spi>(
+            key: ValueKey(item),
+            label: selectedIndex == -1
+                ? item.name
+                : '${selectedIndex + 1}. ${item.name}',
+            state: state,
+            value: item,
+            onSelected: (srv, on) {
+              final next = List<String>.from(_jumpServers.value);
+              if (on) {
+                if (next.contains(srv.id)) return;
+                if (next.length >= 2) {
+                  Toast.show('${l10n.jumpServer}: 2');
+                  return;
+                }
+                next.add(srv.id);
+              } else {
+                next.remove(srv.id);
+              }
+              _jumpServers.value = next;
+            },
+          );
+        }),
+      ),
+    );
   }
 
   Widget _buildDiscoverBtn() {

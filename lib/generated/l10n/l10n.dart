@@ -13013,6 +13013,78 @@ abstract class AppLocalizations {
   /// **'Clear the saved WebDAV URL and credentials and turn off auto sync? Remote backups will not be deleted.'**
   String get webdavRemoveActiveConfirm;
 
+  /// No description provided for @sshProxy.
+  ///
+  /// In en, this message translates to:
+  /// **'Proxy'**
+  String get sshProxy;
+
+  /// No description provided for @sshProxies.
+  ///
+  /// In en, this message translates to:
+  /// **'Proxies'**
+  String get sshProxies;
+
+  /// No description provided for @sshRoute.
+  ///
+  /// In en, this message translates to:
+  /// **'Route'**
+  String get sshRoute;
+
+  /// No description provided for @sshRouteDirect.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct'**
+  String get sshRouteDirect;
+
+  /// No description provided for @sshRouteJump.
+  ///
+  /// In en, this message translates to:
+  /// **'Jump'**
+  String get sshRouteJump;
+
+  /// No description provided for @sshRouteCommand.
+  ///
+  /// In en, this message translates to:
+  /// **'Command'**
+  String get sshRouteCommand;
+
+  /// No description provided for @sshProxyConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'Proxy cannot be used together with jump server or ProxyCommand.'**
+  String get sshProxyConflict;
+
+  /// No description provided for @sshProxySharedTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Editing this proxy changes what all associated servers use.'**
+  String get sshProxySharedTip;
+
+  /// No description provided for @sshProxyInUse.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 server uses it. It will switch to direct connection.} other{{count} servers use it. They will switch to direct connection.}}'**
+  String sshProxyInUse(int count);
+
+  /// No description provided for @shareOmittedMissingProxy.
+  ///
+  /// In en, this message translates to:
+  /// **'The SSH proxy, because it is not in this device’s proxy store.'**
+  String get shareOmittedMissingProxy;
+
+  /// No description provided for @settingsCredentials.
+  ///
+  /// In en, this message translates to:
+  /// **'Credentials & Network'**
+  String get settingsCredentials;
+
+  /// No description provided for @tray.
+  ///
+  /// In en, this message translates to:
+  /// **'Tray'**
+  String get tray;
+
   /// No description provided for @mosh.
   ///
   /// In en, this message translates to:
@@ -13064,7 +13136,7 @@ abstract class AppLocalizations {
   /// No description provided for @moshUnavailableViaProxy.
   ///
   /// In en, this message translates to:
-  /// **'Unavailable with jump server or ProxyCommand.'**
+  /// **'Unavailable with jump server, proxy, or ProxyCommand.'**
   String get moshUnavailableViaProxy;
 
   /// No description provided for @moshLastContactFmt.
@@ -13090,6 +13162,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'UDP handshake timed out. Ensure UDP ports 60000–61000 are open.'**
   String get moshUdpTimeout;
+
+  /// No description provided for @appleWatchApp.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch app'**
+  String get appleWatchApp;
+
+  /// No description provided for @settingsGroupPreferences.
+  ///
+  /// In en, this message translates to:
+  /// **'Preferences'**
+  String get settingsGroupPreferences;
+
+  /// No description provided for @settingsGroupDataAbout.
+  ///
+  /// In en, this message translates to:
+  /// **'Data & About'**
+  String get settingsGroupDataAbout;
 }
 
 class _AppLocalizationsDelegate

@@ -7715,6 +7715,53 @@ class AppLocalizationsFr extends AppLocalizations {
       'Clear the saved WebDAV URL and credentials and turn off auto sync? Remote backups will not be deleted.';
 
   @override
+  String get sshProxy => 'Proxy';
+
+  @override
+  String get sshProxies => 'Proxies';
+
+  @override
+  String get sshRoute => 'Route';
+
+  @override
+  String get sshRouteDirect => 'Direct';
+
+  @override
+  String get sshRouteJump => 'Jump';
+
+  @override
+  String get sshRouteCommand => 'Command';
+
+  @override
+  String get sshProxyConflict =>
+      'Proxy cannot be used together with jump server or ProxyCommand.';
+
+  @override
+  String get sshProxySharedTip =>
+      'Editing this proxy changes what all associated servers use.';
+
+  @override
+  String sshProxyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count servers use it. They will switch to direct connection.',
+      one: '1 server uses it. It will switch to direct connection.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get shareOmittedMissingProxy =>
+      'The SSH proxy, because it is not in this device’s proxy store.';
+
+  @override
+  String get settingsCredentials => 'Credentials & Network';
+
+  @override
+  String get tray => 'Tray';
+
+  @override
   String get mosh => 'Mosh';
 
   @override
@@ -7741,7 +7788,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get moshUnavailableViaProxy =>
-      'Unavailable with jump server or ProxyCommand.';
+      'Unavailable with jump server, proxy, or ProxyCommand.';
 
   @override
   String moshLastContactFmt(int sec) {
@@ -7757,4 +7804,13 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get moshUdpTimeout =>
       'UDP handshake timed out. Ensure UDP ports 60000–61000 are open.';
+
+  @override
+  String get appleWatchApp => 'Watch app';
+
+  @override
+  String get settingsGroupPreferences => 'Preferences';
+
+  @override
+  String get settingsGroupDataAbout => 'Data & About';
 }

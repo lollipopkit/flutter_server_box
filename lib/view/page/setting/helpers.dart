@@ -1,9 +1,6 @@
-import 'dart:async';
-
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:server_box/data/res/setting_range.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 
@@ -18,14 +15,8 @@ abstract class AppSettingsHost<W extends ConsumerStatefulWidget>
 
   bool? get bioAuthAvail;
 
-  TextEditingController get sshOpacityCtrl;
-  TextEditingController get sshBlurCtrl;
-  TextEditingController get textScalerCtrl;
   TextEditingController get serverLogoCtrl;
   TextEditingController get serverMarkCtrl;
-
-  /// Opens the MCP server settings section as a standalone page.
-  void openMcpSettings();
 
   /// Redraws after something a listenable does not cover.
   ///
@@ -68,40 +59,6 @@ abstract class AppSettingsHost<W extends ConsumerStatefulWidget>
           actions: Btn.ok(onTap: save).toList,
         );
       }),
-    );
-  }
-
-  void showFontSizeDialog(SqliteProp<double> property) {
-    final ctrl = TextEditingController(text: property.fetch().toString());
-    void onSave() {
-      context.popSheet();
-      final fontSize = double.tryParse(ctrl.text);
-      if (fontSize == null ||
-          !SettingRange.contains(SettingRange.fontSize, fontSize)) {
-        context.showSheet(
-          title: libL10n.fail,
-          child: Text('${libL10n.invalid}: ${ctrl.text}'),
-        );
-        return;
-      }
-      property.set(fontSize);
-    }
-
-    unawaited(
-      context
-          .showSheet<void>(
-            title: libL10n.fontSize,
-            child: Input(
-              controller: ctrl,
-              autoFocus: true,
-              type: TextInputType.number,
-              icon: Icons.font_download,
-              suggestion: false,
-              onSubmitted: (_) => onSave(),
-            ),
-            actions: Btn.ok(onTap: onSave).toList,
-          )
-          .whenComplete(() => disposeAfterExit(ctrl)),
     );
   }
 

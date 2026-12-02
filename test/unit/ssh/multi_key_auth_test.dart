@@ -122,7 +122,7 @@ void main() {
 
     expect(ServerShare.omissionsOf(spi), isEmpty);
     final share = ServerShare.of(spi);
-    expect(share.version, ServerShare.formatVer);
+    expect(share.version, 2);
     expect(share.keys.map((k) => k.id).toList(), ['k2', 'k1']);
     expect(share.spi.ssh!.resolvedKeyIds, ['k2', 'k1']);
 

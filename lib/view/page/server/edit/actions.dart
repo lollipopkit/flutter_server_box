@@ -8,7 +8,7 @@ final _hostReg = RegExp(r'^[a-zA-Z0-9\.\-_:%;]+$');
 /// A sentinel in the same list as the ids, rather than a second button:
 /// the picker takes one list, and a value `ShortId` cannot produce is
 /// cheaper than a wrapper type for one entry.
-const _kNewBmcCred = '\u0000new';
+const _kNewEntity = '\u0000new';
 
 extension _Tags on _ServerEditPageState {
   /// How many servers carry each tag.
@@ -156,11 +156,17 @@ extension _Discovery on _ServerEditPageState {
       _jumpServers.value = [
         for (final id in ssh.resolvedJumpIds) plan.ids[id] ?? id,
       ];
+      _routeMode.value = _SshRouteMode.jump;
     }
     _ipController.text = ssh.ip;
     _portController.text = '${ssh.port}';
     if (found.userKnown) _usernameController.text = ssh.user;
-    if (ssh.proxyCommand case final cmd?) _proxyCommandCtrl.text = cmd;
+    if (ssh.proxyCommand case final cmd?) {
+      _proxyCommandCtrl.text = cmd;
+      if (_jumpServers.value.isEmpty) {
+        _routeMode.value = _SshRouteMode.command;
+      }
+    }
     if (ssh.controlPath case final path?) _controlPathCtrl.text = path;
     if (_nameController.text.isEmpty) _nameController.text = found.server.name;
   }
@@ -231,9 +237,9 @@ extension _Actions on _ServerEditPageState {
     // empty list for a clear.
     final picked = await context.showPickSheet<String>(
       title: l10n.bmcAccount,
-      items: [...creds.map((e) => e.id), _kNewBmcCred],
+      items: [...creds.map((e) => e.id), _kNewEntity],
       display: (id) {
-        if (id == _kNewBmcCred) return '+ ${libL10n.add}';
+        if (id == _kNewEntity) return '+ ${libL10n.add}';
         final cred = creds.firstWhereOrNull((e) => e.id == id);
         return cred == null ? id : '${cred.name} (${cred.user})';
       },
@@ -249,7 +255,7 @@ extension _Actions on _ServerEditPageState {
     if (picked == null || !mounted) return;
 
     final choice = picked.firstOrNull;
-    if (choice != _kNewBmcCred) {
+    if (choice != _kNewEntity) {
       _bmcCredId.value = choice;
       return;
     }
@@ -259,6 +265,37 @@ extension _Actions on _ServerEditPageState {
     // exist, which the foreign key would refuse at save time anyway.
     if (!mounted) return;
     if (created is BmcCredential) _bmcCredId.value = created.id;
+  }
+
+  Future<void> _onAddSshProxy() async {
+    final created = await SshProxyEditPage.route.go(context);
+    if (!mounted) return;
+    if (created is SshProxy) {
+      _proxyId.value = created.id;
+      _routeMode.value = _SshRouteMode.proxy;
+    }
+  }
+
+  Future<void> _onEditSshProxy(SshProxy proxy) async {
+    await SshProxyEditPage.route.go(
+      context,
+      args: SshProxyEditPageArgs(proxy: proxy),
+    );
+    if (!mounted) return;
+    final live = ref.read(sshProxyProvider).proxies;
+    if (!live.any((e) => e.id == proxy.id)) {
+      if (_proxyId.value == proxy.id) _proxyId.value = null;
+      final baseline = spi;
+      if (baseline != null && baseline.ssh?.proxyId == proxy.id) {
+        final expected = baseline.copyWith(
+          ssh: baseline.ssh!.copyWith(proxyId: () => null),
+        );
+        final current = ref.read(serversProvider).servers[baseline.id];
+        if (current == expected) {
+          spi = current;
+        }
+      }
+    }
   }
 
   /// Fetches the certificate the BMC presents, shows it, and pins it if the
@@ -411,6 +448,7 @@ extension _Actions on _ServerEditPageState {
       ssh?.ip.trim(),
       ssh?.port,
       ssh?.resolvedJumpIds.join(','),
+      ssh?.proxyId?.trim(),
       ssh?.proxyCommand?.trim(),
       s.monitorOn?.addr.trim(),
     ].join('\u0000');
@@ -546,6 +584,8 @@ extension _Actions on _ServerEditPageState {
     switch (error) {
       case SpiValidationError.jumpServerAndProxyCommandConflict:
         return l10n.jumpServerAndProxyCommandCannotBeUsedTogether;
+      case SpiValidationError.sshProxyConflict:
+        return l10n.sshProxyConflict;
       case SpiValidationError.noConnectionMethod:
         return l10n.noConnectionMethod;
     }
@@ -643,6 +683,19 @@ extension _Actions on _ServerEditPageState {
         Toast.show('${libL10n.invalid}: ${libL10n.key}');
         return null;
       }
+      final selectedProxyId = _routeMode.value == _SshRouteMode.proxy
+          ? _proxyId.value
+          : null;
+      final isRetainedPendingProxy =
+          selectedProxyId != null &&
+          spi != null &&
+          Stores.server.pendingProxyIdOf(spi!.id) == selectedProxyId;
+      if (selectedProxyId != null &&
+          !isRetainedPendingProxy &&
+          !ref.read(sshProxyProvider).proxies.any((e) => e.id == selectedProxyId)) {
+        Toast.show('${libL10n.invalid}: ${l10n.sshProxy}');
+        return null;
+      }
       if (_ipController.text.isEmpty) {
         Toast.show('${libL10n.empty} ${libL10n.host}');
         return null;
@@ -676,7 +729,8 @@ extension _Actions on _ServerEditPageState {
         );
         if (ok != true || !mounted) return null;
       }
-      if (_areInvalidJumpSelections(_jumpServers.value)) {
+      if (_routeMode.value == _SshRouteMode.jump &&
+          _areInvalidJumpSelections(_jumpServers.value)) {
         Toast.show('${libL10n.invalid}: ${l10n.jumpServer}');
         return null;
       }
@@ -720,9 +774,7 @@ extension _Actions on _ServerEditPageState {
       return null;
     }
 
-    final moshBlockedByProxy =
-        _jumpServers.value.isNotEmpty ||
-        _proxyCommandCtrl.text.trim().isNotEmpty;
+    final moshBlockedByProxy = _isMoshBlockedByRoute();
     if (useSsh && _moshEnabled.value && !moshBlockedByProxy) {
       if (!isValidMoshPort(_moshPortCtrl.text)) {
         Toast.error(libL10n.fail, body: '${l10n.moshUdpPort}: 60000:61000');
@@ -745,6 +797,13 @@ extension _Actions on _ServerEditPageState {
       bmc: bmc,
     );
   }
+
+  bool _isMoshBlockedByRoute() => switch (_routeMode.value) {
+    _SshRouteMode.direct => false,
+    _SshRouteMode.jump => _jumpServers.value.isNotEmpty,
+    _SshRouteMode.proxy => _proxyId.value != null,
+    _SshRouteMode.command => _proxyCommandCtrl.text.trim().isNotEmpty,
+  };
 
   WakeOnLanCfg? _wolToSave() {
     final wolEmpty =
@@ -847,13 +906,35 @@ extension _Actions on _ServerEditPageState {
                 ? _identityAgent != null && _forwardAgent.value
                 : spi?.ssh?.forwardAgent ?? false,
             alterUrl: _altUrlController.text.selfNotEmptyOrNull,
-            jumpIds: _jumpServers.value.isEmpty ? null : _jumpServers.value,
-            proxyCommand: proxyCommandText.selfNotEmptyOrNull,
+            jumpIds:
+                _routeMode.value == _SshRouteMode.jump &&
+                    _jumpServers.value.isNotEmpty
+                ? _jumpServers.value
+                : null,
+            proxyId:
+                _routeMode.value == _SshRouteMode.proxy &&
+                    _proxyId.value != null &&
+                    (ref
+                            .read(sshProxyProvider)
+                            .proxies
+                            .any((e) => e.id == _proxyId.value) ||
+                        (spi != null &&
+                            Stores.server.pendingProxyIdOf(spi!.id) ==
+                                _proxyId.value))
+                ? _proxyId.value
+                : null,
+            proxyCommand: _routeMode.value == _SshRouteMode.command
+                ? proxyCommandText.selfNotEmptyOrNull
+                : null,
             fileTransport: _fileTransport.value,
             allowLegacyAlgorithms: _allowLegacyAlgorithms.value,
-            moshEnabled: _moshEnabled.value,
-            moshPort: _moshPortCtrl.text.trim().selfNotEmptyOrNull,
-            moshServerPath: _moshServerPathCtrl.text.trim().selfNotEmptyOrNull,
+            moshEnabled: _isMoshBlockedByRoute() ? false : _moshEnabled.value,
+            moshPort: _isMoshBlockedByRoute()
+                ? spi?.ssh?.moshPort
+                : _moshPortCtrl.text.trim().selfNotEmptyOrNull,
+            moshServerPath: _isMoshBlockedByRoute()
+                ? spi?.ssh?.moshServerPath
+                : _moshServerPathCtrl.text.trim().selfNotEmptyOrNull,
             moshPrediction: _moshPrediction.value,
           );
 
@@ -965,11 +1046,13 @@ extension _Actions on _ServerEditPageState {
       return 'none';
     }
 
-    String via() {
-      if (_jumpServers.value.isNotEmpty) return 'jump';
-      if (_proxyCommandCtrl.text.trim().isNotEmpty) return 'proxy';
-      return 'direct';
-    }
+    String via() => switch (_routeMode.value) {
+      _SshRouteMode.jump when _jumpServers.value.isNotEmpty => 'jump',
+      _SshRouteMode.proxy when _proxyId.value != null => 'ssh_proxy',
+      _SshRouteMode.command when _proxyCommandCtrl.text.trim().isNotEmpty =>
+        'proxy',
+      _ => 'direct',
+    };
 
     Diag.crumb(
       SbDiag.server,
@@ -1129,7 +1212,22 @@ extension _Utils on _ServerEditPageState {
       };
       _altUrlController.text = ssh.alterUrl ?? '';
       _jumpServers.value = ssh.resolvedJumpIds;
+      final savedProxyId = ssh.proxyId?.trim();
+      // Retain an unresolved/pending proxy ID so unrelated edits never drop it
+      // or switch the route to Direct; cleared only on explicit route change
+      // or confirmed proxy deletion.
+      _proxyId.value =
+          savedProxyId != null && savedProxyId.isNotEmpty ? savedProxyId : null;
       _proxyCommandCtrl.text = ssh.proxyCommand ?? '';
+      if (_jumpServers.value.isNotEmpty) {
+        _routeMode.value = _SshRouteMode.jump;
+      } else if (_proxyId.value != null) {
+        _routeMode.value = _SshRouteMode.proxy;
+      } else if (_proxyCommandCtrl.text.trim().isNotEmpty) {
+        _routeMode.value = _SshRouteMode.command;
+      } else {
+        _routeMode.value = _SshRouteMode.direct;
+      }
       _controlPathCtrl.text = ssh.controlPath ?? '';
       _fileTransport.value = ssh.fileTransport;
       _allowLegacyAlgorithms.value = ssh.allowLegacyAlgorithms;

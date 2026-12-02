@@ -10,7 +10,10 @@ import 'package:server_box/core/sync/category.dart';
 import 'package:server_box/core/sync/failure.dart';
 import 'package:server_box/core/sync/sync.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
@@ -205,10 +208,37 @@ void main() {
 
   test('secrets go only into an encrypted backup', () async {
     Stores.sudoPassword.set('s1', 'pw');
+    Stores.sshProxy.put(
+      const SshProxy(
+        id: 'p-bak-auth',
+        name: 'bak-auth',
+        type: SshProxyType.socks5,
+        host: 'proxy.example.com',
+        port: 1080,
+        user: 'alice',
+        pwd: 'proxy-secret',
+      ),
+    );
+    Stores.server.put(
+      const Spi(
+        id: 's-bak-proxy',
+        name: 'bak-proxy-srv',
+        ssh: SshCredential(ip: '10.0.0.2', proxyId: 'p-bak-auth'),
+      ),
+    );
     final plain = await BackupV2.backup('plain.json', null);
     final unencrypted = BackupV2.fromJsonString(await File(plain).readAsString());
     expect(unencrypted.stores.keys, isNot(contains(Stores.sudoPassword.name)));
     expect(unencrypted.stores.keys, contains('tool'));
+    final plainProxy = unencrypted.sshProxies['p-bak-auth'] as Map<String, dynamic>;
+    expect(plainProxy['host'], 'proxy.example.com');
+    expect(plainProxy['port'], 1080);
+    expect(plainProxy['user'], isNull);
+    expect(plainProxy['pwd'], isNull);
+    expect(
+      ((unencrypted.spis['s-bak-proxy'] as Map)['ssh'] as Map)['proxyId'],
+      'p-bak-auth',
+    );
 
     final sealed = await BackupV2.backup('sealed.age', 'remote-password');
     final opened = await BackupV2.open(await File(sealed).readAsBytes(), 'remote-password');
@@ -217,11 +247,21 @@ void main() {
     final fromSync = BackupV2.fromPlainBytes(await key.open(sealed: await File(synced).readAsBytes()));
     expect((fromSync.stores[Stores.sudoPassword.name] as Map?)?['s1'], 'pw');
     expect((opened.stores[Stores.sudoPassword.name] as Map?)?['s1'], 'pw');
+    final sealedProxy = opened.sshProxies['p-bak-auth'] as Map<String, dynamic>;
+    expect(sealedProxy['user'], 'alice');
+    expect(sealedProxy['pwd'], 'proxy-secret');
+    final syncedProxy = fromSync.sshProxies['p-bak-auth'] as Map<String, dynamic>;
+    expect(syncedProxy['user'], 'alice');
+    expect(syncedProxy['pwd'], 'proxy-secret');
 
     // Nor carried into one from another device's.
     final carried = await BackupV2.backup('carried.json', null, only: {SyncCategory.ai}, carry: opened);
     final clear = BackupV2.fromJsonString(await File(carried).readAsString());
     expect(clear.stores.keys, isNot(contains(Stores.sudoPassword.name)));
+    final carriedProxy = clear.sshProxies['p-bak-auth'] as Map<String, dynamic>;
+    expect(carriedProxy['host'], 'proxy.example.com');
+    expect(carriedProxy['user'], isNull);
+    expect(carriedProxy['pwd'], isNull);
   });
 
   test('a sync nobody waits for handles its own network failure', () async {

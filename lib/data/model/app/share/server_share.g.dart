@@ -20,6 +20,9 @@ _ServerShare _$ServerShareFromJson(Map<String, dynamic> json) => _ServerShare(
   bmc: json['bmc'] == null
       ? null
       : BmcCfg.fromJson(json['bmc'] as Map<String, dynamic>),
+  proxy: json['proxy'] == null
+      ? null
+      : SshProxy.fromJson(json['proxy'] as Map<String, dynamic>),
   expiresAt: (json['expiresAt'] as num?)?.toInt(),
 );
 
@@ -30,5 +33,6 @@ Map<String, dynamic> _$ServerShareToJson(_ServerShare instance) =>
       'keys': instance.keys,
       'pve': instance.pve,
       'bmc': instance.bmc,
+      'proxy': instance.proxy,
       'expiresAt': instance.expiresAt,
     };

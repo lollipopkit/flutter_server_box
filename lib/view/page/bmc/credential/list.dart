@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
 import 'package:server_box/data/provider/bmc/bmc_credential.dart';
+import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/view/page/bmc/credential/edit.dart';
 
 /// The BMC accounts, and how many servers each one opens.
@@ -17,6 +18,7 @@ class BmcCredentialsListPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final creds = ref.watch(bmcCredentialProvider).creds;
+    ref.watch(serversProvider);
 
     return Scaffold(
       body: SafeArea(
@@ -28,9 +30,14 @@ class BmcCredentialsListPage extends ConsumerWidget {
                 ],
               ),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => BmcCredentialEditPage.route.go(context),
-        child: const Icon(Icons.add),
+      floatingActionButton: SafeArea(
+        top: false,
+        left: false,
+        right: false,
+        child: FloatingActionButton(
+          onPressed: () => BmcCredentialEditPage.route.go(context),
+          child: const Icon(Icons.add),
+        ),
       ),
     );
   }

@@ -20,6 +20,7 @@ import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/server_dist.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/snippet.dart';
+import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/sync_recorder.dart';
 import 'package:server_box/data/store/tables.dart';
 
@@ -50,6 +51,7 @@ abstract final class Stores {
   /// Each server's PVE configuration — a child of `server`, see [PveStore].
   static PveStore get pve => getIt<PveStore>();
   static PrivateKeyStore get key => getIt<PrivateKeyStore>();
+  static SshProxyStore get sshProxy => getIt<SshProxyStore>();
   static BmcCredentialStore get bmcCredential => getIt<BmcCredentialStore>();
   static BmcTargetStore get bmcTarget => getIt<BmcTargetStore>();
   static SnippetStore get snippet => getIt<SnippetStore>();
@@ -96,6 +98,7 @@ abstract final class Stores {
   static List<EntityStore> get _entityStores => [
     server,
     key,
+    sshProxy,
     bmcCredential,
     bmcTarget,
     snippet,
@@ -130,6 +133,7 @@ abstract final class Stores {
       () => PveStore(onServerChanged: () => server.invalidate()),
     );
     getIt.registerLazySingleton<PrivateKeyStore>(PrivateKeyStore.new);
+    getIt.registerLazySingleton<SshProxyStore>(SshProxyStore.new);
     getIt.registerLazySingleton<BmcCredentialStore>(BmcCredentialStore.new);
     getIt.registerLazySingleton<BmcTargetStore>(BmcTargetStore.new);
     getIt.registerLazySingleton<SnippetStore>(SnippetStore.new);

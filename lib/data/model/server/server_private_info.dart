@@ -18,6 +18,10 @@ part 'server_private_info.g.dart';
 enum SpiValidationError {
   jumpServerAndProxyCommandConflict,
 
+  /// [SshCredential.proxyId] cannot be combined with jump servers or
+  /// [SshCredential.proxyCommand].
+  sshProxyConflict,
+
   /// Neither [Spi.ssh] nor [Spi.monitorHttp] is configured, and the server
   /// is not [Spi.local].
   ///
@@ -238,8 +242,12 @@ extension Spix on Spi {
     final hasJumpServer = s.resolvedJumpIds.isNotEmpty;
     final proxy = s.proxyCommand;
     final hasProxyCommand = proxy != null && proxy.trim().isNotEmpty;
+    final hasProxy = s.proxyId != null && s.proxyId!.trim().isNotEmpty;
     if (hasJumpServer && hasProxyCommand) {
       return SpiValidationError.jumpServerAndProxyCommandConflict;
+    }
+    if (hasProxy && (hasJumpServer || hasProxyCommand)) {
+      return SpiValidationError.sshProxyConflict;
     }
     return null;
   }

@@ -33,6 +33,14 @@ final class SettingsNode {
   /// is signed in.
   final Widget Function()? subtitle;
 
+  /// Extra search terms for standalone embedded pages whose rows are not built
+  /// by [AppSettingsPage].
+  final String? keywords;
+
+  /// Section heading rendered above this top-level subject in the settings
+  /// menu and list.
+  final String? groupTitle;
+
   /// Whether [feature] is still in beta.
   bool get beta => feature?.beta ?? false;
 
@@ -53,6 +61,8 @@ final class SettingsNode {
     this.feature,
     this.leading,
     this.subtitle,
+    this.keywords,
+    this.groupTitle,
   }) : builder = page,
        children = const [];
 
@@ -61,6 +71,8 @@ final class SettingsNode {
     required this.title,
     required this.icon,
     required this.children,
+    this.keywords,
+    this.groupTitle,
   }) : builder = null,
        feature = null,
        leading = null,
@@ -180,12 +192,19 @@ final class SettingsList extends StatelessWidget {
         if (results case final results?)
           results
         else
-          for (final node in nodes)
+          for (final (index, node) in nodes.indexed) ...[
+            if (node.groupTitle case final groupTitle?)
+              _SettingsGroupHeading(
+                groupTitle,
+                first: index == 0,
+                compact: false,
+              ),
             _SettingsRow(
               node: node,
               onTap: () => onTap(node),
-              trailing: const Icon(Icons.chevron_right, size: 18),
+              trailing: const Icon(Icons.keyboard_arrow_right, size: 18),
             ),
+          ],
       ],
     );
   }
@@ -410,7 +429,13 @@ final class SettingsMenu extends StatelessWidget {
             key: settingsMenuKey,
             padding: const EdgeInsets.fromLTRB(9, 4, 9, 13),
             children: [
-              for (final node in nodes)
+              for (final (index, node) in nodes.indexed) ...[
+                if (node.groupTitle case final groupTitle?)
+                  _SettingsGroupHeading(
+                    groupTitle,
+                    first: index == 0,
+                    compact: true,
+                  ),
                 _SettingsMenuRow(
                   node: node,
                   // A subject is lit while what is showing is inside it, which
@@ -418,10 +443,48 @@ final class SettingsMenu extends StatelessWidget {
                   selected: node.flattened.any((e) => e.id == selectedId),
                   onTap: () => onSelect(node),
                 ),
+              ],
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+final class _SettingsGroupHeading extends StatelessWidget {
+  const _SettingsGroupHeading(
+    this.title, {
+    required this.first,
+    required this.compact,
+  });
+
+  final String title;
+  final bool first;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final bar = ComponentStyles.of(context).sidebar;
+    final color = compact
+        ? (bar.iconColor ?? scheme.outline)
+        : scheme.outline;
+    return Padding(
+      padding: compact
+          ? EdgeInsets.fromLTRB(9, first ? 4 : 14, 9, 4)
+          : EdgeInsets.fromLTRB(6, first ? 4 : 14, 6, 4),
+      child: Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: compact ? 11 : 12,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0.3,
+          color: color,
+        ),
+      ),
     );
   }
 }

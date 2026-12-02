@@ -21,6 +21,7 @@ import 'package:server_box/data/store/secret.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/snippet.dart';
+import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_records.dart';
 
@@ -35,6 +36,7 @@ void main() {
     getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
     getIt.registerSingleton<HistoryStore>(HistoryStore('history_test'));
     getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
+    getIt.registerSingleton<SshProxyStore>(SshProxyStore());
     getIt.registerSingleton<BmcCredentialStore>(BmcCredentialStore());
     getIt.registerSingleton<BmcTargetStore>(BmcTargetStore());
     getIt.registerSingleton<ServerStore>(

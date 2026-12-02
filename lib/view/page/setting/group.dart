@@ -24,7 +24,7 @@ const kSettingsGridSpacing = 9.0;
 /// So [label] is passed in by the row's own builder, from the same variable
 /// its title is built from. Writing it twice is what would go stale.
 final class SettingsRow {
-  const SettingsRow(this.label, this.build, {this.keywords});
+  const SettingsRow(this.label, this.build, {this.keywords, this.id});
 
   final String label;
 
@@ -33,6 +33,9 @@ final class SettingsRow {
   /// Anything else this row answers to — a tip, a unit, the English word for
   /// something this locale spells differently.
   final String? keywords;
+
+  /// Optional unique key when multiple rows in one animated list share [label].
+  final String? id;
 
   bool matches(String needle) =>
       label.toLowerCase().contains(needle) ||
@@ -51,7 +54,12 @@ extension SettingsRowSpecX on SettingsRowSpec {
 /// with nothing saying which of them belonged together — and the things that
 /// did belong together were behind a tile called "More".
 final class SettingsGroup {
-  const SettingsGroup(this.title, this.rows, {this.carded = true});
+  const SettingsGroup(
+    this.title,
+    this.rows, {
+    this.carded = true,
+    this.onTitleTap,
+  });
 
   final String title;
 
@@ -63,6 +71,38 @@ final class SettingsGroup {
   /// diagnostics picker is a list of cards, and a card round it is a card
   /// round cards.
   final bool carded;
+
+  /// Optional tap handler on the group heading (used by search results to jump
+  /// to the owning section).
+  final VoidCallback? onTitleTap;
+}
+
+/// Dims and blocks interaction for dependent settings rows when their parent
+/// toggle or prerequisite is off.
+final class SettingsDisabledScope extends StatelessWidget {
+  const SettingsDisabledScope({
+    super.key,
+    required this.enabled,
+    required this.child,
+  });
+
+  final bool enabled;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return ExcludeFocus(
+      excluding: !enabled,
+      child: IgnorePointer(
+        ignoring: !enabled,
+        child: AnimatedOpacity(
+          opacity: enabled ? 1.0 : 0.45,
+          duration: context.motion(Durations.short3),
+          child: Semantics(enabled: enabled, child: child),
+        ),
+      ),
+    );
+  }
 }
 
 /// A group, drawn.
@@ -103,7 +143,11 @@ final class SettingsGroupView extends StatelessWidget {
         // Four, not nothing and not the design's 17: the grid puts nine
         // between two groups and a `CardX` carries four of its own, so four
         // here is the seventeen the design draws.
-        GroupTitle(group.title, padding: const EdgeInsets.fromLTRB(3, 4, 3, 7)),
+        GroupTitle(
+          group.title,
+          onTap: group.onTitleTap,
+          padding: const EdgeInsets.fromLTRB(3, 4, 3, 7),
+        ),
         ListTileTheme.merge(
           contentPadding: _rowTheme.contentPadding,
           horizontalTitleGap: _rowTheme.horizontalTitleGap,
@@ -142,7 +186,10 @@ final class SettingsGroupView extends StatelessWidget {
         separator: separator,
         children: [
           for (final (at, row) in rows.indexed)
-            KeyedSubtree(key: ValueKey(group.rows[at].label), child: row),
+            KeyedSubtree(
+              key: ValueKey(group.rows[at].id ?? group.rows[at].label),
+              child: row,
+            ),
         ],
       );
     }

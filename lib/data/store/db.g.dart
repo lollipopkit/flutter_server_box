@@ -790,6 +790,530 @@ class BmcCredentialsCompanion extends UpdateCompanion<BmcCredentialRow> {
   }
 }
 
+class $SshProxiesTable extends SshProxies
+    with TableInfo<$SshProxiesTable, SshProxyRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SshProxiesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _revMeta = const VerificationMeta('rev');
+  @override
+  late final GeneratedColumn<int> rev = GeneratedColumn<int>(
+    'rev',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
+  );
+  static const VerificationMeta _typeMeta = const VerificationMeta('type');
+  @override
+  late final GeneratedColumn<String> type = GeneratedColumn<String>(
+    'type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _hostMeta = const VerificationMeta('host');
+  @override
+  late final GeneratedColumn<String> host = GeneratedColumn<String>(
+    'host',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _portMeta = const VerificationMeta('port');
+  @override
+  late final GeneratedColumn<int> port = GeneratedColumn<int>(
+    'port',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _userMeta = const VerificationMeta('user');
+  @override
+  late final GeneratedColumn<String> user = GeneratedColumn<String>(
+    'user',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _pwdMeta = const VerificationMeta('pwd');
+  @override
+  late final GeneratedColumn<String> pwd = GeneratedColumn<String>(
+    'pwd',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    updatedAt,
+    rev,
+    id,
+    name,
+    type,
+    host,
+    port,
+    user,
+    pwd,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'ssh_proxy';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SshProxyRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    if (data.containsKey('rev')) {
+      context.handle(
+        _revMeta,
+        rev.isAcceptableOrUnknown(data['rev']!, _revMeta),
+      );
+    }
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('type')) {
+      context.handle(
+        _typeMeta,
+        type.isAcceptableOrUnknown(data['type']!, _typeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_typeMeta);
+    }
+    if (data.containsKey('host')) {
+      context.handle(
+        _hostMeta,
+        host.isAcceptableOrUnknown(data['host']!, _hostMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_hostMeta);
+    }
+    if (data.containsKey('port')) {
+      context.handle(
+        _portMeta,
+        port.isAcceptableOrUnknown(data['port']!, _portMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_portMeta);
+    }
+    if (data.containsKey('user')) {
+      context.handle(
+        _userMeta,
+        user.isAcceptableOrUnknown(data['user']!, _userMeta),
+      );
+    }
+    if (data.containsKey('pwd')) {
+      context.handle(
+        _pwdMeta,
+        pwd.isAcceptableOrUnknown(data['pwd']!, _pwdMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SshProxyRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SshProxyRow(
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      rev: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}rev'],
+      )!,
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      type: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}type'],
+      )!,
+      host: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}host'],
+      )!,
+      port: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}port'],
+      )!,
+      user: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user'],
+      ),
+      pwd: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pwd'],
+      ),
+    );
+  }
+
+  @override
+  $SshProxiesTable createAlias(String alias) {
+    return $SshProxiesTable(attachedDatabase, alias);
+  }
+
+  @override
+  bool get withoutRowId => true;
+}
+
+class SshProxyRow extends DataClass implements Insertable<SshProxyRow> {
+  final int updatedAt;
+  final int rev;
+  final String id;
+  final String name;
+  final String type;
+  final String host;
+  final int port;
+  final String? user;
+  final String? pwd;
+  const SshProxyRow({
+    required this.updatedAt,
+    required this.rev,
+    required this.id,
+    required this.name,
+    required this.type,
+    required this.host,
+    required this.port,
+    this.user,
+    this.pwd,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['updated_at'] = Variable<int>(updatedAt);
+    map['rev'] = Variable<int>(rev);
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    map['type'] = Variable<String>(type);
+    map['host'] = Variable<String>(host);
+    map['port'] = Variable<int>(port);
+    if (!nullToAbsent || user != null) {
+      map['user'] = Variable<String>(user);
+    }
+    if (!nullToAbsent || pwd != null) {
+      map['pwd'] = Variable<String>(pwd);
+    }
+    return map;
+  }
+
+  SshProxiesCompanion toCompanion(bool nullToAbsent) {
+    return SshProxiesCompanion(
+      updatedAt: Value(updatedAt),
+      rev: Value(rev),
+      id: Value(id),
+      name: Value(name),
+      type: Value(type),
+      host: Value(host),
+      port: Value(port),
+      user: user == null && nullToAbsent ? const Value.absent() : Value(user),
+      pwd: pwd == null && nullToAbsent ? const Value.absent() : Value(pwd),
+    );
+  }
+
+  factory SshProxyRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SshProxyRow(
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+      rev: serializer.fromJson<int>(json['rev']),
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      type: serializer.fromJson<String>(json['type']),
+      host: serializer.fromJson<String>(json['host']),
+      port: serializer.fromJson<int>(json['port']),
+      user: serializer.fromJson<String?>(json['user']),
+      pwd: serializer.fromJson<String?>(json['pwd']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'updatedAt': serializer.toJson<int>(updatedAt),
+      'rev': serializer.toJson<int>(rev),
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'type': serializer.toJson<String>(type),
+      'host': serializer.toJson<String>(host),
+      'port': serializer.toJson<int>(port),
+      'user': serializer.toJson<String?>(user),
+      'pwd': serializer.toJson<String?>(pwd),
+    };
+  }
+
+  SshProxyRow copyWith({
+    int? updatedAt,
+    int? rev,
+    String? id,
+    String? name,
+    String? type,
+    String? host,
+    int? port,
+    Value<String?> user = const Value.absent(),
+    Value<String?> pwd = const Value.absent(),
+  }) => SshProxyRow(
+    updatedAt: updatedAt ?? this.updatedAt,
+    rev: rev ?? this.rev,
+    id: id ?? this.id,
+    name: name ?? this.name,
+    type: type ?? this.type,
+    host: host ?? this.host,
+    port: port ?? this.port,
+    user: user.present ? user.value : this.user,
+    pwd: pwd.present ? pwd.value : this.pwd,
+  );
+  SshProxyRow copyWithCompanion(SshProxiesCompanion data) {
+    return SshProxyRow(
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      rev: data.rev.present ? data.rev.value : this.rev,
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      type: data.type.present ? data.type.value : this.type,
+      host: data.host.present ? data.host.value : this.host,
+      port: data.port.present ? data.port.value : this.port,
+      user: data.user.present ? data.user.value : this.user,
+      pwd: data.pwd.present ? data.pwd.value : this.pwd,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SshProxyRow(')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rev: $rev, ')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('type: $type, ')
+          ..write('host: $host, ')
+          ..write('port: $port, ')
+          ..write('user: $user, ')
+          ..write('pwd: $pwd')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(updatedAt, rev, id, name, type, host, port, user, pwd);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SshProxyRow &&
+          other.updatedAt == this.updatedAt &&
+          other.rev == this.rev &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.type == this.type &&
+          other.host == this.host &&
+          other.port == this.port &&
+          other.user == this.user &&
+          other.pwd == this.pwd);
+}
+
+class SshProxiesCompanion extends UpdateCompanion<SshProxyRow> {
+  final Value<int> updatedAt;
+  final Value<int> rev;
+  final Value<String> id;
+  final Value<String> name;
+  final Value<String> type;
+  final Value<String> host;
+  final Value<int> port;
+  final Value<String?> user;
+  final Value<String?> pwd;
+  const SshProxiesCompanion({
+    this.updatedAt = const Value.absent(),
+    this.rev = const Value.absent(),
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.type = const Value.absent(),
+    this.host = const Value.absent(),
+    this.port = const Value.absent(),
+    this.user = const Value.absent(),
+    this.pwd = const Value.absent(),
+  });
+  SshProxiesCompanion.insert({
+    this.updatedAt = const Value.absent(),
+    this.rev = const Value.absent(),
+    required String id,
+    required String name,
+    required String type,
+    required String host,
+    required int port,
+    this.user = const Value.absent(),
+    this.pwd = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       type = Value(type),
+       host = Value(host),
+       port = Value(port);
+  static Insertable<SshProxyRow> custom({
+    Expression<int>? updatedAt,
+    Expression<int>? rev,
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<String>? type,
+    Expression<String>? host,
+    Expression<int>? port,
+    Expression<String>? user,
+    Expression<String>? pwd,
+  }) {
+    return RawValuesInsertable({
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rev != null) 'rev': rev,
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (type != null) 'type': type,
+      if (host != null) 'host': host,
+      if (port != null) 'port': port,
+      if (user != null) 'user': user,
+      if (pwd != null) 'pwd': pwd,
+    });
+  }
+
+  SshProxiesCompanion copyWith({
+    Value<int>? updatedAt,
+    Value<int>? rev,
+    Value<String>? id,
+    Value<String>? name,
+    Value<String>? type,
+    Value<String>? host,
+    Value<int>? port,
+    Value<String?>? user,
+    Value<String?>? pwd,
+  }) {
+    return SshProxiesCompanion(
+      updatedAt: updatedAt ?? this.updatedAt,
+      rev: rev ?? this.rev,
+      id: id ?? this.id,
+      name: name ?? this.name,
+      type: type ?? this.type,
+      host: host ?? this.host,
+      port: port ?? this.port,
+      user: user ?? this.user,
+      pwd: pwd ?? this.pwd,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (rev.present) {
+      map['rev'] = Variable<int>(rev.value);
+    }
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (type.present) {
+      map['type'] = Variable<String>(type.value);
+    }
+    if (host.present) {
+      map['host'] = Variable<String>(host.value);
+    }
+    if (port.present) {
+      map['port'] = Variable<int>(port.value);
+    }
+    if (user.present) {
+      map['user'] = Variable<String>(user.value);
+    }
+    if (pwd.present) {
+      map['pwd'] = Variable<String>(pwd.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SshProxiesCompanion(')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rev: $rev, ')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('type: $type, ')
+          ..write('host: $host, ')
+          ..write('port: $port, ')
+          ..write('user: $user, ')
+          ..write('pwd: $pwd')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
   @override
   final GeneratedDatabase attachedDatabase;
@@ -1303,6 +1827,20 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
         type: DriftSqlType.string,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _sshProxyIdMeta = const VerificationMeta(
+    'sshProxyId',
+  );
+  @override
+  late final GeneratedColumn<String> sshProxyId = GeneratedColumn<String>(
+    'ssh_proxy_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES ssh_proxy (id) ON DELETE SET NULL',
+    ),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     updatedAt,
@@ -1349,6 +1887,7 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
     sshMoshPort,
     sshMoshServerPath,
     sshMoshPrediction,
+    sshProxyId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1696,6 +2235,15 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
         ),
       );
     }
+    if (data.containsKey('ssh_proxy_id')) {
+      context.handle(
+        _sshProxyIdMeta,
+        sshProxyId.isAcceptableOrUnknown(
+          data['ssh_proxy_id']!,
+          _sshProxyIdMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1881,6 +2429,10 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
         DriftSqlType.string,
         data['${effectivePrefix}ssh_mosh_prediction'],
       ),
+      sshProxyId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ssh_proxy_id'],
+      ),
     );
   }
 
@@ -2003,6 +2555,9 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
   final String? sshMoshPort;
   final String? sshMoshServerPath;
   final String? sshMoshPrediction;
+
+  /// [SshCredential.proxyId]. Last, for the reason [diskCountsNetwork] is.
+  final String? sshProxyId;
   const ServerRow({
     required this.updatedAt,
     required this.rev,
@@ -2048,6 +2603,7 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     this.sshMoshPort,
     this.sshMoshServerPath,
     this.sshMoshPrediction,
+    this.sshProxyId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2160,6 +2716,9 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     if (!nullToAbsent || sshMoshPrediction != null) {
       map['ssh_mosh_prediction'] = Variable<String>(sshMoshPrediction);
     }
+    if (!nullToAbsent || sshProxyId != null) {
+      map['ssh_proxy_id'] = Variable<String>(sshProxyId);
+    }
     return map;
   }
 
@@ -2271,6 +2830,9 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       sshMoshPrediction: sshMoshPrediction == null && nullToAbsent
           ? const Value.absent()
           : Value(sshMoshPrediction),
+      sshProxyId: sshProxyId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sshProxyId),
     );
   }
 
@@ -2338,6 +2900,7 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       sshMoshPrediction: serializer.fromJson<String?>(
         json['sshMoshPrediction'],
       ),
+      sshProxyId: serializer.fromJson<String?>(json['sshProxyId']),
     );
   }
   @override
@@ -2390,6 +2953,7 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       'sshMoshPort': serializer.toJson<String?>(sshMoshPort),
       'sshMoshServerPath': serializer.toJson<String?>(sshMoshServerPath),
       'sshMoshPrediction': serializer.toJson<String?>(sshMoshPrediction),
+      'sshProxyId': serializer.toJson<String?>(sshProxyId),
     };
   }
 
@@ -2438,6 +3002,7 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     Value<String?> sshMoshPort = const Value.absent(),
     Value<String?> sshMoshServerPath = const Value.absent(),
     Value<String?> sshMoshPrediction = const Value.absent(),
+    Value<String?> sshProxyId = const Value.absent(),
   }) => ServerRow(
     updatedAt: updatedAt ?? this.updatedAt,
     rev: rev ?? this.rev,
@@ -2506,6 +3071,7 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     sshMoshPrediction: sshMoshPrediction.present
         ? sshMoshPrediction.value
         : this.sshMoshPrediction,
+    sshProxyId: sshProxyId.present ? sshProxyId.value : this.sshProxyId,
   );
   ServerRow copyWithCompanion(ServersCompanion data) {
     return ServerRow(
@@ -2605,6 +3171,9 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       sshMoshPrediction: data.sshMoshPrediction.present
           ? data.sshMoshPrediction.value
           : this.sshMoshPrediction,
+      sshProxyId: data.sshProxyId.present
+          ? data.sshProxyId.value
+          : this.sshProxyId,
     );
   }
 
@@ -2654,7 +3223,8 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
           ..write('sshMoshEnabled: $sshMoshEnabled, ')
           ..write('sshMoshPort: $sshMoshPort, ')
           ..write('sshMoshServerPath: $sshMoshServerPath, ')
-          ..write('sshMoshPrediction: $sshMoshPrediction')
+          ..write('sshMoshPrediction: $sshMoshPrediction, ')
+          ..write('sshProxyId: $sshProxyId')
           ..write(')'))
         .toString();
   }
@@ -2705,6 +3275,7 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     sshMoshPort,
     sshMoshServerPath,
     sshMoshPrediction,
+    sshProxyId,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -2753,7 +3324,8 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
           other.sshMoshEnabled == this.sshMoshEnabled &&
           other.sshMoshPort == this.sshMoshPort &&
           other.sshMoshServerPath == this.sshMoshServerPath &&
-          other.sshMoshPrediction == this.sshMoshPrediction);
+          other.sshMoshPrediction == this.sshMoshPrediction &&
+          other.sshProxyId == this.sshProxyId);
 }
 
 class ServersCompanion extends UpdateCompanion<ServerRow> {
@@ -2801,6 +3373,7 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
   final Value<String?> sshMoshPort;
   final Value<String?> sshMoshServerPath;
   final Value<String?> sshMoshPrediction;
+  final Value<String?> sshProxyId;
   const ServersCompanion({
     this.updatedAt = const Value.absent(),
     this.rev = const Value.absent(),
@@ -2846,6 +3419,7 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     this.sshMoshPort = const Value.absent(),
     this.sshMoshServerPath = const Value.absent(),
     this.sshMoshPrediction = const Value.absent(),
+    this.sshProxyId = const Value.absent(),
   });
   ServersCompanion.insert({
     this.updatedAt = const Value.absent(),
@@ -2892,6 +3466,7 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     this.sshMoshPort = const Value.absent(),
     this.sshMoshServerPath = const Value.absent(),
     this.sshMoshPrediction = const Value.absent(),
+    this.sshProxyId = const Value.absent(),
   }) : id = Value(id),
        name = Value(name);
   static Insertable<ServerRow> custom({
@@ -2939,6 +3514,7 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     Expression<String>? sshMoshPort,
     Expression<String>? sshMoshServerPath,
     Expression<String>? sshMoshPrediction,
+    Expression<String>? sshProxyId,
   }) {
     return RawValuesInsertable({
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -2988,6 +3564,7 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
       if (sshMoshPort != null) 'ssh_mosh_port': sshMoshPort,
       if (sshMoshServerPath != null) 'ssh_mosh_server_path': sshMoshServerPath,
       if (sshMoshPrediction != null) 'ssh_mosh_prediction': sshMoshPrediction,
+      if (sshProxyId != null) 'ssh_proxy_id': sshProxyId,
     });
   }
 
@@ -3036,6 +3613,7 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     Value<String?>? sshMoshPort,
     Value<String?>? sshMoshServerPath,
     Value<String?>? sshMoshPrediction,
+    Value<String?>? sshProxyId,
   }) {
     return ServersCompanion(
       updatedAt: updatedAt ?? this.updatedAt,
@@ -3083,6 +3661,7 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
       sshMoshPort: sshMoshPort ?? this.sshMoshPort,
       sshMoshServerPath: sshMoshServerPath ?? this.sshMoshServerPath,
       sshMoshPrediction: sshMoshPrediction ?? this.sshMoshPrediction,
+      sshProxyId: sshProxyId ?? this.sshProxyId,
     );
   }
 
@@ -3227,6 +3806,9 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     if (sshMoshPrediction.present) {
       map['ssh_mosh_prediction'] = Variable<String>(sshMoshPrediction.value);
     }
+    if (sshProxyId.present) {
+      map['ssh_proxy_id'] = Variable<String>(sshProxyId.value);
+    }
     return map;
   }
 
@@ -3276,7 +3858,8 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
           ..write('sshMoshEnabled: $sshMoshEnabled, ')
           ..write('sshMoshPort: $sshMoshPort, ')
           ..write('sshMoshServerPath: $sshMoshServerPath, ')
-          ..write('sshMoshPrediction: $sshMoshPrediction')
+          ..write('sshMoshPrediction: $sshMoshPrediction, ')
+          ..write('sshProxyId: $sshProxyId')
           ..write(')'))
         .toString();
   }
@@ -11235,6 +11818,7 @@ abstract class _$AppDb extends GeneratedDatabase {
   $AppDbManager get managers => $AppDbManager(this);
   late final $PrivateKeysTable privateKeys = $PrivateKeysTable(this);
   late final $BmcCredentialsTable bmcCredentials = $BmcCredentialsTable(this);
+  late final $SshProxiesTable sshProxies = $SshProxiesTable(this);
   late final $ServersTable servers = $ServersTable(this);
   late final $ServerTagsTable serverTags = $ServerTagsTable(this);
   late final $ServerEnvsTable serverEnvs = $ServerEnvsTable(this);
@@ -11273,6 +11857,7 @@ abstract class _$AppDb extends GeneratedDatabase {
   List<DatabaseSchemaEntity> get allSchemaEntities => [
     privateKeys,
     bmcCredentials,
+    sshProxies,
     servers,
     serverTags,
     serverEnvs,
@@ -11304,6 +11889,13 @@ abstract class _$AppDb extends GeneratedDatabase {
     WritePropagation(
       on: TableUpdateQuery.onTableName(
         'private_key',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('server', kind: UpdateKind.update)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'ssh_proxy',
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('server', kind: UpdateKind.update)],
@@ -12199,6 +12791,377 @@ typedef $$BmcCredentialsTableProcessedTableManager =
       BmcCredentialRow,
       PrefetchHooks Function({bool bmcTargetsRefs})
     >;
+typedef $$SshProxiesTableCreateCompanionBuilder = SshProxiesCompanion Function({
+  Value<int> updatedAt,
+  Value<int> rev,
+  required String id,
+  required String name,
+  required String type,
+  required String host,
+  required int port,
+  Value<String?> user,
+  Value<String?> pwd,
+});
+typedef $$SshProxiesTableUpdateCompanionBuilder = SshProxiesCompanion Function({
+  Value<int> updatedAt,
+  Value<int> rev,
+  Value<String> id,
+  Value<String> name,
+  Value<String> type,
+  Value<String> host,
+  Value<int> port,
+  Value<String?> user,
+  Value<String?> pwd,
+});
+
+final class $$SshProxiesTableReferences
+    extends BaseReferences<_$AppDb, $SshProxiesTable, SshProxyRow> {
+  $$SshProxiesTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MultiTypedResultKey<$ServersTable, List<ServerRow>> _serversRefsTable(
+    _$AppDb db,
+  ) => MultiTypedResultKey.fromTable(
+    db.servers,
+    aliasName: 'ssh_proxy__id__server__ssh_proxy_id',
+  );
+
+  $$ServersTableProcessedTableManager get serversRefs {
+    final manager = $$ServersTableTableManager(
+      $_db,
+      $_db.servers,
+    ).filter((f) => f.sshProxyId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_serversRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$SshProxiesTableFilterComposer
+    extends Composer<_$AppDb, $SshProxiesTable> {
+  $$SshProxiesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get rev => $composableBuilder(
+    column: $table.rev,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get type => $composableBuilder(
+    column: $table.type,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get host => $composableBuilder(
+    column: $table.host,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get port => $composableBuilder(
+    column: $table.port,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get user => $composableBuilder(
+    column: $table.user,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pwd => $composableBuilder(
+    column: $table.pwd,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> serversRefs(
+    Expression<bool> Function($$ServersTableFilterComposer f) f,
+  ) {
+    final $$ServersTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.servers,
+      getReferencedColumn: (t) => t.sshProxyId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServersTableFilterComposer(
+            $db: $db,
+            $table: $db.servers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$SshProxiesTableOrderingComposer
+    extends Composer<_$AppDb, $SshProxiesTable> {
+  $$SshProxiesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get rev => $composableBuilder(
+    column: $table.rev,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get type => $composableBuilder(
+    column: $table.type,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get host => $composableBuilder(
+    column: $table.host,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get port => $composableBuilder(
+    column: $table.port,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get user => $composableBuilder(
+    column: $table.user,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pwd => $composableBuilder(
+    column: $table.pwd,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SshProxiesTableAnnotationComposer
+    extends Composer<_$AppDb, $SshProxiesTable> {
+  $$SshProxiesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<int> get rev =>
+      $composableBuilder(column: $table.rev, builder: (column) => column);
+
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get type =>
+      $composableBuilder(column: $table.type, builder: (column) => column);
+
+  GeneratedColumn<String> get host =>
+      $composableBuilder(column: $table.host, builder: (column) => column);
+
+  GeneratedColumn<int> get port =>
+      $composableBuilder(column: $table.port, builder: (column) => column);
+
+  GeneratedColumn<String> get user =>
+      $composableBuilder(column: $table.user, builder: (column) => column);
+
+  GeneratedColumn<String> get pwd =>
+      $composableBuilder(column: $table.pwd, builder: (column) => column);
+
+  Expression<T> serversRefs<T extends Object>(
+    Expression<T> Function($$ServersTableAnnotationComposer a) f,
+  ) {
+    final $$ServersTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.servers,
+      getReferencedColumn: (t) => t.sshProxyId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ServersTableAnnotationComposer(
+            $db: $db,
+            $table: $db.servers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$SshProxiesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDb,
+          $SshProxiesTable,
+          SshProxyRow,
+          $$SshProxiesTableFilterComposer,
+          $$SshProxiesTableOrderingComposer,
+          $$SshProxiesTableAnnotationComposer,
+          $$SshProxiesTableCreateCompanionBuilder,
+          $$SshProxiesTableUpdateCompanionBuilder,
+          (SshProxyRow, $$SshProxiesTableReferences),
+          SshProxyRow,
+          PrefetchHooks Function({bool serversRefs})
+        > {
+  $$SshProxiesTableTableManager(_$AppDb db, $SshProxiesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SshProxiesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SshProxiesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SshProxiesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> updatedAt = const Value.absent(),
+                Value<int> rev = const Value.absent(),
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> type = const Value.absent(),
+                Value<String> host = const Value.absent(),
+                Value<int> port = const Value.absent(),
+                Value<String?> user = const Value.absent(),
+                Value<String?> pwd = const Value.absent(),
+              }) => SshProxiesCompanion(
+                updatedAt: updatedAt,
+                rev: rev,
+                id: id,
+                name: name,
+                type: type,
+                host: host,
+                port: port,
+                user: user,
+                pwd: pwd,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> updatedAt = const Value.absent(),
+                Value<int> rev = const Value.absent(),
+                required String id,
+                required String name,
+                required String type,
+                required String host,
+                required int port,
+                Value<String?> user = const Value.absent(),
+                Value<String?> pwd = const Value.absent(),
+              }) => SshProxiesCompanion.insert(
+                updatedAt: updatedAt,
+                rev: rev,
+                id: id,
+                name: name,
+                type: type,
+                host: host,
+                port: port,
+                user: user,
+                pwd: pwd,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SshProxiesTable, SshProxyRow>(table),
+                  $$SshProxiesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({serversRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [if (serversRefs) db.servers],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (serversRefs)
+                    await $_getPrefetchedDataByColumns<
+                      SshProxyRow,
+                      $SshProxiesTable,
+                      ServerRow,
+                      $ServersTable
+                    >(
+                      currentTable: table,
+                      referencedTable: $$SshProxiesTableReferences
+                          ._serversRefsTable(db),
+                      managerFromTypedResult: (p0) =>
+                          $$SshProxiesTableReferences(
+                            db,
+                            table,
+                            p0,
+                          ).serversRefs,
+                      currentColumn: 'id',
+                      referencedColumn: 'ssh_proxy_id',
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$SshProxiesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDb,
+      $SshProxiesTable,
+      SshProxyRow,
+      $$SshProxiesTableFilterComposer,
+      $$SshProxiesTableOrderingComposer,
+      $$SshProxiesTableAnnotationComposer,
+      $$SshProxiesTableCreateCompanionBuilder,
+      $$SshProxiesTableUpdateCompanionBuilder,
+      (SshProxyRow, $$SshProxiesTableReferences),
+      SshProxyRow,
+      PrefetchHooks Function({bool serversRefs})
+    >;
 typedef $$ServersTableCreateCompanionBuilder = ServersCompanion Function({
   Value<int> updatedAt,
   Value<int> rev,
@@ -12244,6 +13207,7 @@ typedef $$ServersTableCreateCompanionBuilder = ServersCompanion Function({
   Value<String?> sshMoshPort,
   Value<String?> sshMoshServerPath,
   Value<String?> sshMoshPrediction,
+  Value<String?> sshProxyId,
 });
 typedef $$ServersTableUpdateCompanionBuilder = ServersCompanion Function({
   Value<int> updatedAt,
@@ -12290,6 +13254,7 @@ typedef $$ServersTableUpdateCompanionBuilder = ServersCompanion Function({
   Value<String?> sshMoshPort,
   Value<String?> sshMoshServerPath,
   Value<String?> sshMoshPrediction,
+  Value<String?> sshProxyId,
 });
 
 final class $$ServersTableReferences
@@ -12307,6 +13272,23 @@ final class $$ServersTableReferences
       $_db.privateKeys,
     ).filter((f) => f.id.sqlEquals($_column));
     final item = $_typedResult.readTableOrNull(_sshKeyIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $SshProxiesTable _sshProxyIdTable(_$AppDb db) =>
+      db.sshProxies.createAlias('server__ssh_proxy_id__ssh_proxy__id');
+
+  $$SshProxiesTableProcessedTableManager? get sshProxyId {
+    final $_column = $_itemColumn<String>('ssh_proxy_id');
+    if ($_column == null) return null;
+    final manager = $$SshProxiesTableTableManager(
+      $_db,
+      $_db.sshProxies,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_sshProxyIdTable($_db));
     if (item == null) return manager;
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: [item]),
@@ -12859,6 +13841,29 @@ class $$ServersTableFilterComposer extends Composer<_$AppDb, $ServersTable> {
           }) => $$PrivateKeysTableFilterComposer(
             $db: $db,
             $table: $db.privateKeys,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$SshProxiesTableFilterComposer get sshProxyId {
+    final $$SshProxiesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sshProxyId,
+      referencedTable: $db.sshProxies,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SshProxiesTableFilterComposer(
+            $db: $db,
+            $table: $db.sshProxies,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -13515,6 +14520,29 @@ class $$ServersTableOrderingComposer extends Composer<_$AppDb, $ServersTable> {
     );
     return composer;
   }
+
+  $$SshProxiesTableOrderingComposer get sshProxyId {
+    final $$SshProxiesTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sshProxyId,
+      referencedTable: $db.sshProxies,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SshProxiesTableOrderingComposer(
+            $db: $db,
+            $table: $db.sshProxies,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$ServersTableAnnotationComposer
@@ -13721,6 +14749,29 @@ class $$ServersTableAnnotationComposer
           }) => $$PrivateKeysTableAnnotationComposer(
             $db: $db,
             $table: $db.privateKeys,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$SshProxiesTableAnnotationComposer get sshProxyId {
+    final $$SshProxiesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sshProxyId,
+      referencedTable: $db.sshProxies,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SshProxiesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.sshProxies,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -14150,6 +15201,7 @@ class $$ServersTableTableManager
           ServerRow,
           PrefetchHooks Function({
             bool sshKeyId,
+            bool sshProxyId,
             bool serverTagsRefs,
             bool serverEnvsRefs,
             bool serverIdentityFilesRefs,
@@ -14225,6 +15277,7 @@ class $$ServersTableTableManager
                 Value<String?> sshMoshPort = const Value.absent(),
                 Value<String?> sshMoshServerPath = const Value.absent(),
                 Value<String?> sshMoshPrediction = const Value.absent(),
+                Value<String?> sshProxyId = const Value.absent(),
               }) => ServersCompanion(
                 updatedAt: updatedAt,
                 rev: rev,
@@ -14270,6 +15323,7 @@ class $$ServersTableTableManager
                 sshMoshPort: sshMoshPort,
                 sshMoshServerPath: sshMoshServerPath,
                 sshMoshPrediction: sshMoshPrediction,
+                sshProxyId: sshProxyId,
               ),
           createCompanionCallback:
               ({
@@ -14317,6 +15371,7 @@ class $$ServersTableTableManager
                 Value<String?> sshMoshPort = const Value.absent(),
                 Value<String?> sshMoshServerPath = const Value.absent(),
                 Value<String?> sshMoshPrediction = const Value.absent(),
+                Value<String?> sshProxyId = const Value.absent(),
               }) => ServersCompanion.insert(
                 updatedAt: updatedAt,
                 rev: rev,
@@ -14362,6 +15417,7 @@ class $$ServersTableTableManager
                 sshMoshPort: sshMoshPort,
                 sshMoshServerPath: sshMoshServerPath,
                 sshMoshPrediction: sshMoshPrediction,
+                sshProxyId: sshProxyId,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -14374,6 +15430,7 @@ class $$ServersTableTableManager
           prefetchHooksCallback:
               ({
                 sshKeyId = false,
+                sshProxyId = false,
                 serverTagsRefs = false,
                 serverEnvsRefs = false,
                 serverIdentityFilesRefs = false,
@@ -14435,6 +15492,17 @@ class $$ServersTableTableManager
                                 ._sshKeyIdTable(db),
                             referencedColumn: $$ServersTableReferences
                                 ._sshKeyIdTable(db)
+                                .id,
+                          ) as T;
+                        }
+                        if (sshProxyId) {
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.sshProxyId,
+                            referencedTable: $$ServersTableReferences
+                                ._sshProxyIdTable(db),
+                            referencedColumn: $$ServersTableReferences
+                                ._sshProxyIdTable(db)
                                 .id,
                           ) as T;
                         }
@@ -14785,6 +15853,7 @@ typedef $$ServersTableProcessedTableManager =
       ServerRow,
       PrefetchHooks Function({
         bool sshKeyId,
+        bool sshProxyId,
         bool serverTagsRefs,
         bool serverEnvsRefs,
         bool serverIdentityFilesRefs,
@@ -22111,6 +23180,8 @@ class $AppDbManager {
       $$PrivateKeysTableTableManager(_db, _db.privateKeys);
   $$BmcCredentialsTableTableManager get bmcCredentials =>
       $$BmcCredentialsTableTableManager(_db, _db.bmcCredentials);
+  $$SshProxiesTableTableManager get sshProxies =>
+      $$SshProxiesTableTableManager(_db, _db.sshProxies);
   $$ServersTableTableManager get servers =>
       $$ServersTableTableManager(_db, _db.servers);
   $$ServerTagsTableTableManager get serverTags =>

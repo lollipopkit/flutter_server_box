@@ -20,16 +20,6 @@ extension AiSettingEntries on AppSettingsHost {
       SettingsGroup(libL10n.general, [
         _buildAgentProviders(l10n),
         _buildAgentTools(l10n),
-        SettingsRow(
-          l10n.appMcpServer,
-          () => ListTile(
-            leading: const Icon(Icons.dns_outlined),
-            title: Text(l10n.appMcpServer),
-            trailing: const Icon(Icons.keyboard_arrow_right),
-            onTap: openMcpSettings,
-          ),
-          keywords: 'MCP server token HTTP',
-        ),
         _buildAgentSkills(l10n),
       ]),
       SettingsGroup(l10n.agentPermissions, [
@@ -52,8 +42,7 @@ extension AiSettingEntries on AppSettingsHost {
       label,
       () => ListTile(
         leading: const Icon(Icons.hub_outlined),
-        title: Text(label),
-        subtitle: Text(l10n.agentProvidersTip, style: UIs.textGrey),
+        title: TipText(label, l10n.agentProvidersTip),
         trailing: const Icon(Icons.keyboard_arrow_right),
         onTap: () => AgentProvidersPage.route.go(context),
       ),
@@ -67,8 +56,7 @@ extension AiSettingEntries on AppSettingsHost {
       label,
       () => ListTile(
         leading: const Icon(Icons.handyman_outlined),
-        title: Text(label),
-        subtitle: Text(l10n.agentToolsTip, style: UIs.textGrey),
+        title: TipText(label, l10n.agentToolsTip),
         trailing: const Icon(Icons.keyboard_arrow_right),
         onTap: () => AgentToolsPage.route.go(context),
       ),
@@ -82,8 +70,7 @@ extension AiSettingEntries on AppSettingsHost {
       label,
       () => ListTile(
         leading: const Icon(Icons.auto_stories_outlined),
-        title: Text(label),
-        subtitle: Text(l10n.agentSkillsTip, style: UIs.textGrey),
+        title: TipText(label, l10n.agentSkillsTip),
         trailing: const Icon(Icons.keyboard_arrow_right),
         onTap: () => AgentSkillsPage.route.go(context),
       ),

@@ -58,6 +58,7 @@ extension _SettingsLayout on _SettingsPageState {
               query: _query,
               pages: hits,
               onPage: _onHit,
+              onSection: (section) => _onSectionJump(section, nodes),
             ),
           )
         : null;

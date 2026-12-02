@@ -280,6 +280,10 @@ abstract class EntityStore<T extends Object> {
     if (notify) invalidate();
   }
 
+  /// Hook run synchronously inside [clear]'s transaction right after rows are
+  /// deleted, so subclasses can clean up auxiliary state atomically.
+  void onClearedInTransaction() {}
+
   /// `Future<bool>` to match `SqliteStore.clear`, which callers guard on: a
   /// store is a store at the call site, whichever shape backs it. Failure is a
   /// throw, so this only ever answers true.
@@ -289,6 +293,7 @@ abstract class EntityStore<T extends Object> {
         synced.tombstone(id);
       }
       db.execute('DELETE FROM $table;');
+      onClearedInTransaction();
     });
     invalidate();
     return true;
@@ -319,6 +324,21 @@ abstract class EntityStore<T extends Object> {
     ))
       row['row_id'] as String: row['deleted_at'] as int? ?? 0,
   };
+
+  /// IDs currently recorded in `tombstone` for this table.
+  Set<String> get tombstonedIds {
+    try {
+      return {
+        for (final row in db.select(
+          'SELECT row_id FROM tombstone WHERE tbl = ?;',
+          [table],
+        ))
+          if (row['row_id'] case final String id when id.isNotEmpty) id,
+      };
+    } on SqliteException {
+      return const {};
+    }
+  }
 
   /// Everything this store holds, in the shape a backup carries.
   ///
@@ -355,7 +375,7 @@ abstract class EntityStore<T extends Object> {
     Set<String>? appliedIds,
     bool byName = true,
   }) {
-    final incoming = _timestampsOf(backupData[lastModKey]);
+    final incoming = parseTimestamps(backupData[lastModKey]);
     final current = timestamps;
     final records = backupData.keys
         .where((k) => !k.startsWith(StoreDefaults.prefixKey))
@@ -433,6 +453,15 @@ abstract class EntityStore<T extends Object> {
             }
           }
           db.execute('DELETE FROM $table WHERE $idColumn = ?;', [id]);
+          if (table == 'server') {
+            try {
+              db.execute('DELETE FROM sync_state WHERE k = ?;', [
+                'pending_link:server_proxy:$id',
+              ]);
+            } on SqliteException {
+              // Older migration fixtures may not have `sync_state` yet.
+            }
+          }
           if (table == 'private_key') {
             db.execute(
               'UPDATE server SET ssh_key_id = ('
@@ -512,6 +541,7 @@ abstract class EntityStore<T extends Object> {
         synced.tombstone(id);
       }
       db.execute('DELETE FROM $table;');
+      onClearedInTransaction();
       final written = <T>[];
       for (final item in items) {
         final resolved = reconcile(item);
@@ -528,7 +558,9 @@ abstract class EntityStore<T extends Object> {
     return true;
   }
 
-  static Map<String, int> _timestampsOf(Object? raw) {
+  /// Parses a store's `lastModKey` map using the exact integer-only rule
+  /// applied by [merge], so backup planners and merges always agree on winners.
+  static Map<String, int> parseTimestamps(Object? raw) {
     final decoded = raw is String ? _tryDecode(raw) : raw;
     if (decoded is! Map) return const {};
     return {

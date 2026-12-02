@@ -11,6 +11,7 @@ import 'package:server_box/data/model/bmc/bmc_cfg.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 
 /// How a share payload is carried to the other device.
@@ -396,7 +397,11 @@ abstract final class ServerShareCodec {
 
 /// What installing a payload did.
 final class ServerShareResult {
-  const ServerShareResult({required this.spi, required this.addedKeys});
+  const ServerShareResult({
+    required this.spi,
+    required this.addedKeys,
+    this.addedProxy,
+  });
 
   /// The server as it was actually written, with its id, name and key
   /// reference resolved against what was already here.
@@ -405,6 +410,10 @@ final class ServerShareResult {
   /// Keys this added. Empty when the payload carried one the device already
   /// had, which is what re-importing the same share does.
   final List<PrivateKeyInfo> addedKeys;
+
+  /// Proxy this added, or null when no proxy was carried or an identical one
+  /// already existed locally.
+  final SshProxy? addedProxy;
 }
 
 /// Writes a decoded payload into the local stores.
@@ -442,8 +451,17 @@ abstract final class ServerShareInstaller {
   ///
   /// One unit: a payload whose server is rejected must not leave its key
   /// behind, which is a credential the user never agreed to hold.
-  static ServerShareResult install(ServerShare share) =>
-      SqliteStore.transact(() => _install(share));
+  static ServerShareResult install(ServerShare share) {
+    try {
+      return SqliteStore.transact(() => _install(share));
+    } catch (_) {
+      // Drop any in-memory caches populated before the transaction rolled back.
+      Stores.key.dropCache();
+      Stores.sshProxy.dropCache();
+      Stores.server.dropCache();
+      rethrow;
+    }
+  }
 
   static ServerShareResult _install(ServerShare share) {
     final added = <PrivateKeyInfo>[];
@@ -452,6 +470,17 @@ abstract final class ServerShareInstaller {
       final (id, isNew) = _installKey(key);
       keyIds[key.id] = id;
       if (isNew) added.add(key.copyWith(id: id));
+    }
+
+    SshProxy? addedProxy;
+    String? mappedProxyId;
+    final incomingProxy = share.proxy;
+    if (incomingProxy != null && incomingProxy.isComplete) {
+      final (written, isNew) = _installProxy(incomingProxy);
+      mappedProxyId = written.id;
+      if (isNew) {
+        addedProxy = written;
+      }
     }
 
     var spi = share.spi;
@@ -469,6 +498,12 @@ abstract final class ServerShareInstaller {
           keyId: () => mapped.firstOrNull,
           keyIds: () => mapped.isEmpty ? null : mapped,
         ),
+      );
+    }
+    if (spi.ssh != null &&
+        (spi.ssh!.proxyId != null || mappedProxyId != null)) {
+      spi = spi.copyWith(
+        ssh: spi.ssh!.copyWith(proxyId: () => mappedProxyId),
       );
     }
 
@@ -504,7 +539,31 @@ abstract final class ServerShareInstaller {
         ),
       );
     }
-    return ServerShareResult(spi: spi, addedKeys: added);
+    return ServerShareResult(
+      spi: spi,
+      addedKeys: added,
+      addedProxy: addedProxy,
+    );
+  }
+
+  /// Installs [incoming] into [Stores.sshProxy] or reuses an identical local
+  /// proxy without overwriting another proxy that merely shares the same name.
+  static (SshProxy proxy, bool isNew) _installProxy(SshProxy incoming) {
+    final existing = Stores.sshProxy.fetch();
+    final same = existing.firstWhereOrNull((e) => e.sameTargetAs(incoming));
+    if (same != null) return (same, false);
+
+    final names = existing.map((e) => e.name).toSet();
+    final name = ServerDeduplication.uniqueName(
+      incoming.name.trim(),
+      taken: names.contains,
+    );
+    final id = incoming.id.isEmpty || existing.any((e) => e.id == incoming.id)
+        ? ShortId.generate()
+        : incoming.id;
+    final saved = incoming.copyWith(id: id, name: name);
+    Stores.sshProxy.put(saved);
+    return (saved, true);
   }
 
   /// Returns the id to point the server at, and whether a row was written.

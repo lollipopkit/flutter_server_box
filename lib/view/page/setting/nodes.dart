@@ -18,6 +18,7 @@ import 'package:server_box/view/page/setting/platform/ios.dart';
 import 'package:server_box/view/page/setting/seq/known_hosts.dart';
 import 'package:server_box/view/page/setting/seq/srv_orders.dart';
 import 'package:server_box/view/page/setting/seq/virtual_key.dart';
+import 'package:server_box/view/page/ssh/proxy/list.dart';
 
 /// The menu, built here because every title comes from the l10n of the
 /// moment. A group with settings of its own carries them in a leaf under
@@ -43,6 +44,7 @@ List<SettingsNode> buildSettingsNodes() {
       id: 'app',
       title: libL10n.app,
       icon: Icons.tune,
+      groupTitle: l10n.settingsGroupPreferences,
       children: [
         SettingsNode.leaf(
           id: 'app.setting',
@@ -50,10 +52,7 @@ List<SettingsNode> buildSettingsNodes() {
           icon: Icons.settings_outlined,
           page: () => const AppSettingsPage(section: SettingsSection.app),
         ),
-        // Theme and font are one page: both say what the app looks like, and
-        // which font it draws in is as much a part of that as which colour. As
-        // two leaves they were two pages that each held a group the other's
-        // name would have covered.
+        // Theme, font, and full-screen display are one appearance page.
         SettingsNode.leaf(
           id: 'app.appearance',
           title: libL10n.appearanceSettings,
@@ -73,12 +72,14 @@ List<SettingsNode> buildSettingsNodes() {
           id: 'app.homeTabs',
           title: l10n.homeTabs,
           icon: Icons.tab_outlined,
+          keywords: 'tabs navigation bar rail bottom',
           page: () => const HomeTabsConfigPage(embedded: true),
         ),
         SettingsNode.leaf(
           id: 'app.keybindings',
           title: l10n.keybindings,
           icon: Icons.keyboard_outlined,
+          keywords: 'shortcut hotkey keyboard',
           page: () => const KeybindingsPage(embedded: true),
         ),
         if (isIOS)
@@ -86,6 +87,7 @@ List<SettingsNode> buildSettingsNodes() {
             id: 'app.ios',
             title: 'iOS',
             icon: MingCute.apple_fill,
+            keywords: 'live activity watch widget push token apns',
             page: () => const IosSettingsPage(embedded: true),
           ),
         // Named after the desktop it is running on, like the iOS page above:
@@ -95,24 +97,30 @@ List<SettingsNode> buildSettingsNodes() {
             id: 'app.desktop',
             title: DesktopSettingsPage.platformName,
             icon: DesktopSettingsPage.platformIcon,
+            keywords: 'tray status icon menu bar chart compact',
             page: () => const DesktopSettingsPage(embedded: true),
           ),
-
-        // Full screen lets a device serve as a dedicated status display.
-        SettingsNode.leaf(
-          id: 'app.fullScreen',
-          title: l10n.fullScreen,
-          icon: Icons.fullscreen,
-          page: () =>
-              const AppSettingsPage(section: SettingsSection.fullScreen),
-        ),
       ],
     ),
-    SettingsNode.leaf(
+    SettingsNode.branch(
       id: 'ai',
       title: libL10n.ai,
       icon: Icons.auto_awesome_outlined,
-      page: () => const AppSettingsPage(section: SettingsSection.ai),
+      children: [
+        SettingsNode.leaf(
+          id: 'ai.general',
+          title: libL10n.general,
+          icon: Icons.auto_awesome_outlined,
+          page: () => const AppSettingsPage(section: SettingsSection.ai),
+        ),
+        SettingsNode.leaf(
+          id: 'ai.mcp',
+          title: l10n.appMcpServer,
+          icon: Icons.dns_outlined,
+          keywords: 'MCP server token HTTP endpoint',
+          page: () => const AppSettingsPage(section: SettingsSection.mcp),
+        ),
+      ],
     ),
     SettingsNode.branch(
       id: 'server',
@@ -132,16 +140,8 @@ List<SettingsNode> buildSettingsNodes() {
           id: 'server.order',
           title: libL10n.sequence,
           icon: Icons.sort,
+          keywords: 'order sort detail card',
           page: () => const ServerOrdersPage(embedded: true),
-        ),
-        // A server's desktop and its guests' consoles are sessions on a
-        // server: how long one stays open once it is left is set here.
-        SettingsNode.leaf(
-          id: 'server.remoteDesktop',
-          title: l10n.remoteDesktop,
-          icon: Icons.desktop_windows_outlined,
-          page: () =>
-              const AppSettingsPage(section: SettingsSection.remoteDesktop),
         ),
       ],
     ),
@@ -174,15 +174,10 @@ List<SettingsNode> buildSettingsNodes() {
             page: () => const AppSettingsPage(section: SettingsSection.linux),
           ),
         SettingsNode.leaf(
-          id: 'terminal.knownHosts',
-          title: l10n.sshKnownHostKeys,
-          icon: Icons.verified_user_outlined,
-          page: () => const KnownHostsPage(embedded: true),
-        ),
-        SettingsNode.leaf(
           id: 'terminal.virtKey',
           title: l10n.editVirtKeys,
           icon: Icons.keyboard_outlined,
+          keywords: 'virtual keys ctrl alt esc tab',
           page: () => const SSHVirtualKeySettingPage(embedded: true),
         ),
       ],
@@ -214,35 +209,62 @@ List<SettingsNode> buildSettingsNodes() {
       page: () => const AppSettingsPage(section: SettingsSection.container),
     ),
     SettingsNode.branch(
+      id: 'credentials',
+      title: l10n.settingsCredentials,
+      icon: Icons.key_outlined,
+      groupTitle: l10n.security,
+      children: [
+        SettingsNode.leaf(
+          id: 'credentials.privateKey',
+          title: l10n.privateKey,
+          icon: Icons.key_outlined,
+          keywords: 'ssh key ed25519 rsa pem passphrase',
+          page: () => const PrivateKeysListPage(),
+        ),
+        SettingsNode.leaf(
+          id: 'credentials.sshProxy',
+          title: l10n.sshProxies,
+          icon: Icons.alt_route,
+          keywords: 'socks5 http connect proxy jump',
+          page: () => const SshProxiesListPage(),
+        ),
+        SettingsNode.leaf(
+          id: 'credentials.bmcCredential',
+          title: l10n.bmcAccounts,
+          icon: Icons.developer_board,
+          keywords: 'bmc ipmi redfish account',
+          page: () => const BmcCredentialsListPage(),
+        ),
+        SettingsNode.leaf(
+          id: 'credentials.knownHosts',
+          title: l10n.sshKnownHostKeys,
+          icon: Icons.verified_user_outlined,
+          keywords: 'known_hosts fingerprint host key trust',
+          page: () => const KnownHostsPage(embedded: true),
+        ),
+      ],
+    ),
+    SettingsNode.branch(
       id: 'backup',
       title: libL10n.backup,
       icon: Icons.backup_outlined,
+      groupTitle: l10n.settingsGroupDataAbout,
       children: [
         SettingsNode.leaf(
           id: 'backup.sync',
           title: libL10n.sync,
           icon: Icons.cloud_sync_outlined,
+          keywords: 'webdav icloud sync password encrypt',
           page: () => const BackupPage(section: BackupSection.sync),
         ),
         SettingsNode.leaf(
           id: 'backup.import',
           title: libL10n.import,
           icon: Icons.file_download_outlined,
+          keywords: 'import export restore backup file',
           page: () => const BackupPage(section: BackupSection.import),
         ),
       ],
-    ),
-    SettingsNode.leaf(
-      id: 'privateKey',
-      title: l10n.privateKey,
-      icon: Icons.key_outlined,
-      page: () => const PrivateKeysListPage(),
-    ),
-    SettingsNode.leaf(
-      id: 'bmcCredential',
-      title: l10n.bmcAccounts,
-      icon: Icons.developer_board,
-      page: () => const BmcCredentialsListPage(),
     ),
     SettingsNode.leaf(
       id: 'about',

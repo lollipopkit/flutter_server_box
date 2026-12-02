@@ -34,6 +34,7 @@ abstract final class SyncedStores {
   static const roots = [
     'server',
     'private_key',
+    'ssh_proxy',
     'bmc_credential',
     'bmc_target',
     'snippet',

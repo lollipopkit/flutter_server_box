@@ -6,6 +6,7 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m045_ssh_mosh.dart';
+import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
@@ -54,6 +55,7 @@ void main() {
     SqliteDb.openInMemory();
     await createV45Server();
     await const SshMoshMigration().apply();
+    await const SshProxyMigration().apply();
 
     expect(_serverColumns(), fresh);
   });
@@ -73,6 +75,7 @@ void main() {
     );
 
     await const SshMoshMigration().apply();
+    await const SshProxyMigration().apply();
 
     final ssh = ServerStore().fetchOneRaw('s1')!.ssh!;
     expect(ssh.moshEnabled, isFalse);

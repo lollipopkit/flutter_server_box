@@ -91,6 +91,7 @@ android/app/.cxx
 
 # SQLite databases (monitor's metrics store, and anything else local)
 *.db
+!test/fixtures/schema/*.db
 *.db-shm
 *.db-wal
 *.sqlite

@@ -101,6 +101,10 @@ final class SshCredential {
   /// Ordered jump-server candidates.
   final List<String>? jumpIds;
 
+  /// Reusable SOCKS5 / HTTP CONNECT proxy (`SshProxy.id`), mutually exclusive
+  /// with [jumpIds] and [proxyCommand].
+  final String? proxyId;
+
   final String? proxyCommand;
 
   /// Which protocol carries file contents to and from this host.
@@ -158,6 +162,7 @@ final class SshCredential {
     this.controlPath,
     this.alterUrl,
     this.jumpIds,
+    this.proxyId,
     this.proxyCommand,
     this.fileTransport = SshFileTransport.sftp,
     this.allowLegacyAlgorithms = false,
@@ -327,10 +332,11 @@ final class SshCredential {
   /// Whether Mosh can be used for this host's interactive terminal.
   ///
   /// Mosh requires direct UDP connectivity to the server and therefore cannot
-  /// traverse SSH jump hosts or custom ProxyCommand streams.
+  /// traverse SSH jump hosts, proxies, or custom ProxyCommand streams.
   bool get canUseMosh =>
       moshEnabled &&
       resolvedJumpIds.isEmpty &&
+      (proxyId == null || proxyId!.trim().isEmpty) &&
       (proxyCommand == null || proxyCommand!.trim().isEmpty);
 
   SshCredential copyWith({
@@ -346,6 +352,7 @@ final class SshCredential {
     String? Function()? controlPath,
     String? Function()? alterUrl,
     List<String>? Function()? jumpIds,
+    String? Function()? proxyId,
     String? Function()? proxyCommand,
     SshFileTransport? fileTransport,
     bool? allowLegacyAlgorithms,
@@ -379,6 +386,7 @@ final class SshCredential {
       controlPath: controlPath != null ? controlPath() : this.controlPath,
       alterUrl: alterUrl != null ? alterUrl() : this.alterUrl,
       jumpIds: jumpIds != null ? jumpIds() : this.jumpIds,
+      proxyId: proxyId != null ? proxyId() : this.proxyId,
       proxyCommand: proxyCommand != null ? proxyCommand() : this.proxyCommand,
       fileTransport: fileTransport ?? this.fileTransport,
       allowLegacyAlgorithms:
@@ -405,6 +413,7 @@ final class SshCredential {
         // Asked for when a session opens, with the handler the client was
         // made with.
         forwardAgent == other.forwardAgent &&
+        proxyId == other.proxyId &&
         proxyCommand == other.proxyCommand &&
         // Changing how the socket is obtained needs a reconnect just as much
         // as changing the address does
@@ -453,6 +462,7 @@ final class SshCredential {
     // and `SshFileRef` hashes a whole `Spi`, so a transfer's identity rests on
     // this.
     Object.hashAll(resolvedJumpIds),
+    proxyId,
     proxyCommand,
     fileTransport,
     allowLegacyAlgorithms,

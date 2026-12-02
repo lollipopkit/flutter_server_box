@@ -115,6 +115,7 @@ Future<SSHClient> _connectSsh(
     creds.spi,
     privateKeysByKeyId: creds.privateKeysByKeyId,
     jumpSpisById: creds.jumpSpisById,
+    proxiesById: creds.proxiesById ?? const {},
     knownHostFingerprints: creds.knownHostFingerprints,
     hostCertAuthorities: creds.hostCertAuthorities,
     onKeyboardInteractive: (server, request) =>

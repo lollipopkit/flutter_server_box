@@ -25,8 +25,10 @@ import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/wol_cfg.dart';
 import 'package:server_box/data/res/misc.dart';
+import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m030_pve_virt.dart';
 import 'package:server_box/data/store/migrations/m043_bmc_target.dart';
@@ -35,6 +37,7 @@ import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/store_reload.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_recorder.dart';
+import 'package:server_box/data/store/sync_records.dart';
 
 part 'backup2.freezed.dart';
 part 'backup2.g.dart';
@@ -91,6 +94,10 @@ abstract class BackupV2 with _$BackupV2 implements Mergeable {
 
     /// Absent from files written before built-in RDP/VNC support.
     @Default(<String, Object?>{}) Map<String, Object?> remoteDesktopProfiles,
+
+    /// Reusable SOCKS5 / HTTP CONNECT SSH proxies (`SshProxyStore`).
+    /// Absent from files written at schema v45 and earlier.
+    @Default(<String, Object?>{}) Map<String, Object?> sshProxies,
 
     /// Same reason as [portForwards]: no file written before BMC support has
     /// one. A target whose `credId` names an account this map does not carry
@@ -159,6 +166,7 @@ abstract class BackupV2 with _$BackupV2 implements Mergeable {
       spis: Stores.server.getAllMap(),
       snippets: Stores.snippet.getAllMap(),
       keys: Stores.key.getAllMap(),
+      sshProxies: Stores.sshProxy.getAllMap(),
       bmcCredentials: Stores.bmcCredential.getAllMap(),
       bmcTargets: Stores.bmcTarget.getAllMap(),
       portForwards: Stores.portForward.getAllMap(),
@@ -216,9 +224,29 @@ abstract class BackupV2 with _$BackupV2 implements Mergeable {
     );
   }
 
+  static Map<String, Object?> _stripProxyCredentials(
+    Map<String, Object?> proxies,
+  ) => {
+    for (final e in proxies.entries)
+      if (_isInternalStoreKey(e.key))
+        e.key: e.value
+      else if (e.value is SshProxy)
+        e.key: (e.value as SshProxy).copyWith(user: () => null, pwd: () => null)
+      else if (e.value is Map)
+        e.key: {
+          for (final field in (e.value as Map).entries)
+            if (field.key != 'user' && field.key != 'pwd')
+              '${field.key}': field.value,
+        }
+      else
+        e.key: e.value,
+  };
+
   /// This backup without the stores of [SyncCategory.secrets] and
-  /// [SyncCategory.passphrases]: what a file without a password holds.
+  /// [SyncCategory.passphrases] or proxy credentials: what a file without a
+  /// password holds.
   BackupV2 withoutSecrets() => copyWith(
+    sshProxies: _stripProxyCredentials(sshProxies),
     stores: {
       for (final e in stores.entries)
         if (!const {SyncCategory.secrets, SyncCategory.passphrases}.contains(SyncCategory.of('kv:${e.key}')))
@@ -234,6 +262,7 @@ abstract class BackupV2 with _$BackupV2 implements Mergeable {
     (Stores.server.getAllMap(), spis),
     (Stores.snippet.getAllMap(), snippets),
     (Stores.key.getAllMap(), keys),
+    (Stores.sshProxy.getAllMap(), sshProxies),
     (Stores.bmcCredential.getAllMap(), bmcCredentials),
     (Stores.bmcTarget.getAllMap(), bmcTargets),
     (Stores.portForward.getAllMap(), portForwards),
@@ -441,6 +470,7 @@ abstract class BackupV2 with _$BackupV2 implements Mergeable {
     _validateRestorableStore('keys', keys);
     _validateRestorableStore('portForwards', portForwards);
     _validateRestorableStore('remoteDesktopProfiles', remoteDesktopProfiles);
+    _validateRestorableStore('sshProxies', sshProxies);
     _validateRestorableStore('bmcCredentials', bmcCredentials);
     _validateRestorableStore('bmcTargets', bmcTargets);
   }
@@ -515,6 +545,7 @@ Object? _toEncodable(Object? value) {
     // any of them threw instead of producing a file. `_$SpiToJson` emits the
     // object itself for each, so every one of them has to be named here.
     final SshCredential ssh => ssh.toJson(),
+    final SshProxy proxy => proxy.toJson(),
     final MonitorHttpCredential monitor => monitor.toJson(),
     final BmcCfg bmc => bmc.toJson(),
     final BmcTarget bmcTarget => bmcTarget.toJson(),

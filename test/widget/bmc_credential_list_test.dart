@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
 import 'package:server_box/data/provider/bmc/bmc_credential.dart';
+import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/bmc/credential/edit.dart';
 import 'package:server_box/view/page/bmc/credential/list.dart';
@@ -34,6 +35,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          serversProvider.overrideWithValue(const ServersState()),
           bmcCredentialProvider.overrideWith(
             () => _FakeBmcCredentialNotifier(
               initialCreds: creds,

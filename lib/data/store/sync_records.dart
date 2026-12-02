@@ -2,9 +2,11 @@ import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/ssh/key_passphrase.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/benchmark.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/picked_files.dart';
+import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/store_reload.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_skills.dart';
@@ -59,7 +61,9 @@ abstract final class ServerSyncRecords {
     }
     final bmcCreds = written.contains(Stores.bmcCredential.table);
     final bmcTargets = written.contains(Stores.bmcTarget.table);
+    final sshProxies = written.contains(Stores.sshProxy.table);
     if (bmcCreds) Stores.bmcCredential.invalidate();
+    if (sshProxies) Stores.sshProxy.invalidate();
     if (servers) {
       Stores.server.invalidate();
       // A server's delete cascades or unlinks these rows.
@@ -68,9 +72,9 @@ abstract final class ServerSyncRecords {
       Stores.snippet.invalidate();
       Stores.pve.invalidate();
       Stores.bmcTarget.invalidate();
-    } else if (keys) {
-      // A deleted private key cascades out of `server_key` and updates
-      // `server.ssh_key_id`.
+    } else if (keys || sshProxies) {
+      // A deleted private key or proxy cascades/unlinks `server_key`,
+      // `server.ssh_key_id`, or `server.ssh_proxy_id`.
       Stores.server.invalidate();
     }
     if (bmcTargets || bmcCreds) Stores.bmcTarget.invalidate();
@@ -79,9 +83,10 @@ abstract final class ServerSyncRecords {
     if (written.contains(Stores.remoteDesktop.table)) Stores.remoteDesktop.invalidate();
     StoreReload.after({
       if (servers) ...{ReloadedStore.servers, ReloadedStore.containers},
-      if (!servers && keys) ReloadedStore.servers,
+      if (!servers && (keys || sshProxies)) ReloadedStore.servers,
       if (written.contains(Stores.snippet.table)) ReloadedStore.snippets,
       if (keys) ReloadedStore.keys,
+      if (sshProxies) ReloadedStore.sshProxies,
       if (bmcCreds) ReloadedStore.bmcCredentials,
       if (bmcTargets || servers || bmcCreds) ReloadedStore.bmcTargets,
     });
@@ -136,20 +141,89 @@ final class EntityRecords implements SyncTableRecords {
     _keysBefore = ops.any((op) => op.c == Stores.key.table) ? [for (final k in Stores.key.fetch()) k.key] : null;
     final touched = <EntityStore>{};
     final linked = <(EntityStore, Object, String)>[];
+    var proxiesChanged = false;
+    final deletedProxyIds = <String>{};
+    final retainedProxyLinks = <String, String>{};
+    final serversTouchedInBatch = <String>{};
     for (final op in ops) {
       final store = entities[op.c];
       if (store == null) continue;
       touched.add(store);
+      if (store == Stores.sshProxy) {
+        if (op.d != null) {
+          proxiesChanged = true;
+        } else {
+          final aliased = _aliasOf(op.c, op.id);
+          final canonicalId = aliased ?? op.id;
+          deletedProxyIds.add(op.id);
+          if (aliased != null) deletedProxyIds.add(aliased);
+          // Snapshot linked servers before DELETE triggers ON DELETE SET NULL,
+          // so a surviving canonical proxy in the same batch can restore links
+          // for servers whose routes were not changed by this batch.
+          for (final row in Stores.server.db.select(
+            'SELECT id FROM server WHERE ssh_proxy_id = ?;',
+            [canonicalId],
+          )) {
+            retainedProxyLinks.putIfAbsent(
+              row['id'] as String,
+              () => canonicalId,
+            );
+          }
+        }
+      }
       SyncRecorder.receiving(op.h, () {
         final item = _entity(store, op);
+        if (store == Stores.server && (op.d == null || item != null)) {
+          serversTouchedInBatch.add(_aliasOf(op.c, op.id) ?? op.id);
+        }
         if (item != null) linked.add((store, item, op.h));
       });
     }
     // Once every row exists, so a reference to one written later in the same
-    // ops still lands (a jump server or private key).
+    // ops still lands (a jump server, private key, or aliased SSH proxy).
     for (final (store, item, h) in linked) {
-      SyncRecorder.receiving(h, () => store.writeLinks(item));
+      final linkItem = store == Stores.server
+          ? _resolveServerProxyLink(item as Spi, h)
+          : item;
+      SyncRecorder.receiving(h, () => store.writeLinks(linkItem));
       store.dropCache();
+    }
+    var serverLinksChanged = false;
+    if (retainedProxyLinks.isNotEmpty) {
+      // ON DELETE SET NULL already modified server rows; invalidate cache even
+      // when deletion is final.
+      serverLinksChanged = true;
+      for (final MapEntry(key: serverId, value: proxyId)
+          in retainedProxyLinks.entries) {
+        if (serversTouchedInBatch.contains(serverId)) continue;
+        final proxyExists = Stores.sshProxy.db.select(
+          'SELECT 1 FROM ssh_proxy WHERE id = ?;',
+          [proxyId],
+        ).isNotEmpty;
+        if (!proxyExists) continue;
+        final serverRows = Stores.server.db.select(
+          'SELECT ssh_proxy_id FROM server WHERE id = ?;',
+          [serverId],
+        );
+        if (serverRows.isNotEmpty &&
+            serverRows.single['ssh_proxy_id'] == null) {
+          Stores.server.db.execute(
+            'UPDATE server SET ssh_proxy_id = ? WHERE id = ?;',
+            [proxyId, serverId],
+          );
+        }
+      }
+    }
+    if (proxiesChanged && resolvePendingServerProxies()) {
+      serverLinksChanged = true;
+    }
+    if (deletedProxyIds.isNotEmpty &&
+        _clearPendingServersForDeletedProxies(deletedProxyIds)) {
+      serverLinksChanged = true;
+    }
+    if (serverLinksChanged) {
+      Stores.server.dropCache();
+      touched.add(Stores.server);
     }
     return {for (final store in touched) store.table};
   }
@@ -162,6 +236,7 @@ final class EntityRecords implements SyncTableRecords {
     final id = _aliasOf(op.c, op.id) ?? op.id;
     if (d == null) {
       store.db.execute('DELETE FROM ${store.table} WHERE ${store.idColumn} = ?;', [id]);
+      if (isServer) _clearPendingServerProxy(id);
       if (store == Stores.key) backfillServerPrimaryKeys(store.db);
       store.synced.tombstone(id);
       if (id != op.id) SyncRecorder.record(op.c, op.id);
@@ -208,6 +283,7 @@ final class EntityRecords implements SyncTableRecords {
   /// The names a table holds once (per `scope` column, its JSON field).
   static const _uniqueNames = <String, ({String scope, String scopeJson})?>{
     'private_key': null,
+    'ssh_proxy': null,
     'bmc_credential': null,
     'snippet': null,
     'remote_desktop_profile': (scope: 'server_id', scopeJson: 'serverId'),
@@ -265,15 +341,187 @@ final class EntityRecords implements SyncTableRecords {
     ['alias:$c:$id', local],
   );
 
+  static const _pendingServerProxyPrefix = ServerStore.pendingProxySyncPrefix;
+
+  /// Resolves a synced server's `ssh.proxyId` through any recorded `ssh_proxy`
+  /// alias before [ServerStore.writeLinks] runs. If the proxy has not arrived
+  /// yet, records the unresolved link in `sync_state` so a later proxy op can
+  /// relink the server once the proxy (or its alias) becomes available.
+  static Spi _resolveServerProxyLink(Spi spi, String serverStamp) {
+    final rawProxyId = spi.ssh?.proxyId?.trim();
+    if (rawProxyId == null || rawProxyId.isEmpty) {
+      _clearPendingServerProxy(spi.id);
+      return spi;
+    }
+    final mappedId = _aliasOf(Stores.sshProxy.table, rawProxyId) ?? rawProxyId;
+    final exists = Stores.sshProxy.db.select(
+      'SELECT 1 FROM ssh_proxy WHERE id = ?;',
+      [mappedId],
+    ).isNotEmpty;
+    if (exists) {
+      _clearPendingServerProxy(spi.id);
+      if (mappedId == rawProxyId) return spi;
+      return spi.copyWith(ssh: spi.ssh!.copyWith(proxyId: () => mappedId));
+    }
+    final tombstoned = Stores.sshProxy.db.select(
+      'SELECT 1 FROM tombstone WHERE tbl = ? AND row_id IN (?, ?);',
+      [Stores.sshProxy.table, rawProxyId, mappedId],
+    ).isNotEmpty;
+    if (tombstoned) {
+      _clearPendingServerProxy(spi.id);
+      return spi.copyWith(ssh: spi.ssh!.copyWith(proxyId: () => null));
+    }
+    SqliteDb.instance.execute(
+      'INSERT INTO sync_state (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v;',
+      [
+        '$_pendingServerProxyPrefix${spi.id}',
+        jsonEncode({'proxyId': rawProxyId}),
+      ],
+    );
+    return spi;
+  }
+
+  static void _clearPendingServerProxy(String serverId) {
+    SqliteDb.instance.execute(
+      'DELETE FROM sync_state WHERE k = ?;',
+      ['$_pendingServerProxyPrefix$serverId'],
+    );
+  }
+
+  /// Clears pending server proxy links targeting any proxy in [deletedIds]
+  /// (directly or via recorded alias) when a winning proxy tombstone arrives,
+  /// even if no local `ssh_proxy` row existed.
+  static bool _clearPendingServersForDeletedProxies(Set<String> deletedIds) {
+    final pending = SqliteDb.instance.select(
+      'SELECT k, v FROM sync_state WHERE substr(k, 1, ?) = ?;',
+      [_pendingServerProxyPrefix.length, _pendingServerProxyPrefix],
+    );
+    if (pending.isEmpty) return false;
+    var cleared = false;
+    for (final row in pending) {
+      final key = row['k'] as String;
+      final serverId = key.substring(_pendingServerProxyPrefix.length);
+      final String? pendingProxyId;
+      try {
+        final decoded = jsonDecode(row['v'] as String);
+        pendingProxyId = decoded is Map ? decoded['proxyId'] as String? : null;
+      } catch (_) {
+        continue;
+      }
+      if (pendingProxyId == null || pendingProxyId.isEmpty) continue;
+      final aliased = _aliasOf(Stores.sshProxy.table, pendingProxyId);
+      if (deletedIds.contains(pendingProxyId) ||
+          (aliased != null && deletedIds.contains(aliased))) {
+        final targetId = aliased ?? pendingProxyId;
+        final stillAlive = Stores.sshProxy.db.select(
+          'SELECT 1 FROM ssh_proxy WHERE id = ?;',
+          [targetId],
+        ).isNotEmpty;
+        if (stillAlive) continue;
+        _clearPendingServerProxy(serverId);
+        cleared = true;
+      }
+    }
+    return cleared;
+  }
+
+  /// Relinks servers whose synced or restored `ssh.proxyId` arrived before
+  /// its proxy row or alias existed, and clears pending links whose proxy has
+  /// a winning deletion stamp in [deletedProxyIds]. [extraAliases] supplies
+  /// restore-time proxy ID mappings alongside persisted log-sync aliases.
+  /// Returns whether any server route or pending link changed.
+  static bool resolvePendingServerProxies({
+    Map<String, String> extraAliases = const {},
+    Set<String> deletedProxyIds = const {},
+  }) {
+    final pending = SqliteDb.instance.select(
+      'SELECT k, v FROM sync_state WHERE substr(k, 1, ?) = ?;',
+      [_pendingServerProxyPrefix.length, _pendingServerProxyPrefix],
+    );
+    if (pending.isEmpty) return false;
+    var changed = false;
+    for (final row in pending) {
+      final key = row['k'] as String;
+      final serverId = key.substring(_pendingServerProxyPrefix.length);
+      final String? pendingProxyId;
+      try {
+        final decoded = jsonDecode(row['v'] as String);
+        if (decoded is! Map) {
+          _clearPendingServerProxy(serverId);
+          continue;
+        }
+        pendingProxyId = decoded['proxyId'] as String?;
+      } catch (_) {
+        _clearPendingServerProxy(serverId);
+        continue;
+      }
+      if (pendingProxyId == null || pendingProxyId.isEmpty) {
+        _clearPendingServerProxy(serverId);
+        continue;
+      }
+
+      final serverRows = Stores.server.db.select(
+        'SELECT ssh_proxy_id FROM server WHERE id = ?;',
+        [serverId],
+      );
+      if (serverRows.isEmpty) {
+        _clearPendingServerProxy(serverId);
+        continue;
+      }
+      if (serverRows.single['ssh_proxy_id'] != null) {
+        _clearPendingServerProxy(serverId);
+        continue;
+      }
+
+      final extraAlias = extraAliases[pendingProxyId];
+      final syncAlias = _aliasOf(Stores.sshProxy.table, pendingProxyId);
+      String? resolvedId;
+      for (final candidate in <String?>[extraAlias, syncAlias, pendingProxyId]) {
+        if (candidate == null || candidate.isEmpty) continue;
+        final proxyExists = Stores.sshProxy.db.select(
+          'SELECT 1 FROM ssh_proxy WHERE id = ?;',
+          [candidate],
+        ).isNotEmpty;
+        if (proxyExists) {
+          resolvedId = candidate;
+          break;
+        }
+      }
+
+      if (resolvedId != null) {
+        Stores.server.db.execute(
+          'UPDATE server SET ssh_proxy_id = ? WHERE id = ?;',
+          [resolvedId, serverId],
+        );
+        _clearPendingServerProxy(serverId);
+        changed = true;
+        continue;
+      }
+
+      if (deletedProxyIds.isNotEmpty &&
+          (deletedProxyIds.contains(pendingProxyId) ||
+              (extraAlias != null && deletedProxyIds.contains(extraAlias)) ||
+              (syncAlias != null && deletedProxyIds.contains(syncAlias)))) {
+        _clearPendingServerProxy(serverId);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   static String _suffixed(EntityStore store, String name, String id, ({String scope, String scopeJson})? scope, Map<String, dynamic> map) {
+    bool isFree(String candidate) => store.db.select(
+      'SELECT 1 FROM ${store.table} WHERE name = ? AND id != ?${scope == null ? '' : ' AND ${scope.scope} = ?'};',
+      [candidate, id, if (scope != null) map[scope.scopeJson]],
+    ).isEmpty;
+
     for (final len in [6, id.length]) {
       final candidate = '$name (${id.substring(0, len.clamp(0, id.length))})';
-      final taken = store.db.select(
-        'SELECT 1 FROM ${store.table} WHERE name = ? AND id != ?${scope == null ? '' : ' AND ${scope.scope} = ?'};',
-        [candidate, id, if (scope != null) map[scope.scopeJson]],
-      );
-      if (taken.isEmpty) return candidate;
+      if (isFree(candidate)) return candidate;
     }
-    return '$name ($id)';
+    for (var n = 2; ; n++) {
+      final candidate = '$name ($id) $n';
+      if (isFree(candidate)) return candidate;
+    }
   }
 }

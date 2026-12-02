@@ -3,6 +3,7 @@ import 'package:server_box/data/model/bmc/bmc_cfg.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 
 part 'server_share.freezed.dart';
@@ -30,6 +31,9 @@ enum ServerShareOmission {
   /// pack, so the reference goes too — a dangling one would look like key
   /// auth and behave like nothing.
   missingKey,
+
+  /// The server names a proxy id that is not in this device's store.
+  missingProxy,
 }
 
 /// Raised when a payload was written by a build that knows more than this one.
@@ -76,6 +80,10 @@ abstract class ServerShare with _$ServerShare {
     /// [spi]'s linked BMC endpoint, stripped of its device-local credential id.
     BmcCfg? bmc,
 
+    /// [spi]'s SSH proxy, carried by value so the receiving device can connect
+    /// without pre-creating the proxy entry.
+    SshProxy? proxy,
+
     /// Unix milliseconds, or null for a payload with no deadline.
     ///
     /// Set for the QR flavour and not for the file one, which is the whole
@@ -98,9 +106,11 @@ abstract class ServerShare with _$ServerShare {
   /// v1: single SSH key (`pubKeyId`/`keyId`).
   /// v2: ordered multi-key SSH auth (`keyIds`); still emits v1 when zero or one
   /// key is carried so older builds can import single-key shares.
-  static const formatVer = 2;
+  /// v3: bundled SSH proxy (`proxy`); still emits v1/v2 when no proxy is
+  /// carried so older builds keep importing shares without proxies.
+  static const formatVer = 3;
 
-  /// Packs [spi] and whatever key it points at.
+  /// Packs [spi] and whatever key or proxy it points at.
   ///
   /// [ttl] sets [expiresAt]. Null means the payload never expires.
   static ServerShare of(Spi spi, {Duration? ttl}) {
@@ -110,11 +120,23 @@ abstract class ServerShare with _$ServerShare {
       if (key != null) keys.add(key);
     }
 
+    final proxyId = spi.ssh?.proxyId?.trim();
+    final proxy = (proxyId == null || proxyId.isEmpty)
+        ? null
+        : Stores.sshProxy.fetchOne(proxyId);
     final bmcTarget = Stores.bmcTarget.forServer(spi.id);
 
+    final version = proxy != null
+        ? formatVer
+        : (keys.length > 1 ? 2 : 1);
+
     return ServerShare(
-      version: keys.length > 1 ? formatVer : 1,
-      spi: _portable(spi, keptKeyIds: [for (final k in keys) k.id]),
+      version: version,
+      spi: _portable(
+        spi,
+        keptKeyIds: [for (final k in keys) k.id],
+        keptProxyId: proxy?.id,
+      ),
       keys: keys,
       pve: Stores.pve.fetch(spi.id),
       bmc: bmcTarget == null
@@ -123,6 +145,7 @@ abstract class ServerShare with _$ServerShare {
               addr: bmcTarget.addr,
               certSha256: bmcTarget.certSha256,
             ),
+      proxy: proxy,
       expiresAt: ttl == null
           ? null
           : DateTime.now().add(ttl).millisecondsSinceEpoch,
@@ -144,6 +167,12 @@ abstract class ServerShare with _$ServerShare {
       if (ssh.resolvedKeyIds.any((id) => Stores.key.fetchOne(id) == null)) {
         out.add(ServerShareOmission.missingKey);
       }
+      final trimmedProxyId = ssh.proxyId?.trim();
+      if (trimmedProxyId != null &&
+          trimmedProxyId.isNotEmpty &&
+          Stores.sshProxy.fetchOne(trimmedProxyId) == null) {
+        out.add(ServerShareOmission.missingProxy);
+      }
     }
     if (Stores.bmcTarget.forServer(spi.id)?.credId != null) {
       out.add(ServerShareOmission.bmcCredential);
@@ -155,7 +184,11 @@ abstract class ServerShare with _$ServerShare {
   ///
   /// [keptKeyIds] are the keys the payload actually carries; any id not in it
   /// is dropped rather than handed over as a dangling id.
-  static Spi _portable(Spi spi, {required List<String> keptKeyIds}) {
+  static Spi _portable(
+    Spi spi, {
+    required List<String> keptKeyIds,
+    required String? keptProxyId,
+  }) {
     final ssh = spi.ssh;
     return spi.copyWith(
       ssh: ssh?.copyWith(
@@ -163,6 +196,7 @@ abstract class ServerShare with _$ServerShare {
         keyIds: () => keptKeyIds.isEmpty ? null : keptKeyIds,
         identityFiles: () => null,
         jumpIds: () => null,
+        proxyId: () => keptProxyId,
         // Kept. It is a command line the user wrote, not a reference into a
         // store, and it is as likely to be right on the receiving machine as
         // on this one. Dropping it would break a working config silently.
@@ -179,6 +213,7 @@ abstract class ServerShare with _$ServerShare {
         spi.wolCfg?.pwd,
         pve?.pwd,
         pve?.tokenSecret,
+        proxy?.pwd,
       ].any((it) => it != null && it.isNotEmpty);
 
   /// Whether this payload's deadline has passed.

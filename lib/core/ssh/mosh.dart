@@ -251,7 +251,7 @@ class MoshShellBackend implements ShellBackend {
     if (!ssh.canUseMosh) {
       throw const MoshException(
         MoshErrType.invalidConfig,
-        'Mosh requires direct UDP connectivity and cannot be used with jump hosts or ProxyCommand.',
+        'Mosh requires direct UDP connectivity and cannot be used with jump hosts, proxies, or ProxyCommand.',
       );
     }
 

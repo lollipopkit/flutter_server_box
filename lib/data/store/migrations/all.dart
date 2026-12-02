@@ -40,6 +40,7 @@ import 'package:server_box/data/store/migrations/m042_monitor_fallback_addr.dart
 import 'package:server_box/data/store/migrations/m043_bmc_target.dart';
 import 'package:server_box/data/store/migrations/m044_server_keys.dart';
 import 'package:server_box/data/store/migrations/m045_ssh_mosh.dart';
+import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
 import 'package:server_box/data/store/schema.dart';
 
 /// Every migration, ordered, in the one place that names them.
@@ -102,6 +103,7 @@ const kSchemaMigrations = <SchemaMigration>[
   BmcTargetMigration(),
   ServerKeysMigration(),
   SshMoshMigration(),
+  SshProxyMigration(),
 ];
 
 /// The steps a restore runs on the settings it brought back, in schema order.
