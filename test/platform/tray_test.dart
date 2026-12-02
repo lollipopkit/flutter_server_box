@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:server_box/data/model/app/tray.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
@@ -211,7 +212,18 @@ void main() {
       expect(english, isNot(chinese));
     });
 
-    test('serialisation carries native menu labels', () {
+    test('nor is the same menu in a different theme mode', () {
+      const system = TrayModel(lines: []);
+      const dark = TrayModel(lines: [], themeMode: ThemeMode.dark);
+      const light = TrayModel(lines: [], themeMode: ThemeMode.light);
+
+      expect(system, isNot(dark));
+      expect(system, isNot(light));
+      expect(dark, isNot(light));
+      expect(dark.hashCode, const TrayModel(lines: [], themeMode: ThemeMode.dark).hashCode);
+    });
+
+    test('serialisation carries native menu labels and theme mode', () {
       const labels = TrayMenuLabels(
         open: '打开 ServerBox',
         servers: '服务器',
@@ -220,9 +232,14 @@ void main() {
         quit: '退出',
       );
 
-      final json = const TrayModel(lines: [], labels: labels).toJson();
+      final json = const TrayModel(
+        lines: [],
+        labels: labels,
+        themeMode: ThemeMode.dark,
+      ).toJson();
 
       expect(json['labels'], labels.toJson());
+      expect(json['themeMode'], 'dark');
     });
 
     test('serialisation preserves metric keys and chart samples', () {

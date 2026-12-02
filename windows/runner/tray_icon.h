@@ -43,6 +43,19 @@ class TrayIcon {
   static constexpr UINT kCallbackMessage = WM_APP + 1;
 
  private:
+  enum class ThemeMode { kSystem, kLight, kDark };
+
+  struct MenuPalette {
+    COLORREF background = 0;
+    COLORREF selected_background = 0;
+    COLORREF text = 0;
+    COLORREF selected_text = 0;
+    COLORREF detail_text = 0;
+    COLORREF selected_detail_text = 0;
+    COLORREF chart = 0;
+    COLORREF selected_chart = 0;
+  };
+
   struct Reading {
     std::wstring label;
     std::wstring value;
@@ -59,6 +72,7 @@ class TrayIcon {
 
   bool AddIcon();
   bool OwnsRowItem(UINT id, ULONG_PTR data) const;
+  void ApplyMenuTheme(bool force);
   void RefreshVisualResources();
   int Scale(int value) const;
   HFONT NameFont() const;
@@ -79,6 +93,12 @@ class TrayIcon {
   HFONT name_font_ = nullptr;
   HFONT detail_font_ = nullptr;
   bool compact_ = false;
+  ThemeMode theme_mode_ = ThemeMode::kSystem;
+  ThemeMode applied_theme_mode_ = ThemeMode::kSystem;
+  bool theme_applied_ = false;
+  bool dark_menu_ = false;
+  bool high_contrast_ = false;
+  MenuPalette palette_ = {};
   UINT taskbar_created_message_ = 0;
   UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
   bool menu_open_ = false;

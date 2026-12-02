@@ -3,6 +3,8 @@
 #include "resource.h"
 
 #include <shellapi.h>
+#include <uxtheme.h>
+#include <vssym32.h>
 #include <windowsx.h>
 
 #include <algorithm>
@@ -28,14 +30,164 @@ constexpr int kMinRowWidth = 240;
 constexpr int kMaxRowWidth = 420;
 
 template <typename T>
-T LoadUser32Function(const char* name) {
-  const HMODULE user32 = GetModuleHandleW(L"user32.dll");
-  if (user32 == nullptr) return nullptr;
-  const FARPROC address = GetProcAddress(user32, name);
+T LoadModuleFunction(HMODULE module, LPCSTR proc_name) {
+  if (module == nullptr) return nullptr;
+  const FARPROC address = GetProcAddress(module, proc_name);
   T function = nullptr;
   static_assert(sizeof(function) == sizeof(address));
   std::memcpy(&function, &address, sizeof(function));
   return function;
+}
+
+template <typename T>
+T LoadUser32Function(const char* name) {
+  return LoadModuleFunction<T>(GetModuleHandleW(L"user32.dll"), name);
+}
+
+enum class DarkMenuSupport {
+  kNone,
+  kAllowOnly1809,
+  kPreferred1903Plus,
+};
+
+// Matches the undocumented uxtheme.dll ordinal 135 enum (Windows 10 1903+).
+enum PreferredAppMode : int {
+  kPreferredAppModeDefault = 0,
+  kPreferredAppModeAllowDark = 1,
+  kPreferredAppModeForceDark = 2,
+  kPreferredAppModeForceLight = 3,
+};
+
+DarkMenuSupport QueryDarkMenuSupport() {
+  using RtlGetNtVersionNumbersFn = void(WINAPI*)(DWORD*, DWORD*, DWORD*);
+  static const RtlGetNtVersionNumbersFn rtl_get_nt_version_numbers =
+      LoadModuleFunction<RtlGetNtVersionNumbersFn>(
+          GetModuleHandleW(L"ntdll.dll"), "RtlGetNtVersionNumbers");
+  if (rtl_get_nt_version_numbers == nullptr) return DarkMenuSupport::kNone;
+
+  DWORD major = 0;
+  DWORD minor = 0;
+  DWORD build = 0;
+  rtl_get_nt_version_numbers(&major, &minor, &build);
+  build &= ~0xF0000000u;
+
+  if (major > 10 || (major == 10 && build >= 18362)) {
+    return DarkMenuSupport::kPreferred1903Plus;
+  }
+  if (major == 10 && build >= 17763) {
+    return DarkMenuSupport::kAllowOnly1809;
+  }
+  return DarkMenuSupport::kNone;
+}
+
+struct UxThemeDarkApi {
+  using RefreshImmersiveColorPolicyStateFn = void(WINAPI*)();
+  using AllowDarkModeForWindowFn = bool(WINAPI*)(HWND, bool);
+  using AllowDarkModeForAppFn = bool(WINAPI*)(bool);
+  using SetPreferredAppModeFn = int(WINAPI*)(int);
+  using FlushMenuThemesFn = void(WINAPI*)();
+  using OpenThemeDataFn = HTHEME(WINAPI*)(HWND, LPCWSTR);
+  using CloseThemeDataFn = HRESULT(WINAPI*)(HTHEME);
+  using GetThemeColorFn = HRESULT(WINAPI*)(HTHEME, int, int, int, COLORREF*);
+
+  DarkMenuSupport support = DarkMenuSupport::kNone;
+  RefreshImmersiveColorPolicyStateFn refresh_immersive_color_policy_state =
+      nullptr;
+  AllowDarkModeForWindowFn allow_dark_mode_for_window = nullptr;
+  AllowDarkModeForAppFn allow_dark_mode_for_app = nullptr;
+  SetPreferredAppModeFn set_preferred_app_mode = nullptr;
+  FlushMenuThemesFn flush_menu_themes = nullptr;
+  OpenThemeDataFn open_theme_data = nullptr;
+  CloseThemeDataFn close_theme_data = nullptr;
+  GetThemeColorFn get_theme_color = nullptr;
+
+  static const UxThemeDarkApi& Get() {
+    static const UxThemeDarkApi api = Load();
+    return api;
+  }
+
+ private:
+  static UxThemeDarkApi Load() {
+    UxThemeDarkApi api;
+    api.support = QueryDarkMenuSupport();
+    if (api.support == DarkMenuSupport::kNone) return api;
+
+    HMODULE uxtheme = GetModuleHandleW(L"uxtheme.dll");
+    if (uxtheme == nullptr) {
+      uxtheme = LoadLibraryExW(L"uxtheme.dll", nullptr,
+                               LOAD_LIBRARY_SEARCH_SYSTEM32);
+    }
+    if (uxtheme == nullptr) {
+      api.support = DarkMenuSupport::kNone;
+      return api;
+    }
+
+    api.refresh_immersive_color_policy_state =
+        LoadModuleFunction<RefreshImmersiveColorPolicyStateFn>(
+            uxtheme, MAKEINTRESOURCEA(104));
+    api.allow_dark_mode_for_window =
+        LoadModuleFunction<AllowDarkModeForWindowFn>(uxtheme,
+                                                     MAKEINTRESOURCEA(133));
+    if (api.support == DarkMenuSupport::kPreferred1903Plus) {
+      api.set_preferred_app_mode = LoadModuleFunction<SetPreferredAppModeFn>(
+          uxtheme, MAKEINTRESOURCEA(135));
+    } else {
+      api.allow_dark_mode_for_app = LoadModuleFunction<AllowDarkModeForAppFn>(
+          uxtheme, MAKEINTRESOURCEA(135));
+    }
+    api.flush_menu_themes =
+        LoadModuleFunction<FlushMenuThemesFn>(uxtheme, MAKEINTRESOURCEA(136));
+    api.open_theme_data =
+        LoadModuleFunction<OpenThemeDataFn>(uxtheme, "OpenThemeData");
+    api.close_theme_data =
+        LoadModuleFunction<CloseThemeDataFn>(uxtheme, "CloseThemeData");
+    api.get_theme_color =
+        LoadModuleFunction<GetThemeColorFn>(uxtheme, "GetThemeColor");
+
+    const bool has_mode_setter =
+        api.support == DarkMenuSupport::kPreferred1903Plus
+            ? api.set_preferred_app_mode != nullptr
+            : api.allow_dark_mode_for_app != nullptr;
+    if (!has_mode_setter || api.allow_dark_mode_for_window == nullptr ||
+        api.flush_menu_themes == nullptr) {
+      api.support = DarkMenuSupport::kNone;
+    }
+    return api;
+  }
+};
+
+bool IsHighContrastEnabled() {
+  HIGHCONTRASTW hc = {};
+  hc.cbSize = sizeof(hc);
+  return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) !=
+             FALSE &&
+         (hc.dwFlags & HCF_HIGHCONTRASTON) != 0;
+}
+
+bool SystemAppsUseDarkMode() {
+  DWORD apps_use_light = 1;
+  DWORD size = sizeof(apps_use_light);
+  const LONG status = RegGetValueW(
+      HKEY_CURRENT_USER,
+      L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+      L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &apps_use_light, &size);
+  if (status != ERROR_SUCCESS) return false;
+  return apps_use_light == 0;
+}
+
+int ColourLuminance(COLORREF colour) {
+  return (299 * GetRValue(colour) + 587 * GetGValue(colour) +
+          114 * GetBValue(colour)) /
+         1000;
+}
+
+bool IsPlausibleDarkMenuSurface(COLORREF colour) {
+  const int luma = ColourLuminance(colour);
+  return luma >= 0x10 && luma <= 0x35;
+}
+
+bool IsPlausibleDarkMenuText(COLORREF colour) {
+  return ColourLuminance(colour) >= 0xA0;
 }
 
 UINT DpiForWindowCompat(HWND window) {
@@ -136,7 +288,13 @@ std::wstring EscapeMenuLabel(const std::wstring& label) {
 
 // The colour of the dot. Only what is not ordinary gets a colour: a menu where
 // every row is coloured is one where the colour has stopped meaning anything.
-COLORREF DotColour(const std::wstring& state) {
+COLORREF DotColour(const std::wstring& state, bool dark) {
+  if (dark) {
+    if (state == L"ok") return RGB(0x45, 0xC4, 0x66);
+    if (state == L"working") return RGB(0xF0, 0xA0, 0x38);
+    if (state == L"failed") return RGB(0xF0, 0x52, 0x52);
+    return RGB(0x8E, 0x8E, 0x8E);
+  }
   if (state == L"ok") return RGB(0x35, 0xA8, 0x53);
   if (state == L"working") return RGB(0xE3, 0x8C, 0x22);
   if (state == L"failed") return RGB(0xD9, 0x3A, 0x3A);
@@ -194,8 +352,116 @@ HFONT TrayIcon::DetailFont() const {
   return detail_font_ != nullptr ? detail_font_ : NameFont();
 }
 
+void TrayIcon::ApplyMenuTheme(bool force) {
+  const auto& api = UxThemeDarkApi::Get();
+  const bool high_contrast = IsHighContrastEnabled();
+
+  bool next_dark = false;
+  int next_preferred_mode = kPreferredAppModeDefault;
+  bool next_allow_1809 = false;
+
+  if (!high_contrast && api.support == DarkMenuSupport::kPreferred1903Plus) {
+    switch (theme_mode_) {
+      case ThemeMode::kLight:
+        next_preferred_mode = kPreferredAppModeForceLight;
+        next_dark = false;
+        break;
+      case ThemeMode::kDark:
+        next_preferred_mode = kPreferredAppModeForceDark;
+        next_dark = true;
+        break;
+      case ThemeMode::kSystem:
+        next_preferred_mode = kPreferredAppModeAllowDark;
+        next_dark = SystemAppsUseDarkMode();
+        break;
+    }
+  } else if (!high_contrast && api.support == DarkMenuSupport::kAllowOnly1809) {
+    // 1809 cannot force a dark menu frame when Windows is in light mode, so
+    // only paint dark owner-drawn rows when the system menu frame is dark too.
+    next_allow_1809 = theme_mode_ != ThemeMode::kLight;
+    next_dark = next_allow_1809 && SystemAppsUseDarkMode();
+  }
+
+  const bool changed = !theme_applied_ || force ||
+                       applied_theme_mode_ != theme_mode_ ||
+                       dark_menu_ != next_dark ||
+                       high_contrast_ != high_contrast;
+  if (!changed) return;
+
+  theme_applied_ = true;
+  applied_theme_mode_ = theme_mode_;
+  dark_menu_ = next_dark;
+  high_contrast_ = high_contrast;
+
+  if (api.support == DarkMenuSupport::kPreferred1903Plus) {
+    if (api.refresh_immersive_color_policy_state != nullptr) {
+      api.refresh_immersive_color_policy_state();
+    }
+    api.set_preferred_app_mode(high_contrast ? kPreferredAppModeDefault
+                                             : next_preferred_mode);
+    if (window_ != nullptr) {
+      api.allow_dark_mode_for_window(window_, next_dark);
+    }
+    api.flush_menu_themes();
+  } else if (api.support == DarkMenuSupport::kAllowOnly1809) {
+    if (api.refresh_immersive_color_policy_state != nullptr) {
+      api.refresh_immersive_color_policy_state();
+    }
+    api.allow_dark_mode_for_app(!high_contrast && next_allow_1809);
+    if (window_ != nullptr) {
+      api.allow_dark_mode_for_window(window_, next_dark);
+    }
+    api.flush_menu_themes();
+  }
+
+  if (!dark_menu_) {
+    palette_ = {
+        GetSysColor(COLOR_MENU),          GetSysColor(COLOR_HIGHLIGHT),
+        GetSysColor(COLOR_MENUTEXT),      GetSysColor(COLOR_HIGHLIGHTTEXT),
+        GetSysColor(COLOR_GRAYTEXT),      GetSysColor(COLOR_HIGHLIGHTTEXT),
+        GetSysColor(COLOR_HOTLIGHT),      GetSysColor(COLOR_HIGHLIGHTTEXT),
+    };
+    return;
+  }
+
+  // Matches the opaque surface and highlight of Windows 10/11
+  // DarkMode_ImmersiveStart::Menu so owner-drawn rows blend with MF_STRING
+  // items and separators.
+  palette_ = {
+      RGB(0x2B, 0x2B, 0x2B), RGB(0x41, 0x41, 0x41), RGB(0xFF, 0xFF, 0xFF),
+      RGB(0xFF, 0xFF, 0xFF), RGB(0xA6, 0xA6, 0xA6), RGB(0xD6, 0xD6, 0xD6),
+      RGB(0x60, 0xCD, 0xFF), RGB(0xFF, 0xFF, 0xFF),
+  };
+
+  if (window_ != nullptr && api.open_theme_data != nullptr &&
+      api.close_theme_data != nullptr && api.get_theme_color != nullptr) {
+    HTHEME theme =
+        api.open_theme_data(window_, L"DarkMode_ImmersiveStart::Menu");
+    if (theme != nullptr) {
+      COLORREF colour = 0;
+      if (SUCCEEDED(api.get_theme_color(theme, MENU_POPUPBACKGROUND, 0,
+                                        TMT_FILLCOLOR, &colour)) &&
+          IsPlausibleDarkMenuSurface(colour)) {
+        palette_.background = colour;
+      }
+      if (SUCCEEDED(api.get_theme_color(theme, MENU_POPUPITEM, MPI_NORMAL,
+                                        TMT_TEXTCOLOR, &colour)) &&
+          IsPlausibleDarkMenuText(colour)) {
+        palette_.text = colour;
+      }
+      if (SUCCEEDED(api.get_theme_color(theme, MENU_POPUPITEM, MPI_HOT,
+                                        TMT_TEXTCOLOR, &colour)) &&
+          IsPlausibleDarkMenuText(colour)) {
+        palette_.selected_text = colour;
+      }
+      api.close_theme_data(theme);
+    }
+  }
+}
+
 void TrayIcon::RefreshVisualResources() {
   dpi_ = TrayDpi(window_);
+  ApplyMenuTheme(/*force=*/true);
 
   // The menu's own font, at the notification area's DPI. An owner-drawn row
   // that picked a private font would be the one row ignoring system settings.
@@ -316,6 +582,16 @@ void TrayIcon::Update(const flutter::EncodableMap& payload) {
                            : std::get_if<flutter::EncodableMap>(config_value);
   compact_ = config != nullptr && GetBool(*config, "compact");
 
+  const std::string mode = GetString(payload, "themeMode");
+  if (mode == "light") {
+    theme_mode_ = ThemeMode::kLight;
+  } else if (mode == "dark") {
+    theme_mode_ = ThemeMode::kDark;
+  } else {
+    theme_mode_ = ThemeMode::kSystem;
+  }
+  ApplyMenuTheme(/*force=*/false);
+
   const auto* labels_value = Find(payload, "labels");
   const auto* labels = labels_value == nullptr
                            ? nullptr
@@ -405,7 +681,8 @@ void TrayIcon::Update(const flutter::EncodableMap& payload) {
 }
 
 void TrayIcon::ShowMenu() {
-  if (menu_ == nullptr) return;
+  if (menu_ == nullptr || menu_open_) return;
+  ApplyMenuTheme(/*force=*/false);
   POINT cursor;
   GetCursorPos(&cursor);
   // Documented dance: the window has to be foreground or the menu never gets
@@ -497,10 +774,15 @@ void TrayIcon::Draw(DRAWITEMSTRUCT* draw) {
   // can be partially transparent, so drawing it directly into the menu DC
   // causes its hot state to accumulate under RDP and on other composited
   // desktops when Windows reuses the existing pixels.
-  FillRect(dc, &rect,
-           GetSysColorBrush(selected ? COLOR_HIGHLIGHT : COLOR_MENU));
+  const COLORREF bg_colour =
+      selected ? palette_.selected_background : palette_.background;
+  const COLORREF previous_brush_colour = SetDCBrushColor(dc, bg_colour);
+  FillRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+  if (previous_brush_colour != CLR_INVALID) {
+    SetDCBrushColor(dc, previous_brush_colour);
+  }
   const COLORREF text_colour =
-      GetSysColor(selected ? COLOR_HIGHLIGHTTEXT : COLOR_MENUTEXT);
+      selected ? palette_.selected_text : palette_.text;
   SetBkMode(dc, TRANSPARENT);
 
   HGDIOBJ previous_font = SelectObject(dc, NameFont());
@@ -538,7 +820,7 @@ void TrayIcon::Draw(DRAWITEMSTRUCT* draw) {
   if (!detail.empty()) {
     SelectObject(dc, DetailFont());
     const COLORREF detail_colour =
-        selected ? text_colour : GetSysColor(COLOR_GRAYTEXT);
+        selected ? palette_.selected_detail_text : palette_.detail_text;
     SetTextColor(dc, detail_colour);
     const int detail_y =
         name_y + name_metrics.tmHeight + Scale(kLineGap);
@@ -553,7 +835,11 @@ void TrayIcon::Draw(DRAWITEMSTRUCT* draw) {
   // A font glyph remains round under RDP and fractional DPI scaling, where a
   // seven-pixel GDI ellipse is reduced to a visible diamond.
   SelectObject(dc, NameFont());
-  SetTextColor(dc, selected ? text_colour : DotColour(row.state));
+  // On light mode the system highlight is saturated accent blue, so inverting
+  // the dot to the highlight text colour keeps contrast; on dark mode the
+  // hover surface is neutral grey and the status colour stays readable.
+  SetTextColor(dc, selected && !dark_menu_ ? text_colour
+                                           : DotColour(row.state, dark_menu_));
   RECT dot_rect = {rect.left + Scale(4), name_y,
                    rect.left + Scale(kLeading - 3),
                    name_y + name_metrics.tmHeight};
@@ -576,7 +862,8 @@ void TrayIcon::Draw(DRAWITEMSTRUCT* draw) {
          chart_top + chart_height - static_cast<int>(chart_height * value)});
   }
   HPEN pen = CreatePen(PS_SOLID, Scale(1),
-                       selected ? text_colour : GetSysColor(COLOR_HOTLIGHT));
+                       selected ? palette_.selected_chart : palette_.chart);
+  if (pen == nullptr) return;
   HGDIOBJ previous_chart_pen = SelectObject(dc, pen);
   Polyline(dc, points.data(), static_cast<int>(points.size()));
   SelectObject(dc, previous_chart_pen);

@@ -1,3 +1,4 @@
+import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
 
@@ -291,15 +292,18 @@ class TrayModel {
     required this.lines,
     this.config = const TrayConfig(),
     this.labels = const TrayMenuLabels(),
+    this.themeMode = ThemeMode.system,
   });
 
   final List<TrayLine> lines;
   final TrayConfig config;
   final TrayMenuLabels labels;
+  final ThemeMode themeMode;
 
   Map<String, Object?> toJson() => {
     'config': config.toJson(),
     'labels': labels.toJson(),
+    'themeMode': themeMode.name,
     'lines': [for (final l in lines) l.toJson()],
   };
 
@@ -308,6 +312,7 @@ class TrayModel {
       other is TrayModel &&
       other.config == config &&
       other.labels == labels &&
+      other.themeMode == themeMode &&
       other.lines.length == lines.length &&
       _same(other.lines);
 
@@ -319,7 +324,8 @@ class TrayModel {
   }
 
   @override
-  int get hashCode => Object.hash(config, labels, Object.hashAll(lines));
+  int get hashCode =>
+      Object.hash(config, labels, themeMode, Object.hashAll(lines));
 }
 
 /// The readings [metrics] asks for, formatted.
