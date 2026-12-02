@@ -6,6 +6,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/core/sync/file_log.dart';
+import 'package:server_box/core/sync/lkc_log.dart';
+import 'package:server_box/core/sync/remotes.dart';
+import 'package:server_box/core/sync/sync.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
@@ -14,10 +18,13 @@ import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/widget/group_title.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/rust_lib_helper.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUpAll(() {
+  setUpAll(() async {
+    await initRustLibForTest();
     Paths.doc = Directory.systemTemp.createTempSync('sbm-backup-mismatch-').path;
   });
   tearDownAll(() => Directory(Paths.doc).deleteSync(recursive: true));
@@ -28,11 +35,19 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
     SqliteDb.openInMemory();
     await Stores.init();
+    SyncKeyring.resetForTest();
+    SyncKeyring.init(label: 'ServerBox sync key');
+    bakSync.lastFailure.value = null;
+    fileLog.reset();
+    lkcLog.reset();
   });
 
   tearDown(() async {
     SyncKeyring.resetForTest();
     SyncKeyring.init(label: 'ServerBox sync key');
+    bakSync.lastFailure.value = null;
+    fileLog.reset();
+    lkcLog.reset();
     await getIt.reset();
     await SqliteDb.close();
   });
@@ -64,7 +79,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   }
 
-  testWidgets("a password the remote's key does not open is said, and goes when it does", (tester) async {
+  testWidgets("a password the remote's key does not open is said only for the active destination", (tester) async {
+    SyncRemotes.setWebdav(url: 'https://dav.example.com/', user: 'u', pwd: 'p');
+    final webdavId = fileLog.storeIdOf(SyncRemotes.webdav)!;
+
     await pumpPage(tester);
     final said = find.text(AppLocalizationsEn().syncPasswordMismatch);
     expect(said, findsNothing);
@@ -72,13 +90,85 @@ void main() {
     // Said where the sync's status is: with a destination on.
     await PrefProps.webdavSync.set(true);
     addTearDown(() => PrefProps.webdavSync.set(false));
-    SyncKeyring.passwordMismatch.value = {'webdav:x'};
+
+    // A mismatch on a different remote (even if also lingering in bakSync.lastFailure)
+    // must not surface on the active destination.
+    SyncKeyring.passwordMismatch.value = {'icloud:other', 'lkc-other-user'};
+    bakSync.lastFailure.value = const SyncPasswordMismatch('icloud:other');
+    await tester.pump();
+    expect(said, findsNothing);
+    bakSync.lastFailure.value = null;
+
+    // Matching the active destination's remote id surfaces it, and releasing clears it.
+    SyncKeyring.passwordMismatch.value = {'icloud:other', webdavId};
     await tester.pump();
     expect(said, findsOneWidget);
 
-    SyncKeyring.release('webdav:x');
+    SyncKeyring.release(webdavId);
     await tester.pump();
     expect(said, findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('confirming the same backup password rechecks when a mismatch is active', (tester) async {
+    SyncRemotes.setWebdav(url: 'https://dav.example.com/', user: 'u', pwd: 'p');
+    final webdavId = fileLog.storeIdOf(SyncRemotes.webdav)!;
+    FlutterSecureStorage.setMockInitialValues({SecureStoreProps.bakPwd.key: 'same-pwd'});
+
+    await pumpPage(tester);
+    await PrefProps.webdavSync.set(true);
+    addTearDown(() => PrefProps.webdavSync.set(false));
+    SyncKeyring.passwordMismatch.value = {webdavId};
+    bakSync.lastFailure.value = SyncPasswordMismatch(webdavId);
+    await tester.pump();
+    expect(find.text(AppLocalizationsEn().syncPasswordMismatch), findsOneWidget);
+
+    // Tap the mismatch status tile to open the backup password sheet and submit unchanged.
+    await tester.tap(find.text(AppLocalizationsEn().syncPasswordMismatch));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text(libL10n.ok));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+
+    // SyncKeyring.recheck() ran and reconciled passwordMismatch against the ring (empty);
+    // stale bakSync.lastFailure SyncPasswordMismatch no longer surfaces as a mismatch.
+    expect(SyncKeyring.passwordMismatch.value, isEmpty);
+    expect(find.text(AppLocalizationsEn().syncPasswordMismatch), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('reset button opens two-tier local and remote reset options with confirmation', (tester) async {
+    SyncRemotes.setWebdav(url: 'https://dav.example.com/', user: 'u', pwd: 'p');
+    final webdavId = fileLog.storeIdOf(SyncRemotes.webdav)!;
+    await pumpPage(tester);
+    await PrefProps.webdavSync.set(true);
+    addTearDown(() => PrefProps.webdavSync.set(false));
+    SyncKeyring.passwordMismatch.value = {webdavId};
+    bakSync.lastFailure.value = SyncPasswordMismatch(webdavId);
+    await tester.pump();
+
+    final l = AppLocalizationsEn();
+    expect(find.text(libL10n.reset), findsOneWidget);
+
+    // Open two-tier reset sheet.
+    await tester.tap(find.text(libL10n.reset));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text(l.syncReset), findsOneWidget);
+    expect(find.text(l.syncResetLocal), findsOneWidget);
+    expect(find.text(l.syncResetRemote), findsOneWidget);
+
+    // Selecting cloud reset opens destructive confirmation; cancelling keeps mismatch state untouched.
+    await tester.tap(find.text(l.syncResetRemote));
+    await tester.pumpAndSettle();
+    expect(find.text(l.syncResetRemoteConfirm('WebDAV')), findsOneWidget);
+
+    await tester.tap(find.text(libL10n.cancel));
+    await tester.pumpAndSettle();
+    expect(SyncKeyring.passwordMismatch.value, contains(webdavId));
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

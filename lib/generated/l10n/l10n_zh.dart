@@ -7282,6 +7282,30 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsGroupDataAbout => '数据与关于';
+
+  @override
+  String get syncReset => '重置同步';
+
+  @override
+  String get syncResetLocal => '重置本机同步状态';
+
+  @override
+  String syncResetLocalTip(String remote) {
+    return '清除本机同步状态并重新从 $remote 拉取，不删除云端数据。';
+  }
+
+  @override
+  String get syncResetRemote => '清空云端同步数据';
+
+  @override
+  String syncResetRemoteTip(String remote) {
+    return '删除 $remote 上的同步数据与密钥，并以本机数据重新上传。';
+  }
+
+  @override
+  String syncResetRemoteConfirm(String remote) {
+    return '确定删除 $remote 上的同步数据与同步密钥，并以本机数据重新上传吗？其他设备需使用当前备份密码重新同步。';
+  }
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -14523,4 +14547,28 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get settingsGroupDataAbout => '資料與關於';
+
+  @override
+  String get syncReset => '重設同步';
+
+  @override
+  String get syncResetLocal => '重設本機同步狀態';
+
+  @override
+  String syncResetLocalTip(String remote) {
+    return '清除本機同步狀態並重新從 $remote 拉取，不刪除雲端資料。';
+  }
+
+  @override
+  String get syncResetRemote => '清空雲端同步資料';
+
+  @override
+  String syncResetRemoteTip(String remote) {
+    return '刪除 $remote 上的同步資料與金鑰，並以本機資料重新上傳。';
+  }
+
+  @override
+  String syncResetRemoteConfirm(String remote) {
+    return '確定刪除 $remote 上的同步資料與同步金鑰，並以本機資料重新上傳嗎？其他裝置需使用目前備份密碼重新同步。';
+  }
 }

@@ -425,6 +425,7 @@ final class BakSyncer extends SyncIface<Mergeable, Object?> {
   static Future<void> forgetCheckpoint() async {
     await beforeForgetCheckpointForTest?.call();
     bakSync._remote = null;
+    bakSync._inheriting = null;
     remoteTooNew.value = null;
     await _checkpoint.remove();
   }

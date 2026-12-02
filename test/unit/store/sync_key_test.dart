@@ -254,12 +254,39 @@ void main() {
     expect(file.writes, 0);
   });
 
-  test('a change with the sync off keeps nothing of the password before', () async {
+  test('a change with the sync off keeps pending for known remotes and reseals when re-enabled', () async {
     final file = MemoryKeyFile();
     await SyncKeyring.ofFiles(file);
+    final keys = (await _opened(file, 'a')).keys;
+
+    // Sync turned off (released from memory, epoch still on this device).
     SyncKeyring.release(file.id);
     await SyncKeyring.passwordChanged('a');
+    await _password('c');
+    expect(await _pending(), isNotNull);
+
+    // Re-enabling sync opens with pending 'a' and reseals with 'c' at epoch 1.
+    await SyncKeyring.ofFiles(file);
+    await _expectFile(file, 'c', epoch: 1, keys: keys);
     expect(await _pending(), isNull);
+    expect(SyncKeyring.passwordMismatch.value, isEmpty);
+  });
+
+  test('cached mismatch clears immediately when password changes externally', () async {
+    final file = MemoryKeyFile();
+    await SyncKeyring.ofFiles(file);
+    final keys = (await _opened(file, 'a')).keys;
+    file.put(await _sealed('b', keys, 1));
+
+    _restart();
+    await expectLater(SyncKeyring.ofFiles(file), throwsA(isA<SyncPasswordMismatch>()));
+    expect(SyncKeyring.passwordMismatch.value, {file.id});
+
+    // External password update (e.g. iCloud Keychain) without calling recheck().
+    await _password('b');
+    final key = await SyncKeyring.ofFiles(file);
+    expect(SyncKeyring.passwordMismatch.value, isEmpty);
+    expect(key.nameOf(data: [0]), isNotEmpty);
   });
 
   test('a synced backup picked to restore opens with a kept key, nothing synced', () async {
@@ -326,10 +353,15 @@ void main() {
     _restart();
     await expectLater(SyncKeyring.ofFiles(file, create: false), throwsA(isA<SyncKeyNotHere>()));
     expect(file.body, isNull);
-    await SyncKeyring.passwordChanged('a');
-    expect(await _pending(), isNull, reason: 'the restore left nothing to seal again');
     await SyncKeyring.recheck();
     await SyncKeyring.ofFiles(file);
     await _expectFile(file, 'a', epoch: 0, keys: keys);
+
+    // A restore against a remote this device never opened leaves no pending entry.
+    final unknown = MemoryKeyFile('never-opened')..holdsSynced = true;
+    await expectLater(SyncKeyring.ofFiles(unknown, create: false), throwsA(isA<SyncKeyNotHere>()));
+    await SyncKeyring.passwordChanged('a');
+    final pending = jsonDecode((await _pending()) ?? '{}') as Map<String, Object?>;
+    expect(pending.containsKey(unknown.id), isFalse);
   });
 }

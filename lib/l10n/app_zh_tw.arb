@@ -2160,5 +2160,11 @@
   "tray": "托盤",
   "appleWatchApp": "手錶應用",
   "settingsGroupPreferences": "偏好設定",
-  "settingsGroupDataAbout": "資料與關於"
+  "settingsGroupDataAbout": "資料與關於",
+  "syncReset": "重設同步",
+  "syncResetLocal": "重設本機同步狀態",
+  "syncResetLocalTip": "清除本機同步狀態並重新從 {remote} 拉取，不刪除雲端資料。",
+  "syncResetRemote": "清空雲端同步資料",
+  "syncResetRemoteTip": "刪除 {remote} 上的同步資料與金鑰，並以本機資料重新上傳。",
+  "syncResetRemoteConfirm": "確定刪除 {remote} 上的同步資料與同步金鑰，並以本機資料重新上傳嗎？其他裝置需使用目前備份密碼重新同步。"
 }
