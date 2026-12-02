@@ -101,13 +101,15 @@ class AppLocalizationsJa extends AppLocalizations {
   String get askAiDeleteConversationTip => 'この端末から削除します。元に戻せません。';
 
   @override
-  String get agentNoHistory => '保存されたグローバルのエージェント会話はありません';
+  String get agentNoConversations => 'No saved conversations';
 
   @override
-  String get agentClearHistoryTitle => 'グローバルのエージェント履歴を消去しますか？';
+  String get agentClearTerminalHistoryTitle =>
+      'Clear this terminal\'s conversations?';
 
   @override
-  String get agentClearHistoryTip => 'グローバルのエージェント会話がすべてこの端末から削除されます。';
+  String get agentClearTerminalHistoryTip =>
+      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
 
   @override
   String get agentClearAllHistoryTitle =>

@@ -105,15 +105,15 @@ class AppLocalizationsFa extends AppLocalizations {
       'از این دستگاه حذف می‌شود. این عمل غیرقابل‌بازگشت است.';
 
   @override
-  String get agentNoHistory =>
-      'هیچ گفتگوی سراسری ذخیره‌شده‌ای برای Agent وجود ندارد';
+  String get agentNoConversations => 'No saved conversations';
 
   @override
-  String get agentClearHistoryTitle => 'پاک کردن تاریخچه سراسری Agent؟';
+  String get agentClearTerminalHistoryTitle =>
+      'Clear this terminal\'s conversations?';
 
   @override
-  String get agentClearHistoryTip =>
-      'تمام گفتگوهای سراسری Agent از این دستگاه حذف خواهند شد.';
+  String get agentClearTerminalHistoryTip =>
+      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
 
   @override
   String get agentClearAllHistoryTitle =>

@@ -301,23 +301,23 @@ abstract class AppLocalizations {
   /// **'Deletes it from this device. Cannot be undone.'**
   String get askAiDeleteConversationTip;
 
-  /// User-facing label or message for agent no history.
+  /// Empty-state message shown when the Agent history list has no conversations.
   ///
   /// In en, this message translates to:
   /// **'No saved conversations'**
-  String get agentNoHistory;
+  String get agentNoConversations;
 
   /// Confirmation title when clearing the SSH terminal Agent's chats.
   ///
   /// In en, this message translates to:
   /// **'Clear this terminal\'s conversations?'**
-  String get agentClearHistoryTitle;
+  String get agentClearTerminalHistoryTitle;
 
   /// Confirmation body when clearing the SSH terminal Agent's chats.
   ///
   /// In en, this message translates to:
   /// **'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.'**
-  String get agentClearHistoryTip;
+  String get agentClearTerminalHistoryTip;
 
   /// Confirmation title when clearing every local Agent chat from the app-wide history.
   ///

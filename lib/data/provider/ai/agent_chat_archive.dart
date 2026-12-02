@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart';
+import 'package:server_box/data/provider/ai/agent_scope.dart';
 
 /// One chat in an Agent conversation file: its [ChatMeta] (including [ChatMeta.scope])
 /// and the session [Chats.exportChat] returns.
@@ -21,19 +22,39 @@ final class AgentChatDump {
     'tip': ?tip,
   };
 
+  static const _validEntryTypes = {'message', 'custom', 'compaction'};
+
   static AgentChatDump? fromJson(Object? raw) {
     if (raw is! Map) return null;
     final map = raw.cast<String, Object?>();
     final metaRaw = map['meta'];
     if (metaRaw is! Map) return null;
+    final entriesRaw = map['entries'];
+    if (entriesRaw is! List) return null;
     try {
+      final meta = ChatMeta.fromJson(metaRaw.cast<String, Object?>());
+      if (meta.id.trim().isEmpty) return null;
+      if (meta.scope != null &&
+          meta.scope!.startsWith('terminal:') &&
+          AgentScope.terminalServerOf(meta) == null) {
+        return null;
+      }
+      final entries = <Map<String, Object?>>[];
+      for (final e in entriesRaw) {
+        if (e is! Map) return null;
+        final entry = e.cast<String, Object?>();
+        final uid = entry['uid'];
+        final type = entry['type'];
+        if (uid is! String || uid.trim().isEmpty) return null;
+        if (type is! String || !_validEntryTypes.contains(type)) return null;
+        entries.add(entry);
+      }
+      final tip = map['tip'];
+      if (tip != null && (tip is! String || tip.trim().isEmpty)) return null;
       return AgentChatDump(
-        meta: ChatMeta.fromJson(metaRaw.cast<String, Object?>()),
-        entries: [
-          for (final e in map['entries'] as List? ?? const [])
-            if (e is Map) e.cast<String, Object?>(),
-        ],
-        tip: map['tip'] as String?,
+        meta: meta,
+        entries: entries,
+        tip: tip as String?,
       );
     } catch (_) {
       return null;
@@ -60,13 +81,55 @@ abstract final class AgentChatArchive {
   static const version = 1;
 
   /// Every local chat, every scope, as [Chats.exportChat] plus its metadata.
-  static Future<List<AgentChatDump>> dump(Iterable<ChatMeta> chats) async {
+  static Future<List<AgentChatDump>> dump(
+    Iterable<ChatMeta> chats, {
+    Future<ChatExport> Function(String id)? exportSession,
+  }) async {
+    final readSession = exportSession ?? Chats.exportChat;
     final out = <AgentChatDump>[];
     for (final meta in chats) {
-      final exported = await Chats.exportChat(meta.id);
+      final exported = await readSession(meta.id);
       out.add(AgentChatDump(meta: meta, entries: exported.entries, tip: exported.tip));
     }
     return out;
+  }
+
+  /// Renders a chat's active branch to Markdown from its persisted session
+  /// export, without opening an LLM session or requiring a configured model.
+  static Future<String> markdownOf(
+    String id, {
+    Future<ChatExport> Function(String id)? exportSession,
+  }) async {
+    final readSession = exportSession ?? Chats.exportChat;
+    return markdownOfExport(await readSession(id));
+  }
+
+  /// Renders [exported]'s active branch (ending at [ChatExport.tip], or the
+  /// last entry when no tip is set) using [Chats.toMarkdown].
+  static String markdownOfExport(ChatExport exported) {
+    final entries = exported.entries;
+    if (entries.isEmpty) return '';
+    final byUid = <String, Map<String, Object?>>{
+      for (final e in entries)
+        if (e['uid'] case final String uid when uid.isNotEmpty) uid: e,
+    };
+    final startUid = switch (exported.tip) {
+      final tip? when byUid.containsKey(tip) => tip,
+      _ => entries.last['uid'] as String?,
+    };
+    final branch = <LlmEntry>[];
+    if (startUid != null && byUid.containsKey(startUid)) {
+      final visited = <String>{};
+      String? cursor = startUid;
+      while (cursor != null && visited.add(cursor)) {
+        final node = byUid[cursor];
+        if (node == null) break;
+        branch.add(LlmEntry(node));
+        cursor = node['parent'] as String?;
+      }
+      return Chats.toMarkdown(branch.reversed.toList());
+    }
+    return Chats.toMarkdown([for (final e in entries) LlmEntry(e)]);
   }
 
   static Map<String, Object?> encode(List<AgentChatDump> chats) => {
@@ -113,18 +176,21 @@ abstract final class AgentChatArchive {
     return out;
   }
 
-  /// Chats to write, and those whose id is already here.
+  /// Chats to write, and those whose id is already here (or duplicated earlier
+  /// in the same archive).
   ///
-  /// Existing ids are skipped so an import does not merge into or replace a
-  /// conversation the user already has.
+  /// Existing and duplicate ids are skipped so an import does not merge into
+  /// or replace a conversation.
   static AgentChatImportPlan plan(
     Iterable<AgentChatDump> chats, {
     required bool Function(String id) exists,
   }) {
+    final seen = <String>{};
     final toImport = <AgentChatDump>[];
     final skipped = <AgentChatDump>[];
     for (final chat in chats) {
-      if (exists(chat.meta.id)) {
+      final id = chat.meta.id;
+      if (exists(id) || !seen.add(id)) {
         skipped.add(chat);
       } else {
         toImport.add(chat);
@@ -133,21 +199,44 @@ abstract final class AgentChatArchive {
     return AgentChatImportPlan(toImport: toImport, skipped: skipped);
   }
 
-  /// Writes each new chat's metadata and session. Returns how many were
-  /// imported and how many already existed.
+  /// Writes each new chat's session before publishing its metadata, cleaning
+  /// up the session database if import fails or produces orphan entries.
+  /// Returns how many were imported and how many were skipped.
   static Future<({int imported, int skipped})> import(
     Iterable<AgentChatDump> chats, {
     bool Function(String id)? exists,
+    void Function(ChatMeta meta)? putMeta,
+    Future<({int added, Set<String> orphans})> Function(
+      String id,
+      List<Map<String, Object?>> entries, {
+      String? tip,
+    })?
+    importSession,
+    Future<void> Function(String id)? deleteSession,
   }) async {
     final decided = plan(
       chats,
       exists: exists ?? (id) => LlmStores.chat.fetch(id) != null,
     );
+    final writeMeta = putMeta ?? LlmStores.chat.put;
+    final writeSession = importSession ?? Chats.importChat;
+    final removeSession = deleteSession ?? Llm.rt.deleteSession;
     for (final chat in decided.toImport) {
       // Not trashed: a file is something the user wants in the list.
       final meta = chat.meta.trashed ? chat.meta.copyWith(restore: true) : chat.meta;
-      LlmStores.chat.put(meta);
-      await Chats.importChat(meta.id, chat.entries, tip: chat.tip);
+      try {
+        final result = await writeSession(meta.id, chat.entries, tip: chat.tip);
+        if (result.orphans.isNotEmpty ||
+            (chat.entries.isNotEmpty && result.added == 0)) {
+          throw const FormatException('This file is not an Agent conversation export.');
+        }
+        writeMeta(meta);
+      } catch (_) {
+        try {
+          await removeSession(meta.id);
+        } catch (_) {}
+        rethrow;
+      }
     }
     return (imported: decided.toImport.length, skipped: decided.skipped.length);
   }

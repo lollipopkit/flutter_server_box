@@ -105,13 +105,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Deletes it from this device. Cannot be undone.';
 
   @override
-  String get agentNoHistory => 'No saved conversations';
+  String get agentNoConversations => 'No saved conversations';
 
   @override
-  String get agentClearHistoryTitle => 'Clear this terminal\'s conversations?';
+  String get agentClearTerminalHistoryTitle =>
+      'Clear this terminal\'s conversations?';
 
   @override
-  String get agentClearHistoryTip =>
+  String get agentClearTerminalHistoryTip =>
       'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
 
   @override

@@ -99,13 +99,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get askAiDeleteConversationTip => '从本机删除该对话，无法撤销。';
 
   @override
-  String get agentNoHistory => '暂无对话';
+  String get agentNoConversations => '暂无对话';
 
   @override
-  String get agentClearHistoryTitle => '清空该终端的对话？';
+  String get agentClearTerminalHistoryTitle => '清空该终端的对话？';
 
   @override
-  String get agentClearHistoryTip => '该服务器终端中的对话将从本机删除，无法撤销。';
+  String get agentClearTerminalHistoryTip => '该服务器终端中的对话将从本机删除，无法撤销。';
 
   @override
   String get agentClearAllHistoryTitle => '清空此设备上的全部对话？';
@@ -7374,20 +7374,20 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get askAiDeleteConversationTip => '從本機刪除該對話，無法復原。';
 
   @override
-  String get agentNoHistory => '暫無對話';
+  String get agentNoConversations => '暫無對話';
 
   @override
-  String get agentClearHistoryTitle => '清除該終端的對話？';
+  String get agentClearTerminalHistoryTitle => '清除該終端的對話？';
 
   @override
-  String get agentClearHistoryTip => '該伺服器終端中的對話將從本機刪除，無法撤銷。';
+  String get agentClearTerminalHistoryTip => '該伺服器終端中的對話將從本機刪除，無法復原。';
 
   @override
   String get agentClearAllHistoryTitle => '清除此裝置上的全部對話？';
 
   @override
   String get agentClearAllHistoryTip =>
-      '此裝置上的全部 Agent 對話（包括各伺服器終端中的）都將被刪除，無法撤銷。';
+      '此裝置上的全部 Agent 對話（包括各伺服器終端中的）都將被刪除，無法復原。';
 
   @override
   String get agentTransfer => '匯入或匯出';

@@ -105,16 +105,15 @@ class AppLocalizationsEs extends AppLocalizations {
       'La borra de este dispositivo. No se puede deshacer.';
 
   @override
-  String get agentNoHistory =>
-      'No hay conversaciones globales del Agente guardadas';
+  String get agentNoConversations => 'No saved conversations';
 
   @override
-  String get agentClearHistoryTitle =>
-      '¿Borrar el historial global del Agente?';
+  String get agentClearTerminalHistoryTitle =>
+      'Clear this terminal\'s conversations?';
 
   @override
-  String get agentClearHistoryTip =>
-      'Se eliminarán de este dispositivo todas las conversaciones globales del Agente.';
+  String get agentClearTerminalHistoryTip =>
+      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
 
   @override
   String get agentClearAllHistoryTitle =>

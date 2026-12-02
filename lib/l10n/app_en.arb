@@ -116,16 +116,16 @@
   "@askAiDeleteConversationTip": {
     "description": "Help text for the ask AI delete conversation setting or action."
   },
-  "agentNoHistory": "No saved conversations",
-  "@agentNoHistory": {
-    "description": "User-facing label or message for agent no history."
+  "agentNoConversations": "No saved conversations",
+  "@agentNoConversations": {
+    "description": "Empty-state message shown when the Agent history list has no conversations."
   },
-  "agentClearHistoryTitle": "Clear this terminal's conversations?",
-  "@agentClearHistoryTitle": {
+  "agentClearTerminalHistoryTitle": "Clear this terminal's conversations?",
+  "@agentClearTerminalHistoryTitle": {
     "description": "Confirmation title when clearing the SSH terminal Agent's chats."
   },
-  "agentClearHistoryTip": "Conversations in this server's terminal will be removed from this device. Cannot be undone.",
-  "@agentClearHistoryTip": {
+  "agentClearTerminalHistoryTip": "Conversations in this server's terminal will be removed from this device. Cannot be undone.",
+  "@agentClearTerminalHistoryTip": {
     "description": "Confirmation body when clearing the SSH terminal Agent's chats."
   },
   "agentClearAllHistoryTitle": "Clear all conversations on this device?",

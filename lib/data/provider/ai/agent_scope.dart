@@ -12,11 +12,12 @@ abstract final class AgentScope {
   static String terminal(String serverId) => '$_terminalPrefix$serverId';
 
   /// The server whose terminal [meta]'s chat belongs to; null for the
-  /// app-wide Agent's.
+  /// app-wide Agent's or an empty terminal scope.
   static String? terminalServerOf(ChatMeta? meta) {
     final scope = meta?.scope;
     if (scope == null || !scope.startsWith(_terminalPrefix)) return null;
-    return scope.substring(_terminalPrefix.length);
+    final id = scope.substring(_terminalPrefix.length);
+    return id.isEmpty ? null : id;
   }
 }
 
@@ -137,26 +138,58 @@ abstract final class AgentChats {
   };
 
   /// Deletes every chat of [scope], trashed ones included: its server is gone.
+  /// Also updates any other scope (including the app-wide Agent) displaying
+  /// one of the deleted chats.
   static Future<void> clearScope(String scope) async {
-    for (final trashed in const [false, true]) {
-      for (final meta in LlmStores.chat.all(scope: scope, trashed: trashed)) {
-        await Chats.deleteForever(meta.id);
-      }
-    }
-    select(scope, null);
+    final ids = <String>[
+      for (final trashed in const [false, true])
+        for (final meta in LlmStores.chat.all(scope: scope, trashed: trashed))
+          meta.id,
+    ];
+    await deleteMany(scope, ids, forceClearScope: true);
   }
 
-  /// Deletes chat [id], and if a place was showing it, shows the next one
+  /// Deletes chat [id], and if any scope was showing it, shows the next one
   /// there: the app-wide Agent's next from every local scope, a terminal's
   /// next from that terminal.
-  static Future<void> delete(String? scope, String id) async {
-    await Chats.deleteForever(id);
-    for (final s in {..._current.keys, scope}) {
-      if (of(s).value != id) continue;
+  static Future<void> delete(String? scope, String id) =>
+      deleteMany(scope, [id]);
+
+  /// Deletes all chats in [ids] before updating active selections once, so
+  /// clearing a list does not open intermediate conversations only to delete
+  /// them on the next iteration.
+  static Future<void> deleteMany(
+    String? scope,
+    Iterable<String> ids, {
+    bool forceClearScope = false,
+  }) async {
+    final deleted = <String>{};
+    for (final id in ids) {
+      await Chats.deleteForever(id);
+      deleted.add(id);
+    }
+    if (deleted.isEmpty && !forceClearScope) return;
+    // Update other scopes first and the calling [scope] last so `Chats.current`
+    // ends on the calling scope's newly active chat (or null if none remain).
+    final scopes = [
+      for (final s in _current.keys)
+        if (s != scope) s,
+      scope,
+    ];
+    for (final s in scopes) {
+      final current = of(s).value;
+      if (s == scope && forceClearScope) {
+        select(s, null);
+        continue;
+      }
+      if (current == null || !deleted.contains(current)) continue;
       final next = s == null
           ? LlmStores.chat.all(anyScope: true).firstOrNull?.id
           : LlmStores.chat.all(scope: s).firstOrNull?.id;
       select(s, next);
+    }
+    if (Chats.current.value != null && deleted.contains(Chats.current.value)) {
+      Chats.current.value = null;
     }
   }
 }

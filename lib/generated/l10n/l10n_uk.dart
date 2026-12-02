@@ -105,14 +105,15 @@ class AppLocalizationsUk extends AppLocalizations {
       'Видаляє її з цього пристрою. Скасувати не можна.';
 
   @override
-  String get agentNoHistory => 'Немає збережених глобальних розмов агента';
+  String get agentNoConversations => 'No saved conversations';
 
   @override
-  String get agentClearHistoryTitle => 'Очистити глобальну історію агента?';
+  String get agentClearTerminalHistoryTitle =>
+      'Clear this terminal\'s conversations?';
 
   @override
-  String get agentClearHistoryTip =>
-      'Усі глобальні розмови агента буде видалено з цього пристрою.';
+  String get agentClearTerminalHistoryTip =>
+      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
 
   @override
   String get agentClearAllHistoryTitle =>

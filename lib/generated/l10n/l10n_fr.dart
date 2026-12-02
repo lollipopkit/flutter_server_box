@@ -105,16 +105,15 @@ class AppLocalizationsFr extends AppLocalizations {
       'La supprime de cet appareil. Irréversible.';
 
   @override
-  String get agentNoHistory =>
-      'Aucune conversation globale de l\'Agent enregistrée';
+  String get agentNoConversations => 'No saved conversations';
 
   @override
-  String get agentClearHistoryTitle =>
-      'Effacer l\'historique global de l\'Agent ?';
+  String get agentClearTerminalHistoryTitle =>
+      'Clear this terminal\'s conversations?';
 
   @override
-  String get agentClearHistoryTip =>
-      'Toutes les conversations globales de l\'Agent seront retirées de cet appareil.';
+  String get agentClearTerminalHistoryTip =>
+      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
 
   @override
   String get agentClearAllHistoryTitle =>

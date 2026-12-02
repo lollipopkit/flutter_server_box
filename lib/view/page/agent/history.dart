@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
-import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show Chats, ChatMeta, LlmStores;
+import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show Chats, ChatMeta, Llm, LlmStores;
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/server/monitor/monitor_agent.dart';
@@ -91,6 +91,15 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
   bool _primed = false;
   var _query = 0;
 
+  /// Shared across sidebar and sheet instances so concurrent imports or exports
+  /// cannot overlap from two open history panels.
+  static var _transferring = false;
+
+  static final _windowsReservedFileName = RegExp(
+    r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$',
+    caseSensitive: false,
+  );
+
   String? get _scope => widget.scope;
 
   /// Only the app-wide Agent lists the servers' tasks: a terminal's chats are
@@ -105,17 +114,16 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
   /// The app-wide list includes every local scope; a terminal's is its own.
   List<ChatMeta> _localChats() => LlmStores.chat.all(scope: _scope, anyScope: _scope == null);
 
-  /// Where a local chat lives, for the same trailing label remote tasks use.
-  /// Null for a chat of the app-wide Agent itself.
+  /// Where a terminal chat lives when shown in the app-wide list.
+  /// Null in a single-terminal panel (redundant there) and for app-wide chats.
   String? _sourceOf(ChatMeta chat) {
+    if (_scope != null) return null;
     final id = AgentScope.terminalServerOf(chat);
     if (id == null) return null;
     return Stores.server.fetchOneRaw(id)?.name ?? context.l10n.agentSshTerminal;
   }
 
   bool _running(ChatMeta chat) => Chats.openOf(chat.id)?.running.value ?? false;
-
-  bool get _listBusy => _localChats().any(_running);
 
   @override
   void initState() {
@@ -146,25 +154,35 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
       return;
     }
     if (_withRemote) setState(() => _searching = true);
-    final (hits, remote) = await (
-      _searchLocal(needle),
-      _withRemote ? RemoteAgentTasks.search(needle) : Future.value(<String, List<MonitorAgentFlow>>{}),
-    ).wait;
-    if (!mounted || query != _query) return;
-    setState(() {
-      _found = {for (final m in hits) m.id};
-      _remoteFound = remote;
-      _searching = false;
-    });
+    try {
+      final (hits, remote) = await (
+        _searchLocal(needle),
+        _withRemote ? RemoteAgentTasks.search(needle) : Future.value(<String, List<MonitorAgentFlow>>{}),
+      ).wait;
+      if (!mounted || query != _query) return;
+      setState(() {
+        _found = {for (final m in hits) m.id};
+        _remoteFound = remote;
+        _searching = false;
+      });
+    } catch (e, s) {
+      Loggers.app.warning('Search Agent chats', e, s);
+      if (mounted && query == _query) {
+        setState(() => _searching = false);
+      }
+    }
   }
 
-  /// Every local scope the list is showing, so a terminal chat is found
-  /// from the app-wide Agent as well.
+  /// Every local scope the list is showing, with one session scan across all
+  /// scopes when viewing the app-wide Agent.
   Future<List<ChatMeta>> _searchLocal(String needle) async {
     if (_scope != null) return Chats.search(needle, scope: _scope);
-    final scopes = {for (final c in LlmStores.chat.all(anyScope: true)) c.scope};
-    final pages = await Future.wait([for (final s in scopes) Chats.search(needle, scope: s)]);
-    return [for (final page in pages) ...page];
+    final q = needle.toLowerCase();
+    final hits = await Llm.sessionsContaining(needle);
+    return [
+      for (final m in LlmStores.chat.all(anyScope: true))
+        if ((m.title?.toLowerCase().contains(q) ?? false) || hits.contains(m.id)) m,
+    ];
   }
 
   // ------------------------------------------------------------------ actions
@@ -213,7 +231,7 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
         ),
       ],
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted || _running(chat)) return;
     await AgentChats.delete(_scope, chat.id);
   }
 
@@ -246,11 +264,13 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
     }
   }
 
-  List<ContextMenuAction> _sources(List<({String id, String name})> servers) {
-    final source = AgentHistorySource.shown.value;
+  List<ContextMenuAction> _sources(
+    List<({String id, String name})> servers,
+    String? activeSource,
+  ) {
     ContextMenuAction item(String text, String? value) => ContextMenuAction(
       text: text,
-      icon: source == value ? Icons.check : null,
+      icon: activeSource == value ? Icons.check : null,
       onTap: () => AgentHistorySource.shown.value = value,
     );
     return [
@@ -263,8 +283,14 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
   Future<void> _clear() async {
     final all = _scope == null;
     final confirmed = await context.showSheet<bool>(
-      title: all ? context.l10n.agentClearAllHistoryTitle : context.l10n.agentClearHistoryTitle,
-      child: Text(all ? context.l10n.agentClearAllHistoryTip : context.l10n.agentClearHistoryTip),
+      title: all
+          ? context.l10n.agentClearAllHistoryTitle
+          : context.l10n.agentClearTerminalHistoryTitle,
+      child: Text(
+        all
+            ? context.l10n.agentClearAllHistoryTip
+            : context.l10n.agentClearTerminalHistoryTip,
+      ),
       actionsBuilder: (dialogContext) => [
         Btn.cancel(),
         Btn.text(
@@ -275,19 +301,31 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
       ],
     );
     if (confirmed != true || !mounted) return;
-    for (final chat in _localChats()) {
-      await AgentChats.delete(_scope, chat.id);
-    }
+    // Skip any chat that started running while the confirmation sheet was open,
+    // and update selections once at the end to avoid opening intermediate chats.
+    final ids = [
+      for (final chat in _localChats())
+        if (!_running(chat)) chat.id,
+    ];
+    await AgentChats.deleteMany(_scope, ids);
   }
 
   // ---------------------------------------------------------- import / export
 
   String _fileName(String name, String ext) {
     final cleaned = name
+        .trim()
         .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_')
         .replaceAll(RegExp(r'^\.+'), '')
+        .replaceAll(RegExp(r'[\s.]+$'), '')
         .trim();
-    final stem = cleaned.isEmpty ? 'conversation' : (cleaned.length > 60 ? cleaned.substring(0, 60) : cleaned);
+    var stem = cleaned.isEmpty
+        ? 'conversation'
+        : String.fromCharCodes(cleaned.runes.take(60))
+            .replaceAll(RegExp(r'[\s.]+$'), '');
+    if (stem.isEmpty || _windowsReservedFileName.hasMatch(stem)) {
+      stem = 'conversation';
+    }
     return '$stem.$ext';
   }
 
@@ -296,15 +334,17 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
   Future<void> _shareFile(String name, String text) async {
     final dir = await Directory.systemTemp.createTemp('sbx-agent-');
     final file = File(dir.path.joinPath(name));
+    var shared = false;
     try {
       await file.writeAsString(text);
       if (!mounted) return;
       await Pfs.sharePaths(paths: [file.path], title: name);
+      shared = true;
     } catch (e, s) {
       Loggers.app.warning('Export Agent chat', e, s);
       if (mounted) context.showErrSheet(e, s, libL10n.share);
     } finally {
-      if (isMobile) {
+      if (isMobile || !shared) {
         try {
           await dir.delete(recursive: true);
         } catch (_) {}
@@ -313,33 +353,42 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
   }
 
   Future<void> _exportOne(ChatMeta chat, {required bool markdown}) async {
+    if (_transferring) return;
+    _transferring = true;
+    final title = _titleOf(chat);
     try {
       if (markdown) {
         await _shareFile(
-          _fileName(_titleOf(chat), 'md'),
-          '# ${_titleOf(chat)}\n\n${await Chats.markdownOf(chat.id)}\n',
+          _fileName(title, 'md'),
+          '# $title\n\n${await AgentChatArchive.markdownOf(chat.id)}\n',
         );
       } else {
         final dumped = await AgentChatArchive.dump([chat]);
-        await _shareFile(_fileName(_titleOf(chat), 'json'), AgentChatArchive.encodePretty(dumped));
+        await _shareFile(_fileName(title, 'json'), AgentChatArchive.encodePretty(dumped));
       }
     } catch (e, s) {
       Loggers.app.warning('Export Agent chat', e, s);
       if (mounted) context.showErrSheet(e, s, libL10n.share);
+    } finally {
+      _transferring = false;
     }
   }
 
   Future<void> _exportList(List<ChatMeta> chats, {required bool markdown}) async {
-    if (chats.isEmpty) return;
+    if (chats.isEmpty || _transferring) return;
+    _transferring = true;
+    final items = [
+      for (final chat in chats)
+        (chat: chat, title: _titleOf(chat), source: _sourceOf(chat)),
+    ];
     try {
       if (markdown) {
         final buf = StringBuffer();
-        for (final chat in chats) {
-          buf.writeln('# ${_titleOf(chat)}');
-          final source = _sourceOf(chat);
-          if (source != null) buf.writeln(source);
+        for (final item in items) {
+          buf.writeln('# ${item.title}');
+          if (item.source != null) buf.writeln(item.source);
           buf.writeln();
-          buf.writeln(await Chats.markdownOf(chat.id));
+          buf.writeln(await AgentChatArchive.markdownOf(item.chat.id));
           buf.writeln();
         }
         await _shareFile(_fileName('agent-chats', 'md'), buf.toString());
@@ -350,52 +399,68 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
     } catch (e, s) {
       Loggers.app.warning('Export Agent chats', e, s);
       if (mounted) context.showErrSheet(e, s, libL10n.share);
+    } finally {
+      _transferring = false;
     }
   }
 
   Future<void> _exportAll() async {
+    if (_transferring) return;
     final chats = LlmStores.chat.all(anyScope: true);
     if (chats.isEmpty) return;
+    _transferring = true;
     try {
       final dumped = await AgentChatArchive.dump(chats);
       await _shareFile(_fileName('serverbox-agent-chats', 'json'), AgentChatArchive.encodePretty(dumped));
     } catch (e, s) {
       Loggers.app.warning('Export all Agent chats', e, s);
       if (mounted) context.showErrSheet(e, s, libL10n.share);
+    } finally {
+      _transferring = false;
     }
   }
 
   Future<void> _import() async {
-    String? text;
+    if (_transferring) return;
+    _transferring = true;
     try {
-      text = await Pfs.pickFileString();
-    } catch (e, s) {
-      Loggers.app.warning('Pick an Agent chat file', e, s);
-      if (mounted) Toast.show(context.l10n.agentImportInvalid);
-      return;
-    }
-    if (text == null || text.isEmpty || !mounted) return;
-    late final List<AgentChatDump> chats;
-    try {
-      chats = AgentChatArchive.decode(text);
-    } on FormatException {
-      Toast.show(context.l10n.agentImportInvalid);
-      return;
-    }
-    try {
-      final result = await AgentChatArchive.import(chats);
-      if (!mounted) return;
-      final message = result.imported == 0 && result.skipped == 0
-          ? context.l10n.agentImportNone
-          : context.l10n.agentImportResult(result.imported, result.skipped);
-      await context.showSheet(
-        title: context.l10n.agentImport,
-        child: Text(message),
-        actions: [Btn.ok()],
-      );
-    } catch (e, s) {
-      Loggers.app.warning('Import Agent chats', e, s);
-      if (mounted) context.showErrSheet(e, s, context.l10n.agentImport);
+      String? text;
+      try {
+        text = await Pfs.pickFileString();
+      } catch (e, s) {
+        Loggers.app.warning('Pick an Agent chat file', e, s);
+        if (mounted) Toast.show(context.l10n.agentImportInvalid);
+        return;
+      }
+      if (text == null || !mounted) return;
+      if (text.trim().isEmpty) {
+        Toast.show(context.l10n.agentImportInvalid);
+        return;
+      }
+      late final List<AgentChatDump> chats;
+      try {
+        chats = AgentChatArchive.decode(text);
+      } on FormatException {
+        Toast.show(context.l10n.agentImportInvalid);
+        return;
+      }
+      try {
+        final result = await AgentChatArchive.import(chats);
+        if (!mounted) return;
+        final message = result.imported == 0
+            ? context.l10n.agentImportNone
+            : context.l10n.agentImportResult(result.imported, result.skipped);
+        await context.showSheet(
+          title: context.l10n.agentImport,
+          child: Text(message),
+          actions: [Btn.ok()],
+        );
+      } catch (e, s) {
+        Loggers.app.warning('Import Agent chats', e, s);
+        if (mounted) context.showErrSheet(e, s, context.l10n.agentImport);
+      }
+    } finally {
+      _transferring = false;
     }
   }
 
@@ -434,21 +499,43 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
         final chats = _localChats();
         final needle = _search.needle;
         final found = _found;
-        final servers = _withRemote ? RemoteAgentTasks.servers() : const <({String id, String name})>[];
+        final remoteServers = _withRemote
+            ? RemoteAgentTasks.servers()
+            : const <({String id, String name})>[];
+        final servers = <({String id, String name})>[...remoteServers];
+        if (_withRemote) {
+          final seenIds = {for (final s in servers) s.id};
+          final unknownIds = <String>[];
+          for (final chat in chats) {
+            final id = AgentScope.terminalServerOf(chat);
+            if (id == null || !seenIds.add(id)) continue;
+            final knownName = Stores.server.fetchOneRaw(id)?.name;
+            if (knownName != null) {
+              servers.add((id: id, name: knownName));
+            } else {
+              unknownIds.add(id);
+            }
+          }
+          for (final id in unknownIds) {
+            final label = unknownIds.length == 1
+                ? context.l10n.agentSshTerminal
+                : '${context.l10n.agentSshTerminal} ($id)';
+            servers.add((id: id, name: label));
+          }
+        }
         // A server that left the list is no filter any more.
         final source = switch (AgentHistorySource.shown.value) {
           final id? when id != AgentHistorySource.device && !servers.any((s) => s.id == id) => null,
           final v => v,
         };
         final rows = <_Row>[
-          if (source == null || source == AgentHistorySource.device || chats.any((c) => _localVisible(c, source)))
-            for (final chat in chats)
-              if (_localVisible(chat, source) &&
-                  (needle.isEmpty ||
-                      _titleOf(chat).toLowerCase().contains(needle) ||
-                      (found?.contains(chat.id) ?? false)))
-                _LocalRow(chat),
-          for (final server in servers)
+          for (final chat in chats)
+            if (_localVisible(chat, source) &&
+                (needle.isEmpty ||
+                    _titleOf(chat).toLowerCase().contains(needle) ||
+                    (found?.contains(chat.id) ?? false)))
+              _LocalRow(chat),
+          for (final server in remoteServers)
             if (source == null || source == server.id)
               // Typed: what the agent found in all its tasks, once it has
               // answered; the pages read until then.
@@ -465,7 +552,7 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
         // shown: nothing older than its oldest read is shown until they are.
         final unread = [
           if (needle.isEmpty)
-            for (final server in servers)
+            for (final server in remoteServers)
               if ((source == null || source == server.id) && RemoteAgentTasks.more.value.containsKey(server.id))
                 server.id,
         ];
@@ -480,7 +567,10 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
           rows.removeWhere((r) => r is _RemoteRow && r.at.isBefore(horizon!));
         }
         final visibleLocal = [for (final r in rows) if (r is _LocalRow) r.chat];
-        final busy = _listBusy;
+        final busy = chats.any(_running);
+        final remoteLoading = remoteServers.any(
+          (s) => (source == null || source == s.id) && RemoteAgentTasks.loading.value.contains(s.id),
+        );
 
         final actions = [
           if (chats.isNotEmpty)
@@ -499,7 +589,7 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
               icon: source == null ? Icons.filter_alt_outlined : Icons.filter_alt,
               label: context.l10n.agentSource,
               color: source == null ? null : theme.colorScheme.primary,
-              menu: () => _sources(servers),
+              menu: () => _sources(servers, source),
             ),
           if (visibleLocal.isNotEmpty || _scope == null)
             BarAction.menu(
@@ -519,11 +609,12 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
                   ),
                 ],
                 if (_scope == null) ...[
-                  ContextMenuAction(
-                    text: context.l10n.agentExportAll,
-                    icon: Icons.folder_outlined,
-                    onTap: _exportAll,
-                  ),
+                  if (chats.isNotEmpty)
+                    ContextMenuAction(
+                      text: context.l10n.agentExportAll,
+                      icon: Icons.folder_outlined,
+                      onTap: _exportAll,
+                    ),
                   ContextMenuAction(
                     text: context.l10n.agentImport,
                     icon: Icons.file_open_outlined,
@@ -548,8 +639,7 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
               SideBarSection(context.l10n.askAiHistory),
               // A server's first page, or a search of them, on its way: the
               // rows it brings are not there yet.
-              if (_searching ||
-                  servers.any((s) => (source == null || source == s.id) && RemoteAgentTasks.loading.value.contains(s.id)))
+              if (_searching || remoteLoading)
                 const Padding(
                   padding: EdgeInsets.fromLTRB(13, 0, 13, 7),
                   child: LinearProgressIndicator(minHeight: 2),
@@ -557,11 +647,11 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
               // Two different nothings: no chats at all, and none that match
               // what was typed. The second says what was typed, since that is
               // the thing to change.
-              if (rows.isEmpty && unread.isEmpty && RemoteAgentTasks.loading.value.isEmpty && !_searching)
+              if (rows.isEmpty && unread.isEmpty && !remoteLoading && !_searching)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
                   child: Text(
-                    needle.isEmpty ? context.l10n.agentNoHistory : needle,
+                    needle.isEmpty ? context.l10n.agentNoConversations : needle,
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
@@ -624,12 +714,13 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
           AgentActivity.idle => null,
           final activity => AgentActivityMark(activity, size: 13),
         },
-        // Which server a terminal chat belongs to, in the same slot a
-        // remote task names its server. An app-wide chat has no label.
+        // Show the terminal's server label beside the row's menu button in the
+        // app-wide list; null in single-terminal lists and app-wide chats so
+        // `SideBarTile` draws its built-in menu button directly.
         trailing: switch (_sourceOf(chat)) {
-          final name? => Text(
-            name,
-            style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          final name? => _SourceMenuTrailing(
+            label: name,
+            onMenu: (at) => _showRowMenu(chat, at),
           ),
           null => null,
         },
@@ -718,6 +809,56 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
       ],
       title: _titleOf(chat),
       at: at,
+    );
+  }
+}
+
+/// Source label + compact menu trigger used when an app-wide history row
+/// belongs to a server's SSH terminal, so the row keeps both its server label
+/// and a visible menu button.
+class _SourceMenuTrailing extends StatelessWidget {
+  const _SourceMenuTrailing({required this.label, required this.onMenu});
+
+  final String label;
+  final ContextMenuOpener onMenu;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 96),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        const SizedBox(width: 2),
+        Builder(
+          builder: (btnContext) => InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () {
+              final box = btnContext.findRenderObject() as RenderBox?;
+              final at = box?.localToGlobal(box.size.center(Offset.zero));
+              onMenu(at);
+            },
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: Icon(
+                Icons.more_vert,
+                size: 16,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

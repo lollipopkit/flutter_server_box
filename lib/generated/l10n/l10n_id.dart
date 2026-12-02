@@ -105,15 +105,15 @@ class AppLocalizationsId extends AppLocalizations {
       'Menghapusnya dari perangkat ini. Tidak bisa dibatalkan.';
 
   @override
-  String get agentNoHistory =>
-      'Tidak ada percakapan Agent global yang tersimpan';
+  String get agentNoConversations => 'No saved conversations';
 
   @override
-  String get agentClearHistoryTitle => 'Hapus riwayat Agent global?';
+  String get agentClearTerminalHistoryTitle =>
+      'Clear this terminal\'s conversations?';
 
   @override
-  String get agentClearHistoryTip =>
-      'Semua percakapan Agent global akan dihapus dari perangkat ini.';
+  String get agentClearTerminalHistoryTip =>
+      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
 
   @override
   String get agentClearAllHistoryTitle =>

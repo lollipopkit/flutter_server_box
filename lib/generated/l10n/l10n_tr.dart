@@ -104,14 +104,15 @@ class AppLocalizationsTr extends AppLocalizations {
   String get askAiDeleteConversationTip => 'Bu cihazdan siler. Geri alınamaz.';
 
   @override
-  String get agentNoHistory => 'Kayıtlı genel Agent konuşması yok';
+  String get agentNoConversations => 'No saved conversations';
 
   @override
-  String get agentClearHistoryTitle => 'Genel Agent geçmişi temizlensin mi?';
+  String get agentClearTerminalHistoryTitle =>
+      'Clear this terminal\'s conversations?';
 
   @override
-  String get agentClearHistoryTip =>
-      'Tüm genel Agent konuşmaları bu cihazdan kaldırılır.';
+  String get agentClearTerminalHistoryTip =>
+      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
 
   @override
   String get agentClearAllHistoryTitle =>

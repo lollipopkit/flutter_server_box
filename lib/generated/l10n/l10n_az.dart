@@ -105,14 +105,15 @@ class AppLocalizationsAz extends AppLocalizations {
       'Söhbəti bu cihazdan silir. Geri qaytarmaq mümkün deyil.';
 
   @override
-  String get agentNoHistory => 'Yadda saxlanmış ümumi agent söhbəti yoxdur';
+  String get agentNoConversations => 'No saved conversations';
 
   @override
-  String get agentClearHistoryTitle => 'Ümumi agent tarixçəsi təmizlənsin?';
+  String get agentClearTerminalHistoryTitle =>
+      'Clear this terminal\'s conversations?';
 
   @override
-  String get agentClearHistoryTip =>
-      'Bütün ümumi agent söhbətləri bu cihazdan silinəcək.';
+  String get agentClearTerminalHistoryTip =>
+      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
 
   @override
   String get agentClearAllHistoryTitle =>

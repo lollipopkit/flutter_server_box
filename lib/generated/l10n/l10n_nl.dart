@@ -105,14 +105,15 @@ class AppLocalizationsNl extends AppLocalizations {
       'Verwijdert het van dit apparaat. Kan niet ongedaan worden gemaakt.';
 
   @override
-  String get agentNoHistory => 'Geen opgeslagen globale agentgesprekken';
+  String get agentNoConversations => 'No saved conversations';
 
   @override
-  String get agentClearHistoryTitle => 'Globale agentgeschiedenis wissen?';
+  String get agentClearTerminalHistoryTitle =>
+      'Clear this terminal\'s conversations?';
 
   @override
-  String get agentClearHistoryTip =>
-      'Alle globale agentgesprekken worden van dit apparaat verwijderd.';
+  String get agentClearTerminalHistoryTip =>
+      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
 
   @override
   String get agentClearAllHistoryTitle =>

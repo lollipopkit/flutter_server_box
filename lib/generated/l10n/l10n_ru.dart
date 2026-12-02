@@ -105,14 +105,15 @@ class AppLocalizationsRu extends AppLocalizations {
       'Удаляет её с этого устройства. Отменить нельзя.';
 
   @override
-  String get agentNoHistory => 'Нет сохранённых глобальных диалогов агента';
+  String get agentNoConversations => 'No saved conversations';
 
   @override
-  String get agentClearHistoryTitle => 'Очистить глобальную историю агента?';
+  String get agentClearTerminalHistoryTitle =>
+      'Clear this terminal\'s conversations?';
 
   @override
-  String get agentClearHistoryTip =>
-      'Все глобальные диалоги агента будут удалены с этого устройства.';
+  String get agentClearTerminalHistoryTip =>
+      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
 
   @override
   String get agentClearAllHistoryTitle =>

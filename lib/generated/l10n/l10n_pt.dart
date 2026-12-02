@@ -105,14 +105,15 @@ class AppLocalizationsPt extends AppLocalizations {
       'Apaga-a deste dispositivo. Não pode ser desfeito.';
 
   @override
-  String get agentNoHistory => 'Nenhuma conversa global do Agente salva';
+  String get agentNoConversations => 'No saved conversations';
 
   @override
-  String get agentClearHistoryTitle => 'Limpar o histórico global do Agente?';
+  String get agentClearTerminalHistoryTitle =>
+      'Clear this terminal\'s conversations?';
 
   @override
-  String get agentClearHistoryTip =>
-      'Todas as conversas globais do Agente serão removidas deste dispositivo.';
+  String get agentClearTerminalHistoryTip =>
+      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
 
   @override
   String get agentClearAllHistoryTitle =>
