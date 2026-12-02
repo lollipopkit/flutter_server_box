@@ -355,15 +355,17 @@ extension _SyncWidgets on _BackupPageState {
                   _SyncDest.icloud || _SyncDest.webdav => fileLog.tooNew.value,
                   _SyncDest.off => false,
                 };
-            final rawFailure = bakSync.lastFailure.value ??
-                switch (dest) {
-                  _SyncDest.lkc => lkcLog.lastFailure.value,
-                  _SyncDest.icloud || _SyncDest.webdav => fileLog.lastFailure.value,
-                  _SyncDest.off => null,
-                };
-            // A SyncPasswordMismatch already resolved or belonging to another
-            // remote must not leak into the generic failure row.
-            final failure = rawFailure is SyncPasswordMismatch && !hasMismatch ? null : rawFailure;
+            Object? activeFailure(Object? e) =>
+                e is SyncPasswordMismatch && !hasMismatch ? null : e;
+            final logFailure = switch (dest) {
+              _SyncDest.lkc => lkcLog.lastFailure.value,
+              _SyncDest.icloud || _SyncDest.webdav => fileLog.lastFailure.value,
+              _SyncDest.off => null,
+            };
+            // Filter a stale SyncPasswordMismatch from bakSync before falling
+            // back to the selected log so log network errors are never masked.
+            final failure =
+                activeFailure(bakSync.lastFailure.value) ?? activeFailure(logFailure);
             final at = bakSync.syncCheckpoint?.$3;
             final last = at == null ? null : l10n.syncLastAt(DateTime.fromMillisecondsSinceEpoch(at).ymdhms());
             // A word for the state; what it is about, or when it last went
@@ -725,8 +727,22 @@ extension _SyncActions on _BackupPageState {
     }
   }
 
+  Future<bool> _blockResetIfReadsAhead() async {
+    if (!SchemaVersion.readsAhead) return false;
+    if (mounted) {
+      await context.showSheet<void>(
+        title: l10n.syncStateUpdate,
+        child: Text(l10n.syncRemoteTooNew),
+        actions: Btnx.oks,
+      );
+    }
+    return true;
+  }
+
   Future<void> _onTapResetSync(_SyncDest dest) async {
     if (dest == _SyncDest.off || _syncing.value) return;
+    if (await _blockResetIfReadsAhead()) return;
+    if (!mounted) return;
     final scheme = Theme.of(context).colorScheme;
     final mode = await showRowsSheet<_SyncResetMode>(
       context,
@@ -758,6 +774,8 @@ extension _SyncActions on _BackupPageState {
   /// Clears local sync state for [dest] and re-syncs without modifying cloud data.
   Future<void> _resetLocalSync(_SyncDest dest) async {
     if (dest == _SyncDest.off || _syncing.value) return;
+    if (await _blockResetIfReadsAhead()) return;
+    if (!mounted) return;
     Future<void> run() async {
       _syncing.value = true;
       try {
@@ -818,6 +836,8 @@ extension _SyncActions on _BackupPageState {
     bool inLkcOp = false,
   }) async {
     if (dest == _SyncDest.off) return false;
+    if (await _blockResetIfReadsAhead()) return false;
+    if (!mounted) return false;
     final confirmed = await context.showSheet<bool>(
       title: l10n.syncResetRemote,
       child: Text(l10n.syncResetRemoteConfirm(dest.name)),

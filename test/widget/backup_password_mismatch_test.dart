@@ -10,6 +10,7 @@ import 'package:server_box/core/sync/file_log.dart';
 import 'package:server_box/core/sync/lkc_log.dart';
 import 'package:server_box/core/sync/remotes.dart';
 import 'package:server_box/core/sync/sync.dart';
+import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
@@ -169,6 +170,56 @@ void main() {
     await tester.tap(find.text(libL10n.cancel));
     await tester.pumpAndSettle();
     expect(SyncKeyring.passwordMismatch.value, contains(webdavId));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('stale bakSync password mismatch does not mask selected log network failure', (tester) async {
+    SyncRemotes.setWebdav(url: 'https://dav.example.com/', user: 'u', pwd: 'p');
+    await pumpPage(tester);
+    await PrefProps.webdavSync.set(true);
+    addTearDown(() => PrefProps.webdavSync.set(false));
+
+    final l = AppLocalizationsEn();
+    // Stale mismatch on bakSync for another remote while active destination has no mismatch.
+    SyncKeyring.passwordMismatch.value = const {};
+    bakSync.lastFailure.value = const SyncPasswordMismatch('icloud:other');
+    await tester.pump();
+    expect(find.text(l.syncStateFailed), findsNothing);
+
+    // A file-log network failure occurring outside a backup cycle must still surface.
+    fileLog.lastFailure.value = const SyncError(
+      SyncEngineErrorKind.remote,
+      'connection refused',
+    );
+    await tester.pump();
+    expect(find.text(l.syncStateFailed), findsOneWidget);
+    expect(find.text(l.syncUnreachable), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('reset stops with update-required notice when SchemaVersion.readsAhead is true', (tester) async {
+    SyncRemotes.setWebdav(url: 'https://dav.example.com/', user: 'u', pwd: 'p');
+    SqliteStore('setting').set(
+      SchemaVersion.versionKey,
+      SchemaVersion.current + 1,
+      updateLastUpdateTsOnSet: false,
+    );
+    expect(SchemaVersion.readsAhead, isTrue);
+
+    await pumpPage(tester);
+    await PrefProps.webdavSync.set(true);
+    addTearDown(() => PrefProps.webdavSync.set(false));
+    await tester.pump();
+
+    final l = AppLocalizationsEn();
+    await tester.tap(find.text(libL10n.reset));
+    await tester.pumpAndSettle();
+
+    // Update-required sheet is shown instead of reset options/confirmation.
+    expect(find.text(l.syncStateUpdate), findsNWidgets(2));
+    expect(find.text(l.syncRemoteTooNew), findsNWidgets(2));
+    expect(find.text(l.syncReset), findsNothing);
+    expect(find.text(l.syncResetRemote), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
