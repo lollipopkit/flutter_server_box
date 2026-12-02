@@ -1,18 +1,87 @@
+import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh/client.dart';
+import 'package:server_box/data/model/app/error.dart';
 
 void main() {
   group('Jump failover errors', () {
-    test('network errors can fail over', () {
+    test('network and non-auth proxy CONNECT errors can fail over', () {
       expect(isJumpFailoverError('Connection refused'), isTrue);
       expect(isJumpFailoverError('SocketException: timed out'), isTrue);
       expect(isJumpFailoverError('forwardLocal failed'), isTrue);
+      expect(
+        isJumpFailoverError(
+          SSHErr(
+            type: SSHErrType.connect,
+            message: 'HTTP proxy CONNECT failed: HTTP/1.1 502 Bad Gateway',
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isJumpFailoverError(
+          SSHErr(
+            type: SSHErrType.connect,
+            message:
+                'HTTP proxy CONNECT failed: HTTP/1.1 503 Non-Authoritative Service Unavailable',
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isJumpFailoverError(
+          SSHErr(
+            type: SSHErrType.connect,
+            message: 'HTTP proxy CONNECT failed: HTTP/1.1 500 Bad Authority',
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isJumpFailoverError(
+          SSHErr(
+            type: SSHErrType.connect,
+            message: 'HTTP proxy CONNECT failed: HTTP/1.1 400 Invalid Authority',
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isJumpFailoverError(
+          SSHErr(
+            type: SSHErrType.connect,
+            message: 'SOCKS5 CONNECT failed: host unreachable',
+          ),
+        ),
+        isTrue,
+      );
     });
 
     test('auth and host key errors do not fail over', () {
       expect(isJumpFailoverError('Authentication failed'), isFalse);
+      expect(isJumpFailoverError('Too many authentication failures'), isFalse);
       expect(isJumpFailoverError('User rejected new SSH host key'), isFalse);
       expect(isJumpFailoverError('Permission denied'), isFalse);
+      expect(isJumpFailoverError('Access denied'), isFalse);
+      expect(
+        isJumpFailoverError(
+          SSHErr(
+            type: SSHErrType.auth,
+            message: 'HTTP proxy authentication required (407)',
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        isJumpFailoverError(
+          SSHErr(
+            type: SSHErrType.connect,
+            message: 'HTTP proxy CONNECT failed: HTTP/1.1 401 Unauthorized',
+          ),
+        ),
+        isFalse,
+      );
+      expect(isJumpFailoverError(SSHAuthFailError('bad key')), isFalse);
     });
   });
 }

@@ -279,20 +279,40 @@ class _LocalForwardingProxy {
     Socket upstream,
   ) async {
     unawaited(upstream.done.catchError((_) {}));
+    final c2uDone = Completer<void>();
+    final u2cDone = Completer<void>();
+    void finish(Completer<void> c) {
+      if (!c.isCompleted) c.complete();
+    }
+
     final c2u = clientToUpstream.listen(
       upstream.add,
-      onError: (_) => upstream.destroy(),
-      onDone: () => unawaited(upstream.close().catchError((_) {})),
+      onError: (_) {
+        upstream.destroy();
+        finish(c2uDone);
+      },
+      onDone: () {
+        unawaited(upstream.close().catchError((_) {}));
+        finish(c2uDone);
+      },
     );
     final u2c = upstream.listen(
       client.add,
-      onError: (_) => client.destroy(),
-      onDone: () => unawaited(client.close().catchError((_) {})),
+      onError: (_) {
+        client.destroy();
+        finish(u2cDone);
+      },
+      onDone: () {
+        unawaited(client.close().catchError((_) {}));
+        finish(u2cDone);
+      },
     );
-    await Future.wait([
-      c2u.asFuture<void>().catchError((_) {}),
-      u2c.asFuture<void>().catchError((_) {}),
-    ]);
+    try {
+      await Future.wait([c2uDone.future, u2cDone.future]);
+    } finally {
+      await c2u.cancel();
+      await u2c.cancel();
+    }
   }
 }
 
@@ -443,20 +463,26 @@ void main() {
     late _LocalForwardingProxy httpNoAuth;
     late _LocalForwardingProxy httpAuth;
     late int closedPort;
+    final cleanups = <Future<void> Function()>[];
 
     setUpAll(() async {
       await initRustLibForTest();
       sshd = (await _LocalSshd.start())!;
+      cleanups.add(sshd.stop);
       socks5NoAuth = await _LocalForwardingProxy.startSocks5();
+      cleanups.add(socks5NoAuth.close);
       socks5Auth = await _LocalForwardingProxy.startSocks5(
         requiredUser: 'proxyuser',
         requiredPwd: 'proxypass!@#',
       );
+      cleanups.add(socks5Auth.close);
       httpNoAuth = await _LocalForwardingProxy.startHttpConnect();
+      cleanups.add(httpNoAuth.close);
       httpAuth = await _LocalForwardingProxy.startHttpConnect(
         requiredUser: 'httpuser',
         requiredPwd: 'httppass',
       );
+      cleanups.add(httpAuth.close);
       // Reserve and release a port so connecting to it fails fast with ECONNREFUSED.
       final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
       closedPort = probe.port;
@@ -464,11 +490,12 @@ void main() {
     });
 
     tearDownAll(() async {
-      await socks5NoAuth.close();
-      await socks5Auth.close();
-      await httpNoAuth.close();
-      await httpAuth.close();
-      await sshd.stop();
+      for (final cleanup in cleanups.reversed) {
+        try {
+          await cleanup();
+        } catch (_) {}
+      }
+      cleanups.clear();
     });
 
     setUp(() async {
@@ -801,6 +828,7 @@ void main() {
       Stores.sshProxy.put(s5);
       Stores.sshProxy.put(http);
 
+      final s5Before = socks5NoAuth.connectionsHandled;
       final s5Key = await probeHostKey(
         SshCredential(
           ip: '127.0.0.1',
@@ -812,7 +840,9 @@ void main() {
       expect(s5Key, isNotNull);
       expect(s5Key!.type, 'ssh-ed25519');
       expect(s5Key.fingerprint, sshd.hostFingerprint);
+      expect(socks5NoAuth.connectionsHandled, s5Before + 1);
 
+      final httpBefore = httpAuth.connectionsHandled;
       final httpKey = await probeHostKey(
         SshCredential(
           ip: '127.0.0.1',
@@ -823,6 +853,7 @@ void main() {
       );
       expect(httpKey, isNotNull);
       expect(httpKey!.fingerprint, sshd.hostFingerprint);
+      expect(httpAuth.connectionsHandled, httpBefore + 1);
 
       // Missing proxy returns null instead of bypassing proxy to connect directly.
       final missingKey = await probeHostKey(

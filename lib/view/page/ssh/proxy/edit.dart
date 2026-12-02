@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -238,8 +236,7 @@ extension on _SshProxyEditPageState {
 
     switch (_type.value) {
       case SshProxyType.socks5:
-        if (utf8.encode(user ?? '').length > 255 ||
-            utf8.encode(pwd ?? '').length > 255) {
+        if (!SshProxy.isValidSocks5Auth(user, pwd)) {
           Toast.error(libL10n.fail, body: libL10n.invalid);
           return;
         }

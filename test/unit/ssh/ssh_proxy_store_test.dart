@@ -386,4 +386,284 @@ void main() {
       ),
     );
   });
+
+  test(
+    'BackupV2 rejects ambiguous proxy mappings before transaction and keeps rename/insert consistent',
+    () async {
+      const localProxy = SshProxy(
+        id: 'local-p',
+        name: 'office',
+        type: SshProxyType.socks5,
+        host: '127.0.0.1',
+        port: 1080,
+      );
+      Stores.sshProxy.put(localProxy);
+
+      // Two distinct backup proxies both matching local 'office' by name on force restore.
+      final ambiguous = BackupV2(
+        version: BackupV2.formatVer,
+        date: DateTime.now().millisecondsSinceEpoch,
+        spis: const {},
+        snippets: const {},
+        keys: const {},
+        container: const {},
+        history: const {},
+        settings: const {},
+        sshProxies: {
+          'bak-1': const SshProxy(
+            id: 'bak-1',
+            name: 'office',
+            host: '10.0.0.1',
+            port: 1080,
+          ).toJson(),
+          'bak-2': const SshProxy(
+            id: 'bak-2',
+            name: 'office',
+            host: '10.0.0.2',
+            port: 1080,
+          ).toJson(),
+        },
+      );
+      await expectLater(
+        ambiguous.restoreStores(force: true),
+        throwsA(isA<FormatException>()),
+      );
+      // Local store untouched because rejection happened before transaction.
+      expect(Stores.sshProxy.fetch(), [localProxy]);
+
+      // One backup proxy renames 'local-p' to 'office-old' while a second proxy
+      // takes the freed name 'office' under its own id 'bak-new' (even if listed first).
+      final swap = BackupV2(
+        version: BackupV2.formatVer,
+        date: DateTime.now().millisecondsSinceEpoch,
+        spis: {
+          's-swap': jsonDecode(
+            jsonEncode(
+              const Spi(
+                id: 's-swap',
+                name: 'app',
+                ssh: SshCredential(ip: '10.0.0.9', proxyId: 'bak-new'),
+              ).toJson(),
+            ),
+          ),
+        },
+        snippets: const {},
+        keys: const {},
+        container: const {},
+        history: const {},
+        settings: const {},
+        sshProxies: {
+          'bak-new': const SshProxy(
+            id: 'bak-new',
+            name: 'office',
+            host: '10.0.0.20',
+            port: 1080,
+          ).toJson(),
+          'local-p': const SshProxy(
+            id: 'local-p',
+            name: 'office-old',
+            host: '127.0.0.1',
+            port: 1080,
+          ).toJson(),
+        },
+      );
+      await swap.restoreStores(force: true);
+      expect(Stores.sshProxy.fetchOne('local-p')?.name, 'office-old');
+      expect(Stores.sshProxy.fetchOne('bak-new')?.name, 'office');
+      expect(Stores.server.fetchOneRaw('s-swap')?.ssh?.proxyId, 'bak-new');
+    },
+  );
+
+  test(
+    'SyncRecords resolves aliased ssh_proxy references in both arrival orders and avoids occupied conflict names',
+    () {
+      const localProxy = SshProxy(
+        id: 'local-p',
+        name: 'corp',
+        type: SshProxyType.socks5,
+        host: '10.0.0.2',
+        port: 1080,
+      );
+      Stores.sshProxy.put(localProxy);
+
+      final baseMs = SyncClock.now();
+      String h(int offset) =>
+          syncStampOf(ms: BigInt.from(baseMs + offset), device: BigInt.one);
+
+      // Order 1: Proxy arrives first (aliases remote-p1 -> local-p), then server arrives.
+      const remoteProxy1 = SshProxy(
+        id: 'remote-p1',
+        name: 'corp',
+        type: SshProxyType.socks5,
+        host: '10.0.0.2',
+        port: 1080,
+      );
+      const server1 = Spi(
+        id: 's-order-1',
+        name: 'web-1',
+        ssh: SshCredential(ip: '10.0.1.1', proxyId: 'remote-p1'),
+      );
+      EntityRecords.instance.write([
+        (c: 'ssh_proxy', id: remoteProxy1.id, h: h(1), d: remoteProxy1.toJson()),
+      ]);
+      EntityRecords.instance.write([
+        (
+          c: 'server',
+          id: server1.id,
+          h: h(2),
+          d: {
+            'spi': jsonDecode(jsonEncode(server1.toJson())),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+      Stores.server.dropCache();
+      expect(Stores.server.fetchOneRaw('s-order-1')!.ssh!.proxyId, 'local-p');
+
+      // Order 2: Server arrives first in an earlier batch, then aliased proxy arrives later.
+      const remoteProxy2 = SshProxy(
+        id: 'remote-p2',
+        name: 'corp',
+        type: SshProxyType.socks5,
+        host: '10.0.0.2',
+        port: 1080,
+      );
+      const server2 = Spi(
+        id: 's-order-2',
+        name: 'web-2',
+        ssh: SshCredential(ip: '10.0.1.2', proxyId: 'remote-p2'),
+      );
+      EntityRecords.instance.write([
+        (
+          c: 'server',
+          id: server2.id,
+          h: h(3),
+          d: {
+            'spi': jsonDecode(jsonEncode(server2.toJson())),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+      Stores.server.dropCache();
+      expect(Stores.server.fetchOneRaw('s-order-2')!.ssh!.proxyId, isNull);
+
+      final touched = EntityRecords.instance.write([
+        (c: 'ssh_proxy', id: remoteProxy2.id, h: h(4), d: remoteProxy2.toJson()),
+      ]);
+      expect(touched, contains('server'));
+      Stores.server.dropCache();
+      expect(Stores.server.fetchOneRaw('s-order-2')!.ssh!.proxyId, 'local-p');
+
+      // Order 3: Same batch with server arriving BEFORE its aliased proxy.
+      const remoteProxy3 = SshProxy(
+        id: 'remote-p3',
+        name: 'corp',
+        type: SshProxyType.socks5,
+        host: '10.0.0.2',
+        port: 1080,
+      );
+      const server3 = Spi(
+        id: 's-order-3',
+        name: 'web-3',
+        ssh: SshCredential(ip: '10.0.1.3', proxyId: 'remote-p3'),
+      );
+      EntityRecords.instance.write([
+        (
+          c: 'server',
+          id: server3.id,
+          h: h(5),
+          d: {
+            'spi': jsonDecode(jsonEncode(server3.toJson())),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+        (c: 'ssh_proxy', id: remoteProxy3.id, h: h(6), d: remoteProxy3.toJson()),
+      ]);
+      Stores.server.dropCache();
+      expect(Stores.server.fetchOneRaw('s-order-3')!.ssh!.proxyId, 'local-p');
+
+      // Local edit while pending prevents a stale proxy arrival from clobbering it.
+      const remoteProxy4 = SshProxy(
+        id: 'remote-p4',
+        name: 'corp',
+        type: SshProxyType.socks5,
+        host: '10.0.0.2',
+        port: 1080,
+      );
+      const server4 = Spi(
+        id: 's-order-4',
+        name: 'web-4',
+        ssh: SshCredential(ip: '10.0.1.4', proxyId: 'remote-p4'),
+      );
+      EntityRecords.instance.write([
+        (
+          c: 'server',
+          id: server4.id,
+          h: h(7),
+          d: {
+            'spi': jsonDecode(jsonEncode(server4.toJson())),
+            'container': const <String, Object?>{},
+            'pve': null,
+          },
+        ),
+      ]);
+      Stores.server.dropCache();
+      // User edits server4 locally (keeping it direct, no proxy).
+      final localEdited = Stores.server.fetchOneRaw('s-order-4')!.copyWith(
+        name: 'web-4-direct',
+      );
+      Stores.server.put(localEdited);
+      EntityRecords.instance.write([
+        (c: 'ssh_proxy', id: remoteProxy4.id, h: h(8), d: remoteProxy4.toJson()),
+      ]);
+      Stores.server.dropCache();
+      expect(Stores.server.fetchOneRaw('s-order-4')!.name, 'web-4-direct');
+      expect(Stores.server.fetchOneRaw('s-order-4')!.ssh!.proxyId, isNull);
+
+      // Conflict-name generation skips occupied short and full-ID candidates.
+      Stores.sshProxy.put(
+        const SshProxy(
+          id: 'occ-short',
+          name: 'corp (remcon)',
+          host: '10.0.0.3',
+          port: 1080,
+        ),
+      );
+      Stores.sshProxy.put(
+        const SshProxy(
+          id: 'occ-full',
+          name: 'corp (remconflict1)',
+          host: '10.0.0.4',
+          port: 1080,
+        ),
+      );
+      const conflicting = SshProxy(
+        id: 'remconflict1',
+        name: 'corp',
+        host: '10.0.0.99',
+        port: 1080,
+      );
+      // Stamp localProxy newer than conflicting so incoming yields its name.
+      SyncRecorder.receiving(
+        h(20),
+        () => SyncRecorder.record('ssh_proxy', localProxy.id),
+      );
+      EntityRecords.instance.write([
+        (
+          c: 'ssh_proxy',
+          id: conflicting.id,
+          h: h(0),
+          d: conflicting.toJson(),
+        ),
+      ]);
+      Stores.sshProxy.dropCache();
+      expect(
+        Stores.sshProxy.fetchOne('remconflict1')?.name,
+        'corp (remconflict1) 2',
+      );
+    },
+  );
 }

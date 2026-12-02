@@ -7273,6 +7273,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get moshUdpTimeout => 'UDP 握手超时，请确认服务端已放行 UDP 60000–61000 端口。';
+
+  @override
+  String get appleWatchApp => '手表应用';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -14505,4 +14508,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get tray => '托盤';
+
+  @override
+  String get appleWatchApp => '手錶應用';
 }

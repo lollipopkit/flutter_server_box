@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:json_annotation/json_annotation.dart';
@@ -81,6 +82,19 @@ class SshProxy {
   bool get hasAuth =>
       (user != null && user!.isNotEmpty) || (pwd != null && pwd!.isNotEmpty);
 
+  /// Whether [user] and [pwd] are valid for SOCKS5 RFC 1929 authentication:
+  /// both absent is allowed; when either is supplied, both must be 1..255 UTF-8
+  /// bytes.
+  static bool isValidSocks5Auth(String? user, String? pwd) {
+    final hasUser = user != null && user.isNotEmpty;
+    final hasPwd = pwd != null && pwd.isNotEmpty;
+    if (!hasUser && !hasPwd) return true;
+    if (!hasUser || !hasPwd) return false;
+    final uLen = utf8.encode(user).length;
+    final pLen = utf8.encode(pwd).length;
+    return uLen >= 1 && uLen <= 255 && pLen >= 1 && pLen <= 255;
+  }
+
   /// `host:port`, bracketing raw IPv6 literals.
   String get endpoint {
     final trimmed = host.trim();
@@ -134,6 +148,43 @@ class SshProxy {
     return !_invalidHostnameChars.hasMatch(host);
   }
 
+  static final _digitsOnly = RegExp(r'^\d+$');
+
+  /// Extracts an explicit `:port` from the raw URI authority starting at
+  /// [authorityStart], before `Uri.tryParse` normalizes scheme default ports
+  /// (such as `:80` for `http://`) or `:0`.
+  static ({bool present, int? port}) _extractExplicitPort(
+    String raw,
+    int authorityStart,
+  ) {
+    var authorityEnd = raw.length;
+    for (var i = authorityStart; i < raw.length; i++) {
+      final ch = raw.codeUnitAt(i);
+      if (ch == 0x2F /* / */ || ch == 0x3F /* ? */ || ch == 0x23 /* # */) {
+        authorityEnd = i;
+        break;
+      }
+    }
+    final authority = raw.substring(authorityStart, authorityEnd);
+    final atIdx = authority.lastIndexOf('@');
+    final hostPort = atIdx == -1 ? authority : authority.substring(atIdx + 1);
+    final String portStr;
+    if (hostPort.startsWith('[')) {
+      final closeBracket = hostPort.indexOf(']');
+      if (closeBracket == -1) return (present: true, port: null);
+      final rest = hostPort.substring(closeBracket + 1);
+      if (rest.isEmpty) return (present: false, port: null);
+      if (!rest.startsWith(':')) return (present: true, port: null);
+      portStr = rest.substring(1);
+    } else {
+      final colon = hostPort.indexOf(':');
+      if (colon == -1) return (present: false, port: null);
+      portStr = hostPort.substring(colon + 1);
+    }
+    if (!_digitsOnly.hasMatch(portStr)) return (present: true, port: null);
+    return (present: true, port: int.tryParse(portStr));
+  }
+
   /// Parses `socks5://[user[:pass]@]host[:port]` or `http://...` into fields.
   ///
   /// Returns null if [raw] is not a supported proxy URI.
@@ -146,7 +197,8 @@ class SshProxy {
   })?
   tryParseUri(String raw) {
     final trimmed = raw.trim();
-    if (!trimmed.contains('://')) return null;
+    final schemeEnd = trimmed.indexOf('://');
+    if (schemeEnd <= 0) return null;
     final uri = Uri.tryParse(trimmed);
     if (uri == null || uri.host.isEmpty) return null;
     final type = switch (uri.scheme.toLowerCase()) {
@@ -155,7 +207,15 @@ class SshProxy {
       _ => null,
     };
     if (type == null) return null;
-    final port = uri.hasPort ? uri.port : type.defaultPort;
+    final explicitPort = _extractExplicitPort(trimmed, schemeEnd + 3);
+    final int port;
+    if (explicitPort.present) {
+      final parsed = explicitPort.port;
+      if (parsed == null) return null;
+      port = parsed;
+    } else {
+      port = type.defaultPort;
+    }
     if (port < 1 || port > 65535) return null;
     String? user;
     String? pwd;
@@ -169,6 +229,8 @@ class SshProxy {
           pwd = Uri.decodeComponent(uri.userInfo.substring(colon + 1));
         }
       } on ArgumentError {
+        return null;
+      } on FormatException {
         return null;
       }
       if (user.isEmpty) user = null;

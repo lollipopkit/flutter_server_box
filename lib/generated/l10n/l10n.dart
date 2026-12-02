@@ -13162,6 +13162,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'UDP handshake timed out. Ensure UDP ports 60000–61000 are open.'**
   String get moshUdpTimeout;
+
+  /// No description provided for @appleWatchApp.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch app'**
+  String get appleWatchApp;
 }
 
 class _AppLocalizationsDelegate

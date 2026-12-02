@@ -58,16 +58,12 @@ class ProxySocket implements SSHSocket {
     // Validate protocol-specific inputs before opening any TCP connection.
     switch (proxy.type) {
       case SshProxyType.socks5:
-        if (proxy.hasAuth) {
-          final uLen = utf8.encode(proxy.user ?? '').length;
-          final pLen = utf8.encode(proxy.pwd ?? '').length;
-          if (uLen > 255 || pLen > 255) {
-            throw SSHErr(
-              type: SSHErrType.auth,
-              message:
-                  'SOCKS5 username and password must each be at most 255 bytes',
-            );
-          }
+        if (!SshProxy.isValidSocks5Auth(proxy.user, proxy.pwd)) {
+          throw SSHErr(
+            type: SSHErrType.auth,
+            message:
+                'SOCKS5 authentication requires both username and password (1-255 bytes each)',
+          );
         }
         _encodeSocks5Address(targetHost);
       case SshProxyType.http:
@@ -146,14 +142,15 @@ class ProxySocket implements SSHSocket {
     required Duration Function() remaining,
   }) async {
     final useAuth = proxy.hasAuth;
-    final userBytes = useAuth ? utf8.encode(proxy.user ?? '') : const <int>[];
-    final pwdBytes = useAuth ? utf8.encode(proxy.pwd ?? '') : const <int>[];
-    if (userBytes.length > 255 || pwdBytes.length > 255) {
+    if (!SshProxy.isValidSocks5Auth(proxy.user, proxy.pwd)) {
       throw SSHErr(
         type: SSHErrType.auth,
-        message: 'SOCKS5 username and password must each be at most 255 bytes',
+        message:
+            'SOCKS5 authentication requires both username and password (1-255 bytes each)',
       );
     }
+    final userBytes = useAuth ? utf8.encode(proxy.user!) : const <int>[];
+    final pwdBytes = useAuth ? utf8.encode(proxy.pwd!) : const <int>[];
 
     // 1. Greeting & auth method selection (RFC 1928 §3).
     socket.add(
@@ -267,34 +264,60 @@ class ProxySocket implements SSHSocket {
     socket.add(utf8.encode(req.toString()));
     await socket.flush().timeout(remaining());
 
-    final rawHeader = await head
-        .takeUntil(_crlf2, maxBytes: _maxHttpHeaderBytes)
-        .timeout(remaining());
-    final headerText = latin1.decode(rawHeader);
-    final firstLineEnd = headerText.indexOf('\r\n');
-    final statusLine = firstLineEnd == -1
-        ? headerText
-        : headerText.substring(0, firstLineEnd);
-    final safeStatus = _sanitizeStatusLine(statusLine);
-    final match = _httpStatusLine.firstMatch(statusLine);
-    if (match == null) {
-      throw SSHErr(
-        type: SSHErrType.connect,
-        message: 'Invalid HTTP proxy response: $safeStatus',
-      );
-    }
-    final statusCode = int.parse(match.group(1)!);
-    if (statusCode == 407) {
-      throw SSHErr(
-        type: SSHErrType.auth,
-        message: 'HTTP proxy authentication required (407)',
-      );
-    }
-    if (statusCode < 200 || statusCode >= 300) {
-      throw SSHErr(
-        type: SSHErrType.connect,
-        message: 'HTTP proxy CONNECT failed: $safeStatus',
-      );
+    // Skip interim 1xx informational responses (e.g. 103 Early Hints) until
+    // the final response, enforcing one shared timeout and total header budget.
+    var remainingHeaderBytes = _maxHttpHeaderBytes;
+    while (true) {
+      if (remainingHeaderBytes < _crlf2.length) {
+        throw SSHErr(
+          type: SSHErrType.connect,
+          message:
+              'HTTP proxy response header exceeded $_maxHttpHeaderBytes bytes',
+        );
+      }
+      final Uint8List rawHeader;
+      try {
+        rawHeader = await head
+            .takeUntil(_crlf2, maxBytes: remainingHeaderBytes)
+            .timeout(remaining());
+      } on FormatException {
+        throw SSHErr(
+          type: SSHErrType.connect,
+          message:
+              'HTTP proxy response header exceeded $_maxHttpHeaderBytes bytes',
+        );
+      }
+      remainingHeaderBytes -= rawHeader.length;
+      final headerText = latin1.decode(rawHeader);
+      final firstLineEnd = headerText.indexOf('\r\n');
+      final statusLine = firstLineEnd == -1
+          ? headerText
+          : headerText.substring(0, firstLineEnd);
+      final safeStatus = _sanitizeStatusLine(statusLine);
+      final match = _httpStatusLine.firstMatch(statusLine);
+      if (match == null) {
+        throw SSHErr(
+          type: SSHErrType.connect,
+          message: 'Invalid HTTP proxy response: $safeStatus',
+        );
+      }
+      final statusCode = int.parse(match.group(1)!);
+      if (statusCode >= 100 && statusCode < 200 && statusCode != 101) {
+        continue;
+      }
+      if (statusCode == 407) {
+        throw SSHErr(
+          type: SSHErrType.auth,
+          message: 'HTTP proxy authentication required (407)',
+        );
+      }
+      if (statusCode < 200 || statusCode >= 300) {
+        throw SSHErr(
+          type: SSHErrType.connect,
+          message: 'HTTP proxy CONNECT failed: $safeStatus',
+        );
+      }
+      return;
     }
   }
 

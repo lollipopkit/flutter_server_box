@@ -5,6 +5,10 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh/config.dart';
 import 'package:server_box/core/ssh/control_master.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart';
+
+import '../../helpers/rust_lib_helper.dart';
 
 void main() {
   test('%h and %C take the host lowercased, as OpenSSH does', () {
@@ -80,5 +84,73 @@ void main() {
 
       await pending.drain<void>().timeout(const Duration(seconds: 2));
     });
+
+    test(
+      'openThroughMaster skips master reuse when jump uses proxyId or proxyCommand',
+      () async {
+        await initRustLibForTest();
+        var connections = 0;
+        final sub = listener.listen((socket) {
+          connections++;
+          socket.destroy();
+        });
+        addTearDown(sub.cancel);
+
+        final withProxy = Spi(
+          id: 'j1',
+          name: 'jump-proxy',
+          ssh: SshCredential(
+            ip: '10.0.0.1',
+            controlPath: path,
+            proxyId: 'proxy-1',
+          ),
+        );
+        expect(
+          await openThroughMaster(
+            withProxy,
+            host: '10.0.0.2',
+            port: 22,
+            timeout: const Duration(seconds: 2),
+          ),
+          isNull,
+        );
+        expect(connections, 0);
+
+        final withCmd = Spi(
+          id: 'j2',
+          name: 'jump-cmd',
+          ssh: SshCredential(
+            ip: '10.0.0.1',
+            controlPath: path,
+            proxyCommand: 'nc %h %p',
+          ),
+        );
+        expect(
+          await openThroughMaster(
+            withCmd,
+            host: '10.0.0.2',
+            port: 22,
+            timeout: const Duration(seconds: 2),
+          ),
+          isNull,
+        );
+        expect(connections, 0);
+
+        // Control group: without proxyId or proxyCommand, openThroughMaster
+        // dials the ControlMaster Unix socket at `path`.
+        final directJump = Spi(
+          id: 'j3',
+          name: 'jump-direct',
+          ssh: SshCredential(ip: '10.0.0.1', controlPath: path),
+        );
+        await openThroughMaster(
+          directJump,
+          host: '10.0.0.2',
+          port: 22,
+          timeout: const Duration(seconds: 2),
+        ).catchError((_) => null);
+        expect(connections, greaterThan(0));
+      },
+    );
   });
 }

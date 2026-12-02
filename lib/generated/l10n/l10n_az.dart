@@ -7678,4 +7678,7 @@ class AppLocalizationsAz extends AppLocalizations {
   @override
   String get moshUdpTimeout =>
       'UDP handshake timed out. Ensure UDP ports 60000–61000 are open.';
+
+  @override
+  String get appleWatchApp => 'Watch app';
 }

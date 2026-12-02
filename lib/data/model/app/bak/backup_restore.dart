@@ -35,9 +35,11 @@ extension BackupV2Restore on BackupV2 {
     final changed = asChanged(() => SqliteStore.transact(() {
       final keysChanged = Stores.key.merge(keys, force: force, notify: false);
       final proxiesChanged = Stores.sshProxy.merge(
-        sshProxies,
+        restored.proxies,
         force: force,
         notify: false,
+        // [_restoredServerGraph] matched them, and every server reference with them.
+        byName: false,
       );
       final credsChanged = Stores.bmcCredential.merge(
         bmcCredentials,
@@ -267,6 +269,7 @@ extension BackupV2Restore on BackupV2 {
   /// server. Never onto an id another server of the backup has: both would
   /// be restored as one.
   ({
+    Map<String, Object?> proxies,
     Map<String, Object?> servers,
     Map<String, String> serverIds,
     Map<String, String> credIds,
@@ -290,15 +293,7 @@ extension BackupV2Restore on BackupV2 {
           : (allowByName ? Stores.bmcCredential.fetchByName(cred.name)?.id : null),
       force: force,
     );
-    final proxyIds = _restoredIds(
-      sshProxies,
-      SshProxy.fromJson,
-      (proxy) => proxy.id,
-      (proxy, allowByName) => Stores.sshProxy.fetchOneRaw(proxy.id) != null
-          ? proxy.id
-          : (allowByName ? Stores.sshProxy.fetchByName(proxy.name)?.id : null),
-      force: force,
-    );
+    final (:proxies, :proxyIds) = _restoredProxies(force: force);
     // Every local id per name, not one: a server's name is not unique, and a
     // map keyed by it answers with whichever record happened to be last.
     final localByName = <String, List<String>>{};
@@ -383,7 +378,117 @@ extension BackupV2Restore on BackupV2 {
           serverIds['${entry.key}'] ?? '${entry.key}': entry.value,
       };
     }
-    return (servers: servers, serverIds: serverIds, credIds: credIds);
+    return (
+      proxies: proxies,
+      servers: servers,
+      serverIds: serverIds,
+      credIds: credIds,
+    );
+  }
+
+  /// Resolves every backup proxy to one distinct destination id before the
+  /// restore transaction starts, rejecting ambiguous mappings and feeding the
+  /// exact same mapping to both `Stores.sshProxy.merge(..., byName: false)`
+  /// and server `ssh.proxyId` remapping.
+  ({Map<String, Object?> proxies, Map<String, String> proxyIds})
+  _restoredProxies({required bool force}) {
+    final backupIds = <String>{
+      for (final entry in sshProxies.entries)
+        if (!_isInternalStoreKey(entry.key) && entry.value is Map) ...[
+          entry.key,
+          if ((entry.value as Map)['id'] case final String id when id.isNotEmpty)
+            id,
+        ],
+    };
+
+    final proxyIds = <String, String>{};
+    final existingUpdates = <String, Map<String, Object?>>{};
+    final newInserts = <String, Map<String, Object?>>{};
+    final passthroughMalformed = <String, Object?>{};
+    final sourceOwners = <String, String>{};
+    final destinationOwners = <String, String>{};
+
+    void claimSourceId(String id, String sourceKey) {
+      final owner = sourceOwners[id];
+      if (owner != null && owner != sourceKey) {
+        throw FormatException(
+          'Backup proxy id $id is shared by $owner and $sourceKey',
+        );
+      }
+      sourceOwners[id] = sourceKey;
+    }
+
+    for (final entry in sshProxies.entries) {
+      if (_isInternalStoreKey(entry.key) || entry.value is! Map) continue;
+      final proxyMap = Map<String, Object?>.from(entry.value as Map);
+      final embedded = proxyMap['id'];
+      final idLess = embedded is! String || embedded.isEmpty;
+      final backupId = idLess ? entry.key : embedded;
+      final SshProxy decoded;
+      try {
+        decoded = SshProxy.fromJson(<String, dynamic>{
+          ...proxyMap,
+          'id': backupId,
+        });
+      } catch (_) {
+        // Malformed records are skipped by merge too; preserve as-is.
+        passthroughMalformed[entry.key] = entry.value;
+        continue;
+      }
+
+      final hasLocalById = Stores.sshProxy.fetchOneRaw(backupId) != null;
+      final localByName = (force || idLess)
+          ? Stores.sshProxy.fetchByName(decoded.name)
+          : null;
+      final restoredId = hasLocalById
+          ? backupId
+          : (localByName != null && !backupIds.contains(localByName.id)
+                ? localByName.id
+                : backupId);
+
+      claimSourceId(entry.key, entry.key);
+      claimSourceId(backupId, entry.key);
+      final destinationOwner = destinationOwners[restoredId];
+      if (destinationOwner != null && destinationOwner != entry.key) {
+        throw FormatException(
+          'Backup proxies $destinationOwner and ${entry.key} restore to the same id $restoredId',
+        );
+      }
+      destinationOwners[restoredId] = entry.key;
+
+      proxyIds[entry.key] = restoredId;
+      proxyIds[backupId] = restoredId;
+      proxyMap['id'] = restoredId;
+      if (hasLocalById || restoredId != backupId) {
+        existingUpdates[restoredId] = proxyMap;
+      } else {
+        newInserts[restoredId] = proxyMap;
+      }
+    }
+
+    // Apply updates to existing local proxy rows before inserts so a rename
+    // frees its old unique name before another backup proxy claims it. Keep
+    // malformed entries first so they can never overwrite a resolved proxy.
+    final proxies = <String, Object?>{
+      for (final entry in sshProxies.entries)
+        if (_isInternalStoreKey(entry.key)) entry.key: entry.value,
+      ...passthroughMalformed,
+      ...existingUpdates,
+      ...newInserts,
+    };
+    final timestamps = sshProxies[StoreDefaults.defaultLastUpdateTsKey];
+    if (timestamps is Map) {
+      final remapped = <String, Object?>{};
+      for (final entry in timestamps.entries) {
+        final targetKey = proxyIds['${entry.key}'] ?? '${entry.key}';
+        final prev = remapped[targetKey];
+        final next = entry.value;
+        if (prev is int && next is int && prev > next) continue;
+        remapped[targetKey] = next;
+      }
+      proxies[StoreDefaults.defaultLastUpdateTsKey] = remapped;
+    }
+    return (proxies: proxies, proxyIds: proxyIds);
   }
 
   /// Backup id -> local id, for the records of [store] whose name already

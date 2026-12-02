@@ -32,7 +32,7 @@ List<SettingsGroup> buildIosSettingsGroups() {
     ]),
     SettingsGroup('Apple Watch', [
       SettingsRow(
-        'Watch app',
+        l10n.appleWatchApp,
         () => const _WatchAppTile(),
         keywords: '${l10n.watchServers} watch apple watch',
       ),
@@ -233,7 +233,7 @@ class _WatchAppTileState extends State<_WatchAppTile> {
     final count = WatchSync.syncedServerIds().length;
     return ListTile(
       leading: const Icon(Icons.watch_outlined),
-      title: const Text('Watch app'),
+      title: Text(l10n.appleWatchApp),
       subtitle: FutureWidget<bool>(
         future: _watchPairedFuture,
         loading: Text(l10n.watchServers, style: UIs.textGrey),

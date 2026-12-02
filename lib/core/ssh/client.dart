@@ -631,12 +631,39 @@ List<Spi> _resolveJumpCandidates({
   return candidates;
 }
 
+final _authFailurePattern = RegExp(
+  r'\b(auth|authc|authn|authz|authenticat\w*|authoriz\w*|unauthenticat\w*|unauthoriz\w*)\b'
+  r'|permission denied|access denied|sshauth\w*',
+);
+
+final _httpProxy5xxPattern = RegExp(
+  r'http proxy connect failed:\s*http/1\.[01]\s+5\d{2}\b',
+);
+
 bool isJumpFailoverError(Object error) {
+  if (error is SSHErr && error.type == SSHErrType.auth) {
+    return false;
+  }
+  if (error is SSHAuthFailError) {
+    return false;
+  }
+  if (error is SSHAuthAbortError) {
+    final reason = error.reason;
+    if (reason == null) return false;
+    return isJumpFailoverError(reason);
+  }
+  if (error is SSHAuthError) {
+    return false;
+  }
   final errStr = error.toString().toLowerCase();
-  // Exclude auth failures that also contain "too many" (e.g. "too many authentication failures").
-  if (errStr.contains('auth') ||
-      errStr.contains('permission denied') ||
-      errStr.contains('access denied')) {
+  // A 5xx HTTP proxy CONNECT response is a proxy-side fault, not an auth
+  // failure, regardless of reason-phrase wording.
+  if (_httpProxy5xxPattern.hasMatch(errStr)) {
+    return true;
+  }
+  // Exclude genuine authentication failures (including "too many
+  // authentication failures") without matching unrelated words like "authority".
+  if (_authFailurePattern.hasMatch(errStr)) {
     return false;
   }
   return errStr.contains('timed out') ||
@@ -658,9 +685,7 @@ bool isJumpFailoverError(Object error) {
       errStr.contains('channel open failed') ||
       errStr.contains('maxsessions') ||
       (errStr.contains('too many') && errStr.contains('session')) ||
-      (errStr.contains('session') &&
-          errStr.contains('failed') &&
-          !errStr.contains('auth'));
+      (errStr.contains('session') && errStr.contains('failed'));
 }
 
 Future<void> ensureKnownHostKey(

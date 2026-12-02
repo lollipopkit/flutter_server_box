@@ -21,6 +21,7 @@ import 'package:server_box/view/page/private_key/list.dart';
 import 'package:server_box/view/page/setting/app_page.dart';
 import 'package:server_box/view/page/setting/entry.dart';
 import 'package:server_box/view/page/setting/menu.dart';
+import 'package:server_box/view/page/setting/nodes.dart';
 import 'package:server_box/view/widget/edge_fade_scroll.dart';
 import 'package:server_box/view/widget/nav_rail.dart';
 
@@ -1271,4 +1272,37 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     }
   });
+
+  testWidgets(
+    'every available SettingsSection nodeId matches a leaf at depth 1 or 2',
+    (tester) async {
+      await pump(tester, width: 1200);
+      final nodes = buildSettingsNodes();
+      final leafIds = <String>{};
+      for (final node in nodes) {
+        if (node.children.isEmpty) {
+          expect(node.builder, isNotNull);
+          leafIds.add(node.id);
+          continue;
+        }
+        for (final child in node.children) {
+          expect(
+            child.children,
+            isEmpty,
+            reason: 'settings tree must stay within depth 2 (${child.id})',
+          );
+          expect(child.builder, isNotNull);
+          leafIds.add(child.id);
+        }
+      }
+      for (final section in SettingsSection.values) {
+        if (!section.available) continue;
+        expect(
+          leafIds,
+          contains(section.nodeId),
+          reason: '${section.name} nodeId ${section.nodeId} missing from tree',
+        );
+      }
+    },
+  );
 }

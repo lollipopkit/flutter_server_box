@@ -21,6 +21,20 @@ Future<Uint8List> _readExact(StreamIterator<Uint8List> it, List<int> buf, int n)
   return out;
 }
 
+Future<String> _readBanner(Stream<Uint8List> stream, String expected) async {
+  final targetLen = utf8.encode(expected).length;
+  final it = StreamIterator(stream);
+  final buf = <int>[];
+  try {
+    final bytes = await _readExact(it, buf, targetLen).timeout(
+      const Duration(seconds: 5),
+    );
+    return utf8.decode(bytes);
+  } finally {
+    await it.cancel();
+  }
+}
+
 void main() {
   group('SshProxy.tryParseUri', () {
     test('parses socks5, socks5h and http URIs with optional credentials and IPv6', () {
@@ -167,8 +181,8 @@ void main() {
       );
       addTearDown(sock.destroy);
 
-      final firstChunk = await sock.stream.first;
-      expect(utf8.decode(firstChunk), 'SSH-2.0-OpenSSH_9.9\r\n');
+      final banner = await _readBanner(sock.stream, 'SSH-2.0-OpenSSH_9.9\r\n');
+      expect(banner, 'SSH-2.0-OpenSSH_9.9\r\n');
 
       sock.sink.add(utf8.encode('hello'));
       await sock.flush();
@@ -246,8 +260,8 @@ void main() {
       );
       addTearDown(sock.destroy);
 
-      final data = await sock.stream.first;
-      expect(utf8.decode(data), 'BANNER');
+      final data = await _readBanner(sock.stream, 'BANNER');
+      expect(data, 'BANNER');
     });
 
     test('rejects failed RFC 1929 auth with SSHErrType.auth', () async {
@@ -437,8 +451,8 @@ void main() {
         ),
       );
 
-      final banner = await sock.stream.first;
-      expect(utf8.decode(banner), 'SSH-2.0-test\r\n');
+      final banner = await _readBanner(sock.stream, 'SSH-2.0-test\r\n');
+      expect(banner, 'SSH-2.0-test\r\n');
     });
 
     test('maps 407 to SSHErrType.auth and rejects header injection', () async {
@@ -546,7 +560,10 @@ void main() {
         port: 22,
       );
       addTearDown(sock.destroy);
-      expect(utf8.decode(await sock.stream.first), 'SSH-2.0-ok\r\n');
+      expect(
+        await _readBanner(sock.stream, 'SSH-2.0-ok\r\n'),
+        'SSH-2.0-ok\r\n',
+      );
 
       await expectLater(
         ProxySocket.connect(proxy: proxy, host: '10.0.0.1', port: 22),
@@ -632,5 +649,168 @@ void main() {
       expect(req, contains('Host: [fe80::1]:22\r\n'));
       expect(req, isNot(contains('%en0')));
     });
+
+    test(
+      'SshProxy.tryParseUri preserves explicit ports (including :80 and rejects :0) and malformed UTF-8 credentials',
+      () {
+        final explicitHttp80 = SshProxy.tryParseUri('http://proxy.example.com:80');
+        expect(explicitHttp80, isNotNull);
+        expect(explicitHttp80!.port, 80);
+
+        final explicitIpv6Http80 = SshProxy.tryParseUri('http://[::1]:80');
+        expect(explicitIpv6Http80, isNotNull);
+        expect(explicitIpv6Http80!.port, 80);
+
+        final omittedHttpPort = SshProxy.tryParseUri('http://proxy.example.com');
+        expect(omittedHttpPort, isNotNull);
+        expect(omittedHttpPort!.port, 8080);
+
+        expect(SshProxy.tryParseUri('socks5://proxy.example.com:0'), isNull);
+        expect(SshProxy.tryParseUri('http://proxy.example.com:0'), isNull);
+        expect(SshProxy.tryParseUri('socks5://[::1]:0'), isNull);
+        expect(SshProxy.tryParseUri('http://proxy.example.com:'), isNull);
+
+        // Malformed UTF-8 percent-encoding throws FormatException from decodeComponent.
+        expect(SshProxy.tryParseUri('socks5://%FF:pass@proxy.example.com:1080'), isNull);
+        expect(SshProxy.tryParseUri('socks5://user:%C3%28@proxy.example.com:1080'), isNull);
+
+        // Valid UTF-8 percent-encoded credentials still parse.
+        final validUtf8 = SshProxy.tryParseUri(
+          'socks5://%E7%94%A8%E6%88%B7:p%40ss@proxy.example.com:1080',
+        );
+        expect(validUtf8, isNotNull);
+        expect(validUtf8!.user, '用户');
+        expect(validUtf8.pwd, 'p@ss');
+      },
+    );
+
+    test(
+      'SOCKS5 rejects partial credentials before dialing while allowing both absent',
+      () async {
+        expect(SshProxy.isValidSocks5Auth(null, null), isTrue);
+        expect(SshProxy.isValidSocks5Auth('', ''), isTrue);
+        expect(SshProxy.isValidSocks5Auth('bob', null), isFalse);
+        expect(SshProxy.isValidSocks5Auth(null, 'secret'), isFalse);
+        expect(SshProxy.isValidSocks5Auth('a' * 256, 'secret'), isFalse);
+        expect(SshProxy.isValidSocks5Auth('bob', 'p' * 256), isFalse);
+        expect(SshProxy.isValidSocks5Auth('bob', 'secret'), isTrue);
+
+        // Reject before dialing even on an unreachable port.
+        await expectLater(
+          ProxySocket.connect(
+            proxy: const SshProxy(
+              id: 'p-partial-u',
+              name: 'partial-u',
+              type: SshProxyType.socks5,
+              host: '127.0.0.1',
+              port: 1,
+              user: 'only-user',
+            ),
+            host: '10.0.0.1',
+            port: 22,
+          ),
+          throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
+        );
+        await expectLater(
+          ProxySocket.connect(
+            proxy: const SshProxy(
+              id: 'p-partial-p',
+              name: 'partial-p',
+              type: SshProxyType.socks5,
+              host: '127.0.0.1',
+              port: 1,
+              pwd: 'only-pwd',
+            ),
+            host: '10.0.0.1',
+            port: 22,
+          ),
+          throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
+        );
+      },
+    );
+
+    test(
+      'HTTP CONNECT skips 1xx informational responses and preserves trailing SSH bytes',
+      () async {
+        final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(server.close);
+
+        var connNum = 0;
+        final sub = server.listen((client) async {
+          connNum++;
+          final n = connNum;
+          final head = SocketHead(client);
+          try {
+            await head.takeUntil(const [13, 10, 13, 10], maxBytes: 4096);
+            if (n == 1) {
+              // 103 Early Hints followed by final 200 and immediate SSH banner.
+              client.add(
+                utf8.encode(
+                  'HTTP/1.1 103 Early Hints\r\n'
+                  'Link: </style.css>; rel=preload\r\n\r\n'
+                  'HTTP/1.1 200 Connection Established\r\n\r\n'
+                  'SSH-2.0-after-103\r\n',
+                ),
+              );
+            } else if (n == 2) {
+              // 103 followed by 407 auth failure.
+              client.add(
+                utf8.encode(
+                  'HTTP/1.1 103 Early Hints\r\n\r\n'
+                  'HTTP/1.1 407 Proxy Authentication Required\r\n\r\n',
+                ),
+              );
+            } else {
+              // Total interim + final header bytes exceed 16 KiB budget.
+              final bigHeader = 'X-Pad: ${'a' * 9000}\r\n';
+              client.add(
+                utf8.encode(
+                  'HTTP/1.1 103 Early Hints\r\n$bigHeader\r\n'
+                  'HTTP/1.1 103 Early Hints\r\n$bigHeader\r\n'
+                  'HTTP/1.1 200 OK\r\n\r\n',
+                ),
+              );
+            }
+            await client.flush();
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          } finally {
+            await head.cancel();
+            client.destroy();
+          }
+        });
+        addTearDown(sub.cancel);
+
+        final proxy = SshProxy(
+          id: 'p-1xx',
+          name: 'http-1xx',
+          type: SshProxyType.http,
+          host: InternetAddress.loopbackIPv4.address,
+          port: server.port,
+        );
+
+        final sock = await ProxySocket.connect(
+          proxy: proxy,
+          host: '10.0.0.1',
+          port: 22,
+        );
+        addTearDown(sock.destroy);
+        expect(
+          await _readBanner(sock.stream, 'SSH-2.0-after-103\r\n'),
+          'SSH-2.0-after-103\r\n',
+        );
+
+        await expectLater(
+          ProxySocket.connect(proxy: proxy, host: '10.0.0.1', port: 22),
+          throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
+        );
+
+        await expectLater(
+          ProxySocket.connect(proxy: proxy, host: '10.0.0.1', port: 22),
+          throwsA(
+            isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.connect),
+          ),
+        );
+      },
+    );
   });
 }
