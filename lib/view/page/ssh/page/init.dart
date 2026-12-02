@@ -421,8 +421,10 @@ extension _Init on SSHPageState {
               TerminalRemoteAccessUnavailable() => l10n.monitorNoRemoteAccess,
               TerminalConsoleErr(:final message) => message,
               LocalServerErr() => error.solution,
+              MoshException() => _moshFailureDetail(error),
               _ => null,
             },
+            moshFallback: error is MoshException,
           );
           TermSessionManager.updateStatus(
             _sessionId,
@@ -440,6 +442,27 @@ extension _Init on SSHPageState {
     if (_tmuxCurrentSession == null) unawaited(_runStartupInput());
 
     _focusTerminal(keyboard: false);
+  }
+
+  /// Formats a [MoshException] for display, keeping any custom configured UDP
+  /// port visible when a UDP handshake times out.
+  String _moshFailureDetail(MoshException error) {
+    return switch (error.type) {
+      MoshErrType.serverNotFound => l10n.moshServerNotFound,
+      MoshErrType.udpTimeout =>
+        widget.args.spi?.sshOn?.moshPort?.trim().isNotEmpty == true
+            ? error.message
+            : l10n.moshUdpTimeout,
+      _ => error.message,
+    };
+  }
+
+  /// Retries the terminal connection over plain SSH after a Mosh bootstrap or
+  /// UDP handshake failure.
+  void _fallbackToSshFromMosh() {
+    _sess.bypassMosh = true;
+    _sess.dropBackend(alive: true);
+    unawaited(_initTerminal());
   }
 
   /// Auto-run snippets, then `initCmd`, then `initSnippet`, one after another:
@@ -616,6 +639,14 @@ extension _Init on SSHPageState {
     if (restored) {
       _disconnectDialogOpen = false;
       _reportedDisconnected = false;
+      return;
+    }
+
+    // When a Mosh reconnect fails on a non-adopted page, leave the failure
+    // card visible so the user can retry or switch to plain SSH directly
+    // instead of covering it with the modal disconnect prompt.
+    if (_moshFallbackAvailable && !_adopted) {
+      _disconnectDialogOpen = false;
       return;
     }
 
@@ -890,6 +921,7 @@ extension _Init on SSHPageState {
           await _failReconnect();
           return false;
         }
+        _setConnectionStep(TerminalConnectionStep.ready);
         _setupDiscontinuityTimer();
         _focusTerminal(keyboard: false);
         return true;
@@ -908,12 +940,24 @@ extension _Init on SSHPageState {
       _clearTmuxState();
     }
 
-    final shell = await _sess.openShell();
+    ShellSession? shell;
+    try {
+      shell = await _sess.openShell();
+    } on MoshException catch (e) {
+      await _failReconnect();
+      _setConnectionStep(
+        TerminalConnectionStep.shellFailed,
+        detail: _moshFailureDetail(e),
+        moshFallback: true,
+      );
+      return false;
+    }
     if (shell == null || !mounted || _reconnectCancelled) {
       await _failReconnect(unbound: shell);
       return false;
     }
     _bindForegroundSession(shell);
+    _setConnectionStep(TerminalConnectionStep.ready);
     // A new shell is not the program the old one was running: what the
     // session is for is started again in it.
     if (_sess.reenter case final cmd?) {

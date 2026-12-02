@@ -17,11 +17,15 @@ class TerminalConnectionProgress extends StatelessWidget {
     required this.step,
     this.failureDetail,
     required this.onRetry,
+    this.secondaryActionLabel,
+    this.onSecondaryAction,
   });
 
   final TerminalConnectionStep step;
   final String? failureDetail;
   final VoidCallback onRetry;
+  final String? secondaryActionLabel;
+  final VoidCallback? onSecondaryAction;
 
   @override
   Widget build(BuildContext context) {
@@ -110,10 +114,23 @@ class TerminalConnectionProgress extends StatelessWidget {
                   const SizedBox(height: 12),
                   Align(
                     alignment: AlignmentDirectional.centerEnd,
-                    child: TextButton.icon(
-                      onPressed: onRetry,
-                      icon: const Icon(Icons.refresh, size: 18),
-                      label: Text(libL10n.retry),
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        if (secondaryActionLabel != null &&
+                            onSecondaryAction != null)
+                          TextButton(
+                            onPressed: onSecondaryAction,
+                            child: Text(secondaryActionLabel!),
+                          ),
+                        TextButton.icon(
+                          onPressed: onRetry,
+                          icon: const Icon(Icons.refresh, size: 18),
+                          label: Text(libL10n.retry),
+                        ),
+                      ],
                     ),
                   ),
                 ],

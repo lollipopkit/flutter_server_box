@@ -1253,6 +1253,56 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
         type: DriftSqlType.string,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _sshMoshEnabledMeta = const VerificationMeta(
+    'sshMoshEnabled',
+  );
+  @override
+  late final GeneratedColumn<bool> sshMoshEnabled = GeneratedColumn<bool>(
+    'ssh_mosh_enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("ssh_mosh_enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _sshMoshPortMeta = const VerificationMeta(
+    'sshMoshPort',
+  );
+  @override
+  late final GeneratedColumn<String> sshMoshPort = GeneratedColumn<String>(
+    'ssh_mosh_port',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sshMoshServerPathMeta = const VerificationMeta(
+    'sshMoshServerPath',
+  );
+  @override
+  late final GeneratedColumn<String> sshMoshServerPath =
+      GeneratedColumn<String>(
+        'ssh_mosh_server_path',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _sshMoshPredictionMeta = const VerificationMeta(
+    'sshMoshPrediction',
+  );
+  @override
+  late final GeneratedColumn<String> sshMoshPrediction =
+      GeneratedColumn<String>(
+        'ssh_mosh_prediction',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   @override
   List<GeneratedColumn> get $columns => [
     updatedAt,
@@ -1295,6 +1345,10 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
     sshForwardAgent,
     sshControlPath,
     monitorFallbackAddr,
+    sshMoshEnabled,
+    sshMoshPort,
+    sshMoshServerPath,
+    sshMoshPrediction,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1606,6 +1660,42 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
         ),
       );
     }
+    if (data.containsKey('ssh_mosh_enabled')) {
+      context.handle(
+        _sshMoshEnabledMeta,
+        sshMoshEnabled.isAcceptableOrUnknown(
+          data['ssh_mosh_enabled']!,
+          _sshMoshEnabledMeta,
+        ),
+      );
+    }
+    if (data.containsKey('ssh_mosh_port')) {
+      context.handle(
+        _sshMoshPortMeta,
+        sshMoshPort.isAcceptableOrUnknown(
+          data['ssh_mosh_port']!,
+          _sshMoshPortMeta,
+        ),
+      );
+    }
+    if (data.containsKey('ssh_mosh_server_path')) {
+      context.handle(
+        _sshMoshServerPathMeta,
+        sshMoshServerPath.isAcceptableOrUnknown(
+          data['ssh_mosh_server_path']!,
+          _sshMoshServerPathMeta,
+        ),
+      );
+    }
+    if (data.containsKey('ssh_mosh_prediction')) {
+      context.handle(
+        _sshMoshPredictionMeta,
+        sshMoshPrediction.isAcceptableOrUnknown(
+          data['ssh_mosh_prediction']!,
+          _sshMoshPredictionMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1775,6 +1865,22 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
         DriftSqlType.string,
         data['${effectivePrefix}monitor_fallback_addr'],
       ),
+      sshMoshEnabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}ssh_mosh_enabled'],
+      )!,
+      sshMoshPort: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ssh_mosh_port'],
+      ),
+      sshMoshServerPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ssh_mosh_server_path'],
+      ),
+      sshMoshPrediction: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ssh_mosh_prediction'],
+      ),
     );
   }
 
@@ -1890,6 +1996,13 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
   /// [MonitorHttpCredential.fallbackAddr]. Last, for the reason
   /// [diskCountsNetwork] is.
   final String? monitorFallbackAddr;
+
+  /// [SshCredential.moshEnabled], [SshCredential.moshPort],
+  /// [SshCredential.moshServerPath], and [SshCredential.moshPrediction].
+  final bool sshMoshEnabled;
+  final String? sshMoshPort;
+  final String? sshMoshServerPath;
+  final String? sshMoshPrediction;
   const ServerRow({
     required this.updatedAt,
     required this.rev,
@@ -1931,6 +2044,10 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     required this.sshForwardAgent,
     this.sshControlPath,
     this.monitorFallbackAddr,
+    required this.sshMoshEnabled,
+    this.sshMoshPort,
+    this.sshMoshServerPath,
+    this.sshMoshPrediction,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2033,6 +2150,16 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     if (!nullToAbsent || monitorFallbackAddr != null) {
       map['monitor_fallback_addr'] = Variable<String>(monitorFallbackAddr);
     }
+    map['ssh_mosh_enabled'] = Variable<bool>(sshMoshEnabled);
+    if (!nullToAbsent || sshMoshPort != null) {
+      map['ssh_mosh_port'] = Variable<String>(sshMoshPort);
+    }
+    if (!nullToAbsent || sshMoshServerPath != null) {
+      map['ssh_mosh_server_path'] = Variable<String>(sshMoshServerPath);
+    }
+    if (!nullToAbsent || sshMoshPrediction != null) {
+      map['ssh_mosh_prediction'] = Variable<String>(sshMoshPrediction);
+    }
     return map;
   }
 
@@ -2134,6 +2261,16 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       monitorFallbackAddr: monitorFallbackAddr == null && nullToAbsent
           ? const Value.absent()
           : Value(monitorFallbackAddr),
+      sshMoshEnabled: Value(sshMoshEnabled),
+      sshMoshPort: sshMoshPort == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sshMoshPort),
+      sshMoshServerPath: sshMoshServerPath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sshMoshServerPath),
+      sshMoshPrediction: sshMoshPrediction == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sshMoshPrediction),
     );
   }
 
@@ -2193,6 +2330,14 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       monitorFallbackAddr: serializer.fromJson<String?>(
         json['monitorFallbackAddr'],
       ),
+      sshMoshEnabled: serializer.fromJson<bool>(json['sshMoshEnabled']),
+      sshMoshPort: serializer.fromJson<String?>(json['sshMoshPort']),
+      sshMoshServerPath: serializer.fromJson<String?>(
+        json['sshMoshServerPath'],
+      ),
+      sshMoshPrediction: serializer.fromJson<String?>(
+        json['sshMoshPrediction'],
+      ),
     );
   }
   @override
@@ -2241,6 +2386,10 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       'sshForwardAgent': serializer.toJson<bool>(sshForwardAgent),
       'sshControlPath': serializer.toJson<String?>(sshControlPath),
       'monitorFallbackAddr': serializer.toJson<String?>(monitorFallbackAddr),
+      'sshMoshEnabled': serializer.toJson<bool>(sshMoshEnabled),
+      'sshMoshPort': serializer.toJson<String?>(sshMoshPort),
+      'sshMoshServerPath': serializer.toJson<String?>(sshMoshServerPath),
+      'sshMoshPrediction': serializer.toJson<String?>(sshMoshPrediction),
     };
   }
 
@@ -2285,6 +2434,10 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     bool? sshForwardAgent,
     Value<String?> sshControlPath = const Value.absent(),
     Value<String?> monitorFallbackAddr = const Value.absent(),
+    bool? sshMoshEnabled,
+    Value<String?> sshMoshPort = const Value.absent(),
+    Value<String?> sshMoshServerPath = const Value.absent(),
+    Value<String?> sshMoshPrediction = const Value.absent(),
   }) => ServerRow(
     updatedAt: updatedAt ?? this.updatedAt,
     rev: rev ?? this.rev,
@@ -2345,6 +2498,14 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     monitorFallbackAddr: monitorFallbackAddr.present
         ? monitorFallbackAddr.value
         : this.monitorFallbackAddr,
+    sshMoshEnabled: sshMoshEnabled ?? this.sshMoshEnabled,
+    sshMoshPort: sshMoshPort.present ? sshMoshPort.value : this.sshMoshPort,
+    sshMoshServerPath: sshMoshServerPath.present
+        ? sshMoshServerPath.value
+        : this.sshMoshServerPath,
+    sshMoshPrediction: sshMoshPrediction.present
+        ? sshMoshPrediction.value
+        : this.sshMoshPrediction,
   );
   ServerRow copyWithCompanion(ServersCompanion data) {
     return ServerRow(
@@ -2432,6 +2593,18 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       monitorFallbackAddr: data.monitorFallbackAddr.present
           ? data.monitorFallbackAddr.value
           : this.monitorFallbackAddr,
+      sshMoshEnabled: data.sshMoshEnabled.present
+          ? data.sshMoshEnabled.value
+          : this.sshMoshEnabled,
+      sshMoshPort: data.sshMoshPort.present
+          ? data.sshMoshPort.value
+          : this.sshMoshPort,
+      sshMoshServerPath: data.sshMoshServerPath.present
+          ? data.sshMoshServerPath.value
+          : this.sshMoshServerPath,
+      sshMoshPrediction: data.sshMoshPrediction.present
+          ? data.sshMoshPrediction.value
+          : this.sshMoshPrediction,
     );
   }
 
@@ -2477,7 +2650,11 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
           ..write('sshIdentityAgent: $sshIdentityAgent, ')
           ..write('sshForwardAgent: $sshForwardAgent, ')
           ..write('sshControlPath: $sshControlPath, ')
-          ..write('monitorFallbackAddr: $monitorFallbackAddr')
+          ..write('monitorFallbackAddr: $monitorFallbackAddr, ')
+          ..write('sshMoshEnabled: $sshMoshEnabled, ')
+          ..write('sshMoshPort: $sshMoshPort, ')
+          ..write('sshMoshServerPath: $sshMoshServerPath, ')
+          ..write('sshMoshPrediction: $sshMoshPrediction')
           ..write(')'))
         .toString();
   }
@@ -2524,6 +2701,10 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     sshForwardAgent,
     sshControlPath,
     monitorFallbackAddr,
+    sshMoshEnabled,
+    sshMoshPort,
+    sshMoshServerPath,
+    sshMoshPrediction,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -2568,7 +2749,11 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
           other.sshIdentityAgent == this.sshIdentityAgent &&
           other.sshForwardAgent == this.sshForwardAgent &&
           other.sshControlPath == this.sshControlPath &&
-          other.monitorFallbackAddr == this.monitorFallbackAddr);
+          other.monitorFallbackAddr == this.monitorFallbackAddr &&
+          other.sshMoshEnabled == this.sshMoshEnabled &&
+          other.sshMoshPort == this.sshMoshPort &&
+          other.sshMoshServerPath == this.sshMoshServerPath &&
+          other.sshMoshPrediction == this.sshMoshPrediction);
 }
 
 class ServersCompanion extends UpdateCompanion<ServerRow> {
@@ -2612,6 +2797,10 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
   final Value<bool> sshForwardAgent;
   final Value<String?> sshControlPath;
   final Value<String?> monitorFallbackAddr;
+  final Value<bool> sshMoshEnabled;
+  final Value<String?> sshMoshPort;
+  final Value<String?> sshMoshServerPath;
+  final Value<String?> sshMoshPrediction;
   const ServersCompanion({
     this.updatedAt = const Value.absent(),
     this.rev = const Value.absent(),
@@ -2653,6 +2842,10 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     this.sshForwardAgent = const Value.absent(),
     this.sshControlPath = const Value.absent(),
     this.monitorFallbackAddr = const Value.absent(),
+    this.sshMoshEnabled = const Value.absent(),
+    this.sshMoshPort = const Value.absent(),
+    this.sshMoshServerPath = const Value.absent(),
+    this.sshMoshPrediction = const Value.absent(),
   });
   ServersCompanion.insert({
     this.updatedAt = const Value.absent(),
@@ -2695,6 +2888,10 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     this.sshForwardAgent = const Value.absent(),
     this.sshControlPath = const Value.absent(),
     this.monitorFallbackAddr = const Value.absent(),
+    this.sshMoshEnabled = const Value.absent(),
+    this.sshMoshPort = const Value.absent(),
+    this.sshMoshServerPath = const Value.absent(),
+    this.sshMoshPrediction = const Value.absent(),
   }) : id = Value(id),
        name = Value(name);
   static Insertable<ServerRow> custom({
@@ -2738,6 +2935,10 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     Expression<bool>? sshForwardAgent,
     Expression<String>? sshControlPath,
     Expression<String>? monitorFallbackAddr,
+    Expression<bool>? sshMoshEnabled,
+    Expression<String>? sshMoshPort,
+    Expression<String>? sshMoshServerPath,
+    Expression<String>? sshMoshPrediction,
   }) {
     return RawValuesInsertable({
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -2783,6 +2984,10 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
       if (sshControlPath != null) 'ssh_control_path': sshControlPath,
       if (monitorFallbackAddr != null)
         'monitor_fallback_addr': monitorFallbackAddr,
+      if (sshMoshEnabled != null) 'ssh_mosh_enabled': sshMoshEnabled,
+      if (sshMoshPort != null) 'ssh_mosh_port': sshMoshPort,
+      if (sshMoshServerPath != null) 'ssh_mosh_server_path': sshMoshServerPath,
+      if (sshMoshPrediction != null) 'ssh_mosh_prediction': sshMoshPrediction,
     });
   }
 
@@ -2827,6 +3032,10 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     Value<bool>? sshForwardAgent,
     Value<String?>? sshControlPath,
     Value<String?>? monitorFallbackAddr,
+    Value<bool>? sshMoshEnabled,
+    Value<String?>? sshMoshPort,
+    Value<String?>? sshMoshServerPath,
+    Value<String?>? sshMoshPrediction,
   }) {
     return ServersCompanion(
       updatedAt: updatedAt ?? this.updatedAt,
@@ -2870,6 +3079,10 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
       sshForwardAgent: sshForwardAgent ?? this.sshForwardAgent,
       sshControlPath: sshControlPath ?? this.sshControlPath,
       monitorFallbackAddr: monitorFallbackAddr ?? this.monitorFallbackAddr,
+      sshMoshEnabled: sshMoshEnabled ?? this.sshMoshEnabled,
+      sshMoshPort: sshMoshPort ?? this.sshMoshPort,
+      sshMoshServerPath: sshMoshServerPath ?? this.sshMoshServerPath,
+      sshMoshPrediction: sshMoshPrediction ?? this.sshMoshPrediction,
     );
   }
 
@@ -3002,6 +3215,18 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
         monitorFallbackAddr.value,
       );
     }
+    if (sshMoshEnabled.present) {
+      map['ssh_mosh_enabled'] = Variable<bool>(sshMoshEnabled.value);
+    }
+    if (sshMoshPort.present) {
+      map['ssh_mosh_port'] = Variable<String>(sshMoshPort.value);
+    }
+    if (sshMoshServerPath.present) {
+      map['ssh_mosh_server_path'] = Variable<String>(sshMoshServerPath.value);
+    }
+    if (sshMoshPrediction.present) {
+      map['ssh_mosh_prediction'] = Variable<String>(sshMoshPrediction.value);
+    }
     return map;
   }
 
@@ -3047,7 +3272,11 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
           ..write('sshIdentityAgent: $sshIdentityAgent, ')
           ..write('sshForwardAgent: $sshForwardAgent, ')
           ..write('sshControlPath: $sshControlPath, ')
-          ..write('monitorFallbackAddr: $monitorFallbackAddr')
+          ..write('monitorFallbackAddr: $monitorFallbackAddr, ')
+          ..write('sshMoshEnabled: $sshMoshEnabled, ')
+          ..write('sshMoshPort: $sshMoshPort, ')
+          ..write('sshMoshServerPath: $sshMoshServerPath, ')
+          ..write('sshMoshPrediction: $sshMoshPrediction')
           ..write(')'))
         .toString();
   }
@@ -12011,6 +12240,10 @@ typedef $$ServersTableCreateCompanionBuilder = ServersCompanion Function({
   Value<bool> sshForwardAgent,
   Value<String?> sshControlPath,
   Value<String?> monitorFallbackAddr,
+  Value<bool> sshMoshEnabled,
+  Value<String?> sshMoshPort,
+  Value<String?> sshMoshServerPath,
+  Value<String?> sshMoshPrediction,
 });
 typedef $$ServersTableUpdateCompanionBuilder = ServersCompanion Function({
   Value<int> updatedAt,
@@ -12053,6 +12286,10 @@ typedef $$ServersTableUpdateCompanionBuilder = ServersCompanion Function({
   Value<bool> sshForwardAgent,
   Value<String?> sshControlPath,
   Value<String?> monitorFallbackAddr,
+  Value<bool> sshMoshEnabled,
+  Value<String?> sshMoshPort,
+  Value<String?> sshMoshServerPath,
+  Value<String?> sshMoshPrediction,
 });
 
 final class $$ServersTableReferences
@@ -12585,6 +12822,26 @@ class $$ServersTableFilterComposer extends Composer<_$AppDb, $ServersTable> {
 
   ColumnFilters<String> get monitorFallbackAddr => $composableBuilder(
     column: $table.monitorFallbackAddr,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get sshMoshEnabled => $composableBuilder(
+    column: $table.sshMoshEnabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sshMoshPort => $composableBuilder(
+    column: $table.sshMoshPort,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sshMoshServerPath => $composableBuilder(
+    column: $table.sshMoshServerPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sshMoshPrediction => $composableBuilder(
+    column: $table.sshMoshPrediction,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -13216,6 +13473,26 @@ class $$ServersTableOrderingComposer extends Composer<_$AppDb, $ServersTable> {
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get sshMoshEnabled => $composableBuilder(
+    column: $table.sshMoshEnabled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sshMoshPort => $composableBuilder(
+    column: $table.sshMoshPort,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sshMoshServerPath => $composableBuilder(
+    column: $table.sshMoshServerPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sshMoshPrediction => $composableBuilder(
+    column: $table.sshMoshPrediction,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$PrivateKeysTableOrderingComposer get sshKeyId {
     final $$PrivateKeysTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -13407,6 +13684,26 @@ class $$ServersTableAnnotationComposer
 
   GeneratedColumn<String> get monitorFallbackAddr => $composableBuilder(
     column: $table.monitorFallbackAddr,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get sshMoshEnabled => $composableBuilder(
+    column: $table.sshMoshEnabled,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get sshMoshPort => $composableBuilder(
+    column: $table.sshMoshPort,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get sshMoshServerPath => $composableBuilder(
+    column: $table.sshMoshServerPath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get sshMoshPrediction => $composableBuilder(
+    column: $table.sshMoshPrediction,
     builder: (column) => column,
   );
 
@@ -13924,6 +14221,10 @@ class $$ServersTableTableManager
                 Value<bool> sshForwardAgent = const Value.absent(),
                 Value<String?> sshControlPath = const Value.absent(),
                 Value<String?> monitorFallbackAddr = const Value.absent(),
+                Value<bool> sshMoshEnabled = const Value.absent(),
+                Value<String?> sshMoshPort = const Value.absent(),
+                Value<String?> sshMoshServerPath = const Value.absent(),
+                Value<String?> sshMoshPrediction = const Value.absent(),
               }) => ServersCompanion(
                 updatedAt: updatedAt,
                 rev: rev,
@@ -13965,6 +14266,10 @@ class $$ServersTableTableManager
                 sshForwardAgent: sshForwardAgent,
                 sshControlPath: sshControlPath,
                 monitorFallbackAddr: monitorFallbackAddr,
+                sshMoshEnabled: sshMoshEnabled,
+                sshMoshPort: sshMoshPort,
+                sshMoshServerPath: sshMoshServerPath,
+                sshMoshPrediction: sshMoshPrediction,
               ),
           createCompanionCallback:
               ({
@@ -14008,6 +14313,10 @@ class $$ServersTableTableManager
                 Value<bool> sshForwardAgent = const Value.absent(),
                 Value<String?> sshControlPath = const Value.absent(),
                 Value<String?> monitorFallbackAddr = const Value.absent(),
+                Value<bool> sshMoshEnabled = const Value.absent(),
+                Value<String?> sshMoshPort = const Value.absent(),
+                Value<String?> sshMoshServerPath = const Value.absent(),
+                Value<String?> sshMoshPrediction = const Value.absent(),
               }) => ServersCompanion.insert(
                 updatedAt: updatedAt,
                 rev: rev,
@@ -14049,6 +14358,10 @@ class $$ServersTableTableManager
                 sshForwardAgent: sshForwardAgent,
                 sshControlPath: sshControlPath,
                 monitorFallbackAddr: monitorFallbackAddr,
+                sshMoshEnabled: sshMoshEnabled,
+                sshMoshPort: sshMoshPort,
+                sshMoshServerPath: sshMoshServerPath,
+                sshMoshPrediction: sshMoshPrediction,
               ),
           withReferenceMapper: (p0) => p0
               .map(

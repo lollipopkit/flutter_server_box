@@ -7,6 +7,7 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m042_monitor_fallback_addr.dart';
 import 'package:server_box/data/store/migrations/m043_bmc_target.dart';
+import 'package:server_box/data/store/migrations/m045_ssh_mosh.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
@@ -60,6 +61,7 @@ void main() {
     await const MonitorFallbackAddrMigration().apply();
     // The steps since that touch `server`.
     await const BmcTargetMigration().apply();
+    await const SshMoshMigration().apply();
 
     expect(_serverColumns(), fresh);
   });

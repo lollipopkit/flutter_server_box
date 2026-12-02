@@ -7193,6 +7193,48 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get webdavRemoveActiveConfirm =>
       '清除已保存的 WebDAV 地址与凭据并关闭自动同步？远端备份不会删除。';
+
+  @override
+  String get mosh => 'Mosh';
+
+  @override
+  String get moshTip =>
+      '基于 UDP 的终端连接，支持本地回显预测与网络漫游。需要服务端安装 mosh-server 且允许 UDP 直连。';
+
+  @override
+  String get moshPrediction => '本地预测';
+
+  @override
+  String get moshPredictionAdaptive => '自适应';
+
+  @override
+  String get moshPredictionAlways => '始终';
+
+  @override
+  String get moshPredictionNever => '关闭';
+
+  @override
+  String get moshUdpPort => 'UDP 端口';
+
+  @override
+  String get moshServerPath => 'mosh-server 路径';
+
+  @override
+  String get moshUnavailableViaProxy => '使用跳板机或 ProxyCommand 时不可用。';
+
+  @override
+  String moshLastContactFmt(int sec) {
+    return 'Mosh · $sec 秒前失联';
+  }
+
+  @override
+  String get moshUseSsh => '使用 SSH';
+
+  @override
+  String get moshServerNotFound => '服务端未找到 mosh-server。';
+
+  @override
+  String get moshUdpTimeout => 'UDP 握手超时，请确认服务端已放行 UDP 60000–61000 端口。';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).

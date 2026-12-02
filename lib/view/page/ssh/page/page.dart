@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/service/program_status_alerts.dart';
 import 'package:server_box/core/ssh/exec.dart';
+import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/core/wake_lock.dart';
@@ -53,6 +54,7 @@ import 'package:server_box/view/page/ssh/page/tmux_page_controller.dart';
 import 'package:server_box/view/page/ssh/page/virt_key_intro.dart';
 import 'package:server_box/view/page/ssh/present_server.dart';
 import 'package:server_box/view/page/ssh/text_view.dart';
+import 'package:server_box/view/page/ssh/widget/mosh_status_banner.dart';
 import 'package:server_box/view/page/ssh/widget/terminal_connection_progress.dart';
 import 'package:server_box/view/page/ssh/widget/terminal_status_dot.dart';
 import 'package:server_box/view/page/ssh/widget/tmux_session_picker_sheet.dart';
@@ -278,6 +280,7 @@ class SSHPageState extends ConsumerState<SSHPage>
   bool _isPickingSnippet = false;
   TerminalConnectionStep _connectionStep = TerminalConnectionStep.connecting;
   String? _connectionFailureDetail;
+  bool _moshFallbackAvailable = false;
   bool _openingTerminal = false;
 
   /// Whether the tmux key's switcher is running. Two overlapping ones would
@@ -304,14 +307,21 @@ class SSHPageState extends ConsumerState<SSHPage>
     _keyboardHandlerAttached = false;
   }
 
-  void _setConnectionStep(TerminalConnectionStep step, {String? detail}) {
+  void _setConnectionStep(
+    TerminalConnectionStep step, {
+    String? detail,
+    bool moshFallback = false,
+  }) {
     if (!mounted ||
-        (_connectionStep == step && _connectionFailureDetail == detail)) {
+        (_connectionStep == step &&
+            _connectionFailureDetail == detail &&
+            _moshFallbackAvailable == moshFallback)) {
       return;
     }
     setState(() {
       _connectionStep = step;
       _connectionFailureDetail = detail;
+      _moshFallbackAvailable = moshFallback;
     });
   }
 
@@ -533,6 +543,9 @@ class SSHPageState extends ConsumerState<SSHPage>
 
     switch (state) {
       case AppLifecycleState.resumed:
+        // Rebind every live Mosh session on app resume (including background
+        // tabs and floating-window terminals) so roaming recovers immediately.
+        _sess.moshSession?.rebind();
         if (!_isVisibleSessionPage) return;
         _programStatusSeen();
         TermSessionManager.setActive(_sessionId, hasTerminal: true);
@@ -778,6 +791,7 @@ class SSHPageState extends ConsumerState<SSHPage>
           onCopied: _onTerminalCopied,
           onCopyFailed: (e, s) => context.showErrSheet(e, s, libL10n.copy),
           onSelectAll: _onTerminalSelectAll,
+          predictionOverlay: _sess.predictionOverlay,
         ),
       ),
     );
@@ -785,6 +799,15 @@ class SSHPageState extends ConsumerState<SSHPage>
     final terminalWithProgress = Stack(
       children: [
         terminal,
+        Positioned(
+          top: 8,
+          left: 12,
+          right: 12,
+          child: MoshStatusBanner(
+            linkStatus: _sess.moshLinkStatus,
+            onRebind: () => _sess.moshSession?.rebind(),
+          ),
+        ),
         if (!_adopted)
           Positioned.fill(
             child: AnimatedSwitcher(
@@ -796,6 +819,12 @@ class SSHPageState extends ConsumerState<SSHPage>
                         step: _connectionStep,
                         failureDetail: _connectionFailureDetail,
                         onRetry: () => unawaited(_initTerminal()),
+                        secondaryActionLabel: _moshFallbackAvailable
+                            ? l10n.moshUseSsh
+                            : null,
+                        onSecondaryAction: _moshFallbackAvailable
+                            ? _fallbackToSshFromMosh
+                            : null,
                       ),
                     ),
             ),
@@ -1253,6 +1282,9 @@ class SSHPageState extends ConsumerState<SSHPage>
       if (_isVisibleSessionPage) {
         _programStatusSeen();
         TermSessionManager.setActive(_sessionId, hasTerminal: true);
+        if (_sess.moshLinkStatus.value?.isStale == true) {
+          _sess.moshSession?.rebind();
+        }
         if (_retryInitialConnectionOnResume && !_openingTerminal) {
           unawaited(_initTerminal());
         }

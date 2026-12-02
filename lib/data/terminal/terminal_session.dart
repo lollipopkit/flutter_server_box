@@ -15,6 +15,7 @@ import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/terminal.dart';
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/client.dart';
+import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -26,6 +27,7 @@ import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/data/terminal/terminal_status.dart';
 import 'package:server_box/data/terminal/tmux/tmux_control_shell_session.dart';
 import 'package:xterm/core.dart';
+import 'package:xterm/ui.dart' show TerminalPredictionOverlay;
 
 /// Whether a server's shell comes from its agent rather than over SSH.
 ///
@@ -74,7 +76,8 @@ bool isRetryableTerminalConnectionError(Object error) {
   }
   if (error is TerminalRemoteAccessUnavailable ||
       error is TerminalSessionClosed ||
-      error is SSHAuthError) {
+      error is SSHAuthError ||
+      error is MoshException) {
     return false;
   }
   // A relayed target not listening yet may be starting, as before it had a
@@ -171,6 +174,23 @@ class TerminalSession {
   /// The shell the terminal is bound to, if one is running.
   ShellSession? get foreground => _foreground;
 
+  /// Active Mosh foreground session, or null when running over SSH / local / Monitor.
+  MoshShellSession? get moshSession =>
+      _foreground is MoshShellSession ? _foreground as MoshShellSession : null;
+
+  /// Speculative local-echo overlay painted above [terminal] while a Mosh
+  /// session is active; empty for non-Mosh sessions.
+  final predictionOverlay = ValueNotifier<TerminalPredictionOverlay>(
+    TerminalPredictionOverlay.empty,
+  );
+
+  /// Live UDP link health for an active Mosh session; null when not using Mosh.
+  final moshLinkStatus = ValueNotifier<MoshLinkStatus?>(null);
+
+  /// When true, bypasses Mosh for this session instance and uses plain SSH
+  /// (set when the user chooses SSH fallback after a Mosh bootstrap/UDP failure).
+  bool bypassMosh = false;
+
   /// Called when the foreground shell ends for good, and only for the shell
   /// that is still current — a session replaced by tmux or by a reconnect
   /// finishes too, and that is not the terminal ending.
@@ -185,6 +205,7 @@ class TerminalSession {
   /// pseudo-terminal, carry their bytes as is.
   SSHClient? get client => switch (_backend) {
     SshShellBackend(:final client) => client,
+    MoshShellBackend(:final client) => client,
     _ => null,
   };
 
@@ -220,7 +241,7 @@ class TerminalSession {
       return;
     }
     if (client != null && !client.isClosed) {
-      _backend = SshShellBackend(client);
+      _backend = _sshOrMoshBackend(client);
       _ownsBackend = false;
       return;
     }
@@ -340,7 +361,15 @@ class TerminalSession {
           ),
     );
     Diag.crumb(SbDiag.terminal, 'ssh shell ready', data: {'session': session});
-    return install(SshShellBackend(client));
+    return install(_sshOrMoshBackend(client));
+  }
+
+  ShellBackend _sshOrMoshBackend(SSHClient client) {
+    final ssh = spi?.sshOn;
+    if (!bypassMosh && ssh != null && ssh.canUseMosh) {
+      return MoshShellBackend(client, ssh);
+    }
+    return SshShellBackend(client);
   }
 
   /// A shell on this device, in its Linux userland or on the host.
@@ -370,16 +399,21 @@ class TerminalSession {
 
   // — Shells ————————————————————————————————————————————————————————
 
+  (int, int)? _lastOpenSize;
+
   Future<ShellSession?> openShell() async {
+    final openWidth = terminal.viewWidth;
+    final openHeight = terminal.viewHeight;
     final shell = await switch (_backend) {
       final backend? => backend.openShell(
-        width: terminal.viewWidth,
-        height: terminal.viewHeight,
+        width: openWidth,
+        height: openHeight,
         environment: environment,
       ),
       null => Future<ShellSession?>.value(),
     };
     if (shell != null) {
+      _lastOpenSize = (openWidth, openHeight);
       // A new shell: where the last one was says nothing about it.
       _shellOpenedAt = DateTime.now();
       _workingDirectory = null;
@@ -531,6 +565,7 @@ class TerminalSession {
 
     // Whatever ran in the terminal before has exited; a tmux pane has not.
     status.shell.processExited();
+    _detachMoshCallbacks();
     if (session is TmuxControlShellSession) {
       session
         ..onPaneStatus = status.applyPane
@@ -539,7 +574,27 @@ class TerminalSession {
       status.clearPanes();
     }
 
+    if (session is MoshShellSession) {
+      session
+        ..onPrediction = (overlay) {
+          if (identical(_foreground, session)) {
+            predictionOverlay.value = overlay;
+          }
+        }
+        ..onLinkStatus = (link) {
+          if (identical(_foreground, session)) {
+            moshLinkStatus.value = link;
+          }
+        };
+      predictionOverlay.value = session.currentOverlay;
+      moshLinkStatus.value = session.currentLinkStatus;
+    }
+
     terminal.onOutput = (data) {
+      if (session case final MoshShellSession mosh) {
+        if (!_writingOutput) drainOutput();
+        _syncMoshCursor(mosh);
+      }
       session.write(utf8.encode(data));
       // What the terminal answers on its own while output is being written —
       // a cursor position, a device attribute — is not typing, and sent to
@@ -558,6 +613,9 @@ class TerminalSession {
       // replaces it is told its size when it is bound.
       try {
         session.resizeTerminal(width, height);
+        if (session case final MoshShellSession mosh) {
+          _syncMoshCursor(mosh);
+        }
       } catch (e) {
         Loggers.app.info('Terminal size not sent: $e');
       }
@@ -571,12 +629,44 @@ class TerminalSession {
     }
 
     _foreground = session;
+    final currentSize = (terminal.viewWidth, terminal.viewHeight);
+    if (_lastOpenSize != null && _lastOpenSize != currentSize) {
+      try {
+        session.resizeTerminal(currentSize.$1, currentSize.$2);
+      } catch (e) {
+        Loggers.app.info('Terminal size not synced on bind: $e');
+      }
+    }
+    if (session case final MoshShellSession mosh) {
+      _syncMoshCursor(mosh);
+    }
     unawaited(_awaitDone(session));
+  }
+
+  void _syncMoshCursor(MoshShellSession mosh) {
+    mosh.syncCursor(
+      row: terminal.buffer.cursorY,
+      col: terminal.buffer.cursorX,
+      cols: terminal.viewWidth,
+      rows: terminal.viewHeight,
+      inAltScreen: terminal.isUsingAltBuffer,
+    );
+  }
+
+  void _detachMoshCallbacks() {
+    if (_foreground case final MoshShellSession prev) {
+      prev
+        ..onPrediction = null
+        ..onLinkStatus = null;
+    }
+    predictionOverlay.value = TerminalPredictionOverlay.empty;
+    moshLinkStatus.value = null;
   }
 
   Future<void> _awaitDone(ShellSession session) async {
     await session.done;
     if (!identical(_foreground, session)) return;
+    _detachMoshCallbacks();
     _foreground = null;
     drainOutput();
     status.shell.processExited();
@@ -589,6 +679,7 @@ class TerminalSession {
   /// Drops the foreground shell without touching the source behind it, which
   /// is what a reconnect and a tmux switch both want.
   void unbindForeground() {
+    _detachMoshCallbacks();
     _foreground = null;
     _cancelOutputSubscriptions();
   }
@@ -742,6 +833,10 @@ class TerminalSession {
     final shell = _foreground;
     if (shell == null) return;
     try {
+      if (shell is MoshShellSession) {
+        drainOutput();
+        _syncMoshCursor(shell);
+      }
       shell.write(utf8.encode(data));
     } catch (e) {
       Loggers.app.info('Mirrored input not sent: $e');
@@ -824,6 +919,9 @@ class TerminalSession {
         terminal.write(output);
       } finally {
         _writingOutput = false;
+      }
+      if (_foreground case final MoshShellSession mosh) {
+        _syncMoshCursor(mosh);
       }
     }
     if (scheduleNext && _buffer.hasPending) _scheduleFlush();
