@@ -29,7 +29,7 @@ class RemoteTaskView extends StatefulWidget {
 class _RemoteTaskViewState extends State<RemoteTaskView> {
   StreamSubscription<MonitorAgentEvent>? _events;
   MonitorAgentFlow? _flow;
-  List<Map<String, dynamic>> _entries = const [];
+  List<LlmEntry> _entries = const [];
   MonitorAgentPending? _pending;
   StreamingReply? _streaming;
 
@@ -117,8 +117,10 @@ class _RemoteTaskViewState extends State<RemoteTaskView> {
       case 'message_start' when _roleOf(e['message']) == 'assistant':
         _streaming = const StreamingReply();
       case 'message_update':
-        final u = e['event'] as Map? ?? const {};
-        final delta = u['delta'] as String? ?? '';
+        final rawUpdate = e['event'];
+        final u = rawUpdate is Map ? rawUpdate : const <Object?, Object?>{};
+        final rawDelta = u['delta'];
+        final delta = rawDelta is String ? rawDelta : '';
         final s = _streaming ?? const StreamingReply();
         _streaming = switch (u['type']) {
           'text_delta' => s.copyWith(text: s.text + delta),
@@ -128,11 +130,12 @@ class _RemoteTaskViewState extends State<RemoteTaskView> {
       case 'message_end':
         _streaming = null;
       case 'entry_added':
-        if (e['entry'] case final Map<String, dynamic> entry) {
-          _entries = [..._entries.where((x) => x['id'] != entry['id']), entry]
-            ..sort((a, b) => ((a['seq'] as num?) ?? 0).compareTo((b['seq'] as num?) ?? 0));
+        if (e['entry'] case final Map<String, dynamic> raw when raw['id'] is String) {
+          final entry = LlmEntry(raw);
+          _entries = [..._entries.where((x) => x.id != entry.id), entry]
+            ..sort((a, b) => a.seq.compareTo(b.seq));
           // A command's result is in: its live output is done with.
-          if ((entry['message'] as Map?)?['role'] == 'toolResult') _output = const [];
+          if (entry.message?.role == 'toolResult') _output = const [];
         }
     }
   }
@@ -203,7 +206,7 @@ class _RemoteTaskViewState extends State<RemoteTaskView> {
       );
     }
     final flow = _flow;
-    final blocks = threadBlocks([for (final e in _entries) LlmEntry(e)]);
+    final blocks = threadBlocks(_entries);
     final active = flow?.status.active ?? false;
     final lastIsReply = blocks.lastOrNull is ReplyBlock;
     Widget view(int i, ThreadBlock b, [StreamingReply? s]) => ThreadBlockView(

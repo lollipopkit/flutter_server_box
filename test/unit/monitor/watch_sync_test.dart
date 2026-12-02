@@ -422,7 +422,7 @@ void main() {
         );
         addTearDown(sync.dispose);
 
-        await sync.updateExclusions(['a']);
+        sync.updateExclusions(['a']);
         expect(attempts, 1);
         sync.revokeEditedServer(server);
         if (firstSucceeds) {
@@ -473,7 +473,7 @@ void main() {
       Stores.server.put(moved);
       expect(payloadServers(await sync.buildPayload()), isEmpty);
       expect(attempts, [addr]);
-      await sync.updateExclusions(['a']);
+      sync.updateExclusions(['a']);
       releaseBackstop.complete();
       await Future<void>.delayed(Duration.zero);
 
@@ -542,7 +542,7 @@ void main() {
       );
       addTearDown(sync.dispose);
 
-      await sync.updateExclusions(['a']);
+      sync.updateExclusions(['a']);
       await tester.pump();
       expect(attempts, 1);
       currentTime = now.add(const Duration(seconds: 3));
@@ -659,12 +659,12 @@ void main() {
         addTearDown(sync.dispose);
 
         // 1. Exclude A: persisted immediately, revoke starts in background.
-        await sync.updateExclusions(['a']);
+        sync.updateExclusions(['a']);
         expect(Stores.setting.watchExcludedServerIds.fetch(), ['a']);
         await revokeAStarted.future.timeout(const Duration(seconds: 2));
 
         // 2. Re-include A while its revoke is still suspended.
-        await sync.updateExclusions([]);
+        sync.updateExclusions([]);
         expect(Stores.setting.watchExcludedServerIds.fetch(), isEmpty);
 
         // 3. Trigger both normal push and watch `requestData` while A's revoke
@@ -769,7 +769,7 @@ void main() {
         );
         addTearDown(sync.dispose);
 
-        await sync.updateExclusions(['a']);
+        sync.updateExclusions(['a']);
         await revokeAStarted.future.timeout(const Duration(seconds: 2));
 
         releaseRevokeA.complete();
@@ -974,7 +974,7 @@ void main() {
 
         // Keep the row present through the final attempt, as local cleanup may
         // outlast revocation.
-        await sync.revokeServer(doomed);
+        sync.revokeServer(doomed);
 
         // Initial attempt + 2 retries = 3 total attempts, all using old Spi.
         await doneRetrying.future.timeout(const Duration(seconds: 2));
@@ -1067,7 +1067,7 @@ void main() {
       );
       addTearDown(sync.dispose);
 
-      await sync.revokeServer(doomed);
+      sync.revokeServer(doomed);
       await revoked.future.timeout(const Duration(seconds: 1));
       Stores.server.deleteById(doomed.id);
       sync.finishServerDeletion(doomed.id);

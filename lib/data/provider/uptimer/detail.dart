@@ -46,50 +46,35 @@ final class UptimerDetailState {
 
   UptimerDetailState copyWith({
     bool? isLoading,
-    Object? error = _sentinel,
-    Object? uptimeError = _sentinel,
-    Object? latencyError = _sentinel,
-    Object? outagesError = _sentinel,
-    Object? latency = _sentinel,
+    Object? Function()? error,
+    Object? Function()? uptimeError,
+    Object? Function()? latencyError,
+    Object? Function()? outagesError,
+    UptimerLatencyData? Function()? latency,
     UptimerRange? range,
     Map<UptimerRange, UptimerTotals>? uptimeByRange,
     List<UptimerOutage>? outages,
-    Object? nextOutageCursor = _sentinel,
+    int? Function()? nextOutageCursor,
     bool? loadingMoreOutages,
-    Object? lastTest = _sentinel,
-    Object? lastTestAt = _sentinel,
+    UptimerTestResult? Function()? lastTest,
+    DateTime? Function()? lastTestAt,
   }) => UptimerDetailState(
     isLoading: isLoading ?? this.isLoading,
-    error: identical(error, _sentinel) ? this.error : error,
-    uptimeError: identical(uptimeError, _sentinel)
-        ? this.uptimeError
-        : uptimeError,
-    latencyError: identical(latencyError, _sentinel)
-        ? this.latencyError
-        : latencyError,
-    outagesError: identical(outagesError, _sentinel)
-        ? this.outagesError
-        : outagesError,
-    latency: identical(latency, _sentinel)
-        ? this.latency
-        : latency as UptimerLatencyData?,
+    error: error != null ? error() : this.error,
+    uptimeError: uptimeError != null ? uptimeError() : this.uptimeError,
+    latencyError: latencyError != null ? latencyError() : this.latencyError,
+    outagesError: outagesError != null ? outagesError() : this.outagesError,
+    latency: latency != null ? latency() : this.latency,
     range: range ?? this.range,
     uptimeByRange: uptimeByRange ?? this.uptimeByRange,
     outages: outages ?? this.outages,
-    nextOutageCursor: identical(nextOutageCursor, _sentinel)
-        ? this.nextOutageCursor
-        : nextOutageCursor as int?,
+    nextOutageCursor:
+        nextOutageCursor != null ? nextOutageCursor() : this.nextOutageCursor,
     loadingMoreOutages: loadingMoreOutages ?? this.loadingMoreOutages,
-    lastTest: identical(lastTest, _sentinel)
-        ? this.lastTest
-        : lastTest as UptimerTestResult?,
-    lastTestAt: identical(lastTestAt, _sentinel)
-        ? this.lastTestAt
-        : lastTestAt as DateTime?,
+    lastTest: lastTest != null ? lastTest() : this.lastTest,
+    lastTestAt: lastTestAt != null ? lastTestAt() : this.lastTestAt,
   );
 }
-
-const _sentinel = Object();
 
 /// On-demand detail data (24h latency series, ranged uptime, outage log, and
 /// latest manual test result) for one Uptimer monitor.
@@ -130,10 +115,10 @@ class UptimerDetail extends _$UptimerDetail {
     final range = state.range;
     state = state.copyWith(
       isLoading: true,
-      error: null,
-      uptimeError: null,
-      latencyError: null,
-      outagesError: null,
+      error: () => null,
+      uptimeError: () => null,
+      latencyError: () => null,
+      outagesError: () => null,
       loadingMoreOutages: false,
     );
 
@@ -167,16 +152,16 @@ class UptimerDetail extends _$UptimerDetail {
     final sameRange = rangeGen == _rangeGen;
     state = state.copyWith(
       isLoading: sameRange ? false : state.isLoading,
-      error: sameRange ? (uptimeErr ?? outagesErr ?? latencyErr) : state.error,
-      uptimeError: sameRange ? uptimeErr : state.uptimeError,
-      latencyError: latencyErr,
-      outagesError: sameRange ? outagesErr : state.outagesError,
-      latency: latency ?? state.latency,
+      error: sameRange ? () => uptimeErr ?? outagesErr ?? latencyErr : null,
+      uptimeError: sameRange ? () => uptimeErr : null,
+      latencyError: () => latencyErr,
+      outagesError: sameRange ? () => outagesErr : null,
+      latency: latency != null ? () => latency : null,
       uptimeByRange: nextUptime,
       outages: sameRange && outages != null ? outages.outages : state.outages,
       nextOutageCursor: sameRange && outages != null
-          ? outages.nextCursor
-          : state.nextOutageCursor,
+          ? () => outages.nextCursor
+          : null,
     );
   }
 
@@ -188,11 +173,11 @@ class UptimerDetail extends _$UptimerDetail {
     state = state.copyWith(
       range: range,
       isLoading: true,
-      error: null,
-      uptimeError: null,
-      outagesError: null,
+      error: () => null,
+      uptimeError: () => null,
+      outagesError: () => null,
       outages: const [],
-      nextOutageCursor: null,
+      nextOutageCursor: () => null,
       loadingMoreOutages: false,
     );
 
@@ -216,12 +201,12 @@ class UptimerDetail extends _$UptimerDetail {
           });
     state = state.copyWith(
       isLoading: false,
-      error: uptimeErr ?? outagesErr,
-      uptimeError: uptimeErr,
-      outagesError: outagesErr,
+      error: () => uptimeErr ?? outagesErr,
+      uptimeError: () => uptimeErr,
+      outagesError: () => outagesErr,
       uptimeByRange: nextUptime,
       outages: outages?.outages ?? const [],
-      nextOutageCursor: outages?.nextCursor,
+      nextOutageCursor: () => outages?.nextCursor,
     );
   }
 
@@ -246,7 +231,7 @@ class UptimerDetail extends _$UptimerDetail {
       state = state.copyWith(
         loadingMoreOutages: false,
         outages: List.unmodifiable([...state.outages, ...page.outages]),
-        nextOutageCursor: page.nextCursor,
+        nextOutageCursor: () => page.nextCursor,
       );
     } catch (e, s) {
       if (!ref.mounted || rangeGen != _rangeGen) return;
@@ -259,7 +244,10 @@ class UptimerDetail extends _$UptimerDetail {
   Future<UptimerTestResult> runTest() async {
     final res = await ref.read(uptimerProvider.notifier).testMonitor(monitorId);
     if (ref.mounted) {
-      state = state.copyWith(lastTest: res, lastTestAt: DateTime.now());
+      state = state.copyWith(
+        lastTest: () => res,
+        lastTestAt: () => DateTime.now(),
+      );
     }
     return res;
   }

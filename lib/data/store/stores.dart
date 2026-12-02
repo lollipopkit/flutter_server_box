@@ -120,8 +120,15 @@ abstract final class Stores {
         bmcTargets: bmcTarget,
       ),
     );
-    getIt.registerLazySingleton<ContainerStore>(ContainerStore.new);
-    getIt.registerLazySingleton<PveStore>(PveStore.new);
+    getIt.registerLazySingleton<ContainerStore>(
+      () => ContainerStore(
+        onServerChanged: () => server.invalidate(),
+        usePodman: () => setting.usePodman.get(),
+      ),
+    );
+    getIt.registerLazySingleton<PveStore>(
+      () => PveStore(onServerChanged: () => server.invalidate()),
+    );
     getIt.registerLazySingleton<PrivateKeyStore>(PrivateKeyStore.new);
     getIt.registerLazySingleton<BmcCredentialStore>(BmcCredentialStore.new);
     getIt.registerLazySingleton<BmcTargetStore>(BmcTargetStore.new);
@@ -174,19 +181,19 @@ abstract final class Stores {
     // would otherwise touch a database a newer build wrote — and the rescue
     // screen's "nothing has been changed" would be untrue. `main` catches it.
     // One this build reads ([SchemaVersion.readsAhead]) is opened as it is.
-    final ahead = SchemaVersion.checkReadable();
+    SchemaVersion.ensureReadable();
 
     connectionStats.init();
-    if (ahead) return;
+    if (SchemaVersion.readsAhead) return;
 
     // Before every fixup below. Each of them writes a flag meaning "this device
     // has been dealt with", and running them against the empty stores would set
     // those flags over data that has not been copied across yet — so the
     // records that need converting would arrive after the only pass that would
     // have converted them.
-    await HiveImport.runIfNeeded();
+    await HiveImport.runIfNeeded(setting: setting, history: history);
 
-    await setting.removeRetiredKeys();
+    setting.removeRetiredKeys();
   }
 
   static int get lastModTime {

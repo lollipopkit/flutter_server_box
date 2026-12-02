@@ -301,7 +301,7 @@ void main() {
           id: 'agent-server-id',
         );
         final withAgent = server.copyWith(
-          ssh: server.ssh!.copyWith(identityAgent: socket),
+          ssh: server.ssh!.copyWith(identityAgent: () => socket),
         );
         final save = await openEditor(tester, withAgent);
 

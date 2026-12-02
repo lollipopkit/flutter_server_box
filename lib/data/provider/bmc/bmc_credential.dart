@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
@@ -75,7 +73,7 @@ class BmcCredentialNotifier extends _$BmcCredentialNotifier {
   ///
   /// The key action stays as the backstop for a row written by anything that
   /// does not come through here.
-  Future<void> delete(BmcCredential cred) async {
+  void delete(BmcCredential cred) {
     final affected = Stores.bmcTarget
         .fetch()
         .where((target) => target.credId == cred.id)

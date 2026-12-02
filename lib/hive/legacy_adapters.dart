@@ -250,10 +250,11 @@ class LegacySshCredentialV1 {
     user: user,
     pwd: pwd,
     keyId: keyId,
-    keyPath: keyPath,
+    identityFiles: keyPath?.isNotEmpty == true ? [keyPath!] : null,
     alterUrl: alterUrl,
-    jumpId: jumpId,
-    jumpIds: jumpIds,
+    jumpIds: jumpIds?.isNotEmpty == true
+        ? jumpIds
+        : (jumpId?.isNotEmpty == true ? [jumpId!] : null),
     proxyCommand: proxyCommand,
   );
 }

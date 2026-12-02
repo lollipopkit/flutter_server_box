@@ -138,7 +138,7 @@ abstract class ServerShare with _$ServerShare {
       if (ssh.resolvedJumpIds.isNotEmpty) {
         out.add(ServerShareOmission.jumpServer);
       }
-      if (ssh.keyPath != null || ssh.identityFiles?.isNotEmpty == true) {
+      if (ssh.identityFiles?.any((p) => p.isNotEmpty) == true) {
         out.add(ServerShareOmission.localKeyPath);
       }
       if (ssh.resolvedKeyIds.any((id) => Stores.key.fetchOne(id) == null)) {
@@ -159,12 +159,10 @@ abstract class ServerShare with _$ServerShare {
     final ssh = spi.ssh;
     return spi.copyWith(
       ssh: ssh?.copyWith(
-        keyId: keptKeyIds.firstOrNull,
-        keyIds: keptKeyIds.isEmpty ? null : keptKeyIds,
-        keyPath: null,
-        identityFiles: null,
-        jumpId: null,
-        jumpIds: null,
+        keyId: () => keptKeyIds.firstOrNull,
+        keyIds: () => keptKeyIds.isEmpty ? null : keptKeyIds,
+        identityFiles: () => null,
+        jumpIds: () => null,
         // Kept. It is a command line the user wrote, not a reference into a
         // store, and it is as likely to be right on the receiving machine as
         // on this one. Dropping it would break a working config silently.

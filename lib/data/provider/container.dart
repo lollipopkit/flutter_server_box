@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/extension/context/locale.dart';
@@ -65,21 +64,19 @@ class ContainerNotifier extends _$ContainerNotifier {
   /// page each time, disabling and re-enabling every button on it, whether or
   /// not anything had actually changed.
   var _refreshing = false;
-  ({ContainerRefreshTarget target, bool isAuto})? _pendingRefresh;
+  ({
+    ContainerRefreshTarget target,
+    bool isAuto,
+    String? password,
+    Completer<ContainerErr?> completer,
+  })?
+  _pendingRefresh;
 
   @override
-  ContainerState build(String userName, String hostId, BuildContext context) {
-    final type = Stores.container.getType(hostId);
+  ContainerState build(String serverId) {
+    ref.onDispose(_clearPendingRefresh);
+    final type = Stores.container.getType(serverId);
     return ContainerState(type: type);
-  }
-
-  /// The server's sudo password: the one already known (`SudoPassword`,
-  /// shared with the rest of the app), else asked for — as [userName]'s, the
-  /// label under the field.
-  Future<String?> _getSudoPassword() async {
-    if (SudoPassword.known(hostId) case final pwd?) return pwd;
-    if (!context.mounted) return null;
-    return SudoPassword.ask(context, hostId, label: userName);
   }
 
   bool setType(ContainerType type) {
@@ -95,7 +92,7 @@ class ContainerNotifier extends _$ContainerNotifier {
       version: null,
       isBusy: false,
     );
-    Stores.container.setType(type, hostId);
+    Stores.container.setType(type, serverId);
     return true;
   }
 
@@ -104,39 +101,72 @@ class ContainerNotifier extends _$ContainerNotifier {
     state = state.copyWith(isBusy: false, runLog: null);
   }
 
+  void _clearPendingRefresh() {
+    final pending = _pendingRefresh;
+    _pendingRefresh = null;
+    if (pending != null && !pending.completer.isCompleted) {
+      pending.completer.complete(null);
+    }
+  }
+
   int _resetSudoProbe() {
     for (final t in ContainerRefreshTarget.values) {
       final previous = _sudoCompleters[t];
       if (previous != null && !previous.isCompleted) previous.complete(false);
       _sudoCompleters[t] = Completer<bool>();
     }
-    _pendingRefresh = null;
+    _clearPendingRefresh();
     // Whatever was running is now stale and will return without finishing, so
     // the guard has to be lifted here or nothing could ever refresh again.
     _refreshing = false;
     return ++_refreshGeneration;
   }
 
-  void _queueRefresh(ContainerRefreshTarget target, bool isAuto) {
+  Future<ContainerErr?> _queueRefresh(
+    ContainerRefreshTarget target,
+    bool isAuto, {
+    String? password,
+  }) {
     final pending = _pendingRefresh;
+    if (pending != null && pending.target == target) {
+      _pendingRefresh = (
+        target: target,
+        isAuto: isAuto && pending.isAuto,
+        password: password ?? pending.password,
+        completer: pending.completer,
+      );
+      return pending.completer.future;
+    }
+    if (pending != null && !pending.isAuto && isAuto) {
+      return Future.value(null);
+    }
+    _clearPendingRefresh();
+    final completer = Completer<ContainerErr?>();
     _pendingRefresh = (
       target: target,
-      isAuto: pending?.target == target ? isAuto && pending!.isAuto : isAuto,
+      isAuto: isAuto,
+      password: password,
+      completer: completer,
     );
+    return completer.future;
   }
 
   bool _isStaleRefresh(int generation) {
     return generation != _refreshGeneration || !ref.mounted;
   }
 
-  Future<void> _restartAfterServerChange(
+  Future<ContainerErr?> _restartAfterServerChange(
     ContainerRefreshTarget target,
     bool isAuto,
   ) async {
     _resetSudoProbe();
-    if (!ref.mounted) return;
+    if (!ref.mounted) return null;
     state = state.copyWith(isBusy: false);
-    await refresh(target, isAuto: isAuto, generation: _refreshGeneration);
+    return await refresh(
+      target,
+      isAuto: isAuto,
+      generation: _refreshGeneration,
+    );
   }
 
   Future<void> _requiresSudo(
@@ -158,7 +188,7 @@ class ContainerNotifier extends _$ContainerNotifier {
         ContainerRefreshTarget.containers => 'ps',
         ContainerRefreshTarget.images => 'images',
       };
-      final exec = await ref.read(serverProvider(hostId).notifier).ensureExec();
+      final exec = await ref.read(serverProvider(serverId).notifier).ensureExec();
       final res = await exec.run(
         _wrap(
           ffi.containerCommand(runtimeName: type.name, kind: probe),
@@ -179,11 +209,23 @@ class ContainerNotifier extends _$ContainerNotifier {
     }
   }
 
-  Future<void> refreshContainers({bool isAuto = false}) =>
-      refresh(ContainerRefreshTarget.containers, isAuto: isAuto);
+  Future<ContainerErr?> refreshContainers({
+    bool isAuto = false,
+    String? password,
+  }) => refresh(
+    ContainerRefreshTarget.containers,
+    isAuto: isAuto,
+    password: password,
+  );
 
-  Future<void> refreshImages({bool isAuto = false}) =>
-      refresh(ContainerRefreshTarget.images, isAuto: isAuto);
+  Future<ContainerErr?> refreshImages({
+    bool isAuto = false,
+    String? password,
+  }) => refresh(
+    ContainerRefreshTarget.images,
+    isAuto: isAuto,
+    password: password,
+  );
 
   /// Fetches `system df` on its own connection turn, outside [refresh].
   ///
@@ -199,14 +241,14 @@ class ContainerNotifier extends _$ContainerNotifier {
   /// is skipped rather than escalated.
   Future<void> refreshDiskUsage() async {
     final type = state.type;
-    final containerHost = Stores.container.fetch(hostId, type);
+    final containerHost = Stores.container.fetch(serverId, type);
     final sudo = _sudoCompleters[ContainerRefreshTarget.containers]!;
     final needSudo = sudo.isCompleted && await sudo.future;
-    final password = needSudo ? SudoPassword.typed(hostId) : null;
+    final password = needSudo ? SudoPassword.typed(serverId) : null;
     if (needSudo && password == null) return;
 
     try {
-      final exec = await ref.read(serverProvider(hostId).notifier).ensureExec();
+      final exec = await ref.read(serverProvider(serverId).notifier).ensureExec();
       final result = await exec.runWithSudo(
         _wrap(
           ffi.containerCommand(runtimeName: type.name, kind: 'df'),
@@ -225,322 +267,344 @@ class ContainerNotifier extends _$ContainerNotifier {
     }
   }
 
-  Future<void> refresh(
-    ContainerRefreshTarget target, {
-    bool isAuto = false,
-    int? generation,
-  }) async {
-    if (_refreshing || state.runLog != null) {
-      _queueRefresh(target, isAuto);
-      return;
-    }
-    _refreshing = true;
-    final refreshGeneration = generation ?? _refreshGeneration;
-    final serverNotifier = ref.read(serverProvider(hostId).notifier);
-    final spi = ref.read(serverProvider(hostId)).spi;
-    bool serverChanged() => ref.read(serverProvider(hostId)).spi != spi;
-    final type = state.type;
-    final containerHost = Stores.container.fetch(hostId, type);
-    // The error is left alone until something replaces it. Clearing it here
-    // put the page back to a full-screen spinner for the length of every
-    // refresh — and with auto-refresh on, a server with no runtime flashed
-    // between spinner and explanation on every tick.
-    //
-    // An automatic refresh says nothing about being busy either: nobody asked
-    // for it, so there is nobody to tell, and saying so is a state change in
-    // itself.
-    if (!isAuto) state = state.copyWith(isBusy: true);
-
-    final sudo = _sudoCompleters[target]!;
-    if (!sudo.isCompleted) {
-      unawaited(_requiresSudo(sudo, type, target, containerHost));
-    }
-
-    final needSudo = await sudo.future;
-    if (_isStaleRefresh(refreshGeneration)) return;
-    if (serverChanged()) {
-      await _restartAfterServerChange(target, isAuto);
-      return;
-    }
-
-    /// If sudo is required and auto refresh is enabled, skip the refresh
-    /// unless a password was typed this session: it would ask again and
-    /// again. The typed one is dropped on a refusal, so this does not keep
-    /// sending a wrong one.
-    if (needSudo && isAuto && SudoPassword.typed(hostId) == null) {
-      await _finishRefresh(refreshGeneration);
-      return;
-    }
-
-    String? password;
-    if (needSudo) {
-      password = await _getSudoPassword();
-      if (_isStaleRefresh(refreshGeneration)) return;
-      if (password == null) {
-        _setRefreshError(
-          target,
-          ContainerErr(
-            type: ContainerErrType.sudoPasswordRequired,
-            message: l10n.containerSudoPasswordRequired,
-          ),
-        );
-        await _finishRefresh(refreshGeneration);
-        return;
-      }
-    }
-
-    final includeStats = Stores.setting.containerParseStat.fetch();
-    final commands = switch (target) {
-      ContainerRefreshTarget.containers => [
-        if (state.version == null) 'version',
-        'ps',
-        if (includeStats) 'stats',
-      ],
-      ContainerRefreshTarget.images => [
-        if (state.version == null) 'version',
-        'images',
-      ],
-    };
-
-    // Fresh per refresh, so an answer to the previous one cannot be read as
-    // an answer to this one.
-    final separator =
-        '${ffi.containerSeparatorPrefix()}_'
-        '${DateTime.now().microsecondsSinceEpoch}_$refreshGeneration';
-    final cmd = _wrap(
-      ffi.containerBatchCommand(
-        runtimeName: type.name,
-        kinds: commands,
-        separator: separator,
-      ),
-      sudo: needSudo,
-      type: type,
-      containerHost: containerHost,
-    );
-    late final ExecResult result;
-    String raw = '';
-    // Kept apart from [raw]: parsing wants stdout only, but everything that
-    // explains a failure — `sh: docker: not found`, a permission denial — is
-    // on stderr, and dropping it left the page quoting the separators the
-    // script echoes between commands.
-    String errOut = '';
-    try {
-      // Asked for rather than held: a server reached over its monitor agent
-      // has no connection sitting there until something needs one, and a
-      // failure to open one is reported below like any other.
-      final exec = await serverNotifier.ensureExec();
-      if (serverChanged() || !serverNotifier.isExecCurrent(exec, spi)) {
-        await _restartAfterServerChange(target, isAuto);
-        return;
-      }
-      result = await exec.runWithSudo(cmd, password: password);
-      if (serverChanged() || !serverNotifier.isExecCurrent(exec, spi)) {
-        await _restartAfterServerChange(target, isAuto);
-        return;
-      }
-      (raw, errOut) = (result.stdout, result.stderr);
-      if (result.outputIncomplete) {
-        if (_isStaleRefresh(refreshGeneration)) return;
+  /// Classifies a failed or incomplete container command execution shared by
+  /// [refresh] and [_run]. Returns null when [result] succeeded completely.
+  ContainerErr? _classifyExecError(
+    ExecResult result, {
+    required ContainerType type,
+    required bool needSudo,
+    required bool isRefresh,
+  }) {
+    if (result.outputIncomplete) {
+      if (isRefresh) {
         Loggers.app.warning(
           'Container refresh output incomplete '
-          '(exit ${result.exitCode}, stdout ${raw.length} code units, '
-          'stderr ${errOut.length} code units)',
+          '(exit ${result.exitCode}, stdout ${result.stdout.length} code units, '
+          'stderr ${result.stderr.length} code units)',
           result.streamError,
           result.streamErrorStackTrace,
         );
+      }
+      return ContainerErr(
+        type: ContainerErrType.unknown,
+        message: containerExecErrorDetail(result),
+      );
+    }
+
+    if (needSudo && result.sudoRejected) {
+      SudoPassword.forget(serverId);
+      return ContainerErr(
+        type: ContainerErrType.sudoPasswordIncorrect,
+        message: l10n.containerSudoPasswordIncorrect,
+      );
+    }
+
+    final detail = containerExecErrorDetail(result);
+    if ((isRefresh || !result.succeeded) &&
+        ffi.containerIsNotInstalled(
+          runtimeName: type.name,
+          stdout: isRefresh ? result.stdout : '',
+          stderr: isRefresh ? result.stderr : detail,
+          exitCode: result.exitCode ?? -1,
+        )) {
+      return ContainerErr(
+        type: ContainerErrType.notInstalled,
+        message: detail,
+      );
+    }
+
+    if (!result.succeeded) {
+      if (isRefresh) {
+        Loggers.app.warning(
+          'Container refresh command failed (exit ${result.exitCode}): $detail',
+          result.streamError,
+          result.streamErrorStackTrace,
+        );
+      }
+      return ContainerErr(type: ContainerErrType.unknown, message: detail);
+    }
+
+    return null;
+  }
+
+  Future<ContainerErr?> refresh(
+    ContainerRefreshTarget target, {
+    bool isAuto = false,
+    int? generation,
+    String? password,
+  }) async {
+    if (_refreshing || state.runLog != null) {
+      final queued = _queueRefresh(target, isAuto, password: password);
+      return isAuto ? null : queued;
+    }
+    _refreshing = true;
+    final refreshGeneration = generation ?? _refreshGeneration;
+    var shouldFinish = true;
+    ContainerErr? refreshErr;
+    try {
+      final serverNotifier = ref.read(serverProvider(serverId).notifier);
+      final spi = ref.read(serverProvider(serverId)).spi;
+      bool serverChanged() => ref.read(serverProvider(serverId)).spi != spi;
+      final type = state.type;
+      final containerHost = Stores.container.fetch(serverId, type);
+      // The error is left alone until something replaces it. Clearing it here
+      // put the page back to a full-screen spinner for the length of every
+      // refresh — and with auto-refresh on, a server with no runtime flashed
+      // between spinner and explanation on every tick.
+      //
+      // An automatic refresh says nothing about being busy either: nobody asked
+      // for it, so there is nobody to tell, and saying so is a state change in
+      // itself.
+      if (!isAuto) state = state.copyWith(isBusy: true);
+
+      final sudo = _sudoCompleters[target]!;
+      if (!sudo.isCompleted) {
+        unawaited(_requiresSudo(sudo, type, target, containerHost));
+      }
+
+      final needSudo = await sudo.future;
+      if (_isStaleRefresh(refreshGeneration)) {
+        shouldFinish = false;
+        return null;
+      }
+      if (serverChanged()) {
+        shouldFinish = false;
+        return await _restartAfterServerChange(target, isAuto);
+      }
+
+      /// If sudo is required and auto refresh is enabled, skip the refresh
+      /// unless a password was typed this session: it would ask again and
+      /// again. The typed one is dropped on a refusal, so this does not keep
+      /// sending a wrong one.
+      if (needSudo &&
+          isAuto &&
+          password == null &&
+          SudoPassword.typed(serverId) == null) {
+        return null;
+      }
+
+      final sudoPassword = needSudo
+          ? (password ?? SudoPassword.known(serverId))
+          : null;
+      if (needSudo && sudoPassword == null) {
+        refreshErr = ContainerErr(
+          type: ContainerErrType.sudoPasswordRequired,
+          message: l10n.containerSudoPasswordRequired,
+        );
+        _setRefreshError(target, refreshErr);
+        return refreshErr;
+      }
+
+      final includeStats = Stores.setting.containerParseStat.fetch();
+      final commands = switch (target) {
+        ContainerRefreshTarget.containers => [
+          if (state.version == null) 'version',
+          'ps',
+          if (includeStats) 'stats',
+        ],
+        ContainerRefreshTarget.images => [
+          if (state.version == null) 'version',
+          'images',
+        ],
+      };
+
+      // Fresh per refresh, so an answer to the previous one cannot be read as
+      // an answer to this one.
+      final separator =
+          '${ffi.containerSeparatorPrefix()}_'
+          '${DateTime.now().microsecondsSinceEpoch}_$refreshGeneration';
+      final cmd = _wrap(
+        ffi.containerBatchCommand(
+          runtimeName: type.name,
+          kinds: commands,
+          separator: separator,
+        ),
+        sudo: needSudo,
+        type: type,
+        containerHost: containerHost,
+      );
+      final ExecResult result;
+      try {
+        // Asked for rather than held: a server reached over its monitor agent
+        // has no connection sitting there until something needs one, and a
+        // failure to open one is reported below like any other.
+        final exec = await serverNotifier.ensureExec();
+        if (_isStaleRefresh(refreshGeneration)) {
+          shouldFinish = false;
+          return null;
+        }
+        if (serverChanged() || !serverNotifier.isExecCurrent(exec, spi)) {
+          shouldFinish = false;
+          return await _restartAfterServerChange(target, isAuto);
+        }
+        result = await exec.runWithSudo(cmd, password: sudoPassword);
+        if (_isStaleRefresh(refreshGeneration)) {
+          shouldFinish = false;
+          return null;
+        }
+        if (serverChanged() || !serverNotifier.isExecCurrent(exec, spi)) {
+          shouldFinish = false;
+          return await _restartAfterServerChange(target, isAuto);
+        }
+      } catch (e, trace) {
+        if (_isStaleRefresh(refreshGeneration)) {
+          shouldFinish = false;
+          return null;
+        }
+        if (serverChanged()) {
+          shouldFinish = false;
+          return await _restartAfterServerChange(target, isAuto);
+        }
+        Loggers.app.warning('Container refresh execution failed', e, trace);
+        refreshErr = ContainerErr(
+          type: ContainerErrType.noClient,
+          message: '$e',
+        );
         _setRefreshError(
           target,
-          ContainerErr(
-            type: ContainerErrType.unknown,
-            message: containerExecErrorDetail(result),
-          ),
+          // Nothing ran at all — a connection that could not be opened, an agent
+          // that refused. Told apart from a command that ran and failed, which
+          // is what `unknown` is for.
+          refreshErr,
         );
-        await _finishRefresh(refreshGeneration);
-        return;
+        return refreshErr;
       }
-    } catch (e, trace) {
-      if (_isStaleRefresh(refreshGeneration)) return;
-      if (serverChanged()) {
-        await _restartAfterServerChange(target, isAuto);
-        return;
+
+      if (_isStaleRefresh(refreshGeneration)) {
+        shouldFinish = false;
+        return null;
       }
-      Loggers.app.warning('Container refresh execution failed', e, trace);
-      _setRefreshError(
-        target,
-        // Nothing ran at all — a connection that could not be opened, an agent
-        // that refused. Told apart from a command that ran and failed, which
-        // is what `unknown` is for.
-        ContainerErr(type: ContainerErrType.noClient, message: '$e'),
-      );
-      await _finishRefresh(refreshGeneration);
-      return;
-    }
 
-    if (_isStaleRefresh(refreshGeneration)) return;
-    if (!context.mounted) {
-      _pendingRefresh = null;
-      _refreshing = false;
-      state = state.copyWith(isBusy: false);
-      return;
-    }
+      if (_classifyExecError(
+            result,
+            type: type,
+            needSudo: needSudo,
+            isRefresh: true,
+          )
+          case final err?) {
+        refreshErr = err;
+        _setRefreshError(target, err);
+        return err;
+      }
 
-    // Exit 127, a shell's "command not found", or Podman's own "not found".
-    if (ffi.containerIsNotInstalled(
-      runtimeName: type.name,
-      stdout: raw,
-      stderr: errOut,
-      exitCode: result.exitCode ?? -1,
-    )) {
-      _setRefreshError(
-        target,
-        // Carries what the shell said: "not installed" is a reading of that
-        // output, and it is wrong often enough — a runtime installed for
-        // another account, a `DOCKER_HOST` pointing nowhere — that the user
-        // should be able to see what it was.
-        ContainerErr(
-          type: ContainerErrType.notInstalled,
-          message: containerExecErrorDetail(result),
-        ),
-      );
-      await _finishRefresh(refreshGeneration);
-      return;
-    }
+      final raw = result.stdout;
+      final errOut = result.stderr;
 
-    /// Sudo password error
-    if (needSudo && result.sudoRejected) {
-      SudoPassword.forget(hostId);
-      _setRefreshError(
-        target,
-        ContainerErr(
-          type: ContainerErrType.sudoPasswordIncorrect,
-          message: l10n.containerSudoPasswordIncorrect,
-        ),
-      );
-      await _finishRefresh(refreshGeneration);
-      return;
-    }
-    if (!result.succeeded) {
-      final detail = containerExecErrorDetail(result);
-      Loggers.app.warning(
-        'Container refresh command failed (exit ${result.exitCode}): $detail',
-        result.streamError,
-        result.streamErrorStackTrace,
-      );
-      _setRefreshError(
-        target,
-        ContainerErr(type: ContainerErrType.unknown, message: detail),
-      );
-      await _finishRefresh(refreshGeneration);
-      return;
-    }
-
-    // Before parsing: a `podman` answering as `docker` answers every command
-    // successfully, so nothing downstream would notice.
-    if (ffi.containerIsPodmanEmulation(stderr: errOut)) {
-      _setRefreshError(
-        target,
-        ContainerErr(
+      // Before parsing: a `podman` answering as `docker` answers every command
+      // successfully, so nothing downstream would notice.
+      if (ffi.containerIsPodmanEmulation(stderr: errOut)) {
+        refreshErr = ContainerErr(
           type: ContainerErrType.podmanDetected,
           message: l10n.podmanDockerEmulationDetected,
-        ),
-      );
-      await _finishRefresh(refreshGeneration);
-      return;
-    }
+        );
+        _setRefreshError(target, refreshErr);
+        return refreshErr;
+      }
 
-    // Every command must contribute one segment; otherwise results cannot be
-    // matched safely to command types.
-    final segments = raw.split(separator);
-    if (segments.length != commands.length) {
-      _setRefreshError(
-        target,
-        ContainerErr(
+      // Every command must contribute one segment; otherwise results cannot be
+      // matched safely to command types.
+      final segments = raw.split(separator);
+      if (segments.length != commands.length) {
+        refreshErr = ContainerErr(
           type: ContainerErrType.segmentsNotMatch,
           message: l10n.containerSegmentsMismatch(segments.length),
-        ),
-      );
-      Loggers.app.warning('Container segments: ${segments.length}\n$raw');
-      await _finishRefresh(refreshGeneration);
-      return;
-    }
-    final output = <String, String>{
-      for (var index = 0; index < commands.length; index++)
-        commands[index]: segments[index],
-    };
+        );
+        _setRefreshError(target, refreshErr);
+        Loggers.app.warning('Container segments: ${segments.length}\n$raw');
+        return refreshErr;
+      }
+      final output = <String, String>{
+        for (var index = 0; index < commands.length; index++)
+          commands[index]: segments[index],
+      };
 
-    // The runtime answered in full, so whatever was wrong last time is over.
-    // Cleared here rather than at the start of a refresh, which is what kept a
-    // failure on screen through a retry that only reproduced it — and here
-    // rather than in the version branch below, which is skipped once the
-    // version is cached, so a recovered server kept showing a dead daemon.
-    _clearRefreshError(target);
+      // The runtime answered in full, so whatever was wrong last time is over.
+      // Cleared here rather than at the start of a refresh, which is what kept a
+      // failure on screen through a retry that only reproduced it — and here
+      // rather than in the version branch below, which is skipped once the
+      // version is cached, so a recovered server kept showing a dead daemon.
+      _clearRefreshError(target);
 
-    // Parse version only until it has been cached for the selected runtime.
-    final verRaw = output['version'];
-    if (verRaw != null) {
-      final version = ffi.containerParseVersion(raw: verRaw);
-      if (version != null) {
-        state = state.copyWith(version: version);
-      } else {
-        if (_refreshError(target) == null) {
-          _setRefreshError(
-            target,
-            ContainerErr(
+      // Parse version only until it has been cached for the selected runtime.
+      final verRaw = output['version'];
+      if (verRaw != null) {
+        final version = ffi.containerParseVersion(raw: verRaw);
+        if (version != null) {
+          state = state.copyWith(version: version);
+        } else {
+          if (_refreshError(target) == null) {
+            refreshErr = ContainerErr(
               type: ContainerErrType.invalidVersion,
               message: verRaw.trim().isEmpty ? libL10n.empty : verRaw.trim(),
-            ),
-            clearData: false,
-          );
+            );
+            _setRefreshError(target, refreshErr, clearData: false);
+          }
+          Loggers.app.warning('Container version unreadable: $verRaw');
         }
-        Loggers.app.warning('Container version unreadable: $verRaw');
       }
-    }
 
-    if (target == ContainerRefreshTarget.containers) {
-      // ps, with each container's stats row when they were asked for. Rows
-      // either cannot read are skipped rather than emptying the list.
-      try {
-        final items = await ffi.containerParsePs(
-          runtimeName: type.name,
-          ps: output['ps']!,
-          stats: output['stats'],
-          version: state.version,
-        );
-        if (_isStaleRefresh(refreshGeneration)) return;
-        state = state.copyWith(items: items.map(ContainerPs.fromFfi).toList());
-      } catch (e, trace) {
-        if (_isStaleRefresh(refreshGeneration)) return;
-        if (_refreshError(target) == null) {
-          _setRefreshError(
-            target,
-            ContainerErr(type: ContainerErrType.parsePs, message: '$e'),
+      if (target == ContainerRefreshTarget.containers) {
+        // ps, with each container's stats row when they were asked for. Rows
+        // either cannot read are skipped rather than emptying the list.
+        try {
+          final items = await ffi.containerParsePs(
+            runtimeName: type.name,
+            ps: output['ps']!,
+            stats: output['stats'],
+            version: state.version,
           );
+          if (_isStaleRefresh(refreshGeneration)) {
+            shouldFinish = false;
+            return null;
+          }
+          state = state.copyWith(items: items.map(ContainerPs.fromFfi).toList());
+        } catch (e, trace) {
+          if (_isStaleRefresh(refreshGeneration)) {
+            shouldFinish = false;
+            return null;
+          }
+          if (_refreshError(target) == null) {
+            refreshErr = ContainerErr(
+              type: ContainerErrType.parsePs,
+              message: '$e',
+            );
+            _setRefreshError(target, refreshErr);
+          }
+          Loggers.app.warning('Container ps failed', e, trace);
         }
-        Loggers.app.warning('Container ps failed', e, trace);
-      }
-    } else {
-      // Parse images
-      try {
-        final images = await ffi.containerParseImages(
-          runtimeName: type.name,
-          raw: output['images']!,
-        );
-        if (_isStaleRefresh(refreshGeneration)) return;
-        state = state.copyWith(
-          images: images.map(ContainerImg.fromFfi).toList(),
-        );
-      } catch (e, trace) {
-        if (_isStaleRefresh(refreshGeneration)) return;
-        if (_refreshError(target) == null) {
-          _setRefreshError(
-            target,
-            ContainerErr(type: ContainerErrType.parseImages, message: '$e'),
+      } else {
+        // Parse images
+        try {
+          final images = await ffi.containerParseImages(
+            runtimeName: type.name,
+            raw: output['images']!,
           );
+          if (_isStaleRefresh(refreshGeneration)) {
+            shouldFinish = false;
+            return null;
+          }
+          state = state.copyWith(
+            images: images.map(ContainerImg.fromFfi).toList(),
+          );
+        } catch (e, trace) {
+          if (_isStaleRefresh(refreshGeneration)) {
+            shouldFinish = false;
+            return null;
+          }
+          if (_refreshError(target) == null) {
+            refreshErr = ContainerErr(
+              type: ContainerErrType.parseImages,
+              message: '$e',
+            );
+            _setRefreshError(target, refreshErr);
+          }
+          Loggers.app.warning('Container images failed', e, trace);
         }
-        Loggers.app.warning('Container images failed', e, trace);
       }
+      return refreshErr;
+    } finally {
+      if (shouldFinish) await _finishRefresh(refreshGeneration);
     }
-    await _finishRefresh(refreshGeneration);
   }
 
   Future<void> _finishRefresh(int generation) async {
@@ -585,19 +649,23 @@ class ContainerNotifier extends _$ContainerNotifier {
   }
 
   Future<void> _refreshPendingIfNeeded(int generation) async {
+    if (_isStaleRefresh(generation)) return;
     final pending = _pendingRefresh;
-    if (_isStaleRefresh(generation) ||
-        pending == null ||
-        state.isBusy ||
-        state.runLog != null) {
-      return;
-    }
+    if (pending == null || state.isBusy || state.runLog != null) return;
     _pendingRefresh = null;
-    await refresh(
-      pending.target,
-      isAuto: pending.isAuto,
-      generation: generation,
-    );
+    ContainerErr? err;
+    try {
+      err = await refresh(
+        pending.target,
+        isAuto: pending.isAuto,
+        generation: generation,
+        password: pending.password,
+      );
+    } finally {
+      if (!pending.completer.isCompleted) {
+        pending.completer.complete(err);
+      }
+    }
   }
 
   String get _runtime => state.type.name;
@@ -607,6 +675,7 @@ class ContainerNotifier extends _$ContainerNotifier {
     String? id,
     bool force = false,
     ContainerRefreshTarget? refreshTarget = ContainerRefreshTarget.containers,
+    String? password,
   }) => run(
     ffi.containerActionCommand(
       runtimeName: _runtime,
@@ -615,30 +684,37 @@ class ContainerNotifier extends _$ContainerNotifier {
       force: force,
     ),
     refreshTarget: refreshTarget,
+    password: password,
   );
 
-  Future<ContainerErr?> stop(String id) => _action('stop', id: id);
+  Future<ContainerErr?> stop(String id, {String? password}) =>
+      _action('stop', id: id, password: password);
 
-  Future<ContainerErr?> start(String id) => _action('start', id: id);
+  Future<ContainerErr?> start(String id, {String? password}) =>
+      _action('start', id: id, password: password);
 
-  Future<ContainerErr?> delete(String id, bool force) =>
-      _action('remove', id: id, force: force);
+  Future<ContainerErr?> delete(String id, bool force, {String? password}) =>
+      _action('remove', id: id, force: force, password: password);
 
-  Future<ContainerErr?> restart(String id) => _action('restart', id: id);
+  Future<ContainerErr?> restart(String id, {String? password}) =>
+      _action('restart', id: id, password: password);
 
-  Future<ContainerErr?> pruneContainers() => _action('prune_containers');
+  Future<ContainerErr?> pruneContainers({String? password}) =>
+      _action('prune_containers', password: password);
 
-  Future<ContainerErr?> pruneVolumes() =>
-      _action('prune_volumes', refreshTarget: null);
+  Future<ContainerErr?> pruneVolumes({String? password}) =>
+      _action('prune_volumes', refreshTarget: null, password: password);
 
-  Future<ContainerErr?> removeImage(String id) => run(
+  Future<ContainerErr?> removeImage(String id, {String? password}) => run(
     ffi.containerImageRemoveCommand(runtimeName: _runtime, id: id),
     refreshTarget: ContainerRefreshTarget.images,
+    password: password,
   );
 
-  Future<ContainerErr?> pullImage(String reference) => run(
+  Future<ContainerErr?> pullImage(String reference, {String? password}) => run(
     ffi.containerImagePullCommand(runtimeName: _runtime, reference: reference),
     refreshTarget: ContainerRefreshTarget.images,
+    password: password,
   );
 
   /// The command [pruneImages] runs, for the dialog that asks first.
@@ -676,14 +752,19 @@ class ContainerNotifier extends _$ContainerNotifier {
   String shellCommand(String id) =>
       ffi.containerShellCommand(runtimeName: _runtime, id: id);
 
-  Future<ContainerErr?> pruneImages({bool allUnused = false}) => run(
+  Future<ContainerErr?> pruneImages({
+    bool allUnused = false,
+    String? password,
+  }) => run(
     imagePruneCommand(allUnused: allUnused),
     refreshTarget: ContainerRefreshTarget.images,
+    password: password,
   );
 
   Future<ContainerErr?> pruneSystem({
     bool allUnusedImages = false,
     bool includeVolumes = false,
+    String? password,
   }) async {
     final result = await run(
       systemPruneCommand(
@@ -691,10 +772,11 @@ class ContainerNotifier extends _$ContainerNotifier {
         includeVolumes: includeVolumes,
       ),
       refreshTarget: null,
+      password: password,
     );
     if (result != null) return result;
-    await refreshContainers();
-    await refreshImages();
+    await refreshContainers(password: password);
+    await refreshImages(password: password);
     return null;
   }
 
@@ -710,6 +792,7 @@ class ContainerNotifier extends _$ContainerNotifier {
   Future<ContainerErr?> run(
     String cmd, {
     ContainerRefreshTarget? refreshTarget = ContainerRefreshTarget.containers,
+    String? password,
   }) async {
     // The runtime's name is cut off first, so the verb is what
     // `Redact.command` keeps; it drops the argument, which is a container the
@@ -728,7 +811,11 @@ class ContainerNotifier extends _$ContainerNotifier {
       );
     }
 
-    final err = await _run(cmd, refreshTarget: refreshTarget);
+    final err = await _run(
+      cmd,
+      refreshTarget: refreshTarget,
+      password: password,
+    );
 
     if (Diag.enabled) {
       Diag.crumb(
@@ -750,6 +837,7 @@ class ContainerNotifier extends _$ContainerNotifier {
   Future<ContainerErr?> _run(
     String cmd, {
     ContainerRefreshTarget? refreshTarget = ContainerRefreshTarget.containers,
+    String? password,
   }) async {
     if (state.isBusy || state.runLog != null) {
       return ContainerErr(
@@ -760,95 +848,109 @@ class ContainerNotifier extends _$ContainerNotifier {
     state = state.copyWith(runLog: '');
 
     final generation = _refreshGeneration;
-    final type = state.type;
-    final containerHost = Stores.container.fetch(hostId, type);
+    var shouldFinish = true;
+    ContainerRefreshTarget? finishRefreshTarget;
+    try {
+      final type = state.type;
+      final containerHost = Stores.container.fetch(serverId, type);
 
-    final target = refreshTarget ?? ContainerRefreshTarget.containers;
-    final sudo = _sudoCompleters[target]!;
-    if (!sudo.isCompleted) {
-      unawaited(_requiresSudo(sudo, type, target, containerHost));
-    }
-    final needSudo = await sudo.future;
-    if (_isStaleRefresh(generation)) return null;
-    String? password;
-    if (needSudo) {
-      password = await _getSudoPassword();
-      if (_isStaleRefresh(generation)) return null;
-      if (password == null) {
-        await _finishRun();
+      final target = refreshTarget ?? ContainerRefreshTarget.containers;
+      final sudo = _sudoCompleters[target]!;
+      if (!sudo.isCompleted) {
+        unawaited(_requiresSudo(sudo, type, target, containerHost));
+      }
+      final needSudo = await sudo.future;
+      if (_isStaleRefresh(generation)) {
+        shouldFinish = false;
+        return null;
+      }
+      final sudoPassword = needSudo
+          ? (password ?? SudoPassword.known(serverId))
+          : null;
+      if (needSudo && sudoPassword == null) {
         return ContainerErr(
           type: ContainerErrType.sudoPasswordRequired,
           message: l10n.containerSudoPasswordRequired,
         );
       }
-    }
 
-    late final ExecResult result;
-    void appendOutput(String data) {
-      if (!_isStaleRefresh(generation)) {
-        state = state.copyWith(runLog: '${state.runLog}$data');
+      final ExecResult result;
+      void appendOutput(String data) {
+        if (!_isStaleRefresh(generation)) {
+          state = state.copyWith(runLog: '${state.runLog}$data');
+        }
       }
-    }
 
-    try {
-      final exec = await ref.read(serverProvider(hostId).notifier).ensureExec();
-      if (_isStaleRefresh(generation)) return null;
-      result = await exec.runWithSudo(
-        _wrap(cmd, sudo: needSudo, type: type, containerHost: containerHost),
-        password: password,
-        onStdout: appendOutput,
-        onStderr: appendOutput,
-      );
-    } catch (e, trace) {
-      if (_isStaleRefresh(generation)) return null;
-      Loggers.app.warning('Container command execution failed', e, trace);
-      await _finishRun();
-      return ContainerErr(type: ContainerErrType.unknown, message: '$e');
-    }
+      try {
+        final exec = await ref.read(serverProvider(serverId).notifier).ensureExec();
+        if (_isStaleRefresh(generation)) {
+          shouldFinish = false;
+          return null;
+        }
+        result = await exec.runWithSudo(
+          _wrap(cmd, sudo: needSudo, type: type, containerHost: containerHost),
+          password: sudoPassword,
+          onStdout: appendOutput,
+          onStderr: appendOutput,
+        );
+      } catch (e, trace) {
+        if (_isStaleRefresh(generation)) {
+          shouldFinish = false;
+          return null;
+        }
+        Loggers.app.warning('Container command execution failed', e, trace);
+        return ContainerErr(type: ContainerErrType.unknown, message: '$e');
+      }
 
-    if (_isStaleRefresh(generation)) return null;
+      if (_isStaleRefresh(generation)) {
+        shouldFinish = false;
+        return null;
+      }
 
-    if (needSudo && result.sudoRejected) {
-      SudoPassword.forget(hostId);
-      await _finishRun();
-      return ContainerErr(
-        type: ContainerErrType.sudoPasswordIncorrect,
-        message: l10n.containerSudoPasswordIncorrect,
-      );
-    }
-    final detail = containerExecErrorDetail(result);
-    if (result.outputIncomplete) {
-      await _finishRun();
-      return ContainerErr(type: ContainerErrType.unknown, message: detail);
-    }
-    if (!result.succeeded) {
-      if (ffi.containerIsNotInstalled(
-        runtimeName: type.name,
-        stdout: '',
-        stderr: detail,
-        exitCode: result.exitCode ?? -1,
-      )) {
-        await _finishRun();
-        return ContainerErr(
-          type: ContainerErrType.notInstalled,
-          message: detail,
+      if (_classifyExecError(
+            result,
+            type: type,
+            needSudo: needSudo,
+            isRefresh: false,
+          )
+          case final err?) {
+        return err;
+      }
+
+      finishRefreshTarget = refreshTarget;
+      return null;
+    } finally {
+      if (shouldFinish) {
+        await _finishRun(
+          refreshTarget: finishRefreshTarget,
+          password: password,
         );
       }
-      await _finishRun();
-      return ContainerErr(type: ContainerErrType.unknown, message: detail);
     }
-    await _finishRun(refreshTarget: refreshTarget);
-    return null;
   }
 
-  Future<void> _finishRun({ContainerRefreshTarget? refreshTarget}) async {
+  Future<void> _finishRun({
+    ContainerRefreshTarget? refreshTarget,
+    String? password,
+  }) async {
     if (!ref.mounted) return;
     state = state.copyWith(runLog: null);
     if (refreshTarget != null) {
-      if (_pendingRefresh?.target == refreshTarget) {
-        _pendingRefresh = null;
+      final pending = _pendingRefresh?.target == refreshTarget
+          ? _pendingRefresh
+          : null;
+      if (pending != null) _pendingRefresh = null;
+      ContainerErr? err;
+      try {
+        err = await refresh(
+          refreshTarget,
+          password: password ?? pending?.password,
+        );
+      } finally {
+        if (pending != null && !pending.completer.isCompleted) {
+          pending.completer.complete(err);
+        }
       }
-      await refresh(refreshTarget);
     } else {
       await _refreshPendingIfNeeded(_refreshGeneration);
     }
@@ -860,7 +962,7 @@ class ContainerNotifier extends _$ContainerNotifier {
   }) async {
     final generation = _refreshGeneration;
     final type = state.type;
-    final containerHost = Stores.container.fetch(hostId, type);
+    final containerHost = Stores.container.fetch(serverId, type);
     final sudo = _sudoCompleters[target]!;
     if (!sudo.isCompleted) {
       unawaited(_requiresSudo(sudo, type, target, containerHost));

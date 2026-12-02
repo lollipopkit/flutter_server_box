@@ -435,6 +435,7 @@
   "bmcAccountSharedTip": "在這裡修改會改變所有這些伺服器使用的帳戶。",
   "bmcAccountInUse": "正被 {count} 台伺服器使用。刪除後這些伺服器將保留 BMC 位址，但需重新綁定帳戶。",
   "bmcStaleWrite": "BMC 上的內容在寫入期間被改動過，請重試。",
+  "bmcWriteInProgress": "另一個 BMC 寫入操作正在進行中。",
   "privacyBlur": "背景隱私保護",
   "privacyBlurTip": "在多工介面隱藏應用內容",
   "floatReturnToTab": "放回分頁",

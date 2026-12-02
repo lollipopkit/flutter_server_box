@@ -1656,6 +1656,9 @@ class AppLocalizationsTr extends AppLocalizations {
   String get bmcStaleWrite => 'Yazma sırasında BMC değişti. Tekrar dene.';
 
   @override
+  String get bmcWriteInProgress => 'Another BMC write is already in progress.';
+
+  @override
   String get privacyBlur => 'Arka planda gizlilik';
 
   @override

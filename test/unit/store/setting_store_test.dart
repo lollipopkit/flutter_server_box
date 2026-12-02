@@ -181,7 +181,7 @@ void main() {
         store.set('sshConnectionModeMigrated', true);
         store.schemaVersion.put(SettingsFixupsMigration.appliedAt + 1);
 
-        await store.removeRetiredKeys();
+        store.removeRetiredKeys();
 
         // One key per fixup, each exported by a backup and read by nothing else.
         expect(store.get<bool>('homeTabsAgentMigrated'), isNull);
@@ -196,7 +196,7 @@ void main() {
       store.set('homeTabsAgentMigrated', true);
       store.schemaVersion.put(SettingsFixupsMigration.appliedAt);
 
-      await store.removeRetiredKeys();
+      store.removeRetiredKeys();
 
       expect(store.get<bool>('homeTabsAgentMigrated'), isTrue);
     });
@@ -210,7 +210,7 @@ void main() {
         store.schemaVersion.put(SettingsFixupsMigration.appliedAt + 2);
         store.set('sshConnectionModeMigrated', true);
 
-        await store.removeRetiredKeys();
+        store.removeRetiredKeys();
 
         expect(store.get<bool>('sshConnectionModeMigrated'), isNull);
       },
@@ -249,7 +249,7 @@ void main() {
         'recordHistory': false,
       });
 
-      await store.removeRetiredKeys();
+      store.removeRetiredKeys();
 
       expect(store.get<bool>('moveOutServerTabFuncBtns'), isNull);
       expect(store.get<bool>('forceSinglePane'), isNull);
@@ -274,7 +274,7 @@ void main() {
         'serverPageSortAsc': false,
       });
 
-      await store.removeRetiredKeys();
+      store.removeRetiredKeys();
 
       expect(store.get<String>('serverPageSortBy'), isNull);
       expect(store.get<bool>('serverPageSortAsc'), isNull);

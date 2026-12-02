@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$ServersState {
 
- Map<String, Spi> get servers; List<String> get serverOrder; Set<String> get tags; Set<String> get manualDisconnectedIds; Timer? get autoRefreshTimer;
+ Map<String, Spi> get servers; List<String> get serverOrder; Set<String> get tags; Set<String> get manualDisconnectedIds;
 /// Create a copy of ServersState
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -27,20 +27,20 @@ $ServersStateCopyWith<ServersState> get copyWith => _$ServersStateCopyWithImpl<S
 @override
 bool operator ==(Object other) {
   final _this = this as ServersState;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ServersState&&const DeepCollectionEquality().equals(other.servers, _this.servers)&&const DeepCollectionEquality().equals(other.serverOrder, _this.serverOrder)&&const DeepCollectionEquality().equals(other.tags, _this.tags)&&const DeepCollectionEquality().equals(other.manualDisconnectedIds, _this.manualDisconnectedIds)&&(identical(other.autoRefreshTimer, _this.autoRefreshTimer) || other.autoRefreshTimer == _this.autoRefreshTimer));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ServersState&&const DeepCollectionEquality().equals(other.servers, _this.servers)&&const DeepCollectionEquality().equals(other.serverOrder, _this.serverOrder)&&const DeepCollectionEquality().equals(other.tags, _this.tags)&&const DeepCollectionEquality().equals(other.manualDisconnectedIds, _this.manualDisconnectedIds));
 }
 
 
 @override
 int get hashCode {
   final _this = this as ServersState;
-  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.servers),const DeepCollectionEquality().hash(_this.serverOrder),const DeepCollectionEquality().hash(_this.tags),const DeepCollectionEquality().hash(_this.manualDisconnectedIds),_this.autoRefreshTimer);
+  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.servers),const DeepCollectionEquality().hash(_this.serverOrder),const DeepCollectionEquality().hash(_this.tags),const DeepCollectionEquality().hash(_this.manualDisconnectedIds));
 }
 
 @override
 String toString() {
   final _this = this as ServersState;
-  return 'ServersState(servers: ${_this.servers}, serverOrder: ${_this.serverOrder}, tags: ${_this.tags}, manualDisconnectedIds: ${_this.manualDisconnectedIds}, autoRefreshTimer: ${_this.autoRefreshTimer})';
+  return 'ServersState(servers: ${_this.servers}, serverOrder: ${_this.serverOrder}, tags: ${_this.tags}, manualDisconnectedIds: ${_this.manualDisconnectedIds})';
 }
 
 
@@ -51,7 +51,7 @@ abstract mixin class $ServersStateCopyWith<$Res>  {
   factory $ServersStateCopyWith(ServersState value, $Res Function(ServersState) _then) = _$ServersStateCopyWithImpl;
 @useResult
 $Res call({
- Map<String, Spi> servers, List<String> serverOrder, Set<String> tags, Set<String> manualDisconnectedIds, Timer? autoRefreshTimer
+ Map<String, Spi> servers, List<String> serverOrder, Set<String> tags, Set<String> manualDisconnectedIds
 });
 
 
@@ -68,14 +68,13 @@ class _$ServersStateCopyWithImpl<$Res>
 
 /// Create a copy of ServersState
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? servers = null,Object? serverOrder = null,Object? tags = null,Object? manualDisconnectedIds = null,Object? autoRefreshTimer = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? servers = null,Object? serverOrder = null,Object? tags = null,Object? manualDisconnectedIds = null,}) {
   return _then(ServersState(
 servers: null == servers ? _self.servers : servers // ignore: cast_nullable_to_non_nullable
 as Map<String, Spi>,serverOrder: null == serverOrder ? _self.serverOrder : serverOrder // ignore: cast_nullable_to_non_nullable
 as List<String>,tags: null == tags ? _self.tags : tags // ignore: cast_nullable_to_non_nullable
 as Set<String>,manualDisconnectedIds: null == manualDisconnectedIds ? _self.manualDisconnectedIds : manualDisconnectedIds // ignore: cast_nullable_to_non_nullable
-as Set<String>,autoRefreshTimer: freezed == autoRefreshTimer ? _self.autoRefreshTimer : autoRefreshTimer // ignore: cast_nullable_to_non_nullable
-as Timer?,
+as Set<String>,
   ));
 }
 
@@ -160,10 +159,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( Map<String, Spi> servers,  List<String> serverOrder,  Set<String> tags,  Set<String> manualDisconnectedIds,  Timer? autoRefreshTimer)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( Map<String, Spi> servers,  List<String> serverOrder,  Set<String> tags,  Set<String> manualDisconnectedIds)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _ServersState() when $default != null:
-return $default(_that.servers,_that.serverOrder,_that.tags,_that.manualDisconnectedIds,_that.autoRefreshTimer);case _:
+return $default(_that.servers,_that.serverOrder,_that.tags,_that.manualDisconnectedIds);case _:
   return orElse();
 
 }
@@ -181,10 +180,10 @@ return $default(_that.servers,_that.serverOrder,_that.tags,_that.manualDisconnec
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( Map<String, Spi> servers,  List<String> serverOrder,  Set<String> tags,  Set<String> manualDisconnectedIds,  Timer? autoRefreshTimer)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( Map<String, Spi> servers,  List<String> serverOrder,  Set<String> tags,  Set<String> manualDisconnectedIds)  $default,) {final _that = this;
 switch (_that) {
 case _ServersState():
-return $default(_that.servers,_that.serverOrder,_that.tags,_that.manualDisconnectedIds,_that.autoRefreshTimer);case _:
+return $default(_that.servers,_that.serverOrder,_that.tags,_that.manualDisconnectedIds);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -201,10 +200,10 @@ return $default(_that.servers,_that.serverOrder,_that.tags,_that.manualDisconnec
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( Map<String, Spi> servers,  List<String> serverOrder,  Set<String> tags,  Set<String> manualDisconnectedIds,  Timer? autoRefreshTimer)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( Map<String, Spi> servers,  List<String> serverOrder,  Set<String> tags,  Set<String> manualDisconnectedIds)?  $default,) {final _that = this;
 switch (_that) {
 case _ServersState() when $default != null:
-return $default(_that.servers,_that.serverOrder,_that.tags,_that.manualDisconnectedIds,_that.autoRefreshTimer);case _:
+return $default(_that.servers,_that.serverOrder,_that.tags,_that.manualDisconnectedIds);case _:
   return null;
 
 }
@@ -216,7 +215,7 @@ return $default(_that.servers,_that.serverOrder,_that.tags,_that.manualDisconnec
 
 
 class _ServersState implements ServersState {
-  const _ServersState({ Map<String, Spi> servers = const {},  List<String> serverOrder = const [],  Set<String> tags = const <String>{},  Set<String> manualDisconnectedIds = const <String>{}, this.autoRefreshTimer}): _servers = servers,_serverOrder = serverOrder,_tags = tags,_manualDisconnectedIds = manualDisconnectedIds;
+  const _ServersState({ Map<String, Spi> servers = const {},  List<String> serverOrder = const [],  Set<String> tags = const <String>{},  Set<String> manualDisconnectedIds = const <String>{}}): _servers = servers,_serverOrder = serverOrder,_tags = tags,_manualDisconnectedIds = manualDisconnectedIds;
   
 
  final  Map<String, Spi> _servers;
@@ -247,7 +246,6 @@ class _ServersState implements ServersState {
   return EqualUnmodifiableSetView(_manualDisconnectedIds);
 }
 
-@override final  Timer? autoRefreshTimer;
 
 /// Create a copy of ServersState
 /// with the given fields replaced by the non-null parameter values.
@@ -259,18 +257,18 @@ _$ServersStateCopyWith<_ServersState> get copyWith => __$ServersStateCopyWithImp
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ServersState&&const DeepCollectionEquality().equals(other.servers, _servers)&&const DeepCollectionEquality().equals(other.serverOrder, _serverOrder)&&const DeepCollectionEquality().equals(other.tags, _tags)&&const DeepCollectionEquality().equals(other.manualDisconnectedIds, _manualDisconnectedIds)&&(identical(other.autoRefreshTimer, autoRefreshTimer) || other.autoRefreshTimer == autoRefreshTimer));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ServersState&&const DeepCollectionEquality().equals(other.servers, _servers)&&const DeepCollectionEquality().equals(other.serverOrder, _serverOrder)&&const DeepCollectionEquality().equals(other.tags, _tags)&&const DeepCollectionEquality().equals(other.manualDisconnectedIds, _manualDisconnectedIds));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_servers),const DeepCollectionEquality().hash(_serverOrder),const DeepCollectionEquality().hash(_tags),const DeepCollectionEquality().hash(_manualDisconnectedIds),autoRefreshTimer);
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_servers),const DeepCollectionEquality().hash(_serverOrder),const DeepCollectionEquality().hash(_tags),const DeepCollectionEquality().hash(_manualDisconnectedIds));
 }
 
 @override
 String toString() {
-    return 'ServersState(servers: $servers, serverOrder: $serverOrder, tags: $tags, manualDisconnectedIds: $manualDisconnectedIds, autoRefreshTimer: $autoRefreshTimer)';
+    return 'ServersState(servers: $servers, serverOrder: $serverOrder, tags: $tags, manualDisconnectedIds: $manualDisconnectedIds)';
 }
 
 
@@ -281,7 +279,7 @@ abstract mixin class _$ServersStateCopyWith<$Res> implements $ServersStateCopyWi
   factory _$ServersStateCopyWith(_ServersState value, $Res Function(_ServersState) _then) = __$ServersStateCopyWithImpl;
 @override @useResult
 $Res call({
- Map<String, Spi> servers, List<String> serverOrder, Set<String> tags, Set<String> manualDisconnectedIds, Timer? autoRefreshTimer
+ Map<String, Spi> servers, List<String> serverOrder, Set<String> tags, Set<String> manualDisconnectedIds
 });
 
 
@@ -298,14 +296,13 @@ class __$ServersStateCopyWithImpl<$Res>
 
 /// Create a copy of ServersState
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? servers = null,Object? serverOrder = null,Object? tags = null,Object? manualDisconnectedIds = null,Object? autoRefreshTimer = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? servers = null,Object? serverOrder = null,Object? tags = null,Object? manualDisconnectedIds = null,}) {
   return _then(_ServersState(
 servers: null == servers ? _self._servers : servers // ignore: cast_nullable_to_non_nullable
 as Map<String, Spi>,serverOrder: null == serverOrder ? _self._serverOrder : serverOrder // ignore: cast_nullable_to_non_nullable
 as List<String>,tags: null == tags ? _self._tags : tags // ignore: cast_nullable_to_non_nullable
 as Set<String>,manualDisconnectedIds: null == manualDisconnectedIds ? _self._manualDisconnectedIds : manualDisconnectedIds // ignore: cast_nullable_to_non_nullable
-as Set<String>,autoRefreshTimer: freezed == autoRefreshTimer ? _self.autoRefreshTimer : autoRefreshTimer // ignore: cast_nullable_to_non_nullable
-as Timer?,
+as Set<String>,
   ));
 }
 

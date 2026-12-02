@@ -236,7 +236,7 @@ extension _Actions on _IosSettingsPageState {
       ...kept,
       ...offered.where((id) => !shown.contains(id)),
     ];
-    await WatchSync.instance.updateExclusions(next);
+    WatchSync.instance.updateExclusions(next);
     _refresh();
   }
 }

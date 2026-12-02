@@ -63,9 +63,11 @@ void main() {
     Stores.server.put(web);
     Stores.server.put(db);
     final c = ProviderContainer();
-    addTearDown(c.dispose);
-    // Set once per isolate: the one test in this file.
-    AppContainer.container = c;
+    final unbind = AppContainer.bind(c);
+    addTearDown(() {
+      unbind();
+      c.dispose();
+    });
     c.read(serversProvider);
     String? at() => AgentScreen.describe(null);
     void go(AppTab tab) => c.read(currentHomeTabProvider.notifier).update(tab);

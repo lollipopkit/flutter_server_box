@@ -15,12 +15,37 @@ extension on _ContainerPageState {
     return trimmed?.isNotEmpty == true ? trimmed! : libL10n.fail;
   }
 
+  bool _needsSudoPrompt(ContainerErr? err) =>
+      err?.type == ContainerErrType.sudoPasswordRequired ||
+      err?.type == ContainerErrType.sudoPasswordIncorrect;
+
+  Future<String?> _promptSudoPassword() async {
+    if (!mounted) return null;
+    final pwd = await SudoPassword.ask(
+      context,
+      widget.args.spi.id,
+      label: widget.args.spi.ssh?.user,
+    );
+    return mounted ? pwd : null;
+  }
+
   /// Execute a container action with loading dialog and error handling.
   Future<void> _execContainerAction(
-    Future<ContainerErr?> Function() action,
+    Future<ContainerErr?> Function({String? password}) action,
   ) async {
-    final (result, err) = await context.showLoadingSheet(fn: action);
+    var (result, err) = await context.showLoadingSheet<ContainerErr?>(
+      fn: () => action(),
+    );
     if (!mounted) return;
+    if (err == null && _needsSudoPrompt(result)) {
+      final pwd = await _promptSudoPassword();
+      if (pwd != null && mounted) {
+        (result, err) = await context.showLoadingSheet<ContainerErr?>(
+          fn: () => action(password: pwd),
+        );
+        if (!mounted) return;
+      }
+    }
     if (err != null || result != null) {
       final e = result?.message ?? err?.toString();
       await context.showSheet(
@@ -91,7 +116,7 @@ extension on _ContainerPageState {
   Future<void> _showPruneDialog({
     required String title,
     String? message,
-    required Future<ContainerErr?> Function() onConfirm,
+    required Future<ContainerErr?> Function({String? password}) onConfirm,
   }) async {
     final confirmed = await context.showSheet<bool>(
       title: title,
@@ -131,7 +156,10 @@ extension on _ContainerPageState {
     );
     if (confirmed == true && mounted) {
       await _execContainerAction(
-        () => _containerNotifier.pruneImages(allUnused: allUnused),
+        ({password}) => _containerNotifier.pruneImages(
+          allUnused: allUnused,
+          password: password,
+        ),
       );
     }
   }
@@ -163,9 +191,10 @@ extension on _ContainerPageState {
     );
     if (confirmed == true && mounted) {
       await _execContainerAction(
-        () => _containerNotifier.pruneSystem(
+        ({password}) => _containerNotifier.pruneSystem(
           allUnusedImages: allUnusedImages,
           includeVolumes: includeVolumes,
+          password: password,
         ),
       );
     }
@@ -180,7 +209,9 @@ extension on _ContainerPageState {
         TextButton(
           onPressed: () async {
             context.popSheet();
-            await _execContainerAction(() => _containerNotifier.run(cmd));
+            await _execContainerAction(
+              ({password}) => _containerNotifier.run(cmd, password: password),
+            );
           },
           child: Text(libL10n.run),
         ),
@@ -241,10 +272,10 @@ extension on _ContainerPageState {
       actions: Btn.ok(
         onTap: () async {
           context.popSheet();
-          final result = await _containerNotifier.removeImage(id);
-          if (result != null) {
-            if (mounted) Toast.error(_errorMessage(result.message));
-          }
+          await _execContainerAction(
+            ({password}) =>
+                _containerNotifier.removeImage(id, password: password),
+          );
         },
         red: true,
       ).toList,
@@ -270,7 +301,8 @@ extension on _ContainerPageState {
             onTap: () async {
               context.popSheet();
               await _execContainerAction(
-                () => _containerNotifier.pullImage(imageRef),
+                ({password}) =>
+                    _containerNotifier.pullImage(imageRef, password: password),
               );
             },
           ).toList,
@@ -322,7 +354,8 @@ extension on _ContainerPageState {
             onTap: () async {
               context.popSheet();
               await _execContainerAction(
-                () => _containerNotifier.delete(id, force),
+                ({password}) =>
+                    _containerNotifier.delete(id, force, password: password),
               );
             },
             red: true,
@@ -330,13 +363,19 @@ extension on _ContainerPageState {
         );
         break;
       case ContainerMenu.start:
-        await _execContainerAction(() => _containerNotifier.start(id));
+        await _execContainerAction(
+          ({password}) => _containerNotifier.start(id, password: password),
+        );
         break;
       case ContainerMenu.stop:
-        await _execContainerAction(() => _containerNotifier.stop(id));
+        await _execContainerAction(
+          ({password}) => _containerNotifier.stop(id, password: password),
+        );
         break;
       case ContainerMenu.restart:
-        await _execContainerAction(() => _containerNotifier.restart(id));
+        await _execContainerAction(
+          ({password}) => _containerNotifier.restart(id, password: password),
+        );
         break;
       case ContainerMenu.logs:
         final initCmd = await _containerNotifier.prepareInteractiveCommand(
@@ -390,18 +429,32 @@ extension on _ContainerPageState {
     bool isAuto = false,
     bool showLoading = false,
   }) async {
-    final Future<void> Function()? action = switch (tab) {
-      _ContainerTabs.ps => () =>
-          _containerNotifier.refreshContainers(isAuto: isAuto),
-      _ContainerTabs.images => () =>
-          _containerNotifier.refreshImages(isAuto: isAuto),
-      _ContainerTabs.settings => null,
-    };
+    final Future<ContainerErr?> Function({String? password})? action =
+        switch (tab) {
+          _ContainerTabs.ps => ({password}) => _containerNotifier
+              .refreshContainers(isAuto: isAuto, password: password),
+          _ContainerTabs.images => ({password}) => _containerNotifier
+              .refreshImages(isAuto: isAuto, password: password),
+          _ContainerTabs.settings => null,
+        };
     if (action == null) return;
-    if (showLoading) {
-      await context.showLoadingSheet(fn: action);
-    } else {
-      await action();
+    Future<ContainerErr?> runRefresh({String? password}) async {
+      if (showLoading) {
+        final (res, _) = await context.showLoadingSheet<ContainerErr?>(
+          fn: () => action(password: password),
+        );
+        return res;
+      }
+      return action(password: password);
+    }
+
+    final err = await runRefresh();
+    if (isAuto || !mounted) return;
+    if (_needsSudoPrompt(err)) {
+      final pwd = await _promptSudoPassword();
+      if (pwd != null && mounted) {
+        await runRefresh(password: pwd);
+      }
     }
   }
 }

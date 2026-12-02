@@ -47,12 +47,12 @@ void main() {
 
     test('copyWith can clear the pinned certificate', () {
       const pinned = BmcCfg(addr: 'https://a', certSha256: 'ab');
-      expect(pinned.copyWith(certSha256: null).certSha256, isNull);
+      expect(pinned.copyWith(certSha256: () => null).certSha256, isNull);
       // and leaves it alone when not named
-      expect(pinned.copyWith(credId: 'v').certSha256, 'ab');
+      expect(pinned.copyWith(credId: () => 'v').certSha256, 'ab');
       // clearing the account is sayable too, and separate from clearing the pin
       const withCred = BmcCfg(addr: 'https://a', credId: 'c');
-      expect(withCred.copyWith(credId: null).credId, isNull);
+      expect(withCred.copyWith(credId: () => null).credId, isNull);
     });
 
     test('survives a round trip, and omits what is unset', () {

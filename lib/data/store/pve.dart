@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
-import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/entity_store.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 /// Each server's Proxmox VE configuration: the `server_pve` table.
@@ -14,7 +14,11 @@ import 'package:sqlite3/sqlite3.dart';
 /// what makes the row travel with its server instead of arriving before it,
 /// and what lets a deleted server take its row with it by cascade.
 class PveStore {
-  PveStore();
+  PveStore({this._onServerChanged});
+
+  final void Function()? _onServerChanged;
+
+  static const _serverTable = SyncedTable('server');
 
   Database get _db => SqliteDb.instance;
 
@@ -109,13 +113,13 @@ class PveStore {
       } else {
         _write(serverId, cfg);
       }
-      if (stamp) Stores.server.synced.stamp(serverId);
+      if (stamp) _serverTable.stamp(serverId);
     });
     return true;
   }
 
   void _announce() {
-    Stores.server.invalidate();
+    _onServerChanged?.call();
     invalidate();
   }
 

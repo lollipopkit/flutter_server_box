@@ -144,7 +144,7 @@ class _DesktopSettingsPageState extends ConsumerState<DesktopSettingsPage> {
     ]);
     if (!mounted) return;
     setState(() {});
-    await ref.read(trayServiceProvider).applySetting();
+    ref.read(trayServiceProvider).applySetting();
   }
 
   /// Which series the row's chart draws, or none.
@@ -194,7 +194,7 @@ class _DesktopSettingsPageState extends ConsumerState<DesktopSettingsPage> {
     await _setting.trayChart.set(picked);
     if (!mounted) return;
     setState(() {});
-    await ref.read(trayServiceProvider).applySetting();
+    ref.read(trayServiceProvider).applySetting();
   }
 
   Widget _buildCompact() {

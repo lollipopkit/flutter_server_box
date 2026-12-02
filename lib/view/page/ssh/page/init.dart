@@ -933,7 +933,7 @@ extension _Init on SSHPageState {
     try {
       bool available;
       try {
-        available = await control.isAvailable;
+        available = await control.isAvailable();
       } catch (e, st) {
         Loggers.app.warning(
           'tmux availability check on reconnect failed',
@@ -947,7 +947,7 @@ extension _Init on SSHPageState {
       final tmuxBin = control.scanner.tmuxBin ?? 'tmux';
       final List<TmuxSessionInfo>? sessions;
       try {
-        sessions = await control.sessions;
+        sessions = await control.tryListSessions();
       } catch (e, st) {
         Loggers.app.warning('tmux list sessions on reconnect failed', e, st);
         return false;
@@ -1090,7 +1090,7 @@ extension _Init on SSHPageState {
     try {
       bool available;
       try {
-        available = await tmuxSession.isAvailable;
+        available = await tmuxSession.isAvailable();
       } catch (e, st) {
         Loggers.app.warning('tmux availability check failed', e, st);
         return const TmuxLaunchPlan.none();
@@ -1130,7 +1130,7 @@ extension _Init on SSHPageState {
     TmuxSession tmuxSession,
   ) async {
     try {
-      if (await tmuxSession.sessions case final sessions?) return sessions;
+      if (await tmuxSession.tryListSessions() case final sessions?) return sessions;
       Loggers.app.warning('tmux list sessions failed');
     } catch (e, st) {
       Loggers.app.warning('tmux list sessions failed', e, st);
@@ -1288,14 +1288,14 @@ extension _Init on SSHPageState {
 
     final tmuxSession = await _createTmuxDiscoverySession();
     try {
-      final available = await tmuxSession.isAvailable;
+      final available = await tmuxSession.isAvailable();
       if (!available || !mounted) {
         if (mounted) Toast.show(context.l10n.tmuxNotAvailable);
         return;
       }
       final tmuxBin = tmuxSession.scanner.tmuxBin ?? 'tmux';
 
-      final sessions = await tmuxSession.sessions;
+      final sessions = await tmuxSession.tryListSessions();
       if (!mounted) return;
       if (sessions == null) {
         Toast.error(libL10n.fail);

@@ -316,7 +316,7 @@ extension _Actions on _RemoteDesktopProfileEditPageState {
     ];
   }
 
-  Future<void> _save() async {
+  void _save() {
     final profile = _draft();
     if (profile == null) return;
     final existing = widget.args.profile;
@@ -336,10 +336,9 @@ extension _Actions on _RemoteDesktopProfileEditPageState {
       Toast.show(l10n.remoteDesktopUniqueName);
       return;
     } catch (error, stackTrace) {
-      if (mounted) context.showErrSheet(error, stackTrace);
+      context.showErrSheet(error, stackTrace);
       return;
     }
-    if (!mounted) return;
     _leave();
   }
 

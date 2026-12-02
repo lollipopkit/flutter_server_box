@@ -174,7 +174,7 @@ class _SnippetEditPageState extends ConsumerState<SnippetEditPage> {
     );
   }
 
-  Future<void> _save() async {
+  void _save() {
     final snippet = _draft();
     if (snippet == null) return;
     final oldSnippet = widget.args?.snippet;
@@ -192,7 +192,6 @@ class _SnippetEditPageState extends ConsumerState<SnippetEditPage> {
       Toast.error(l10n.nameAlreadyExistsFmt(e.name));
       return;
     }
-    if (!mounted) return;
     _leave();
   }
 

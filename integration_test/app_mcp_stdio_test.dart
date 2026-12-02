@@ -14,7 +14,11 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/try_limiter.dart';
 import 'package:server_box/data/provider/server/single.dart';
+import 'package:server_box/data/store/container.dart';
+import 'package:server_box/data/store/private_key.dart';
+import 'package:server_box/data/store/secret.dart';
 import 'package:server_box/data/store/server.dart';
+import 'package:server_box/data/store/server_dist.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/frb_generated.dart';
@@ -38,6 +42,16 @@ void main() {
     addTearDown(closeTestDb);
     getIt.registerSingleton<SettingStore>(SettingStore());
     getIt.registerSingleton<ServerStore>(ServerStore());
+    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
+    getIt.registerSingleton<ContainerStore>(ContainerStore());
+    getIt.registerSingleton<ServerDistStore>(ServerDistStore());
+    getIt.registerSingleton<KeyPassphraseStore>(KeyPassphraseStore());
+    getIt.registerSingleton<SudoPasswordStore>(SudoPasswordStore());
+    addTearDown(getIt.unregister<SudoPasswordStore>);
+    addTearDown(getIt.unregister<KeyPassphraseStore>);
+    addTearDown(getIt.unregister<ServerDistStore>);
+    addTearDown(getIt.unregister<ContainerStore>);
+    addTearDown(getIt.unregister<PrivateKeyStore>);
     addTearDown(getIt.unregister<ServerStore>);
     addTearDown(getIt.unregister<SettingStore>);
     const port = int.fromEnvironment('MCP_SSH_PORT');
@@ -70,19 +84,19 @@ void main() {
     final onlyLocked = remote.copyWith(
       id: 'mcp-locked',
       name: 'Locked fixture',
-      ssh: remote.ssh!.copyWith(identityFiles: [locked.path]),
+      ssh: remote.ssh!.copyWith(identityFiles: () => [locked.path]),
     );
     final targets = [
       remote,
       remote.copyWith(
         id: 'mcp-jump-target',
         name: 'Jump target',
-        ssh: remote.ssh!.copyWith(port: 22, jumpIds: [remote.id]),
+        ssh: remote.ssh!.copyWith(port: 22, jumpIds: () => [remote.id]),
       ),
       remote.copyWith(
         id: 'mcp-proxy-target',
         name: 'Proxy target',
-        ssh: remote.ssh!.copyWith(proxyCommand: '/usr/bin/nc %h %p'),
+        ssh: remote.ssh!.copyWith(proxyCommand: () => '/usr/bin/nc %h %p'),
       ),
     ];
     if (port != 0) {

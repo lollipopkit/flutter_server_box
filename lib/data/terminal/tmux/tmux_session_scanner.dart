@@ -28,16 +28,16 @@ final class TmuxSessionScanner {
 
   Future<bool> _ensureTmuxResolved() async {
     if (_tmuxBin != null) return true;
-    return isTmuxAvailable();
+    final tmuxBin = await _findTmuxBin();
+    if (tmuxBin == null) return false;
+    _tmuxBin = tmuxBin;
+    return true;
   }
 
   /// Locates tmux and caches its executable path when available.
   Future<bool> isTmuxAvailable() async {
     try {
-      final tmuxBin = await _findTmuxBin();
-      if (tmuxBin == null) return false;
-      _tmuxBin = tmuxBin;
-      return true;
+      return await _ensureTmuxResolved();
     } catch (_) {
       return false;
     }

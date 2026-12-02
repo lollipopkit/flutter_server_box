@@ -171,8 +171,8 @@ class Uptimer extends _$Uptimer {
       state = state.copyWith(
         isLoading: false,
         hasLoaded: true,
-        error: null,
-        page: page,
+        error: () => null,
+        page: () => page,
         monitors: unmod,
         sortedGroupNames: UptimerState.computeSortedGroups(unmod),
       );
@@ -183,7 +183,7 @@ class Uptimer extends _$Uptimer {
     } catch (e, s) {
       if (!ref.mounted || gen != _authGeneration || seq != _refreshSeq) return;
       Loggers.app.warning('Uptimer refresh failed', e, s);
-      state = state.copyWith(isLoading: false, error: e);
+      state = state.copyWith(isLoading: false, error: () => e);
     }
   }
 
@@ -233,7 +233,7 @@ class Uptimer extends _$Uptimer {
       );
       state = state.copyWith(
         configs: UnmodifiableMapView(map),
-        quota: quota ?? state.quota,
+        quota: quota != null ? () => quota : null,
       );
     } catch (e, s) {
       if (!ref.mounted || gen != _authGeneration || seq != _configsSeq) return;

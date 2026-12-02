@@ -58,17 +58,6 @@ final class SshCredential {
   /// Ordered [PrivateKeyInfo.id]s held in `Stores.key`, tried in this order.
   final List<String>? keyIds;
 
-  /// A private key on this machine's filesystem, as an `IdentityFile` line
-  /// names one. Read when the connection is made, never copied into the app.
-  ///
-  /// Read from records written before [identityFiles] held every path; this
-  /// build writes only the list. Read [resolvedIdentityFiles].
-  ///
-  /// TODO(migration): drop, and its key in [toJson], once no supported build
-  /// reads `keyPath` alone (it was the only field before v1.0.1538).
-  @JsonKey(includeToJson: false)
-  final String? keyPath;
-
   /// Ordered `IdentityFile` paths, as an `~/.ssh/config` import found them:
   /// desktop-only, never copied into the app. Null for a stored key.
   final List<String>? identityFiles;
@@ -96,13 +85,6 @@ final class SshCredential {
 
   /// Fallback `user@host:port` tried when [ip] is unreachable
   final String? alterUrl;
-
-  /// The first jump server, from records written before [jumpIds]; this build
-  /// writes only the list. Read [resolvedJumpIds].
-  ///
-  /// TODO(migration): drop with [keyPath], and its key in [toJson].
-  @JsonKey(includeToJson: false)
-  final String? jumpId;
 
   /// Ordered jump-server candidates.
   final List<String>? jumpIds;
@@ -141,24 +123,44 @@ final class SshCredential {
     this.pwd,
     this.keyId,
     this.keyIds,
-    this.keyPath,
     this.identityFiles,
     this.identityAgent,
     this.forwardAgent = false,
     this.controlPath,
     this.alterUrl,
-    this.jumpId,
     this.jumpIds,
     this.proxyCommand,
     this.fileTransport = SshFileTransport.sftp,
     this.allowLegacyAlgorithms = false,
   });
 
-  factory SshCredential.fromJson(Map<String, dynamic> json) =>
-      _$SshCredentialFromJson(json);
+  /// Lifts pre-v1.0.1538 single-value `keyPath`/`jumpId` JSON keys into
+  /// `identityFiles`/`jumpIds` when the list fields have no usable entries.
+  factory SshCredential.fromJson(Map<String, dynamic> json) {
+    final legacyKeyPath = json['keyPath'];
+    final legacyJumpId = json['jumpId'];
+    final rawFiles = json['identityFiles'];
+    final rawJumps = json['jumpIds'];
+    final liftFiles =
+        !_hasUsableString(rawFiles) &&
+        legacyKeyPath is String &&
+        legacyKeyPath.isNotEmpty;
+    final liftJumps =
+        !_hasUsableString(rawJumps) &&
+        legacyJumpId is String &&
+        legacyJumpId.isNotEmpty;
+    if (!liftFiles && !liftJumps) return _$SshCredentialFromJson(json);
+    return _$SshCredentialFromJson({
+      ...json,
+      if (liftFiles) 'identityFiles': [legacyKeyPath],
+      if (liftJumps) 'jumpIds': [legacyJumpId],
+    });
+  }
 
-  /// The single legacy fields too, from the lists, for a build that reads only
-  /// them (see [keyId], [keyPath], [jumpId]).
+  static bool _hasUsableString(Object? raw) =>
+      raw is List && raw.any((e) => e is String && e.isNotEmpty);
+
+  /// Mirrors `pubKeyId` from [resolvedKeyIds] for older readers (see [keyId]).
   Map<String, dynamic> toJson() {
     final ids = resolvedKeyIds;
     final json = _$SshCredentialToJson(this);
@@ -168,10 +170,6 @@ final class SshCredential {
       json['keyIds'] = ids;
       json['pubKeyId'] = ids.first;
     }
-    final files = resolvedIdentityFiles;
-    if (files.isNotEmpty) json['keyPath'] = files.first;
-    final jumps = resolvedJumpIds;
-    if (jumps.isNotEmpty) json['jumpId'] = jumps.first;
     return json;
   }
 
@@ -206,34 +204,22 @@ final class SshCredential {
     return ids.isEmpty ? null : ids.first;
   }
 
-  /// [jumpIds] first, falling back
-  /// to the legacy single [jumpId] only when that list yields nothing.
   List<String> get resolvedJumpIds {
     final ids = <String>[];
-    void add(String? id) {
-      if (id == null || id.isEmpty || ids.contains(id)) return;
+    for (final id in jumpIds ?? const <String>[]) {
+      if (id.isEmpty || ids.contains(id)) continue;
       ids.add(id);
     }
-
-    for (final id in jumpIds ?? const <String>[]) {
-      add(id);
-    }
-    if (ids.isEmpty) add(jumpId);
     return ids;
   }
 
   List<String> get resolvedIdentityFiles {
     if (resolvedKeyIds.isNotEmpty) return const [];
     final paths = <String>[];
-    void add(String? path) {
-      if (path == null || path.isEmpty || paths.contains(path)) return;
+    for (final path in identityFiles ?? const <String>[]) {
+      if (path.isEmpty || paths.contains(path)) continue;
       paths.add(path);
     }
-
-    for (final path in identityFiles ?? const <String>[]) {
-      add(path);
-    }
-    if (paths.isEmpty) add(keyPath);
     return paths;
   }
 
@@ -309,53 +295,45 @@ final class SshCredential {
     String? ip,
     int? port,
     String? user,
-    Object? pwd = _unset,
-    Object? keyId = _unset,
-    Object? keyIds = _unset,
-    Object? keyPath = _unset,
-    Object? identityFiles = _unset,
-    Object? identityAgent = _unset,
+    String? Function()? pwd,
+    String? Function()? keyId,
+    List<String>? Function()? keyIds,
+    List<String>? Function()? identityFiles,
+    String? Function()? identityAgent,
     bool? forwardAgent,
-    Object? controlPath = _unset,
-    Object? alterUrl = _unset,
-    Object? jumpId = _unset,
-    Object? jumpIds = _unset,
-    Object? proxyCommand = _unset,
+    String? Function()? controlPath,
+    String? Function()? alterUrl,
+    List<String>? Function()? jumpIds,
+    String? Function()? proxyCommand,
     SshFileTransport? fileTransport,
     bool? allowLegacyAlgorithms,
   }) {
-    final nextKeyIds = keyIds != _unset
-        ? _normalizeKeyIds(keyIds as List<String>?)
-        : keyId != _unset
-        ? _normalizeKeyIds([keyId as String?])
+    final nextKeyIds = keyIds != null
+        ? _normalizeKeyIds(keyIds())
+        : keyId != null
+        ? _normalizeKeyIds([keyId()])
         : this.keyIds;
-    final nextKeyId = (keyIds != _unset || keyId != _unset)
+    final nextKeyId = (keyIds != null || keyId != null)
         ? nextKeyIds?.firstOrNull
         : this.keyId;
     return SshCredential(
       ip: ip ?? this.ip,
       port: port ?? this.port,
       user: user ?? this.user,
-      pwd: pwd == _unset ? this.pwd : pwd as String?,
+      pwd: pwd != null ? pwd() : this.pwd,
       keyId: nextKeyId,
       keyIds: nextKeyIds,
-      keyPath: keyPath == _unset ? this.keyPath : keyPath as String?,
-      identityFiles: identityFiles == _unset
-          ? this.identityFiles
-          : identityFiles as List<String>?,
-      identityAgent: identityAgent == _unset
-          ? this.identityAgent
-          : identityAgent as String?,
+      identityFiles: identityFiles != null
+          ? identityFiles()
+          : this.identityFiles,
+      identityAgent: identityAgent != null
+          ? identityAgent()
+          : this.identityAgent,
       forwardAgent: forwardAgent ?? this.forwardAgent,
-      controlPath: controlPath == _unset
-          ? this.controlPath
-          : controlPath as String?,
-      alterUrl: alterUrl == _unset ? this.alterUrl : alterUrl as String?,
-      jumpId: jumpId == _unset ? this.jumpId : jumpId as String?,
-      jumpIds: jumpIds == _unset ? this.jumpIds : (jumpIds as List<String>?),
-      proxyCommand: proxyCommand == _unset
-          ? this.proxyCommand
-          : proxyCommand as String?,
+      controlPath: controlPath != null ? controlPath() : this.controlPath,
+      alterUrl: alterUrl != null ? alterUrl() : this.alterUrl,
+      jumpIds: jumpIds != null ? jumpIds() : this.jumpIds,
+      proxyCommand: proxyCommand != null ? proxyCommand() : this.proxyCommand,
       fileTransport: fileTransport ?? this.fileTransport,
       allowLegacyAlgorithms:
           allowLegacyAlgorithms ?? this.allowLegacyAlgorithms,
@@ -424,7 +402,3 @@ final class SshCredential {
     allowLegacyAlgorithms,
   );
 }
-
-/// Sentinel so [SshCredential.copyWith] can tell "leave as-is" from
-/// "set to null" — a plain `null` default can't express clearing a field.
-const _unset = Object();

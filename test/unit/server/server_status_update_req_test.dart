@@ -559,6 +559,38 @@ __SBM_GPU_END__
       expect(reason.length, lessThanOrEqualTo(501));
       expect(reason, startsWith('line 0 '));
     });
+
+    test('missing NVIDIA driver or nvidia-smi is treated as absent', () async {
+      final winResult = await parse({
+        StatusCmdType.nvidia.name: 'NVIDIA driver not found',
+      }, system: SystemType.windows);
+      expect(winResult.sectionErrs.keys, isNot(contains('nvidia')));
+
+      final linuxResult = await parse({
+        StatusCmdType.nvidia.name: 'sh: 1: nvidia-smi: not found',
+      });
+      expect(linuxResult.sectionErrs.keys, isNot(contains('nvidia')));
+    });
+
+    test('real NVIDIA probe failure is recorded under nvidia section', () async {
+      final mismatch = await parse({
+        StatusCmdType.nvidia.name:
+            'Failed to initialize NVML: Driver/library version mismatch',
+      });
+      expect(
+        mismatch.sectionErrs['nvidia'],
+        'Failed to initialize NVML: Driver/library version mismatch',
+      );
+
+      final commErr = await parse({
+        StatusCmdType.nvidia.name:
+            "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.",
+      });
+      expect(
+        commErr.sectionErrs['nvidia'],
+        "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.",
+      );
+    });
   });
 }
 

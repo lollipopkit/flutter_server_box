@@ -79,7 +79,7 @@ void main() {
         },
         'output': {'toolCallId': 'c1', 'lines': [[1, 'a'], [2, 'b']], 'omitted': 3},
       });
-      expect(d.entries.single['id'], '7');
+      expect(d.entries.single.id, '7');
       final p = d.pending!;
       expect((p.kind, p.command, p.confirmText), (MonitorAgentAsk.danger, 'rm -rf /tmp/x', 'host'));
       expect(p.alternatives, ['rm -ri /tmp/x']);

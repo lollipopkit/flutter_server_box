@@ -2,6 +2,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/widgets.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/sudo_error.dart';
+import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 
 /// A server's sudo password, wherever something asks for it.
@@ -15,18 +16,39 @@ import 'package:server_box/data/store/stores.dart';
 abstract final class SudoPassword {
   /// Typed this session, by server id.
   static final _typed = <String, String>{};
+  static var _sessionEpoch = 0;
+
+  /// Monotonically incremented whenever session passwords are cleared via
+  /// [forgetAll], so backends holding a copy cannot resurrect cleared entries.
+  static int get sessionEpoch => _sessionEpoch;
+
+  /// Whether typed sudo passwords may be kept in memory for this session.
+  static bool get rememberInMemory =>
+      !getIt.isRegistered<SettingStore>() ||
+      Stores.setting.rememberPwdInMem.fetch();
 
   /// The one typed this session, alone: for what runs unasked, which must
   /// not keep sending a saved password sudo refuses — the typed one is
   /// [forget]ten on the first refusal, the saved one is not.
-  static String? typed(String serverId) => _typed[serverId];
+  static String? typed(String serverId) {
+    if (!rememberInMemory) {
+      _typed.clear();
+      return null;
+    }
+    return _typed[serverId];
+  }
 
   /// What to try before asking: the one typed this session, else the one
   /// saved with the server; null when there is neither.
-  static String? known(String serverId) => _typed[serverId] ?? saved(serverId);
+  static String? known(String serverId) => typed(serverId) ?? saved(serverId);
 
-  /// Keeps [password] for [serverId] for this session.
+  /// Keeps [password] for [serverId] for this session when
+  /// [SettingStore.rememberPwdInMem] is enabled.
   static void remember(String serverId, String password) {
+    if (!rememberInMemory) {
+      _typed.clear();
+      return;
+    }
     if (password.isEmpty) {
       _typed.remove(serverId);
     } else {
@@ -38,8 +60,15 @@ abstract final class SudoPassword {
   /// the server changed or is gone. The saved one is the editor's to change.
   static void forget(String serverId) => _typed.remove(serverId);
 
+  /// Drops every sudo password kept in memory for this session.
+  static void forgetAll() {
+    _typed.clear();
+    _sessionEpoch++;
+  }
+
   /// Asks for [serverId]'s sudo password, as [label]'s (the account sudo
-  /// runs as), and keeps the answer for this session. Null when declined.
+  /// runs as), and keeps the answer for this session when
+  /// [SettingStore.rememberPwdInMem] is enabled. Null when declined.
   static Future<String?> ask(
     BuildContext context,
     String serverId, {
@@ -165,10 +194,10 @@ abstract final class SudoPassword {
   /// the saved one cannot be read: falling through would type the login's
   /// password where the saved one was meant.
   static Future<String?> resolveForTerminal(Spi spi) async {
-    if (_typed[spi.id] case final typed?) return typed;
+    if (typed(spi.id) case final value?) return value;
     await _adopting;
     if (saved(spi.id) case final saved?) return saved;
-    if (_unread.contains(spi.id)) throw StateError('The saved sudo password of ${spi.id} is unreadable');
+    if (_unread.contains(spi.id)) throw SudoPasswordUnreadable(spi.id);
 
     final pwd = spi.ssh?.pwd;
     if (pwd == null || pwd.isEmpty) return null;
@@ -217,4 +246,15 @@ final class _Tried<T extends Object> {
     }
     return value!;
   }
+}
+
+/// Thrown when a server's saved sudo password could not be read from secure
+/// storage, so callers do not silently fall back to the SSH login password.
+class SudoPasswordUnreadable implements Exception {
+  const SudoPasswordUnreadable(this.serverId);
+
+  final String serverId;
+
+  @override
+  String toString() => 'The saved sudo password of $serverId is unreadable';
 }

@@ -85,7 +85,14 @@ class PortForwardNotifier extends _$PortForwardNotifier {
     ) async {
       if (id == serverId) await clear();
     });
+    final storeSub = Stores.portForward.watch().listen((_) {
+      if (_disposed || _clearing || !ref.mounted) return;
+      state = state.copyWith(
+        configs: Stores.portForward.fetchForServer(serverId),
+      );
+    });
     ref.onDispose(() {
+      unawaited(storeSub.cancel());
       unregisterDelete();
       dispose();
     });
@@ -240,7 +247,7 @@ class PortForwardNotifier extends _$PortForwardNotifier {
       !ref.mounted ||
       ref.read(serverLifecycleProvider).isDeleting(_serverId);
 
-  Future<void> addConfig(PortForwardConfig config) async {
+  void addConfig(PortForwardConfig config) {
     if (_isInactive) return;
     final configWithServerId = config.copyWith(serverId: _serverId);
     Stores.portForward.put(configWithServerId);

@@ -58,7 +58,7 @@ final class ServiceDetailView extends ConsumerStatefulWidget {
 }
 
 final class _ServiceDetailViewState extends ConsumerState<ServiceDetailView> {
-  late final _provider = servicesProvider(widget.spi);
+  late final _provider = servicesProvider(widget.spi.id);
 
   ServiceLog? _log;
   var _logLoading = false;
@@ -634,7 +634,7 @@ abstract final class ServiceUi {
     ServiceUnit unit, {
     bool compact = false,
   }) {
-    final notifier = ref.read(servicesProvider(spi).notifier);
+    final notifier = ref.read(servicesProvider(spi.id).notifier);
     final status = notifier.statusTerminalCommand(unit);
     final log = notifier.logTerminalCommand(unit);
     final definition = notifier.definitionTerminalCommand(unit);
@@ -687,7 +687,7 @@ abstract final class ServiceUi {
     ServiceUnit unit,
     ServiceAction action,
   ) async {
-    final notifier = ref.read(servicesProvider(spi).notifier);
+    final notifier = ref.read(servicesProvider(spi.id).notifier);
     final String? command;
     try {
       command = await notifier.commandFor(unit, action);
@@ -695,7 +695,11 @@ abstract final class ServiceUi {
       if (context.mounted) context.showErrSheet(e, s, libL10n.fail);
       return;
     }
-    if (command == null || !context.mounted) return;
+    if (command == null) {
+      if (context.mounted) Toast.error(libL10n.fail);
+      return;
+    }
+    if (!context.mounted) return;
 
     if (action.destructive) {
       final sure = await context.showSheet<bool>(

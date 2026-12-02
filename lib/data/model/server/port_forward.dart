@@ -93,28 +93,11 @@ abstract class PortForwardState with _$PortForwardState {
   }) = _PortForwardState;
 }
 
-class PortForwardStatus {
-  final String id;
-  final bool isActive;
-  final String? error;
-
-  const PortForwardStatus({
-    required this.id,
-    this.isActive = false,
-    this.error,
-  });
-
-  PortForwardStatus copyWith({
-    String? id,
-    bool? isActive,
-    Object? error = _sentinel,
-  }) {
-    return PortForwardStatus(
-      id: id ?? this.id,
-      isActive: isActive ?? this.isActive,
-      error: error == _sentinel ? this.error : error as String?,
-    );
-  }
+@freezed
+abstract class PortForwardStatus with _$PortForwardStatus {
+  const factory PortForwardStatus({
+    required String id,
+    @Default(false) bool isActive,
+    String? error,
+  }) = _PortForwardStatus;
 }
-
-const _sentinel = Object();

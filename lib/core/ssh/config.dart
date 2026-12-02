@@ -529,7 +529,7 @@ abstract final class SSHConfig {
       if (jumpIds.isNotEmpty) {
         final old = servers[i];
         servers[i] = old.copyWith(
-          ssh: old.ssh!.copyWith(jumpIds: jumpIds),
+          ssh: old.ssh!.copyWith(jumpIds: () => jumpIds),
         );
       } else {
         invalidJumpOwners.add(servers[i].id);
@@ -545,8 +545,7 @@ abstract final class SSHConfig {
       if (filtered.length == ssh.resolvedJumpIds.length) continue;
       servers[i] = servers[i].copyWith(
         ssh: ssh.copyWith(
-          jumpId: null,
-          jumpIds: filtered.isEmpty ? null : filtered,
+          jumpIds: () => filtered.isEmpty ? null : filtered,
         ),
       );
     }

@@ -25,7 +25,7 @@ final class _Creds extends BmcCredentialNotifier {
 
   /// What the account page does when a password is rotated.
   void rotate(String pwd) =>
-      state = BmcCredentialState(creds: [_cred.copyWith(pwd: pwd)]);
+      state = BmcCredentialState(creds: [_cred.copyWith(pwd: () => pwd)]);
 }
 
 final class _Targets extends BmcTargetsNotifier {

@@ -1676,6 +1676,9 @@ class AppLocalizationsRu extends AppLocalizations {
       'BMC изменился во время записи. Повторите попытку.';
 
   @override
+  String get bmcWriteInProgress => 'Another BMC write is already in progress.';
+
+  @override
   String get privacyBlur => 'Приватность в фоне';
 
   @override

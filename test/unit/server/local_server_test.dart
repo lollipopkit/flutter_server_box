@@ -73,7 +73,10 @@ void main() {
 
     test('ignores a conflict among settings that are not dialled', () {
       final spi = local(parked: true).copyWith(
-        ssh: ssh.copyWith(jumpIds: ['j'], proxyCommand: 'nc %h %p'),
+        ssh: ssh.copyWith(
+          jumpIds: () => ['j'],
+          proxyCommand: () => 'nc %h %p',
+        ),
       );
       expect(spi.validate(), isNull);
       // The same record, dialled, is refused.

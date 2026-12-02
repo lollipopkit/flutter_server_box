@@ -78,7 +78,7 @@ final class IpGeo {
     // miss: a server reached at a public address is already being placed by
     // the address the world sees it at, so there is nothing to improve on.
     if (found.miss != GeoMiss.private) return found;
-    return await _fromSelfAddr(spi.id) ?? found;
+    return _fromSelfAddr(spi.id) ?? found;
   }
 
   /// Where the machine put itself, if it has been asked and had an answer.
@@ -93,7 +93,7 @@ final class IpGeo {
   /// it somewhere, and neither key works — under the server it duplicates the
   /// address, and under the public address it would label that host
   /// `selfReported` for every other server reached at it.
-  Future<({ResolvedGeo? geo, GeoMiss? miss})?> _fromSelfAddr(String id) async {
+  ({ResolvedGeo? geo, GeoMiss? miss})? _fromSelfAddr(String id) {
     final addr = Stores.selfAddr.addrOf(id);
     if (addr == null) return null;
     // The same lookup [locateHost] makes, but the source names how the address

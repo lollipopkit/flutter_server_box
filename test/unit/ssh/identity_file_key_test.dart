@@ -35,7 +35,7 @@ void main() {
 
   group('SshCredential', () {
     test('legacy and current jump forms share equality and hash code', () {
-      const legacy = SshCredential(ip: 'a', jumpId: 'jump');
+      final legacy = SshCredential.fromJson({'ip': 'a', 'jumpId': 'jump'});
       const current = SshCredential(ip: 'a', jumpIds: ['jump']);
 
       expect(legacy, current);
@@ -55,7 +55,10 @@ void main() {
 
     test('keyRef names whichever key is set, and tells them apart', () {
       const stored = SshCredential(ip: 'a', keyId: 'work');
-      const onDisk = SshCredential(ip: 'a', keyPath: '~/.ssh/id_ed25519');
+      const onDisk = SshCredential(
+        ip: 'a',
+        identityFiles: ['~/.ssh/id_ed25519'],
+      );
       const neither = SshCredential(ip: 'a');
 
       expect(stored.keyRef, 'id:work');
@@ -63,28 +66,67 @@ void main() {
       expect(neither.keyRef, isNull);
     });
 
-    test('keyPath survives a round trip and is absent when unset', () {
-      const withPath = SshCredential(ip: 'a', keyPath: '/home/me/.ssh/k');
+    test('identityFiles survive a round trip and lift legacy keyPath JSON', () {
+      final lifted = SshCredential.fromJson({
+        'ip': 'a',
+        'keyPath': '/home/me/.ssh/k',
+      });
+      expect(lifted.resolvedIdentityFiles, ['/home/me/.ssh/k']);
       expect(
-        SshCredential.fromJson(withPath.toJson()).keyPath,
-        '/home/me/.ssh/k',
+        SshCredential.fromJson(lifted.toJson()).resolvedIdentityFiles,
+        ['/home/me/.ssh/k'],
       );
+      expect(lifted.toJson().containsKey('keyPath'), isFalse);
 
       const withoutPath = SshCredential(ip: 'a', keyId: 'work');
       expect(withoutPath.toJson().containsKey('keyPath'), isFalse);
+      expect(withoutPath.toJson().containsKey('identityFiles'), isFalse);
+    });
+
+    test('empty-only identityFiles and jumpIds fall back to legacy keys', () {
+      final liftedFiles = SshCredential.fromJson({
+        'ip': 'a',
+        'identityFiles': [''],
+        'keyPath': '/home/me/.ssh/legacy',
+      });
+      expect(liftedFiles.resolvedIdentityFiles, ['/home/me/.ssh/legacy']);
+
+      final usableFiles = SshCredential.fromJson({
+        'ip': 'a',
+        'identityFiles': ['', '/home/me/.ssh/current'],
+        'keyPath': '/home/me/.ssh/legacy',
+      });
+      expect(usableFiles.resolvedIdentityFiles, ['/home/me/.ssh/current']);
+
+      final liftedJumps = SshCredential.fromJson({
+        'ip': 'a',
+        'jumpIds': [''],
+        'jumpId': 'bastion-old',
+      });
+      expect(liftedJumps.resolvedJumpIds, ['bastion-old']);
+
+      final usableJumps = SshCredential.fromJson({
+        'ip': 'a',
+        'jumpIds': ['', 'bastion-new'],
+        'jumpId': 'bastion-old',
+      });
+      expect(usableJumps.resolvedJumpIds, ['bastion-new']);
     });
 
     test('a key id shaped like a path reference cannot collide with one', () {
       // A key's id is its user-typed name, so somebody can call one exactly
       // what a path reference looks like. Both sides are prefixed for this.
       const named = SshCredential(ip: 'a', keyId: 'path:/home/me/id_ed25519');
-      const file = SshCredential(ip: 'a', keyPath: '/home/me/id_ed25519');
+      const file = SshCredential(
+        ip: 'a',
+        identityFiles: ['/home/me/id_ed25519'],
+      );
       expect(named.keyRef, isNot(file.keyRef));
     });
 
     test('changing the key file needs a reconnect', () {
-      const a = SshCredential(ip: 'a', keyPath: '/k/one');
-      const b = SshCredential(ip: 'a', keyPath: '/k/two');
+      const a = SshCredential(ip: 'a', identityFiles: ['/k/one']);
+      const b = SshCredential(ip: 'a', identityFiles: ['/k/two']);
       expect(a.isSameAs(b), isFalse);
     });
   });
@@ -223,11 +265,11 @@ void main() {
       await tempDir.delete(recursive: true);
     });
 
-    test('reads the file a keyPath names', () {
+    test('reads the file an identityFiles entry names', () {
       final file = File('${tempDir.path}/id_ed25519')
         ..writeAsStringSync('-----BEGIN OPENSSH PRIVATE KEY-----\n');
 
-      final ssh = SshCredential(ip: 'a', keyPath: file.path);
+      final ssh = SshCredential(ip: 'a', identityFiles: [file.path]);
       expect(
         resolvePrivateKeys(ssh).values.single,
         startsWith('-----BEGIN OPENSSH PRIVATE KEY-----'),
@@ -240,7 +282,6 @@ void main() {
         ..writeAsStringSync('SECOND');
       final ssh = SshCredential(
         ip: 'a',
-        keyPath: first.path,
         identityFiles: [first.path, second.path],
       );
 
@@ -253,7 +294,6 @@ void main() {
       final missing = '${tempDir.path}/missing';
       final ssh = SshCredential(
         ip: 'a',
-        keyPath: missing,
         identityFiles: [missing, usable.path],
       );
 
@@ -261,7 +301,10 @@ void main() {
     });
 
     test('a missing file fails naming it, not as a missing key id', () {
-      final ssh = SshCredential(ip: 'a', keyPath: '${tempDir.path}/absent');
+      final ssh = SshCredential(
+        ip: 'a',
+        identityFiles: ['${tempDir.path}/absent'],
+      );
 
       // The old failure was `privateKeyNotFoundFmt` with a path in it, which
       // reads as "no such key" and sends the user looking in the wrong place
@@ -286,7 +329,7 @@ void main() {
       final file = File('${tempDir.path}/huge')
         ..writeAsStringSync('x' * (1024 * 1024 + 1));
 
-      final ssh = SshCredential(ip: 'a', keyPath: file.path);
+      final ssh = SshCredential(ip: 'a', identityFiles: [file.path]);
       expect(
         () => resolvePrivateKeys(ssh),
         throwsA(
@@ -302,7 +345,7 @@ void main() {
       final file = File('${tempDir.path}/huge')
         ..writeAsStringSync('x' * (1024 * 1024 + 1));
 
-      final ssh = SshCredential(ip: 'a', keyPath: file.path);
+      final ssh = SshCredential(ip: 'a', identityFiles: [file.path]);
       await expectLater(
         resolvePrivateKeysAsync(ssh),
         throwsA(
@@ -319,7 +362,7 @@ void main() {
       final ssh = SshCredential(
         ip: 'resolved.example.com',
         port: 2200,
-        keyPath: '${tempDir.path}/%n-%p',
+        identityFiles: ['${tempDir.path}/%n-%p'],
       );
 
       expect(

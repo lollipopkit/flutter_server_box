@@ -48,10 +48,20 @@ Future<void> revokeMcpToken(File file, String id) =>
 
 bool _editing = false;
 
+/// User-facing failure from the local MCP listener or token registry.
+class AppMcpException implements Exception {
+  const AppMcpException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Writes what [change] makes of the registry, under a lock another app
 /// instance honours, through a file only this account can read.
 Future<void> _edit(File file, String Function(String text) change) async {
-  if (_editing) throw StateError(l10n.appMcpBusy);
+  if (_editing) throw AppMcpException(l10n.appMcpBusy);
   _editing = true;
   RandomAccessFile? lock;
   try {
@@ -70,7 +80,7 @@ Future<void> _edit(File file, String Function(String text) change) async {
       await pending.writeAsString(next, flush: true);
       if (Platform.isMacOS || Platform.isLinux) {
         final chmod = await Process.run('/bin/chmod', ['600', pending.path]);
-        if (chmod.exitCode != 0) throw StateError(l10n.appMcpProtect);
+        if (chmod.exitCode != 0) throw AppMcpException(l10n.appMcpProtect);
       }
       await pending.rename(file.path);
     } finally {

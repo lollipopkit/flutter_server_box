@@ -117,7 +117,6 @@ void main() {
         name: 'multi-key',
         ssh: SshCredential(
           ip: 'host',
-          keyPath: '~/.ssh/work',
           identityFiles: paths,
         ),
       ),
@@ -287,7 +286,7 @@ void main() {
   });
 
   test('a jump host that does not exist is not written', () {
-    store.put(rich.copyWith(ssh: rich.ssh!.copyWith(jumpIds: ['nope'])));
+    store.put(rich.copyWith(ssh: rich.ssh!.copyWith(jumpIds: () => ['nope'])));
     store.invalidate();
     expect(store.fetchOneRaw('srv-1')!.ssh?.jumpIds, anyOf(isNull, isEmpty));
   });

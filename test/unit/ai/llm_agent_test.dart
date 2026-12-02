@@ -180,8 +180,13 @@ void main() {
       'autoRunSafeCommands': true,
     });
 
+    final container = ProviderContainer();
+    final unbind = AppContainer.bind(container);
+    addTearDown(() {
+      unbind();
+      container.dispose();
+    });
     await LlmHost.init(
-      ProviderContainer(),
       directory: chats.path,
       // The chat files' key, which an app reads from the keychain.
       key: Uint8List(32),

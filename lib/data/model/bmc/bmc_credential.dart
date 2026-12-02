@@ -57,12 +57,12 @@ class BmcCredential {
     String? id,
     String? name,
     String? user,
-    Object? pwd = _unset,
+    String? Function()? pwd,
   }) => BmcCredential(
     id: id ?? this.id,
     name: name ?? this.name,
     user: user ?? this.user,
-    pwd: pwd == _unset ? this.pwd : pwd as String?,
+    pwd: pwd != null ? pwd() : this.pwd,
   );
 
   @override
@@ -79,8 +79,3 @@ class BmcCredential {
   @override
   String toString() => 'BmcCredential($name, $user)';
 }
-
-/// Sentinel so [BmcCredential.copyWith] can tell "leave as-is" from "set to
-/// null" — clearing a stored password is a thing a caller has to be able to
-/// say.
-const _unset = Object();

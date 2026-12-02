@@ -5,11 +5,11 @@ import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/data/store/benchmark.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/picked_files.dart';
-import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/store_reload.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_skills.dart';
 import 'package:server_box/data/store/sync_themes.dart';
+import 'package:server_box/data/store/tables.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 /// ServerBox's records for fl_lib's [SyncRecords]: the entity tables, and the
@@ -162,7 +162,7 @@ final class EntityRecords implements SyncTableRecords {
     final id = _aliasOf(op.c, op.id) ?? op.id;
     if (d == null) {
       store.db.execute('DELETE FROM ${store.table} WHERE ${store.idColumn} = ?;', [id]);
-      if (store == Stores.key) ServerStore.backfillPrimaryKeys(store.db);
+      if (store == Stores.key) backfillServerPrimaryKeys(store.db);
       store.synced.tombstone(id);
       if (id != op.id) SyncRecorder.record(op.c, op.id);
       return null;

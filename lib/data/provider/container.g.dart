@@ -16,7 +16,7 @@ final class ContainerNotifierProvider
     extends $NotifierProvider<ContainerNotifier, ContainerState> {
   ContainerNotifierProvider._({
     required ContainerNotifierFamily super.from,
-    required (String, String, BuildContext) super.argument,
+    required String super.argument,
   }) : super(
          retry: null,
          name: r'containerProvider',
@@ -32,7 +32,7 @@ final class ContainerNotifierProvider
   String toString() {
     return r'containerProvider'
         ''
-        '$argument';
+        '($argument)';
   }
 
   @$internal
@@ -58,7 +58,7 @@ final class ContainerNotifierProvider
   }
 }
 
-String _$containerNotifierHash() => r'74407affa549055a0618b2682d56ad05c9afa795';
+String _$containerNotifierHash() => r'd854976d148b7d62d0d600df151a0c0758d6336e';
 
 final class ContainerNotifierFamily extends $Family
     with
@@ -67,7 +67,7 @@ final class ContainerNotifierFamily extends $Family
           ContainerState,
           ContainerState,
           ContainerState,
-          (String, String, BuildContext)
+          String
         > {
   ContainerNotifierFamily._()
     : super(
@@ -78,26 +78,18 @@ final class ContainerNotifierFamily extends $Family
         isAutoDispose: true,
       );
 
-  ContainerNotifierProvider call(
-    String userName,
-    String hostId,
-    BuildContext context,
-  ) => ContainerNotifierProvider._(
-    argument: (userName, hostId, context),
-    from: this,
-  );
+  ContainerNotifierProvider call(String serverId) =>
+      ContainerNotifierProvider._(argument: serverId, from: this);
 
   @override
   String toString() => r'containerProvider';
 }
 
 abstract class _$ContainerNotifier extends $Notifier<ContainerState> {
-  late final _$args = ref.$arg as (String, String, BuildContext);
-  String get userName => _$args.$1;
-  String get hostId => _$args.$2;
-  BuildContext get context => _$args.$3;
+  late final _$args = ref.$arg as String;
+  String get serverId => _$args;
 
-  ContainerState build(String userName, String hostId, BuildContext context);
+  ContainerState build(String serverId);
   @$mustCallSuper
   @override
   WhenComplete runBuild() {
@@ -110,9 +102,6 @@ abstract class _$ContainerNotifier extends $Notifier<ContainerState> {
               Object?,
               Object?
             >;
-    return element.handleCreate(
-      ref,
-      () => build(_$args.$1, _$args.$2, _$args.$3),
-    );
+    return element.handleCreate(ref, () => build(_$args));
   }
 }

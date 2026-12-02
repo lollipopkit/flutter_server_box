@@ -1527,6 +1527,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bmcStaleWrite => 'BMC 配置在保存期间已被其他客户端修改，请刷新后重试。';
 
   @override
+  String get bmcWriteInProgress => '另一个 BMC 写入操作正在进行中。';
+
+  @override
   String get privacyBlur => '后台隐私保护';
 
   @override
@@ -8712,6 +8715,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get bmcStaleWrite => 'BMC 上的內容在寫入期間被改動過，請重試。';
+
+  @override
+  String get bmcWriteInProgress => '另一個 BMC 寫入操作正在進行中。';
 
   @override
   String get privacyBlur => '背景隱私保護';

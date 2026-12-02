@@ -16,9 +16,6 @@ import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/model/terminal/virtual_key.dart';
 import 'package:server_box/data/res/default.dart';
 import 'package:server_box/data/store/field_prop.dart';
-import 'package:server_box/data/store/migrations/m008_settings_fixups.dart';
-import 'package:server_box/data/store/migrations/m011_virt_key_rows.dart';
-import 'package:server_box/data/store/schema.dart';
 
 /// The virtual-key lists, read as names and nothing else.
 ///
@@ -1173,7 +1170,7 @@ class SettingStore extends SqliteStore with ThemeSettings {
   /// Removes settings for UI choices that no longer exist. Idempotent so old
   /// installs are cleaned without another migration flag becoming permanent
   /// state of its own.
-  Future<void> removeRetiredKeys() async {
+  void removeRetiredKeys() {
     migrateLegacyServerSort();
 
     // Only ever after `Stores.init` has refused storage a newer build wrote.
@@ -1231,25 +1228,19 @@ class SettingStore extends SqliteStore with ThemeSettings {
     // after the step could run again — which is why this is here rather than
     // at the end of the step.
     //
-    // TODO: delete with the flag reads in `SettingsFixupsMigration`.
-    if (schemaVersion.fetch() > SettingsFixupsMigration.appliedAt) {
-      remove(
-        SettingsFixupsMigration.sshFlagKey,
-        updateLastUpdateTsOnRemove: false,
-      );
-      remove(
-        SettingsFixupsMigration.homeTabsFlagKey,
-        updateLastUpdateTsOnRemove: false,
-      );
+    // TODO: delete with the flag reads in `SettingsFixupsMigration` (appliedAt = 8).
+    if (schemaVersion.fetch() > 8) {
+      remove('sshConnectionModeMigrated', updateLastUpdateTsOnRemove: false);
+      remove('homeTabsAgentMigrated', updateLastUpdateTsOnRemove: false);
     }
 
     // The switch `virtualKeyRows` replaced, for the same reason and on the same
     // terms: the step that reads it runs after this does, and a restore of an
     // older backup writes it back long after that step can run again.
     //
-    // TODO: delete with the read in `VirtKeyRowsMigration`.
-    if (schemaVersion.fetch() > VirtKeyRowsMigration.appliedAt) {
-      remove(VirtKeyRowsMigration.legacyKey, updateLastUpdateTsOnRemove: false);
+    // TODO: delete with the read in `VirtKeyRowsMigration` (appliedAt = 11).
+    if (schemaVersion.fetch() > 11) {
+      remove('horizonVirtKey', updateLastUpdateTsOnRemove: false);
     }
   }
 }

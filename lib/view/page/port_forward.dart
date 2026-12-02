@@ -207,7 +207,7 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
         ),
         onSave: (config) async {
           if (existing == null) {
-            await _notifier.addConfig(config);
+            _notifier.addConfig(config);
           } else {
             final wasActive =
                 ref

@@ -86,16 +86,19 @@ mixin _Manage on _LibvirtCore, _Storage {
         (Object e) => throw _unreachable(e),
       );
       // Decided by the volume just made: it went through sudo if libvirt
-      // needed it.
+      // needed it. Capture entry and password together before starting the
+      // command so a concurrent setting change cannot mismatch them.
+      final capturedPassword = _viaSudo ? _currentSudoPassword : null;
       var entry = !_viaSudo
           ? SudoEntry.direct
-          : _sudoPassword != null
+          : capturedPassword != null
           ? SudoEntry.sudoPassword
           : SudoEntry.sudoNoPassword;
       var result = await _stream(
         exec,
         upload,
         entry,
+        password: capturedPassword,
         onProgress: onProgress,
         cancel: cancel,
       );
@@ -142,9 +145,20 @@ mixin _Manage on _LibvirtCore, _Storage {
     CommandByteExec exec,
     VirtUpload upload,
     SudoEntry entry, {
+    String? password,
     void Function(int sent)? onProgress,
     Future<void>? cancel,
   }) async {
+    final capturedPassword = entry == SudoEntry.sudoPassword
+        ? (password ?? _currentSudoPassword)
+        : null;
+    if (entry == SudoEntry.sudoPassword &&
+        (capturedPassword == null || capturedPassword.isEmpty)) {
+      throw const VirtErr(
+        type: VirtErrType.sudoPasswordRequired,
+        message: 'sudo needs a password to reach libvirt',
+      );
+    }
     final command = _script(
       () => ffi.virtVolUploadCommand(
         pool: upload.pool.id,
@@ -214,11 +228,9 @@ mixin _Manage on _LibvirtCore, _Storage {
     // no answer, and reading it as one would report a refusal.
     var stalled = false;
     try {
-      final password = _sudoPassword;
       try {
-        if (entry == SudoEntry.sudoPassword &&
-            password != null) {
-          await session.write(utf8.encode('$password\n'));
+        if (capturedPassword != null) {
+          await session.write(utf8.encode('$capturedPassword\n'));
         }
         await session.write(utf8.encode('${ffi.virtUploadGoLine()}\n'));
       } catch (_) {
@@ -272,7 +284,7 @@ mixin _Manage on _LibvirtCore, _Storage {
     if (cancelled) return _Streamed.cancelled;
     final stderr = err.toString();
     if (rejected) {
-      _forgetSudoPassword();
+      _forgetSudoPassword(capturedPassword);
       throw const VirtErr(
         type: VirtErrType.sudoPasswordRejected,
         message: 'sudo rejected the password',
@@ -317,6 +329,9 @@ mixin _Manage on _LibvirtCore, _Storage {
   @override
   Future<void> close() async {
     _sudoPassword = null;
+    _transientSudoPassword = null;
+    _sudoPasswordEpoch = null;
+    _rejectedSavedPassword = null;
     _rates.clear();
     _storage = null;
   }

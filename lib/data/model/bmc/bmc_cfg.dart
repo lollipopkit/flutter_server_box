@@ -99,15 +99,13 @@ final class BmcCfg {
 
   BmcCfg copyWith({
     String? addr,
-    Object? credId = _unset,
-    Object? certSha256 = _unset,
+    String? Function()? credId,
+    String? Function()? certSha256,
   }) {
     return BmcCfg(
       addr: addr ?? this.addr,
-      credId: credId == _unset ? this.credId : credId as String?,
-      certSha256: certSha256 == _unset
-          ? this.certSha256
-          : certSha256 as String?,
+      credId: credId != null ? credId() : this.credId,
+      certSha256: certSha256 != null ? certSha256() : this.certSha256,
     );
   }
 
@@ -124,7 +122,3 @@ final class BmcCfg {
   @override
   String toString() => 'BmcCfg($addr)';
 }
-
-/// Sentinel so [BmcCfg.copyWith] can tell "leave as-is" from "set to null" —
-/// clearing a pinned certificate is a thing a caller has to be able to say.
-const _unset = Object();

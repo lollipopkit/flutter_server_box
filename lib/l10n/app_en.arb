@@ -2090,6 +2090,10 @@
   "@bmcStaleWrite": {
     "description": "User-facing label or message for BMC stale write."
   },
+  "bmcWriteInProgress": "Another BMC write is already in progress.",
+  "@bmcWriteInProgress": {
+    "description": "User-facing label or message when a second BMC write is started before the current one finishes."
+  },
   "privacyBlur": "Background privacy",
   "@privacyBlur": {
     "description": "User-facing label or message for privacy blur."

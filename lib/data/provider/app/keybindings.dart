@@ -53,9 +53,19 @@ final class KbState {
 /// The keyboard shortcuts, as changed on the settings page.
 @Riverpod(keepAlive: true)
 class Keybindings extends _$Keybindings {
+  var _writing = false;
+
   @override
   KbState build() {
     final platform = KbPlatform.current;
+    final listenable = Stores.setting.keybindings.listenable();
+    void onChanged() {
+      if (_writing || !ref.mounted) return;
+      state = KbState(platform: platform, overrides: _read(platform));
+    }
+
+    listenable.addListener(onChanged);
+    ref.onDispose(() => listenable.removeListener(onChanged));
     return KbState(platform: platform, overrides: _read(platform));
   }
 
@@ -81,7 +91,12 @@ class Keybindings extends _$Keybindings {
         if (!e.key.startsWith('${p.name}:')) e.key: e.value,
       for (final e in overrides.entries) _key(p, e.key): e.value,
     };
-    Stores.setting.keybindings.put(all);
+    _writing = true;
+    try {
+      Stores.setting.keybindings.put(all);
+    } finally {
+      _writing = false;
+    }
     state = KbState(platform: p, overrides: overrides);
   }
 

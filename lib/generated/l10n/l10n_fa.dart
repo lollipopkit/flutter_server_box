@@ -1665,6 +1665,9 @@ class AppLocalizationsFa extends AppLocalizations {
       'تنظیمات BMC در حین نوشتن تغییر کرد. دوباره تلاش کنید.';
 
   @override
+  String get bmcWriteInProgress => 'Another BMC write is already in progress.';
+
+  @override
   String get privacyBlur => 'حریم خصوصی در پس‌زمینه';
 
   @override

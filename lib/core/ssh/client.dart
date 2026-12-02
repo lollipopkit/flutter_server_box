@@ -446,7 +446,7 @@ Future<SSHClient> _clientWith({
     throw SSHErr(
       type: SSHErrType.noPrivateKey,
       message: l10n.privateKeyNotFoundFmt(
-        ssh.firstKeyId ?? ssh.keyPath ?? keyRefs.first,
+        ssh.firstKeyId ?? ssh.resolvedIdentityFiles.firstOrNull ?? keyRefs.first,
       ),
     );
   }

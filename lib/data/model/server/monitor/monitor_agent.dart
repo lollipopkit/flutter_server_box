@@ -1,5 +1,5 @@
 import 'package:collection/collection.dart';
-import 'package:fl_pi_llm/fl_pi_llm.dart' show LlmPermissionMode;
+import 'package:fl_pi_llm/fl_pi_llm.dart' show LlmEntry, LlmPermissionMode;
 
 /// A task of a monitor agent's Agent mode, as `GET /api/v1/agent/flows`
 /// lists it.
@@ -173,24 +173,33 @@ final class MonitorAgentFlows {
 final class MonitorAgentDetail {
   const MonitorAgentDetail({required this.flow, required this.entries, this.pending, this.output});
 
-  factory MonitorAgentDetail.fromJson(Map<String, dynamic> j) => MonitorAgentDetail(
-    flow: MonitorAgentFlow.fromJson(j['flow'] as Map<String, dynamic>),
-    entries: [
-      for (final e in j['entries'] as List? ?? const [])
-        if (e is Map<String, dynamic>) e,
-    ],
-    pending: switch (j['pending']) {
-      final Map<String, dynamic> p => MonitorAgentPending.fromJson(p),
-      _ => null,
-    },
-    output: switch (j['output']) {
-      final Map<String, dynamic> o => MonitorAgentOutput.fromJson(o),
-      _ => null,
-    },
-  );
+  factory MonitorAgentDetail.fromJson(Map<String, dynamic> j) {
+    final flowRaw = j['flow'];
+    if (flowRaw is! Map<String, dynamic>) {
+      throw const FormatException('MonitorAgentDetail missing flow object');
+    }
+    final rawEntries = j['entries'];
+    return MonitorAgentDetail(
+      flow: MonitorAgentFlow.fromJson(flowRaw),
+      entries: [
+        if (rawEntries is List)
+          for (final e in rawEntries)
+            if (e is Map<String, dynamic> && e['id'] is String) LlmEntry(e),
+      ],
+      pending: switch (j['pending']) {
+        final Map<String, dynamic> p when p['id'] is String =>
+          MonitorAgentPending.fromJson(p),
+        _ => null,
+      },
+      output: switch (j['output']) {
+        final Map<String, dynamic> o => MonitorAgentOutput.fromJson(o),
+        _ => null,
+      },
+    );
+  }
 
   final MonitorAgentFlow flow;
-  final List<Map<String, dynamic>> entries;
+  final List<LlmEntry> entries;
   final MonitorAgentPending? pending;
   final MonitorAgentOutput? output;
 }
@@ -214,51 +223,95 @@ enum MonitorAgentAsk {
 
 /// What a task waits on the account for.
 final class MonitorAgentPending {
-  const MonitorAgentPending(this.json);
+  const MonitorAgentPending({
+    required this.id,
+    required this.kind,
+    this.toolCallId = '',
+    this.title = '',
+    this.summary,
+    this.command,
+    this.steps = const [],
+    this.options = const [],
+    this.alternatives = const [],
+    this.confirmText,
+    this.user,
+    this.allowRule,
+    this.error,
+  });
 
-  factory MonitorAgentPending.fromJson(Map<String, dynamic> j) => MonitorAgentPending(j);
+  factory MonitorAgentPending.fromJson(Map<String, dynamic> j) {
+    final id = j['id'];
+    if (id is! String) {
+      throw const FormatException('MonitorAgentPending missing id');
+    }
+    return MonitorAgentPending(
+      id: id,
+      kind: MonitorAgentAsk.of(j['kind']),
+      toolCallId: _strOr(j['toolCallId']),
+      title: _strOr(j['title']),
+      summary: _optStr(j['summary']),
+      command: _optStr(j['command']),
+      steps: switch (j['steps']) {
+        final List<Object?> raw => List.unmodifiable([
+          for (final s in raw)
+            if (s is Map) (text: _strOr(s['text']), command: _optStr(s['command'])),
+        ]),
+        _ => const [],
+      },
+      options: switch (j['options']) {
+        final List<Object?> raw => List.unmodifiable([
+          for (final o in raw)
+            if (o is Map) (label: _strOr(o['label']), hint: _optStr(o['hint'])),
+        ]),
+        _ => const [],
+      },
+      alternatives: switch (j['alternatives']) {
+        final List<Object?> raw => List.unmodifiable([
+          for (final a in raw)
+            if (a is String) a,
+        ]),
+        _ => const [],
+      },
+      confirmText: _optStr(j['confirmText']),
+      user: _optStr(j['user']),
+      allowRule: _optStr(j['allowRule']),
+      error: _optStr(j['error']),
+    );
+  }
 
-  final Map<String, dynamic> json;
+  static String _strOr(Object? raw) => raw is String ? raw : '';
+  static String? _optStr(Object? raw) => raw is String ? raw : null;
 
-  String get id => json['id'] as String;
+  final String id;
 
   /// `confirm` (a command, or a plan when [command] is null), `danger`,
   /// `sudo`, `clarify`, or `unknown`.
-  MonitorAgentAsk get kind => MonitorAgentAsk.of(json['kind']);
-  String get toolCallId => json['toolCallId'] as String? ?? '';
-  String get title => json['title'] as String? ?? '';
-  String? get summary => json['summary'] as String?;
-  String? get command => json['command'] as String?;
+  final MonitorAgentAsk kind;
+  final String toolCallId;
+  final String title;
+  final String? summary;
+  final String? command;
 
   /// A plan's steps: `text`, and the command when it has one.
-  List<({String text, String? command})> get steps => [
-    for (final s in json['steps'] as List? ?? const [])
-      if (s is Map) (text: s['text'] as String? ?? '', command: s['command'] as String?),
-  ];
+  final List<({String text, String? command})> steps;
 
   /// `clarify`'s choices.
-  List<({String label, String? hint})> get options => [
-    for (final o in json['options'] as List? ?? const [])
-      if (o is Map) (label: o['label'] as String? ?? '', hint: o['hint'] as String?),
-  ];
+  final List<({String label, String? hint})> options;
 
   /// `danger`'s safer commands.
-  List<String> get alternatives => [
-    for (final a in json['alternatives'] as List? ?? const [])
-      if (a is String) a,
-  ];
+  final List<String> alternatives;
 
   /// What `danger` asks to be typed: the machine's name.
-  String? get confirmText => json['confirmText'] as String?;
+  final String? confirmText;
 
   /// `sudo`'s system account.
-  String? get user => json['user'] as String?;
+  final String? user;
 
   /// The rule "always allow" would add; absent behind an ask rule.
-  String? get allowRule => json['allowRule'] as String?;
+  final String? allowRule;
 
   /// `wrongPassword` after a refused sudo password.
-  String? get error => json['error'] as String?;
+  final String? error;
 }
 
 /// The running command's output: lines tagged 1 (stdout) or 2 (stderr).

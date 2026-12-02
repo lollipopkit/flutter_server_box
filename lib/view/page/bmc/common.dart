@@ -45,8 +45,11 @@ String bmcFailureText(RedfishFailure failure, String? detail) =>
       RedfishFailure.closed => detail ?? libL10n.fail,
     };
 
-String bmcErrorText(Object e) =>
-    e is BmcError ? bmcFailureText(e.failure, e.detail) : '$e';
+String bmcErrorText(Object e) => switch (e) {
+  BmcWriteInProgressException() => l10n.bmcWriteInProgress,
+  BmcError() => bmcFailureText(e.failure, e.detail),
+  _ => '$e',
+};
 
 String bmcIntentText(PowerIntent intent) => switch (intent) {
   PowerIntent.on_ => l10n.bmcPowerOnAction,
@@ -200,7 +203,7 @@ extension BmcRun on BuildContext {
 
   /// As [bmcRun], for a change the service may take as a task: taken is not
   /// done, and saying so is the point.
-  Future<bool> bmcRunTask(Future<BmcPowerResult> Function() fn) => _bmcRun(fn);
+  Future<bool> bmcRunTask(Future<BmcWriteOutcome> Function() fn) => _bmcRun(fn);
 
   Future<bool> _bmcRun<T>(Future<T> Function() fn) async {
     final (result, err) = await showLoadingSheet(
@@ -212,8 +215,14 @@ extension BmcRun on BuildContext {
       Toast.error(libL10n.fail, body: bmcErrorText(err));
       return false;
     }
-    if (result is BmcPowerResult) {
-      return toastBmcPowerResult(result, confirmedText: libL10n.success);
+    if (result is BmcWriteOutcome) {
+      switch (result) {
+        case BmcWriteOutcome.applied:
+          Toast.success(libL10n.success);
+        case BmcWriteOutcome.queued:
+          Toast.warn(l10n.bmcPowerAccepted);
+      }
+      return true;
     }
     Toast.success(libL10n.success);
     return true;

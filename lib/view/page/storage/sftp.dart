@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/files.dart';
 import 'package:server_box/core/ssh/exec.dart';
+import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/file/backend/sftp_escalation.dart';
 import 'package:server_box/data/model/file/backend/sftp_sudo.dart';
 import 'package:server_box/data/model/file/backend/sftp_timeout.dart';
@@ -255,19 +256,14 @@ extension _Open on _SftpPageState {
         .read(serverProvider(spi.id).notifier)
         .ensureShellClient();
     _client = client;
-    bool rememberPwd() => Stores.setting.rememberPwdInMem.fetch();
     _sudoHelper = SftpSudoHelper(
       spi: spi,
       exec: SshExec(client).runSudo,
-      rememberPwd: rememberPwd,
+      knownPassword: () => SudoPassword.known(spi.id),
+      forgetPassword: () => SudoPassword.forget(spi.id),
       askPassword: () async {
         if (!mounted) return null;
-        return context.showPwdSheet(
-          title: l10n.trySudo,
-          label: spi.ssh?.user,
-          id: '${spi.id}_sftp_sudo',
-          remember: rememberPwd(),
-        );
+        return SudoPassword.ask(context, spi.id, label: spi.ssh?.user);
       },
     );
     _escalation = _SudoEscalation(
@@ -611,12 +607,31 @@ extension _Edit on _SftpPageState {
       return;
     }
 
-    final size = await _sizeFor(entry, remotePath, useSudo: useSudo);
+    String? sudoPassword;
+    if (useSudo) {
+      sudoPassword = await _sudoHelper.ensurePassword();
+      if (sudoPassword == null || !mounted) return;
+    }
+
+    final size = await _sizeFor(
+      entry,
+      remotePath,
+      useSudo: useSudo,
+      password: sudoPassword,
+      onPasswordAccepted: (pwd) => sudoPassword = pwd,
+    );
     if (size == null || !mounted) return;
     if (!fitsEditor(entry.name, size)) return;
 
     final localPath = serverLocalPath(_spi.id, remotePath);
-    if (!await _fetch(remotePath, localPath, useSudo: useSudo)) return;
+    if (!await _fetch(
+      remotePath,
+      localPath,
+      useSudo: useSudo,
+      password: sudoPassword,
+    )) {
+      return;
+    }
     if (!mounted) return;
 
     await EditorPage.route.go(
@@ -634,6 +649,8 @@ extension _Edit on _SftpPageState {
     FileEntry entry,
     String remotePath, {
     required bool useSudo,
+    String? password,
+    void Function(String password)? onPasswordAccepted,
   }) async {
     if (!useSudo) {
       // A link's listed size is the link's own, not its target's.
@@ -653,10 +670,14 @@ extension _Edit on _SftpPageState {
       }
       return err == null ? size : null;
     }
-    final pwd = await _sudoHelper.ensurePassword();
+    final pwd = password ?? await _sudoHelper.ensurePassword();
     if (pwd == null || !mounted) return null;
     final (size, err) = await context.showLoadingSheet(
-      fn: () => _sudoHelper.getFileSize(remotePath, password: pwd),
+      fn: () => _sudoHelper.getFileSize(
+        remotePath,
+        password: pwd,
+        onPasswordAccepted: onPasswordAccepted,
+      ),
     );
     return err == null ? size : null;
   }
@@ -665,9 +686,10 @@ extension _Edit on _SftpPageState {
     String remotePath,
     String localPath, {
     required bool useSudo,
+    String? password,
   }) async {
     if (useSudo) {
-      final pwd = await _sudoHelper.ensurePassword();
+      final pwd = password ?? await _sudoHelper.ensurePassword();
       if (pwd == null || !mounted) return false;
       final (_, err) = await context.showLoadingSheet(
         fn: () async {

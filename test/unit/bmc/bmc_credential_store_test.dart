@@ -59,7 +59,7 @@ void main() {
     targets.put(targetOn('1', 'https://10.0.0.9'));
     targets.put(targetOn('2', 'https://10.0.0.10'));
 
-    creds.update(rackA, rackA.copyWith(pwd: 'rotated'));
+    creds.update(rackA, rackA.copyWith(pwd: () => 'rotated'));
     creds.invalidate();
 
     expect(creds.fetchOneRaw('cred-1')!.pwd, 'rotated');
@@ -89,7 +89,7 @@ void main() {
 
   test('clearing the password is stored, not read as unchanged', () {
     creds.put(rackA);
-    creds.update(rackA, rackA.copyWith(pwd: null));
+    creds.update(rackA, rackA.copyWith(pwd: () => null));
     creds.invalidate();
     expect(creds.fetchOneRaw('cred-1')!.pwd, isNull);
   });

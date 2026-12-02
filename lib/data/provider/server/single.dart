@@ -346,14 +346,12 @@ class ServerNotifier extends _$ServerNotifier
       diskSmart: source.diskSmart.toList(),
       diskSmartAt: source.diskSmartAt,
       err: setErr ? err : source.err,
-      nvidia: source.nvidia?.toList(),
       gpus: source.gpus.toList(),
       // Shared, unlike the rolling values above. It is append-only, so a
       // reader never sees it torn, and copying three hundred samples across
       // ten series every refresh would buy nothing.
       history: source.history,
     );
-    status.amd = source.amd?.toList();
     status.diskUsage = source.diskUsage;
     status.blockDevices = source.blockDevices;
     status.swapAreas = source.swapAreas;

@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/route.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/service.dart';
 import 'package:server_box/data/provider/services.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
@@ -23,7 +22,7 @@ final class _Fixed extends ServicesNotifier {
   final ServicesState _state;
 
   @override
-  ServicesState build(Spi spi) => _state;
+  ServicesState build(String serverId) => _state;
 
   @override
   Future<void> refresh() async {}
@@ -100,7 +99,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          servicesProvider(spi).overrideWith(
+          servicesProvider(spi.id).overrideWith(
             () => _Fixed(
               ServicesState(
                 units: _units,

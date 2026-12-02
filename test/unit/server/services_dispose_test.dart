@@ -1,11 +1,8 @@
 /// Listing units for a page that has already gone.
 ///
-/// `servicesProvider` is keyed by the whole `Spi`, so saving a server edit
-/// makes a *different* provider and disposes this one — while the listing
-/// started before the edit is still in flight. Writing `state` then throws
-/// `UnmountedRefException` out of a future nobody awaits, which reaches the
-/// zone handler and is reported as a crash: it was, from a device that had
-/// saved the same server's editor twice in ten seconds.
+/// If the provider is disposed while a listing is still in flight, writing
+/// `state` after an `await` would throw `UnmountedRefException` out of an
+/// unawaited future and reach the zone handler as a crash.
 ///
 /// Nothing in the page can see this. The listing is correct, the failure is in
 /// what happens to it afterwards, and the exception names Riverpod rather than
@@ -68,7 +65,7 @@ void main() {
     // The listing succeeds — this is the ordinary path, arriving late.
     final gate = Completer<void>();
     final container = containerWith(_GatedExec(gate.future));
-    final pending = container.read(servicesProvider(spi).notifier).refresh();
+    final pending = container.read(servicesProvider(sid).notifier).refresh();
 
     // Far enough in to be waiting on the probe.
     await Future<void>.delayed(Duration.zero);
@@ -83,7 +80,7 @@ void main() {
     // off, or the credentials were what the user was editing — and its handler
     // writes `state` as well.
     final container = containerWith(null);
-    final pending = container.read(servicesProvider(spi).notifier).refresh();
+    final pending = container.read(servicesProvider(sid).notifier).refresh();
 
     container.dispose();
 
@@ -94,11 +91,11 @@ void main() {
     // The guards must not have turned the ordinary path into a no-op.
     final container = containerWith(_GatedExec(Future.value()));
     addTearDown(container.dispose);
-    final notifier = container.read(servicesProvider(spi).notifier);
+    final notifier = container.read(servicesProvider(sid).notifier);
 
     await notifier.refresh();
 
-    final state = container.read(servicesProvider(spi));
+    final state = container.read(servicesProvider(sid));
     expect(state.isBusy, isFalse);
     // Nothing on the far side answers the probe, so this is the "no init system
     // found" answer rather than a list of units — what matters here is that an

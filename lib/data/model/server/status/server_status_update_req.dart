@@ -3,7 +3,6 @@ import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/app/scripts/script_consts.dart';
 import 'package:server_box/data/model/server/block_device.dart';
 import 'package:server_box/data/model/server/server.dart';
-import 'package:server_box/data/model/server/status/amd.dart';
 import 'package:server_box/data/model/server/status/battery.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
@@ -12,7 +11,6 @@ import 'package:server_box/data/model/server/status/disk_smart.dart';
 import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
-import 'package:server_box/data/model/server/status/nvdia.dart';
 import 'package:server_box/data/model/server/status/sensors.dart';
 import 'package:server_box/data/model/server/status/swap_area.dart';
 import 'package:server_box/data/model/server/status/temp.dart';
@@ -72,8 +70,6 @@ Future<ServerStatus> getStatus(ServerStatusUpdateReq req) async {
   _apply(ss, 'diskio', () => _applyDiskIO(ss, status, req.system, time));
   _apply(ss, 'battery', () => _applyBatteries(ss, status));
   _apply(ss, 'sensors', () => _applySensors(ss, status));
-  _apply(ss, 'nvidia', () => _applyNvidia(ss, status));
-  _apply(ss, 'amd', () => _applyAmd(ss, status));
   _apply(ss, 'gpus', () => _applyGpus(ss, status));
   _apply(ss, 'smart', () => _applySmart(ss, status));
   // Taken from what the script printed, not from a list the app holds: the
@@ -183,8 +179,27 @@ void _noteFailedSections(
   check(const ['battery'], const ['battery'], status.batteries.isNotEmpty);
   check(const ['sensors'], const ['sensors'], status.sensors.isNotEmpty);
   check(const ['gpu'], const ['gpus'], status.gpus.isNotEmpty);
-  check(const ['nvidia'], const ['nvidia'], status.nvidia.isNotEmpty);
+  final nvidiaRaw = raw['nvidia']?.trim() ?? '';
+  if (!_isMissingNvidia(nvidiaRaw)) {
+    check(
+      const ['nvidia'],
+      const ['nvidia'],
+      status.gpus.any((g) => g.vendor.toLowerCase() == 'nvidia'),
+    );
+  }
   check(const ['diskSmart'], const ['smart'], status.diskSmart.isNotEmpty);
+}
+
+/// Whether `nvidia` probe output indicates no NVIDIA GPU, driver, or
+/// `nvidia-smi` binary is present rather than a real probe failure.
+bool _isMissingNvidia(String output) {
+  if (output.isEmpty) return true;
+  final lower = output.toLowerCase();
+  return lower.contains('nvidia driver not found') ||
+      lower.contains('command not found') ||
+      lower.contains('nvidia-smi: not found') ||
+      lower.contains('not recognized') ||
+      lower.contains('no devices were found');
 }
 
 void _apply(ServerStatus ss, String section, void Function() fn) {
@@ -467,45 +482,6 @@ void _applySensors(ServerStatus ss, ffi.StatusReport status) {
       ..clear()
       ..addAll(sensors);
   }
-}
-
-void _applyNvidia(ServerStatus ss, ffi.StatusReport status) {
-  ss.nvidia = [
-    for (final g in status.nvidia)
-      NvidiaSmiItem(
-        name: g.name,
-        temp: g.temp,
-        power: g.power,
-        percent: g.percent,
-        fanSpeed: g.fanSpeed,
-        memory: switch (g.memory) {
-          null => null,
-          final m => NvidiaSmiMem(m.total, m.used, m.unit, [
-            for (final p in m.processes) NvidiaSmiMemProcess(p.pid, p.name, p.memory),
-          ]),
-        },
-      ),
-  ];
-}
-
-void _applyAmd(ServerStatus ss, ffi.StatusReport status) {
-  ss.amd = [
-    for (final g in status.amd)
-      AmdSmiItem(
-        name: g.name,
-        temp: g.temp,
-        power: g.power,
-        utilization: g.utilization,
-        fanSpeed: g.fanSpeed,
-        clockSpeed: g.clockSpeed,
-        memory: switch (g.memory) {
-          null => null,
-          final m => AmdSmiMem(m.total, m.used, m.unit, [
-            for (final p in m.processes) AmdSmiMemProcess(p.pid, p.name, p.memory),
-          ]),
-        },
-      ),
-  ];
 }
 
 void _applyGpus(ServerStatus ss, ffi.StatusReport status) {

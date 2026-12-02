@@ -329,7 +329,7 @@ void main() {
       expect(state.signedIn, isTrue);
       expect(state.hasAlert(2), isTrue);
       expect(state.hasAlert(1), isFalse);
-      expect(state.copyWith(userId: null).signedIn, isFalse);
+      expect(state.copyWith(userId: () => null).signedIn, isFalse);
     });
   });
 }

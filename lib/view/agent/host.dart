@@ -33,22 +33,17 @@ abstract final class LlmHost {
   ///
   /// [directory], [credentials] and [externalLibrary] are for tests, as in
   /// [Llm.init].
-  static Future<void> init(
-    ProviderContainer container, {
+  static Future<void> init({
     @visibleForTesting String? directory,
     @visibleForTesting Uint8List? key,
     @visibleForTesting LlmCredentials? credentials,
     @visibleForTesting ExternalLibrary? externalLibrary,
     @visibleForTesting Map<String, String> Function()? environment,
   }) async {
-    if (AppContainer.maybeContainer == null) {
-      AppContainer.container = container;
-    } else {
-      assert(
-        identical(AppContainer.maybeContainer, container),
-        'LlmHost.init called with a different ProviderContainer than AppContainer',
-      );
-    }
+    assert(
+      AppContainer.maybeContainer != null,
+      'AppContainer must be bound before LlmHost.init',
+    );
     // TODO: remove once no install has it: the switch the modes replaced.
     Stores.setting.remove('agentAutoRunSafe', updateLastUpdateTsOnRemove: false);
     _configure();
@@ -98,7 +93,7 @@ abstract final class LlmHost {
     if (LlmStores.tool.enabled.get()) unawaited(McpTools.connectStored());
     // The app-wide Agent's instructions list the servers: a server added,
     // renamed or connected is in the next open chat's prompt.
-    container.listen(
+    AppContainer.container.listen(
       serversProvider.select((s) => (s.serverOrder, s.servers)),
       (_, _) => Chats.reconfigureSoon(),
     );

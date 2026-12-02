@@ -371,8 +371,22 @@ class Workspaces extends _$Workspaces {
 /// The saved layouts.
 @Riverpod(keepAlive: true)
 class WorkspaceTemplates extends _$WorkspaceTemplates {
+  var _writing = false;
+
   @override
   List<WsTemplate> build() {
+    final listenable = Stores.setting.workspaceTemplates.listenable();
+    void onChanged() {
+      if (_writing || !ref.mounted) return;
+      state = _read();
+    }
+
+    listenable.addListener(onChanged);
+    ref.onDispose(() => listenable.removeListener(onChanged));
+    return _read();
+  }
+
+  static List<WsTemplate> _read() {
     final raw = Stores.setting.workspaceTemplates.fetch();
     if (raw.isEmpty) return _defaults();
     try {
@@ -427,9 +441,14 @@ class WorkspaceTemplates extends _$WorkspaceTemplates {
   ];
 
   void _save() {
-    Stores.setting.workspaceTemplates.put(
-      jsonEncode([for (final t in state) t.toJson()]),
-    );
+    _writing = true;
+    try {
+      Stores.setting.workspaceTemplates.put(
+        jsonEncode([for (final t in state) t.toJson()]),
+      );
+    } finally {
+      _writing = false;
+    }
   }
 
   /// [ws]'s layout saved as a template named [name]; null for an empty one.

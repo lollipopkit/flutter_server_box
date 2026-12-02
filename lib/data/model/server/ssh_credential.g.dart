@@ -16,7 +16,6 @@ SshCredential _$SshCredentialFromJson(Map<String, dynamic> json) =>
       keyIds: (json['keyIds'] as List<dynamic>?)
           ?.map((e) => e as String)
           .toList(),
-      keyPath: json['keyPath'] as String?,
       identityFiles: (json['identityFiles'] as List<dynamic>?)
           ?.map((e) => e as String)
           .toList(),
@@ -24,7 +23,6 @@ SshCredential _$SshCredentialFromJson(Map<String, dynamic> json) =>
       forwardAgent: json['forwardAgent'] as bool? ?? false,
       controlPath: json['controlPath'] as String?,
       alterUrl: json['alterUrl'] as String?,
-      jumpId: json['jumpId'] as String?,
       jumpIds: (json['jumpIds'] as List<dynamic>?)
           ?.map((e) => e as String)
           .toList(),

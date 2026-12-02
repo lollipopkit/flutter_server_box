@@ -16,7 +16,7 @@ final class ServicesNotifierProvider
     extends $NotifierProvider<ServicesNotifier, ServicesState> {
   ServicesNotifierProvider._({
     required ServicesNotifierFamily super.from,
-    required Spi super.argument,
+    required String super.argument,
   }) : super(
          retry: null,
          name: r'servicesProvider',
@@ -58,7 +58,7 @@ final class ServicesNotifierProvider
   }
 }
 
-String _$servicesNotifierHash() => r'568a6aa4342564564fb6359ee2faaf4e2dc7ecde';
+String _$servicesNotifierHash() => r'43e639303a6327d4ea16553ca2aeb30311cc148d';
 
 final class ServicesNotifierFamily extends $Family
     with
@@ -67,7 +67,7 @@ final class ServicesNotifierFamily extends $Family
           ServicesState,
           ServicesState,
           ServicesState,
-          Spi
+          String
         > {
   ServicesNotifierFamily._()
     : super(
@@ -78,18 +78,18 @@ final class ServicesNotifierFamily extends $Family
         isAutoDispose: true,
       );
 
-  ServicesNotifierProvider call(Spi spi) =>
-      ServicesNotifierProvider._(argument: spi, from: this);
+  ServicesNotifierProvider call(String serverId) =>
+      ServicesNotifierProvider._(argument: serverId, from: this);
 
   @override
   String toString() => r'servicesProvider';
 }
 
 abstract class _$ServicesNotifier extends $Notifier<ServicesState> {
-  late final _$args = ref.$arg as Spi;
-  Spi get spi => _$args;
+  late final _$args = ref.$arg as String;
+  String get serverId => _$args;
 
-  ServicesState build(Spi spi);
+  ServicesState build(String serverId);
   @$mustCallSuper
   @override
   WhenComplete runBuild() {

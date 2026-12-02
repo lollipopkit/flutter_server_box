@@ -629,6 +629,9 @@ List<DetailMetric> serverDetailMetrics(
         series: [HistorySeries(m.label, ChartPalette.accent, w.gpu)],
       ),
     );
+  } else if (_sectionErr(ss, ServerMetricKind.gpu) ?? ss.sectionErrs['nvidia']
+      case final err?) {
+    views.add(_failedMetric(ServerMetricKind.gpu, err));
   }
 
   if (base[ServerMetricKind.temp] case final m?) {

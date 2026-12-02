@@ -31,8 +31,6 @@ abstract class ServersState with _$ServersState {
     @Default([]) List<String> serverOrder,
     @Default(<String>{}) Set<String> tags,
     @Default(<String>{}) Set<String> manualDisconnectedIds,
-    // TODO: remove unused field next time freezed codegen is run on all.dart.
-    Timer? autoRefreshTimer,
   }) = _ServersState;
 }
 
@@ -127,7 +125,7 @@ class ServersNotifier extends _$ServersNotifier {
     return tags;
   }
 
-  Future<void> _clearSudoPasswordOverrideBestEffort(String id) async {
+  void _clearSudoPasswordOverrideBestEffort(String id) {
     SudoPassword.forget(id);
     try {
       SudoPassword.unsave(id);
@@ -210,7 +208,7 @@ class ServersNotifier extends _$ServersNotifier {
     final deleting = state.servers[id];
     if (deleting == null) return;
     // Keep both surfaces from minting while local cleanup still needs the row.
-    unawaited(WatchSync.instance.revokeServer(deleting));
+    WatchSync.instance.revokeServer(deleting);
     final lifecycle = ref.read(serverLifecycleProvider);
     final finishLifecycleDeletion = lifecycle.beginDelete(id);
     final finishWidgetDeletion = WidgetSync.instance.beginServerDeletion(deleting);
@@ -245,7 +243,7 @@ class ServersNotifier extends _$ServersNotifier {
       tags: newTags,
       manualDisconnectedIds: newManualDisconnected,
     );
-    await _clearSudoPasswordOverrideBestEffort(id);
+    _clearSudoPasswordOverrideBestEffort(id);
 
     // Now that the row is gone, so the rebuilt lists cannot contain it.
     // Not waited for: on iOS/Android `push` talks to remaining monitor agents
@@ -386,7 +384,7 @@ class ServersNotifier extends _$ServersNotifier {
         }
 
         TermSessionManager.remove(TermSessionManager.statusSessionId(old.id));
-        await _clearSudoPasswordOverrideBestEffort(old.id);
+        _clearSudoPasswordOverrideBestEffort(old.id);
       } else {
         // The login may be another account now, whose sudo password the one
         // typed this session is not.

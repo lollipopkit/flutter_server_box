@@ -2,8 +2,6 @@ import 'package:json_annotation/json_annotation.dart';
 
 part 'private_key_info.g.dart';
 
-const _unset = Object();
-
 @JsonSerializable()
 class PrivateKeyInfo {
   /// Generated, and what `SshCredential.keyId` points at.
@@ -52,12 +50,12 @@ class PrivateKeyInfo {
     String? id,
     String? name,
     String? key,
-    Object? comment = _unset,
+    String? Function()? comment,
   }) => PrivateKeyInfo(
     id: id ?? this.id,
     name: name ?? this.name,
     key: key ?? this.key,
-    comment: identical(comment, _unset) ? this.comment : comment as String?,
+    comment: comment != null ? comment() : this.comment,
   );
 
   String? get type {
