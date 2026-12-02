@@ -32,12 +32,14 @@ import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/model/server/wol_cfg.dart';
 import 'package:server_box/data/provider/bmc/bmc_credential.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
+import 'package:server_box/data/provider/server/ssh_proxy.dart';
 import 'package:server_box/data/res/url.dart';
 import 'package:server_box/data/store/bmc_target.dart';
 import 'package:server_box/data/store/entity_store.dart';
@@ -46,6 +48,7 @@ import 'package:server_box/src/rust/api/bmc.dart';
 import 'package:server_box/view/page/bmc/credential/edit.dart';
 import 'package:server_box/view/page/private_key/edit.dart';
 import 'package:server_box/view/page/server/custom_cmds.dart';
+import 'package:server_box/view/page/ssh/proxy/edit.dart';
 import 'package:server_box/view/widget/cert_sheet.dart';
 import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/ssh_discovery/view.dart';
@@ -60,6 +63,8 @@ enum ServerEditSection {
   /// Gets the local API address when nothing is configured yet.
   pve,
 }
+
+enum _SshRouteMode { direct, jump, proxy, command }
 
 /// What a new server's form starts with, from outside the app. Nothing
 /// secret: see `AddServerLink`.
@@ -98,7 +103,7 @@ class ServerEditPage extends ConsumerStatefulWidget {
 
 class _ServerEditPageState extends ConsumerState<ServerEditPage>
     with AfterLayoutMixin {
-  late final spi = widget.args?.spi;
+  late Spi? spi = widget.args?.spi;
   late final String _serverId;
   final _nameController = TextEditingController();
   final _ipController = TextEditingController();
@@ -197,7 +202,9 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
   final _forwardAgent = ValueNotifier(false);
   final _identityAgentCtrl = TextEditingController();
   final _autoConnect = ValueNotifier(true);
+  final _routeMode = ValueNotifier<_SshRouteMode>(_SshRouteMode.direct);
   final _jumpServers = <String>[].vn;
+  final _proxyId = ValueNotifier<String?>(null);
 
   /// Whether this device has a discovery source at all.
   late final _discoverable = availableSshDiscoveries().then(
@@ -334,7 +341,9 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
     _forwardAgent.dispose();
     _identityAgentCtrl.dispose();
     _autoConnect.dispose();
+    _routeMode.dispose();
     _jumpServers.dispose();
+    _proxyId.dispose();
     _monitorCert.dispose();
     _monitorAllowInsecure.dispose();
     _useSsh.dispose();

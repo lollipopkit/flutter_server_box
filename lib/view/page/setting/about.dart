@@ -36,11 +36,12 @@ final class _AppAboutPageState extends State<AppAboutPage>
             style: UIs.text15,
           ),
           UIs.height13,
-          SizedBox(
-            height: 77,
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 7),
-              scrollDirection: Axis.horizontal,
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 7),
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 11,
+              runSpacing: 9,
               children: <Widget>[
                 Btn.elevated(
                   icon: const Icon(Icons.feedback),
@@ -62,7 +63,7 @@ final class _AppAboutPageState extends State<AppAboutPage>
                   text: l10n.sponsor,
                   onTap: () => _sponsorUrl.launchUrl(),
                 ),
-              ].joinWith(UIs.width13),
+              ],
             ),
           ),
           UIs.height13,

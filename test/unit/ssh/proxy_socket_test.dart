@@ -1,0 +1,593 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/ssh/proxy_socket.dart';
+import 'package:server_box/core/ssh/socks5.dart';
+import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/server/ssh_proxy.dart';
+
+Future<Uint8List> _readExact(StreamIterator<Uint8List> it, List<int> buf, int n) async {
+  while (buf.length < n) {
+    if (!await it.moveNext()) {
+      throw StateError('Unexpected EOF while waiting for $n bytes');
+    }
+    buf.addAll(it.current);
+  }
+  final out = Uint8List.fromList(buf.sublist(0, n));
+  buf.removeRange(0, n);
+  return out;
+}
+
+void main() {
+  group('SshProxy.tryParseUri', () {
+    test('parses socks5, socks5h and http URIs with optional credentials and IPv6', () {
+      final s5 = SshProxy.tryParseUri('socks5://alice:s%3Acret@proxy.example.com:1081');
+      expect(s5, isNotNull);
+      expect(s5!.type, SshProxyType.socks5);
+      expect(s5.host, 'proxy.example.com');
+      expect(s5.port, 1081);
+      expect(s5.user, 'alice');
+      expect(s5.pwd, 's:cret');
+
+      final s5h = SshProxy.tryParseUri('socks5h://[::1]');
+      expect(s5h, isNotNull);
+      expect(s5h!.type, SshProxyType.socks5);
+      expect(s5h.host, '::1');
+      expect(s5h.port, 1080);
+      expect(s5h.user, isNull);
+      expect(s5h.pwd, isNull);
+
+      final http = SshProxy.tryParseUri('http://10.0.0.2');
+      expect(http, isNotNull);
+      expect(http!.type, SshProxyType.http);
+      expect(http.host, '10.0.0.2');
+      expect(http.port, 8080);
+
+      expect(SshProxy.tryParseUri('ftp://10.0.0.2:21'), isNull);
+      expect(SshProxy.tryParseUri('127.0.0.1:1080'), isNull);
+      expect(
+        SshProxy.tryParseUri('socks5://alice:100%@127.0.0.1:1080')?.pwd,
+        '100%',
+      );
+      expect(
+        SshProxy.tryParseUri('socks5://alice:%ZZ@127.0.0.1:1080')?.pwd,
+        '%ZZ',
+      );
+      expect(SshProxy.tryParseUri('socks5://127.0.0.1:70000'), isNull);
+
+      expect(SshProxy.isValidHost('127.0.0.1'), isTrue);
+      expect(SshProxy.isValidHost('::1'), isTrue);
+      expect(SshProxy.isValidHost('[2001:db8::1]'), isTrue);
+      expect(SshProxy.isValidHost('proxy.example.com'), isTrue);
+      expect(SshProxy.isValidHost('foo:8080'), isFalse);
+      expect(SshProxy.isValidHost('[::1]:80'), isFalse);
+      expect(SshProxy.isValidHost('host/path'), isFalse);
+      expect(SshProxy.isValidHost('host\r\nX: 1'), isFalse);
+    });
+  });
+
+  group('SocketHead.takeUntil', () {
+    test('matches delimiter split across chunks without consuming trailing bytes', () async {
+      final controller = StreamController<List<int>>();
+      final head = SocketHead(controller.stream);
+
+      final future = head.takeUntil(const [0x0D, 0x0A, 0x0D, 0x0A], maxBytes: 1024);
+      controller.add(utf8.encode('HTTP/1.1 200 OK\r\n'));
+      controller.add(utf8.encode('X-Test: 1\r'));
+      controller.add(utf8.encode('\n\r\nSSH-2.0-OpenSSH_9.9\r\n'));
+      unawaited(controller.close());
+
+      final header = await future;
+      expect(utf8.decode(header), 'HTTP/1.1 200 OK\r\nX-Test: 1\r\n\r\n');
+
+      final remaining = await head.rest().expand((e) => e).toList();
+      expect(utf8.decode(remaining), 'SSH-2.0-OpenSSH_9.9\r\n');
+    });
+
+    test('fails when maxBytes is exceeded without finding delimiter', () async {
+      final controller = StreamController<List<int>>();
+      final head = SocketHead(controller.stream);
+
+      final future = head.takeUntil(const [0x0D, 0x0A], maxBytes: 8);
+      controller.add(utf8.encode('1234567890'));
+      await expectLater(future, throwsA(isA<FormatException>()));
+      await head.cancel();
+      await controller.close();
+    });
+  });
+
+  group('ProxySocket SOCKS5', () {
+    test('completes no-auth domain CONNECT and preserves trailing SSH banner', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+
+      final received = Completer<({int atyp, String host, int port, String payload})>();
+      unawaited(() async {
+        final client = await server.first;
+        final it = StreamIterator(client);
+        final buf = <int>[];
+        try {
+          final greeting = await _readExact(it, buf, 3);
+          expect(greeting, [0x05, 0x01, 0x00]);
+          client.add(const [0x05, 0x00]);
+          await client.flush();
+
+          final reqHead = await _readExact(it, buf, 4);
+          expect(reqHead.sublist(0, 3), [0x05, 0x01, 0x00]);
+          final atyp = reqHead[3];
+          expect(atyp, 0x03);
+          final len = (await _readExact(it, buf, 1))[0];
+          final hostBytes = await _readExact(it, buf, len);
+          final portBytes = await _readExact(it, buf, 2);
+          final port = (portBytes[0] << 8) | portBytes[1];
+
+          // Reply with domain BND.ADDR and immediately append SSH banner bytes
+          // in the same write to verify exact framing.
+          final bndDomain = utf8.encode('gw.local');
+          client.add([
+            0x05,
+            0x00,
+            0x00,
+            0x03,
+            bndDomain.length,
+            ...bndDomain,
+            0x00,
+            0x16,
+            ...utf8.encode('SSH-2.0-OpenSSH_9.9\r\n'),
+          ]);
+          await client.flush();
+
+          final clientMsg = await _readExact(it, buf, 5);
+          received.complete((
+            atyp: atyp,
+            host: utf8.decode(hostBytes),
+            port: port,
+            payload: utf8.decode(clientMsg),
+          ));
+        } finally {
+          await it.cancel();
+          client.destroy();
+        }
+      }());
+
+      final sock = await ProxySocket.connect(
+        proxy: SshProxy(
+          id: 'p1',
+          name: 's5',
+          type: SshProxyType.socks5,
+          host: InternetAddress.loopbackIPv4.address,
+          port: server.port,
+        ),
+        host: 'internal.example.test',
+        port: 2222,
+        timeout: const Duration(seconds: 5),
+      );
+      addTearDown(sock.destroy);
+
+      final firstChunk = await sock.stream.first;
+      expect(utf8.decode(firstChunk), 'SSH-2.0-OpenSSH_9.9\r\n');
+
+      sock.sink.add(utf8.encode('hello'));
+      await sock.flush();
+
+      final r = await received.future;
+      expect(r.atyp, 0x03);
+      expect(r.host, 'internal.example.test');
+      expect(r.port, 2222);
+      expect(r.payload, 'hello');
+    });
+
+    test('completes RFC 1929 username/password auth and IPv6 target CONNECT', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+
+      unawaited(() async {
+        final client = await server.first;
+        final it = StreamIterator(client);
+        final buf = <int>[];
+        try {
+          final greeting = await _readExact(it, buf, 4);
+          expect(greeting, [0x05, 0x02, 0x00, 0x02]);
+          client.add(const [0x05, 0x02]);
+          await client.flush();
+
+          final authVer = (await _readExact(it, buf, 1))[0];
+          expect(authVer, 0x01);
+          final uLen = (await _readExact(it, buf, 1))[0];
+          final user = utf8.decode(await _readExact(it, buf, uLen));
+          final pLen = (await _readExact(it, buf, 1))[0];
+          final pwd = utf8.decode(await _readExact(it, buf, pLen));
+          expect(user, 'bob');
+          expect(pwd, 's3cr3t');
+
+          client.add(const [0x01, 0x00]);
+          await client.flush();
+
+          final reqHead = await _readExact(it, buf, 4);
+          expect(reqHead, [0x05, 0x01, 0x00, 0x04]);
+          final ip6 = await _readExact(it, buf, 16);
+          expect(ip6, InternetAddress('2001:db8::1').rawAddress);
+          final portBytes = await _readExact(it, buf, 2);
+          expect((portBytes[0] << 8) | portBytes[1], 22);
+
+          // IPv6 BND.ADDR reply + banner
+          client.add([
+            0x05,
+            0x00,
+            0x00,
+            0x04,
+            ...List<int>.filled(16, 0),
+            0x00,
+            0x00,
+            ...utf8.encode('BANNER'),
+          ]);
+          await client.flush();
+        } finally {
+          await it.cancel();
+          client.destroy();
+        }
+      }());
+
+      final sock = await ProxySocket.connect(
+        proxy: SshProxy(
+          id: 'p1',
+          name: 's5-auth',
+          type: SshProxyType.socks5,
+          host: InternetAddress.loopbackIPv4.address,
+          port: server.port,
+          user: 'bob',
+          pwd: 's3cr3t',
+        ),
+        host: '[2001:db8::1]',
+        port: 22,
+      );
+      addTearDown(sock.destroy);
+
+      final data = await sock.stream.first;
+      expect(utf8.decode(data), 'BANNER');
+    });
+
+    test('rejects failed RFC 1929 auth with SSHErrType.auth', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+
+      unawaited(() async {
+        final client = await server.first;
+        final it = StreamIterator(client);
+        final buf = <int>[];
+        try {
+          await _readExact(it, buf, 4);
+          client.add(const [0x05, 0x02]);
+          await client.flush();
+          await _readExact(it, buf, 1);
+          final uLen = (await _readExact(it, buf, 1))[0];
+          await _readExact(it, buf, uLen);
+          final pLen = (await _readExact(it, buf, 1))[0];
+          await _readExact(it, buf, pLen);
+          client.add(const [0x01, 0x01]);
+          await client.flush();
+        } finally {
+          await it.cancel();
+          client.destroy();
+        }
+      }());
+
+      await expectLater(
+        ProxySocket.connect(
+          proxy: SshProxy(
+            id: 'p1',
+            name: 's5',
+            host: InternetAddress.loopbackIPv4.address,
+            port: server.port,
+            user: 'bob',
+            pwd: 'wrong',
+          ),
+          host: '10.0.0.1',
+          port: 22,
+        ),
+        throwsA(
+          isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth),
+        ),
+      );
+    });
+
+    test('maps SOCKS5 error reply code to descriptive SSHErr', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+
+      unawaited(() async {
+        final client = await server.first;
+        final it = StreamIterator(client);
+        final buf = <int>[];
+        try {
+          await _readExact(it, buf, 3);
+          client.add(const [0x05, 0x00]);
+          await client.flush();
+          await _readExact(it, buf, 4 + 4 + 2);
+          client.add(const [0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0]);
+          await client.flush();
+        } finally {
+          await it.cancel();
+          client.destroy();
+        }
+      }());
+
+      await expectLater(
+        ProxySocket.connect(
+          proxy: SshProxy(
+            id: 'p1',
+            name: 's5',
+            host: InternetAddress.loopbackIPv4.address,
+            port: server.port,
+          ),
+          host: '10.0.0.1',
+          port: 22,
+        ),
+        throwsA(
+          isA<SSHErr>().having(
+            (e) => e.message,
+            'message',
+            contains('connection refused'),
+          ),
+        ),
+      );
+    });
+
+    test('rejects 0xFF, unrequested 0x02 auth, and >255 byte credentials', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+
+      final replies = [
+        const [0x05, 0xFF],
+        const [0x05, 0x02],
+      ];
+      var idx = 0;
+      final sub = server.listen((client) async {
+        final it = StreamIterator(client);
+        final buf = <int>[];
+        try {
+          await _readExact(it, buf, 3);
+          client.add(replies[idx++]);
+          await client.flush();
+        } finally {
+          await it.cancel();
+          client.destroy();
+        }
+      });
+      addTearDown(sub.cancel);
+
+      final proxy = SshProxy(
+        id: 'p1',
+        name: 's5',
+        host: InternetAddress.loopbackIPv4.address,
+        port: server.port,
+      );
+
+      await expectLater(
+        ProxySocket.connect(proxy: proxy, host: '10.0.0.1', port: 22),
+        throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
+      );
+      await expectLater(
+        ProxySocket.connect(proxy: proxy, host: '10.0.0.1', port: 22),
+        throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.connect)),
+      );
+      await expectLater(
+        ProxySocket.connect(
+          proxy: proxy.copyWith(user: () => 'a' * 256),
+          host: '10.0.0.1',
+          port: 22,
+        ),
+        throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
+      );
+    });
+  });
+
+  group('ProxySocket HTTP CONNECT', () {
+    test('sends Basic auth, parses 200 response and preserves trailing banner', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+
+      final reqCompleter = Completer<String>();
+      unawaited(() async {
+        final client = await server.first;
+        final head = SocketHead(client);
+        try {
+          final raw = await head.takeUntil(const [13, 10, 13, 10], maxBytes: 4096);
+          reqCompleter.complete(utf8.decode(raw));
+          client.add(
+            utf8.encode(
+              'HTTP/1.1 200 Connection Established\r\n'
+              'Proxy-Agent: test\r\n'
+              '\r\n'
+              'SSH-2.0-test\r\n',
+            ),
+          );
+          await client.flush();
+        } finally {
+          await head.cancel();
+          client.destroy();
+        }
+      }());
+
+      final sock = await ProxySocket.connect(
+        proxy: SshProxy(
+          id: 'p2',
+          name: 'corp',
+          type: SshProxyType.http,
+          host: InternetAddress.loopbackIPv4.address,
+          port: server.port,
+          user: 'alice',
+          pwd: 'pw',
+        ),
+        host: '2001:db8::2',
+        port: 2200,
+      );
+      addTearDown(sock.destroy);
+
+      final req = await reqCompleter.future;
+      expect(req, contains('CONNECT [2001:db8::2]:2200 HTTP/1.1\r\n'));
+      expect(req, contains('Host: [2001:db8::2]:2200\r\n'));
+      expect(
+        req,
+        contains(
+          'Proxy-Authorization: Basic ${base64Encode(utf8.encode('alice:pw'))}\r\n',
+        ),
+      );
+
+      final banner = await sock.stream.first;
+      expect(utf8.decode(banner), 'SSH-2.0-test\r\n');
+    });
+
+    test('maps 407 to SSHErrType.auth and rejects header injection', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+
+      unawaited(() async {
+        final client = await server.first;
+        final head = SocketHead(client);
+        try {
+          await head.takeUntil(const [13, 10, 13, 10], maxBytes: 4096);
+          client.add(
+            utf8.encode('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n'),
+          );
+          await client.flush();
+        } finally {
+          await head.cancel();
+          client.destroy();
+        }
+      }());
+
+      await expectLater(
+        ProxySocket.connect(
+          proxy: SshProxy(
+            id: 'p2',
+            name: 'corp',
+            type: SshProxyType.http,
+            host: InternetAddress.loopbackIPv4.address,
+            port: server.port,
+          ),
+          host: '10.0.0.1',
+          port: 22,
+        ),
+        throwsA(
+          isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth),
+        ),
+      );
+
+      await expectLater(
+        ProxySocket.connect(
+          proxy: SshProxy(
+            id: 'p2',
+            name: 'corp',
+            type: SshProxyType.http,
+            host: InternetAddress.loopbackIPv4.address,
+            port: server.port,
+          ),
+          host: 'evil\r\nX-Injected: 1',
+          port: 22,
+        ),
+        throwsA(isA<SSHErr>()),
+      );
+
+      await expectLater(
+        ProxySocket.connect(
+          proxy: SshProxy(
+            id: 'p2',
+            name: 'corp',
+            type: SshProxyType.http,
+            host: InternetAddress.loopbackIPv4.address,
+            port: server.port,
+            user: 'bad:user',
+            pwd: 'pw',
+          ),
+          host: '10.0.0.1',
+          port: 22,
+        ),
+        throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
+      );
+    });
+
+    test('accepts HTTP/1.0 200 and maps 502 with truncated status line', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+
+      var count = 0;
+      final sub = server.listen((client) async {
+        final head = SocketHead(client);
+        try {
+          await head.takeUntil(const [13, 10, 13, 10], maxBytes: 4096);
+          if (count++ == 0) {
+            client.add(utf8.encode('HTTP/1.0 200 OK\r\n\r\nSSH-2.0-ok\r\n'));
+          } else {
+            client.add(utf8.encode('HTTP/1.1 502 ${'X' * 300}\r\n\r\n'));
+          }
+          await client.flush();
+        } finally {
+          await head.cancel();
+          client.destroy();
+        }
+      });
+      addTearDown(sub.cancel);
+
+      final proxy = SshProxy(
+        id: 'p-http',
+        name: 'http',
+        type: SshProxyType.http,
+        host: InternetAddress.loopbackIPv4.address,
+        port: server.port,
+      );
+
+      final sock = await ProxySocket.connect(
+        proxy: proxy,
+        host: '10.0.0.1',
+        port: 22,
+      );
+      addTearDown(sock.destroy);
+      expect(utf8.decode(await sock.stream.first), 'SSH-2.0-ok\r\n');
+
+      await expectLater(
+        ProxySocket.connect(proxy: proxy, host: '10.0.0.1', port: 22),
+        throwsA(
+          isA<SSHErr>().having(
+            (e) => e.message?.length,
+            'message length',
+            lessThan(180),
+          ),
+        ),
+      );
+    });
+
+    test('enforces overall timeout when proxy stalls', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+
+      final sockets = <Socket>[];
+      final sub = server.listen(sockets.add);
+      addTearDown(() async {
+        await sub.cancel();
+        for (final s in sockets) {
+          s.destroy();
+        }
+      });
+
+      await expectLater(
+        ProxySocket.connect(
+          proxy: SshProxy(
+            id: 'p3',
+            name: 'stall',
+            type: SshProxyType.socks5,
+            host: InternetAddress.loopbackIPv4.address,
+            port: server.port,
+          ),
+          host: '10.0.0.1',
+          port: 22,
+          timeout: const Duration(milliseconds: 150),
+        ),
+        throwsA(isA<TimeoutException>()),
+      );
+    });
+  });
+}

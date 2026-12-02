@@ -4,6 +4,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/ssh_discovery/ssh_config.dart';
 import 'package:server_box/core/utils/logo_url.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/provider/server/all.dart';
@@ -11,11 +12,13 @@ import 'package:server_box/data/res/setting_range.dart';
 import 'package:server_box/data/res/url.dart';
 import 'package:server_box/view/page/server/connection_stats.dart';
 import 'package:server_box/view/page/setting/entries/globe.dart';
+import 'package:server_box/view/page/setting/entries/remote_desktop.dart';
 import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/page/setting/helpers.dart';
 import 'package:server_box/view/page/setting/tiles.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
 import 'package:server_box/view/widget/server_picker.dart';
+import 'package:server_box/view/widget/ssh_discovery/view.dart';
 
 extension ServerSettingEntries on AppSettingsHost {
   void _showInvalidUrlDialog() {
@@ -46,9 +49,13 @@ extension ServerSettingEntries on AppSettingsHost {
         _buildRememberPwdInMem(),
         _buildUpdateInterval(),
         _buildMaxRetry(),
-        if (isDesktop) _buildSSHConfigAutoImportToggle(),
+        if (isDesktop) ...[
+          _buildSSHConfigAutoImportToggle(),
+          _buildSSHConfigImportAction(),
+        ],
       ]),
       buildGlobeSettings(),
+      buildRemoteDesktopSettings(),
       SettingsGroup(libL10n.servers, [
         _buildConnectionStats(),
         _buildDeleteServers(),
@@ -62,8 +69,7 @@ extension ServerSettingEntries on AppSettingsHost {
       label,
       () => ListTile(
         leading: const Icon(Icons.analytics),
-        title: Text(label),
-        subtitle: Text(l10n.connectionStatsDesc, style: UIs.textGrey),
+        title: TipText(label, l10n.connectionStatsDesc),
         trailing: const Icon(Icons.keyboard_arrow_right),
         onTap: () => ConnectionStatsPage.route.go(context),
       ),
@@ -77,7 +83,10 @@ extension ServerSettingEntries on AppSettingsHost {
       label,
       () => ListTile(
         title: Text(label),
-        leading: const Icon(Icons.delete_forever),
+        leading: Icon(
+          Icons.delete_forever,
+          color: Theme.of(context).colorScheme.error,
+        ),
         trailing: const Icon(Icons.keyboard_arrow_right),
         onTap: _onTapDeleteServers,
       ),
@@ -111,40 +120,21 @@ extension ServerSettingEntries on AppSettingsHost {
     final label = libL10n.textScaler;
     return SettingsRow(
       label,
-      () => ListTile(
-        leading: const Icon(Icons.format_size),
-        title: TipText(label, l10n.textScalerTip),
-        trailing: ValBuilder(
-          listenable: setting.textFactor.listenable(),
-          builder: (val) => Text(val.toString(), style: UIs.text15),
-        ),
-        onTap: () => context.showSheet(
-          title: label,
-          child: Input(
-            autoFocus: true,
-            type: TextInputType.number,
-            hint: '1.0',
-            icon: Icons.format_size,
-            controller: textScalerCtrl,
-            onSubmitted: _onSaveTextScaler,
-            suggestion: false,
-          ),
-          actions: Btn.ok(onTap: () => _onSaveTextScaler(textScalerCtrl.text)).toList,
-        ),
+      () => SettingsSliderTile(
+        icon: Icons.format_size,
+        label: label,
+        tip: l10n.textScalerTip,
+        prop: setting.textFactor,
+        min: 0.7,
+        max: 1.6,
+        step: 0.05,
+        presets: const [0.85, 1.0, 1.15, 1.3],
+        exactRange: SettingRange.textFactor,
+        format: (v) => '${v.toStringAsFixed(2)}×',
+        onCommitted: (_) => RNodes.app.notify(),
       ),
       keywords: l10n.textScalerTip,
     );
-  }
-
-  void _onSaveTextScaler(String s) {
-    final val = double.tryParse(s);
-    if (val == null || !SettingRange.contains(SettingRange.textFactor, val)) {
-      Toast.error(libL10n.fail);
-      return;
-    }
-    setting.textFactor.put(val);
-    RNodes.app.notify();
-    context.popSheet();
   }
 
   SettingsRow _buildServerOverview() {
@@ -166,8 +156,7 @@ extension ServerSettingEntries on AppSettingsHost {
       label,
       () => ListTile(
         leading: const Icon(Icons.history_toggle_off),
-        title: Text(label),
-        subtitle: Text(l10n.keepStatusWhenErrTip, style: UIs.textGrey),
+        title: TipText(label, l10n.keepStatusWhenErrTip),
         trailing: StoreSwitch(prop: setting.keepStatusWhenErr),
       ),
       keywords: l10n.keepStatusWhenErrTip,
@@ -246,45 +235,51 @@ extension ServerSettingEntries on AppSettingsHost {
 
     return SettingsRow(
       label,
-      () => ListTile(
-        leading: const Icon(Icons.label_outline),
-        title: TipText(label, l10n.markUrlTip),
-        subtitle: ValBuilder(
-          listenable: setting.serverMarkUrl.listenable(),
-          builder: (url) => Text(
-            url.isEmpty ? libL10n.empty : url,
-            style: UIs.textGrey,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+      () => ValBuilder(
+        listenable: setting.showDistMark.listenable(),
+        builder: (enabled) => SettingsDisabledScope(
+          enabled: enabled,
+          child: ListTile(
+            leading: const Icon(Icons.label_outline),
+            title: TipText(label, l10n.markUrlTip),
+            subtitle: ValBuilder(
+              listenable: setting.serverMarkUrl.listenable(),
+              builder: (url) => Text(
+                url.isEmpty ? libL10n.empty : url,
+                style: UIs.textGrey,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            trailing: const Icon(Icons.keyboard_arrow_right),
+            onTap: () {
+              serverMarkCtrl.text = setting.serverMarkUrl.fetch();
+              context.showSheet(
+                title: label,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Input(
+                      controller: serverMarkCtrl,
+                      autoFocus: true,
+                      hint: 'https://example.com/{DIST}.svg',
+                      icon: Icons.link,
+                      maxLines: 1,
+                      suggestion: false,
+                      onSubmitted: onSave,
+                    ),
+                    ListTile(
+                      title: Text(libL10n.doc),
+                      trailing: const Icon(Icons.open_in_new),
+                      onTap: Urls.customLogoDoc.launchUrl,
+                    ),
+                  ],
+                ),
+                actions: Btn.ok(onTap: () => onSave(serverMarkCtrl.text)).toList,
+              );
+            },
           ),
         ),
-        trailing: const Icon(Icons.keyboard_arrow_right),
-        onTap: () {
-          serverMarkCtrl.text = setting.serverMarkUrl.fetch();
-          context.showSheet(
-            title: label,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Input(
-                  controller: serverMarkCtrl,
-                  autoFocus: true,
-                  hint: 'https://example.com/{DIST}.svg',
-                  icon: Icons.link,
-                  maxLines: 1,
-                  suggestion: false,
-                  onSubmitted: onSave,
-                ),
-                ListTile(
-                  title: Text(libL10n.doc),
-                  trailing: const Icon(Icons.open_in_new),
-                  onTap: Urls.customLogoDoc.launchUrl,
-                ),
-              ],
-            ),
-            actions: Btn.ok(onTap: () => onSave(serverMarkCtrl.text)).toList,
-          );
-        },
       ),
       keywords: l10n.markUrlTip,
     );
@@ -301,27 +296,33 @@ extension ServerSettingEntries on AppSettingsHost {
     return SettingsRow(
       label,
       () => ValBuilder(
-        listenable: setting.distNameMap.listenable(),
-        builder: (map) => ListTile(
-          leading: const Icon(Icons.swap_horiz),
-          title: TipText(label, l10n.distNameMapTip),
-          subtitle: Text(
-            // The count, not the pairs: a subtitle listing them would be a
-            // line of `arch=archlinux, rhel=redhat, …` that elides after two.
-            map.isEmpty ? libL10n.empty : '${map.length}',
-            style: UIs.textGrey,
+        listenable: setting.showDistMark.listenable(),
+        builder: (enabled) => SettingsDisabledScope(
+          enabled: enabled,
+          child: ValBuilder(
+            listenable: setting.distNameMap.listenable(),
+            builder: (map) => ListTile(
+              leading: const Icon(Icons.swap_horiz),
+              title: TipText(label, l10n.distNameMapTip),
+              subtitle: Text(
+                // The count, not the pairs: a subtitle listing them would be a
+                // line of `arch=archlinux, rhel=redhat, …` that elides after two.
+                map.isEmpty ? libL10n.empty : '${map.length}',
+                style: UIs.textGrey,
+              ),
+              trailing: const Icon(Icons.keyboard_arrow_right),
+              onTap: () async {
+                final result = await KvEditor.route.go(
+                  context,
+                  KvEditorArgs(data: Map.of(map)),
+                );
+                // Null is a back-button, which is not the same as saving an empty
+                // map — that is how every override is cleared.
+                if (result == null) return;
+                setting.distNameMap.put(result);
+              },
+            ),
           ),
-          trailing: const Icon(Icons.keyboard_arrow_right),
-          onTap: () async {
-            final result = await KvEditor.route.go(
-              context,
-              KvEditorArgs(data: Map.of(map)),
-            );
-            // Null is a back-button, which is not the same as saving an empty
-            // map — that is how every override is cleared.
-            if (result == null) return;
-            setting.distNameMap.put(result);
-          },
         ),
       ),
       keywords: l10n.distNameMapTip,
@@ -418,11 +419,27 @@ extension ServerSettingEntries on AppSettingsHost {
       label,
       () => ListTile(
         leading: const Icon(MingCute.file_import_line),
-        title: Text(label),
-        subtitle: Text(l10n.sshConfigImportTip, style: UIs.textGrey),
+        title: TipText(label, l10n.sshConfigImportTip),
         trailing: StoreSwitch(prop: setting.firstTimeReadSSHCfg),
       ),
-      keywords: l10n.sshConfigImportTip,
+      keywords: '~/.ssh/config ${l10n.sshConfigImportTip}',
+    );
+  }
+
+  SettingsRow _buildSSHConfigImportAction() {
+    final label = '${libL10n.import} ~/.ssh/config';
+    return SettingsRow(
+      label,
+      () => ListTile(
+        leading: const Icon(Icons.file_open_outlined),
+        title: Text(label),
+        trailing: const Icon(Icons.keyboard_arrow_right),
+        onTap: () => showSshDiscoverySheet(
+          context,
+          sources: const [SshConfigDiscovery()],
+        ),
+      ),
+      keywords: l10n.sshConfigImport,
     );
   }
 

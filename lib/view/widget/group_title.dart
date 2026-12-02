@@ -16,6 +16,7 @@ class GroupTitle extends StatelessWidget {
     this.right,
     this.rightColor,
     this.tip,
+    this.onTap,
     this.padding = const EdgeInsets.fromLTRB(3, 17, 3, 7),
   });
 
@@ -29,6 +30,9 @@ class GroupTitle extends StatelessWidget {
 
   /// Markdown behind a help glyph after the name — see [TipButton].
   final String? tip;
+
+  /// Optional tap handler on the heading (e.g. jumping to a section from search).
+  final VoidCallback? onTap;
 
   final EdgeInsets padding;
 
@@ -66,7 +70,7 @@ class GroupTitle extends StatelessWidget {
           final rightMax = bounded
               ? math.max(0.0, cons.maxWidth - titleWidth - 2 * 9 - _ruleMin)
               : double.infinity;
-          return Row(
+          final row = Row(
             children: [
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: titleMax),
@@ -74,9 +78,21 @@ class GroupTitle extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: titleStyle,
+                  style: onTap == null
+                      ? titleStyle
+                      : titleStyle.copyWith(
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
                 ),
               ),
+              if (onTap != null) ...[
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.north_east,
+                  size: 13,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+              ],
               if (tip case final tip?) ...[
                 const SizedBox(width: _tipGap),
                 TipButton(tip, isMarkdown: true),
@@ -98,6 +114,15 @@ class GroupTitle extends StatelessWidget {
                 ),
               ],
             ],
+          );
+          if (onTap == null) return row;
+          return InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: row,
+            ),
           );
         },
       ),

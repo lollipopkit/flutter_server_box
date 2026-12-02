@@ -5,6 +5,7 @@ enum ReloadedStore {
   servers,
   snippets,
   keys,
+  sshProxies,
   bmcCredentials,
   bmcTargets,
   containers,

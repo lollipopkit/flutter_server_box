@@ -83,6 +83,31 @@ class BmcCredentials extends Table with SyncMeta {
   Set<Column> get primaryKey => {id};
 }
 
+/// Reusable SOCKS5 / HTTP CONNECT proxies referenced by `server.ssh_proxy_id`.
+@DataClassName('SshProxyRow')
+class SshProxies extends Table with SyncMeta {
+  @override
+  String get tableName => 'ssh_proxy';
+  @override
+  bool get withoutRowId => true;
+
+  TextColumn get id => text()();
+  TextColumn get name => text().unique()();
+  TextColumn get type => text()();
+  TextColumn get host => text()();
+  IntColumn get port => integer()();
+  TextColumn get user => text().nullable()();
+  TextColumn get pwd => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (port BETWEEN 1 AND 65535)',
+  ];
+}
+
 /// The SSH and monitor credentials are columns rather than tables of their
 /// own: both are one-to-one and neither is ever read without the server.
 ///
@@ -208,6 +233,11 @@ class Servers extends Table with SyncMeta {
   /// [MonitorHttpCredential.fallbackAddr]. Last, for the reason
   /// [diskCountsNetwork] is.
   TextColumn get monitorFallbackAddr => text().nullable()();
+
+  /// [SshCredential.proxyId]. Last, for the reason [diskCountsNetwork] is.
+  TextColumn get sshProxyId => text()
+      .nullable()
+      .references(SshProxies, #id, onDelete: KeyAction.setNull)();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -820,6 +850,7 @@ class BmcTargetTags extends Table {
     // install keeps it, so the failure would be `no such table` on new devices
     // alone.
     BmcCredentials,
+    SshProxies,
     Servers,
     ServerTags,
     ServerEnvs,
@@ -872,36 +903,109 @@ class AppDb extends _$AppDb {
   /// way to do that — safer than a migration naming the two it knows about,
   /// which is a list that goes stale the next time someone adds an index to
   /// `server`.
-  static const _indexes = <({String table, String sql})>[
-    (table: 'server', sql: 'CREATE INDEX IF NOT EXISTS idx_server_key ON server(ssh_key_id);'),
-    (table: 'server_key', sql: 'CREATE INDEX IF NOT EXISTS idx_server_key_ref ON server_key(key_id);'),
-    (table: 'bmc_target', sql: 'CREATE INDEX IF NOT EXISTS idx_bmc_target_cred ON bmc_target(cred_id);'),
-    (table: 'bmc_target', sql: 'CREATE INDEX IF NOT EXISTS idx_bmc_target_server ON bmc_target(server_id);'),
-    (table: 'bmc_target_tag', sql: 'CREATE INDEX IF NOT EXISTS idx_bmc_target_tag_tag ON bmc_target_tag(tag);'),
-    (table: 'server_tag', sql: 'CREATE INDEX IF NOT EXISTS idx_server_tag_tag ON server_tag(tag);'),
-    (table: 'server_jump', sql: 'CREATE INDEX IF NOT EXISTS idx_server_jump_target ON server_jump(jump_id);'),
-    (table: 'snippet_tag', sql: 'CREATE INDEX IF NOT EXISTS idx_snippet_tag_tag ON snippet_tag(tag);'),
-    (table: 'snippet_auto_run_on', sql: 'CREATE INDEX IF NOT EXISTS idx_snippet_auto_run_server '
-        'ON snippet_auto_run_on(server_id);'),
-    (table: 'port_forward', sql: 'CREATE INDEX IF NOT EXISTS idx_port_forward_server '
-        'ON port_forward(server_id);'),
-    (table: 'remote_desktop_profile', sql: 'CREATE INDEX IF NOT EXISTS idx_remote_desktop_profile_server '
-        'ON remote_desktop_profile(server_id);'),
+  static const _indexes = <({String table, String? column, String sql})>[
+    (
+      table: 'server',
+      column: null,
+      sql: 'CREATE INDEX IF NOT EXISTS idx_server_key ON server(ssh_key_id);',
+    ),
+    (
+      table: 'server',
+      column: 'ssh_proxy_id',
+      sql: 'CREATE INDEX IF NOT EXISTS idx_server_ssh_proxy ON server(ssh_proxy_id);',
+    ),
+    (
+      table: 'server_key',
+      column: null,
+      sql: 'CREATE INDEX IF NOT EXISTS idx_server_key_ref ON server_key(key_id);',
+    ),
+    (
+      table: 'bmc_target',
+      column: null,
+      sql: 'CREATE INDEX IF NOT EXISTS idx_bmc_target_cred ON bmc_target(cred_id);',
+    ),
+    (
+      table: 'bmc_target',
+      column: null,
+      sql: 'CREATE INDEX IF NOT EXISTS idx_bmc_target_server ON bmc_target(server_id);',
+    ),
+    (
+      table: 'bmc_target_tag',
+      column: null,
+      sql: 'CREATE INDEX IF NOT EXISTS idx_bmc_target_tag_tag ON bmc_target_tag(tag);',
+    ),
+    (
+      table: 'server_tag',
+      column: null,
+      sql: 'CREATE INDEX IF NOT EXISTS idx_server_tag_tag ON server_tag(tag);',
+    ),
+    (
+      table: 'server_jump',
+      column: null,
+      sql: 'CREATE INDEX IF NOT EXISTS idx_server_jump_target ON server_jump(jump_id);',
+    ),
+    (
+      table: 'snippet_tag',
+      column: null,
+      sql: 'CREATE INDEX IF NOT EXISTS idx_snippet_tag_tag ON snippet_tag(tag);',
+    ),
+    (
+      table: 'snippet_auto_run_on',
+      column: null,
+      sql:
+          'CREATE INDEX IF NOT EXISTS idx_snippet_auto_run_server '
+          'ON snippet_auto_run_on(server_id);',
+    ),
+    (
+      table: 'port_forward',
+      column: null,
+      sql:
+          'CREATE INDEX IF NOT EXISTS idx_port_forward_server '
+          'ON port_forward(server_id);',
+    ),
+    (
+      table: 'remote_desktop_profile',
+      column: null,
+      sql:
+          'CREATE INDEX IF NOT EXISTS idx_remote_desktop_profile_server '
+          'ON remote_desktop_profile(server_id);',
+    ),
     // Every read is "this server, newest first"; the per-server cap is the
     // same order with a LIMIT.
-    (table: 'conn_stat', sql: 'CREATE INDEX IF NOT EXISTS idx_conn_stat_server_ts '
-        'ON conn_stat(server_id, timestamp DESC);'),
+    (
+      table: 'conn_stat',
+      column: null,
+      sql:
+          'CREATE INDEX IF NOT EXISTS idx_conn_stat_server_ts '
+          'ON conn_stat(server_id, timestamp DESC);',
+    ),
     // The age sweep asks about `timestamp` alone, which the index above
     // cannot serve — its leading column is `server_id`.
-    (table: 'conn_stat', sql: 'CREATE INDEX IF NOT EXISTS idx_conn_stat_ts ON conn_stat(timestamp);'),
+    (
+      table: 'conn_stat',
+      column: null,
+      sql: 'CREATE INDEX IF NOT EXISTS idx_conn_stat_ts ON conn_stat(timestamp);',
+    ),
     // The history list is per server, newest first, and that is the only way
     // this table is ever read.
-    (table: 'benchmark_run', sql: 'CREATE INDEX IF NOT EXISTS idx_benchmark_run_server_started '
-        'ON benchmark_run(server_id, started_at DESC);'),
-    (table: 'tombstone', sql: 'CREATE INDEX IF NOT EXISTS idx_tombstone_deleted '
-        'ON tombstone(deleted_at);'),
+    (
+      table: 'benchmark_run',
+      column: null,
+      sql:
+          'CREATE INDEX IF NOT EXISTS idx_benchmark_run_server_started '
+          'ON benchmark_run(server_id, started_at DESC);',
+    ),
+    (
+      table: 'tombstone',
+      column: null,
+      sql: 'CREATE INDEX IF NOT EXISTS idx_tombstone_deleted ON tombstone(deleted_at);',
+    ),
     // What is still to send: this device's stamps after the last one sent.
-    (table: 'sync_record', sql: 'CREATE INDEX IF NOT EXISTS idx_sync_record_hlc ON sync_record(hlc);'),
+    (
+      table: 'sync_record',
+      column: null,
+      sql: 'CREATE INDEX IF NOT EXISTS idx_sync_record_hlc ON sync_record(hlc);',
+    ),
   ];
 
   static final indexStatements = [for (final index in _indexes) index.sql];
@@ -916,21 +1020,27 @@ class AppDb extends _$AppDb {
       for (final row in db.select("SELECT name FROM sqlite_master WHERE type = 'table';"))
         row['name'] as String,
     };
+    final colsByTable = <String, Set<String>>{};
+    Set<String> columnsOf(String table) => colsByTable.putIfAbsent(
+      table,
+      () => {
+        for (final row in db.select('PRAGMA table_info($table);'))
+          row['name'] as String,
+      },
+    );
     for (final index in _indexes) {
-      if (tables.contains(index.table)) db.execute(index.sql);
+      if (!tables.contains(index.table)) continue;
+      if (index.column != null && !columnsOf(index.table).contains(index.column)) {
+        continue;
+      }
+      db.execute(index.sql);
     }
     // Historical migrations (m017, m028, m030, m035) rebuild `server` while
     // `bmc_cred_id` still lived there; restore its index when the column exists.
-    if (tables.contains('server')) {
-      final serverCols = {
-        for (final row in db.select('PRAGMA table_info(server);'))
-          row['name'] as String,
-      };
-      if (serverCols.contains('bmc_cred_id')) {
-        db.execute(
-          'CREATE INDEX IF NOT EXISTS idx_server_bmc_cred ON server(bmc_cred_id);',
-        );
-      }
+    if (tables.contains('server') && columnsOf('server').contains('bmc_cred_id')) {
+      db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_server_bmc_cred ON server(bmc_cred_id);',
+      );
     }
   }
 }

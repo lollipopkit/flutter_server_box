@@ -12,6 +12,7 @@ import 'package:server_box/core/service/diagnostics_upload.dart';
 import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/data/res/url.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/view/page/setting/entries/full_screen.dart';
 import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/page/setting/helpers.dart';
 import 'package:server_box/view/page/setting/platform/platform_pub.dart';
@@ -65,6 +66,7 @@ extension AppSettingEntries on AppSettingsHost {
     return [
       SettingsGroup(libL10n.theme, appearance.themeRows().map(row).toList()),
       SettingsGroup(libL10n.font, appearance.fontRows().map(row).toList()),
+      buildFullScreenSettings(),
     ];
   }
 
@@ -212,7 +214,7 @@ extension AppSettingEntries on AppSettingsHost {
         leading: const Icon(Icons.bug_report_outlined),
         title: Text(label),
         subtitle: Text(l10n.crashLastRunFailed, style: UIs.textGrey),
-        trailing: const Icon(Icons.chevron_right),
+        trailing: const Icon(Icons.keyboard_arrow_right),
         onTap: () async {
           final report = savedCrashReport;
           if (report == null) return;

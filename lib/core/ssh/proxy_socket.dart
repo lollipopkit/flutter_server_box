@@ -1,0 +1,366 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dartssh2/dartssh2.dart';
+import 'package:server_box/core/ssh/socks5.dart';
+import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/server/ssh_proxy.dart';
+
+/// An [SSHSocket] tunnelled through a SOCKS5 (RFC 1928 / RFC 1929) or
+/// HTTP CONNECT (RFC 9110 §9.3.6) proxy.
+class ProxySocket implements SSHSocket {
+  ProxySocket._(
+    this._socket,
+    this._stream,
+    this._proxyLabel,
+    this._target,
+  );
+
+  final Socket _socket;
+  final Stream<Uint8List> _stream;
+  final String _proxyLabel;
+  final String _target;
+
+  static const _defaultTimeout = Duration(seconds: 15);
+  static const _maxHttpHeaderBytes = 16 * 1024;
+  static const _maxStatusLineLogChars = 120;
+  static const _crlf2 = <int>[0x0D, 0x0A, 0x0D, 0x0A];
+
+  static final _httpStatusLine = RegExp(r'^HTTP/1\.[01]\s+(\d{3})(?:\s+(.*))?$');
+  static final _controlChars = RegExp(r'[\x00-\x1F\x7F]');
+
+  /// Connects to [host]:[port] via [proxy] within a single overall [timeout].
+  static Future<SSHSocket> connect({
+    required SshProxy proxy,
+    required String host,
+    required int port,
+    Duration? timeout,
+  }) async {
+    final proxyHost = SshProxy.stripBrackets(proxy.host);
+    if (!SshProxy.isValidHost(proxyHost) ||
+        proxy.port < 1 ||
+        proxy.port > 65535) {
+      throw SSHErr(
+        type: SSHErrType.connect,
+        message: 'Invalid proxy endpoint: ${proxy.label}',
+      );
+    }
+    final targetHost = SshProxy.stripBrackets(host);
+    if (!SshProxy.isValidHost(targetHost) || port < 1 || port > 65535) {
+      throw SSHErr(
+        type: SSHErrType.connect,
+        message: 'Invalid SSH target: $host:$port',
+      );
+    }
+
+    // Validate protocol-specific inputs before opening any TCP connection.
+    switch (proxy.type) {
+      case SshProxyType.socks5:
+        if (proxy.hasAuth) {
+          final uLen = utf8.encode(proxy.user ?? '').length;
+          final pLen = utf8.encode(proxy.pwd ?? '').length;
+          if (uLen > 255 || pLen > 255) {
+            throw SSHErr(
+              type: SSHErrType.auth,
+              message:
+                  'SOCKS5 username and password must each be at most 255 bytes',
+            );
+          }
+        }
+        _encodeSocks5Address(targetHost);
+      case SshProxyType.http:
+        if (proxy.hasAuth && (proxy.user ?? '').contains(':')) {
+          throw SSHErr(
+            type: SSHErrType.auth,
+            message: 'HTTP proxy username cannot contain ":"',
+          );
+        }
+    }
+
+    final overallTimeout = timeout ?? _defaultTimeout;
+    final stopwatch = Stopwatch()..start();
+    Duration remaining() {
+      final left = overallTimeout - stopwatch.elapsed;
+      if (left <= Duration.zero) {
+        throw TimeoutException(
+          'Proxy connection timed out after ${overallTimeout.inSeconds}s',
+        );
+      }
+      return left;
+    }
+
+    final socket = await Socket.connect(
+      proxyHost,
+      proxy.port,
+      timeout: remaining(),
+    );
+    socket.setOption(SocketOption.tcpNoDelay, true);
+    final head = SocketHead(socket);
+    try {
+      switch (proxy.type) {
+        case SshProxyType.socks5:
+          await _handshakeSocks5(
+            socket: socket,
+            head: head,
+            proxy: proxy,
+            targetHost: targetHost,
+            targetPort: port,
+            remaining: remaining,
+          );
+        case SshProxyType.http:
+          await _handshakeHttpConnect(
+            socket: socket,
+            head: head,
+            proxy: proxy,
+            targetHost: targetHost,
+            targetPort: port,
+            remaining: remaining,
+          );
+      }
+      final stream = head.rest().map(
+        (chunk) => chunk is Uint8List ? chunk : Uint8List.fromList(chunk),
+      );
+      return ProxySocket._(
+        socket,
+        stream,
+        proxy.label,
+        _formatAuthority(targetHost, port: port),
+      );
+    } catch (_) {
+      try {
+        await head.cancel();
+      } catch (_) {}
+      socket.destroy();
+      rethrow;
+    }
+  }
+
+  static Future<void> _handshakeSocks5({
+    required Socket socket,
+    required SocketHead head,
+    required SshProxy proxy,
+    required String targetHost,
+    required int targetPort,
+    required Duration Function() remaining,
+  }) async {
+    final useAuth = proxy.hasAuth;
+    final userBytes = useAuth ? utf8.encode(proxy.user ?? '') : const <int>[];
+    final pwdBytes = useAuth ? utf8.encode(proxy.pwd ?? '') : const <int>[];
+    if (userBytes.length > 255 || pwdBytes.length > 255) {
+      throw SSHErr(
+        type: SSHErrType.auth,
+        message: 'SOCKS5 username and password must each be at most 255 bytes',
+      );
+    }
+
+    // 1. Greeting & auth method selection (RFC 1928 §3).
+    socket.add(
+      useAuth ? const [0x05, 0x02, 0x00, 0x02] : const [0x05, 0x01, 0x00],
+    );
+    await socket.flush().timeout(remaining());
+
+    final choice = await head.take(2).timeout(remaining());
+    if (choice[0] != 0x05) {
+      throw SSHErr(
+        type: SSHErrType.connect,
+        message: 'Invalid SOCKS5 version: ${choice[0]}',
+      );
+    }
+    switch (choice[1]) {
+      case 0x00:
+        break;
+      case 0x02 when useAuth:
+        // RFC 1929 username/password subnegotiation.
+        socket.add(<int>[
+          0x01,
+          userBytes.length,
+          ...userBytes,
+          pwdBytes.length,
+          ...pwdBytes,
+        ]);
+        await socket.flush().timeout(remaining());
+        final authReply = await head.take(2).timeout(remaining());
+        if (authReply[0] != 0x01 || authReply[1] != 0x00) {
+          throw SSHErr(
+            type: SSHErrType.auth,
+            message: 'SOCKS5 authentication failed (status ${authReply[1]})',
+          );
+        }
+      case 0xFF:
+        throw SSHErr(
+          type: SSHErrType.auth,
+          message: 'SOCKS5 proxy rejected all authentication methods',
+        );
+      default:
+        throw SSHErr(
+          type: SSHErrType.connect,
+          message: 'Unsupported SOCKS5 authentication method: ${choice[1]}',
+        );
+    }
+
+    // 2. CONNECT request (RFC 1928 §4).
+    final addrPayload = _encodeSocks5Address(targetHost);
+    socket.add(<int>[
+      0x05,
+      0x01,
+      0x00,
+      ...addrPayload,
+      (targetPort >> 8) & 0xFF,
+      targetPort & 0xFF,
+    ]);
+    await socket.flush().timeout(remaining());
+
+    // 3. Reply (RFC 1928 §6).
+    final header = await head.take(4).timeout(remaining());
+    if (header[0] != 0x05) {
+      throw SSHErr(
+        type: SSHErrType.connect,
+        message: 'Invalid SOCKS5 reply version: ${header[0]}',
+      );
+    }
+    final rep = header[1];
+    if (rep != 0x00) {
+      throw SSHErr(
+        type: SSHErrType.connect,
+        message: 'SOCKS5 CONNECT failed: ${_socks5ReplyMessage(rep)}',
+      );
+    }
+    switch (header[3]) {
+      case 0x01:
+        await head.take(4 + 2).timeout(remaining());
+      case 0x04:
+        await head.take(16 + 2).timeout(remaining());
+      case 0x03:
+        final len = (await head.take(1).timeout(remaining()))[0];
+        await head.take(len + 2).timeout(remaining());
+      default:
+        throw SSHErr(
+          type: SSHErrType.connect,
+          message: 'Unsupported SOCKS5 reply address type: ${header[3]}',
+        );
+    }
+  }
+
+  static Future<void> _handshakeHttpConnect({
+    required Socket socket,
+    required SocketHead head,
+    required SshProxy proxy,
+    required String targetHost,
+    required int targetPort,
+    required Duration Function() remaining,
+  }) async {
+    final authority = _formatAuthority(targetHost, port: targetPort);
+    final req = StringBuffer()
+      ..write('CONNECT $authority HTTP/1.1\r\n')
+      ..write('Host: $authority\r\n');
+
+    if (proxy.hasAuth) {
+      final user = proxy.user ?? '';
+      final pwd = proxy.pwd ?? '';
+      final token = base64Encode(utf8.encode('$user:$pwd'));
+      req.write('Proxy-Authorization: Basic $token\r\n');
+    }
+    req.write('\r\n');
+
+    socket.add(utf8.encode(req.toString()));
+    await socket.flush().timeout(remaining());
+
+    final rawHeader = await head
+        .takeUntil(_crlf2, maxBytes: _maxHttpHeaderBytes)
+        .timeout(remaining());
+    final headerText = latin1.decode(rawHeader);
+    final firstLineEnd = headerText.indexOf('\r\n');
+    final statusLine = firstLineEnd == -1
+        ? headerText
+        : headerText.substring(0, firstLineEnd);
+    final safeStatus = _sanitizeStatusLine(statusLine);
+    final match = _httpStatusLine.firstMatch(statusLine);
+    if (match == null) {
+      throw SSHErr(
+        type: SSHErrType.connect,
+        message: 'Invalid HTTP proxy response: $safeStatus',
+      );
+    }
+    final statusCode = int.parse(match.group(1)!);
+    if (statusCode == 407) {
+      throw SSHErr(
+        type: SSHErrType.auth,
+        message: 'HTTP proxy authentication required (407)',
+      );
+    }
+    if (statusCode < 200 || statusCode >= 300) {
+      throw SSHErr(
+        type: SSHErrType.connect,
+        message: 'HTTP proxy CONNECT failed: $safeStatus',
+      );
+    }
+  }
+
+  static String _sanitizeStatusLine(String line) {
+    final cleaned = line.replaceAll(_controlChars, ' ').trim();
+    if (cleaned.length <= _maxStatusLineLogChars) return cleaned;
+    return '${cleaned.substring(0, _maxStatusLineLogChars)}...';
+  }
+
+  static List<int> _encodeSocks5Address(String host) {
+    final zoneIdx = host.indexOf('%');
+    final addrCandidate = zoneIdx == -1 ? host : host.substring(0, zoneIdx);
+    final ip = InternetAddress.tryParse(addrCandidate);
+    if (ip != null) {
+      if (ip.type == InternetAddressType.IPv4) {
+        return <int>[0x01, ...ip.rawAddress];
+      }
+      if (ip.type == InternetAddressType.IPv6) {
+        return <int>[0x04, ...ip.rawAddress];
+      }
+    }
+    final domainBytes = utf8.encode(host);
+    if (domainBytes.isEmpty || domainBytes.length > 255) {
+      throw SSHErr(
+        type: SSHErrType.connect,
+        message: 'SOCKS5 target hostname must be 1..255 bytes',
+      );
+    }
+    return <int>[0x03, domainBytes.length, ...domainBytes];
+  }
+
+  static String _socks5ReplyMessage(int rep) => switch (rep) {
+    0x01 => 'general SOCKS server failure',
+    0x02 => 'connection not allowed by ruleset',
+    0x03 => 'network unreachable',
+    0x04 => 'host unreachable',
+    0x05 => 'connection refused',
+    0x06 => 'TTL expired',
+    0x07 => 'command not supported',
+    0x08 => 'address type not supported',
+    _ => 'error code 0x${rep.toRadixString(16).padLeft(2, '0')}',
+  };
+
+  static String _formatAuthority(String host, {required int port}) {
+    final needsBrackets = host.contains(':') && !host.startsWith('[');
+    return needsBrackets ? '[$host]:$port' : '$host:$port';
+  }
+
+  @override
+  Stream<Uint8List> get stream => _stream;
+
+  @override
+  StreamSink<List<int>> get sink => _socket;
+
+  @override
+  Future<void> close() => _socket.close();
+
+  @override
+  Future<void> get done => _socket.done;
+
+  @override
+  void destroy() => _socket.destroy();
+
+  @override
+  Future<void> flush() => _socket.flush();
+
+  @override
+  String toString() => 'ProxySocket($_proxyLabel -> $_target)';
+}

@@ -25,6 +25,7 @@ import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/wol_cfg.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/migrations/all.dart';
@@ -91,6 +92,10 @@ abstract class BackupV2 with _$BackupV2 implements Mergeable {
 
     /// Absent from files written before built-in RDP/VNC support.
     @Default(<String, Object?>{}) Map<String, Object?> remoteDesktopProfiles,
+
+    /// Reusable SOCKS5 / HTTP CONNECT SSH proxies (`SshProxyStore`).
+    /// Absent from files written at schema v45 and earlier.
+    @Default(<String, Object?>{}) Map<String, Object?> sshProxies,
 
     /// Same reason as [portForwards]: no file written before BMC support has
     /// one. A target whose `credId` names an account this map does not carry
@@ -159,6 +164,7 @@ abstract class BackupV2 with _$BackupV2 implements Mergeable {
       spis: Stores.server.getAllMap(),
       snippets: Stores.snippet.getAllMap(),
       keys: Stores.key.getAllMap(),
+      sshProxies: Stores.sshProxy.getAllMap(),
       bmcCredentials: Stores.bmcCredential.getAllMap(),
       bmcTargets: Stores.bmcTarget.getAllMap(),
       portForwards: Stores.portForward.getAllMap(),
@@ -234,6 +240,7 @@ abstract class BackupV2 with _$BackupV2 implements Mergeable {
     (Stores.server.getAllMap(), spis),
     (Stores.snippet.getAllMap(), snippets),
     (Stores.key.getAllMap(), keys),
+    (Stores.sshProxy.getAllMap(), sshProxies),
     (Stores.bmcCredential.getAllMap(), bmcCredentials),
     (Stores.bmcTarget.getAllMap(), bmcTargets),
     (Stores.portForward.getAllMap(), portForwards),
@@ -441,6 +448,7 @@ abstract class BackupV2 with _$BackupV2 implements Mergeable {
     _validateRestorableStore('keys', keys);
     _validateRestorableStore('portForwards', portForwards);
     _validateRestorableStore('remoteDesktopProfiles', remoteDesktopProfiles);
+    _validateRestorableStore('sshProxies', sshProxies);
     _validateRestorableStore('bmcCredentials', bmcCredentials);
     _validateRestorableStore('bmcTargets', bmcTargets);
   }
@@ -515,6 +523,7 @@ Object? _toEncodable(Object? value) {
     // any of them threw instead of producing a file. `_$SpiToJson` emits the
     // object itself for each, so every one of them has to be named here.
     final SshCredential ssh => ssh.toJson(),
+    final SshProxy proxy => proxy.toJson(),
     final MonitorHttpCredential monitor => monitor.toJson(),
     final BmcCfg bmc => bmc.toJson(),
     final BmcTarget bmcTarget => bmcTarget.toJson(),

@@ -8,6 +8,7 @@ import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 
 /// One end of a transfer: somewhere files live, and a path in it.
@@ -201,8 +202,18 @@ class SshTransferCreds {
     };
     jumpSpisById = collectJumpServers(spi: spi, serversById: allServers);
 
+    final collectedProxies = <String, SshProxy>{};
+    void collectProxy(String? proxyId) {
+      final id = proxyId?.trim();
+      if (id == null || id.isEmpty || collectedProxies.containsKey(id)) return;
+      final proxy = Stores.sshProxy.fetchOne(id);
+      if (proxy != null) collectedProxies[id] = proxy;
+    }
+
+    collectProxy(ssh?.proxyId);
     for (final jump in jumpSpisById?.values ?? const <Spi>[]) {
       final jumpSsh = jump.ssh;
+      collectProxy(jumpSsh?.proxyId);
       final jumpKeyRefs = jumpSsh?.keyRefs ?? const <String>[];
       if (jumpKeyRefs.isEmpty ||
           jumpKeyRefs.every(privateKeysByKeyId!.containsKey)) {
@@ -212,6 +223,7 @@ class SshTransferCreds {
     }
 
     if (jumpSpisById != null && jumpSpisById!.isEmpty) jumpSpisById = null;
+    if (collectedProxies.isNotEmpty) proxiesById = collectedProxies;
     if (privateKeysByKeyId != null && privateKeysByKeyId!.isEmpty) {
       privateKeysByKeyId = null;
     }
@@ -237,6 +249,7 @@ class SshTransferCreds {
 
   final Spi spi;
   Map<String, Spi>? jumpSpisById;
+  Map<String, SshProxy>? proxiesById;
   Map<String, String>? privateKeysByKeyId;
 
   Map<String, String>? knownHostFingerprints;

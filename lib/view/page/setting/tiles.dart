@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/app/motion.dart';
 import 'package:server_box/data/res/build_data.dart';
+import 'package:server_box/data/res/setting_range.dart';
 import 'package:server_box/data/res/url.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
@@ -139,6 +140,229 @@ final class MotionPrefTile extends StatelessWidget {
       trailing: ValBuilder(
         listenable: prop.listenable(),
         builder: (pref) => Text(_name(pref), style: UIs.text15),
+      ),
+    );
+  }
+}
+
+/// Inline slider setting with live formatted value, optional quick presets,
+/// and tap-to-type exact value fallback.
+final class SettingsSliderTile extends StatefulWidget {
+  const SettingsSliderTile({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.prop,
+    required this.min,
+    required this.max,
+    required this.format,
+    this.tip,
+    this.step,
+    this.presets = const [],
+    this.exactRange,
+    this.onCommitted,
+  });
+
+  final IconData icon;
+  final String label;
+  final String? tip;
+  final SqlitePropDefault<double> prop;
+  final double min;
+  final double max;
+  final double? step;
+  final String Function(double value) format;
+  final List<double> presets;
+  final ({num min, num max})? exactRange;
+  final ValueChanged<double>? onCommitted;
+
+  @override
+  State<SettingsSliderTile> createState() => _SettingsSliderTileState();
+}
+
+final class _SettingsSliderTileState extends State<SettingsSliderTile> {
+  double? _dragging;
+
+  double _snap(double value) {
+    final clamped = value.clamp(widget.min, widget.max);
+    final step = widget.step;
+    if (step == null || step <= 0) return clamped;
+    final steps = ((clamped - widget.min) / step).round();
+    final snapped = widget.min + steps * step;
+    return double.parse(snapped.toStringAsFixed(4)).clamp(widget.min, widget.max);
+  }
+
+  void _commit(double value) {
+    widget.prop.put(value);
+    widget.onCommitted?.call(value);
+  }
+
+  Future<void> _openExactDialog(double current) async {
+    final range = widget.exactRange ?? (min: widget.min, max: widget.max);
+    final ctrl = TextEditingController(text: current.toString());
+    void onSave() {
+      final parsed = double.tryParse(ctrl.text.trim());
+      if (parsed == null || !SettingRange.contains(range, parsed)) {
+        Toast.error('${libL10n.invalid}: ${ctrl.text.trim()}');
+        return;
+      }
+      _commit(parsed);
+      context.popSheet();
+    }
+
+    try {
+      await context.showSheet<void>(
+        title: widget.label,
+        child: Input(
+          controller: ctrl,
+          autoFocus: true,
+          type: const TextInputType.numberWithOptions(decimal: true),
+          hint: '${range.min} – ${range.max}',
+          icon: widget.icon,
+          suggestion: false,
+          onSubmitted: (_) => onSave(),
+        ),
+        actions: Btn.ok(onTap: onSave).toList,
+      );
+    } finally {
+      Future.delayed(const Duration(seconds: 1), ctrl.dispose);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final divisions = widget.step == null || widget.step! <= 0
+        ? null
+        : ((widget.max - widget.min) / widget.step!).round();
+
+    return ValBuilder(
+      listenable: widget.prop.listenable(),
+      builder: (stored) {
+        final shown = _dragging ?? stored;
+        final sliderVal = shown.clamp(widget.min, widget.max);
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(13, 9, 13, 9),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(widget.icon, size: 22),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: widget.tip == null
+                        ? Text(widget.label, style: UIs.text15)
+                        : TipText(widget.label, widget.tip!),
+                  ),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () => _openExactDialog(stored),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      child: Text(
+                        widget.format(shown),
+                        style: UIs.text15.copyWith(
+                          color: scheme.primary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(left: 26),
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 3,
+                    thumbShape: const RoundSliderThumbShape(
+                      enabledThumbRadius: 7,
+                    ),
+                    overlayShape: const RoundSliderOverlayShape(
+                      overlayRadius: 15,
+                    ),
+                  ),
+                  child: Slider(
+                    value: sliderVal,
+                    min: widget.min,
+                    max: widget.max,
+                    divisions: divisions,
+                    onChanged: (v) => setState(() => _dragging = _snap(v)),
+                    onChangeEnd: (v) {
+                      final next = _snap(v);
+                      setState(() => _dragging = null);
+                      _commit(next);
+                    },
+                  ),
+                ),
+              ),
+              if (widget.presets.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(left: 33, top: 2),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final preset in widget.presets)
+                        _PresetChip(
+                          label: widget.format(preset),
+                          selected: (shown - preset).abs() < 0.001,
+                          onTap: () {
+                            setState(() => _dragging = null);
+                            _commit(preset);
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+final class _PresetChip extends StatelessWidget {
+  const _PresetChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(999),
+          color: selected ? scheme.secondaryContainer : Colors.transparent,
+          border: Border.all(
+            color: selected
+                ? Colors.transparent
+                : scheme.outlineVariant.withValues(alpha: 0.7),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+            color: selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
       ),
     );
   }

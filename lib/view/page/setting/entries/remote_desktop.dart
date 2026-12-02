@@ -5,10 +5,8 @@ import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/page/setting/helpers.dart';
 
 extension RemoteDesktopSettingEntries on AppSettingsHost {
-  List<SettingsGroup> buildRemoteDesktopSettings() {
-    return [
-      SettingsGroup(libL10n.general, [_buildRemoteSessionIdleTimeout()]),
-    ];
+  SettingsGroup buildRemoteDesktopSettings() {
+    return SettingsGroup(l10n.remoteDesktop, [_buildRemoteSessionIdleTimeout()]);
   }
 
   /// What the idle timeout can be set to, in seconds; 0 is never, the

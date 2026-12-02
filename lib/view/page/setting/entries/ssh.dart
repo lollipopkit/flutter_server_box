@@ -6,13 +6,13 @@ import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh/key_passphrase.dart';
-import 'package:server_box/core/ssh_discovery/ssh_config.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/terminal/theme_mode.dart';
+import 'package:server_box/data/res/setting_range.dart';
 import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/page/setting/helpers.dart';
-import 'package:server_box/view/widget/ssh_discovery/view.dart';
+import 'package:server_box/view/page/setting/tiles.dart';
 
 extension SshSettingEntries on AppSettingsHost {
   void _refreshApp({bool closeDialog = false}) {
@@ -25,12 +25,13 @@ extension SshSettingEntries on AppSettingsHost {
   List<SettingsGroup> buildSshSettings() {
     return [
       SettingsGroup(libL10n.general, [
-        if (isDesktop) _buildSSHConfigImport(),
         _buildLetterCache(),
         _buildSSHWakeLock(),
         _buildSSHVirtualKeyAutoOff(),
         _buildProgramStatusAlerts(),
         _buildTermMetricsBar(),
+      ]),
+      SettingsGroup(l10n.connection, [
         _buildHostCertAuthorities(),
         _buildRememberKeyPassphrase(),
       ]),
@@ -55,36 +56,13 @@ extension SshSettingEntries on AppSettingsHost {
     ];
   }
 
-  SettingsRow _buildSSHConfigImport() {
-    final label = l10n.sshConfigImport;
-    return SettingsRow(
-      label,
-      () => ListTile(
-        leading: const Icon(MingCute.file_import_line),
-        title: Text(label),
-        trailing: const Icon(Icons.keyboard_arrow_right),
-        onTap: () => showSshDiscoverySheet(
-          context,
-          sources: const [SshConfigDiscovery()],
-        ),
-      ),
-    );
-  }
-
-  // Scanning a shared code used to be a row here, mobile-only and under SSH
-  // *preferences*, while importing the same server from a file was under
-  // Backup. Both are ways of acquiring a server, and which one a person needs
-  // depends on what the sender picked — so they now sit together behind the
-  // server list's add button. See `_onTapAddServer`.
-
   SettingsRow _buildSSHVirtualKeyAutoOff() {
     final label = l10n.sshVirtualKeyAutoOff;
     return SettingsRow(
       label,
       () => ListTile(
         leading: const Icon(MingCute.hotkey_fill),
-        title: Text(label),
-        subtitle: const Text('Ctrl & Alt', style: UIs.textGrey),
+        title: TipText(label, 'Ctrl & Alt'),
         trailing: StoreSwitch(prop: setting.sshVirtualKeyAutoOff),
       ),
       keywords: 'Ctrl Alt',
@@ -124,22 +102,47 @@ extension SshSettingEntries on AppSettingsHost {
           },
         ),
         onTap: () {
+          final currentPath = setting.fontPath.fetch();
+          final previewStyle = TerminalLook.styleOf(context);
+          final scheme = Theme.of(context).colorScheme;
           context.showSheet(
             title: label,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Hairline.color(context)),
+              ),
+              child: Text(
+                'root@server:~\$ uptime\n16:54:07 up 42 days, load: 0.18, 0.24',
+                style: TextStyle(
+                  fontFamily: previewStyle.fontFamily,
+                  fontFamilyFallback: previewStyle.fontFamilyFallback,
+                  fontSize: previewStyle.fontSize.clamp(11.0, 18.0),
+                  height: previewStyle.height,
+                ),
+              ),
+            ),
             actions: [
               TextButton(
                 onPressed: () async => await _pickFontFile(),
                 child: Text(libL10n.file),
               ),
-              TextButton(
-                onPressed: () async {
-                  await _clearCachedFont();
-                  setting.fontPath.delete();
-                  await TerminalFont.load('');
-                  _refreshApp(closeDialog: true);
-                },
-                child: Text(libL10n.clear),
-              ),
+              if (currentPath.isNotEmpty)
+                TextButton(
+                  onPressed: () async {
+                    await _clearCachedFont();
+                    setting.fontPath.delete();
+                    await TerminalFont.load('');
+                    _refreshApp(closeDialog: true);
+                  },
+                  child: Text(
+                    libL10n.clear,
+                    style: TextStyle(color: scheme.error),
+                  ),
+                ),
             ],
           );
         },
@@ -192,14 +195,17 @@ extension SshSettingEntries on AppSettingsHost {
     final label = libL10n.fontSize;
     return SettingsRow(
       label,
-      () => ListTile(
-        leading: const Icon(MingCute.font_size_line),
-        title: TipText(label, l10n.termFontSizeTip),
-        trailing: ValBuilder(
-          listenable: setting.termFontSize.listenable(),
-          builder: (val) => Text(val.toString(), style: UIs.text15),
-        ),
-        onTap: () => showFontSizeDialog(setting.termFontSize),
+      () => SettingsSliderTile(
+        icon: MingCute.font_size_line,
+        label: label,
+        tip: l10n.termFontSizeTip,
+        prop: setting.termFontSize,
+        min: 9,
+        max: 26,
+        step: 1,
+        presets: const [12, 13, 15, 18],
+        exactRange: SettingRange.fontSize,
+        format: (v) => '${v.toStringAsFixed(v == v.roundToDouble() ? 0 : 1)} pt',
       ),
       keywords: l10n.termFontSizeTip,
     );
@@ -207,46 +213,22 @@ extension SshSettingEntries on AppSettingsHost {
 
   SettingsRow _buildTermLineHeight() {
     final label = l10n.termLineHeight;
-    final ctrl = TextEditingController(
-      text: setting.termLineHeight.fetch().toString(),
-    );
-    void onSave() {
-      final val = double.tryParse(ctrl.text);
-      if (val == null) {
-        Toast.error('${libL10n.invalid}: ${ctrl.text}');
-        return;
-      }
-      setting.termLineHeight.put(
-        val.clamp(TerminalLook.minLineHeight, TerminalLook.maxLineHeight),
-      );
-      context.popSheet();
-    }
-
     return SettingsRow(
       label,
-      () => ListTile(
-        leading: const Icon(Icons.format_line_spacing),
-        title: TipText(label, l10n.termLineHeightTip),
-        trailing: ValBuilder(
-          listenable: setting.termLineHeight.listenable(),
-          builder: (val) => Text(val.toString(), style: UIs.text15),
+      () => SettingsSliderTile(
+        icon: Icons.format_line_spacing,
+        label: label,
+        tip: l10n.termLineHeightTip,
+        prop: setting.termLineHeight,
+        min: TerminalLook.minLineHeight,
+        max: TerminalLook.maxLineHeight,
+        step: 0.05,
+        presets: const [1.0, 1.2, 1.4],
+        exactRange: (
+          min: TerminalLook.minLineHeight,
+          max: TerminalLook.maxLineHeight,
         ),
-        onTap: () {
-          ctrl.text = setting.termLineHeight.fetch().toString();
-          context.showSheet(
-            title: label,
-            child: Input(
-              controller: ctrl,
-              autoFocus: true,
-              type: const TextInputType.numberWithOptions(decimal: true),
-              hint: '1.2',
-              icon: Icons.format_line_spacing,
-              suggestion: false,
-              onSubmitted: (_) => onSave(),
-            ),
-            actions: Btn.ok(onTap: onSave).toList,
-          );
-        },
+        format: (v) => v.toStringAsFixed(2),
       ),
       keywords: l10n.termLineHeightTip,
     );
@@ -393,22 +375,42 @@ extension SshSettingEntries on AppSettingsHost {
           return Text(name ?? libL10n.empty, style: UIs.text15);
         }),
         onTap: () {
+          final currentPath = setting.sshBgImage.fetch();
+          final file = currentPath.isNotEmpty ? File(currentPath) : null;
+          final hasPreview = file != null && file.existsSync();
+          final scheme = Theme.of(context).colorScheme;
           context.showSheet(
             title: label,
+            child: hasPreview
+                ? ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.file(
+                      file,
+                      height: 112,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  )
+                : null,
             actions: [
               TextButton(
                 onPressed: () async => await _pickBgImage(),
                 child: Text(libL10n.file),
               ),
-              TextButton(
-                onPressed: () async {
-                  final old = setting.sshBgImage.fetch();
-                  setting.sshBgImage.delete();
-                  await _deleteBgImage(old);
-                  _refreshApp(closeDialog: true);
-                },
-                child: Text(libL10n.clear),
-              ),
+              if (currentPath.isNotEmpty)
+                TextButton(
+                  onPressed: () async {
+                    final old = setting.sshBgImage.fetch();
+                    setting.sshBgImage.delete();
+                    await _deleteBgImage(old);
+                    _refreshApp(closeDialog: true);
+                  },
+                  child: Text(
+                    libL10n.clear,
+                    style: TextStyle(color: scheme.error),
+                  ),
+                ),
             ],
           );
         },
@@ -418,80 +420,43 @@ extension SshSettingEntries on AppSettingsHost {
   }
 
   SettingsRow _buildSshBgOpacity() {
-    void onSave(String s) {
-      final val = double.tryParse(s);
-      if (val == null) {
-        Toast.error(libL10n.fail);
-        return;
-      }
-      setting.sshBgOpacity.put(val.clamp(0.0, 1.0));
-      context.popSheet();
-    }
-
     return SettingsRow(
       libL10n.opacity,
-      () => ListTile(
-        leading: const Icon(Icons.opacity),
-        title: Text(libL10n.opacity),
-        trailing: ValBuilder(
-          listenable: setting.sshBgOpacity.listenable(),
-          builder: (val) => Text(val.toString(), style: UIs.text15),
-        ),
-        onTap: () => context.showSheet(
-          title: libL10n.opacity,
-          child: Input(
-            controller: sshOpacityCtrl,
-            autoFocus: true,
-            type: TextInputType.number,
-            hint: '0.3',
+      () => setting.sshBgImage.listenable().listenVal((path) {
+        return SettingsDisabledScope(
+          enabled: path.isNotEmpty,
+          child: SettingsSliderTile(
             icon: Icons.opacity,
-            suggestion: false,
-            onSubmitted: onSave,
+            label: libL10n.opacity,
+            prop: setting.sshBgOpacity,
+            min: 0.0,
+            max: 1.0,
+            step: 0.05,
+            format: (v) => '${(v * 100).round()}%',
           ),
-          actions: Btn.ok(onTap: () => onSave(sshOpacityCtrl.text)).toList,
-        ),
-      ),
+        );
+      }),
       keywords: libL10n.background,
     );
   }
 
   SettingsRow _buildSshBlurRadius() {
-    void onSave(String s) {
-      final val = double.tryParse(s);
-      if (val == null) {
-        Toast.error(libL10n.fail);
-        return;
-      }
-      const minRadius = 0.0;
-      const maxBlur = 50.0;
-      final clampedVal = val.clamp(minRadius, maxBlur);
-      setting.sshBlurRadius.put(clampedVal);
-      context.popSheet();
-    }
-
     return SettingsRow(
       libL10n.blurRadius,
-      () => ListTile(
-        leading: const Icon(Icons.blur_on),
-        title: Text(libL10n.blurRadius),
-        trailing: ValBuilder(
-          listenable: setting.sshBlurRadius.listenable(),
-          builder: (val) => Text(val.toString(), style: UIs.text15),
-        ),
-        onTap: () => context.showSheet(
-          title: libL10n.blurRadius,
-          child: Input(
-            controller: sshBlurCtrl,
-            autoFocus: true,
-            type: TextInputType.number,
-            hint: '0',
+      () => setting.sshBgImage.listenable().listenVal((path) {
+        return SettingsDisabledScope(
+          enabled: path.isNotEmpty,
+          child: SettingsSliderTile(
             icon: Icons.blur_on,
-            suggestion: false,
-            onSubmitted: onSave,
+            label: libL10n.blurRadius,
+            prop: setting.sshBlurRadius,
+            min: 0.0,
+            max: 50.0,
+            step: 1.0,
+            format: (v) => '${v.round()} px',
           ),
-          actions: Btn.ok(onTap: () => onSave(sshBlurCtrl.text)).toList,
-        ),
-      ),
+        );
+      }),
       keywords: libL10n.background,
     );
   }
@@ -502,8 +467,7 @@ extension SshSettingEntries on AppSettingsHost {
       label,
       () => ListTile(
         leading: const Icon(Icons.terminal),
-        title: Text(label),
-        subtitle: Text(l10n.tmuxAutoTip, style: UIs.textGrey),
+        title: TipText(label, l10n.tmuxAutoTip),
         trailing: StoreSwitch(prop: setting.tmuxAuto),
       ),
       keywords: 'tmux ${l10n.tmuxAutoTip}',
@@ -515,16 +479,12 @@ extension SshSettingEntries on AppSettingsHost {
     return SettingsRow(
       label,
       () => setting.tmuxAuto.listenable().listenVal((autoEnabled) {
-        return IgnorePointer(
-          ignoring: !autoEnabled,
-          child: Opacity(
-            opacity: autoEnabled ? 1.0 : 0.5,
-            child: ListTile(
-              leading: const Icon(Icons.list_alt),
-              title: Text(label),
-              subtitle: Text(l10n.tmuxSessionSelectorTip, style: UIs.textGrey),
-              trailing: StoreSwitch(prop: setting.tmuxShowSelector),
-            ),
+        return SettingsDisabledScope(
+          enabled: autoEnabled,
+          child: ListTile(
+            leading: const Icon(Icons.list_alt),
+            title: TipText(label, l10n.tmuxSessionSelectorTip),
+            trailing: StoreSwitch(prop: setting.tmuxShowSelector),
           ),
         );
       }),
@@ -539,16 +499,13 @@ extension SshSettingEntries on AppSettingsHost {
       () => setting.tmuxAuto.listenable().listenVal((autoEnabled) {
         return setting.tmuxSessionName.listenable().listenVal((name) {
           final displayName = name.isEmpty ? 'server_box' : name;
-          return IgnorePointer(
-            ignoring: !autoEnabled,
-            child: Opacity(
-              opacity: autoEnabled ? 1.0 : 0.5,
-              child: ListTile(
-                leading: const Icon(Icons.badge_outlined),
-                title: Text(label),
-                trailing: Text(displayName, style: UIs.text15),
-                onTap: () => _showTmuxSessionNameDialog(name),
-              ),
+          return SettingsDisabledScope(
+            enabled: autoEnabled,
+            child: ListTile(
+              leading: const Icon(Icons.badge_outlined),
+              title: Text(label),
+              trailing: Text(displayName, style: UIs.text15),
+              onTap: () => _showTmuxSessionNameDialog(name),
             ),
           );
         });

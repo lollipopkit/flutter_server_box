@@ -163,6 +163,7 @@ class ServerStore extends EntityStore<Spi> {
               keyIds: keyIds,
               identityFiles: identityFiles,
               alterUrl: row['ssh_alter_url'] as String?,
+              proxyId: row['ssh_proxy_id'] as String?,
               proxyCommand: row['ssh_proxy_command'] as String?,
               identityAgent: row['ssh_identity_agent'] as String?,
               forwardAgent: (row['ssh_forward_agent'] as int? ?? 0) == 1,
@@ -295,6 +296,7 @@ class ServerStore extends EntityStore<Spi> {
       'geo_lat',
       'geo_lon',
       'disk_counts_network',
+      'ssh_proxy_id',
     ];
     upsert(columns, [
       item.id,
@@ -348,6 +350,8 @@ class ServerStore extends EntityStore<Spi> {
       custom?.geo?.lat,
       custom?.geo?.lon,
       (custom?.diskCountsNetwork ?? false) ? 1 : 0,
+      // Populated in [writeLinks] once every referenced proxy exists.
+      null,
     ]);
 
     // Replaced wholesale rather than diffed: the record arrives as one object,
@@ -447,6 +451,28 @@ class ServerStore extends EntityStore<Spi> {
         keyId,
       ]);
     }
+
+    final rawProxyId = item.ssh?.proxyId?.trim();
+    String? resolvedProxyId = rawProxyId == null || rawProxyId.isEmpty
+        ? null
+        : rawProxyId;
+    if (!strict && resolvedProxyId != null) {
+      final enforceFk =
+          (db.select('PRAGMA foreign_keys;').firstOrNull?['foreign_keys']
+                  as int? ??
+              0) !=
+          0;
+      if (enforceFk &&
+          db.select('SELECT 1 FROM ssh_proxy WHERE id = ?;', [
+            resolvedProxyId,
+          ]).isEmpty) {
+        resolvedProxyId = null;
+      }
+    }
+    db.execute('UPDATE server SET ssh_proxy_id = ? WHERE id = ?;', [
+      resolvedProxyId,
+      item.id,
+    ]);
   }
 
   @override

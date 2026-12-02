@@ -37,6 +37,7 @@ import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/server_dist.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/snippet.dart';
+import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
@@ -85,6 +86,7 @@ import 'package:server_box/view/page/setting/seq/virtual_key.dart';
 import 'package:server_box/view/page/shares/page.dart';
 import 'package:server_box/view/page/snippet/edit.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
+import 'package:server_box/view/page/ssh/proxy/edit.dart';
 import 'package:server_box/view/page/ssh/snippet_run.dart';
 import 'package:server_box/view/page/ssh/text_view.dart';
 import 'package:server_box/view/page/storage/local.dart';
@@ -378,6 +380,7 @@ void main() {
       c,
       VirtResourceCreateArgs(serverId: stored().id, network: false),
     ),
+    'SshProxyEditPage': (c) => SshProxyEditPage.route.go(c),
     'WebAppPage': (c) {
       stored();
       WebAppPage.route.go(
@@ -418,6 +421,7 @@ void main() {
     getIt.registerSingleton<ServerDistStore>(ServerDistStore());
     getIt.registerSingleton<ContainerStore>(ContainerStore());
     getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
+    getIt.registerSingleton<SshProxyStore>(SshProxyStore());
     getIt.registerSingleton<SnippetStore>(SnippetStore());
     getIt.registerSingleton<BmcCredentialStore>(BmcCredentialStore());
     getIt.registerSingleton<BmcTargetStore>(BmcTargetStore());

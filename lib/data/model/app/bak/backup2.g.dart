@@ -21,6 +21,8 @@ _BackupV2 _$BackupV2FromJson(Map<String, dynamic> json) => _BackupV2(
   remoteDesktopProfiles:
       json['remoteDesktopProfiles'] as Map<String, dynamic>? ??
       const <String, Object?>{},
+  sshProxies:
+      json['sshProxies'] as Map<String, dynamic>? ?? const <String, Object?>{},
   bmcCredentials:
       json['bmcCredentials'] as Map<String, dynamic>? ??
       const <String, Object?>{},
@@ -42,6 +44,7 @@ Map<String, dynamic> _$BackupV2ToJson(_BackupV2 instance) => <String, dynamic>{
   'settings': instance.settings,
   'portForwards': instance.portForwards,
   'remoteDesktopProfiles': instance.remoteDesktopProfiles,
+  'sshProxies': instance.sshProxies,
   'bmcCredentials': instance.bmcCredentials,
   'bmcTargets': instance.bmcTargets,
   'pve': instance.pve,

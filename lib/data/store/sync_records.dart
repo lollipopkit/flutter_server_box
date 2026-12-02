@@ -59,7 +59,9 @@ abstract final class ServerSyncRecords {
     }
     final bmcCreds = written.contains(Stores.bmcCredential.table);
     final bmcTargets = written.contains(Stores.bmcTarget.table);
+    final sshProxies = written.contains(Stores.sshProxy.table);
     if (bmcCreds) Stores.bmcCredential.invalidate();
+    if (sshProxies) Stores.sshProxy.invalidate();
     if (servers) {
       Stores.server.invalidate();
       // A server's delete cascades or unlinks these rows.
@@ -68,9 +70,9 @@ abstract final class ServerSyncRecords {
       Stores.snippet.invalidate();
       Stores.pve.invalidate();
       Stores.bmcTarget.invalidate();
-    } else if (keys) {
-      // A deleted private key cascades out of `server_key` and updates
-      // `server.ssh_key_id`.
+    } else if (keys || sshProxies) {
+      // A deleted private key or proxy cascades/unlinks `server_key`,
+      // `server.ssh_key_id`, or `server.ssh_proxy_id`.
       Stores.server.invalidate();
     }
     if (bmcTargets || bmcCreds) Stores.bmcTarget.invalidate();
@@ -79,9 +81,10 @@ abstract final class ServerSyncRecords {
     if (written.contains(Stores.remoteDesktop.table)) Stores.remoteDesktop.invalidate();
     StoreReload.after({
       if (servers) ...{ReloadedStore.servers, ReloadedStore.containers},
-      if (!servers && keys) ReloadedStore.servers,
+      if (!servers && (keys || sshProxies)) ReloadedStore.servers,
       if (written.contains(Stores.snippet.table)) ReloadedStore.snippets,
       if (keys) ReloadedStore.keys,
+      if (sshProxies) ReloadedStore.sshProxies,
       if (bmcCreds) ReloadedStore.bmcCredentials,
       if (bmcTargets || servers || bmcCreds) ReloadedStore.bmcTargets,
     });
@@ -208,6 +211,7 @@ final class EntityRecords implements SyncTableRecords {
   /// The names a table holds once (per `scope` column, its JSON field).
   static const _uniqueNames = <String, ({String scope, String scopeJson})?>{
     'private_key': null,
+    'ssh_proxy': null,
     'bmc_credential': null,
     'snippet': null,
     'remote_desktop_profile': (scope: 'server_id', scopeJson: 'serverId'),

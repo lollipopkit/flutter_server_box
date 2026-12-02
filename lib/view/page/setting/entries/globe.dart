@@ -31,7 +31,13 @@ extension GlobeSettingEntries on AppSettingsHost {
       _buildGlobeEnabled(),
       SettingsRow(
         l10n.geoData,
-        () => const _GeoDataTile(),
+        () => ValBuilder(
+          listenable: setting.globeEnabled.listenable(),
+          builder: (enabled) => SettingsDisabledScope(
+            enabled: enabled,
+            child: const _GeoDataTile(),
+          ),
+        ),
         keywords: l10n.geoDataTip,
       ),
     ]);

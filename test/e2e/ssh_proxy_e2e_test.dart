@@ -1,0 +1,839 @@
+/// Self-contained end-to-end tests dialing a real local `sshd` through real
+/// bidirectional-forwarding SOCKS5 (no-auth & RFC 1929 user/pass) and HTTP
+/// CONNECT (no-auth & Basic auth) proxies using the app's real [genClient] and
+/// [probeHostKey] code paths.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dartssh2/dartssh2.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/ssh/client.dart';
+import 'package:server_box/core/ssh/host_key_probe.dart';
+import 'package:server_box/core/ssh/socks5.dart';
+import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/server/private_key_info.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/store/private_key.dart';
+import 'package:server_box/data/store/server.dart';
+import 'package:server_box/data/store/setting.dart';
+import 'package:server_box/data/store/ssh_proxy.dart';
+import 'package:server_box/data/store/stores.dart';
+
+import '../helpers/rust_lib_helper.dart';
+import '../helpers/test_db.dart';
+
+/// Real bidirectional TCP forwarding proxy supporting SOCKS5 (RFC 1928/1929)
+/// and HTTP CONNECT (RFC 9110 §9.3.6).
+class _LocalForwardingProxy {
+  _LocalForwardingProxy._(this._server);
+
+  final ServerSocket _server;
+  int connectionsHandled = 0;
+  final List<String> connectedTargets = [];
+
+  int get port => _server.port;
+
+  Future<void> close() => _server.close();
+
+  static Future<_LocalForwardingProxy> startSocks5({
+    String? requiredUser,
+    String? requiredPwd,
+  }) async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final proxy = _LocalForwardingProxy._(server);
+    final requireAuth = requiredUser != null || requiredPwd != null;
+
+    server.listen(
+      (client) {
+        unawaited(_handleSocks5(
+          client: client,
+          proxy: proxy,
+          requireAuth: requireAuth,
+          requiredUser: requiredUser ?? '',
+          requiredPwd: requiredPwd ?? '',
+        ));
+      },
+      onError: (_) {},
+    );
+    return proxy;
+  }
+
+  static Future<_LocalForwardingProxy> startHttpConnect({
+    String? requiredUser,
+    String? requiredPwd,
+  }) async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final proxy = _LocalForwardingProxy._(server);
+    final expectedToken = (requiredUser != null || requiredPwd != null)
+        ? base64Encode(utf8.encode('${requiredUser ?? ''}:${requiredPwd ?? ''}'))
+        : null;
+
+    server.listen(
+      (client) {
+        unawaited(_handleHttpConnect(
+          client: client,
+          proxy: proxy,
+          expectedBasicToken: expectedToken,
+        ));
+      },
+      onError: (_) {},
+    );
+    return proxy;
+  }
+
+  static Future<void> _handleSocks5({
+    required Socket client,
+    required _LocalForwardingProxy proxy,
+    required bool requireAuth,
+    required String requiredUser,
+    required String requiredPwd,
+  }) async {
+    final head = SocketHead(client);
+    unawaited(client.done.catchError((_) {}));
+    Socket? upstream;
+    try {
+      final header = await head.take(2);
+      if (header[0] != 0x05) return;
+      final methods = await head.take(header[1]);
+
+      if (requireAuth) {
+        if (!methods.contains(0x02)) {
+          client.add(const [0x05, 0xFF]);
+          await client.flush();
+          return;
+        }
+        client.add(const [0x05, 0x02]);
+        await client.flush();
+
+        final authVer = (await head.take(1))[0];
+        final uLen = (await head.take(1))[0];
+        final user = utf8.decode(await head.take(uLen));
+        final pLen = (await head.take(1))[0];
+        final pwd = utf8.decode(await head.take(pLen));
+        if (authVer != 0x01 || user != requiredUser || pwd != requiredPwd) {
+          client.add(const [0x01, 0x01]);
+          await client.flush();
+          return;
+        }
+        client.add(const [0x01, 0x00]);
+        await client.flush();
+      } else {
+        if (!methods.contains(0x00)) {
+          client.add(const [0x05, 0xFF]);
+          await client.flush();
+          return;
+        }
+        client.add(const [0x05, 0x00]);
+        await client.flush();
+      }
+
+      final req = await head.take(4);
+      if (req[0] != 0x05 || req[1] != 0x01) {
+        client.add(const [0x05, 0x07, 0x00, 0x01, 0, 0, 0, 0, 0, 0]);
+        await client.flush();
+        return;
+      }
+
+      final String host;
+      switch (req[3]) {
+        case 0x01:
+          final raw = await head.take(4);
+          host = InternetAddress.fromRawAddress(
+            raw,
+            type: InternetAddressType.IPv4,
+          ).address;
+        case 0x04:
+          final raw = await head.take(16);
+          host = InternetAddress.fromRawAddress(
+            raw,
+            type: InternetAddressType.IPv6,
+          ).address;
+        case 0x03:
+          final len = (await head.take(1))[0];
+          host = utf8.decode(await head.take(len));
+        default:
+          client.add(const [0x05, 0x08, 0x00, 0x01, 0, 0, 0, 0, 0, 0]);
+          await client.flush();
+          return;
+      }
+      final portBytes = await head.take(2);
+      final port = (portBytes[0] << 8) | portBytes[1];
+
+      proxy.connectionsHandled++;
+      proxy.connectedTargets.add('$host:$port');
+
+      try {
+        upstream = await Socket.connect(
+          host,
+          port,
+          timeout: const Duration(seconds: 3),
+        );
+      } catch (_) {
+        client.add(const [0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0]);
+        await client.flush();
+        return;
+      }
+
+      client.add(const [0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0]);
+      await client.flush();
+
+      await _relay(head.rest(), client, upstream);
+    } catch (_) {
+      // Closed by peer or aborted during handshake.
+    } finally {
+      try {
+        await head.cancel();
+      } catch (_) {}
+      upstream?.destroy();
+      client.destroy();
+    }
+  }
+
+  static Future<void> _handleHttpConnect({
+    required Socket client,
+    required _LocalForwardingProxy proxy,
+    required String? expectedBasicToken,
+  }) async {
+    final head = SocketHead(client);
+    unawaited(client.done.catchError((_) {}));
+    Socket? upstream;
+    try {
+      final raw = await head.takeUntil(const [13, 10, 13, 10], maxBytes: 8192);
+      final lines = latin1.decode(raw).split('\r\n');
+      final parts = lines.first.split(' ');
+      if (parts.length < 3 || parts[0] != 'CONNECT') {
+        client.add(utf8.encode('HTTP/1.1 405 Method Not Allowed\r\n\r\n'));
+        await client.flush();
+        return;
+      }
+
+      if (expectedBasicToken != null) {
+        final authHeader = lines.skip(1).firstWhere(
+          (l) => l.toLowerCase().startsWith('proxy-authorization:'),
+          orElse: () => '',
+        );
+        final supplied = authHeader.isEmpty
+            ? ''
+            : authHeader.substring(authHeader.indexOf(':') + 1).trim();
+        if (supplied != 'Basic $expectedBasicToken') {
+          client.add(
+            utf8.encode('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n'),
+          );
+          await client.flush();
+          return;
+        }
+      }
+
+      final authority = parts[1];
+      final String host;
+      final int port;
+      if (authority.startsWith('[')) {
+        final close = authority.indexOf(']');
+        host = authority.substring(1, close);
+        port = int.parse(authority.substring(close + 2));
+      } else {
+        final colon = authority.lastIndexOf(':');
+        host = authority.substring(0, colon);
+        port = int.parse(authority.substring(colon + 1));
+      }
+
+      proxy.connectionsHandled++;
+      proxy.connectedTargets.add('$host:$port');
+
+      try {
+        upstream = await Socket.connect(
+          host,
+          port,
+          timeout: const Duration(seconds: 3),
+        );
+      } catch (_) {
+        client.add(utf8.encode('HTTP/1.1 502 Bad Gateway\r\n\r\n'));
+        await client.flush();
+        return;
+      }
+
+      client.add(utf8.encode('HTTP/1.1 200 Connection Established\r\n\r\n'));
+      await client.flush();
+
+      await _relay(head.rest(), client, upstream);
+    } catch (_) {
+      // Closed by peer.
+    } finally {
+      try {
+        await head.cancel();
+      } catch (_) {}
+      upstream?.destroy();
+      client.destroy();
+    }
+  }
+
+  static Future<void> _relay(
+    Stream<List<int>> clientToUpstream,
+    Socket client,
+    Socket upstream,
+  ) async {
+    unawaited(upstream.done.catchError((_) {}));
+    final c2u = clientToUpstream.listen(
+      upstream.add,
+      onError: (_) => upstream.destroy(),
+      onDone: () => unawaited(upstream.close().catchError((_) {})),
+    );
+    final u2c = upstream.listen(
+      client.add,
+      onError: (_) => client.destroy(),
+      onDone: () => unawaited(client.close().catchError((_) {})),
+    );
+    await Future.wait([
+      c2u.asFuture<void>().catchError((_) {}),
+      u2c.asFuture<void>().catchError((_) {}),
+    ]);
+  }
+}
+
+/// Manages a real ephemeral local `sshd` process bound to 127.0.0.1.
+class _LocalSshd {
+  _LocalSshd._({
+    required this.dir,
+    required this.process,
+    required this.port,
+    required this.user,
+    required this.clientPrivateKeyPem,
+    required this.hostFingerprint,
+  });
+
+  final Directory dir;
+  final Process process;
+  final int port;
+  final String user;
+  final String clientPrivateKeyPem;
+  final String hostFingerprint;
+
+  static Future<int> _pickFreePort() async {
+    final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = probe.port;
+    await probe.close();
+    return port;
+  }
+
+  static Future<_LocalSshd?> start() async {
+    const sshdPath = '/usr/sbin/sshd';
+    if (!File(sshdPath).existsSync()) return null;
+
+    final user = Platform.environment['USER'] ?? Platform.environment['LOGNAME'];
+    if (user == null || user.isEmpty) return null;
+
+    final dir = await Directory.systemTemp.createTemp('sbox-proxy-sshd-');
+    try {
+      final hostKey = '${dir.path}/host_ed25519';
+      final clientKey = '${dir.path}/client_ed25519';
+      final authKeys = '${dir.path}/authorized_keys';
+      final configFile = '${dir.path}/sshd_config';
+
+      for (final keyPath in [hostKey, clientKey]) {
+        final r = await Process.run('ssh-keygen', [
+          '-t',
+          'ed25519',
+          '-N',
+          '',
+          '-f',
+          keyPath,
+          '-q',
+        ]);
+        if (r.exitCode != 0) {
+          throw StateError('ssh-keygen failed: ${r.stderr}');
+        }
+      }
+      await File('$clientKey.pub').copy(authKeys);
+
+      // Extract expected OpenSSH SHA256 fingerprint of host key.
+      final fpRes = await Process.run('ssh-keygen', ['-lf', '$hostKey.pub']);
+      if (fpRes.exitCode != 0) {
+        throw StateError('ssh-keygen -lf failed: ${fpRes.stderr}');
+      }
+      final fpParts = (fpRes.stdout as String).trim().split(RegExp(r'\s+'));
+      final hostFingerprint = fpParts[1];
+
+      final port = await _pickFreePort();
+      await File(configFile).writeAsString('''
+Port $port
+ListenAddress 127.0.0.1
+HostKey $hostKey
+AuthorizedKeysFile $authKeys
+StrictModes no
+UsePAM no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AllowTcpForwarding yes
+Subsystem sftp internal-sftp
+PidFile ${dir.path}/sshd.pid
+''');
+
+      final proc = await Process.start(sshdPath, ['-D', '-e', '-f', configFile]);
+      // Drain stderr so sshd never blocks on a full pipe buffer.
+      final stderrBuf = StringBuffer();
+      proc.stderr.transform(utf8.decoder).listen(stderrBuf.write);
+
+      // Wait until sshd accepts TCP connections.
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      var ready = false;
+      while (DateTime.now().isBefore(deadline)) {
+        try {
+          final s = await Socket.connect(
+            InternetAddress.loopbackIPv4,
+            port,
+            timeout: const Duration(milliseconds: 200),
+          );
+          s.destroy();
+          ready = true;
+          break;
+        } catch (_) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+      }
+      if (!ready) {
+        proc.kill(ProcessSignal.sigkill);
+        throw StateError('sshd failed to start on port $port:\n$stderrBuf');
+      }
+
+      return _LocalSshd._(
+        dir: dir,
+        process: proc,
+        port: port,
+        user: user,
+        clientPrivateKeyPem: await File(clientKey).readAsString(),
+        hostFingerprint: hostFingerprint,
+      );
+    } catch (_) {
+      await dir.delete(recursive: true);
+      rethrow;
+    }
+  }
+
+  Future<void> stop() async {
+    process.kill(ProcessSignal.sigterm);
+    await process.exitCode.timeout(
+      const Duration(seconds: 3),
+      onTimeout: () {
+        process.kill(ProcessSignal.sigkill);
+        return -1;
+      },
+    );
+    if (dir.existsSync()) {
+      await dir.delete(recursive: true);
+    }
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  final hasSshd = File('/usr/sbin/sshd').existsSync();
+
+  group('SSH over SOCKS5 & HTTP CONNECT real sshd E2E', skip: !hasSshd ? 'no /usr/sbin/sshd' : null, () {
+    late _LocalSshd sshd;
+    late _LocalForwardingProxy socks5NoAuth;
+    late _LocalForwardingProxy socks5Auth;
+    late _LocalForwardingProxy httpNoAuth;
+    late _LocalForwardingProxy httpAuth;
+    late int closedPort;
+
+    setUpAll(() async {
+      await initRustLibForTest();
+      sshd = (await _LocalSshd.start())!;
+      socks5NoAuth = await _LocalForwardingProxy.startSocks5();
+      socks5Auth = await _LocalForwardingProxy.startSocks5(
+        requiredUser: 'proxyuser',
+        requiredPwd: 'proxypass!@#',
+      );
+      httpNoAuth = await _LocalForwardingProxy.startHttpConnect();
+      httpAuth = await _LocalForwardingProxy.startHttpConnect(
+        requiredUser: 'httpuser',
+        requiredPwd: 'httppass',
+      );
+      // Reserve and release a port so connecting to it fails fast with ECONNREFUSED.
+      final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      closedPort = probe.port;
+      await probe.close();
+    });
+
+    tearDownAll(() async {
+      await socks5NoAuth.close();
+      await socks5Auth.close();
+      await httpNoAuth.close();
+      await httpAuth.close();
+      await sshd.stop();
+    });
+
+    setUp(() async {
+      await openTestDb();
+      if (!getIt.isRegistered<SettingStore>()) {
+        getIt.registerSingleton<SettingStore>(SettingStore());
+      }
+      if (!getIt.isRegistered<ServerStore>()) {
+        getIt.registerSingleton<ServerStore>(ServerStore());
+      }
+      if (!getIt.isRegistered<PrivateKeyStore>()) {
+        getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
+      }
+      if (!getIt.isRegistered<SshProxyStore>()) {
+        getIt.registerSingleton<SshProxyStore>(SshProxyStore());
+      }
+      await Stores.setting.init();
+      Stores.server.dropCache();
+      Stores.key.dropCache();
+      Stores.sshProxy.dropCache();
+      Stores.key.put(
+        PrivateKeyInfo(
+          id: 'k1',
+          name: 'e2e-ed25519',
+          key: sshd.clientPrivateKeyPem,
+        ),
+      );
+    });
+
+    tearDown(closeTestDb);
+
+    Future<String> runCommandVia({
+      required Spi spi,
+      Map<String, Spi>? jumpSpisById,
+      Map<String, SshProxy>? proxiesById,
+      required String command,
+    }) async {
+      final client = await genClient(
+        spi,
+        jumpSpisById: jumpSpisById,
+        proxiesById: proxiesById,
+        timeout: const Duration(seconds: 8),
+        knownHostFingerprints: const {},
+        hostCertAuthorities: const [],
+        onHostKeyPrompt: (_) async => true,
+        onHostKeyAccepted: (_, _) {},
+      );
+      try {
+        await client.authenticated;
+        final out = await client.run(command);
+        return utf8.decode(out).trim();
+      } finally {
+        client.close();
+      }
+    }
+
+    test('connects, executes command, and opens SFTP over SOCKS5 (no-auth)', () async {
+      final proxy = SshProxy(
+        id: 'p-s5',
+        name: 's5-noauth',
+        type: SshProxyType.socks5,
+        host: '127.0.0.1',
+        port: socks5NoAuth.port,
+      );
+      Stores.sshProxy.put(proxy);
+
+      final spi = Spi(
+        id: 'srv-s5',
+        name: 'local-s5',
+        ssh: SshCredential(
+          ip: '127.0.0.1',
+          port: sshd.port,
+          user: sshd.user,
+          keyId: 'k1',
+          proxyId: proxy.id,
+        ),
+      );
+
+      final before = socks5NoAuth.connectionsHandled;
+      final client = await genClient(
+        spi,
+        timeout: const Duration(seconds: 8),
+        knownHostFingerprints: const {},
+        hostCertAuthorities: const [],
+        onHostKeyPrompt: (_) async => true,
+        onHostKeyAccepted: (_, _) {},
+      );
+      try {
+        await client.authenticated;
+        final out = utf8.decode(await client.run('echo socks5-e2e-ok')).trim();
+        expect(out, 'socks5-e2e-ok');
+
+        // Verify SFTP subsystem also works cleanly over the proxied socket.
+        final sftp = await client.sftp();
+        final probeFile = '${sshd.dir.path}/sftp_probe.txt';
+        final handle = await sftp.open(
+          probeFile,
+          mode: SftpFileOpenMode.create |
+              SftpFileOpenMode.write |
+              SftpFileOpenMode.truncate,
+        );
+        await handle.writeBytes(Uint8List.fromList(utf8.encode('proxied-sftp')));
+        await handle.close();
+        await sftp.close();
+        expect(await File(probeFile).readAsString(), 'proxied-sftp');
+      } finally {
+        client.close();
+      }
+      expect(socks5NoAuth.connectionsHandled, before + 1);
+    });
+
+    test('connects over SOCKS5 with RFC 1929 auth and rejects wrong password', () async {
+      final badProxy = SshProxy(
+        id: 'p-s5-bad',
+        name: 's5-bad',
+        type: SshProxyType.socks5,
+        host: '127.0.0.1',
+        port: socks5Auth.port,
+        user: 'proxyuser',
+        pwd: 'wrong',
+      );
+      final goodProxy = SshProxy(
+        id: 'p-s5-good',
+        name: 's5-good',
+        type: SshProxyType.socks5,
+        host: '127.0.0.1',
+        port: socks5Auth.port,
+        user: 'proxyuser',
+        pwd: 'proxypass!@#',
+      );
+      Stores.sshProxy.put(badProxy);
+      Stores.sshProxy.put(goodProxy);
+
+      final badSpi = Spi(
+        id: 'srv-s5-bad',
+        name: 's5-bad',
+        ssh: SshCredential(
+          ip: '127.0.0.1',
+          port: sshd.port,
+          user: sshd.user,
+          keyId: 'k1',
+          proxyId: badProxy.id,
+        ),
+      );
+      await expectLater(
+        runCommandVia(spi: badSpi, command: 'echo nope'),
+        throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
+      );
+
+      final before = socks5Auth.connectionsHandled;
+      final goodSpi = badSpi.copyWith(
+        id: 'srv-s5-good',
+        ssh: badSpi.ssh!.copyWith(proxyId: () => goodProxy.id),
+      );
+      expect(
+        await runCommandVia(spi: goodSpi, command: 'echo socks5-auth-ok'),
+        'socks5-auth-ok',
+      );
+      expect(socks5Auth.connectionsHandled, before + 1);
+    });
+
+    test('connects over HTTP CONNECT (no-auth & Basic auth) and rejects 407', () async {
+      final pNoAuth = SshProxy(
+        id: 'p-http-noauth',
+        name: 'http-noauth',
+        type: SshProxyType.http,
+        host: '127.0.0.1',
+        port: httpNoAuth.port,
+      );
+      final pAuthBad = SshProxy(
+        id: 'p-http-bad',
+        name: 'http-bad',
+        type: SshProxyType.http,
+        host: '127.0.0.1',
+        port: httpAuth.port,
+        user: 'httpuser',
+        pwd: 'wrong',
+      );
+      final pAuthGood = SshProxy(
+        id: 'p-http-good',
+        name: 'http-good',
+        type: SshProxyType.http,
+        host: '127.0.0.1',
+        port: httpAuth.port,
+        user: 'httpuser',
+        pwd: 'httppass',
+      );
+      Stores.sshProxy.put(pNoAuth);
+      Stores.sshProxy.put(pAuthBad);
+      Stores.sshProxy.put(pAuthGood);
+
+      final beforeNoAuth = httpNoAuth.connectionsHandled;
+      final spiNoAuth = Spi(
+        id: 'srv-http-1',
+        name: 'http-1',
+        ssh: SshCredential(
+          ip: '127.0.0.1',
+          port: sshd.port,
+          user: sshd.user,
+          keyId: 'k1',
+          proxyId: pNoAuth.id,
+        ),
+      );
+      expect(
+        await runCommandVia(spi: spiNoAuth, command: 'echo http-noauth-ok'),
+        'http-noauth-ok',
+      );
+      expect(httpNoAuth.connectionsHandled, beforeNoAuth + 1);
+
+      final spiBad = spiNoAuth.copyWith(
+        id: 'srv-http-bad',
+        ssh: spiNoAuth.ssh!.copyWith(proxyId: () => pAuthBad.id),
+      );
+      await expectLater(
+        runCommandVia(spi: spiBad, command: 'echo nope'),
+        throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
+      );
+
+      final beforeAuth = httpAuth.connectionsHandled;
+      final spiGood = spiNoAuth.copyWith(
+        id: 'srv-http-good',
+        ssh: spiNoAuth.ssh!.copyWith(proxyId: () => pAuthGood.id),
+      );
+      expect(
+        await runCommandVia(spi: spiGood, command: 'echo http-auth-ok'),
+        'http-auth-ok',
+      );
+      expect(httpAuth.connectionsHandled, beforeAuth + 1);
+    });
+
+    test('alterUrl fallback still dials through the configured proxy', () async {
+      final proxy = SshProxy(
+        id: 'p-alter',
+        name: 's5-alter',
+        type: SshProxyType.socks5,
+        host: '127.0.0.1',
+        port: socks5NoAuth.port,
+      );
+      Stores.sshProxy.put(proxy);
+
+      final before = socks5NoAuth.connectionsHandled;
+      final spi = Spi(
+        id: 'srv-alter',
+        name: 'alter-via-proxy',
+        ssh: SshCredential(
+          ip: '127.0.0.1',
+          port: closedPort,
+          user: sshd.user,
+          keyId: 'k1',
+          alterUrl: '${sshd.user}@127.0.0.1:${sshd.port}',
+          proxyId: proxy.id,
+        ),
+      );
+
+      expect(
+        await runCommandVia(spi: spi, command: 'echo alter-via-proxy-ok'),
+        'alter-via-proxy-ok',
+      );
+      // Both primary attempt and alterUrl fallback went through the proxy.
+      expect(socks5NoAuth.connectionsHandled, before + 2);
+    });
+
+    test('chains proxy -> SSH jump server -> target server end-to-end', () async {
+      final proxy = SshProxy(
+        id: 'p-chain',
+        name: 's5-chain',
+        type: SshProxyType.socks5,
+        host: '127.0.0.1',
+        port: socks5Auth.port,
+        user: 'proxyuser',
+        pwd: 'proxypass!@#',
+      );
+      Stores.sshProxy.put(proxy);
+
+      // Jump connects to sshd via SOCKS5; target hops through jump using
+      // `localhost` so address-level cycle detection distinguishes hop vs target.
+      final jumpSpi = Spi(
+        id: 'srv-jump-e2e',
+        name: 'bastion',
+        ssh: SshCredential(
+          ip: '127.0.0.1',
+          port: sshd.port,
+          user: sshd.user,
+          keyId: 'k1',
+          proxyId: proxy.id,
+        ),
+      );
+      final targetSpi = Spi(
+        id: 'srv-target-e2e',
+        name: 'target',
+        ssh: SshCredential(
+          ip: 'localhost',
+          port: sshd.port,
+          user: sshd.user,
+          keyId: 'k1',
+          jumpIds: [jumpSpi.id],
+        ),
+      );
+
+      final before = socks5Auth.connectionsHandled;
+      expect(
+        await runCommandVia(
+          spi: targetSpi,
+          jumpSpisById: {jumpSpi.id: jumpSpi},
+          proxiesById: {proxy.id: proxy},
+          command: 'echo proxy-jump-target-ok',
+        ),
+        'proxy-jump-target-ok',
+      );
+      expect(socks5Auth.connectionsHandled, before + 1);
+    });
+
+    test('probeHostKey reads real sshd fingerprint through SOCKS5 and HTTP proxies', () async {
+      final s5 = SshProxy(
+        id: 'p-probe-s5',
+        name: 'probe-s5',
+        type: SshProxyType.socks5,
+        host: '127.0.0.1',
+        port: socks5NoAuth.port,
+      );
+      final http = SshProxy(
+        id: 'p-probe-http',
+        name: 'probe-http',
+        type: SshProxyType.http,
+        host: '127.0.0.1',
+        port: httpAuth.port,
+        user: 'httpuser',
+        pwd: 'httppass',
+      );
+      Stores.sshProxy.put(s5);
+      Stores.sshProxy.put(http);
+
+      final s5Key = await probeHostKey(
+        SshCredential(
+          ip: '127.0.0.1',
+          port: sshd.port,
+          user: sshd.user,
+          proxyId: s5.id,
+        ),
+      );
+      expect(s5Key, isNotNull);
+      expect(s5Key!.type, 'ssh-ed25519');
+      expect(s5Key.fingerprint, sshd.hostFingerprint);
+
+      final httpKey = await probeHostKey(
+        SshCredential(
+          ip: '127.0.0.1',
+          port: sshd.port,
+          user: sshd.user,
+          proxyId: http.id,
+        ),
+      );
+      expect(httpKey, isNotNull);
+      expect(httpKey!.fingerprint, sshd.hostFingerprint);
+
+      // Missing proxy returns null instead of bypassing proxy to connect directly.
+      final missingKey = await probeHostKey(
+        SshCredential(
+          ip: '127.0.0.1',
+          port: sshd.port,
+          user: sshd.user,
+          proxyId: 'does-not-exist',
+        ),
+      );
+      expect(missingKey, isNull);
+    });
+  });
+}

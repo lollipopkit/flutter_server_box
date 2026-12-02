@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:server_box/core/ssh/algorithms.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
+import 'package:server_box/core/ssh/proxy_socket.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/store/stores.dart';
 
 /// The host key [ssh]'s server presents, read in the handshake and refused
 /// before anything is sent to sign in. Null when it does not answer within
@@ -14,17 +17,37 @@ import 'package:server_box/data/model/server/ssh_credential.dart';
 Future<HostKeyId?> probeHostKey(
   SshCredential ssh, {
   String? prefer,
+  SshProxy? proxy,
   Duration timeout = const Duration(seconds: 4),
 }) async {
   SSHSocket? socket;
   SSHClient? client;
   final found = Completer<HostKeyId?>();
   Future<void> run() async {
-    final connected = await SSHSocket.connect(
-      ssh.ip,
-      ssh.port,
-      timeout: timeout,
-    );
+    final proxyId = ssh.proxyId?.trim();
+    final SshProxy? resolvedProxy;
+    if (proxy != null) {
+      resolvedProxy = proxy;
+    } else if (proxyId != null && proxyId.isNotEmpty) {
+      resolvedProxy = Stores.sshProxy.fetchOne(proxyId);
+      // Do not bypass a configured proxy by dialing directly.
+      if (resolvedProxy == null) return;
+    } else {
+      resolvedProxy = null;
+    }
+
+    final connected = resolvedProxy != null
+        ? await ProxySocket.connect(
+            proxy: resolvedProxy,
+            host: ssh.ip,
+            port: ssh.port,
+            timeout: timeout,
+          )
+        : await SSHSocket.connect(
+            ssh.ip,
+            ssh.port,
+            timeout: timeout,
+          );
     // Too late: the caller has given up, and `finally` has run.
     if (found.isCompleted) {
       connected.destroy();

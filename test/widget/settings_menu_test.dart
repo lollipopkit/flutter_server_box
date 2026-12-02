@@ -9,9 +9,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/data/store/bmc_credential.dart';
 import 'package:server_box/data/store/private_key.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/setting.dart';
+import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/agent/settings.dart';
@@ -53,6 +55,8 @@ void main() {
     // The server order page reads it as soon as it is shown.
     getIt.registerSingleton<ServerStore>(ServerStore());
     getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
+    getIt.registerSingleton<SshProxyStore>(SshProxyStore());
+    getIt.registerSingleton<BmcCredentialStore>(BmcCredentialStore());
   });
 
   tearDownAll(() async {
@@ -518,7 +522,7 @@ void main() {
     },
   );
 
-  testWidgets('remote desktop is under Server, not a subject of its own', (
+  testWidgets('remote desktop is a group under Server, not its own tab', (
     tester,
   ) async {
     await pump(tester, width: 1200);
@@ -528,10 +532,14 @@ void main() {
     expect(menuRow(l10n.remoteDesktop), findsNothing);
     await tester.tap(menuRow(libL10n.server));
     await settle(tester);
-    expect(headerTab(l10n.remoteDesktop), findsOneWidget);
-    await tester.tap(headerTab(l10n.remoteDesktop));
-    await settle(tester);
-    expect(find.text(l10n.remoteSessionIdleTimeout), findsOneWidget);
+    expect(headerTab(l10n.remoteDesktop), findsNothing);
+    final idleRow = find.text(l10n.remoteSessionIdleTimeout);
+    await tester.scrollUntilVisible(
+      idleRow,
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(idleRow, findsOneWidget);
   });
 
   testWidgets('built-in presets apply their appearance without a package', (
@@ -814,7 +822,7 @@ void main() {
   testWidgets('the bar is as wide as the level on it', (tester) async {
     await pump(tester, width: 500);
 
-    await tester.tap(menuRow(libL10n.server));
+    await tester.tap(menuRow(l10n.settingsCredentials));
     await settle(tester, 20);
     final four = tester.getSize(find.byKey(settingsTabsKey)).width;
 
@@ -823,7 +831,7 @@ void main() {
     await tester.tap(menuRow(libL10n.file));
     await settle(tester, 20);
 
-    // Two tabs and a way back is a shorter bar than four and a way back.
+    // Two tabs is a shorter bar than four.
     expect(tester.getSize(find.byKey(settingsTabsKey)).width, lessThan(four));
   });
 
@@ -1028,7 +1036,7 @@ void main() {
     await pump(tester, width: 500);
     expect(deleteIn(find.byType(AppBar)), findsNothing);
 
-    await tester.tap(menuRow(l10n.privateKey));
+    await tester.tap(menuRow(l10n.settingsCredentials));
     await settle(tester, 20);
     expect(deleteIn(find.byType(AppBar)), findsNothing);
   });
@@ -1067,7 +1075,7 @@ void main() {
     tester,
   ) async {
     await pump(tester, width: 500);
-    await tester.tap(menuRow(l10n.privateKey));
+    await tester.tap(menuRow(l10n.settingsCredentials));
     await settle(tester, 20);
     final list = tester.element(find.byType(PrivateKeysListPage));
     expect(NavTargetScope.maybeOf(list), NavTarget.root);
@@ -1087,10 +1095,92 @@ void main() {
 
   testWidgets('and takes the content column beside the menu', (tester) async {
     await pump(tester, width: 1400);
-    await tester.tap(menuRow(l10n.privateKey));
+    await tester.tap(menuRow(l10n.settingsCredentials));
     await settle(tester, 20);
     final list = tester.element(find.byType(PrivateKeysListPage));
     expect(NavTargetScope.maybeOf(list), isNull);
+  });
+
+  testWidgets('credentials branch holds private keys, proxies, BMC and known hosts', (
+    tester,
+  ) async {
+    await pump(tester, width: 1400);
+    expect(menuRow(l10n.settingsCredentials), findsOneWidget);
+    expect(menuRow(l10n.privateKey), findsNothing);
+    expect(menuRow(l10n.sshProxies), findsNothing);
+    expect(menuRow(l10n.bmcAccounts), findsNothing);
+
+    await tester.tap(menuRow(l10n.settingsCredentials));
+    await settle(tester, 20);
+    expect(headerTab(l10n.privateKey), findsOneWidget);
+    expect(headerTab(l10n.sshProxies), findsOneWidget);
+    expect(headerTab(l10n.bmcAccounts), findsOneWidget);
+    expect(headerTab(l10n.sshKnownHostKeys), findsOneWidget);
+  });
+
+  testWidgets('full screen is folded into Appearance instead of its own tab', (
+    tester,
+  ) async {
+    await pump(tester, width: 1400);
+    await tester.tap(menuRow(libL10n.app));
+    await settle(tester, 20);
+    expect(headerTab(l10n.fullScreen), findsNothing);
+
+    await tester.tap(headerTab(libL10n.appearanceSettings));
+    await settle(tester, 20);
+    final jitter = find.text(l10n.fullScreenJitter);
+    await tester.scrollUntilVisible(
+      jitter,
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(jitter, findsOneWidget);
+  });
+
+  testWidgets('tapping a search result section heading jumps to that page', (
+    tester,
+  ) async {
+    await pump(tester, width: 1400);
+    await tester.enterText(find.byType(TextField).first, l10n.termLineHeight);
+    await settle(tester, 20);
+
+    final heading = find.descendant(
+      of: find.byKey(settingsResultsKey),
+      matching: find.text(SettingsSection.ssh.breadcrumb.toUpperCase()),
+    );
+    expect(heading, findsOneWidget);
+
+    await tester.tap(heading);
+    await settle(tester, 20);
+
+    expect(find.byKey(settingsResultsKey), findsNothing);
+    expect(headerTab(libL10n.terminal), findsOneWidget);
+  });
+
+  testWidgets('background opacity and blur stay disabled until a background image is set', (
+    tester,
+  ) async {
+    await pump(tester, width: 1400);
+    await tester.tap(menuRow(libL10n.terminal));
+    await settle(tester, 20);
+
+    final opacityRow = find.text(libL10n.opacity);
+    await tester.scrollUntilVisible(
+      opacityRow,
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    final scopeBefore = tester.widget<AnimatedOpacity>(
+      find.ancestor(of: opacityRow, matching: find.byType(AnimatedOpacity)).first,
+    );
+    expect(scopeBefore.opacity, lessThan(1.0));
+
+    Stores.setting.sshBgImage.put('/tmp/bg.png');
+    await settle(tester, 20);
+    final scopeAfter = tester.widget<AnimatedOpacity>(
+      find.ancestor(of: opacityRow, matching: find.byType(AnimatedOpacity)).first,
+    );
+    expect(scopeAfter.opacity, 1.0);
   });
 
   testWidgets('AI is a subject of its own, not a page of App', (tester) async {
@@ -1146,7 +1236,7 @@ void main() {
       await settle(tester, 30);
 
       expect(find.byType(AgentProvidersPage), findsNothing);
-      expect(barTitle(tester), libL10n.ai);
+      expect(barTitle(tester), libL10n.general);
       expect(find.text(l10n.agentProviders), findsOneWidget);
     } finally {
       debugDefaultTargetPlatformOverride = null;

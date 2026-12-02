@@ -2145,5 +2145,17 @@
   "uptimerHttpRequest": "HTTP 請求",
   "uptimerResponseValidation": "回應驗證",
   "webdavRemoveConfirm": "清除已儲存的 WebDAV 位址與憑據？遠端備份不會刪除。",
-  "webdavRemoveActiveConfirm": "清除已儲存的 WebDAV 位址與憑據並關閉自動同步？遠端備份不會刪除。"
+  "webdavRemoveActiveConfirm": "清除已儲存的 WebDAV 位址與憑據並關閉自動同步？遠端備份不會刪除。",
+  "sshProxy": "代理",
+  "sshProxies": "代理",
+  "sshRoute": "連線路由",
+  "sshRouteDirect": "直連",
+  "sshRouteJump": "跳板",
+  "sshRouteCommand": "命令",
+  "sshProxyConflict": "代理不能與跳板伺服器或 ProxyCommand 同時使用。",
+  "sshProxySharedTip": "修改此代理會同步影響所有關聯的伺服器。",
+  "sshProxyInUse": "有 {count} 台伺服器正在使用該代理，刪除後將轉為直連。",
+  "shareOmittedMissingProxy": "SSH 代理，因為目前裝置的代理清單中不存在該紀錄。",
+  "settingsCredentials": "連線與憑證",
+  "tray": "托盤"
 }

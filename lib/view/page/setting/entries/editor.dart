@@ -5,8 +5,10 @@ import 'package:flutter_highlight/theme_map.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/data/res/setting_range.dart';
 import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/page/setting/helpers.dart';
+import 'package:server_box/view/page/setting/tiles.dart';
 
 extension EditorSettingEntries on AppSettingsHost {
   Future<void> _pickEditorTheme(SqliteProp<String> property) async {
@@ -112,14 +114,16 @@ extension EditorSettingEntries on AppSettingsHost {
     final label = libL10n.fontSize;
     return SettingsRow(
       label,
-      () => ListTile(
-        leading: const Icon(MingCute.font_size_line),
-        title: Text(label),
-        trailing: ValBuilder(
-          listenable: setting.editorFontSize.listenable(),
-          builder: (val) => Text(val.toString(), style: UIs.text15),
-        ),
-        onTap: () => showFontSizeDialog(setting.editorFontSize),
+      () => SettingsSliderTile(
+        icon: MingCute.font_size_line,
+        label: label,
+        prop: setting.editorFontSize,
+        min: 9,
+        max: 26,
+        step: 1,
+        presets: const [12, 14, 16, 18],
+        exactRange: SettingRange.fontSize,
+        format: (v) => '${v.toStringAsFixed(v == v.roundToDouble() ? 0 : 1)} pt',
       ),
     );
   }

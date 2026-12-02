@@ -18,14 +18,8 @@ abstract class AppSettingsHost<W extends ConsumerStatefulWidget>
 
   bool? get bioAuthAvail;
 
-  TextEditingController get sshOpacityCtrl;
-  TextEditingController get sshBlurCtrl;
-  TextEditingController get textScalerCtrl;
   TextEditingController get serverLogoCtrl;
   TextEditingController get serverMarkCtrl;
-
-  /// Opens the MCP server settings section as a standalone page.
-  void openMcpSettings();
 
   /// Redraws after something a listenable does not cover.
   ///
@@ -94,7 +88,7 @@ abstract class AppSettingsHost<W extends ConsumerStatefulWidget>
             child: Input(
               controller: ctrl,
               autoFocus: true,
-              type: TextInputType.number,
+              type: const TextInputType.numberWithOptions(decimal: true),
               icon: Icons.font_download,
               suggestion: false,
               onSubmitted: (_) => onSave(),

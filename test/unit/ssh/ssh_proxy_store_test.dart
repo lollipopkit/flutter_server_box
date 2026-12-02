@@ -1,0 +1,389 @@
+import 'dart:convert';
+
+import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/ssh/client.dart';
+import 'package:server_box/core/utils/server_share.dart';
+import 'package:server_box/data/model/app/bak/backup2.dart';
+import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/app/share/server_share.dart';
+import 'package:server_box/data/model/file/file_ref.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/store/bmc_credential.dart';
+import 'package:server_box/data/store/bmc_target.dart';
+import 'package:server_box/data/store/container.dart';
+import 'package:server_box/data/store/entity_store.dart';
+import 'package:server_box/data/store/history.dart';
+import 'package:server_box/data/store/port_forward.dart';
+import 'package:server_box/data/store/private_key.dart';
+import 'package:server_box/data/store/pve.dart';
+import 'package:server_box/data/store/remote_desktop.dart';
+import 'package:server_box/data/store/server.dart';
+import 'package:server_box/data/store/setting.dart';
+import 'package:server_box/data/store/snippet.dart';
+import 'package:server_box/data/store/ssh_proxy.dart';
+import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/sync_records.dart';
+
+import '../../helpers/rust_lib_helper.dart';
+import '../../helpers/test_db.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    await initRustLibForTest();
+  });
+
+  setUp(() async {
+    await openTestDb();
+    if (!getIt.isRegistered<SettingStore>()) {
+      getIt.registerSingleton<SettingStore>(SettingStore());
+    }
+    if (!getIt.isRegistered<HistoryStore>()) {
+      getIt.registerSingleton<HistoryStore>(HistoryStore());
+    }
+    if (!getIt.isRegistered<ServerStore>()) {
+      getIt.registerSingleton<ServerStore>(ServerStore());
+    }
+    if (!getIt.isRegistered<PrivateKeyStore>()) {
+      getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
+    }
+    if (!getIt.isRegistered<SshProxyStore>()) {
+      getIt.registerSingleton<SshProxyStore>(SshProxyStore());
+    }
+    if (!getIt.isRegistered<BmcCredentialStore>()) {
+      getIt.registerSingleton<BmcCredentialStore>(BmcCredentialStore());
+    }
+    if (!getIt.isRegistered<BmcTargetStore>()) {
+      getIt.registerSingleton<BmcTargetStore>(BmcTargetStore());
+    }
+    if (!getIt.isRegistered<SnippetStore>()) {
+      getIt.registerSingleton<SnippetStore>(SnippetStore());
+    }
+    if (!getIt.isRegistered<PortForwardStore>()) {
+      getIt.registerSingleton<PortForwardStore>(PortForwardStore());
+    }
+    if (!getIt.isRegistered<RemoteDesktopStore>()) {
+      getIt.registerSingleton<RemoteDesktopStore>(RemoteDesktopStore());
+    }
+    if (!getIt.isRegistered<ContainerStore>()) {
+      getIt.registerSingleton<ContainerStore>(ContainerStore());
+    }
+    if (!getIt.isRegistered<PveStore>()) {
+      getIt.registerSingleton<PveStore>(PveStore());
+    }
+    await Stores.setting.init();
+    await Stores.history.init();
+    Stores.server.dropCache();
+    Stores.key.dropCache();
+    Stores.sshProxy.dropCache();
+    Stores.bmcCredential.dropCache();
+    Stores.bmcTarget.dropCache();
+  });
+
+  tearDown(closeTestDb);
+
+  test('SshProxyStore enforces unique names, counts usage, and unlinks on delete', () {
+    const p1 = SshProxy(
+      id: 'p1',
+      name: 'office',
+      type: SshProxyType.socks5,
+      host: '127.0.0.1',
+      port: 1080,
+      user: 'u1',
+      pwd: 'pw1',
+    );
+    Stores.sshProxy.put(p1);
+    expect(Stores.sshProxy.fetchOne('p1'), p1);
+
+    expect(
+      () => Stores.sshProxy.put(
+        const SshProxy(
+          id: 'p2',
+          name: 'office',
+          host: '127.0.0.2',
+          port: 1081,
+        ),
+      ),
+      throwsA(isA<DuplicateNameException>()),
+    );
+
+    const server = Spi(
+      id: 's1',
+      name: 'app',
+      ssh: SshCredential(ip: '10.0.0.1', proxyId: 'p1'),
+    );
+    Stores.server.put(server);
+    expect(Stores.sshProxy.serversUsing('p1'), 1);
+    expect(Stores.server.fetchOneRaw('s1')!.ssh!.proxyId, 'p1');
+
+    Stores.sshProxy.deleteById('p1');
+    Stores.server.dropCache();
+    expect(Stores.server.fetchOneRaw('s1')!.ssh!.proxyId, isNull);
+  });
+
+  test('Spi.validate rejects combining proxyId with jumpIds or proxyCommand', () {
+    const withJump = Spi(
+      id: 's1',
+      name: 'app',
+      ssh: SshCredential(ip: '10.0.0.1', proxyId: 'p1', jumpIds: ['j1']),
+    );
+    expect(withJump.validate(), SpiValidationError.sshProxyConflict);
+
+    const withCmd = Spi(
+      id: 's2',
+      name: 'app2',
+      ssh: SshCredential(
+        ip: '10.0.0.1',
+        proxyId: 'p1',
+        proxyCommand: 'nc %h %p',
+      ),
+    );
+    expect(withCmd.validate(), SpiValidationError.sshProxyConflict);
+
+    const proxyOnly = Spi(
+      id: 's3',
+      name: 'app3',
+      ssh: SshCredential(ip: '10.0.0.1', proxyId: 'p1'),
+    );
+    expect(proxyOnly.validate(), isNull);
+  });
+
+  test('BackupV2 restores proxies and remaps server ssh.proxyId on name reconcile', () async {
+    const localProxy = SshProxy(
+      id: 'local-p',
+      name: 'shared-gw',
+      type: SshProxyType.http,
+      host: 'proxy.local',
+      port: 8080,
+    );
+    Stores.sshProxy.put(localProxy);
+
+    const backupProxy = SshProxy(
+      id: 'remote-p',
+      name: 'shared-gw',
+      type: SshProxyType.http,
+      host: 'proxy.local',
+      port: 8080,
+      user: 'ops',
+      pwd: 'pw',
+    );
+    const backupServer = Spi(
+      id: 'srv-1',
+      name: 'db',
+      ssh: SshCredential(ip: '10.0.0.9', proxyId: 'remote-p'),
+    );
+
+    final encoded = BackupV2(
+      version: BackupV2.formatVer,
+      date: DateTime.now().millisecondsSinceEpoch,
+      spis: {backupServer.id: backupServer.toJson()},
+      snippets: const {},
+      keys: const {},
+      sshProxies: {backupProxy.id: backupProxy.toJson()},
+      container: const {},
+      history: const {},
+      settings: const {},
+    );
+    final backup = BackupV2.fromJson(
+      jsonDecode(jsonEncode(encoded.toJson())) as Map<String, dynamic>,
+    );
+
+    await backup.restoreStores(force: true);
+
+    final restoredProxy = Stores.sshProxy.fetchOne('local-p');
+    expect(restoredProxy, isNotNull);
+    expect(restoredProxy!.user, 'ops');
+    expect(Stores.sshProxy.fetch(), hasLength(1));
+
+    final restoredServer = Stores.server.fetchOneRaw('srv-1');
+    expect(restoredServer, isNotNull);
+    expect(restoredServer!.ssh!.proxyId, 'local-p');
+  });
+
+  test('ServerShare bundles proxy without stripping and deduplicates/renames on install', () {
+    const proxy = SshProxy(
+      id: 'p-share',
+      name: 'corp-s5',
+      type: SshProxyType.socks5,
+      host: '10.10.0.1',
+      port: 1080,
+      user: 'alice',
+      pwd: 'secret',
+    );
+    Stores.sshProxy.put(proxy);
+    const server = Spi(
+      id: 's-share',
+      name: 'prod',
+      ssh: SshCredential(ip: '192.168.1.5', proxyId: 'p-share'),
+    );
+
+    final share = ServerShare.of(server);
+    expect(share.version, ServerShare.formatVer);
+    expect(share.proxy, proxy);
+    expect(share.spi.ssh!.proxyId, 'p-share');
+    expect(share.carriesSecret, isTrue);
+    expect(ServerShare.omissionsOf(server), isEmpty);
+
+    // Re-importing on a device that already has the identical proxy reuses it.
+    final sameResult = ServerShareInstaller.install(share);
+    expect(sameResult.addedProxy, isNull);
+    expect(sameResult.spi.ssh!.proxyId, 'p-share');
+    expect(Stores.sshProxy.fetch(), hasLength(1));
+
+    // Importing a share whose proxy has a colliding name but different target
+    // creates a renamed copy rather than overwriting the local proxy.
+    final otherShare = share.copyWith(
+      proxy: proxy.copyWith(id: 'p-other', host: '10.10.0.2'),
+      spi: share.spi.copyWith(
+        id: 's-other',
+        ssh: share.spi.ssh!.copyWith(proxyId: () => 'p-other'),
+      ),
+    );
+    final renamedResult = ServerShareInstaller.install(otherShare);
+    expect(renamedResult.addedProxy, isNotNull);
+    expect(renamedResult.addedProxy!.name, isNot('corp-s5'));
+    expect(renamedResult.spi.ssh!.proxyId, renamedResult.addedProxy!.id);
+    expect(Stores.sshProxy.fetch(), hasLength(2));
+    expect(Stores.sshProxy.fetchOne('p-share')!.host, '10.10.0.1');
+  });
+
+  test('ServerShare reports missingProxy omission and rolls back cache on install failure', () {
+    const dangling = Spi(
+      id: 's-dangling',
+      name: 'broken',
+      ssh: SshCredential(ip: '10.0.0.1', proxyId: 'nonexistent'),
+    );
+    expect(
+      ServerShare.omissionsOf(dangling),
+      contains(ServerShareOmission.missingProxy),
+    );
+    final packed = ServerShare.of(dangling);
+    expect(packed.proxy, isNull);
+    expect(packed.spi.ssh!.proxyId, isNull);
+
+    // Invalid share (proxy + proxyCommand conflict) must roll back DB and cache.
+    const invalidShare = ServerShare(
+      version: ServerShare.formatVer,
+      proxy: SshProxy(
+        id: 'p-rollback',
+        name: 'rollback-proxy',
+        host: '127.0.0.1',
+        port: 1080,
+      ),
+      spi: Spi(
+        id: 's-invalid',
+        name: 'conflict',
+        ssh: SshCredential(
+          ip: '10.0.0.5',
+          proxyId: 'p-rollback',
+          proxyCommand: 'nc %h %p',
+        ),
+      ),
+    );
+    expect(
+      () => ServerShareInstaller.install(invalidShare),
+      throwsA(isA<SpiValidationException>()),
+    );
+    expect(Stores.sshProxy.fetch(), isEmpty);
+    expect(Stores.sshProxy.fetchOne('p-rollback'), isNull);
+  });
+
+  test('EntityRecords syncs out-of-order server + ssh_proxy batch and tombstones cleanly', () {
+    const proxy = SshProxy(
+      id: 'p-sync',
+      name: 'sync-s5',
+      type: SshProxyType.socks5,
+      host: '10.0.0.2',
+      port: 1080,
+    );
+    const server = Spi(
+      id: 's-sync',
+      name: 'web',
+      ssh: SshCredential(ip: '10.0.0.8', proxyId: 'p-sync'),
+    );
+    final srvJson = jsonDecode(jsonEncode(server.toJson()));
+
+    final baseMs = SyncClock.now();
+    String h(int offset) =>
+        syncStampOf(ms: BigInt.from(baseMs + offset), device: BigInt.one);
+
+    // Server arrives before its referenced proxy in the same op batch.
+    final written = EntityRecords.instance.write([
+      (
+        c: 'server',
+        id: server.id,
+        h: h(1),
+        d: {'spi': srvJson, 'container': const <String, Object?>{}, 'pve': null},
+      ),
+      (
+        c: 'ssh_proxy',
+        id: proxy.id,
+        h: h(2),
+        d: proxy.toJson(),
+      ),
+    ]);
+    expect(written, containsAll(['server', 'ssh_proxy']));
+    Stores.server.dropCache();
+    Stores.sshProxy.dropCache();
+    expect(Stores.sshProxy.fetchOne('p-sync'), proxy);
+    expect(Stores.server.fetchOneRaw('s-sync')!.ssh!.proxyId, 'p-sync');
+
+    // Tombstone deletes proxy and unlinks server.
+    EntityRecords.instance.write([
+      (
+        c: 'ssh_proxy',
+        id: 'p-sync',
+        h: h(10),
+        d: null,
+      ),
+    ]);
+    Stores.server.dropCache();
+    Stores.sshProxy.dropCache();
+    expect(Stores.sshProxy.fetchOne('p-sync'), isNull);
+    expect(Stores.server.fetchOneRaw('s-sync')!.ssh!.proxyId, isNull);
+  });
+
+  test('SshTransferCreds collects proxies for target and jump chain, and genClient refuses missing proxy', () async {
+    const jumpProxy = SshProxy(
+      id: 'p-jump',
+      name: 'jump-gw',
+      host: '127.0.0.1',
+      port: 1080,
+    );
+    Stores.sshProxy.put(jumpProxy);
+
+    const jump = Spi(
+      id: 'srv-jump',
+      name: 'bastion',
+      ssh: SshCredential(ip: '10.0.0.1', proxyId: 'p-jump'),
+    );
+    const target = Spi(
+      id: 'srv-target',
+      name: 'app',
+      ssh: SshCredential(ip: '10.0.0.2', jumpIds: ['srv-jump']),
+    );
+    Stores.server.put(jump);
+    Stores.server.put(target);
+
+    final creds = SshTransferCreds.forServer(target);
+    expect(creds.proxiesById, isNotNull);
+    expect(creds.proxiesById!['p-jump'], jumpProxy);
+
+    // Missing proxy fails fast with SSHErr rather than dialing directly.
+    const broken = Spi(
+      id: 'srv-missing',
+      name: 'missing-proxy',
+      ssh: SshCredential(ip: '127.0.0.1', port: 1, proxyId: 'gone'),
+    );
+    await expectLater(
+      genClient(broken, proxiesById: const {}),
+      throwsA(
+        isA<SSHErr>().having((e) => e.message, 'message', contains('not found')),
+      ),
+    );
+  });
+}

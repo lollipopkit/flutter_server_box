@@ -14,10 +14,12 @@ import 'package:server_box/core/ssh/key_unlock.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/ssh/owning_socket.dart';
 import 'package:server_box/core/ssh/proxy_command_socket.dart';
+import 'package:server_box/core/ssh/proxy_socket.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 
 enum GenSSHClientStatus { socket, key, pwd }
@@ -33,6 +35,10 @@ Future<SSHClient> genClient(
   /// Preloaded jump servers keyed by server id for isolate mode; otherwise
   /// servers come from [Stores.server].
   Map<String, Spi>? jumpSpisById,
+
+  /// Preloaded SSH proxies keyed by proxy id for isolate mode; otherwise
+  /// proxies come from [Stores.sshProxy].
+  Map<String, SshProxy>? proxiesById,
   Duration timeout = const Duration(seconds: 5),
 
   /// Handles keyboard-interactive authentication prompts.
@@ -85,6 +91,7 @@ Future<SSHClient> genClient(
   // all be computed for a crumb nothing receives.
   final via = switch (ssh) {
     _ when spi.resolvedJumpIds.isNotEmpty => 'jump',
+    _ when ssh.proxyId != null && ssh.proxyId!.trim().isNotEmpty => 'ssh_proxy',
     _ when ssh.proxyCommand != null => 'proxy',
     _ => 'direct',
   };
@@ -177,6 +184,7 @@ Future<SSHClient> genClient(
                 jumpSpi_,
                 privateKeysByKeyId: privateKeysByKeyId,
                 jumpSpisById: jumpSpisById,
+                proxiesById: proxiesById,
                 timeout: timeout,
                 onKeyboardInteractive: onKeyboardInteractive,
                 knownHostFingerprints: hostKeyCache,
@@ -227,6 +235,45 @@ Future<SSHClient> genClient(
                 ),
             lastNetworkStack ?? StackTrace.current,
           );
+        }
+
+        final proxyId = ssh.proxyId?.trim();
+        if (proxyId != null && proxyId.isNotEmpty) {
+          final proxy = proxiesById != null
+              ? proxiesById[proxyId]
+              : Stores.sshProxy.fetchOne(proxyId);
+          if (proxy == null) {
+            final message = 'SSH proxy not found for ${spi.name}: $proxyId';
+            Loggers.app.warning(message);
+            throw SSHErr(type: SSHErrType.connect, message: message);
+          }
+          try {
+            return await ProxySocket.connect(
+              proxy: proxy,
+              host: ssh.ip,
+              port: ssh.port,
+              timeout: timeout,
+            );
+          } catch (e) {
+            Loggers.app.warning('genClient proxy', e);
+            if (e is SSHErr && e.type == SSHErrType.auth) rethrow;
+            if (ssh.alterUrl == null) rethrow;
+            try {
+              final res = ssh.parseAlterUrl();
+              alterUser = res.$2;
+              dialHost = res.$1;
+              dialPort = res.$3;
+              return await ProxySocket.connect(
+                proxy: proxy,
+                host: res.$1,
+                port: res.$3,
+                timeout: timeout,
+              );
+            } catch (e) {
+              Loggers.app.warning('genClient proxy alterUrl', e);
+              rethrow;
+            }
+          }
         }
 
         final proxyCommand = ssh.proxyCommand;
@@ -589,11 +636,14 @@ bool isJumpFailoverError(Object error) {
       errStr.contains('connection reset') ||
       errStr.contains('connection closed') ||
       errStr.contains('no route to host') ||
+      errStr.contains('host unreachable') ||
       errStr.contains('network unreachable') ||
       errStr.contains('network is unreachable') ||
       errStr.contains('socketexception') ||
       errStr.contains('failed host lookup') ||
       errStr.contains('forwardlocal') ||
+      errStr.contains('socks5 connect failed') ||
+      errStr.contains('http proxy connect failed') ||
       errStr.contains('proxycommand exited') ||
       errStr.contains('proxycommand timed out') ||
       errStr.contains('channel open failed') ||
@@ -609,6 +659,7 @@ Future<void> ensureKnownHostKey(
   Duration timeout = const Duration(seconds: 5),
   SSHKeyboardInteractiveHandler? onKeyboardInteractive,
   Map<String, Spi>? jumpSpisById,
+  Map<String, SshProxy>? proxiesById,
   Set<String>? visitedServerIds,
 }) async {
   // Bound once, up front: everything below needs SSH, and a server reached
@@ -650,6 +701,7 @@ Future<void> ensureKnownHostKey(
         timeout: timeout,
         onKeyboardInteractive: onKeyboardInteractive,
         jumpSpisById: jumpSpisById,
+        proxiesById: proxiesById,
         visitedServerIds: {...chainVisitedServerIds},
       );
       cache.addAll(loadKnownHostFingerprints());
@@ -664,6 +716,8 @@ Future<void> ensureKnownHostKey(
     spi,
     timeout: timeout,
     onKeyboardInteractive: onKeyboardInteractive,
+    jumpSpisById: jumpSpisById,
+    proxiesById: proxiesById,
     knownHostFingerprints: cache,
   );
 

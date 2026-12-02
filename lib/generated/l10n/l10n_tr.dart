@@ -7581,4 +7581,51 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get webdavRemoveActiveConfirm =>
       'Clear the saved WebDAV URL and credentials and turn off auto sync? Remote backups will not be deleted.';
+
+  @override
+  String get sshProxy => 'Proxy';
+
+  @override
+  String get sshProxies => 'Proxies';
+
+  @override
+  String get sshRoute => 'Route';
+
+  @override
+  String get sshRouteDirect => 'Direct';
+
+  @override
+  String get sshRouteJump => 'Jump';
+
+  @override
+  String get sshRouteCommand => 'Command';
+
+  @override
+  String get sshProxyConflict =>
+      'Proxy cannot be used together with jump server or ProxyCommand.';
+
+  @override
+  String get sshProxySharedTip =>
+      'Editing this proxy changes what all associated servers use.';
+
+  @override
+  String sshProxyInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count servers use it. They will switch to direct connection.',
+      one: '1 server uses it. It will switch to direct connection.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get shareOmittedMissingProxy =>
+      'The SSH proxy, because it is not in this device’s proxy store.';
+
+  @override
+  String get settingsCredentials => 'Credentials & Network';
+
+  @override
+  String get tray => 'Tray';
 }

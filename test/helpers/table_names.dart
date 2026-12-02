@@ -35,6 +35,7 @@ abstract final class Tables {
   /// and it does not leave the device.
   static const syncRoots = [
     'private_key',
+    'ssh_proxy',
     'bmc_credential',
     'bmc_target',
     'server',
@@ -49,6 +50,7 @@ abstract final class Tables {
   /// database has nothing else in it.
   static const names = [
     'private_key',
+    'ssh_proxy',
     'bmc_credential',
     'server',
     'bmc_target',

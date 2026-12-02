@@ -6,13 +6,11 @@ import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/page/setting/helpers.dart';
 
 extension FullScreenSettingEntries on AppSettingsHost {
-  List<SettingsGroup> buildFullScreenSettings() {
-    return [
-      SettingsGroup(libL10n.general, [
-        if (isMobile) _buildFullScreenSwitch(),
-        _buildFullScreenJitter(),
-      ]),
-    ];
+  SettingsGroup buildFullScreenSettings() {
+    return SettingsGroup(l10n.fullScreen, [
+      if (isMobile) _buildFullScreenSwitch(),
+      _buildFullScreenJitter(),
+    ]);
   }
 
   SettingsRow _buildFullScreenSwitch() {
