@@ -211,7 +211,7 @@ void main() {
     expect(SudoPassword.typed('s'), isNull);
 
     // Wait for sheet dismissal before triggering the second prompt.
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
     tried.clear();
     final second = SudoPassword.retry(
       ctx,
@@ -219,6 +219,7 @@ void main() {
       attempt: sudo('pw', tried),
       rejected: (r) => r.single == 'refused',
     );
+    await tester.pump();
     await type(tester, 'pw');
     expect((await second)?.single, 'ok');
     expect(tried, [null, 'pw']);
