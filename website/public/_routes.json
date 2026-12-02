@@ -2,6 +2,8 @@
   "version": 1,
   "include": [
     "/",
+    "/monitor",
+    "/monitor/",
     "/os",
     "/os/",
     "/themes",

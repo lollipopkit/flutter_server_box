@@ -13,8 +13,7 @@ const fr: Translation = {
     download: 'Télécharger',
     docs: 'Docs',
     themes: 'Thèmes',
-    os: 'ServerBox OS',
-    beta: 'Bêta',
+    monitor: 'ServerBox Monitor',
     plugins: 'Plugins',
     otherApps: 'Plus',
     signIn: 'Connexion',
@@ -107,28 +106,23 @@ const fr: Translation = {
     installIosPrompt: '# iOS',
     installReleasePrompt: '# Android, Linux et Windows',
   },
-  os: {
-    metaTitle: 'ServerBox OS (ancien ServerBox Monitor) — Le compagnon serveur de ServerBox',
+  monitor: {
+    metaTitle: 'ServerBox Monitor — Le compagnon serveur de ServerBox',
     metaDescription:
-      'ServerBox OS (ancien ServerBox Monitor) apporte un bureau web, plus de 40 apps Docker en un clic, la gestion ZFS/RAID, un mode Agent IA, des alertes et des sauvegardes chiffrées.',
-    heroTitle: 'ServerBox OS',
-    formerlyMonitor: 'Ancien ServerBox Monitor',
+      'ServerBox Monitor apporte un bureau web, plus de 40 apps Docker en un clic, la gestion ZFS/RAID, un mode Agent IA, des alertes et des sauvegardes chiffrées.',
+    heroTitle: 'ServerBox Monitor',
     navPreview: 'Démo',
     navInstall: 'Installer',
     navApp: 'App ServerBox',
     tagline: 'Votre serveur, dans le navigateur comme dans l’app.',
     subtitle:
-      'Un démon léger qui dote n’importe quel serveur Linux d’un bureau complet dans le navigateur, de 40+ apps auto-hébergées et d’une synchronisation HTTPS instantanée avec ServerBox — ou démarre comme OS dédié.',
-    monitorNote:
-      'ServerBox OS est la nouvelle génération de ServerBox Monitor (server_box_monitor). Les installations Monitor existantes se mettent à jour sur place avec la même commande et continuent d’alimenter les alertes push, widgets, watchOS et graphiques historiques de l’app.',
-    exploreAction: 'Découvrir ServerBox OS',
+      'Un démon léger qui dote n’importe quel serveur Linux d’un bureau complet dans le navigateur, de 40+ apps auto-hébergées et d’une synchronisation HTTPS instantanée avec ServerBox.',
     installAction: 'Installer sur Linux',
-    images: 'Télécharger les images',
     previewAction: 'Voir la démo',
     previewTitle: 'En fonctionnement',
     previewSubtitle:
       'Aperçu en conditions réelles : bureau multifenêtre dans le navigateur, catalogue d’apps et mode Agent IA.',
-    previewPlay: 'Lire la démo de ServerBox OS',
+    previewPlay: 'Lire la démo de ServerBox Monitor',
     previewYoutube: 'Voir sur YouTube',
     featuresTitle: 'Tout côté serveur',
     featuresSubtitle: 'Un seul binaire sur la machine, accessible depuis un navigateur ou l’app mobile.',
@@ -172,23 +166,15 @@ const fr: Translation = {
       description:
         'Ajoutez le serveur en HTTPS dans ServerBox en complément ou à la place de SSH : historique, alertes push, widgets et tâches Agent.',
     },
-    installTitle: 'Deux modes de déploiement',
-    installSubtitle: 'En service sur une distribution Linux existante, ou comme système complet sur machine dédiée.',
-    linuxTitle: 'Sur un serveur Linux existant',
+    installTitle: 'Installer sur Linux',
+    installSubtitle: 'Déployez ServerBox Monitor en service sur votre serveur Linux en une seule commande.',
     promptUser: '# systemd : service utilisateur sous votre propre compte',
     promptOpenrc: '# OpenRC (Alpine) : enregistré par root, exécuté sous votre compte',
     promptRoot: '# systemd ou OpenRC : service système global en root',
     linuxNote:
       'Les droits correspondent au compte d’exécution. Remplacez install par upgrade ou uninstall à tout moment.',
     copy: 'Copier la commande',
-    imageTitle: 'En système d’exploitation complet',
-    stepWrite: 'Flashez une image sur clé USB (dd, Etcher, Ventoy) ou montez-la dans une VM.',
-    stepBoot:
-      'Démarrez : la console affiche l’URL web, l’empreinte TLS et l’emplacement du mot de passe initial.',
-    stepInstall: 'Exécutez sbm-install <disque> pour installer définitivement le système.',
-    liveNote:
-      'Avant l’installation sur disque, sbOS tourne en mémoire vive (mode Live) et se réinitialise au redémarrage.',
-    note: 'ServerBox OS est libre et open source sous licence AGPLv3.',
+    note: 'ServerBox Monitor est libre et open source sous licence AGPLv3.',
     docs: 'Docs Monitor',
     appAction: 'Obtenir l’app',
   },
@@ -251,7 +237,7 @@ const fr: Translation = {
     copied: 'Commande copiée',
     copyPrompt: 'Copiez cette commande :',
     note:
-      'Astuce : associez ServerBox OS côté serveur pour activer les notifications push, les widgets et l’historique hors connexion SSH.',
+      'Astuce : associez ServerBox Monitor côté serveur pour activer les notifications push, les widgets et l’historique hors connexion SSH.',
   },
   cta: {
     title: 'Libre et open source sous AGPLv3.',

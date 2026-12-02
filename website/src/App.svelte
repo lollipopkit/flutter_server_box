@@ -473,7 +473,7 @@
       </a>
       <nav>
         <a href="#features" onclick={(event) => scrollToSection(event, 'features')}>{$LL.nav.features()}</a>
-        <a href={`/os/?lang=${locale}`}>{$LL.nav.os()}<span class="beta-tag">{$LL.nav.beta()}</span></a>
+        <a href={`/monitor/?lang=${locale}`}>{$LL.nav.monitor()}</a>
         <a href="#themes" onclick={(event) => scrollToSection(event, 'themes')}>{$LL.nav.themes()}</a>
         {#if showPlugins}
           <a href="#plugins" onclick={(event) => scrollToSection(event, 'plugins')}>{$LL.nav.plugins()}</a>
@@ -511,10 +511,10 @@
           <Button href="#download" onclick={(event) => scrollToSection(event, 'download')}>{$LL.hero.primaryAction()}</Button>
           <Button variant="secondary" href="#features" onclick={(event) => scrollToSection(event, 'features')}>{$LL.hero.secondaryAction()}</Button>
         </div>
-        <a class="hero-os-pill" href={`/os/?lang=${locale}`}>
-          <span class="hero-os-pill-badge">{$LL.nav.os()}<span class="beta-tag">{$LL.nav.beta()}</span></span>
-          <span class="hero-os-pill-meta">{$LL.os.formerlyMonitor()}</span>
-          <span class="hero-os-pill-arrow" aria-hidden="true">→</span>
+        <a class="hero-monitor-pill" href={`/monitor/?lang=${locale}`}>
+          <span class="hero-monitor-pill-badge">{$LL.nav.monitor()}</span>
+          <span class="hero-monitor-pill-meta">{$LL.monitor.tagline()}</span>
+          <span class="hero-monitor-pill-arrow" aria-hidden="true">→</span>
         </a>
       </div>
 
@@ -892,7 +892,7 @@
       <span>© 2026 lollipopkit</span>
       <div class="footer-links">
         <a href="#features" onclick={(event) => scrollToSection(event, 'features')}>{$LL.footer.features()}</a>
-        <a href={`/os/?lang=${locale}`}>{$LL.nav.os()}<span class="beta-tag">{$LL.nav.beta()}</span></a>
+        <a href={`/monitor/?lang=${locale}`}>{$LL.nav.monitor()}</a>
         <a href="#themes" onclick={(event) => scrollToSection(event, 'themes')}>{$LL.nav.themes()}</a>
         <a href="#other-apps" onclick={(event) => scrollToSection(event, 'other-apps')}>{$LL.nav.otherApps()}</a>
         <a href={docsHref(locale)}>{$LL.nav.docs()}</a>

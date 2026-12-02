@@ -13,8 +13,7 @@ const ja: Translation = {
     download: 'ダウンロード',
     docs: 'ドキュメント',
     themes: 'テーマ',
-    os: 'ServerBox OS',
-    beta: 'ベータ',
+    monitor: 'ServerBox Monitor',
     plugins: 'プラグイン',
     otherApps: 'その他',
     signIn: 'ログイン',
@@ -107,28 +106,23 @@ const ja: Translation = {
     installIosPrompt: '# iOS',
     installReleasePrompt: '# Android、Linux、Windows',
   },
-  os: {
-    metaTitle: 'ServerBox OS（旧 ServerBox Monitor）— ブラウザデスクトップと監視エンジンをサーバーに',
+  monitor: {
+    metaTitle: 'ServerBox Monitor — ブラウザデスクトップと監視エンジンをサーバーに',
     metaDescription:
-      'ServerBox OS（旧 ServerBox Monitor）はブラウザ内デスクトップ、40 以上のワンクリック Docker アプリ、ZFS/RAID 管理、AI エージェント、通知、暗号化バックアップを提供します。',
-    heroTitle: 'ServerBox OS',
-    formerlyMonitor: '旧 ServerBox Monitor',
+      'ServerBox Monitor はブラウザ内デスクトップ、40 以上のワンクリック Docker アプリ、ZFS/RAID 管理、AI エージェント、通知、暗号化バックアップを提供します。',
+    heroTitle: 'ServerBox Monitor',
     navPreview: 'デモ',
     navInstall: '導入',
     navApp: 'ServerBox アプリ',
     tagline: 'ブラウザでも、アプリでも使えるサーバー基盤。',
     subtitle:
       '軽量な単一バイナリを Linux サーバーに入れるだけで、ブラウザ上のマルチウィンドウデスクトップ、40 以上のセルフホストアプリ、AI エージェント、ServerBox アプリとの HTTPS 連携がすぐに使えます。',
-    monitorNote:
-      'ServerBox OS は旧 ServerBox Monitor（server_box_monitor）の進化版です。既存の Monitor 環境も同じコマンドでそのままアップグレードでき、プッシュ通知・ウィジェット・watchOS・履歴グラフを引き続き提供します。',
-    exploreAction: 'ServerBox OS を詳しく見る',
     installAction: 'Linux にインストール',
-    images: 'OS イメージを入手',
     previewAction: 'デモを見る',
     previewTitle: '実際の動作を見る',
     previewSubtitle:
       '実機サーバーでのデモ：ブラウザ上のデスクトップ、アプリ導入、AI エージェントによる自律運用。',
-    previewPlay: 'ServerBox OS のデモを再生',
+    previewPlay: 'ServerBox Monitor のデモを再生',
     previewYoutube: 'YouTube で見る',
     featuresTitle: 'サーバー側で動くすべての機能',
     featuresSubtitle: 'ホスト上の 1 つのプログラムに、ブラウザからもスマートフォンからもアクセス。',
@@ -172,23 +166,15 @@ const ja: Translation = {
       description:
         'SSH の代わり、または併用で HTTPS 接続。履歴グラフ、プッシュ通知、ウィジェット、Agent タスクをスマホから利用可能。',
     },
-    installTitle: '2 つの導入方法',
-    installSubtitle: '既存の Linux サーバーへ 1 行で導入するか、専用 OS イメージとして起動。',
-    linuxTitle: '既存の Linux サーバーに導入',
+    installTitle: 'Linux にインストール',
+    installSubtitle: '既存の Linux サーバーへ 1 行のコマンドでサービスとして導入できます。',
     promptUser: '# systemd：現在のユーザー権限でサービス実行',
     promptOpenrc: '# OpenRC (Alpine)：root で登録し、自分のユーザーとして実行',
     promptRoot: '# systemd / OpenRC：root 権限でシステム全体として実行',
     linuxNote:
       '実行アカウントの権限で動作します。install を upgrade や uninstall に変えるだけで更新・削除できます。',
     copy: 'コマンドをコピー',
-    imageTitle: '専用 OS として起動',
-    stepWrite: 'イメージを USB メモリに書き込む（dd、Etcher、Ventoy）か、VM にマウントします。',
-    stepBoot:
-      '起動すると、コンソールに接続先 URL、TLS フィンガープリント、初期パスワードの場所が表示されます。',
-    stepInstall: 'sbm-install <ディスク> を実行すると対象ディスクへ本설定インストールします。',
-    liveNote:
-      'ディスクへインストールする前はメモリ上の Live モードで動作し、再起動でリセットされます。',
-    note: 'ServerBox OS もアプリと同じく AGPLv3 のオープンソースです。',
+    note: 'ServerBox Monitor もアプリと同じく AGPLv3 のオープンソースです。',
     docs: 'Monitor ドキュメント',
     appAction: 'アプリを入手',
   },
@@ -249,7 +235,7 @@ const ja: Translation = {
     copied: 'コピーしました',
     copyPrompt: 'インストールコマンドをコピー:',
     note:
-      'ヒント：サーバー側に ServerBox OS を導入すると、プッシュ通知、ウィジェット、履歴グラフが利用できます。',
+      'ヒント：サーバー側に ServerBox Monitor を導入すると、プッシュ通知、ウィジェット、履歴グラフが利用できます。',
   },
   cta: {
     title: 'AGPLv3 の無料オープンソース。',

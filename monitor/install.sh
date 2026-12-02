@@ -154,11 +154,10 @@ else
         APP_DIR="/opt/server-box-monitor"
         RUN_USER="root"
     else
-        # Whoever reached root from their own account, or SBM_RUN_USER (an
-        # image installing for its own account). Running the script as root
-        # outright leaves nothing to infer, and guessing here would pick the
-        # account the agent runs as — not a thing to guess.
-        RUN_USER="${SBM_RUN_USER:-${SUDO_USER:-${DOAS_USER:-}}}"
+        # Whoever reached root from their own account. Running the script as
+        # root outright leaves nothing to infer, and guessing here would pick
+        # the account the agent runs as — not a thing to guess.
+        RUN_USER="${SUDO_USER:-${DOAS_USER:-}}"
         # An installed agent keeps the account its script names: an upgrade
         # by another admin, or by root outright, does not move it.
         if [ "$CMD" != "install" ] && [ -f "$UNIT" ]; then

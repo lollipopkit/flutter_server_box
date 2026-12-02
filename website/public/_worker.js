@@ -74,6 +74,15 @@ function detectLocaleFromRequest(request) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
+
+    // TODO: remove legacy /os redirect once external links and search indexes
+    // point to /monitor/.
+    if (url.pathname === '/os' || url.pathname === '/os/') {
+      const target = new URL('/monitor/', url.origin)
+      target.search = url.search
+      return Response.redirect(target.toString(), 301)
+    }
+
     const cookieHeader = request.headers.get('cookie') || ''
     const userLocale = matchTag(readCookie(cookieHeader, 'sb_locale'))
     const detectedLocale = userLocale || detectLocaleFromRequest(request)

@@ -808,32 +808,32 @@ body {
   gap: 1rem;
 }
 
-/* ServerBox OS: eight points, four by two; two columns, then one on a phone. */
-.os-grid {
+/* ServerBox Monitor: eight points, four by two; two columns, then one on a phone. */
+.monitor-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1rem;
 }
 
 @media (max-width: 1040px) {
-  .os-grid {
+  .monitor-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 600px) {
-  .os-grid {
+  .monitor-grid {
     grid-template-columns: 1fr;
   }
 }
 
-.os-hero {
+.monitor-hero {
   display: grid;
   gap: 1.4rem;
   padding-bottom: clamp(2rem, 4vw, 3rem);
 }
 
-.os-hero h1 {
+.monitor-hero h1 {
   font-family: var(--font-display);
   font-size: clamp(2.8rem, 6.2vw, 5rem);
   font-weight: 800;
@@ -843,21 +843,21 @@ body {
   color: var(--black);
 }
 
-.os-hero h1 span {
+.monitor-hero h1 span {
   color: var(--brand);
 }
 
 /* A command is one line; the block scrolls sideways when it is too wide. */
-.os-code .command {
+.monitor-code .command {
   white-space: nowrap;
 }
 
-.os-hero .hero-subtitle {
+.monitor-hero .hero-subtitle {
   max-width: 62ch;
 }
 
 /* The tour: a 16:9 frame, its thumbnail until it is played. */
-.os-video {
+.monitor-video {
   position: relative;
   aspect-ratio: 16 / 9;
   max-width: 100%;
@@ -867,8 +867,8 @@ body {
   background: var(--snow);
 }
 
-.os-video iframe,
-.os-video-play {
+.monitor-video iframe,
+.monitor-video-play {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -876,19 +876,19 @@ body {
   border: 0;
 }
 
-.os-video-play {
+.monitor-video-play {
   padding: 0;
   cursor: pointer;
   background: none;
 }
 
-.os-video-play img {
+.monitor-video-play img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.os-video-icon {
+.monitor-video-icon {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -901,7 +901,7 @@ body {
   transition: transform 0.2s ease, opacity 0.2s ease;
 }
 
-.os-video-icon::after {
+.monitor-video-icon::after {
   content: '';
   position: absolute;
   left: 29px;
@@ -911,39 +911,26 @@ body {
   border-color: transparent transparent transparent var(--white);
 }
 
-.os-video-play:focus-visible .os-video-icon {
+.monitor-video-play:focus-visible .monitor-video-icon {
   opacity: 1;
   transform: translate(-50%, -50%) scale(1.06);
 }
 
 @media (hover: hover) {
-  .os-video-play:hover .os-video-icon {
+  .monitor-video-play:hover .monitor-video-icon {
     opacity: 1;
     transform: translate(-50%, -50%) scale(1.06);
   }
 }
 
-.os-video-foot {
+.monitor-video-foot {
   margin-top: 1rem;
   display: flex;
   justify-content: flex-end;
 }
 
-.os-subhead {
-  font-family: var(--font-display);
-  font-size: 1.25rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--black);
-  margin-top: 2.5rem;
-}
-
-.os-subhead + .code-block,
-.os-subhead + .download-list {
-  margin-top: 1rem;
-}
-
-.os-row {
+.monitor-row {
+  margin-top: 0.9rem;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -951,26 +938,8 @@ body {
   gap: 1rem;
 }
 
-.os-image {
-  font-family: var(--font-mono);
-  font-size: 0.95rem;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-
-.os-image-about {
-  color: var(--stone);
-  font-size: 0.88rem;
-}
-
-.os-steps {
-  margin-top: 1.5rem;
-  padding-left: 1.2rem;
-  display: grid;
-  gap: 0.5rem;
-  color: var(--near-black);
-  line-height: 1.6;
-  max-width: 72ch;
+.monitor-row .install-note {
+  margin-top: 0;
 }
 
 .store-card {
@@ -1931,26 +1900,8 @@ body {
   }
 }
 
-/* ServerBox OS is in beta: said beside its name wherever it is offered. */
-.beta-tag {
-  display: inline-block;
-  margin-left: 0.4em;
-  padding: 0.1em 0.5em;
-  border-radius: var(--radius-pill);
-  background: var(--brand-tint);
-  color: var(--brand);
-  font: 600 0.7em/1.4 var(--font-body);
-  letter-spacing: 0.02em;
-  vertical-align: 0.15em;
-}
-
-.beta-tag--hero {
-  font-size: 0.3em;
-  vertical-align: 0.9em;
-}
-
-/* Above-the-fold ServerBox OS (formerly Monitor) callout pill in the hero. */
-.hero-os-pill {
+/* Above-the-fold ServerBox Monitor callout pill in the hero. */
+.hero-monitor-pill {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
@@ -1966,14 +1917,14 @@ body {
 }
 
 @media (hover: hover) {
-  .hero-os-pill:hover {
+  .hero-monitor-pill:hover {
     border-color: var(--brand);
     background: var(--brand-tint);
     transform: translateY(-1px);
   }
 }
 
-.hero-os-pill-badge {
+.hero-monitor-pill-badge {
   font-family: var(--font-display);
   font-weight: 700;
   color: var(--black);
@@ -1983,20 +1934,20 @@ body {
   border: 1px solid var(--light-gray);
 }
 
-.hero-os-pill-meta {
+.hero-monitor-pill-meta {
   font-family: var(--font-mono);
   font-size: 0.78rem;
   color: var(--stone);
 }
 
-.hero-os-pill-arrow {
+.hero-monitor-pill-arrow {
   color: var(--brand);
   font-weight: 700;
 }
 
 /* Too narrow for one line: a card, the name above, the note aligned with it. */
-@media (max-width: 480px) {
-  .hero-os-pill {
+@media (max-width: 640px) {
+  .hero-monitor-pill {
     display: inline-grid;
     grid-template-columns: auto auto;
     justify-content: start;
@@ -2005,46 +1956,14 @@ body {
     border-radius: 1.25rem;
   }
 
-  .hero-os-pill-badge {
+  .hero-monitor-pill-badge {
     grid-column: 1 / -1;
     justify-self: start;
   }
 
-  .hero-os-pill-meta {
+  .hero-monitor-pill-meta {
     padding-left: 0.6rem;
   }
-}
-
-/* /os/ identity and monitor migration callout. */
-.os-identity-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.os-formerly-badge {
-  display: inline-flex;
-  align-items: center;
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--brand);
-  background: var(--brand-tint);
-  border: 1px solid color-mix(in srgb, var(--brand) 32%, transparent);
-  border-radius: var(--radius-pill);
-  padding: 0.32rem 0.8rem;
-}
-
-.os-monitor-callout {
-  border-left: 3px solid var(--brand);
-  background: color-mix(in srgb, var(--white) 82%, transparent);
-  border-radius: 0 12px 12px 0;
-  padding: 0.75rem 1rem;
-  color: var(--near-black);
-  font-size: 0.92rem;
-  line-height: 1.6;
-  max-width: 68ch;
 }
 
 /* Pride & LGBTQ+ support banner in Themes. */
