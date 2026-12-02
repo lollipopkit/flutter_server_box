@@ -1,3 +1,4 @@
+import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
 
@@ -281,10 +282,6 @@ class TrayLine {
   String toString() => 'TrayLine($label)';
 }
 
-/// The theme mode the native tray menu should follow where the platform
-/// supports per-app menu theming (Windows).
-enum TrayThemeMode { system, light, dark }
-
 /// Everything the menu shows, as one value.
 ///
 /// One value so that an unchanged menu is not pushed again. A menu is replaced
@@ -295,13 +292,13 @@ class TrayModel {
     required this.lines,
     this.config = const TrayConfig(),
     this.labels = const TrayMenuLabels(),
-    this.themeMode = TrayThemeMode.system,
+    this.themeMode = ThemeMode.system,
   });
 
   final List<TrayLine> lines;
   final TrayConfig config;
   final TrayMenuLabels labels;
-  final TrayThemeMode themeMode;
+  final ThemeMode themeMode;
 
   Map<String, Object?> toJson() => {
     'config': config.toJson(),

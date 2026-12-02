@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/app/tray.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
@@ -188,12 +187,6 @@ class TrayService with WidgetsBindingObserver {
   @override
   void didChangeLocales(List<Locale>? locales) => _onLocaleChanged();
 
-  TrayThemeMode _themeMode() => switch (ThemePackages.effectiveMode) {
-    ThemeMode.system => TrayThemeMode.system,
-    ThemeMode.light => TrayThemeMode.light,
-    ThemeMode.dark => TrayThemeMode.dark,
-  };
-
   /// What the settings say the menu should look like.
   TrayConfig get config {
     final metrics = <TrayMetric>[];
@@ -244,7 +237,7 @@ class TrayService with WidgetsBindingObserver {
     final model = TrayModel(
       lines: lines,
       config: settings,
-      themeMode: _themeMode(),
+      themeMode: ThemePackages.effectiveMode,
       labels: TrayMenuLabels(
         open: '${libL10n.open} ServerBox',
         servers: libL10n.servers,
