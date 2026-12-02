@@ -266,7 +266,8 @@ class MoshShellBackend implements ShellBackend {
     ];
 
     mosh_ffi.MoshConnectData? connectInfo;
-    ({String stdout, String stderr, int? exitCode})? lastBootstrap;
+    ({String stdout, String stderr, int? exitCode, bool timedOut})?
+    lastBootstrap;
 
     for (var i = 0; i < localeAttempts.length; i++) {
       final localeArg = localeAttempts[i];
@@ -287,6 +288,12 @@ class MoshShellBackend implements ShellBackend {
       lastBootstrap = bootstrap;
       connectInfo = _parseConnectFromStreams(bootstrap.stdout, bootstrap.stderr);
       if (connectInfo != null) break;
+      if (bootstrap.timedOut) {
+        throw const MoshException(
+          MoshErrType.connectFailed,
+          'Timed out waiting for mosh-server startup output.',
+        );
+      }
 
       final combinedLower = '${bootstrap.stdout}\n${bootstrap.stderr}'
           .toLowerCase();
@@ -360,7 +367,8 @@ class MoshShellBackend implements ShellBackend {
     }
   }
 
-  Future<({String stdout, String stderr, int? exitCode})> _runBootstrap(
+  Future<({String stdout, String stderr, int? exitCode, bool timedOut})>
+  _runBootstrap(
     String command, {
     Map<String, String>? environment,
   }) async {
@@ -402,6 +410,7 @@ class MoshShellBackend implements ShellBackend {
       ),
     ];
 
+    var timedOut = false;
     try {
       await Future.wait([
         exec.done,
@@ -410,11 +419,12 @@ class MoshShellBackend implements ShellBackend {
       ]).timeout(
         bootstrapTimeout,
         onTimeout: () {
+          // Record the timeout rather than throwing immediately so any
+          // already-buffered `MOSH CONNECT` line can still be parsed if the
+          // remote process kept an inherited stdio descriptor open.
+          timedOut = true;
           exec.close();
-          throw const MoshException(
-            MoshErrType.connectFailed,
-            'Timed out waiting for mosh-server startup output.',
-          );
+          return const <void>[];
         },
       );
     } finally {
@@ -429,6 +439,7 @@ class MoshShellBackend implements ShellBackend {
       stdout: stdoutBuf.toString(),
       stderr: stderrBuf.toString(),
       exitCode: exec.exitCode,
+      timedOut: timedOut,
     );
   }
 

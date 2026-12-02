@@ -383,5 +383,62 @@ Subsystem sftp internal-sftp
       },
       timeout: const Timeout(Duration(seconds: 15)),
     );
+
+    test(
+      'parses buffered MOSH CONNECT even if bootstrap stream stays open past timeout',
+      () async {
+        // Wrapper that runs the real mosh-server, prints its MOSH CONNECT line,
+        // and intentionally holds stdout open past `bootstrapTimeout`.
+        final wrapperPath = '${tmpDir.path}/mosh-slow-eof.sh';
+        await File(wrapperPath).writeAsString('''#!/bin/sh
+"$moshServerPath" "\$@"
+sleep 15
+''');
+        await Process.run('chmod', ['+x', wrapperPath]);
+
+        final spi = Spi(
+          id: 'e2e-mosh-slow-eof',
+          name: 'local-mosh-slow-eof',
+          ssh: SshCredential(
+            ip: '127.0.0.1',
+            port: sshPort,
+            user: user!,
+            keyIds: const ['e2e-key'],
+            moshEnabled: true,
+            moshServerPath: wrapperPath,
+          ),
+        );
+
+        final client = await connectTestSsh(spi);
+        final backend = MoshShellBackend(
+          client,
+          spi.ssh!,
+          bootstrapTimeout: const Duration(milliseconds: 900),
+        );
+        final termSession = TerminalSession(
+          source: ServerSource(spi),
+          backend: backend,
+        );
+        try {
+          final shell = await termSession.openShell();
+          expect(shell, isA<MoshShellSession>());
+          final mosh = shell! as MoshShellSession;
+          termSession.bindForeground(mosh);
+
+          termSession.terminal.textInput('echo SLOW_EOF_OK\r');
+          await _waitUntil(
+            () => termSession.screenText.contains('SLOW_EOF_OK'),
+            reason:
+                'Expected Mosh session to succeed using buffered MOSH CONNECT despite slow EOF',
+          );
+          termSession.terminal.textInput('exit\r');
+          await mosh.done.timeout(const Duration(seconds: 8));
+        } finally {
+          termSession.close();
+          client.close();
+        }
+      },
+      timeout: const Timeout(Duration(seconds: 30)),
+    );
   });
 }
