@@ -146,11 +146,17 @@ abstract final class AgentChats {
     select(scope, null);
   }
 
-  /// Deletes chat [id] of [scope], and shows the next one if it was showing.
+  /// Deletes chat [id], and if a place was showing it, shows the next one
+  /// there: the app-wide Agent's next from every local scope, a terminal's
+  /// next from that terminal.
   static Future<void> delete(String? scope, String id) async {
     await Chats.deleteForever(id);
-    if (of(scope).value == id) {
-      select(scope, LlmStores.chat.all(scope: scope).firstOrNull?.id);
+    for (final s in {..._current.keys, scope}) {
+      if (of(s).value != id) continue;
+      final next = s == null
+          ? LlmStores.chat.all(anyScope: true).firstOrNull?.id
+          : LlmStores.chat.all(scope: s).firstOrNull?.id;
+      select(s, next);
     }
   }
 }
