@@ -1511,10 +1511,6 @@ void main() {
   test(
     'EntityRecords.write retains and restores linked servers across same-batch alias tombstone + surviving canonical proxy, and leaves them cleared on final delete',
     () {
-      final baseMs = SyncClock.now();
-      String h(int offset) =>
-          syncStampOf(ms: BigInt.from(baseMs + offset), device: BigInt.one);
-
       Map<String, Object?> serverDoc(Spi spi) => {
         'spi': jsonDecode(jsonEncode(spi.toJson())),
         'container': const <String, Object?>{},
@@ -1545,6 +1541,11 @@ void main() {
       Stores.server.put(sKeep);
       Stores.server.put(sChanged);
 
+      // Use HLC stamps strictly newer than the local setup writes above.
+      final opBaseMs = SyncClock.now() + 10000;
+      String opH(int offset) =>
+          syncStampOf(ms: BigInt.from(opBaseMs + offset), device: BigInt.one);
+
       // Same batch deletes the alias (triggering DELETE + ON DELETE SET NULL on
       // p-canon-keep) and re-writes p-canon-keep, while also switching
       // s-linked-changed to Direct.
@@ -1552,12 +1553,31 @@ void main() {
       final sChangedDirect = sChanged.copyWith(
         ssh: sChanged.ssh!.copyWith(proxyId: () => null),
       );
+      final hAliasDel = opH(1);
+      final hCanonUpdate = opH(2);
       final touched = EntityRecords.instance.write([
-        (c: 'ssh_proxy', id: 'p-alias-del', h: h(1), d: null),
-        (c: 'ssh_proxy', id: updatedCanon.id, h: h(2), d: updatedCanon.toJson()),
-        (c: 'server', id: sChanged.id, h: h(3), d: serverDoc(sChangedDirect)),
+        (c: 'ssh_proxy', id: 'p-alias-del', h: hAliasDel, d: null),
+        (c: 'ssh_proxy', id: updatedCanon.id, h: hCanonUpdate, d: updatedCanon.toJson()),
+        (c: 'server', id: sChanged.id, h: opH(3), d: serverDoc(sChangedDirect)),
       ]);
       expect(touched, contains('server'));
+      // Canonical proxy update and alias deletion both persisted in store/sync state.
+      Stores.sshProxy.dropCache();
+      expect(Stores.sshProxy.fetchOne('p-canon-keep')?.host, '10.0.0.11');
+      final aliasSyncRow = SqliteDb.instance
+          .select(
+            "SELECT hlc FROM sync_record WHERE c = 'ssh_proxy' AND id = ?;",
+            ['p-alias-del'],
+          )
+          .singleOrNull;
+      expect(aliasSyncRow?['hlc'], hAliasDel);
+      final canonSyncRow = SqliteDb.instance
+          .select(
+            "SELECT hlc FROM sync_record WHERE c = 'ssh_proxy' AND id = ?;",
+            ['p-canon-keep'],
+          )
+          .singleOrNull;
+      expect(canonSyncRow?['hlc'], hCanonUpdate);
       // Unchanged server keeps its canonical proxy link; batch-changed server stays Direct.
       expect(Stores.server.fetchOneRaw('s-linked-keep')!.ssh!.proxyId, 'p-canon-keep');
       expect(Stores.server.fetchOneRaw('s-linked-changed')!.ssh!.proxyId, isNull);
@@ -1565,7 +1585,7 @@ void main() {
       // Final tombstone with no surviving proxy leaves s-linked-keep cleared
       // and invalidates the server cache automatically.
       final touchedDel = EntityRecords.instance.write([
-        (c: 'ssh_proxy', id: 'p-canon-keep', h: h(4), d: null),
+        (c: 'ssh_proxy', id: 'p-canon-keep', h: opH(4), d: null),
       ]);
       expect(touchedDel, contains('server'));
       expect(Stores.server.fetchOneRaw('s-linked-keep')!.ssh!.proxyId, isNull);

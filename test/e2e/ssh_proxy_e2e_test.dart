@@ -350,12 +350,20 @@ class _LocalSshd {
     return port;
   }
 
+  static String? _resolveSshUser() {
+    final user = Platform.environment['USER'];
+    if (user != null && user.isNotEmpty) return user;
+    final logname = Platform.environment['LOGNAME'];
+    if (logname != null && logname.isNotEmpty) return logname;
+    return null;
+  }
+
   static Future<_LocalSshd?> start() async {
     const sshdPath = '/usr/sbin/sshd';
     if (!File(sshdPath).existsSync()) return null;
 
-    final user = Platform.environment['USER'] ?? Platform.environment['LOGNAME'];
-    if (user == null || user.isEmpty) return null;
+    final user = _resolveSshUser();
+    if (user == null) return null;
 
     final dir = await Directory.systemTemp.createTemp('sbox-proxy-sshd-');
     try {
@@ -464,8 +472,14 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   final hasSshd = File('/usr/sbin/sshd').existsSync();
+  final hasSshUser = _LocalSshd._resolveSshUser() != null;
+  final skipReason = !hasSshd
+      ? 'no /usr/sbin/sshd'
+      : !hasSshUser
+      ? 'USER and LOGNAME are unset or empty'
+      : null;
 
-  group('SSH over SOCKS5 & HTTP CONNECT real sshd E2E', skip: !hasSshd ? 'no /usr/sbin/sshd' : null, () {
+  group('SSH over SOCKS5 & HTTP CONNECT real sshd E2E', skip: skipReason, () {
     late _LocalSshd sshd;
     late _LocalForwardingProxy socks5NoAuth;
     late _LocalForwardingProxy socks5Auth;
