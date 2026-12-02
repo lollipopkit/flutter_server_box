@@ -37,6 +37,13 @@
       "signedAt": "2026-10-19T09:42:37.886Z"
     },
     {
+      "login": "fuzzbuster",
+      "id": 54091890,
+      "pullRequest": 2030,
+      "commit": "c5ad4cb0e6878ba4b05462244dcc4d602c2666fd",
+      "signedAt": "2026-12-02T13:48:30.977Z"
+    },
+    {
       "login": "GT-610",
       "id": 79314033,
       "pullRequest": 1311,
