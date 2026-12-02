@@ -13,8 +13,7 @@ const en: BaseTranslation = {
     download: 'Download',
     docs: 'Docs',
     themes: 'Themes',
-    os: 'ServerBox OS',
-    beta: 'Beta',
+    monitor: 'ServerBox Monitor',
     plugins: 'Plugins',
     otherApps: 'More',
     signIn: 'Sign in',
@@ -107,28 +106,23 @@ const en: BaseTranslation = {
     installIosPrompt: '# iOS',
     installReleasePrompt: '# Android, Linux, and Windows',
   },
-  os: {
-    metaTitle: 'ServerBox OS (formerly ServerBox Monitor) — The server companion for ServerBox',
+  monitor: {
+    metaTitle: 'ServerBox Monitor — The server companion for ServerBox',
     metaDescription:
-      'ServerBox OS (formerly ServerBox Monitor) brings a browser desktop, 40+ one-click Docker apps, ZFS/RAID storage, AI Agent ops, alerts, and encrypted backups to your server.',
-    heroTitle: 'ServerBox OS',
-    formerlyMonitor: 'Formerly ServerBox Monitor',
+      'ServerBox Monitor brings a browser desktop, 40+ one-click Docker apps, ZFS/RAID storage, AI Agent ops, alerts, and encrypted backups to your server.',
+    heroTitle: 'ServerBox Monitor',
     navPreview: 'Preview',
     navInstall: 'Install',
     navApp: 'ServerBox App',
     tagline: 'Your server, in the browser and the app.',
     subtitle:
-      'A single lightweight daemon that gives any Linux machine a full browser desktop, one-click self-hosted apps, and instant HTTPS sync with the ServerBox app—or boots as a complete OS.',
-    monitorNote:
-      'ServerBox OS is the upgraded ServerBox Monitor (server_box_monitor). Existing Monitor installations upgrade in-place with the same command and continue to power push alerts, home-screen widgets, watchOS, and historical charts for the ServerBox app.',
-    exploreAction: 'Explore ServerBox OS',
+      'A single lightweight daemon that gives any Linux machine a full browser desktop, one-click self-hosted apps, and instant HTTPS sync with the ServerBox app.',
     installAction: 'Install on Linux',
-    images: 'Download images',
     previewAction: 'Watch the tour',
     previewTitle: 'See it in action',
     previewSubtitle:
       'A quick look at the browser desktop, one-click apps, and AI Agent mode running on a live server.',
-    previewPlay: 'Play the ServerBox OS tour',
+    previewPlay: 'Play the ServerBox Monitor tour',
     previewYoutube: 'Watch on YouTube',
     featuresTitle: 'Everything on the server side',
     featuresSubtitle: 'One binary on the host—accessible from any browser or directly from the ServerBox app.',
@@ -172,23 +166,15 @@ const en: BaseTranslation = {
       description:
         'Connect from the ServerBox app over HTTPS alongside or instead of SSH for historical charts, push alerts, Agent tasks, and web apps.',
     },
-    installTitle: 'Two ways to deploy',
-    installSubtitle: 'Install as a service on your existing Linux distro, or boot the dedicated appliance image.',
-    linuxTitle: 'On an existing Linux server',
+    installTitle: 'Install on Linux',
+    installSubtitle: 'Deploy as a service on your existing Linux server with one command.',
     promptUser: '# systemd: user service under your own account',
     promptOpenrc: '# OpenRC (Alpine): registered by root, runs as your user',
     promptRoot: '# systemd or OpenRC: system-wide service as root',
     linuxNote:
       'Permissions match the account it runs under. Replace install with upgrade or uninstall anytime.',
     copy: 'Copy install command',
-    imageTitle: 'Boot as a dedicated OS',
-    stepWrite: 'Flash an image to USB (dd, Etcher, Ventoy) or attach it to a VM.',
-    stepBoot:
-      'Boot the machine—the console prints the web URL, TLS fingerprint, and initial password location.',
-    stepInstall: 'Run sbm-install <disk> to install permanently to disk.',
-    liveNote:
-      'Before disk installation, sbOS runs in live RAM mode—changes reset on reboot.',
-    note: 'ServerBox OS is free and open source under AGPLv3.',
+    note: 'ServerBox Monitor is free and open source under AGPLv3.',
     docs: 'Monitor docs',
     appAction: 'Get the app',
   },
@@ -251,7 +237,7 @@ const en: BaseTranslation = {
     copied: 'Command copied',
     copyPrompt: 'Copy install command:',
     note:
-      'For push notifications, home screen widgets, and historical charts without keeping SSH open, pair the app with ServerBox OS.',
+      'For push notifications, home screen widgets, and historical charts without keeping SSH open, pair the app with ServerBox Monitor.',
   },
   cta: {
     title: 'Free & open source under AGPLv3.',

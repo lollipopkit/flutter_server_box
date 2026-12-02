@@ -13,8 +13,7 @@ const kr: Translation = {
     download: '다운로드',
     docs: '문서',
     themes: '테마',
-    os: 'ServerBox OS',
-    beta: '베타',
+    monitor: 'ServerBox Monitor',
     plugins: '플러그인',
     otherApps: '더보기',
     signIn: '로그인',
@@ -107,28 +106,23 @@ const kr: Translation = {
     installIosPrompt: '# iOS',
     installReleasePrompt: '# Android, Linux, Windows',
   },
-  os: {
-    metaTitle: 'ServerBox OS (구 ServerBox Monitor) — 브라우저 데스크톱과 서버 모니터링 엔진',
+  monitor: {
+    metaTitle: 'ServerBox Monitor — 브라우저 데스크톱과 서버 모니터링 엔진',
     metaDescription:
-      'ServerBox OS (구 ServerBox Monitor)는 브라우저 데스크톱, 40개 이상의 원클릭 Docker 앱, ZFS/RAID 스토리지, AI 에이전트, 알림, 암호화 백업을 서버에 제공합니다.',
-    heroTitle: 'ServerBox OS',
-    formerlyMonitor: '구 ServerBox Monitor',
+      'ServerBox Monitor는 브라우저 데스크톱, 40개 이상의 원클릭 Docker 앱, ZFS/RAID 스토리지, AI 에이전트, 알림, 암호화 백업을 서버에 제공합니다.',
+    heroTitle: 'ServerBox Monitor',
     navPreview: '데모',
     navInstall: '설치',
     navApp: 'ServerBox 앱',
     tagline: '브라우저에서도, 앱에서도 완벽한 서버 파트너.',
     subtitle:
       '가벼운 단일 프로그램 하나로 Linux 서버에 브라우저 멀티윈도우 데스크톱, 40개 이상의 셀프호스팅 앱, AI 에이전트, 그리고 ServerBox 앱과의 HTTPS 연동을 제공합니다.',
-    monitorNote:
-      'ServerBox OS는 기존 ServerBox Monitor(server_box_monitor)의 업그레이드 버전입니다. 기존 Monitor 설치 환경도 동일한 명령어로 제자리 업그레이드되며, 푸시 알림·홈 위젯·watchOS·이력 차트를 그대로 지원합니다.',
-    exploreAction: 'ServerBox OS 자세히 보기',
     installAction: 'Linux에 설치',
-    images: 'OS 이미지 다운로드',
     previewAction: '데모 보기',
     previewTitle: '실제 작동 모습',
     previewSubtitle:
       '실제 서버 데모: 브라우저 속 데스크톱, 원클릭 앱 배포, AI Agent 모드의 자율 작업.',
-    previewPlay: 'ServerBox OS 데모 재생',
+    previewPlay: 'ServerBox Monitor 데모 재생',
     previewYoutube: 'YouTube에서 보기',
     featuresTitle: '서버에서 실행되는 모든 기능',
     featuresSubtitle: '호스트의 단일 바이너리에 브라우저나 모바일 앱으로 언제든 접속하세요.',
@@ -172,23 +166,15 @@ const kr: Translation = {
       description:
         'SSH 대신 또는 함께 HTTPS로 연결해 이력 차트, 푸시 알림, 위젯, Agent 작업과 웹 앱을 휴대폰에서 바로 이용하세요.',
     },
-    installTitle: '두 가지 설치 방법',
-    installSubtitle: '기존 Linux 서버에 한 줄 명령어로 설치하거나 전용 OS 이미지로 부팅하세요.',
-    linuxTitle: '기존 Linux 서버에 설치',
+    installTitle: 'Linux에 설치',
+    installSubtitle: '한 줄 명령어로 기존 Linux 서버에 서비스를 설치하세요.',
     promptUser: '# systemd: 본인 계정 권한으로 실행되는 사용자 서비스',
     promptOpenrc: '# OpenRC (Alpine): root가 등록하고 본인 계정으로 실행',
     promptRoot: '# systemd 또는 OpenRC: root 권한 시스템 서비스',
     linuxNote:
       '실행 계정의 권한을 그대로 따릅니다. install을 upgrade나 uninstall로 바꾸면 업데이트·삭제됩니다.',
     copy: '설치 명령 복사',
-    imageTitle: '전용 시스템으로 부팅',
-    stepWrite: '이미지를 USB(dd, Etcher, Ventoy)에 구워 부팅하거나 가상 머신에 마운트하세요.',
-    stepBoot:
-      '부팅 후 콘솔에 표시되는 접속 주소, TLS 인증서 지문, 초기 비밀번호 위치를 확인합니다.',
-    stepInstall: 'sbm-install <디스크> 명령으로 대상 디스크에 영구 설치합니다.',
-    liveNote:
-      '디스크 설치 전에는 메모리 Live 모드로 동작하며 재부팅 시 초기화됩니다.',
-    note: 'ServerBox OS는 앱과 동일하게 AGPLv3 오픈소스입니다.',
+    note: 'ServerBox Monitor는 앱과 동일하게 AGPLv3 오픈소스입니다.',
     docs: 'Monitor 문서',
     appAction: '앱 다운로드',
   },
@@ -249,7 +235,7 @@ const kr: Translation = {
     copied: '설치 명령 복사됨',
     copyPrompt: '설치 명령을 복사하세요:',
     note:
-      '팁: 서버에 ServerBox OS를 함께 설치하면 푸시 알림, 홈 위젯, 이력 차트를 사용할 수 있습니다.',
+      '팁: 서버에 ServerBox Monitor를 함께 설치하면 푸시 알림, 홈 위젯, 이력 차트를 사용할 수 있습니다.',
   },
   cta: {
     title: 'AGPLv3 기반 무료 오픈소스.',

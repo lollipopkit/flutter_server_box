@@ -63,12 +63,6 @@ repository. Releases are cut by the `monitor-release.yml` workflow, which is
 `workflow_dispatch`-only; when no such release exists, use `SBM_INSTALL_PKG`
 with a locally built package, or [Docker](Dockerfile).
 
-A machine with no operating system to install it on can boot **sbOS**
-instead: each release carries images with the Monitor, its panel and Docker on
-Alpine Linux (`sbOS_musl_*`) or Debian (`sbOS_GNU_*`), for x64 and arm64.
-Write one to a USB stick and boot it, or run `sbm-install` on it to put the
-system on a disk — see [`os/README.md`](os/README.md).
-
 `upgrade` without `--user` or `--system` finds the installed form itself and
 reruns through `sudo` for a system unit or OpenRC; with none installed it
 changes nothing. It replaces the files while the Monitor runs and restarts it
