@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/ssh_proxy.dart';
 import 'package:server_box/view/page/ssh/proxy/edit.dart';
 
@@ -13,6 +14,8 @@ class SshProxiesListPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final proxies = ref.watch(sshProxyProvider).proxies;
+    // Rebuild usage counts when servers change proxy assignments.
+    ref.watch(serversProvider);
 
     return Scaffold(
       body: SafeArea(
@@ -24,9 +27,14 @@ class SshProxiesListPage extends ConsumerWidget {
                 ],
               ),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => SshProxyEditPage.route.go(context),
-        child: const Icon(Icons.add),
+      floatingActionButton: SafeArea(
+        top: false,
+        left: false,
+        right: false,
+        child: FloatingActionButton(
+          onPressed: () => SshProxyEditPage.route.go(context),
+          child: const Icon(Icons.add),
+        ),
       ),
     );
   }

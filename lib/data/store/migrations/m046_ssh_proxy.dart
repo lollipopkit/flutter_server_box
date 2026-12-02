@@ -8,7 +8,7 @@ class SshProxyMigration extends SchemaMigration {
   const SshProxyMigration();
 
   @override
-  int get from => 45;
+  int get from => 46;
 
   @override
   Future<void> apply() async {

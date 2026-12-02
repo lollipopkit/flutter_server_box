@@ -234,6 +234,14 @@ class Servers extends Table with SyncMeta {
   /// [diskCountsNetwork] is.
   TextColumn get monitorFallbackAddr => text().nullable()();
 
+  /// [SshCredential.moshEnabled], [SshCredential.moshPort],
+  /// [SshCredential.moshServerPath], and [SshCredential.moshPrediction].
+  BoolColumn get sshMoshEnabled =>
+      boolean().withDefault(const Constant(false))();
+  TextColumn get sshMoshPort => text().nullable()();
+  TextColumn get sshMoshServerPath => text().nullable()();
+  TextColumn get sshMoshPrediction => text().nullable()();
+
   /// [SshCredential.proxyId]. Last, for the reason [diskCountsNetwork] is.
   TextColumn get sshProxyId => text()
       .nullable()

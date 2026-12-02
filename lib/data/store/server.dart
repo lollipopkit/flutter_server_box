@@ -180,6 +180,14 @@ class ServerStore extends EntityStore<Spi> {
               // those builds proposed: false.
               allowLegacyAlgorithms:
                   (row['ssh_allow_legacy_algorithms'] as int? ?? 0) == 1,
+              moshEnabled: (row['ssh_mosh_enabled'] as int? ?? 0) == 1,
+              moshPort: row['ssh_mosh_port'] as String?,
+              moshServerPath: row['ssh_mosh_server_path'] as String?,
+              moshPrediction:
+                  MoshPrediction.values.firstWhereOrNull(
+                    (e) => e.name == row['ssh_mosh_prediction'],
+                  ) ??
+                  MoshPrediction.adaptive,
               jumpIds: jumps,
             ),
       preferredTransport: ServerTransport.fromName(row['preferred_transport']),
@@ -275,6 +283,10 @@ class ServerStore extends EntityStore<Spi> {
       'ssh_control_path',
       'ssh_file_transport',
       'ssh_allow_legacy_algorithms',
+      'ssh_mosh_enabled',
+      'ssh_mosh_port',
+      'ssh_mosh_server_path',
+      'ssh_mosh_prediction',
       'preferred_transport',
       'ssh_enabled',
       'monitor_enabled',
@@ -319,6 +331,10 @@ class ServerStore extends EntityStore<Spi> {
       ssh?.controlPath,
       ssh?.fileTransport.name,
       (ssh?.allowLegacyAlgorithms ?? false) ? 1 : 0,
+      (ssh?.moshEnabled ?? false) ? 1 : 0,
+      ssh?.moshPort,
+      ssh?.moshServerPath,
+      ssh?.moshPrediction.name,
       // Written only when it means something. A server with one way in has
       // nothing to prefer, and storing a value there would leave a preference
       // behind for the *other* transport if that one is ever configured.

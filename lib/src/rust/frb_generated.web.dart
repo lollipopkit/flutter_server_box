@@ -23,6 +23,7 @@ import 'api/files.dart';
 import 'api/firewall.dart';
 import 'api/hardware.dart';
 import 'api/iperf.dart';
+import 'api/mosh.dart';
 import 'api/parser.dart';
 import 'api/proc.dart';
 import 'api/protocol.dart';
@@ -43,9 +44,12 @@ import 'api/virt.dart';
 import 'api/virt_libvirt.dart';
 import 'api/virt_model.dart';
 import 'api/virt_view.dart';
+
 import 'dart:async';
 import 'dart:convert';
+
 import 'frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_web.dart';
 
 abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
@@ -67,6 +71,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_LibvirtRatesPtr => wire
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibvirtRates;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_MoshBridgeSessionPtr => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession;
 
   CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_MuxForwardPtr => wire
@@ -118,6 +126,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   LibvirtRates
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibvirtRates(
+    dynamic raw,
+  );
+
+  @protected
+  MoshBridgeSession
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession(
     dynamic raw,
   );
 
@@ -196,6 +210,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BmcClient
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBmcClient(
+    dynamic raw,
+  );
+
+  @protected
+  MoshBridgeSession
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession(
     dynamic raw,
   );
 
@@ -289,6 +309,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   LibvirtRates
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibvirtRates(
+    dynamic raw,
+  );
+
+  @protected
+  MoshBridgeSession
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession(
     dynamic raw,
   );
 
@@ -599,6 +625,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Memory dco_decode_box_autoadd_memory(dynamic raw);
+
+  @protected
+  MoshBridgeEvent dco_decode_box_autoadd_mosh_bridge_event(dynamic raw);
+
+  @protected
+  MoshConnectData dco_decode_box_autoadd_mosh_connect_data(dynamic raw);
+
+  @protected
+  MoshPredictionOverlay dco_decode_box_autoadd_mosh_prediction_overlay(
+    dynamic raw,
+  );
 
   @protected
   PasswordState dco_decode_box_autoadd_password_state(dynamic raw);
@@ -1264,6 +1301,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MediaSlot> dco_decode_list_media_slot(dynamic raw);
 
   @protected
+  List<MoshPredictedCell> dco_decode_list_mosh_predicted_cell(dynamic raw);
+
+  @protected
   List<NetHost> dco_decode_list_net_host(dynamic raw);
 
   @protected
@@ -1544,6 +1584,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MonitorReleasePage dco_decode_monitor_release_page(dynamic raw);
 
   @protected
+  MoshBridgeEvent dco_decode_mosh_bridge_event(dynamic raw);
+
+  @protected
+  MoshConnectData dco_decode_mosh_connect_data(dynamic raw);
+
+  @protected
+  MoshPredictedCell dco_decode_mosh_predicted_cell(dynamic raw);
+
+  @protected
+  MoshPredictionMode dco_decode_mosh_prediction_mode(dynamic raw);
+
+  @protected
+  MoshPredictionOverlay dco_decode_mosh_prediction_overlay(dynamic raw);
+
+  @protected
   MuxError dco_decode_mux_error(dynamic raw);
 
   @protected
@@ -1671,6 +1726,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Memory? dco_decode_opt_box_autoadd_memory(dynamic raw);
+
+  @protected
+  MoshBridgeEvent? dco_decode_opt_box_autoadd_mosh_bridge_event(dynamic raw);
+
+  @protected
+  MoshConnectData? dco_decode_opt_box_autoadd_mosh_connect_data(dynamic raw);
 
   @protected
   PasswordState? dco_decode_opt_box_autoadd_password_state(dynamic raw);
@@ -2460,6 +2521,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  MoshBridgeSession
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   MuxForward
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMuxForward(
     SseDeserializer deserializer,
@@ -2534,6 +2601,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BmcClient
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBmcClient(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MoshBridgeSession
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession(
     SseDeserializer deserializer,
   );
 
@@ -2619,6 +2692,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   LibvirtRates
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibvirtRates(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MoshBridgeSession
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession(
     SseDeserializer deserializer,
   );
 
@@ -2969,6 +3048,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Memory sse_decode_box_autoadd_memory(SseDeserializer deserializer);
+
+  @protected
+  MoshBridgeEvent sse_decode_box_autoadd_mosh_bridge_event(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MoshConnectData sse_decode_box_autoadd_mosh_connect_data(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MoshPredictionOverlay sse_decode_box_autoadd_mosh_prediction_overlay(
+    SseDeserializer deserializer,
+  );
 
   @protected
   PasswordState sse_decode_box_autoadd_password_state(
@@ -3764,6 +3858,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<MediaSlot> sse_decode_list_media_slot(SseDeserializer deserializer);
 
   @protected
+  List<MoshPredictedCell> sse_decode_list_mosh_predicted_cell(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<NetHost> sse_decode_list_net_host(SseDeserializer deserializer);
 
   @protected
@@ -4114,6 +4213,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  MoshBridgeEvent sse_decode_mosh_bridge_event(SseDeserializer deserializer);
+
+  @protected
+  MoshConnectData sse_decode_mosh_connect_data(SseDeserializer deserializer);
+
+  @protected
+  MoshPredictedCell sse_decode_mosh_predicted_cell(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MoshPredictionMode sse_decode_mosh_prediction_mode(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MoshPredictionOverlay sse_decode_mosh_prediction_overlay(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   MuxError sse_decode_mux_error(SseDeserializer deserializer);
 
   @protected
@@ -4267,6 +4387,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Memory? sse_decode_opt_box_autoadd_memory(SseDeserializer deserializer);
+
+  @protected
+  MoshBridgeEvent? sse_decode_opt_box_autoadd_mosh_bridge_event(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MoshConnectData? sse_decode_opt_box_autoadd_mosh_connect_data(
+    SseDeserializer deserializer,
+  );
 
   @protected
   PasswordState? sse_decode_opt_box_autoadd_password_state(
@@ -5171,6 +5301,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession(
+    MoshBridgeSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMuxForward(
     MuxForward self,
     SseSerializer serializer,
@@ -5257,6 +5394,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBmcClient(
     BmcClient self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession(
+    MoshBridgeSession self,
     SseSerializer serializer,
   );
 
@@ -5369,6 +5513,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibvirtRates(
     LibvirtRates self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession(
+    MoshBridgeSession self,
     SseSerializer serializer,
   );
 
@@ -5808,6 +5959,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_memory(Memory self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_mosh_bridge_event(
+    MoshBridgeEvent self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_mosh_connect_data(
+    MoshConnectData self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_mosh_prediction_overlay(
+    MoshPredictionOverlay self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_password_state(
@@ -6824,6 +6993,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_mosh_predicted_cell(
+    List<MoshPredictedCell> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_net_host(List<NetHost> self, SseSerializer serializer);
 
   @protected
@@ -7274,6 +7449,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_mosh_bridge_event(
+    MoshBridgeEvent self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mosh_connect_data(
+    MoshConnectData self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mosh_predicted_cell(
+    MoshPredictedCell self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mosh_prediction_mode(
+    MoshPredictionMode self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_mosh_prediction_overlay(
+    MoshPredictionOverlay self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_mux_error(MuxError self, SseSerializer serializer);
 
   @protected
@@ -7474,6 +7679,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_memory(
     Memory? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_mosh_bridge_event(
+    MoshBridgeEvent? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_mosh_connect_data(
+    MoshConnectData? self,
     SseSerializer serializer,
   );
 
@@ -8621,6 +8838,22 @@ class RustLibWire implements BaseWire {
       );
 
   void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession(
+        ptr,
+      );
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession(
+        ptr,
+      );
+
+  void
   rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMuxForward(
     int ptr,
   ) => wasmModule
@@ -8782,6 +9015,16 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
 
   external void
   rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibvirtRates(
+    int ptr,
+  );
+
+  external void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession(
+    int ptr,
+  );
+
+  external void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession(
     int ptr,
   );
 

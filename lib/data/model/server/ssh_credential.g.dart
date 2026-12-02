@@ -36,6 +36,16 @@ SshCredential _$SshCredentialFromJson(Map<String, dynamic> json) =>
           ) ??
           SshFileTransport.sftp,
       allowLegacyAlgorithms: json['allowLegacyAlgorithms'] as bool? ?? false,
+      moshEnabled: json['moshEnabled'] as bool? ?? false,
+      moshPort: json['moshPort'] as String?,
+      moshServerPath: json['moshServerPath'] as String?,
+      moshPrediction:
+          $enumDecodeNullable(
+            _$MoshPredictionEnumMap,
+            json['moshPrediction'],
+            unknownValue: MoshPrediction.adaptive,
+          ) ??
+          MoshPrediction.adaptive,
     );
 
 Map<String, dynamic> _$SshCredentialToJson(SshCredential instance) =>
@@ -55,9 +65,19 @@ Map<String, dynamic> _$SshCredentialToJson(SshCredential instance) =>
       'proxyCommand': ?instance.proxyCommand,
       'fileTransport': _$SshFileTransportEnumMap[instance.fileTransport]!,
       'allowLegacyAlgorithms': instance.allowLegacyAlgorithms,
+      'moshEnabled': instance.moshEnabled,
+      'moshPort': ?instance.moshPort,
+      'moshServerPath': ?instance.moshServerPath,
+      'moshPrediction': _$MoshPredictionEnumMap[instance.moshPrediction]!,
     };
 
 const _$SshFileTransportEnumMap = {
   SshFileTransport.sftp: 'sftp',
   SshFileTransport.scp: 'scp',
+};
+
+const _$MoshPredictionEnumMap = {
+  MoshPrediction.adaptive: 'adaptive',
+  MoshPrediction.always: 'always',
+  MoshPrediction.never: 'never',
 };

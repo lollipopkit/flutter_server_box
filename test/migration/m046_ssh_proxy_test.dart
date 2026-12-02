@@ -4,7 +4,7 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/store/migrations/all.dart';
-import 'package:server_box/data/store/migrations/m045_ssh_proxy.dart';
+import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/ssh_proxy.dart';
@@ -26,7 +26,7 @@ String _proxyTableShape() => '${(
   ],
 )}';
 
-Future<void> _v45() async {
+Future<void> _v46() async {
   await createTables(SqliteDb.instance);
   final db = SqliteDb.instance;
   db.execute('PRAGMA foreign_keys = OFF;');
@@ -44,8 +44,8 @@ void main() {
     await SqliteDb.close();
   });
 
-  test('is registered once, from 45, as the latest migration', () {
-    expect(const SshProxyMigration().from, 45);
+  test('is registered once, from 46, as the latest migration', () {
+    expect(const SshProxyMigration().from, 46);
     expect(const SshProxyMigration().olderBuildsRead, isFalse);
     expect(kSchemaMigrations.whereType<SshProxyMigration>(), hasLength(1));
     expect(kSchemaMigrations.last.from, SchemaVersion.current - 1);
@@ -57,7 +57,7 @@ void main() {
     await closeTables();
     await SqliteDb.close();
     SqliteDb.openInMemory();
-    await _v45();
+    await _v46();
 
     await const SshProxyMigration().apply();
     // Idempotent re-run.
@@ -72,19 +72,18 @@ void main() {
   });
 
   test('allows storing proxies and linking servers after migration', () async {
-    await _v45();
+    await _v46();
     await const SshProxyMigration().apply();
 
     final proxyStore = SshProxyStore();
-    proxyStore.put(
-      const SshProxy(
-        id: 'p1',
-        name: 'socks',
-        type: SshProxyType.socks5,
-        host: '127.0.0.1',
-        port: 1080,
-      ),
+    const proxy = SshProxy(
+      id: 'p1',
+      name: 'socks',
+      type: SshProxyType.socks5,
+      host: '127.0.0.1',
+      port: 1080,
     );
+    proxyStore.put(proxy);
     final serverStore = ServerStore();
     serverStore.put(
       const Spi(
@@ -96,5 +95,14 @@ void main() {
 
     expect(serverStore.fetchOneRaw('s1')!.ssh!.proxyId, 'p1');
     expect(proxyStore.serversUsing('p1'), 1);
+
+    // ON DELETE SET NULL clears the server reference in SQLite when the proxy is deleted.
+    proxyStore.delete(proxy);
+    final raw = SqliteDb.instance
+        .select("SELECT ssh_proxy_id FROM server WHERE id = 's1';")
+        .single['ssh_proxy_id'];
+    expect(raw, isNull);
+    expect(ServerStore().fetchOneRaw('s1')!.ssh!.proxyId, isNull);
+    expect(proxyStore.serversUsing('p1'), 0);
   });
 }

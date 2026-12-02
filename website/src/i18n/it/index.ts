@@ -13,8 +13,7 @@ const it: Translation = {
     download: 'Scarica',
     docs: 'Docs',
     themes: 'Temi',
-    os: 'ServerBox OS',
-    beta: 'Beta',
+    monitor: 'ServerBox Monitor',
     plugins: 'Plugin',
     otherApps: 'Altro',
     signIn: 'Accedi',
@@ -107,28 +106,23 @@ const it: Translation = {
     installIosPrompt: '# iOS',
     installReleasePrompt: '# Android, Linux e Windows',
   },
-  os: {
-    metaTitle: 'ServerBox OS (ex ServerBox Monitor) — Il compagno lato server di ServerBox',
+  monitor: {
+    metaTitle: 'ServerBox Monitor — Il compagno lato server di ServerBox',
     metaDescription:
-      'ServerBox OS (ex ServerBox Monitor) porta sul tuo server un desktop nel browser, oltre 40 app Docker in un clic, gestione ZFS/RAID, modalità Agent IA, avvisi e backup cifrati.',
-    heroTitle: 'ServerBox OS',
-    formerlyMonitor: 'Ex ServerBox Monitor',
+      'ServerBox Monitor porta sul tuo server un desktop nel browser, oltre 40 app Docker in un clic, gestione ZFS/RAID, modalità Agent IA, avvisi e backup cifrati.',
+    heroTitle: 'ServerBox Monitor',
     navPreview: 'Demo',
     navInstall: 'Installa',
     navApp: 'App ServerBox',
     tagline: 'Il tuo server, nel browser e nell’app.',
     subtitle:
-      'Un singolo demone leggero che offre a qualsiasi macchina Linux un desktop completo nel browser, oltre 40 app self-hosted e sincronizzazione HTTPS con ServerBox — oppure si avvia come sistema operativo dedicato.',
-    monitorNote:
-      'ServerBox OS è l’evoluzione di ServerBox Monitor (server_box_monitor). Le installazioni Monitor esistenti si aggiornano sul posto con lo stesso comando e continuano a fornire avvisi push, widget, watchOS e grafici storici per l’app.',
-    exploreAction: 'Scopri ServerBox OS',
+      'Un singolo demone leggero che offre a qualsiasi macchina Linux un desktop completo nel browser, oltre 40 app self-hosted e sincronizzazione HTTPS con ServerBox.',
     installAction: 'Installa su Linux',
-    images: 'Scarica immagini',
     previewAction: 'Guarda la demo',
     previewTitle: 'Guardalo in azione',
     previewSubtitle:
       'Breve tour su un server reale: desktop nel browser, app in un clic e modalità Agent IA.',
-    previewPlay: 'Riproduci il tour di ServerBox OS',
+    previewPlay: 'Riproduci il tour di ServerBox Monitor',
     previewYoutube: 'Guarda su YouTube',
     featuresTitle: 'Tutto ciò che serve lato server',
     featuresSubtitle: 'Un solo binario sulla macchina, accessibile da qualsiasi browser o dall’app ServerBox.',
@@ -172,23 +166,15 @@ const it: Translation = {
       description:
         'Aggiungi il server via HTTPS in ServerBox al posto o insieme a SSH per grafici storici, notifiche push, widget e task Agent.',
     },
-    installTitle: 'Due modi per iniziare',
-    installSubtitle: 'Come servizio sulla tua distribuzione Linux o come immagine OS dedicata.',
-    linuxTitle: 'Su un server Linux esistente',
+    installTitle: 'Installa su Linux',
+    installSubtitle: 'Installa ServerBox Monitor come servizio sul tuo server Linux con un solo comando.',
     promptUser: '# systemd: servizio utente con il tuo account',
     promptOpenrc: '# OpenRC (Alpine): registrato da root, eseguito col tuo utente',
     promptRoot: '# systemd o OpenRC: servizio di sistema come root',
     linuxNote:
       'I permessi dipendono dall’account di esecuzione. Sostituisci install con upgrade o uninstall per aggiornare o rimuovere.',
     copy: 'Copia comando',
-    imageTitle: 'Come sistema operativo dedicato',
-    stepWrite: 'Scrivi l’immagine su chiavetta USB (dd, Etcher, Ventoy) o collegala a una VM.',
-    stepBoot:
-      'Avvia la macchina: la console mostra l’indirizzo web, l’impronta TLS e dove trovare la prima password.',
-    stepInstall: 'Esegui sbm-install <disco> per installare definitivamente su disco.',
-    liveNote:
-      'Prima dell’installazione su disco, il sistema gira in modalità Live in RAM e si azzera al riavvio.',
-    note: 'ServerBox OS è open source con licenza AGPLv3, proprio come l’app.',
+    note: 'ServerBox Monitor è open source con licenza AGPLv3, proprio come l’app.',
     docs: 'Docs Monitor',
     appAction: 'Scarica l’app',
   },
@@ -251,7 +237,7 @@ const it: Translation = {
     copied: 'Comando copiato',
     copyPrompt: 'Copia questo comando:',
     note:
-      'Consiglio: abbina ServerBox OS sul server per sbloccare notifiche push, widget e grafici storici.',
+      'Consiglio: abbina ServerBox Monitor sul server per sbloccare notifiche push, widget e grafici storici.',
   },
   cta: {
     title: 'Gratuito e open source sotto AGPLv3.',

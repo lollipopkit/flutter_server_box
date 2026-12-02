@@ -15,6 +15,7 @@ import 'package:server_box/core/route.dart';
 import 'package:server_box/core/ssh/agent.dart';
 import 'package:server_box/core/ssh/control_master.dart';
 import 'package:server_box/core/ssh/jump_chain.dart';
+import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/core/ssh_discovery/sources.dart';
 import 'package:server_box/core/ssh_discovery/ssh_config.dart';
 import 'package:server_box/core/utils/app_auth.dart';
@@ -260,6 +261,10 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
   /// it is the same kind of answer: a fact about one old host that the app
   /// cannot work out for itself.
   final _allowLegacyAlgorithms = ValueNotifier(false);
+  final _moshEnabled = ValueNotifier(false);
+  final _moshPrediction = ValueNotifier(MoshPrediction.adaptive);
+  final _moshPortCtrl = TextEditingController();
+  final _moshServerPathCtrl = TextEditingController();
 
   final _tempIsCelsius = ValueNotifier(false);
 
@@ -352,6 +357,10 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
     _local.dispose();
     _fileTransport.dispose();
     _allowLegacyAlgorithms.dispose();
+    _moshEnabled.dispose();
+    _moshPrediction.dispose();
+    _moshPortCtrl.dispose();
+    _moshServerPathCtrl.dispose();
     _tempIsCelsius.dispose();
     _diskCountsNetwork.dispose();
     _env.dispose();
@@ -414,6 +423,7 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
     // notifier as well as by this method, and a `ref.watch` reached on the
     // notifier's path is one made outside a build.
     final servers = ref.watch(serversProvider);
+    final proxies = ref.watch(sshProxyProvider).proxies;
     final tagTile = TagTile(
       tags: _tags,
       allTags: servers.tags,
@@ -475,7 +485,10 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
                       ),
               ),
               _buildBehaviourGroup(),
-              _buildOptionalGroup(),
+              _buildOptionalGroup(
+                servers: servers.servers,
+                proxies: proxies,
+              ),
             ],
           ),
         ),

@@ -339,8 +339,13 @@ class ProxySocket implements SSHSocket {
   };
 
   static String _formatAuthority(String host, {required int port}) {
-    final needsBrackets = host.contains(':') && !host.startsWith('[');
-    return needsBrackets ? '[$host]:$port' : '$host:$port';
+    final bare = SshProxy.stripBrackets(host);
+    final zoneIdx = bare.indexOf('%');
+    final withoutZone = zoneIdx == -1 ? bare : bare.substring(0, zoneIdx);
+    final formattedHost = withoutZone.contains(':')
+        ? '[$withoutZone]'
+        : withoutZone;
+    return '$formattedHost:$port';
   }
 
   @override

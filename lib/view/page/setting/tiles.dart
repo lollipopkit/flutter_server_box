@@ -200,6 +200,7 @@ final class _SettingsSliderTileState extends State<SettingsSliderTile> {
     final range = widget.exactRange ?? (min: widget.min, max: widget.max);
     final ctrl = TextEditingController(text: current.toString());
     void onSave() {
+      if (!mounted) return;
       final parsed = double.tryParse(ctrl.text.trim());
       if (parsed == null || !SettingRange.contains(range, parsed)) {
         Toast.error('${libL10n.invalid}: ${ctrl.text.trim()}');
@@ -209,9 +210,10 @@ final class _SettingsSliderTileState extends State<SettingsSliderTile> {
       context.popSheet();
     }
 
-    try {
-      await context.showSheet<void>(
-        title: widget.label,
+    await context.showSheet<void>(
+      title: widget.label,
+      child: DisposeWith(
+        notifiers: [ctrl],
         child: Input(
           controller: ctrl,
           autoFocus: true,
@@ -221,19 +223,20 @@ final class _SettingsSliderTileState extends State<SettingsSliderTile> {
           suggestion: false,
           onSubmitted: (_) => onSave(),
         ),
-        actions: Btn.ok(onTap: onSave).toList,
-      );
-    } finally {
-      Future.delayed(const Duration(seconds: 1), ctrl.dispose);
-    }
+      ),
+      actions: Btn.ok(onTap: onSave).toList,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final divisions = widget.step == null || widget.step! <= 0
+    final rawDivisions = widget.step == null || widget.step! <= 0
         ? null
         : ((widget.max - widget.min) / widget.step!).round();
+    final divisions = rawDivisions != null && rawDivisions > 0
+        ? rawDivisions
+        : null;
 
     return ValBuilder(
       listenable: widget.prop.listenable(),
@@ -254,19 +257,23 @@ final class _SettingsSliderTileState extends State<SettingsSliderTile> {
                         ? Text(widget.label, style: UIs.text15)
                         : TipText(widget.label, widget.tip!),
                   ),
-                  InkWell(
-                    borderRadius: BorderRadius.circular(6),
-                    onTap: () => _openExactDialog(stored),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      child: Text(
-                        widget.format(shown),
-                        style: UIs.text15.copyWith(
-                          color: scheme.primary,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                  Semantics(
+                    button: true,
+                    label: '${widget.label}: ${widget.format(shown)}',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () => _openExactDialog(stored),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        child: Text(
+                          widget.format(shown),
+                          style: UIs.text15.copyWith(
+                            color: scheme.primary,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ),
                     ),
@@ -340,27 +347,33 @@ final class _PresetChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      borderRadius: BorderRadius.circular(999),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(999),
-          color: selected ? scheme.secondaryContainer : Colors.transparent,
-          border: Border.all(
-            color: selected
-                ? Colors.transparent
-                : scheme.outlineVariant.withValues(alpha: 0.7),
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            color: selected ? scheme.secondaryContainer : Colors.transparent,
+            border: Border.all(
+              color: selected
+                  ? Colors.transparent
+                  : scheme.outlineVariant.withValues(alpha: 0.7),
+            ),
           ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
-            color: selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
-            fontFeatures: const [FontFeature.tabularFigures()],
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+              color: selected
+                  ? scheme.onSecondaryContainer
+                  : scheme.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
         ),
       ),

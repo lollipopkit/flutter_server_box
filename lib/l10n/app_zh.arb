@@ -2157,5 +2157,18 @@
   "sshProxyInUse": "有 {count} 台服务器正在使用该代理，删除后将转为直连。",
   "shareOmittedMissingProxy": "SSH 代理，因为当前设备的代理列表中不存在该记录。",
   "settingsCredentials": "连接与凭据",
-  "tray": "托盘"
+  "tray": "托盘",
+  "mosh": "Mosh",
+  "moshTip": "基于 UDP 的终端连接，支持本地回显预测与网络漫游。需要服务端安装 mosh-server 且允许 UDP 直连。",
+  "moshPrediction": "本地预测",
+  "moshPredictionAdaptive": "自适应",
+  "moshPredictionAlways": "始终",
+  "moshPredictionNever": "关闭",
+  "moshUdpPort": "UDP 端口",
+  "moshServerPath": "mosh-server 路径",
+  "moshUnavailableViaProxy": "使用跳板机、代理或 ProxyCommand 时不可用。",
+  "moshLastContactFmt": "Mosh · {sec} 秒前失联",
+  "moshUseSsh": "使用 SSH",
+  "moshServerNotFound": "服务端未找到 mosh-server。",
+  "moshUdpTimeout": "UDP 握手超时，请确认服务端已放行 UDP 60000–61000 端口。"
 }

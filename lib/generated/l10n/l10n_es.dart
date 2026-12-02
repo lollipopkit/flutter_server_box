@@ -7747,4 +7747,48 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get tray => 'Tray';
+
+  @override
+  String get mosh => 'Mosh';
+
+  @override
+  String get moshTip =>
+      'UDP terminal with local echo prediction and roaming. Requires mosh-server and direct UDP access.';
+
+  @override
+  String get moshPrediction => 'Prediction';
+
+  @override
+  String get moshPredictionAdaptive => 'Adaptive';
+
+  @override
+  String get moshPredictionAlways => 'Always';
+
+  @override
+  String get moshPredictionNever => 'Never';
+
+  @override
+  String get moshUdpPort => 'UDP port';
+
+  @override
+  String get moshServerPath => 'mosh-server path';
+
+  @override
+  String get moshUnavailableViaProxy =>
+      'Unavailable with jump server, proxy, or ProxyCommand.';
+
+  @override
+  String moshLastContactFmt(int sec) {
+    return 'Mosh · Last contact ${sec}s ago';
+  }
+
+  @override
+  String get moshUseSsh => 'Use SSH';
+
+  @override
+  String get moshServerNotFound => 'mosh-server was not found on the server.';
+
+  @override
+  String get moshUdpTimeout =>
+      'UDP handshake timed out. Ensure UDP ports 60000–61000 are open.';
 }

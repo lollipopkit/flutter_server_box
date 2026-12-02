@@ -769,6 +769,18 @@ extension _Actions on _ServerEditPageState {
       return null;
     }
 
+    final moshBlockedByProxy = _isMoshBlockedByRoute();
+    if (useSsh && _moshEnabled.value && !moshBlockedByProxy) {
+      if (!isValidMoshPort(_moshPortCtrl.text)) {
+        Toast.error(libL10n.fail, body: '${l10n.moshUdpPort}: 60000:61000');
+        return null;
+      }
+      if (!isValidMoshServerPath(_moshServerPathCtrl.text)) {
+        Toast.error(libL10n.fail, body: l10n.moshServerPath);
+        return null;
+      }
+    }
+
     return (
       local: local,
       useSsh: useSsh,
@@ -780,6 +792,13 @@ extension _Actions on _ServerEditPageState {
       bmc: bmc,
     );
   }
+
+  bool _isMoshBlockedByRoute() => switch (_routeMode.value) {
+    _SshRouteMode.direct => false,
+    _SshRouteMode.jump => _jumpServers.value.isNotEmpty,
+    _SshRouteMode.proxy => _proxyId.value != null,
+    _SshRouteMode.command => _proxyCommandCtrl.text.trim().isNotEmpty,
+  };
 
   WakeOnLanCfg? _wolToSave() {
     final wolEmpty =
@@ -901,6 +920,14 @@ extension _Actions on _ServerEditPageState {
                 : null,
             fileTransport: _fileTransport.value,
             allowLegacyAlgorithms: _allowLegacyAlgorithms.value,
+            moshEnabled: _isMoshBlockedByRoute() ? false : _moshEnabled.value,
+            moshPort: _isMoshBlockedByRoute()
+                ? spi?.ssh?.moshPort
+                : _moshPortCtrl.text.trim().selfNotEmptyOrNull,
+            moshServerPath: _isMoshBlockedByRoute()
+                ? spi?.ssh?.moshServerPath
+                : _moshServerPathCtrl.text.trim().selfNotEmptyOrNull,
+            moshPrediction: _moshPrediction.value,
           );
 
     return Spi(
@@ -1199,6 +1226,10 @@ extension _Utils on _ServerEditPageState {
       _controlPathCtrl.text = ssh.controlPath ?? '';
       _fileTransport.value = ssh.fileTransport;
       _allowLegacyAlgorithms.value = ssh.allowLegacyAlgorithms;
+      _moshEnabled.value = ssh.moshEnabled;
+      _moshPortCtrl.text = ssh.moshPort ?? '';
+      _moshServerPathCtrl.text = ssh.moshServerPath ?? '';
+      _moshPrediction.value = ssh.moshPrediction;
     }
 
     /// List in dart is passed by pointer, so you need to copy it here

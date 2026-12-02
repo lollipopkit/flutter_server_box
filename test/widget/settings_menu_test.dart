@@ -1183,6 +1183,35 @@ void main() {
     expect(scopeAfter.opacity, 1.0);
   });
 
+  testWidgets('searching a duplicate page title keeps every matching page', (
+    tester,
+  ) async {
+    await pump(tester, width: 1400);
+    await tester.enterText(find.byType(TextField).first, libL10n.general);
+    await settle(tester, 20);
+
+    final hits = find.descendant(
+      of: find.byKey(settingsResultsKey),
+      matching: find.widgetWithText(ListTile, libL10n.general),
+    );
+    // App, AI, Server, and Terminal all carry a "General" leaf.
+    expect(hits, findsNWidgets(4));
+  });
+
+  testWidgets('picking a wide menu subject clears an active search overlay', (
+    tester,
+  ) async {
+    await pump(tester, width: 1400);
+    await tester.enterText(find.byType(TextField).first, libL10n.language);
+    await settle(tester, 20);
+    expect(find.byKey(settingsResultsKey), findsOneWidget);
+
+    await tester.tap(menuRow(libL10n.about));
+    await settle(tester, 20);
+    expect(find.byKey(settingsResultsKey), findsNothing);
+    expect(headerTab(libL10n.about), findsOneWidget);
+  });
+
   testWidgets('AI is a subject of its own, not a page of App', (tester) async {
     await pump(tester, width: 500);
     expect(menuRow(libL10n.ai), findsOneWidget);

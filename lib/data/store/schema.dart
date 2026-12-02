@@ -129,8 +129,9 @@ abstract final class SchemaVersion {
   /// v43: `server.monitor_fallback_addr`
   /// v44: `bmc_target` and `bmc_target_tag` replace `server.bmc_*`
   /// v45: `server_key`, ordered stored private keys per server
-  /// v46: `ssh_proxy` table and `server.ssh_proxy_id`
-  static const current = 46;
+  /// v46: `server.ssh_mosh_*` (Mosh toggle, UDP port, server binary path, prediction)
+  /// v47: `ssh_proxy` table and `server.ssh_proxy_id`
+  static const current = 47;
 
   /// Internal key names in the `'setting'` SQLite KV store.
   static const versionKey = '${StoreDefaults.prefixKey}schemaVersion';

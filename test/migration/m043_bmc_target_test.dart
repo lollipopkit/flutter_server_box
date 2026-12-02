@@ -5,7 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/store/bmc_target.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m043_bmc_target.dart';
-import 'package:server_box/data/store/migrations/m045_ssh_proxy.dart';
+import 'package:server_box/data/store/migrations/m045_ssh_mosh.dart';
+import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
@@ -60,6 +61,7 @@ void main() {
 
     await _createV43();
     await const BmcTargetMigration().apply();
+    await const SshMoshMigration().apply();
     await const SshProxyMigration().apply();
 
     expect(_xinfo('server'), freshServer);

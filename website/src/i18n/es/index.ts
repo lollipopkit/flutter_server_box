@@ -13,8 +13,7 @@ const es: Translation = {
     download: 'Descargar',
     docs: 'Docs',
     themes: 'Temas',
-    os: 'ServerBox OS',
-    beta: 'Beta',
+    monitor: 'ServerBox Monitor',
     plugins: 'Plugins',
     otherApps: 'Más',
     signIn: 'Iniciar sesión',
@@ -107,28 +106,23 @@ const es: Translation = {
     installIosPrompt: '# iOS',
     installReleasePrompt: '# Android, Linux y Windows',
   },
-  os: {
-    metaTitle: 'ServerBox OS (antes ServerBox Monitor) — El compañero de servidor para ServerBox',
+  monitor: {
+    metaTitle: 'ServerBox Monitor — El compañero de servidor para ServerBox',
     metaDescription:
-      'ServerBox OS (antes ServerBox Monitor) lleva a tu servidor un escritorio en el navegador, más de 40 apps Docker en un clic, almacenamiento ZFS/RAID, modo Agent de IA, alertas y copias cifradas.',
-    heroTitle: 'ServerBox OS',
-    formerlyMonitor: 'Antes ServerBox Monitor',
+      'ServerBox Monitor lleva a tu servidor un escritorio en el navegador, más de 40 apps Docker en un clic, almacenamiento ZFS/RAID, modo Agent de IA, alertas y copias cifradas.',
+    heroTitle: 'ServerBox Monitor',
     navPreview: 'Demo',
     navInstall: 'Instalar',
     navApp: 'App ServerBox',
     tagline: 'Tu servidor, en el navegador y en la app.',
     subtitle:
-      'Un demonio ligero que dota a cualquier servidor Linux de un escritorio completo en el navegador, más de 40 apps autoalojadas y sincronización HTTPS instantánea con ServerBox — o arranca como sistema operativo dedicado.',
-    monitorNote:
-      'ServerBox OS es la evolución de ServerBox Monitor (server_box_monitor). Las instalaciones existentes de Monitor se actualizan en el acto con el mismo comando y siguen ofreciendo alertas push, widgets, watchOS y gráficas históricas para la app.',
-    exploreAction: 'Explorar ServerBox OS',
+      'Un demonio ligero que dota a cualquier servidor Linux de un escritorio completo en el navegador, más de 40 apps autoalojadas y sincronización HTTPS instantánea con ServerBox.',
     installAction: 'Instalar en Linux',
-    images: 'Descargar imágenes',
     previewAction: 'Ver demostración',
     previewTitle: 'Míralo en acción',
     previewSubtitle:
       'Demostración en un servidor real: escritorio multiventana en el navegador, tienda de apps y modo Agent de IA.',
-    previewPlay: 'Reproducir recorrido de ServerBox OS',
+    previewPlay: 'Reproducir recorrido de ServerBox Monitor',
     previewYoutube: 'Ver en YouTube',
     featuresTitle: 'Todo del lado del servidor',
     featuresSubtitle: 'Un único binario en el host, accesible desde cualquier navegador o desde la app ServerBox.',
@@ -172,23 +166,15 @@ const es: Translation = {
       description:
         'Conecta el servidor por HTTPS en ServerBox junto con SSH o en su lugar: gráficas históricas, alertas push, widgets y tareas Agent.',
     },
-    installTitle: 'Dos formas de desplegarlo',
-    installSubtitle: 'Como servicio en tu distribución Linux actual o arrancando la imagen de sistema dedicado.',
-    linuxTitle: 'En un servidor Linux existente',
+    installTitle: 'Instalar en Linux',
+    installSubtitle: 'Despliega ServerBox Monitor como servicio en tu distribución Linux actual con un solo comando.',
     promptUser: '# systemd: servicio de usuario bajo tu propia cuenta',
     promptOpenrc: '# OpenRC (Alpine): registrado por root, ejecutado con tu usuario',
     promptRoot: '# systemd u OpenRC: servicio global como root',
     linuxNote:
       'Los permisos dependen de la cuenta con que se ejecute. Cambia install por upgrade o uninstall cuando quieras.',
     copy: 'Copiar comando',
-    imageTitle: 'Como sistema operativo completo',
-    stepWrite: 'Graba una imagen en un USB (dd, Etcher, Ventoy) o móntala en una máquina virtual.',
-    stepBoot:
-      'Arranca el equipo: la consola mostrará la URL web, la huella TLS y la ubicación de la contraseña inicial.',
-    stepInstall: 'Ejecuta sbm-install <disco> para instalar el sistema de forma permanente.',
-    liveNote:
-      'Antes de instalar en disco, sbOS funciona en modo Live en memoria RAM y se reinicia al apagar.',
-    note: 'ServerBox OS es código abierto bajo AGPLv3, igual que la app.',
+    note: 'ServerBox Monitor es código abierto bajo AGPLv3, igual que la app.',
     docs: 'Docs de Monitor',
     appAction: 'Obtener la app',
   },
@@ -251,7 +237,7 @@ const es: Translation = {
     copied: 'Comando copiado',
     copyPrompt: 'Copia este comando:',
     note:
-      'Consejo: instala ServerBox OS en tus servidores para habilitar notificaciones push, widgets y gráficas históricas.',
+      'Consejo: instala ServerBox Monitor en tus servidores para habilitar notificaciones push, widgets y gráficas históricas.',
   },
   cta: {
     title: 'Gratis y open source bajo AGPLv3.',

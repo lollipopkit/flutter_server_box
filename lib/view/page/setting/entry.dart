@@ -91,7 +91,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _onSelect(SettingsNode node) async {
     if (!await _leavePushedPages() || !mounted) return;
-    setState(() => _selectedId = node.id);
+    setState(() {
+      if (_searching) {
+        _searchCtrl.clear();
+        _query = '';
+      }
+      _selectedId = node.id;
+    });
   }
 
   /// A row of the flat menu, which names a subject rather than a page.

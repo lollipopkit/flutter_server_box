@@ -97,14 +97,29 @@ const bmcServerColumns =
     '"bmc_cert_sha256" TEXT NULL, '
     '"bmc_cred_id" TEXT NULL REFERENCES bmc_credential (id) ON DELETE SET NULL, ';
 
-/// The column m045 added: last, where `ADD COLUMN` puts it too.
+/// The column m046 added: last, where `ADD COLUMN` puts it too.
 const sshProxyIdColumn =
     ', "ssh_proxy_id" TEXT NULL REFERENCES ssh_proxy (id) ON DELETE SET NULL';
 
-/// `server` as it was before v46, asserted to have been found.
+/// `server` as it was before v47, asserted to have been found.
 String serverDdlBeforeSshProxy(String fresh) {
   expect(fresh, contains(sshProxyIdColumn));
   return fresh.replaceFirst(sshProxyIdColumn, '');
+}
+
+/// The four columns m045 added: last at v46, where `ADD COLUMN` puts them too.
+const sshMoshColumns =
+    ', "ssh_mosh_enabled" INTEGER NOT NULL DEFAULT 0 '
+    'CHECK ("ssh_mosh_enabled" IN (0, 1)), '
+    '"ssh_mosh_port" TEXT NULL, '
+    '"ssh_mosh_server_path" TEXT NULL, '
+    '"ssh_mosh_prediction" TEXT NULL';
+
+/// `server` as it was before v46, asserted to have been found.
+String serverDdlBeforeSshMosh(String fresh) {
+  final before = serverDdlBeforeSshProxy(fresh);
+  expect(before, contains(sshMoshColumns));
+  return before.replaceFirst(sshMoshColumns, '');
 }
 
 /// `server` as it was before v44: today's table with the three BMC columns
@@ -112,7 +127,7 @@ String serverDdlBeforeSshProxy(String fresh) {
 /// asserted to have been found.
 String serverDdlBeforeBmcTarget(String fresh) {
   const anchor = '"prefer_temp_dev" TEXT NULL, ';
-  final before = serverDdlBeforeSshProxy(fresh);
+  final before = serverDdlBeforeSshMosh(fresh);
   expect(before, contains(anchor));
   expect(before, isNot(contains('"bmc_addr"')));
   return before.replaceFirst(anchor, '$bmcServerColumns$anchor');

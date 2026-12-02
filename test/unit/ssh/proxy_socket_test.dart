@@ -589,5 +589,48 @@ void main() {
         throwsA(isA<TimeoutException>()),
       );
     });
+
+    test('rejects CRLF/header injection in IPv6 zone and strips valid zone in HTTP CONNECT', () async {
+      expect(SshProxy.isValidHost('::1%\r\nX-Injected: 1\r\n'), isFalse);
+      expect(SshProxy.isValidHost('127.0.0.1%eth0'), isFalse);
+      expect(SshProxy.isValidHost('fe80::1%'), isFalse);
+      expect(SshProxy.isValidHost('fe80::1%en0'), isTrue);
+
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+
+      final reqCompleter = Completer<String>();
+      unawaited(() async {
+        final client = await server.first;
+        final head = SocketHead(client);
+        try {
+          final raw = await head.takeUntil(const [13, 10, 13, 10], maxBytes: 4096);
+          reqCompleter.complete(utf8.decode(raw));
+          client.add(utf8.encode('HTTP/1.1 200 OK\r\n\r\n'));
+          await client.flush();
+        } finally {
+          await head.cancel();
+          client.destroy();
+        }
+      }());
+
+      final sock = await ProxySocket.connect(
+        proxy: SshProxy(
+          id: 'p4',
+          name: 'http',
+          type: SshProxyType.http,
+          host: InternetAddress.loopbackIPv4.address,
+          port: server.port,
+        ),
+        host: 'fe80::1%en0',
+        port: 22,
+      );
+      addTearDown(sock.destroy);
+
+      final req = await reqCompleter.future;
+      expect(req, contains('CONNECT [fe80::1]:22 HTTP/1.1\r\n'));
+      expect(req, contains('Host: [fe80::1]:22\r\n'));
+      expect(req, isNot(contains('%en0')));
+    });
   });
 }

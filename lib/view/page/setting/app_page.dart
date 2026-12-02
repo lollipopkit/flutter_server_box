@@ -305,9 +305,16 @@ final class _AppSettingsPageState extends AppSettingsHost<AppSettingsPage> {
     final groups = <SettingsGroup>[];
     for (final section in SettingsSection.values) {
       if (!section.available) continue;
-      final rows = [
-        for (final group in _groupsOf(section))
-          ...group.rows.where((row) => row.matches(needle)),
+      final rows = <SettingsRow>[
+        for (final (groupIdx, group) in _groupsOf(section).indexed)
+          for (final (rowIdx, row) in group.rows.indexed)
+            if (row.matches(needle))
+              SettingsRow(
+                row.label,
+                row.build,
+                keywords: row.keywords,
+                id: '${section.name}:$groupIdx:$rowIdx:${row.id ?? row.label}',
+              ),
       ];
       if (rows.isNotEmpty) {
         final onSection = search.onSection;
@@ -345,6 +352,7 @@ final class _AppSettingsPageState extends AppSettingsHost<AppSettingsPage> {
                   trailing: const Icon(Icons.keyboard_arrow_right),
                   onTap: () => search.onPage(hit),
                 ),
+                id: 'page:${hit.leaf.id}',
               ),
           ]);
 

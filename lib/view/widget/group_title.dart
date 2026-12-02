@@ -60,12 +60,14 @@ class GroupTitle extends StatelessWidget {
           // value took the row past a phone's width.
           final bounded = cons.maxWidth.isFinite;
           final tipWidth = tip == null ? 0.0 : _tipGap + TipButton.size;
+          final tapWidth = onTap == null ? 0.0 : _tapGap + _tapIconSize;
           final titleMax = bounded
-              ? cons.maxWidth * 0.6 - tipWidth
+              ? math.max(0.0, cons.maxWidth * 0.6 - tipWidth - tapWidth)
               : double.infinity;
           final titleWidth = bounded
               ? math.min(_measure(context, title, titleStyle), titleMax) +
-                    tipWidth
+                    tipWidth +
+                    tapWidth
               : 0.0;
           final rightMax = bounded
               ? math.max(0.0, cons.maxWidth - titleWidth - 2 * 9 - _ruleMin)
@@ -86,10 +88,10 @@ class GroupTitle extends StatelessWidget {
                 ),
               ),
               if (onTap != null) ...[
-                const SizedBox(width: 4),
+                const SizedBox(width: _tapGap),
                 Icon(
                   Icons.north_east,
-                  size: 13,
+                  size: _tapIconSize,
                   color: Theme.of(context).colorScheme.primary,
                 ),
               ],
@@ -133,6 +135,8 @@ class GroupTitle extends StatelessWidget {
   static const _ruleMin = 17.0;
 
   static const _tipGap = 5.0;
+  static const _tapGap = 4.0;
+  static const _tapIconSize = 13.0;
 
   /// [text]'s width as `Text` lays it out: [style] over the inherited one
   /// (the theme's font family and fallbacks), which `Text` merges and a bare

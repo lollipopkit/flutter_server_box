@@ -9505,5 +9505,19 @@
   },
   "shareOmittedMissingProxy": "The SSH proxy, because it is not in this device’s proxy store.",
   "settingsCredentials": "Credentials & Network",
-  "tray": "Tray"
+  "tray": "Tray",
+  "mosh": "Mosh",
+  "moshTip": "UDP terminal with local echo prediction and roaming. Requires mosh-server and direct UDP access.",
+  "moshPrediction": "Prediction",
+  "moshPredictionAdaptive": "Adaptive",
+  "moshPredictionAlways": "Always",
+  "moshPredictionNever": "Never",
+  "moshUdpPort": "UDP port",
+  "moshServerPath": "mosh-server path",
+  "moshUnavailableViaProxy": "Unavailable with jump server, proxy, or ProxyCommand.",
+  "moshLastContactFmt": "Mosh · Last contact {sec}s ago",
+  "@moshLastContactFmt": {"placeholders": {"sec": {"type": "int"}}},
+  "moshUseSsh": "Use SSH",
+  "moshServerNotFound": "mosh-server was not found on the server.",
+  "moshUdpTimeout": "UDP handshake timed out. Ensure UDP ports 60000–61000 are open."
 }

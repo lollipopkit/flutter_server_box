@@ -55,13 +55,9 @@ type RootTranslation = {
 		 */
 		themes: string
 		/**
-		 * S​e​r​v​e​r​B​o​x​ ​O​S
+		 * S​e​r​v​e​r​B​o​x​ ​M​o​n​i​t​o​r
 		 */
-		os: string
-		/**
-		 * B​e​t​a
-		 */
-		beta: string
+		monitor: string
 		/**
 		 * P​l​u​g​i​n​s
 		 */
@@ -271,23 +267,19 @@ type RootTranslation = {
 		 */
 		installReleasePrompt: string
 	}
-	os: {
+	monitor: {
 		/**
-		 * S​e​r​v​e​r​B​o​x​ ​O​S​ ​(​f​o​r​m​e​r​l​y​ ​S​e​r​v​e​r​B​o​x​ ​M​o​n​i​t​o​r​)​ ​—​ ​T​h​e​ ​s​e​r​v​e​r​ ​c​o​m​p​a​n​i​o​n​ ​f​o​r​ ​S​e​r​v​e​r​B​o​x
+		 * S​e​r​v​e​r​B​o​x​ ​M​o​n​i​t​o​r​ ​—​ ​T​h​e​ ​s​e​r​v​e​r​ ​c​o​m​p​a​n​i​o​n​ ​f​o​r​ ​S​e​r​v​e​r​B​o​x
 		 */
 		metaTitle: string
 		/**
-		 * S​e​r​v​e​r​B​o​x​ ​O​S​ ​(​f​o​r​m​e​r​l​y​ ​S​e​r​v​e​r​B​o​x​ ​M​o​n​i​t​o​r​)​ ​b​r​i​n​g​s​ ​a​ ​b​r​o​w​s​e​r​ ​d​e​s​k​t​o​p​,​ ​4​0​+​ ​o​n​e​-​c​l​i​c​k​ ​D​o​c​k​e​r​ ​a​p​p​s​,​ ​Z​F​S​/​R​A​I​D​ ​s​t​o​r​a​g​e​,​ ​A​I​ ​A​g​e​n​t​ ​o​p​s​,​ ​a​l​e​r​t​s​,​ ​a​n​d​ ​e​n​c​r​y​p​t​e​d​ ​b​a​c​k​u​p​s​ ​t​o​ ​y​o​u​r​ ​s​e​r​v​e​r​.
+		 * S​e​r​v​e​r​B​o​x​ ​M​o​n​i​t​o​r​ ​b​r​i​n​g​s​ ​a​ ​b​r​o​w​s​e​r​ ​d​e​s​k​t​o​p​,​ ​4​0​+​ ​o​n​e​-​c​l​i​c​k​ ​D​o​c​k​e​r​ ​a​p​p​s​,​ ​Z​F​S​/​R​A​I​D​ ​s​t​o​r​a​g​e​,​ ​A​I​ ​A​g​e​n​t​ ​o​p​s​,​ ​a​l​e​r​t​s​,​ ​a​n​d​ ​e​n​c​r​y​p​t​e​d​ ​b​a​c​k​u​p​s​ ​t​o​ ​y​o​u​r​ ​s​e​r​v​e​r​.
 		 */
 		metaDescription: string
 		/**
-		 * S​e​r​v​e​r​B​o​x​ ​O​S
+		 * S​e​r​v​e​r​B​o​x​ ​M​o​n​i​t​o​r
 		 */
 		heroTitle: string
-		/**
-		 * F​o​r​m​e​r​l​y​ ​S​e​r​v​e​r​B​o​x​ ​M​o​n​i​t​o​r
-		 */
-		formerlyMonitor: string
 		/**
 		 * P​r​e​v​i​e​w
 		 */
@@ -305,25 +297,13 @@ type RootTranslation = {
 		 */
 		tagline: string
 		/**
-		 * A​ ​s​i​n​g​l​e​ ​l​i​g​h​t​w​e​i​g​h​t​ ​d​a​e​m​o​n​ ​t​h​a​t​ ​g​i​v​e​s​ ​a​n​y​ ​L​i​n​u​x​ ​m​a​c​h​i​n​e​ ​a​ ​f​u​l​l​ ​b​r​o​w​s​e​r​ ​d​e​s​k​t​o​p​,​ ​o​n​e​-​c​l​i​c​k​ ​s​e​l​f​-​h​o​s​t​e​d​ ​a​p​p​s​,​ ​a​n​d​ ​i​n​s​t​a​n​t​ ​H​T​T​P​S​ ​s​y​n​c​ ​w​i​t​h​ ​t​h​e​ ​S​e​r​v​e​r​B​o​x​ ​a​p​p​—​o​r​ ​b​o​o​t​s​ ​a​s​ ​a​ ​c​o​m​p​l​e​t​e​ ​O​S​.
+		 * A​ ​s​i​n​g​l​e​ ​l​i​g​h​t​w​e​i​g​h​t​ ​d​a​e​m​o​n​ ​t​h​a​t​ ​g​i​v​e​s​ ​a​n​y​ ​L​i​n​u​x​ ​m​a​c​h​i​n​e​ ​a​ ​f​u​l​l​ ​b​r​o​w​s​e​r​ ​d​e​s​k​t​o​p​,​ ​o​n​e​-​c​l​i​c​k​ ​s​e​l​f​-​h​o​s​t​e​d​ ​a​p​p​s​,​ ​a​n​d​ ​i​n​s​t​a​n​t​ ​H​T​T​P​S​ ​s​y​n​c​ ​w​i​t​h​ ​t​h​e​ ​S​e​r​v​e​r​B​o​x​ ​a​p​p​.
 		 */
 		subtitle: string
-		/**
-		 * S​e​r​v​e​r​B​o​x​ ​O​S​ ​i​s​ ​t​h​e​ ​u​p​g​r​a​d​e​d​ ​S​e​r​v​e​r​B​o​x​ ​M​o​n​i​t​o​r​ ​(​s​e​r​v​e​r​_​b​o​x​_​m​o​n​i​t​o​r​)​.​ ​E​x​i​s​t​i​n​g​ ​M​o​n​i​t​o​r​ ​i​n​s​t​a​l​l​a​t​i​o​n​s​ ​u​p​g​r​a​d​e​ ​i​n​-​p​l​a​c​e​ ​w​i​t​h​ ​t​h​e​ ​s​a​m​e​ ​c​o​m​m​a​n​d​ ​a​n​d​ ​c​o​n​t​i​n​u​e​ ​t​o​ ​p​o​w​e​r​ ​p​u​s​h​ ​a​l​e​r​t​s​,​ ​h​o​m​e​-​s​c​r​e​e​n​ ​w​i​d​g​e​t​s​,​ ​w​a​t​c​h​O​S​,​ ​a​n​d​ ​h​i​s​t​o​r​i​c​a​l​ ​c​h​a​r​t​s​ ​f​o​r​ ​t​h​e​ ​S​e​r​v​e​r​B​o​x​ ​a​p​p​.
-		 */
-		monitorNote: string
-		/**
-		 * E​x​p​l​o​r​e​ ​S​e​r​v​e​r​B​o​x​ ​O​S
-		 */
-		exploreAction: string
 		/**
 		 * I​n​s​t​a​l​l​ ​o​n​ ​L​i​n​u​x
 		 */
 		installAction: string
-		/**
-		 * D​o​w​n​l​o​a​d​ ​i​m​a​g​e​s
-		 */
-		images: string
 		/**
 		 * W​a​t​c​h​ ​t​h​e​ ​t​o​u​r
 		 */
@@ -337,7 +317,7 @@ type RootTranslation = {
 		 */
 		previewSubtitle: string
 		/**
-		 * P​l​a​y​ ​t​h​e​ ​S​e​r​v​e​r​B​o​x​ ​O​S​ ​t​o​u​r
+		 * P​l​a​y​ ​t​h​e​ ​S​e​r​v​e​r​B​o​x​ ​M​o​n​i​t​o​r​ ​t​o​u​r
 		 */
 		previewPlay: string
 		/**
@@ -433,17 +413,13 @@ type RootTranslation = {
 			description: string
 		}
 		/**
-		 * T​w​o​ ​w​a​y​s​ ​t​o​ ​d​e​p​l​o​y
+		 * I​n​s​t​a​l​l​ ​o​n​ ​L​i​n​u​x
 		 */
 		installTitle: string
 		/**
-		 * I​n​s​t​a​l​l​ ​a​s​ ​a​ ​s​e​r​v​i​c​e​ ​o​n​ ​y​o​u​r​ ​e​x​i​s​t​i​n​g​ ​L​i​n​u​x​ ​d​i​s​t​r​o​,​ ​o​r​ ​b​o​o​t​ ​t​h​e​ ​d​e​d​i​c​a​t​e​d​ ​a​p​p​l​i​a​n​c​e​ ​i​m​a​g​e​.
+		 * D​e​p​l​o​y​ ​a​s​ ​a​ ​s​e​r​v​i​c​e​ ​o​n​ ​y​o​u​r​ ​e​x​i​s​t​i​n​g​ ​L​i​n​u​x​ ​s​e​r​v​e​r​ ​w​i​t​h​ ​o​n​e​ ​c​o​m​m​a​n​d​.
 		 */
 		installSubtitle: string
-		/**
-		 * O​n​ ​a​n​ ​e​x​i​s​t​i​n​g​ ​L​i​n​u​x​ ​s​e​r​v​e​r
-		 */
-		linuxTitle: string
 		/**
 		 * #​ ​s​y​s​t​e​m​d​:​ ​u​s​e​r​ ​s​e​r​v​i​c​e​ ​u​n​d​e​r​ ​y​o​u​r​ ​o​w​n​ ​a​c​c​o​u​n​t
 		 */
@@ -465,27 +441,7 @@ type RootTranslation = {
 		 */
 		copy: string
 		/**
-		 * B​o​o​t​ ​a​s​ ​a​ ​d​e​d​i​c​a​t​e​d​ ​O​S
-		 */
-		imageTitle: string
-		/**
-		 * F​l​a​s​h​ ​a​n​ ​i​m​a​g​e​ ​t​o​ ​U​S​B​ ​(​d​d​,​ ​E​t​c​h​e​r​,​ ​V​e​n​t​o​y​)​ ​o​r​ ​a​t​t​a​c​h​ ​i​t​ ​t​o​ ​a​ ​V​M​.
-		 */
-		stepWrite: string
-		/**
-		 * B​o​o​t​ ​t​h​e​ ​m​a​c​h​i​n​e​—​t​h​e​ ​c​o​n​s​o​l​e​ ​p​r​i​n​t​s​ ​t​h​e​ ​w​e​b​ ​U​R​L​,​ ​T​L​S​ ​f​i​n​g​e​r​p​r​i​n​t​,​ ​a​n​d​ ​i​n​i​t​i​a​l​ ​p​a​s​s​w​o​r​d​ ​l​o​c​a​t​i​o​n​.
-		 */
-		stepBoot: string
-		/**
-		 * R​u​n​ ​s​b​m​-​i​n​s​t​a​l​l​ ​<​d​i​s​k​>​ ​t​o​ ​i​n​s​t​a​l​l​ ​p​e​r​m​a​n​e​n​t​l​y​ ​t​o​ ​d​i​s​k​.
-		 */
-		stepInstall: string
-		/**
-		 * B​e​f​o​r​e​ ​d​i​s​k​ ​i​n​s​t​a​l​l​a​t​i​o​n​,​ ​s​b​O​S​ ​r​u​n​s​ ​i​n​ ​l​i​v​e​ ​R​A​M​ ​m​o​d​e​—​c​h​a​n​g​e​s​ ​r​e​s​e​t​ ​o​n​ ​r​e​b​o​o​t​.
-		 */
-		liveNote: string
-		/**
-		 * S​e​r​v​e​r​B​o​x​ ​O​S​ ​i​s​ ​f​r​e​e​ ​a​n​d​ ​o​p​e​n​ ​s​o​u​r​c​e​ ​u​n​d​e​r​ ​A​G​P​L​v​3​.
+		 * S​e​r​v​e​r​B​o​x​ ​M​o​n​i​t​o​r​ ​i​s​ ​f​r​e​e​ ​a​n​d​ ​o​p​e​n​ ​s​o​u​r​c​e​ ​u​n​d​e​r​ ​A​G​P​L​v​3​.
 		 */
 		note: string
 		/**
@@ -684,7 +640,7 @@ type RootTranslation = {
 		 */
 		copyPrompt: string
 		/**
-		 * F​o​r​ ​p​u​s​h​ ​n​o​t​i​f​i​c​a​t​i​o​n​s​,​ ​h​o​m​e​ ​s​c​r​e​e​n​ ​w​i​d​g​e​t​s​,​ ​a​n​d​ ​h​i​s​t​o​r​i​c​a​l​ ​c​h​a​r​t​s​ ​w​i​t​h​o​u​t​ ​k​e​e​p​i​n​g​ ​S​S​H​ ​o​p​e​n​,​ ​p​a​i​r​ ​t​h​e​ ​a​p​p​ ​w​i​t​h​ ​S​e​r​v​e​r​B​o​x​ ​O​S​.
+		 * F​o​r​ ​p​u​s​h​ ​n​o​t​i​f​i​c​a​t​i​o​n​s​,​ ​h​o​m​e​ ​s​c​r​e​e​n​ ​w​i​d​g​e​t​s​,​ ​a​n​d​ ​h​i​s​t​o​r​i​c​a​l​ ​c​h​a​r​t​s​ ​w​i​t​h​o​u​t​ ​k​e​e​p​i​n​g​ ​S​S​H​ ​o​p​e​n​,​ ​p​a​i​r​ ​t​h​e​ ​a​p​p​ ​w​i​t​h​ ​S​e​r​v​e​r​B​o​x​ ​M​o​n​i​t​o​r​.
 		 */
 		note: string
 	}
@@ -859,13 +815,9 @@ export type TranslationFunctions = {
 		 */
 		themes: () => LocalizedString
 		/**
-		 * ServerBox OS
+		 * ServerBox Monitor
 		 */
-		os: () => LocalizedString
-		/**
-		 * Beta
-		 */
-		beta: () => LocalizedString
+		monitor: () => LocalizedString
 		/**
 		 * Plugins
 		 */
@@ -1075,23 +1027,19 @@ export type TranslationFunctions = {
 		 */
 		installReleasePrompt: () => LocalizedString
 	}
-	os: {
+	monitor: {
 		/**
-		 * ServerBox OS (formerly ServerBox Monitor) — The server companion for ServerBox
+		 * ServerBox Monitor — The server companion for ServerBox
 		 */
 		metaTitle: () => LocalizedString
 		/**
-		 * ServerBox OS (formerly ServerBox Monitor) brings a browser desktop, 40+ one-click Docker apps, ZFS/RAID storage, AI Agent ops, alerts, and encrypted backups to your server.
+		 * ServerBox Monitor brings a browser desktop, 40+ one-click Docker apps, ZFS/RAID storage, AI Agent ops, alerts, and encrypted backups to your server.
 		 */
 		metaDescription: () => LocalizedString
 		/**
-		 * ServerBox OS
+		 * ServerBox Monitor
 		 */
 		heroTitle: () => LocalizedString
-		/**
-		 * Formerly ServerBox Monitor
-		 */
-		formerlyMonitor: () => LocalizedString
 		/**
 		 * Preview
 		 */
@@ -1109,25 +1057,13 @@ export type TranslationFunctions = {
 		 */
 		tagline: () => LocalizedString
 		/**
-		 * A single lightweight daemon that gives any Linux machine a full browser desktop, one-click self-hosted apps, and instant HTTPS sync with the ServerBox app—or boots as a complete OS.
+		 * A single lightweight daemon that gives any Linux machine a full browser desktop, one-click self-hosted apps, and instant HTTPS sync with the ServerBox app.
 		 */
 		subtitle: () => LocalizedString
-		/**
-		 * ServerBox OS is the upgraded ServerBox Monitor (server_box_monitor). Existing Monitor installations upgrade in-place with the same command and continue to power push alerts, home-screen widgets, watchOS, and historical charts for the ServerBox app.
-		 */
-		monitorNote: () => LocalizedString
-		/**
-		 * Explore ServerBox OS
-		 */
-		exploreAction: () => LocalizedString
 		/**
 		 * Install on Linux
 		 */
 		installAction: () => LocalizedString
-		/**
-		 * Download images
-		 */
-		images: () => LocalizedString
 		/**
 		 * Watch the tour
 		 */
@@ -1141,7 +1077,7 @@ export type TranslationFunctions = {
 		 */
 		previewSubtitle: () => LocalizedString
 		/**
-		 * Play the ServerBox OS tour
+		 * Play the ServerBox Monitor tour
 		 */
 		previewPlay: () => LocalizedString
 		/**
@@ -1237,17 +1173,13 @@ export type TranslationFunctions = {
 			description: () => LocalizedString
 		}
 		/**
-		 * Two ways to deploy
+		 * Install on Linux
 		 */
 		installTitle: () => LocalizedString
 		/**
-		 * Install as a service on your existing Linux distro, or boot the dedicated appliance image.
+		 * Deploy as a service on your existing Linux server with one command.
 		 */
 		installSubtitle: () => LocalizedString
-		/**
-		 * On an existing Linux server
-		 */
-		linuxTitle: () => LocalizedString
 		/**
 		 * # systemd: user service under your own account
 		 */
@@ -1269,27 +1201,7 @@ export type TranslationFunctions = {
 		 */
 		copy: () => LocalizedString
 		/**
-		 * Boot as a dedicated OS
-		 */
-		imageTitle: () => LocalizedString
-		/**
-		 * Flash an image to USB (dd, Etcher, Ventoy) or attach it to a VM.
-		 */
-		stepWrite: () => LocalizedString
-		/**
-		 * Boot the machine—the console prints the web URL, TLS fingerprint, and initial password location.
-		 */
-		stepBoot: () => LocalizedString
-		/**
-		 * Run sbm-install <disk> to install permanently to disk.
-		 */
-		stepInstall: () => LocalizedString
-		/**
-		 * Before disk installation, sbOS runs in live RAM mode—changes reset on reboot.
-		 */
-		liveNote: () => LocalizedString
-		/**
-		 * ServerBox OS is free and open source under AGPLv3.
+		 * ServerBox Monitor is free and open source under AGPLv3.
 		 */
 		note: () => LocalizedString
 		/**
@@ -1487,7 +1399,7 @@ export type TranslationFunctions = {
 		 */
 		copyPrompt: () => LocalizedString
 		/**
-		 * For push notifications, home screen widgets, and historical charts without keeping SSH open, pair the app with ServerBox OS.
+		 * For push notifications, home screen widgets, and historical charts without keeping SSH open, pair the app with ServerBox Monitor.
 		 */
 		note: () => LocalizedString
 	}

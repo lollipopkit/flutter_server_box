@@ -563,7 +563,10 @@ extension _Widgets on _ServerEditPageState {
   ///
   /// [ExpandTile] rather than a page each: a group's fields belong to the
   /// server being edited, and a page would be a second form with its own save.
-  Widget _buildOptionalGroup() {
+  Widget _buildOptionalGroup({
+    required Map<String, Spi> servers,
+    required List<SshProxy> proxies,
+  }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -574,10 +577,11 @@ extension _Widgets on _ServerEditPageState {
           title: l10n.sshAdvanced,
           summary: Text(l10n.sshAdvancedTip),
           children: [
-            _buildSshRoute(),
+            _buildSshRoute(servers: servers, proxies: proxies),
             if (controlMasterSupported) _buildControlPath(),
             _buildFileTransport(),
             _buildAllowLegacyAlgorithms(),
+            _buildMosh(),
             _buildScriptDir(),
             _buildSystemType(),
           ],
@@ -967,6 +971,90 @@ extension _Widgets on _ServerEditPageState {
         ).cardx;
       });
     });
+  }
+
+  Widget _buildMosh() {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        _useSsh,
+        _moshEnabled,
+        _moshPrediction,
+        _routeMode,
+        _jumpServers,
+        _proxyId,
+        _proxyCommandCtrl,
+      ]),
+      builder: (_, _) {
+        if (!_useSsh.value) return UIs.placeholder;
+        final blockedByProxy = switch (_routeMode.value) {
+          _SshRouteMode.direct => false,
+          _SshRouteMode.jump => _jumpServers.value.isNotEmpty,
+          _SshRouteMode.proxy => _proxyId.value != null,
+          _SshRouteMode.command => _proxyCommandCtrl.text.trim().isNotEmpty,
+        };
+        final enabled = _moshEnabled.value && !blockedByProxy;
+        final prediction = _moshPrediction.value;
+        String predictionLabel(MoshPrediction mode) => switch (mode) {
+          MoshPrediction.adaptive => l10n.moshPredictionAdaptive,
+          MoshPrediction.always => l10n.moshPredictionAlways,
+          MoshPrediction.never => l10n.moshPredictionNever,
+        };
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(MingCute.signal_line),
+              title: TipText(l10n.mosh, l10n.moshTip),
+              subtitle: blockedByProxy
+                  ? Text(l10n.moshUnavailableViaProxy, style: UIs.textGrey)
+                  : null,
+              trailing: SwitchX(
+                value: enabled,
+                onChanged: blockedByProxy
+                    ? null
+                    : (v) => _moshEnabled.value = v,
+              ),
+              onTap: blockedByProxy
+                  ? null
+                  : () => _moshEnabled.value = !_moshEnabled.value,
+            ).cardx,
+            if (enabled) ...[
+              ListTile(
+                leading: const Icon(MingCute.flash_line),
+                title: Text(l10n.moshPrediction),
+                trailing: ContextMenuButton(
+                  actions: () => [
+                    for (final mode in MoshPrediction.values)
+                      ContextMenuAction(
+                        text: predictionLabel(mode),
+                        checked: mode == prediction,
+                        onTap: () => _moshPrediction.value = mode,
+                      ),
+                  ],
+                  child: ContextMenuButton.value(
+                    Text(predictionLabel(prediction)),
+                  ),
+                ),
+              ).cardx,
+              Input(
+                controller: _moshPortCtrl,
+                icon: Icons.cable,
+                label: l10n.moshUdpPort,
+                hint: '60000:61000',
+                suggestion: false,
+              ),
+              Input(
+                controller: _moshServerPathCtrl,
+                icon: MingCute.terminal_box_line,
+                label: l10n.moshServerPath,
+                hint: 'mosh-server',
+                suggestion: false,
+              ),
+            ],
+          ],
+        );
+      },
+    );
   }
 
   /// The PVE address, how to log in, and the certificate that was confirmed.
@@ -1616,7 +1704,10 @@ extension _Widgets on _ServerEditPageState {
     );
   }
 
-  Widget _buildSshRoute() {
+  Widget _buildSshRoute({
+    required Map<String, Spi> servers,
+    required List<SshProxy> proxies,
+  }) {
     return ListenableBuilder(
       listenable: Listenable.merge([
         _routeMode,
@@ -1628,7 +1719,11 @@ extension _Widgets on _ServerEditPageState {
         final mode = _routeMode.value;
         final scheme = Theme.of(context).colorScheme;
         final isNonDirect = mode != _SshRouteMode.direct;
-        final summary = _sshRouteSummary(mode);
+        final summary = _sshRouteSummary(
+          mode,
+          servers: servers,
+          proxies: proxies,
+        );
 
         return Padding(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
@@ -1640,32 +1735,36 @@ extension _Widgets on _ServerEditPageState {
                 children: [
                   const Icon(Icons.alt_route, size: 20),
                   UIs.width13,
-                  Expanded(
-                    child: Text(
-                      l10n.sshRoute,
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
+                  Text(
+                    l10n.sshRoute,
+                    style: Theme.of(context).textTheme.titleSmall,
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isNonDirect
-                          ? scheme.primaryContainer
-                          : scheme.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      summary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isNonDirect
-                            ? scheme.onPrimaryContainer
-                            : scheme.onSurfaceVariant,
+                  UIs.width13,
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isNonDirect
+                              ? scheme.primaryContainer
+                              : scheme.surfaceContainerHigh,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          summary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isNonDirect
+                                ? scheme.onPrimaryContainer
+                                : scheme.onSurfaceVariant,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -1677,8 +1776,8 @@ extension _Widgets on _ServerEditPageState {
                 UIs.height13,
                 switch (mode) {
                   _SshRouteMode.direct => UIs.placeholder,
-                  _SshRouteMode.jump => _buildJumpChoices(),
-                  _SshRouteMode.proxy => _buildProxyChoices(context),
+                  _SshRouteMode.jump => _buildJumpChoices(servers),
+                  _SshRouteMode.proxy => _buildProxyChoices(context, proxies),
                   _SshRouteMode.command => _buildProxyCommand(),
                 },
               ],
@@ -1689,12 +1788,15 @@ extension _Widgets on _ServerEditPageState {
     );
   }
 
-  String _sshRouteSummary(_SshRouteMode mode) {
+  String _sshRouteSummary(
+    _SshRouteMode mode, {
+    required Map<String, Spi> servers,
+    required List<SshProxy> proxies,
+  }) {
     switch (mode) {
       case _SshRouteMode.direct:
         return l10n.sshRouteDirect;
       case _SshRouteMode.jump:
-        final servers = ref.read(serversProvider).servers;
         final names = [
           for (final id in _jumpServers.value) ?servers[id]?.name,
         ];
@@ -1702,10 +1804,7 @@ extension _Widgets on _ServerEditPageState {
       case _SshRouteMode.proxy:
         final id = _proxyId.value;
         if (id == null) return l10n.sshProxy;
-        final proxy = ref
-            .read(sshProxyProvider)
-            .proxies
-            .firstWhereOrNull((e) => e.id == id);
+        final proxy = proxies.firstWhereOrNull((e) => e.id == id);
         return proxy == null
             ? l10n.sshProxy
             : '${proxy.name} · ${proxy.type.label}';
@@ -1769,9 +1868,8 @@ extension _Widgets on _ServerEditPageState {
     );
   }
 
-  Widget _buildProxyChoices(BuildContext context) {
+  Widget _buildProxyChoices(BuildContext context, List<SshProxy> proxies) {
     final scheme = Theme.of(context).colorScheme;
-    final proxies = ref.watch(sshProxyProvider).proxies;
     final selectedId = _proxyId.value;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1871,11 +1969,8 @@ extension _Widgets on _ServerEditPageState {
     );
   }
 
-  Widget _buildJumpChoices() {
-    final srvs = ref
-        .watch(serversProvider)
-        .servers
-        .values
+  Widget _buildJumpChoices(Map<String, Spi> servers) {
+    final srvs = servers.values
         .where((e) => e.id != spi?.id)
         .where((e) => !_isInvalidJumpSelection(e.id))
         .toList();

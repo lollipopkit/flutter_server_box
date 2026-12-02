@@ -25,9 +25,14 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(child: _buildBody()),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _onTapAdd,
-        child: const Icon(Icons.add),
+      floatingActionButton: SafeArea(
+        top: false,
+        left: false,
+        right: false,
+        child: FloatingActionButton(
+          onPressed: _onTapAdd,
+          child: const Icon(Icons.add),
+        ),
       ),
     );
   }

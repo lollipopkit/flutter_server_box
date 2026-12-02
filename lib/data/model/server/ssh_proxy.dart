@@ -115,14 +115,22 @@ class SshProxy {
     return trimmed;
   }
 
+  static final _validZoneId = RegExp(r'^[a-zA-Z0-9._-]+$');
+
   /// Whether [raw] is a valid IPv4, IPv6 (with optional `%zone`), or hostname
   /// (rejecting whitespace, control chars, URI delimiters, and stray colons).
   static bool isValidHost(String raw) {
     final host = stripBrackets(raw);
     if (host.isEmpty) return false;
     final zoneIdx = host.indexOf('%');
-    final addrCandidate = zoneIdx == -1 ? host : host.substring(0, zoneIdx);
-    if (InternetAddress.tryParse(addrCandidate) != null) return true;
+    if (zoneIdx != -1) {
+      final addrPart = host.substring(0, zoneIdx);
+      final zonePart = host.substring(zoneIdx + 1);
+      if (zonePart.isEmpty || !_validZoneId.hasMatch(zonePart)) return false;
+      final addr = InternetAddress.tryParse(addrPart);
+      return addr != null && addr.type == InternetAddressType.IPv6;
+    }
+    if (InternetAddress.tryParse(host) != null) return true;
     return !_invalidHostnameChars.hasMatch(host);
   }
 

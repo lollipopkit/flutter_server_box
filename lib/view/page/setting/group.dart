@@ -24,7 +24,7 @@ const kSettingsGridSpacing = 9.0;
 /// So [label] is passed in by the row's own builder, from the same variable
 /// its title is built from. Writing it twice is what would go stale.
 final class SettingsRow {
-  const SettingsRow(this.label, this.build, {this.keywords});
+  const SettingsRow(this.label, this.build, {this.keywords, this.id});
 
   final String label;
 
@@ -33,6 +33,9 @@ final class SettingsRow {
   /// Anything else this row answers to — a tip, a unit, the English word for
   /// something this locale spells differently.
   final String? keywords;
+
+  /// Optional unique key when multiple rows in one animated list share [label].
+  final String? id;
 
   bool matches(String needle) =>
       label.toLowerCase().contains(needle) ||
@@ -88,12 +91,15 @@ final class SettingsDisabledScope extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return IgnorePointer(
-      ignoring: !enabled,
-      child: AnimatedOpacity(
-        opacity: enabled ? 1.0 : 0.45,
-        duration: context.motion(Durations.short3),
-        child: ExcludeSemantics(excluding: !enabled, child: child),
+    return ExcludeFocus(
+      excluding: !enabled,
+      child: IgnorePointer(
+        ignoring: !enabled,
+        child: AnimatedOpacity(
+          opacity: enabled ? 1.0 : 0.45,
+          duration: context.motion(Durations.short3),
+          child: Semantics(enabled: enabled, child: child),
+        ),
       ),
     );
   }
@@ -180,7 +186,10 @@ final class SettingsGroupView extends StatelessWidget {
         separator: separator,
         children: [
           for (final (at, row) in rows.indexed)
-            KeyedSubtree(key: ValueKey(group.rows[at].label), child: row),
+            KeyedSubtree(
+              key: ValueKey(group.rows[at].id ?? group.rows[at].label),
+              child: row,
+            ),
         ],
       );
     }
