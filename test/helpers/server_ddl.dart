@@ -97,14 +97,29 @@ const bmcServerColumns =
     '"bmc_cert_sha256" TEXT NULL, '
     '"bmc_cred_id" TEXT NULL REFERENCES bmc_credential (id) ON DELETE SET NULL, ';
 
+/// The four columns m045 added: last, where `ADD COLUMN` puts them too.
+const sshMoshColumns =
+    ', "ssh_mosh_enabled" INTEGER NOT NULL DEFAULT 0 '
+    'CHECK ("ssh_mosh_enabled" IN (0, 1)), '
+    '"ssh_mosh_port" TEXT NULL, '
+    '"ssh_mosh_server_path" TEXT NULL, '
+    '"ssh_mosh_prediction" TEXT NULL';
+
+/// `server` as it was before v46, asserted to have been found.
+String serverDdlBeforeSshMosh(String fresh) {
+  expect(fresh, contains(sshMoshColumns));
+  return fresh.replaceFirst(sshMoshColumns, '');
+}
+
 /// `server` as it was before v44: today's table with the three BMC columns
 /// m043 moved into `bmc_target` put back before `prefer_temp_dev`, the anchor
 /// asserted to have been found.
 String serverDdlBeforeBmcTarget(String fresh) {
   const anchor = '"prefer_temp_dev" TEXT NULL, ';
-  expect(fresh, contains(anchor));
-  expect(fresh, isNot(contains('"bmc_addr"')));
-  return fresh.replaceFirst(anchor, '$bmcServerColumns$anchor');
+  final before = serverDdlBeforeSshMosh(fresh);
+  expect(before, contains(anchor));
+  expect(before, isNot(contains('"bmc_addr"')));
+  return before.replaceFirst(anchor, '$bmcServerColumns$anchor');
 }
 
 /// The column m042 added: last, where `ADD COLUMN` puts it too.

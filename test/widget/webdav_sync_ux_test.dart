@@ -225,9 +225,9 @@ void main() {
 
     // Saving the bad 405 URL keeps the sheet open with inline error and preserves input.
     await tester.tap(find.text(libL10n.save));
-    await waitUntil(tester, () => find.textContaining('405').evaluate().isNotEmpty);
+    await waitUntil(tester, () => find.textContaining('405 Method Not Allowed').evaluate().isNotEmpty);
 
-    expect(find.textContaining('405'), findsOneWidget);
+    expect(find.textContaining('405 Method Not Allowed'), findsOneWidget);
     expect(find.text(libL10n.save), findsOneWidget);
     expect(fields[0].controller?.text, badUrl);
 
@@ -246,7 +246,7 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.textContaining('405'), findsNothing);
+    expect(find.textContaining('405 Method Not Allowed'), findsNothing);
     expect(urlFocusBefore.hasFocus, isTrue);
 
     // Complete the valid /dav/ URL and save.
@@ -294,7 +294,7 @@ void main() {
 
     // Failure sheet displays concise 405 error without "Sync host:" or HTML dump.
     expect(find.text(AppLocalizationsEn().syncStateFailed), findsOneWidget);
-    expect(find.textContaining('405'), findsOneWidget);
+    expect(find.textContaining('405 Method Not Allowed'), findsOneWidget);
     expect(find.textContaining('Sync host:'), findsNothing);
     expect(find.textContaining('<html>'), findsNothing);
     expect(find.text(libL10n.edit), findsOneWidget);
@@ -306,7 +306,7 @@ void main() {
     await pumpAnim(tester);
 
     expect(find.text(libL10n.save), findsOneWidget);
-    expect(find.textContaining('405'), findsOneWidget);
+    expect(find.textContaining('405 Method Not Allowed'), findsOneWidget);
     final urlField = tester.widgetList<TextField>(find.byType(TextField)).first;
     expect(urlField.controller?.text, badUrl);
 

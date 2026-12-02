@@ -37,3 +37,7 @@
 	path = packages/cmd_rules
 	url = https://github.com/lollipopkit/cmd_rules
 	branch = main
+[submodule "packages/mosh.rs"]
+	path = packages/mosh.rs
+	url = https://github.com/lollipopkit/mosh.rs
+	branch = main

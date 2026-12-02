@@ -15,6 +15,7 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/virtual_key_support.dart';
 import 'package:server_box/view/page/ssh/present_server.dart';
+import 'package:server_box/view/page/ssh/widget/mosh_status_banner.dart';
 import 'package:server_box/view/page/ssh/widget/virtual_key_semantics.dart';
 import 'package:server_box/view/widget/float_shell.dart';
 import 'package:xterm/core.dart';
@@ -100,30 +101,46 @@ class _FloatTerminalState extends ConsumerState<_FloatTerminal> {
       child: Column(
         children: [
           Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 7),
-              child: TerminalView(
-                _terminal,
-                key: _termKey,
-                controller: _controller,
-                focusNode: _focusNode,
-                textStyle: TerminalLook.styleOf(context),
-                theme: theme,
-                backgroundOpacity: 0,
-                keyboardType: TextInputType.text,
-                keyboardAppearance: isDark ? Brightness.dark : Brightness.light,
-                deleteDetection: isMobile,
-                // The same convention the tab keeps: copy what is selected,
-                // and paste when nothing is.
-                onSecondaryTapUp: (_, _) => unawaited(_clipboardAction()),
-                onCopied: _onCopied,
-                onCopyFailed: (e, s) =>
-                    context.showErrSheet(e, s, libL10n.copy),
-                onSelectAll: () =>
-                    _termKey.currentState?.renderTerminal.selectAll(),
-                autofocus: false,
-                hideScrollBar: false,
-              ),
+            child: Stack(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 7),
+                  child: TerminalView(
+                    _terminal,
+                    key: _termKey,
+                    controller: _controller,
+                    focusNode: _focusNode,
+                    textStyle: TerminalLook.styleOf(context),
+                    theme: theme,
+                    backgroundOpacity: 0,
+                    keyboardType: TextInputType.text,
+                    keyboardAppearance: isDark
+                        ? Brightness.dark
+                        : Brightness.light,
+                    deleteDetection: isMobile,
+                    // The same convention the tab keeps: copy what is selected,
+                    // and paste when nothing is.
+                    onSecondaryTapUp: (_, _) => unawaited(_clipboardAction()),
+                    onCopied: _onCopied,
+                    onCopyFailed: (e, s) =>
+                        context.showErrSheet(e, s, libL10n.copy),
+                    onSelectAll: () =>
+                        _termKey.currentState?.renderTerminal.selectAll(),
+                    autofocus: false,
+                    hideScrollBar: false,
+                    predictionOverlay: widget.session.predictionOverlay,
+                  ),
+                ),
+                Positioned(
+                  top: 6,
+                  left: 8,
+                  right: 8,
+                  child: MoshStatusBanner(
+                    linkStatus: widget.session.moshLinkStatus,
+                    onRebind: () => widget.session.moshSession?.rebind(),
+                  ),
+                ),
+              ],
             ),
           ),
           if (isMobile) _buildKeys(),

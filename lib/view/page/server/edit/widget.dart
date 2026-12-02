@@ -579,6 +579,7 @@ extension _Widgets on _ServerEditPageState {
             if (controlMasterSupported) _buildControlPath(),
             _buildFileTransport(),
             _buildAllowLegacyAlgorithms(),
+            _buildMosh(),
             _buildScriptDir(),
             _buildSystemType(),
           ],
@@ -968,6 +969,85 @@ extension _Widgets on _ServerEditPageState {
         ).cardx;
       });
     });
+  }
+
+  Widget _buildMosh() {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        _useSsh,
+        _moshEnabled,
+        _moshPrediction,
+        _jumpServers,
+        _proxyCommandCtrl,
+      ]),
+      builder: (_, _) {
+        if (!_useSsh.value) return UIs.placeholder;
+        final blockedByProxy =
+            _jumpServers.value.isNotEmpty ||
+            _proxyCommandCtrl.text.trim().isNotEmpty;
+        final enabled = _moshEnabled.value && !blockedByProxy;
+        final prediction = _moshPrediction.value;
+        String predictionLabel(MoshPrediction mode) => switch (mode) {
+          MoshPrediction.adaptive => l10n.moshPredictionAdaptive,
+          MoshPrediction.always => l10n.moshPredictionAlways,
+          MoshPrediction.never => l10n.moshPredictionNever,
+        };
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(MingCute.signal_line),
+              title: TipText(l10n.mosh, l10n.moshTip),
+              subtitle: blockedByProxy
+                  ? Text(l10n.moshUnavailableViaProxy, style: UIs.textGrey)
+                  : null,
+              trailing: SwitchX(
+                value: enabled,
+                onChanged: blockedByProxy
+                    ? null
+                    : (v) => _moshEnabled.value = v,
+              ),
+              onTap: blockedByProxy
+                  ? null
+                  : () => _moshEnabled.value = !_moshEnabled.value,
+            ).cardx,
+            if (enabled) ...[
+              ListTile(
+                leading: const Icon(MingCute.flash_line),
+                title: Text(l10n.moshPrediction),
+                trailing: ContextMenuButton(
+                  actions: () => [
+                    for (final mode in MoshPrediction.values)
+                      ContextMenuAction(
+                        text: predictionLabel(mode),
+                        checked: mode == prediction,
+                        onTap: () => _moshPrediction.value = mode,
+                      ),
+                  ],
+                  child: ContextMenuButton.value(
+                    Text(predictionLabel(prediction)),
+                  ),
+                ),
+              ).cardx,
+              Input(
+                controller: _moshPortCtrl,
+                icon: Icons.cable,
+                label: l10n.moshUdpPort,
+                hint: '60000:61000',
+                suggestion: false,
+              ),
+              Input(
+                controller: _moshServerPathCtrl,
+                icon: MingCute.terminal_box_line,
+                label: l10n.moshServerPath,
+                hint: 'mosh-server',
+                suggestion: false,
+              ),
+            ],
+          ],
+        );
+      },
+    );
   }
 
   /// The PVE address, how to log in, and the certificate that was confirmed.

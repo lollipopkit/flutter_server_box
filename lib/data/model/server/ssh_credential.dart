@@ -30,6 +30,18 @@ enum SshFileTransport {
   scp,
 }
 
+/// Controls when Mosh local echo predictions are rendered above the terminal.
+enum MoshPrediction {
+  /// Show predictions automatically when latency or unacknowledged delay warrants it.
+  adaptive,
+
+  /// Always display speculative local echo for eligible printable input.
+  always,
+
+  /// Never display speculative local echo.
+  never,
+}
+
 /// Everything needed to reach a server over SSH.
 ///
 /// A peer of [MonitorHttpCredential], not the default: a server may carry
@@ -116,6 +128,23 @@ final class SshCredential {
   /// still negotiates it and only one with nothing else falls through.
   final bool allowLegacyAlgorithms;
 
+  /// Whether interactive terminal sessions on this host should use Mosh over
+  /// UDP after bootstrapping `mosh-server` via SSH.
+  final bool moshEnabled;
+
+  /// Optional UDP port or range passed to `mosh-server -p` (e.g. `60000:61000`).
+  final String? moshPort;
+
+  /// Optional remote path to `mosh-server` (defaults to `mosh-server`).
+  final String? moshServerPath;
+
+  /// Local echo prediction policy for Mosh terminal sessions.
+  @JsonKey(
+    defaultValue: MoshPrediction.adaptive,
+    unknownEnumValue: MoshPrediction.adaptive,
+  )
+  final MoshPrediction moshPrediction;
+
   const SshCredential({
     required this.ip,
     this.port = 22,
@@ -132,6 +161,10 @@ final class SshCredential {
     this.proxyCommand,
     this.fileTransport = SshFileTransport.sftp,
     this.allowLegacyAlgorithms = false,
+    this.moshEnabled = false,
+    this.moshPort,
+    this.moshServerPath,
+    this.moshPrediction = MoshPrediction.adaptive,
   });
 
   /// Lifts pre-v1.0.1538 single-value `keyPath`/`jumpId` JSON keys into
@@ -291,6 +324,15 @@ final class SshCredential {
 
   bool get isRoot => user == 'root';
 
+  /// Whether Mosh can be used for this host's interactive terminal.
+  ///
+  /// Mosh requires direct UDP connectivity to the server and therefore cannot
+  /// traverse SSH jump hosts or custom ProxyCommand streams.
+  bool get canUseMosh =>
+      moshEnabled &&
+      resolvedJumpIds.isEmpty &&
+      (proxyCommand == null || proxyCommand!.trim().isEmpty);
+
   SshCredential copyWith({
     String? ip,
     int? port,
@@ -307,6 +349,10 @@ final class SshCredential {
     String? Function()? proxyCommand,
     SshFileTransport? fileTransport,
     bool? allowLegacyAlgorithms,
+    bool? moshEnabled,
+    String? Function()? moshPort,
+    String? Function()? moshServerPath,
+    MoshPrediction? moshPrediction,
   }) {
     final nextKeyIds = keyIds != null
         ? _normalizeKeyIds(keyIds())
@@ -337,6 +383,12 @@ final class SshCredential {
       fileTransport: fileTransport ?? this.fileTransport,
       allowLegacyAlgorithms:
           allowLegacyAlgorithms ?? this.allowLegacyAlgorithms,
+      moshEnabled: moshEnabled ?? this.moshEnabled,
+      moshPort: moshPort != null ? moshPort() : this.moshPort,
+      moshServerPath: moshServerPath != null
+          ? moshServerPath()
+          : this.moshServerPath,
+      moshPrediction: moshPrediction ?? this.moshPrediction,
     );
   }
 
@@ -373,7 +425,11 @@ final class SshCredential {
         fileTransport == other.fileTransport &&
         // Not in [isSameAs] either: this server's own connection never uses
         // its master, only one made through it as a jump.
-        controlPath == other.controlPath;
+        controlPath == other.controlPath &&
+        moshEnabled == other.moshEnabled &&
+        moshPort == other.moshPort &&
+        moshServerPath == other.moshServerPath &&
+        moshPrediction == other.moshPrediction;
   }
 
   @override
@@ -400,5 +456,9 @@ final class SshCredential {
     proxyCommand,
     fileTransport,
     allowLegacyAlgorithms,
+    moshEnabled,
+    moshPort,
+    moshServerPath,
+    moshPrediction,
   );
 }

@@ -720,6 +720,20 @@ extension _Actions on _ServerEditPageState {
       return null;
     }
 
+    final moshBlockedByProxy =
+        _jumpServers.value.isNotEmpty ||
+        _proxyCommandCtrl.text.trim().isNotEmpty;
+    if (useSsh && _moshEnabled.value && !moshBlockedByProxy) {
+      if (!isValidMoshPort(_moshPortCtrl.text)) {
+        Toast.error(libL10n.fail, body: '${l10n.moshUdpPort}: 60000:61000');
+        return null;
+      }
+      if (!isValidMoshServerPath(_moshServerPathCtrl.text)) {
+        Toast.error(libL10n.fail, body: l10n.moshServerPath);
+        return null;
+      }
+    }
+
     return (
       local: local,
       useSsh: useSsh,
@@ -837,6 +851,10 @@ extension _Actions on _ServerEditPageState {
             proxyCommand: proxyCommandText.selfNotEmptyOrNull,
             fileTransport: _fileTransport.value,
             allowLegacyAlgorithms: _allowLegacyAlgorithms.value,
+            moshEnabled: _moshEnabled.value,
+            moshPort: _moshPortCtrl.text.trim().selfNotEmptyOrNull,
+            moshServerPath: _moshServerPathCtrl.text.trim().selfNotEmptyOrNull,
+            moshPrediction: _moshPrediction.value,
           );
 
     return Spi(
@@ -1115,6 +1133,10 @@ extension _Utils on _ServerEditPageState {
       _controlPathCtrl.text = ssh.controlPath ?? '';
       _fileTransport.value = ssh.fileTransport;
       _allowLegacyAlgorithms.value = ssh.allowLegacyAlgorithms;
+      _moshEnabled.value = ssh.moshEnabled;
+      _moshPortCtrl.text = ssh.moshPort ?? '';
+      _moshServerPathCtrl.text = ssh.moshServerPath ?? '';
+      _moshPrediction.value = ssh.moshPrediction;
     }
 
     /// List in dart is passed by pointer, so you need to copy it here

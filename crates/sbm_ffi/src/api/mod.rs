@@ -15,6 +15,7 @@ pub mod files;
 pub mod firewall;
 pub mod hardware;
 pub mod iperf;
+pub mod mosh;
 pub mod parser;
 pub mod proc;
 pub mod protocol;

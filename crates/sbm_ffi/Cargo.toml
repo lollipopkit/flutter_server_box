@@ -25,6 +25,7 @@ ironrdp = { path = "../../third_party/ironrdp/crates/ironrdp", default-features 
 ironrdp-tls = { path = "../../third_party/ironrdp/crates/ironrdp-tls", features = ["rustls-ring"] }
 jpeg-decoder = "0.3"
 md-5 = "0.11"
+mosh-rs = { path = "../../packages/mosh.rs" }
 p256 = "0.14"
 p384 = "0.14"
 p521 = "0.14"
@@ -41,6 +42,7 @@ tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-threa
 vnc-rs = "=0.6.0"
 x25519-dalek = { version = "3", features = ["static_secrets", "getrandom"] }
 x509-cert = { version = "0.3", features = ["std"], default-features = false }
+zeroize = "1"
 
 [target.'cfg(unix)'.dependencies]
 # `sendmsg` with SCM_RIGHTS, for an OpenSSH master (api::control_master).

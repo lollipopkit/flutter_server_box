@@ -13012,6 +13012,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Clear the saved WebDAV URL and credentials and turn off auto sync? Remote backups will not be deleted.'**
   String get webdavRemoveActiveConfirm;
+
+  /// No description provided for @mosh.
+  ///
+  /// In en, this message translates to:
+  /// **'Mosh'**
+  String get mosh;
+
+  /// No description provided for @moshTip.
+  ///
+  /// In en, this message translates to:
+  /// **'UDP terminal with local echo prediction and roaming. Requires mosh-server and direct UDP access.'**
+  String get moshTip;
+
+  /// No description provided for @moshPrediction.
+  ///
+  /// In en, this message translates to:
+  /// **'Prediction'**
+  String get moshPrediction;
+
+  /// No description provided for @moshPredictionAdaptive.
+  ///
+  /// In en, this message translates to:
+  /// **'Adaptive'**
+  String get moshPredictionAdaptive;
+
+  /// No description provided for @moshPredictionAlways.
+  ///
+  /// In en, this message translates to:
+  /// **'Always'**
+  String get moshPredictionAlways;
+
+  /// No description provided for @moshPredictionNever.
+  ///
+  /// In en, this message translates to:
+  /// **'Never'**
+  String get moshPredictionNever;
+
+  /// No description provided for @moshUdpPort.
+  ///
+  /// In en, this message translates to:
+  /// **'UDP port'**
+  String get moshUdpPort;
+
+  /// No description provided for @moshServerPath.
+  ///
+  /// In en, this message translates to:
+  /// **'mosh-server path'**
+  String get moshServerPath;
+
+  /// No description provided for @moshUnavailableViaProxy.
+  ///
+  /// In en, this message translates to:
+  /// **'Unavailable with jump server or ProxyCommand.'**
+  String get moshUnavailableViaProxy;
+
+  /// No description provided for @moshLastContactFmt.
+  ///
+  /// In en, this message translates to:
+  /// **'Mosh · Last contact {sec}s ago'**
+  String moshLastContactFmt(int sec);
+
+  /// No description provided for @moshUseSsh.
+  ///
+  /// In en, this message translates to:
+  /// **'Use SSH'**
+  String get moshUseSsh;
+
+  /// No description provided for @moshServerNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'mosh-server was not found on the server.'**
+  String get moshServerNotFound;
+
+  /// No description provided for @moshUdpTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'UDP handshake timed out. Ensure UDP ports 60000–61000 are open.'**
+  String get moshUdpTimeout;
 }
 
 class _AppLocalizationsDelegate

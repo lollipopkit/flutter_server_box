@@ -8,6 +8,7 @@ import 'package:server_box/core/ssh/agent.dart';
 import 'package:server_box/core/ssh/algorithms.dart';
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/control_master.dart';
+import 'package:server_box/core/ssh/direct_socket.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/identities.dart';
 import 'package:server_box/core/ssh/key_unlock.dart';
@@ -244,7 +245,11 @@ Future<SSHClient> genClient(
 
         // Direct
         try {
-          return await SSHSocket.connect(ssh.ip, ssh.port, timeout: timeout);
+          return await DirectSshSocket.connect(
+            ssh.ip,
+            ssh.port,
+            timeout: timeout,
+          );
         } catch (e) {
           Loggers.app.warning('genClient', e);
           if (ssh.alterUrl == null) rethrow;
@@ -253,7 +258,11 @@ Future<SSHClient> genClient(
             alterUser = res.$2;
             dialHost = res.$1;
             dialPort = res.$3;
-            return await SSHSocket.connect(res.$1, res.$3, timeout: timeout);
+            return await DirectSshSocket.connect(
+              res.$1,
+              res.$3,
+              timeout: timeout,
+            );
           } catch (e) {
             Loggers.app.warning('genClient alterUrl', e);
             rethrow;

@@ -9486,5 +9486,19 @@
   "uptimerResponseValidation": "Response validation",
   "sshTooManyKeysWarning": "Selecting many keys may hit the server's auth retry limit or trigger an IP ban.",
   "webdavRemoveConfirm": "Clear the saved WebDAV URL and credentials? Remote backups will not be deleted.",
-  "webdavRemoveActiveConfirm": "Clear the saved WebDAV URL and credentials and turn off auto sync? Remote backups will not be deleted."
+  "webdavRemoveActiveConfirm": "Clear the saved WebDAV URL and credentials and turn off auto sync? Remote backups will not be deleted.",
+  "mosh": "Mosh",
+  "moshTip": "UDP terminal with local echo prediction and roaming. Requires mosh-server and direct UDP access.",
+  "moshPrediction": "Prediction",
+  "moshPredictionAdaptive": "Adaptive",
+  "moshPredictionAlways": "Always",
+  "moshPredictionNever": "Never",
+  "moshUdpPort": "UDP port",
+  "moshServerPath": "mosh-server path",
+  "moshUnavailableViaProxy": "Unavailable with jump server or ProxyCommand.",
+  "moshLastContactFmt": "Mosh · Last contact {sec}s ago",
+  "@moshLastContactFmt": {"placeholders": {"sec": {"type": "int"}}},
+  "moshUseSsh": "Use SSH",
+  "moshServerNotFound": "mosh-server was not found on the server.",
+  "moshUdpTimeout": "UDP handshake timed out. Ensure UDP ports 60000–61000 are open."
 }
