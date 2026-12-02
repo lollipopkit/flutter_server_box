@@ -573,13 +573,22 @@ __SBM_GPU_END__
     });
 
     test('real NVIDIA probe failure is recorded under nvidia section', () async {
-      final result = await parse({
+      final mismatch = await parse({
         StatusCmdType.nvidia.name:
             'Failed to initialize NVML: Driver/library version mismatch',
       });
       expect(
-        result.sectionErrs['nvidia'],
+        mismatch.sectionErrs['nvidia'],
         'Failed to initialize NVML: Driver/library version mismatch',
+      );
+
+      final commErr = await parse({
+        StatusCmdType.nvidia.name:
+            "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.",
+      });
+      expect(
+        commErr.sectionErrs['nvidia'],
+        "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.",
       );
     });
   });

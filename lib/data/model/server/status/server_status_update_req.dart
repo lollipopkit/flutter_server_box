@@ -199,8 +199,7 @@ bool _isMissingNvidia(String output) {
       lower.contains('command not found') ||
       lower.contains('nvidia-smi: not found') ||
       lower.contains('not recognized') ||
-      lower.contains('no devices were found') ||
-      lower.contains("couldn't communicate with the nvidia driver");
+      lower.contains('no devices were found');
 }
 
 void _apply(ServerStatus ss, String section, void Function() fn) {
