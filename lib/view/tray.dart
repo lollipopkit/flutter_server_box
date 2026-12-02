@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart' hide Provider;
+import 'package:fl_lib/theme.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/app/tray.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
@@ -63,6 +65,7 @@ class TrayService with WidgetsBindingObserver {
 
   ProviderSubscription<ServersState>? _watchedAll;
   ValueListenable<String>? _localeListenable;
+  ValueListenable<int>? _themeModeListenable;
   Window? _window;
   ListenerId? _windowListenerId;
   var _quitting = false;
@@ -84,6 +87,10 @@ class TrayService with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _localeListenable = Stores.setting.locale.listenable()
       ..addListener(_onLocaleChanged);
+    _themeModeListenable = Stores.setting.themeMode.listenable()
+      ..addListener(_onThemeChanged);
+    RNodes.app.addListener(_onThemeChanged);
+    ThemePackages.preview.addListener(_onThemeChanged);
 
     _watchedAll = _ref.listen<ServersState>(
       serversProvider,
@@ -98,6 +105,9 @@ class TrayService with WidgetsBindingObserver {
     _detachWindow();
     WidgetsBinding.instance.removeObserver(this);
     _localeListenable?.removeListener(_onLocaleChanged);
+    _themeModeListenable?.removeListener(_onThemeChanged);
+    RNodes.app.removeListener(_onThemeChanged);
+    ThemePackages.preview.removeListener(_onThemeChanged);
     for (final sub in _watched.values) {
       sub.close();
     }
@@ -173,8 +183,16 @@ class TrayService with WidgetsBindingObserver {
     _schedule();
   }
 
+  void _onThemeChanged() => _schedule();
+
   @override
   void didChangeLocales(List<Locale>? locales) => _onLocaleChanged();
+
+  TrayThemeMode _themeMode() => switch (ThemePackages.effectiveMode) {
+    ThemeMode.system => TrayThemeMode.system,
+    ThemeMode.light => TrayThemeMode.light,
+    ThemeMode.dark => TrayThemeMode.dark,
+  };
 
   /// What the settings say the menu should look like.
   TrayConfig get config {
@@ -226,6 +244,7 @@ class TrayService with WidgetsBindingObserver {
     final model = TrayModel(
       lines: lines,
       config: settings,
+      themeMode: _themeMode(),
       labels: TrayMenuLabels(
         open: '${libL10n.open} ServerBox',
         servers: libL10n.servers,
