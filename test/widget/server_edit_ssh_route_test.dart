@@ -18,6 +18,7 @@ import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
+import 'package:server_box/view/page/ssh/proxy/edit.dart';
 
 import '../helpers/test_db.dart';
 
@@ -223,6 +224,112 @@ void main() {
     expect(Stores.sshProxy.fetchOne('p-del'), isNull);
     expect(Stores.server.fetchOneRaw('srv-inline-del')!.ssh!.proxyId, isNull);
   });
+
+  testWidgets(
+    'SshProxyEditPage clears credentials when pasted URI changes endpoint and preserves them when unchanged',
+    (tester) async {
+      const existing = SshProxy(
+        id: 'p-cred',
+        name: 'corp',
+        type: SshProxyType.socks5,
+        host: 'old.example.com',
+        port: 1080,
+        user: 'alice',
+        pwd: 'secret',
+      );
+      Stores.sshProxy.put(existing);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            builder: ResponsivePoints.builder,
+            locale: const Locale('en'),
+            localizationsDelegates: const [
+              ...app_locale.appLocalizationsDelegates,
+            ],
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) {
+                app_locale.l10n = AppLocalizations.of(context)!;
+                context.setLibL10n();
+                return const SshProxyEditPage(
+                  args: SshProxyEditPageArgs(proxy: existing),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      TextField fieldWithLabel(String label) {
+        final input = find.byWidgetPredicate(
+          (w) => w is Input && w.label == label,
+        );
+        return tester.widget<TextField>(
+          find.descendant(of: input, matching: find.byType(TextField)),
+        );
+      }
+
+      // Paste URI with the SAME endpoint and omitted credentials: preserve existing.
+      await tester.enterText(
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w is Input && w.label == libL10n.host,
+          ),
+          matching: find.byType(TextField),
+        ),
+        'socks5://old.example.com:1080',
+      );
+      await tester.pump();
+      expect(fieldWithLabel(libL10n.host).controller!.text, 'old.example.com');
+      expect(fieldWithLabel(libL10n.user).controller!.text, 'alice');
+      expect(fieldWithLabel(libL10n.pwd).controller!.text, 'secret');
+
+      // Paste URI with a DIFFERENT endpoint and omitted credentials: clear both.
+      await tester.enterText(
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w is Input && w.label == libL10n.host,
+          ),
+          matching: find.byType(TextField),
+        ),
+        'socks5://new.example.com:1080',
+      );
+      await tester.pump();
+      expect(fieldWithLabel(libL10n.host).controller!.text, 'new.example.com');
+      expect(fieldWithLabel(libL10n.user).controller!.text, isEmpty);
+      expect(fieldWithLabel(libL10n.pwd).controller!.text, isEmpty);
+
+      // Populate credentials on new.example.com, then paste a third endpoint
+      // URI with only username: verifies old non-empty password is cleared.
+      await tester.enterText(
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w is Input && w.label == libL10n.pwd,
+          ),
+          matching: find.byType(TextField),
+        ),
+        'old-secret',
+      );
+      await tester.pump();
+      expect(fieldWithLabel(libL10n.pwd).controller!.text, 'old-secret');
+
+      await tester.enterText(
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (w) => w is Input && w.label == libL10n.host,
+          ),
+          matching: find.byType(TextField),
+        ),
+        'socks5://bob@third.example.com:1080',
+      );
+      await tester.pump();
+      expect(fieldWithLabel(libL10n.host).controller!.text, 'third.example.com');
+      expect(fieldWithLabel(libL10n.user).controller!.text, 'bob');
+      expect(fieldWithLabel(libL10n.pwd).controller!.text, isEmpty);
+    },
+  );
 }
 
 final class _StoreServers extends ServersNotifier {

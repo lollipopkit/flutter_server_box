@@ -44,7 +44,7 @@ List<SettingsNode> buildSettingsNodes() {
       id: 'app',
       title: libL10n.app,
       icon: Icons.tune,
-      dividerBefore: true,
+      groupTitle: l10n.settingsGroupPreferences,
       children: [
         SettingsNode.leaf(
           id: 'app.setting',
@@ -212,7 +212,7 @@ List<SettingsNode> buildSettingsNodes() {
       id: 'credentials',
       title: l10n.settingsCredentials,
       icon: Icons.key_outlined,
-      dividerBefore: true,
+      groupTitle: l10n.security,
       children: [
         SettingsNode.leaf(
           id: 'credentials.privateKey',
@@ -248,6 +248,7 @@ List<SettingsNode> buildSettingsNodes() {
       id: 'backup',
       title: libL10n.backup,
       icon: Icons.backup_outlined,
+      groupTitle: l10n.settingsGroupDataAbout,
       children: [
         SettingsNode.leaf(
           id: 'backup.sync',

@@ -7276,6 +7276,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appleWatchApp => '手表应用';
+
+  @override
+  String get settingsGroupPreferences => '偏好设置';
+
+  @override
+  String get settingsGroupDataAbout => '数据与关于';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -14511,4 +14517,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get appleWatchApp => '手錶應用';
+
+  @override
+  String get settingsGroupPreferences => '偏好設定';
+
+  @override
+  String get settingsGroupDataAbout => '資料與關於';
 }

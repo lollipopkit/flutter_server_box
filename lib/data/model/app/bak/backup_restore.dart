@@ -34,6 +34,7 @@ extension BackupV2Restore on BackupV2 {
         force ? write() : SyncRecorder.applying(write);
     final changed = asChanged(() => SqliteStore.transact(() {
       final keysChanged = Stores.key.merge(keys, force: force, notify: false);
+      _releaseRenamedProxyNames(restored.proxies, force: force);
       final proxiesChanged = Stores.sshProxy.merge(
         restored.proxies,
         force: force,
@@ -392,6 +393,7 @@ extension BackupV2Restore on BackupV2 {
   /// and server `ssh.proxyId` remapping.
   ({Map<String, Object?> proxies, Map<String, String> proxyIds})
   _restoredProxies({required bool force}) {
+    final rawTimestamps = sshProxies[StoreDefaults.defaultLastUpdateTsKey];
     final backupIds = <String>{
       for (final entry in sshProxies.entries)
         if (!_isInternalStoreKey(entry.key) && entry.value is Map) ...[
@@ -399,6 +401,10 @@ extension BackupV2Restore on BackupV2 {
           if ((entry.value as Map)['id'] case final String id when id.isNotEmpty)
             id,
         ],
+      // Include tombstoned proxy ids so another backup proxy reusing a deleted
+      // proxy's name does not reconcile onto the row being deleted.
+      if (rawTimestamps is Map)
+        for (final key in rawTimestamps.keys) '$key',
     };
 
     final proxyIds = <String, String>{};
@@ -466,6 +472,71 @@ extension BackupV2Restore on BackupV2 {
       }
     }
 
+    final timestamps = sshProxies[StoreDefaults.defaultLastUpdateTsKey];
+    Map<String, Object?>? remappedTimestamps;
+    if (timestamps is Map) {
+      remappedTimestamps = <String, Object?>{};
+      for (final entry in timestamps.entries) {
+        final targetKey = proxyIds['${entry.key}'] ?? '${entry.key}';
+        final prev = remappedTimestamps[targetKey];
+        final next = entry.value;
+        if (prev is int && next is int && prev > next) continue;
+        remappedTimestamps[targetKey] = next;
+      }
+    }
+
+    // In a non-forced restore, a backup proxy whose name collides with a
+    // distinct local proxy would fail the UNIQUE(name) constraint and be
+    // skipped, leaving dependent servers without their proxy. Resolve such
+    // collisions explicitly before insertion while keeping no-collision
+    // restores untouched.
+    if (!force) {
+      final currentTs = Stores.sshProxy.timestamps;
+      bool wins(String id) {
+        final rawTs = remappedTimestamps?[id];
+        final bakTs = rawTs is int
+            ? rawTs
+            : (rawTs is num ? rawTs.toInt() : null);
+        if (!currentTs.containsKey(id)) return true;
+        return (bakTs ?? 0) > (currentTs[id] ?? 0);
+      }
+
+      final occupiedNames = <String>{};
+      for (final local in Stores.sshProxy.fetch()) {
+        final isUpdated = existingUpdates.containsKey(local.id) && wins(local.id);
+        final isDeleted =
+            !existingUpdates.containsKey(local.id) &&
+            !newInserts.containsKey(local.id) &&
+            !passthroughMalformed.containsKey(local.id) &&
+            remappedTimestamps != null &&
+            remappedTimestamps[local.id] is int &&
+            wins(local.id);
+        if (!isUpdated && !isDeleted) {
+          occupiedNames.add(local.name);
+        }
+      }
+
+      void resolveNameCollision(String id, Map<String, Object?> proxyMap) {
+        if (!wins(id)) return;
+        final name = proxyMap['name'];
+        if (name is! String) return;
+        if (occupiedNames.contains(name)) {
+          final unique = _freeProxyName(name, id, occupiedNames);
+          proxyMap['name'] = unique;
+          occupiedNames.add(unique);
+        } else {
+          occupiedNames.add(name);
+        }
+      }
+
+      for (final entry in existingUpdates.entries) {
+        resolveNameCollision(entry.key, entry.value);
+      }
+      for (final entry in newInserts.entries) {
+        resolveNameCollision(entry.key, entry.value);
+      }
+    }
+
     // Apply updates to existing local proxy rows before inserts so a rename
     // frees its old unique name before another backup proxy claims it. Keep
     // malformed entries first so they can never overwrite a resolved proxy.
@@ -476,19 +547,142 @@ extension BackupV2Restore on BackupV2 {
       ...existingUpdates,
       ...newInserts,
     };
-    final timestamps = sshProxies[StoreDefaults.defaultLastUpdateTsKey];
-    if (timestamps is Map) {
-      final remapped = <String, Object?>{};
-      for (final entry in timestamps.entries) {
-        final targetKey = proxyIds['${entry.key}'] ?? '${entry.key}';
-        final prev = remapped[targetKey];
-        final next = entry.value;
-        if (prev is int && next is int && prev > next) continue;
-        remapped[targetKey] = next;
-      }
-      proxies[StoreDefaults.defaultLastUpdateTsKey] = remapped;
+    if (remappedTimestamps != null) {
+      proxies[StoreDefaults.defaultLastUpdateTsKey] = remappedTimestamps;
     }
     return (proxies: proxies, proxyIds: proxyIds);
+  }
+
+  static String _freeProxyName(
+    String name,
+    String id,
+    Set<String> occupiedNames,
+  ) {
+    for (final len in [6, id.length]) {
+      final candidate = '$name (${id.substring(0, len.clamp(0, id.length))})';
+      if (!occupiedNames.contains(candidate)) return candidate;
+    }
+    for (var n = 2; ; n++) {
+      final candidate = '$name ($id) $n';
+      if (!occupiedNames.contains(candidate)) return candidate;
+    }
+  }
+
+  /// Temporarily parks the names of existing `ssh_proxy` rows whose current
+  /// name is claimed by another safely-movable winning entry in this restore
+  /// (including local rows that `merge` is about to delete via tombstone,
+  /// since `EntityStore.merge` writes records before deleting tombstones).
+  ///
+  /// Uses a fixed-point pass to exclude rows that are transitively blocked by
+  /// an untouched local row or by an earlier duplicate target name in the same
+  /// backup, so no parked row can ever fail in `merge` and retain a temp name.
+  static void _releaseRenamedProxyNames(
+    Map<String, Object?> proxies, {
+    required bool force,
+  }) {
+    final localById = {for (final p in Stores.sshProxy.fetch()) p.id: p};
+    if (localById.isEmpty) return;
+    final currentTs = Stores.sshProxy.timestamps;
+    final rawTsMap = proxies[StoreDefaults.defaultLastUpdateTsKey];
+    final incomingTs = rawTsMap is Map ? rawTsMap : const <Object?, Object?>{};
+
+    bool wins(String id) {
+      if (force) return true;
+      final rawTs = incomingTs[id];
+      final bakTs = rawTs is int ? rawTs : null;
+      if (!currentTs.containsKey(id)) return true;
+      return (bakTs ?? 0) > (currentTs[id] ?? 0);
+    }
+
+    // Decode all winning incoming proxies in iteration order.
+    final winningDecoded = <String, SshProxy>{};
+    for (final entry in proxies.entries) {
+      if (_isInternalStoreKey(entry.key) || entry.value is! Map) continue;
+      if (!wins(entry.key)) continue;
+      final json = Map<String, dynamic>.from(entry.value as Map);
+      json['id'] ??= entry.key;
+      final decoded = Stores.sshProxy.fromJson(json);
+      if (decoded != null) winningDecoded[entry.key] = decoded;
+    }
+    if (winningDecoded.isEmpty) return;
+
+    final deletingIds = <String>{};
+    final blockedNames = <String>{};
+    for (final local in localById.values) {
+      if (winningDecoded.containsKey(local.id)) continue;
+      final deleted =
+          !proxies.containsKey(local.id) &&
+          incomingTs[local.id] is int &&
+          wins(local.id);
+      if (deleted) {
+        deletingIds.add(local.id);
+      } else {
+        blockedNames.add(local.name);
+      }
+    }
+
+    // If two winning entries in the backup claim the same target name, only
+    // the first can succeed in merge; later duplicates stay blocked at their
+    // current local names.
+    final movable = <String, SshProxy>{};
+    final claimedTargetNames = <String>{};
+    for (final entry in winningDecoded.entries) {
+      if (claimedTargetNames.add(entry.value.name)) {
+        movable[entry.key] = entry.value;
+      } else {
+        final local = localById[entry.key];
+        if (local != null) blockedNames.add(local.name);
+      }
+    }
+
+    // Fixed-point pruning: a row targeting a blocked name cannot move, so its
+    // own current local name remains blocked for anything upstream of it.
+    var changed = true;
+    while (changed) {
+      changed = false;
+      final toRemove = <String>[];
+      for (final entry in movable.entries) {
+        if (blockedNames.contains(entry.value.name)) {
+          toRemove.add(entry.key);
+        }
+      }
+      for (final id in toRemove) {
+        movable.remove(id);
+        final local = localById[id];
+        if (local != null && blockedNames.add(local.name)) {
+          changed = true;
+        }
+      }
+    }
+    if (movable.isEmpty) return;
+
+    final existingNames = {for (final p in localById.values) p.name};
+    var seq = 0;
+    void park(String id) {
+      String tmpName;
+      do {
+        tmpName = '__sb_restore_tmp_${id}_${seq++}';
+      } while (existingNames.contains(tmpName));
+      existingNames.add(tmpName);
+      Stores.sshProxy.db.execute(
+        'UPDATE ssh_proxy SET name = ? WHERE id = ?;',
+        [tmpName, id],
+      );
+    }
+
+    for (final entry in movable.entries) {
+      final local = localById[entry.key];
+      if (local == null || entry.value.name == local.name) continue;
+      final claimedByOther = movable.entries.any(
+        (other) => other.key != entry.key && other.value.name == local.name,
+      );
+      if (claimedByOther) park(entry.key);
+    }
+    for (final id in deletingIds) {
+      final local = localById[id]!;
+      final claimedByMovable = movable.values.any((p) => p.name == local.name);
+      if (claimedByMovable) park(id);
+    }
   }
 
   /// Backup id -> local id, for the records of [store] whose name already

@@ -433,6 +433,15 @@ abstract class EntityStore<T extends Object> {
             }
           }
           db.execute('DELETE FROM $table WHERE $idColumn = ?;', [id]);
+          if (table == 'server') {
+            try {
+              db.execute('DELETE FROM sync_state WHERE k = ?;', [
+                'pending_link:server_proxy:$id',
+              ]);
+            } on SqliteException {
+              // Older migration fixtures may not have `sync_state` yet.
+            }
+          }
           if (table == 'private_key') {
             db.execute(
               'UPDATE server SET ssh_key_id = ('

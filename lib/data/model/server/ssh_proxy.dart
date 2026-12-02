@@ -160,7 +160,10 @@ class SshProxy {
     var authorityEnd = raw.length;
     for (var i = authorityStart; i < raw.length; i++) {
       final ch = raw.codeUnitAt(i);
-      if (ch == 0x2F /* / */ || ch == 0x3F /* ? */ || ch == 0x23 /* # */) {
+      if (ch == 0x2F /* / */ ||
+          ch == 0x5C /* \ */ ||
+          ch == 0x3F /* ? */ ||
+          ch == 0x23 /* # */) {
         authorityEnd = i;
         break;
       }

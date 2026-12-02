@@ -83,29 +83,20 @@ final class CheckUpdateTile extends StatelessWidget {
 final class UpdateIntervalTile extends StatelessWidget {
   const UpdateIntervalTile({super.key});
 
+  static const _values = [0, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
   static String _display(int val) =>
       val == 0 ? libL10n.manual : '$val ${l10n.second}';
 
   @override
   Widget build(BuildContext context) {
-    final label = l10n.updateServerStatusInterval;
-    final prop = Stores.setting.serverStatusUpdateInterval;
-    return ListTile(
-      leading: const Icon(Icons.timer_outlined),
-      title: Text(label),
-      onTap: () async {
-        final val = await context.showPickSingleSheet(
-          title: label,
-          items: [0, for (var i = 2; i <= 10; i++) i],
-          initial: prop.fetch(),
-          display: _display,
-        );
-        if (val != null) prop.put(val);
-      },
-      trailing: ValBuilder(
-        listenable: prop.listenable(),
-        builder: (val) => Text(_display(val), style: UIs.text15),
-      ),
+    return SettingsIntSliderTile(
+      icon: Icons.timer_outlined,
+      label: l10n.updateServerStatusInterval,
+      prop: Stores.setting.serverStatusUpdateInterval,
+      values: _values,
+      presets: const [0, 3, 5, 10],
+      format: _display,
     );
   }
 }
@@ -230,7 +221,6 @@ final class _SettingsSliderTileState extends State<SettingsSliderTile> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final rawDivisions = widget.step == null || widget.step! <= 0
         ? null
         : ((widget.max - widget.min) / widget.step!).round();
@@ -243,92 +233,251 @@ final class _SettingsSliderTileState extends State<SettingsSliderTile> {
       builder: (stored) {
         final shown = _dragging ?? stored;
         final sliderVal = shown.clamp(widget.min, widget.max);
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(13, 9, 13, 9),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+        return _SliderTileChrome(
+          icon: widget.icon,
+          label: widget.label,
+          tip: widget.tip,
+          valueText: widget.format(shown),
+          onTapValue: () => _openExactDialog(stored),
+          sliderValue: sliderVal,
+          min: widget.min,
+          max: widget.max,
+          divisions: divisions,
+          onChanged: (v) => setState(() => _dragging = _snap(v)),
+          onChangeEnd: (v) {
+            final next = _snap(v);
+            setState(() => _dragging = null);
+            _commit(next);
+          },
+          presets: [
+            for (final preset in widget.presets)
+              (
+                label: widget.format(preset),
+                selected: (shown - preset).abs() < 0.001,
+                onTap: () {
+                  setState(() => _dragging = null);
+                  _commit(preset);
+                },
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Inline discrete integer slider with live formatted value, quick presets,
+/// and tap-to-pick sheet fallback (e.g. update interval, max retries).
+final class SettingsIntSliderTile extends StatefulWidget {
+  const SettingsIntSliderTile({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.prop,
+    required this.values,
+    required this.format,
+    this.tip,
+    this.presets = const [],
+    this.onCommitted,
+  }) : assert(values.length >= 2);
+
+  final IconData icon;
+  final String label;
+  final String? tip;
+  final SqlitePropDefault<int> prop;
+  final List<int> values;
+  final String Function(int value) format;
+  final List<int> presets;
+  final ValueChanged<int>? onCommitted;
+
+  @override
+  State<SettingsIntSliderTile> createState() => _SettingsIntSliderTileState();
+}
+
+final class _SettingsIntSliderTileState extends State<SettingsIntSliderTile> {
+  int? _dragging;
+
+  int _indexFor(int value) {
+    final exact = widget.values.indexOf(value);
+    if (exact != -1) return exact;
+    var bestIdx = 0;
+    var bestDist = (widget.values.first - value).abs();
+    for (var i = 1; i < widget.values.length; i++) {
+      final dist = (widget.values[i] - value).abs();
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
+  int _valueAt(double sliderPos) {
+    final idx = sliderPos.round().clamp(0, widget.values.length - 1);
+    return widget.values[idx];
+  }
+
+  void _commit(int value) {
+    widget.prop.put(value);
+    widget.onCommitted?.call(value);
+  }
+
+  Future<void> _openPicker(int current) async {
+    final selected = await context.showPickSingleSheet(
+      title: widget.label,
+      items: widget.values,
+      initial: current,
+      display: widget.format,
+    );
+    if (selected != null) _commit(selected);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maxIdx = (widget.values.length - 1).toDouble();
+    return ValBuilder(
+      listenable: widget.prop.listenable(),
+      builder: (stored) {
+        final shown = _dragging ?? stored;
+        final sliderIdx = _indexFor(shown).toDouble();
+        return _SliderTileChrome(
+          icon: widget.icon,
+          label: widget.label,
+          tip: widget.tip,
+          valueText: widget.format(shown),
+          onTapValue: () => _openPicker(stored),
+          sliderValue: sliderIdx,
+          min: 0,
+          max: maxIdx,
+          divisions: widget.values.length - 1,
+          onChanged: (v) => setState(() => _dragging = _valueAt(v)),
+          onChangeEnd: (v) {
+            final next = _valueAt(v);
+            setState(() => _dragging = null);
+            _commit(next);
+          },
+          presets: [
+            for (final preset in widget.presets)
+              (
+                label: widget.format(preset),
+                selected: shown == preset,
+                onTap: () {
+                  setState(() => _dragging = null);
+                  _commit(preset);
+                },
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+final class _SliderTileChrome extends StatelessWidget {
+  const _SliderTileChrome({
+    required this.icon,
+    required this.label,
+    required this.tip,
+    required this.valueText,
+    required this.onTapValue,
+    required this.sliderValue,
+    required this.min,
+    required this.max,
+    required this.divisions,
+    required this.onChanged,
+    required this.onChangeEnd,
+    required this.presets,
+  });
+
+  final IconData icon;
+  final String label;
+  final String? tip;
+  final String valueText;
+  final VoidCallback onTapValue;
+  final double sliderValue;
+  final double min;
+  final double max;
+  final int? divisions;
+  final ValueChanged<double> onChanged;
+  final ValueChanged<double> onChangeEnd;
+  final List<({String label, bool selected, VoidCallback onTap})> presets;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(13, 9, 13, 9),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Icon(widget.icon, size: 22),
-                  const SizedBox(width: 11),
-                  Expanded(
-                    child: widget.tip == null
-                        ? Text(widget.label, style: UIs.text15)
-                        : TipText(widget.label, widget.tip!),
-                  ),
-                  Semantics(
-                    button: true,
-                    label: '${widget.label}: ${widget.format(shown)}',
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(6),
-                      onTap: () => _openExactDialog(stored),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        child: Text(
-                          widget.format(shown),
-                          style: UIs.text15.copyWith(
-                            color: scheme.primary,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
+              Icon(icon, size: 22),
+              const SizedBox(width: 11),
+              Expanded(
+                child: tip == null
+                    ? Text(label, style: UIs.text15)
+                    : TipText(label, tip!),
+              ),
+              Semantics(
+                button: true,
+                label: '$label: $valueText',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: onTapValue,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    child: Text(
+                      valueText,
+                      style: UIs.text15.copyWith(
+                        color: scheme.primary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),
-                ],
-              ),
-              Padding(
-                padding: const EdgeInsets.only(left: 26),
-                child: SliderTheme(
-                  data: SliderTheme.of(context).copyWith(
-                    trackHeight: 3,
-                    thumbShape: const RoundSliderThumbShape(
-                      enabledThumbRadius: 7,
-                    ),
-                    overlayShape: const RoundSliderOverlayShape(
-                      overlayRadius: 15,
-                    ),
-                  ),
-                  child: Slider(
-                    value: sliderVal,
-                    min: widget.min,
-                    max: widget.max,
-                    divisions: divisions,
-                    onChanged: (v) => setState(() => _dragging = _snap(v)),
-                    onChangeEnd: (v) {
-                      final next = _snap(v);
-                      setState(() => _dragging = null);
-                      _commit(next);
-                    },
-                  ),
                 ),
               ),
-              if (widget.presets.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(left: 33, top: 2),
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      for (final preset in widget.presets)
-                        _PresetChip(
-                          label: widget.format(preset),
-                          selected: (shown - preset).abs() < 0.001,
-                          onTap: () {
-                            setState(() => _dragging = null);
-                            _commit(preset);
-                          },
-                        ),
-                    ],
-                  ),
-                ),
             ],
           ),
-        );
-      },
+          Padding(
+            padding: const EdgeInsets.only(left: 26),
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 3,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 15),
+              ),
+              child: Slider(
+                value: sliderValue,
+                min: min,
+                max: max,
+                divisions: divisions,
+                onChanged: onChanged,
+                onChangeEnd: onChangeEnd,
+              ),
+            ),
+          ),
+          if (presets.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 33, top: 2),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final preset in presets)
+                    _PresetChip(
+                      label: preset.label,
+                      selected: preset.selected,
+                      onTap: preset.onTap,
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

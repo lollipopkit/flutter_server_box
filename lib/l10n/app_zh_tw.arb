@@ -2158,5 +2158,7 @@
   "shareOmittedMissingProxy": "SSH 代理，因為目前裝置的代理清單中不存在該紀錄。",
   "settingsCredentials": "連線與憑證",
   "tray": "托盤",
-  "appleWatchApp": "手錶應用"
+  "appleWatchApp": "手錶應用",
+  "settingsGroupPreferences": "偏好設定",
+  "settingsGroupDataAbout": "資料與關於"
 }

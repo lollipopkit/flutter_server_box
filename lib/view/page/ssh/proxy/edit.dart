@@ -39,6 +39,7 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
   final _type = ValueNotifier<SshProxyType>(SshProxyType.socks5);
 
   var _lastHostLen = 0;
+  (SshProxyType, String, int?)? _credEndpoint;
 
   late final _notifier = ref.read(sshProxyProvider.notifier);
 
@@ -60,6 +61,11 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
     _portCtrl.text = '${existing.port}';
     _userCtrl.text = existing.user ?? '';
     _pwdCtrl.text = existing.pwd ?? '';
+    _credEndpoint = (
+      existing.type,
+      SshProxy.stripBrackets(existing.host).toLowerCase(),
+      existing.port,
+    );
   }
 
   @override
@@ -150,6 +156,7 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
               label: libL10n.user,
               icon: Icons.person_outline,
               suggestion: false,
+              onChanged: (_) => _syncCredEndpoint(),
             ),
             Input(
               controller: _pwdCtrl,
@@ -160,6 +167,7 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
                   ? AppAuth.confirm
                   : null,
               suggestion: false,
+              onChanged: (_) => _syncCredEndpoint(),
               onSubmitted: (_) => _onSave(),
             ),
             const SizedBox(height: 17),
@@ -202,15 +210,36 @@ extension on _SshProxyEditPageState {
     }
   }
 
+  void _syncCredEndpoint() {
+    final host = SshProxy.stripBrackets(_hostCtrl.text).toLowerCase();
+    if (host.isEmpty) return;
+    _credEndpoint = (
+      _type.value,
+      host,
+      int.tryParse(_portCtrl.text.trim()),
+    );
+  }
+
   bool _applyUriIfValid(String value) {
     final parsed = SshProxy.tryParseUri(value);
     if (parsed == null) return false;
+    final nextEndpoint = (parsed.type, parsed.host.toLowerCase(), parsed.port);
+    final endpointChanged =
+        _credEndpoint != null && _credEndpoint != nextEndpoint;
     _type.value = parsed.type;
     _hostCtrl.text = parsed.host;
     _lastHostLen = parsed.host.length;
     _portCtrl.text = '${parsed.port}';
-    if (parsed.user != null) _userCtrl.text = parsed.user!;
-    if (parsed.pwd != null) _pwdCtrl.text = parsed.pwd!;
+    if (endpointChanged) {
+      // Replacing the target endpoint replaces both credentials so secrets
+      // belonging to a previous proxy cannot leak onto a different host.
+      _userCtrl.text = parsed.user ?? '';
+      _pwdCtrl.text = parsed.pwd ?? '';
+    } else {
+      if (parsed.user != null) _userCtrl.text = parsed.user!;
+      if (parsed.pwd != null) _pwdCtrl.text = parsed.pwd!;
+    }
+    _credEndpoint = nextEndpoint;
     if (_nameCtrl.text.trim().isEmpty) {
       _nameCtrl.text = parsed.host;
     }

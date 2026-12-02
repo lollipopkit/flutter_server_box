@@ -13168,6 +13168,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Watch app'**
   String get appleWatchApp;
+
+  /// No description provided for @settingsGroupPreferences.
+  ///
+  /// In en, this message translates to:
+  /// **'Preferences'**
+  String get settingsGroupPreferences;
+
+  /// No description provided for @settingsGroupDataAbout.
+  ///
+  /// In en, this message translates to:
+  /// **'Data & About'**
+  String get settingsGroupDataAbout;
 }
 
 class _AppLocalizationsDelegate

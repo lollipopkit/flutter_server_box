@@ -9520,5 +9520,7 @@
   "moshUseSsh": "Use SSH",
   "moshServerNotFound": "mosh-server was not found on the server.",
   "moshUdpTimeout": "UDP handshake timed out. Ensure UDP ports 60000–61000 are open.",
-  "appleWatchApp": "Watch app"
+  "appleWatchApp": "Watch app",
+  "settingsGroupPreferences": "Preferences",
+  "settingsGroupDataAbout": "Data & About"
 }

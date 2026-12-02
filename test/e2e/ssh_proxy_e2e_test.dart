@@ -278,11 +278,21 @@ class _LocalForwardingProxy {
     Socket client,
     Socket upstream,
   ) async {
+    unawaited(client.done.catchError((_) {}));
     unawaited(upstream.done.catchError((_) {}));
     final c2uDone = Completer<void>();
     final u2cDone = Completer<void>();
     void finish(Completer<void> c) {
       if (!c.isCompleted) c.complete();
+    }
+
+    Future<void> flushAndClose(Socket sink) async {
+      try {
+        await sink.flush().timeout(const Duration(seconds: 2));
+        await sink.close().timeout(const Duration(seconds: 2));
+      } catch (_) {
+        sink.destroy();
+      }
     }
 
     final c2u = clientToUpstream.listen(
@@ -292,8 +302,7 @@ class _LocalForwardingProxy {
         finish(c2uDone);
       },
       onDone: () {
-        unawaited(upstream.close().catchError((_) {}));
-        finish(c2uDone);
+        unawaited(flushAndClose(upstream).whenComplete(() => finish(c2uDone)));
       },
     );
     final u2c = upstream.listen(
@@ -303,8 +312,7 @@ class _LocalForwardingProxy {
         finish(u2cDone);
       },
       onDone: () {
-        unawaited(client.close().catchError((_) {}));
-        finish(u2cDone);
+        unawaited(flushAndClose(client).whenComplete(() => finish(u2cDone)));
       },
     );
     try {
@@ -865,6 +873,60 @@ void main() {
         ),
       );
       expect(missingKey, isNull);
+    });
+
+    test('jump failover advances past a candidate whose proxy is missing', () async {
+      final goodProxy = SshProxy(
+        id: 'p-jump-ok',
+        name: 'jump-ok',
+        type: SshProxyType.socks5,
+        host: '127.0.0.1',
+        port: socks5NoAuth.port,
+      );
+      final brokenJump = Spi(
+        id: 'j-missing-proxy',
+        name: 'broken-jump',
+        ssh: SshCredential(
+          ip: '127.0.0.1',
+          port: sshd.port,
+          user: sshd.user,
+          keyId: 'k1',
+          proxyId: 'missing-proxy-id',
+        ),
+      );
+      final healthyJump = Spi(
+        id: 'j-healthy-proxy',
+        name: 'healthy-jump',
+        ssh: SshCredential(
+          ip: '127.0.0.1',
+          port: sshd.port,
+          user: sshd.user,
+          keyId: 'k1',
+          proxyId: goodProxy.id,
+        ),
+      );
+      final target = Spi(
+        id: 't-failover-missing',
+        name: 'target',
+        ssh: SshCredential(
+          ip: 'localhost',
+          port: sshd.port,
+          user: sshd.user,
+          keyId: 'k1',
+          jumpIds: const ['j-missing-proxy', 'j-healthy-proxy'],
+        ),
+      );
+
+      final out = await runCommandVia(
+        spi: target,
+        jumpSpisById: {
+          brokenJump.id: brokenJump,
+          healthyJump.id: healthyJump,
+        },
+        proxiesById: {goodProxy.id: goodProxy},
+        command: 'echo failover-ok',
+      );
+      expect(out, 'failover-ok');
     });
   });
 }

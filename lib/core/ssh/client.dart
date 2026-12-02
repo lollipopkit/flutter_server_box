@@ -636,8 +636,8 @@ final _authFailurePattern = RegExp(
   r'|permission denied|access denied|sshauth\w*',
 );
 
-final _httpProxy5xxPattern = RegExp(
-  r'http proxy connect failed:\s*http/1\.[01]\s+5\d{2}\b',
+final _httpProxyStatusPattern = RegExp(
+  r'http proxy connect failed:\s*http/1\.[01]\s+(\d{3})\b',
 );
 
 bool isJumpFailoverError(Object error) {
@@ -656,9 +656,17 @@ bool isJumpFailoverError(Object error) {
     return false;
   }
   final errStr = error.toString().toLowerCase();
-  // A 5xx HTTP proxy CONNECT response is a proxy-side fault, not an auth
-  // failure, regardless of reason-phrase wording.
-  if (_httpProxy5xxPattern.hasMatch(errStr)) {
+  final httpMatch = _httpProxyStatusPattern.firstMatch(errStr);
+  if (httpMatch != null) {
+    final code = int.parse(httpMatch.group(1)!);
+    // 5xx is a proxy-side fault regardless of reason-phrase wording.
+    if (code >= 500 && code <= 599) return true;
+    // 401/403/407 are auth/authorization denials even without a reason phrase.
+    if (code == 401 || code == 403 || code == 407) return false;
+  }
+  // A missing proxy on a jump candidate is a route fault regardless of whether
+  // the jump server's name contains words like "auth".
+  if (errStr.contains('ssh proxy not found')) {
     return true;
   }
   // Exclude genuine authentication failures (including "too many

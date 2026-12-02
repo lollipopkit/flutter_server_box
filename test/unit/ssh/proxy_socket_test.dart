@@ -665,6 +665,21 @@ void main() {
         expect(omittedHttpPort, isNotNull);
         expect(omittedHttpPort!.port, 8080);
 
+        // Authority scan stops at backslash just like Uri.tryParse.
+        final backslashOmitted = SshProxy.tryParseUri(
+          r'http://proxy.example.com\path:9999',
+        );
+        expect(backslashOmitted, isNotNull);
+        expect(backslashOmitted!.host, 'proxy.example.com');
+        expect(backslashOmitted.port, 8080);
+
+        final backslashExplicit80 = SshProxy.tryParseUri(
+          r'http://proxy.example.com:80\path:9999',
+        );
+        expect(backslashExplicit80, isNotNull);
+        expect(backslashExplicit80!.host, 'proxy.example.com');
+        expect(backslashExplicit80.port, 80);
+
         expect(SshProxy.tryParseUri('socks5://proxy.example.com:0'), isNull);
         expect(SshProxy.tryParseUri('http://proxy.example.com:0'), isNull);
         expect(SshProxy.tryParseUri('socks5://[::1]:0'), isNull);
@@ -760,8 +775,18 @@ void main() {
                   'HTTP/1.1 407 Proxy Authentication Required\r\n\r\n',
                 ),
               );
+            } else if (n == 3) {
+              // A single 9 KiB interim header + short final 200 stays within 16 KiB.
+              final bigHeader = 'X-Pad: ${'a' * 9000}\r\n';
+              client.add(
+                utf8.encode(
+                  'HTTP/1.1 103 Early Hints\r\n$bigHeader\r\n'
+                  'HTTP/1.1 200 OK\r\n\r\n'
+                  'SSH-2.0-single-9k\r\n',
+                ),
+              );
             } else {
-              // Total interim + final header bytes exceed 16 KiB budget.
+              // Two 9 KiB interim headers exceed the shared 16 KiB budget.
               final bigHeader = 'X-Pad: ${'a' * 9000}\r\n';
               client.add(
                 utf8.encode(
@@ -804,10 +829,27 @@ void main() {
           throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
         );
 
+        final sockSingle9k = await ProxySocket.connect(
+          proxy: proxy,
+          host: '10.0.0.1',
+          port: 22,
+        );
+        addTearDown(sockSingle9k.destroy);
+        expect(
+          await _readBanner(sockSingle9k.stream, 'SSH-2.0-single-9k\r\n'),
+          'SSH-2.0-single-9k\r\n',
+        );
+
         await expectLater(
           ProxySocket.connect(proxy: proxy, host: '10.0.0.1', port: 22),
           throwsA(
-            isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.connect),
+            isA<SSHErr>()
+                .having((e) => e.type, 'type', SSHErrType.connect)
+                .having(
+                  (e) => e.message,
+                  'message',
+                  contains('response header exceeded'),
+                ),
           ),
         );
       },

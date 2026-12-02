@@ -452,24 +452,13 @@ extension ServerSettingEntries on AppSettingsHost {
     final label = l10n.maxRetryCount;
     return SettingsRow(
       label,
-      () => ValBuilder(
-        listenable: setting.maxRetryCount.listenable(),
-        builder: (val) => ListTile(
-          leading: const Icon(Icons.replay),
-          title: Text(label),
-          onTap: () async {
-            final selected = await context.showPickSingleSheet(
-              title: label,
-              items: List.generate(10, (index) => index),
-              display: (p0) => '$p0 ${l10n.times}',
-              initial: val,
-            );
-            if (selected != null) {
-              setting.maxRetryCount.put(selected);
-            }
-          },
-          trailing: Text('$val ${l10n.times}', style: UIs.text15),
-        ),
+      () => SettingsIntSliderTile(
+        icon: Icons.replay,
+        label: label,
+        prop: setting.maxRetryCount,
+        values: const [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+        presets: const [0, 2, 5, 9],
+        format: (v) => '$v ${l10n.times}',
       ),
     );
   }

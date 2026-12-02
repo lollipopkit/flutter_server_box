@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
 import 'package:server_box/data/model/server/custom.dart';
@@ -21,6 +23,10 @@ import 'package:sqlite3/sqlite3.dart';
 /// [readAll] reads each child table once and groups in Dart, so the cost is
 /// the number of tables rather than the number of servers.
 class ServerStore extends EntityStore<Spi> {
+  /// Prefix in `sync_state` for servers whose synced `ssh.proxyId` arrived
+  /// before the referenced `ssh_proxy` row (or its alias) existed locally.
+  static const pendingProxySyncPrefix = 'pending_link:server_proxy:';
+
   ServerStore({
     this._portForwards,
     this._remoteDesktops,
@@ -99,6 +105,7 @@ class ServerStore extends EntityStore<Spi> {
       'key',
       'value',
     );
+    final pendingProxies = _pendingProxies();
 
     return [
       for (final row in rows)
@@ -110,8 +117,82 @@ class ServerStore extends EntityStore<Spi> {
           identityFiles: identityFiles[row['id']],
           keyIds: keys[row['id']],
           envs: envs[row['id']],
+          pendingProxyId: pendingProxies[row['id']],
         ),
     ];
+  }
+
+  /// Pending synced `ssh.proxyId` per server id. Surfaced on [Spi.ssh] so an
+  /// unresolved proxy reference fails closed with a missing-proxy error rather
+  /// than silently falling back to a direct SSH connection.
+  Map<String, String> _pendingProxies() {
+    final ResultSet rows;
+    try {
+      rows = db.select(
+        'SELECT k, v FROM sync_state WHERE substr(k, 1, ?) = ?;',
+        [pendingProxySyncPrefix.length, pendingProxySyncPrefix],
+      );
+    } on SqliteException {
+      return const {};
+    }
+    if (rows.isEmpty) return const {};
+    final out = <String, String>{};
+    for (final row in rows) {
+      final key = row['k'] as String;
+      final serverId = key.substring(pendingProxySyncPrefix.length);
+      try {
+        final decoded = jsonDecode(row['v'] as String);
+        if (decoded is Map) {
+          final proxyId = decoded['proxyId'];
+          if (proxyId is String && proxyId.isNotEmpty) {
+            out[serverId] = proxyId;
+          }
+        }
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  String? _pendingProxyIdOf(String serverId) {
+    try {
+      final row = db
+          .select('SELECT v FROM sync_state WHERE k = ?;', [
+            '$pendingProxySyncPrefix$serverId',
+          ])
+          .firstOrNull;
+      if (row == null) return null;
+      final decoded = jsonDecode(row['v'] as String);
+      if (decoded is Map) {
+        final proxyId = decoded['proxyId'];
+        if (proxyId is String && proxyId.isNotEmpty) return proxyId;
+      }
+    } on SqliteException {
+      return null;
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
+  void _clearPendingProxy(String serverId) {
+    try {
+      db.execute('DELETE FROM sync_state WHERE k = ?;', [
+        '$pendingProxySyncPrefix$serverId',
+      ]);
+    } on SqliteException {
+      // Older migration fixtures may not have `sync_state` yet.
+    }
+  }
+
+  void _clearAllPendingProxies() {
+    try {
+      db.execute('DELETE FROM sync_state WHERE substr(k, 1, ?) = ?;', [
+        pendingProxySyncPrefix.length,
+        pendingProxySyncPrefix,
+      ]);
+    } on SqliteException {
+      // Older migration fixtures may not have `sync_state` yet.
+    }
   }
 
   Map<String, List<String>> _group(String sql, String column) {
@@ -139,6 +220,7 @@ class ServerStore extends EntityStore<Spi> {
     List<String>? identityFiles,
     List<String>? keyIds,
     Map<String, String>? envs,
+    String? pendingProxyId,
   }) {
     final sshIp = row['ssh_ip'] as String?;
     final monitorAddr = row['monitor_addr'] as String?;
@@ -163,7 +245,7 @@ class ServerStore extends EntityStore<Spi> {
               keyIds: keyIds,
               identityFiles: identityFiles,
               alterUrl: row['ssh_alter_url'] as String?,
-              proxyId: row['ssh_proxy_id'] as String?,
+              proxyId: (row['ssh_proxy_id'] as String?) ?? pendingProxyId,
               proxyCommand: row['ssh_proxy_command'] as String?,
               identityAgent: row['ssh_identity_agent'] as String?,
               forwardAgent: (row['ssh_forward_agent'] as int? ?? 0) == 1,
@@ -472,23 +554,49 @@ class ServerStore extends EntityStore<Spi> {
     String? resolvedProxyId = rawProxyId == null || rawProxyId.isEmpty
         ? null
         : rawProxyId;
-    if (!strict && resolvedProxyId != null) {
-      final enforceFk =
-          (db.select('PRAGMA foreign_keys;').firstOrNull?['foreign_keys']
-                  as int? ??
-              0) !=
-          0;
-      if (enforceFk &&
-          db.select('SELECT 1 FROM ssh_proxy WHERE id = ?;', [
-            resolvedProxyId,
-          ]).isEmpty) {
-        resolvedProxyId = null;
+    final existingPending = _pendingProxyIdOf(item.id);
+    var keepPending = false;
+    if (resolvedProxyId != null) {
+      final proxyExists = db.select('SELECT 1 FROM ssh_proxy WHERE id = ?;', [
+        resolvedProxyId,
+      ]).isNotEmpty;
+      if (!proxyExists) {
+        if (strict) {
+          // Preserve an already-pending synced proxy across unrelated local
+          // edits (tags, Monitor certs, etc.) instead of failing FK, while
+          // still rejecting any other invalid proxyId via SQLite FK.
+          if (existingPending != null && resolvedProxyId == existingPending) {
+            resolvedProxyId = null;
+            keepPending = true;
+          }
+        } else {
+          final enforceFk =
+              (db.select('PRAGMA foreign_keys;').firstOrNull?['foreign_keys']
+                      as int? ??
+                  0) !=
+              0;
+          if (enforceFk) {
+            keepPending =
+                existingPending != null && resolvedProxyId == existingPending;
+            resolvedProxyId = null;
+          }
+        }
       }
     }
     db.execute('UPDATE server SET ssh_proxy_id = ? WHERE id = ?;', [
       resolvedProxyId,
       item.id,
     ]);
+    if (!keepPending) {
+      _clearPendingProxy(item.id);
+    }
+  }
+
+  @override
+  Future<bool> clear() async {
+    final result = await super.clear();
+    _clearAllPendingProxies();
+    return result;
   }
 
   @override
@@ -564,6 +672,7 @@ class ServerStore extends EntityStore<Spi> {
         id,
       ]);
       db.execute('DELETE FROM $table WHERE $idColumn = ?;', [id]);
+      _clearPendingProxy(id);
       synced.tombstone(id, at: at);
     });
     if (!notify) return;
@@ -695,6 +804,7 @@ class ServerStore extends EntityStore<Spi> {
         }
 
         db.execute('DELETE FROM server WHERE id = ?;', [old.id]);
+        _clearPendingProxy(old.id);
         synced.tombstone(old.id, at: at);
         synced.stamp(replacement.id, at: at);
       });

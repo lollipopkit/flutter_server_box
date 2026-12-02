@@ -6,6 +6,7 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/benchmark.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/picked_files.dart';
+import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/store_reload.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_skills.dart';
@@ -280,7 +281,7 @@ final class EntityRecords implements SyncTableRecords {
     ['alias:$c:$id', local],
   );
 
-  static const _pendingServerProxyPrefix = 'pending_link:server_proxy:';
+  static const _pendingServerProxyPrefix = ServerStore.pendingProxySyncPrefix;
 
   /// Resolves a synced server's `ssh.proxyId` through any recorded `ssh_proxy`
   /// alias before [ServerStore.writeLinks] runs. If the proxy has not arrived
@@ -302,24 +303,11 @@ final class EntityRecords implements SyncTableRecords {
       if (mappedId == rawProxyId) return spi;
       return spi.copyWith(ssh: spi.ssh!.copyWith(proxyId: () => mappedId));
     }
-    final currentStamp = SyncRecorder.stampsOf([
-      (Stores.server.table, spi.id),
-    ])[(Stores.server.table, spi.id)];
-    final serverMeta = Stores.server.db.select(
-      'SELECT rev, updated_at FROM server WHERE id = ?;',
-      [spi.id],
-    ).firstOrNull;
     SqliteDb.instance.execute(
       'INSERT INTO sync_state (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v;',
       [
         '$_pendingServerProxyPrefix${spi.id}',
-        jsonEncode({
-          'proxyId': rawProxyId,
-          'h': currentStamp ?? serverStamp,
-          'hasStamp': currentStamp != null,
-          'rev': serverMeta?['rev'],
-          'updatedAt': serverMeta?['updated_at'],
-        }),
+        jsonEncode({'proxyId': rawProxyId}),
       ],
     );
     return spi;
@@ -345,10 +333,6 @@ final class EntityRecords implements SyncTableRecords {
       final key = row['k'] as String;
       final serverId = key.substring(_pendingServerProxyPrefix.length);
       final String? pendingProxyId;
-      final String? pendingStamp;
-      final bool hadStamp;
-      final Object? pendingRev;
-      final Object? pendingUpdatedAt;
       try {
         final decoded = jsonDecode(row['v'] as String);
         if (decoded is! Map) {
@@ -356,10 +340,6 @@ final class EntityRecords implements SyncTableRecords {
           continue;
         }
         pendingProxyId = decoded['proxyId'] as String?;
-        pendingStamp = decoded['h'] as String?;
-        hadStamp = decoded['hasStamp'] == true;
-        pendingRev = decoded['rev'];
-        pendingUpdatedAt = decoded['updatedAt'];
       } catch (_) {
         _clearPendingServerProxy(serverId);
         continue;
@@ -377,24 +357,14 @@ final class EntityRecords implements SyncTableRecords {
       if (!proxyExists) continue;
 
       final serverRows = Stores.server.db.select(
-        'SELECT ssh_proxy_id, rev, updated_at FROM server WHERE id = ?;',
+        'SELECT ssh_proxy_id FROM server WHERE id = ?;',
         [serverId],
       );
       if (serverRows.isEmpty) {
         _clearPendingServerProxy(serverId);
         continue;
       }
-      final serverRow = serverRows.single;
-      final currentStamp = SyncRecorder.stampsOf([
-        (Stores.server.table, serverId),
-      ])[(Stores.server.table, serverId)];
-      final unchangedStamp = hadStamp
-          ? currentStamp == pendingStamp
-          : (currentStamp == null || currentStamp == pendingStamp);
-      final unchangedRow =
-          serverRow['rev'] == pendingRev &&
-          serverRow['updated_at'] == pendingUpdatedAt;
-      if (serverRow['ssh_proxy_id'] == null && unchangedStamp && unchangedRow) {
+      if (serverRows.single['ssh_proxy_id'] == null) {
         Stores.server.db.execute(
           'UPDATE server SET ssh_proxy_id = ? WHERE id = ?;',
           [targetId, serverId],

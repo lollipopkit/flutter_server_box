@@ -7761,4 +7761,10 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get appleWatchApp => 'Watch app';
+
+  @override
+  String get settingsGroupPreferences => 'Preferences';
+
+  @override
+  String get settingsGroupDataAbout => 'Data & About';
 }

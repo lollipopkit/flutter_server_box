@@ -2171,5 +2171,7 @@
   "moshUseSsh": "使用 SSH",
   "moshServerNotFound": "服务端未找到 mosh-server。",
   "moshUdpTimeout": "UDP 握手超时，请确认服务端已放行 UDP 60000–61000 端口。",
-  "appleWatchApp": "手表应用"
+  "appleWatchApp": "手表应用",
+  "settingsGroupPreferences": "偏好设置",
+  "settingsGroupDataAbout": "数据与关于"
 }

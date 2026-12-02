@@ -55,6 +55,24 @@ void main() {
         ),
         isTrue,
       );
+      expect(
+        isJumpFailoverError(
+          SSHErr(
+            type: SSHErrType.connect,
+            message: 'SSH proxy not found for bastion: p-missing',
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isJumpFailoverError(
+          SSHErr(
+            type: SSHErrType.connect,
+            message: 'SSH proxy not found for auth-bastion: p-missing',
+          ),
+        ),
+        isTrue,
+      );
     });
 
     test('auth and host key errors do not fail over', () {
@@ -77,6 +95,33 @@ void main() {
           SSHErr(
             type: SSHErrType.connect,
             message: 'HTTP proxy CONNECT failed: HTTP/1.1 401 Unauthorized',
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        isJumpFailoverError(
+          SSHErr(
+            type: SSHErrType.connect,
+            message: 'HTTP proxy CONNECT failed: HTTP/1.1 401',
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        isJumpFailoverError(
+          SSHErr(
+            type: SSHErrType.connect,
+            message: 'HTTP proxy CONNECT failed: HTTP/1.1 403',
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        isJumpFailoverError(
+          SSHErr(
+            type: SSHErrType.connect,
+            message: 'HTTP proxy CONNECT failed: HTTP/1.1 407',
           ),
         ),
         isFalse,
