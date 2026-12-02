@@ -102,13 +102,59 @@ class AppLocalizationsKo extends AppLocalizations {
   String get askAiDeleteConversationTip => '이 기기에서 삭제합니다. 되돌릴 수 없습니다.';
 
   @override
-  String get agentNoHistory => '저장된 전역 에이전트 대화가 없습니다';
+  String get agentNoConversations => 'No saved conversations';
 
   @override
-  String get agentClearHistoryTitle => '전역 에이전트 기록을 지울까요?';
+  String get agentClearTerminalHistoryTitle =>
+      'Clear this terminal\'s conversations?';
 
   @override
-  String get agentClearHistoryTip => '모든 전역 에이전트 대화가 이 기기에서 삭제됩니다.';
+  String get agentClearTerminalHistoryTip =>
+      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
+
+  @override
+  String get agentClearAllHistoryTitle =>
+      'Clear all conversations on this device?';
+
+  @override
+  String get agentClearAllHistoryTip =>
+      'All Agent conversations on this device, including those in each server\'s terminal, will be removed. Cannot be undone.';
+
+  @override
+  String get agentTransfer => 'Import or export';
+
+  @override
+  String get agentExportMarkdown => 'Export as Markdown';
+
+  @override
+  String get agentExportJson => 'Export as JSON';
+
+  @override
+  String get agentExportListMarkdown => 'Export list as Markdown';
+
+  @override
+  String get agentExportListJson => 'Export list as JSON';
+
+  @override
+  String get agentExportAll => 'Export all conversations';
+
+  @override
+  String get agentImport => 'Import conversations';
+
+  @override
+  String get agentImportInvalid =>
+      'This file is not an Agent conversation export.';
+
+  @override
+  String get agentImportNone => 'No new conversations to import.';
+
+  @override
+  String agentImportResult(int imported, int skipped) {
+    return 'Imported $imported. Skipped $skipped that already exist.';
+  }
+
+  @override
+  String get agentSshTerminal => 'Terminal';
 
   @override
   String get agentCommandMayStillRun => '중지한 명령이 서버에서 아직 실행 중일 수 있습니다.';

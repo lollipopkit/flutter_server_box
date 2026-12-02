@@ -116,17 +116,73 @@
   "@askAiDeleteConversationTip": {
     "description": "Help text for the ask AI delete conversation setting or action."
   },
-  "agentNoHistory": "No saved global Agent conversations",
-  "@agentNoHistory": {
-    "description": "User-facing label or message for agent no history."
+  "agentNoConversations": "No saved conversations",
+  "@agentNoConversations": {
+    "description": "Empty-state message shown when the Agent history list has no conversations."
   },
-  "agentClearHistoryTitle": "Clear global Agent history?",
-  "@agentClearHistoryTitle": {
-    "description": "Title shown for the agent clear history dialog or section."
+  "agentClearTerminalHistoryTitle": "Clear this terminal's conversations?",
+  "@agentClearTerminalHistoryTitle": {
+    "description": "Confirmation title when clearing the SSH terminal Agent's chats."
   },
-  "agentClearHistoryTip": "All global Agent conversations will be removed from this device.",
-  "@agentClearHistoryTip": {
-    "description": "Help text for the agent clear history setting or action."
+  "agentClearTerminalHistoryTip": "Conversations in this server's terminal will be removed from this device. Cannot be undone.",
+  "@agentClearTerminalHistoryTip": {
+    "description": "Confirmation body when clearing the SSH terminal Agent's chats."
+  },
+  "agentClearAllHistoryTitle": "Clear all conversations on this device?",
+  "@agentClearAllHistoryTitle": {
+    "description": "Confirmation title when clearing every local Agent chat from the app-wide history."
+  },
+  "agentClearAllHistoryTip": "All Agent conversations on this device, including those in each server's terminal, will be removed. Cannot be undone.",
+  "@agentClearAllHistoryTip": {
+    "description": "Confirmation body when clearing every local Agent chat from the app-wide history."
+  },
+  "agentTransfer": "Import or export",
+  "@agentTransfer": {
+    "description": "Toolbar action that opens import and export of Agent conversations."
+  },
+  "agentExportMarkdown": "Export as Markdown",
+  "@agentExportMarkdown": {
+    "description": "Context menu action: save one conversation as a Markdown file."
+  },
+  "agentExportJson": "Export as JSON",
+  "@agentExportJson": {
+    "description": "Context menu action: save one conversation as a JSON file."
+  },
+  "agentExportListMarkdown": "Export list as Markdown",
+  "@agentExportListMarkdown": {
+    "description": "Export the conversations currently shown in the history list as Markdown."
+  },
+  "agentExportListJson": "Export list as JSON",
+  "@agentExportListJson": {
+    "description": "Export the conversations currently shown in the history list as JSON."
+  },
+  "agentExportAll": "Export all conversations",
+  "@agentExportAll": {
+    "description": "Export every local Agent conversation, including terminal chats, as one JSON file."
+  },
+  "agentImport": "Import conversations",
+  "@agentImport": {
+    "description": "Import Agent conversations from a JSON file previously exported here."
+  },
+  "agentImportInvalid": "This file is not an Agent conversation export.",
+  "@agentImportInvalid": {
+    "description": "Shown when the picked file is not a ServerBox Agent chat archive."
+  },
+  "agentImportNone": "No new conversations to import.",
+  "@agentImportNone": {
+    "description": "Shown when every conversation in the file already exists on this device."
+  },
+  "agentImportResult": "Imported {imported}. Skipped {skipped} that already exist.",
+  "@agentImportResult": {
+    "description": "Result after importing Agent conversations.",
+    "placeholders": {
+      "imported": { "type": "int" },
+      "skipped": { "type": "int" }
+    }
+  },
+  "agentSshTerminal": "Terminal",
+  "@agentSshTerminal": {
+    "description": "Source label on a history row for a chat that belongs to a server's SSH terminal, when the server's name is unknown."
   },
   "agentCommandMayStillRun": "The stopped command may still be running on the server.",
   "agentToolShell": "Shell",

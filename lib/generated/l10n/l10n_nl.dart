@@ -105,14 +105,59 @@ class AppLocalizationsNl extends AppLocalizations {
       'Verwijdert het van dit apparaat. Kan niet ongedaan worden gemaakt.';
 
   @override
-  String get agentNoHistory => 'Geen opgeslagen globale agentgesprekken';
+  String get agentNoConversations => 'No saved conversations';
 
   @override
-  String get agentClearHistoryTitle => 'Globale agentgeschiedenis wissen?';
+  String get agentClearTerminalHistoryTitle =>
+      'Clear this terminal\'s conversations?';
 
   @override
-  String get agentClearHistoryTip =>
-      'Alle globale agentgesprekken worden van dit apparaat verwijderd.';
+  String get agentClearTerminalHistoryTip =>
+      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
+
+  @override
+  String get agentClearAllHistoryTitle =>
+      'Clear all conversations on this device?';
+
+  @override
+  String get agentClearAllHistoryTip =>
+      'All Agent conversations on this device, including those in each server\'s terminal, will be removed. Cannot be undone.';
+
+  @override
+  String get agentTransfer => 'Import or export';
+
+  @override
+  String get agentExportMarkdown => 'Export as Markdown';
+
+  @override
+  String get agentExportJson => 'Export as JSON';
+
+  @override
+  String get agentExportListMarkdown => 'Export list as Markdown';
+
+  @override
+  String get agentExportListJson => 'Export list as JSON';
+
+  @override
+  String get agentExportAll => 'Export all conversations';
+
+  @override
+  String get agentImport => 'Import conversations';
+
+  @override
+  String get agentImportInvalid =>
+      'This file is not an Agent conversation export.';
+
+  @override
+  String get agentImportNone => 'No new conversations to import.';
+
+  @override
+  String agentImportResult(int imported, int skipped) {
+    return 'Imported $imported. Skipped $skipped that already exist.';
+  }
+
+  @override
+  String get agentSshTerminal => 'Terminal';
 
   @override
   String get agentCommandMayStillRun =>

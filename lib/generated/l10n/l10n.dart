@@ -301,23 +301,101 @@ abstract class AppLocalizations {
   /// **'Deletes it from this device. Cannot be undone.'**
   String get askAiDeleteConversationTip;
 
-  /// User-facing label or message for agent no history.
+  /// Empty-state message shown when the Agent history list has no conversations.
   ///
   /// In en, this message translates to:
-  /// **'No saved global Agent conversations'**
-  String get agentNoHistory;
+  /// **'No saved conversations'**
+  String get agentNoConversations;
 
-  /// Title shown for the agent clear history dialog or section.
+  /// Confirmation title when clearing the SSH terminal Agent's chats.
   ///
   /// In en, this message translates to:
-  /// **'Clear global Agent history?'**
-  String get agentClearHistoryTitle;
+  /// **'Clear this terminal\'s conversations?'**
+  String get agentClearTerminalHistoryTitle;
 
-  /// Help text for the agent clear history setting or action.
+  /// Confirmation body when clearing the SSH terminal Agent's chats.
   ///
   /// In en, this message translates to:
-  /// **'All global Agent conversations will be removed from this device.'**
-  String get agentClearHistoryTip;
+  /// **'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.'**
+  String get agentClearTerminalHistoryTip;
+
+  /// Confirmation title when clearing every local Agent chat from the app-wide history.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear all conversations on this device?'**
+  String get agentClearAllHistoryTitle;
+
+  /// Confirmation body when clearing every local Agent chat from the app-wide history.
+  ///
+  /// In en, this message translates to:
+  /// **'All Agent conversations on this device, including those in each server\'s terminal, will be removed. Cannot be undone.'**
+  String get agentClearAllHistoryTip;
+
+  /// Toolbar action that opens import and export of Agent conversations.
+  ///
+  /// In en, this message translates to:
+  /// **'Import or export'**
+  String get agentTransfer;
+
+  /// Context menu action: save one conversation as a Markdown file.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as Markdown'**
+  String get agentExportMarkdown;
+
+  /// Context menu action: save one conversation as a JSON file.
+  ///
+  /// In en, this message translates to:
+  /// **'Export as JSON'**
+  String get agentExportJson;
+
+  /// Export the conversations currently shown in the history list as Markdown.
+  ///
+  /// In en, this message translates to:
+  /// **'Export list as Markdown'**
+  String get agentExportListMarkdown;
+
+  /// Export the conversations currently shown in the history list as JSON.
+  ///
+  /// In en, this message translates to:
+  /// **'Export list as JSON'**
+  String get agentExportListJson;
+
+  /// Export every local Agent conversation, including terminal chats, as one JSON file.
+  ///
+  /// In en, this message translates to:
+  /// **'Export all conversations'**
+  String get agentExportAll;
+
+  /// Import Agent conversations from a JSON file previously exported here.
+  ///
+  /// In en, this message translates to:
+  /// **'Import conversations'**
+  String get agentImport;
+
+  /// Shown when the picked file is not a ServerBox Agent chat archive.
+  ///
+  /// In en, this message translates to:
+  /// **'This file is not an Agent conversation export.'**
+  String get agentImportInvalid;
+
+  /// Shown when every conversation in the file already exists on this device.
+  ///
+  /// In en, this message translates to:
+  /// **'No new conversations to import.'**
+  String get agentImportNone;
+
+  /// Result after importing Agent conversations.
+  ///
+  /// In en, this message translates to:
+  /// **'Imported {imported}. Skipped {skipped} that already exist.'**
+  String agentImportResult(int imported, int skipped);
+
+  /// Source label on a history row for a chat that belongs to a server's SSH terminal, when the server's name is unknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Terminal'**
+  String get agentSshTerminal;
 
   /// No description provided for @agentCommandMayStillRun.
   ///

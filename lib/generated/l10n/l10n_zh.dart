@@ -99,13 +99,55 @@ class AppLocalizationsZh extends AppLocalizations {
   String get askAiDeleteConversationTip => '从本机删除该对话，无法撤销。';
 
   @override
-  String get agentNoHistory => '暂无全局 Agent 对话';
+  String get agentNoConversations => '暂无对话';
 
   @override
-  String get agentClearHistoryTitle => '清空全局 Agent 历史记录？';
+  String get agentClearTerminalHistoryTitle => '清空该终端的对话？';
 
   @override
-  String get agentClearHistoryTip => '此设备上的全部全局 Agent 对话都将被删除。';
+  String get agentClearTerminalHistoryTip => '该服务器终端中的对话将从本机删除，无法撤销。';
+
+  @override
+  String get agentClearAllHistoryTitle => '清空此设备上的全部对话？';
+
+  @override
+  String get agentClearAllHistoryTip =>
+      '此设备上的全部 Agent 对话（包括各服务器终端中的）都将被删除，无法撤销。';
+
+  @override
+  String get agentTransfer => '导入或导出';
+
+  @override
+  String get agentExportMarkdown => '导出为 Markdown';
+
+  @override
+  String get agentExportJson => '导出为 JSON';
+
+  @override
+  String get agentExportListMarkdown => '导出列表为 Markdown';
+
+  @override
+  String get agentExportListJson => '导出列表为 JSON';
+
+  @override
+  String get agentExportAll => '导出全部对话';
+
+  @override
+  String get agentImport => '导入对话';
+
+  @override
+  String get agentImportInvalid => '这个文件不是 Agent 对话导出文件。';
+
+  @override
+  String get agentImportNone => '没有可导入的新对话。';
+
+  @override
+  String agentImportResult(int imported, int skipped) {
+    return '已导入 $imported 条。跳过已存在的 $skipped 条。';
+  }
+
+  @override
+  String get agentSshTerminal => '终端';
 
   @override
   String get agentCommandMayStillRun => '已停止的命令可能仍在服务器上运行。';
@@ -7379,13 +7421,55 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get askAiDeleteConversationTip => '從本機刪除該對話，無法復原。';
 
   @override
-  String get agentNoHistory => '暫無全域 Agent 對話';
+  String get agentNoConversations => '暫無對話';
 
   @override
-  String get agentClearHistoryTitle => '清除全域 Agent 歷史記錄？';
+  String get agentClearTerminalHistoryTitle => '清除該終端的對話？';
 
   @override
-  String get agentClearHistoryTip => '此裝置上的全部全域 Agent 對話都將被刪除。';
+  String get agentClearTerminalHistoryTip => '該伺服器終端中的對話將從本機刪除，無法復原。';
+
+  @override
+  String get agentClearAllHistoryTitle => '清除此裝置上的全部對話？';
+
+  @override
+  String get agentClearAllHistoryTip =>
+      '此裝置上的全部 Agent 對話（包括各伺服器終端中的）都將被刪除，無法復原。';
+
+  @override
+  String get agentTransfer => '匯入或匯出';
+
+  @override
+  String get agentExportMarkdown => '匯出為 Markdown';
+
+  @override
+  String get agentExportJson => '匯出為 JSON';
+
+  @override
+  String get agentExportListMarkdown => '匯出列表為 Markdown';
+
+  @override
+  String get agentExportListJson => '匯出列表為 JSON';
+
+  @override
+  String get agentExportAll => '匯出全部對話';
+
+  @override
+  String get agentImport => '匯入對話';
+
+  @override
+  String get agentImportInvalid => '這個檔案不是 Agent 對話匯出檔。';
+
+  @override
+  String get agentImportNone => '沒有可匯入的新對話。';
+
+  @override
+  String agentImportResult(int imported, int skipped) {
+    return '已匯入 $imported 則。跳過已存在的 $skipped 則。';
+  }
+
+  @override
+  String get agentSshTerminal => '終端';
 
   @override
   String get agentCommandMayStillRun => '已停止的指令可能仍在伺服器上執行。';
