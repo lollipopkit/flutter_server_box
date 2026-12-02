@@ -1675,6 +1675,9 @@ class AppLocalizationsUk extends AppLocalizations {
   String get bmcStaleWrite => 'BMC змінився під час запису. Спробуйте ще раз.';
 
   @override
+  String get bmcWriteInProgress => 'Another BMC write is already in progress.';
+
+  @override
   String get privacyBlur => 'Приватність у фоні';
 
   @override

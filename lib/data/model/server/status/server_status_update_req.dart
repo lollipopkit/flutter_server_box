@@ -179,12 +179,28 @@ void _noteFailedSections(
   check(const ['battery'], const ['battery'], status.batteries.isNotEmpty);
   check(const ['sensors'], const ['sensors'], status.sensors.isNotEmpty);
   check(const ['gpu'], const ['gpus'], status.gpus.isNotEmpty);
-  check(
-    const ['nvidia'],
-    const ['nvidia'],
-    status.gpus.any((g) => g.vendor.toLowerCase() == 'nvidia'),
-  );
+  final nvidiaRaw = raw['nvidia']?.trim() ?? '';
+  if (!_isMissingNvidia(nvidiaRaw)) {
+    check(
+      const ['nvidia'],
+      const ['nvidia'],
+      status.gpus.any((g) => g.vendor.toLowerCase() == 'nvidia'),
+    );
+  }
   check(const ['diskSmart'], const ['smart'], status.diskSmart.isNotEmpty);
+}
+
+/// Whether `nvidia` probe output indicates no NVIDIA GPU, driver, or
+/// `nvidia-smi` binary is present rather than a real probe failure.
+bool _isMissingNvidia(String output) {
+  if (output.isEmpty) return true;
+  final lower = output.toLowerCase();
+  return lower.contains('nvidia driver not found') ||
+      lower.contains('command not found') ||
+      lower.contains('nvidia-smi: not found') ||
+      lower.contains('not recognized') ||
+      lower.contains('no devices were found') ||
+      lower.contains("couldn't communicate with the nvidia driver");
 }
 
 void _apply(ServerStatus ss, String section, void Function() fn) {

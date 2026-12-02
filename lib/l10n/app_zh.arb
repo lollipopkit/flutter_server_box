@@ -455,6 +455,7 @@
   "bmcAccountSharedTip": "修改此账户将同步影响所有关联的服务器。",
   "bmcAccountInUse": "正被 {count} 台服务器使用。删除后这些服务器将保留 BMC 地址，但需重新绑定账户。",
   "bmcStaleWrite": "BMC 配置在保存期间已被其他客户端修改，请刷新后重试。",
+  "bmcWriteInProgress": "另一个 BMC 写入操作正在进行中。",
   "privacyBlur": "后台隐私保护",
   "privacyBlurTip": "在多任务界面隐藏应用内容",
   "floatReturnToTab": "放回标签页",

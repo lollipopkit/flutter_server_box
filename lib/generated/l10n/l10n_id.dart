@@ -1664,6 +1664,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get bmcStaleWrite => 'BMC berubah saat proses tulis. Coba lagi.';
 
   @override
+  String get bmcWriteInProgress => 'Another BMC write is already in progress.';
+
+  @override
   String get privacyBlur => 'Privasi latar belakang';
 
   @override

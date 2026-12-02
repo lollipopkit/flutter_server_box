@@ -1669,6 +1669,9 @@ class AppLocalizationsPt extends AppLocalizations {
       'O BMC mudou durante a gravação. Tente novamente.';
 
   @override
+  String get bmcWriteInProgress => 'Another BMC write is already in progress.';
+
+  @override
   String get privacyBlur => 'Privacidade em segundo plano';
 
   @override

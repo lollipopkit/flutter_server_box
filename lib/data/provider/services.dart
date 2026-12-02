@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -77,6 +79,21 @@ class ServicesNotifier extends _$ServicesNotifier {
         _configVersion++;
         _root = null;
         _manager = null;
+        state = state.copyWith(
+          units: const [],
+          manager: null,
+          notice: null,
+          noticeDetail: null,
+          failure: null,
+        );
+        if (next.servers[serverId] != null) {
+          final version = _configVersion;
+          Future.microtask(() {
+            if (ref.mounted && version == _configVersion) {
+              unawaited(refresh());
+            }
+          });
+        }
       }
     });
     return const ServicesState();
@@ -157,7 +174,8 @@ class ServicesNotifier extends _$ServicesNotifier {
   Future<bool> _isRoot(CommandExec exec, {required int version}) async {
     if (_root case final root?) return root;
     final result = await exec.run('id -u');
-    final isRoot = result.succeeded && result.stdout.trim() == '0';
+    if (!result.succeeded) return false;
+    final isRoot = result.stdout.trim() == '0';
     if (ref.mounted && version == _configVersion) _root = isRoot;
     return isRoot;
   }

@@ -1686,6 +1686,9 @@ class AppLocalizationsEs extends AppLocalizations {
       'El BMC cambió mientras se escribía. Inténtalo de nuevo.';
 
   @override
+  String get bmcWriteInProgress => 'Another BMC write is already in progress.';
+
+  @override
   String get privacyBlur => 'Privacidad en segundo plano';
 
   @override

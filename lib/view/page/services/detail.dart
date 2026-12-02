@@ -695,7 +695,11 @@ abstract final class ServiceUi {
       if (context.mounted) context.showErrSheet(e, s, libL10n.fail);
       return;
     }
-    if (command == null || !context.mounted) return;
+    if (command == null) {
+      if (context.mounted) Toast.error(libL10n.fail);
+      return;
+    }
+    if (!context.mounted) return;
 
     if (action.destructive) {
       final sure = await context.showSheet<bool>(

@@ -213,11 +213,12 @@ mixin _Manage on _LibvirtCore, _Storage {
     // No ready line within [uploadReadyTimeout]: what it printed by then is
     // no answer, and reading it as one would report a refusal.
     var stalled = false;
+    final password = entry == SudoEntry.sudoPassword
+        ? _currentSudoPassword
+        : null;
     try {
-      final password = _currentSudoPassword;
       try {
-        if (entry == SudoEntry.sudoPassword &&
-            password != null) {
+        if (password != null) {
           await session.write(utf8.encode('$password\n'));
         }
         await session.write(utf8.encode('${ffi.virtUploadGoLine()}\n'));
@@ -272,7 +273,7 @@ mixin _Manage on _LibvirtCore, _Storage {
     if (cancelled) return _Streamed.cancelled;
     final stderr = err.toString();
     if (rejected) {
-      _forgetSudoPassword();
+      _forgetSudoPassword(password);
       throw const VirtErr(
         type: VirtErrType.sudoPasswordRejected,
         message: 'sudo rejected the password',
@@ -319,6 +320,7 @@ mixin _Manage on _LibvirtCore, _Storage {
     _sudoPassword = null;
     _transientSudoPassword = null;
     _sudoPasswordEpoch = null;
+    _rejectedSavedPassword = null;
     _rates.clear();
     _storage = null;
   }

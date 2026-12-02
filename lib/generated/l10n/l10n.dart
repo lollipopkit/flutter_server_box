@@ -2910,6 +2910,12 @@ abstract class AppLocalizations {
   /// **'The BMC changed while this was being written. Try again.'**
   String get bmcStaleWrite;
 
+  /// User-facing label or message when a second BMC write is started before the current one finishes.
+  ///
+  /// In en, this message translates to:
+  /// **'Another BMC write is already in progress.'**
+  String get bmcWriteInProgress;
+
   /// User-facing label or message for privacy blur.
   ///
   /// In en, this message translates to:

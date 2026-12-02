@@ -1667,6 +1667,9 @@ class AppLocalizationsAz extends AppLocalizations {
       'Məlumat yazılarkən BMC dəyişdi. Yenidən cəhd et.';
 
   @override
+  String get bmcWriteInProgress => 'Another BMC write is already in progress.';
+
+  @override
   String get privacyBlur => 'Arxa planda məxfilik';
 
   @override

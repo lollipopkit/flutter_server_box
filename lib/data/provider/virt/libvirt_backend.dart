@@ -256,8 +256,21 @@ abstract class _LibvirtCore implements VirtBackend {
   final int Function()? _sudoSessionEpoch;
   bool _knownSudoRead = false;
   int? _sudoPasswordEpoch;
+  String? _rejectedSavedPassword;
+
+  String? _readKnownSudoPassword() {
+    final known = _knownSudoPassword?.call();
+    if (known == null || known.isEmpty) {
+      _rejectedSavedPassword = null;
+      return null;
+    }
+    if (known == _rejectedSavedPassword) return null;
+    _rejectedSavedPassword = null;
+    return known;
+  }
 
   String? get _currentSudoPassword {
+    if (_transientSudoPassword case final transient?) return transient;
     final epoch = _sudoSessionEpoch?.call();
     final remember = _rememberSudoPassword?.call() ?? true;
     if (!remember ||
@@ -266,22 +279,27 @@ abstract class _LibvirtCore implements VirtBackend {
       _knownSudoRead = false;
       _sudoPasswordEpoch = null;
       if (!remember) {
-        return _transientSudoPassword ?? _knownSudoPassword?.call();
+        return _readKnownSudoPassword();
       }
     }
     if (!_knownSudoRead) {
       _knownSudoRead = true;
-      _sudoPassword ??= _knownSudoPassword?.call();
+      _sudoPassword ??= _readKnownSudoPassword();
       _sudoPasswordEpoch = epoch;
     }
-    return _transientSudoPassword ?? _sudoPassword;
+    return _sudoPassword;
   }
 
-  void _forgetSudoPassword() {
+  void _forgetSudoPassword([String? rejected]) {
     _sudoPassword = null;
     _transientSudoPassword = null;
     _sudoPasswordEpoch = null;
     _onSudoRejected?.call();
+    if (rejected != null &&
+        rejected.isNotEmpty &&
+        _knownSudoPassword?.call() == rejected) {
+      _rejectedSavedPassword = rejected;
+    }
   }
 
   bool get needsSudo => _viaSudo;
@@ -376,7 +394,7 @@ abstract class _LibvirtCore implements VirtBackend {
           message: 'sudo needs a password to reach libvirt',
         );
       }
-      _forgetSudoPassword();
+      _forgetSudoPassword(password);
       throw const VirtErr(
         type: VirtErrType.sudoPasswordRejected,
         message: 'sudo rejected the password',

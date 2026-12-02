@@ -46,7 +46,7 @@ String bmcFailureText(RedfishFailure failure, String? detail) =>
     };
 
 String bmcErrorText(Object e) => switch (e) {
-  BmcWriteInProgressException() => e.toString(),
+  BmcWriteInProgressException() => l10n.bmcWriteInProgress,
   BmcError() => bmcFailureText(e.failure, e.detail),
   _ => '$e',
 };

@@ -1565,6 +1565,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get bmcStaleWrite => '쓰는 동안 BMC가 변경되었습니다. 다시 시도하세요.';
 
   @override
+  String get bmcWriteInProgress => 'Another BMC write is already in progress.';
+
+  @override
   String get privacyBlur => '백그라운드 개인정보 보호';
 
   @override
