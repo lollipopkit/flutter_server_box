@@ -9,6 +9,7 @@ import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
+import 'package:server_box/data/provider/server/ssh_proxy.dart';
 import 'package:server_box/data/store/private_key.dart';
 import 'package:server_box/data/store/pve.dart';
 import 'package:server_box/data/store/secret.dart';
@@ -328,6 +329,341 @@ void main() {
       expect(fieldWithLabel(libL10n.host).controller!.text, 'third.example.com');
       expect(fieldWithLabel(libL10n.user).controller!.text, 'bob');
       expect(fieldWithLabel(libL10n.pwd).controller!.text, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'SshProxyEditPage rejects stale credentials after plain endpoint edits even on username-only edit, and preserves them on same-endpoint edit',
+    (tester) async {
+      const existing = SshProxy(
+        id: 'p-plain-edit',
+        name: 'office',
+        type: SshProxyType.socks5,
+        host: 'old.example.com',
+        port: 1080,
+        user: 'alice',
+        pwd: 'secret',
+      );
+      Stores.sshProxy.put(existing);
+
+      Future<void> pumpProxyEditor(SshProxy target) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              key: UniqueKey(),
+              builder: ResponsivePoints.builder,
+              locale: const Locale('en'),
+              localizationsDelegates: const [
+                ...app_locale.appLocalizationsDelegates,
+              ],
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Builder(
+                builder: (context) {
+                  app_locale.l10n = AppLocalizations.of(context)!;
+                  context.setLibL10n();
+                  return Scaffold(
+                    body: TextButton(
+                      key: const ValueKey('open-proxy'),
+                      onPressed: () => SshProxyEditPage.route.go(
+                        context,
+                        args: SshProxyEditPageArgs(proxy: target),
+                      ),
+                      child: const Text('Open proxy'),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.byKey(const ValueKey('open-proxy')));
+        await tester.pumpAndSettle();
+      }
+
+      Finder textFieldFor(String label) => find.descendant(
+        of: find.byWidgetPredicate((w) => w is Input && w.label == label),
+        matching: find.byType(TextField),
+      );
+
+      Future<void> tapSave() async {
+        final saveBtn = find.text(libL10n.save);
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+      }
+
+      await pumpProxyEditor(existing);
+
+      // 1. Plain host change (not a URI) without updating credentials is rejected.
+      await tester.enterText(textFieldFor(libL10n.host), 'new.example.com');
+      await tester.pump();
+      await tapSave();
+      // Page stayed open and store was not overwritten with old creds on new host.
+      expect(find.byKey(const ValueKey('open-proxy')), findsNothing);
+      expect(Stores.sshProxy.fetchOne('p-plain-edit')!.host, 'old.example.com');
+
+      // 2. Editing username ONLY must not make the untouched old password valid
+      //    for the new endpoint.
+      await tester.enterText(textFieldFor(libL10n.user), 'bob');
+      await tester.pump();
+      await tapSave();
+      expect(find.byKey(const ValueKey('open-proxy')), findsNothing);
+      expect(Stores.sshProxy.fetchOne('p-plain-edit')!.host, 'old.example.com');
+
+      // 3. Updating the password as well associates both creds with new.example.com
+      //    and allows saving.
+      await tester.enterText(textFieldFor(libL10n.pwd), 'new-secret');
+      await tester.pump();
+      await tapSave();
+      expect(find.byKey(const ValueKey('open-proxy')), findsOneWidget);
+      final updated = Stores.sshProxy.fetchOne('p-plain-edit')!;
+      expect(updated.host, 'new.example.com');
+      expect(updated.user, 'bob');
+      expect(updated.pwd, 'new-secret');
+
+      // 4. Port-only change on an existing proxy with credentials is rejected.
+      await pumpProxyEditor(updated);
+      await tester.enterText(textFieldFor(libL10n.port), '1081');
+      await tester.pump();
+      await tapSave();
+      expect(find.byKey(const ValueKey('open-proxy')), findsNothing);
+      expect(Stores.sshProxy.fetchOne('p-plain-edit')!.port, 1080);
+
+      // 5. Same-endpoint edit (name change only) preserves existing credentials.
+      await pumpProxyEditor(updated);
+      await tester.enterText(textFieldFor(libL10n.name), 'office-renamed');
+      await tester.pump();
+      await tapSave();
+      expect(find.byKey(const ValueKey('open-proxy')), findsOneWidget);
+      final renamed = Stores.sshProxy.fetchOne('p-plain-edit')!;
+      expect(renamed.name, 'office-renamed');
+      expect(renamed.host, 'new.example.com');
+      expect(renamed.user, 'bob');
+      expect(renamed.pwd, 'new-secret');
+
+      // 6. New proxy form: entering host -> user -> pwd, then adjusting default
+      //    port saves cleanly without false stale-credential rejection.
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            builder: ResponsivePoints.builder,
+            locale: const Locale('en'),
+            localizationsDelegates: const [
+              ...app_locale.appLocalizationsDelegates,
+            ],
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) {
+                app_locale.l10n = AppLocalizations.of(context)!;
+                context.setLibL10n();
+                return Scaffold(
+                  body: TextButton(
+                    key: const ValueKey('open-new-proxy'),
+                    onPressed: () => SshProxyEditPage.route.go(context),
+                    child: const Text('New proxy'),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('open-new-proxy')));
+      await tester.pumpAndSettle();
+      await tester.enterText(textFieldFor(libL10n.name), 'brand-new');
+      await tester.enterText(textFieldFor(libL10n.host), 'fresh.example.com');
+      await tester.enterText(textFieldFor(libL10n.user), 'carol');
+      await tester.enterText(textFieldFor(libL10n.pwd), 'fresh-pw');
+      await tester.enterText(textFieldFor(libL10n.port), '1081');
+      await tester.pump();
+      await tapSave();
+      expect(find.byKey(const ValueKey('open-new-proxy')), findsOneWidget);
+      final created = Stores.sshProxy.fetch().firstWhere(
+        (p) => p.name == 'brand-new',
+      );
+      expect(created.host, 'fresh.example.com');
+      expect(created.port, 1081);
+      expect(created.user, 'carol');
+      expect(created.pwd, 'fresh-pw');
+
+      // Drain BakSyncer.syncSoon debounce timers scheduled by SshProxyNotifier.
+      await tester.pump(const Duration(seconds: 6));
+    },
+  );
+
+  testWidgets(
+    'ServerEditPage preserves an unresolved pending proxyId on unrelated edits and clears it when switched to Direct',
+    (tester) async {
+      const pendingServer = Spi(
+        id: 'srv-pending-ui',
+        name: 'pending-app',
+        ssh: SshCredential(
+          ip: '10.0.5.1',
+          pwd: 'pw',
+          proxyId: 'p-missing-remote',
+        ),
+      );
+      // Seed server with an unresolved proxy via the non-strict restore/sync path.
+      Stores.server.write(pendingServer);
+      Stores.server.writeLinks(pendingServer, strict: false);
+      Stores.server.dropCache();
+      final hydrated = Stores.server.fetchOneRaw('srv-pending-ui')!;
+      expect(hydrated.ssh!.proxyId, 'p-missing-remote');
+
+      Future<void> openFor(Spi server) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              serversProvider.overrideWith(() => _StoreServers([server])),
+              privateKeyProvider.overrideWithValue(const PrivateKeyState()),
+            ],
+            child: MaterialApp(
+              builder: ResponsivePoints.builder,
+              locale: const Locale('en'),
+              localizationsDelegates: const [
+                ...app_locale.appLocalizationsDelegates,
+              ],
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Builder(
+                builder: (context) {
+                  app_locale.l10n = AppLocalizations.of(context)!;
+                  context.setLibL10n();
+                  return Scaffold(
+                    body: Builder(
+                      builder: (context) => TextButton(
+                        key: const ValueKey('open-pending'),
+                        onPressed: () => ServerEditPage.route.go(
+                          context,
+                          args: ServerEditArgs(server),
+                        ),
+                        child: const Text('Open editor'),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.byKey(const ValueKey('open-pending')));
+        await tester.pumpAndSettle();
+      }
+
+      // 1. Unrelated edit (rename server) preserves the unresolved proxyId fail-closed.
+      await openFor(hydrated);
+      final nameField = find.descendant(
+        of: find.byWidgetPredicate((w) => w is Input && w.label == libL10n.name),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(nameField, 'pending-app-renamed');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, libL10n.save));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('open-pending')), findsOneWidget);
+
+      final afterRename = Stores.server.fetchOneRaw('srv-pending-ui')!;
+      expect(afterRename.name, 'pending-app-renamed');
+      expect(afterRename.ssh!.proxyId, 'p-missing-remote');
+
+      // 2. Explicitly switching route to Direct clears the pending proxyId.
+      await openFor(afterRename);
+      final sshAdv = find.text(app_locale.l10n.sshAdvanced);
+      await tester.scrollUntilVisible(
+        sshAdv,
+        300,
+        scrollable: verticalScrollable(),
+      );
+      await tester.tap(sshAdv);
+      await tester.pumpAndSettle();
+
+      final directSeg = find.text(app_locale.l10n.sshRouteDirect).first;
+      await tester.scrollUntilVisible(
+        directSeg,
+        200,
+        scrollable: verticalScrollable(),
+      );
+      await tester.tap(directSeg);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(FilledButton, libL10n.save));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('open-pending')), findsOneWidget);
+
+      final afterDirect = Stores.server.fetchOneRaw('srv-pending-ui')!;
+      expect(afterDirect.ssh!.proxyId, isNull);
+    },
+  );
+
+  testWidgets(
+    'ServerEditPage rejects saving when a previously resolved proxy is deleted concurrently instead of throwing SQLite FK error',
+    (tester) async {
+      const liveProxy = SshProxy(
+        id: 'p-concurrent-del',
+        name: 'live-proxy',
+        type: SshProxyType.socks5,
+        host: '127.0.0.1',
+        port: 1080,
+      );
+      Stores.sshProxy.put(liveProxy);
+      const server = Spi(
+        id: 'srv-concurrent-del',
+        name: 'app-concurrent',
+        ssh: SshCredential(
+          ip: '10.0.5.9',
+          pwd: 'pw',
+          proxyId: 'p-concurrent-del',
+        ),
+      );
+      Stores.server.put(server);
+
+      late ProviderContainer container;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            serversProvider.overrideWith(() => _StoreServers([server])),
+            privateKeyProvider.overrideWithValue(const PrivateKeyState()),
+          ],
+          child: MaterialApp(
+            builder: ResponsivePoints.builder,
+            locale: const Locale('en'),
+            localizationsDelegates: const [
+              ...app_locale.appLocalizationsDelegates,
+            ],
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) {
+                container = ProviderScope.containerOf(context);
+                app_locale.l10n = AppLocalizations.of(context)!;
+                context.setLibL10n();
+                return Scaffold(
+                  body: TextButton(
+                    key: const ValueKey('open-concurrent'),
+                    onPressed: () => ServerEditPage.route.go(
+                      context,
+                      args: const ServerEditArgs(server),
+                    ),
+                    child: const Text('Open editor'),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('open-concurrent')));
+      await tester.pumpAndSettle();
+
+      // Concurrently delete the proxy while the server editor is open.
+      Stores.sshProxy.deleteById(liveProxy.id);
+      container.read(sshProxyProvider.notifier).reload();
+      await tester.pump();
+
+      // Tapping Save must be rejected cleanly by validation (no FK exception,
+      // editor stays open, and server in store was not corrupted).
+      await tester.tap(find.widgetWithText(FilledButton, libL10n.save));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('open-concurrent')), findsNothing);
     },
   );
 }

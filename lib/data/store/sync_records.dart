@@ -142,11 +142,20 @@ final class EntityRecords implements SyncTableRecords {
     final touched = <EntityStore>{};
     final linked = <(EntityStore, Object, String)>[];
     var proxiesChanged = false;
+    final deletedProxyIds = <String>{};
     for (final op in ops) {
       final store = entities[op.c];
       if (store == null) continue;
       touched.add(store);
-      if (store == Stores.sshProxy && op.d != null) proxiesChanged = true;
+      if (store == Stores.sshProxy) {
+        if (op.d != null) {
+          proxiesChanged = true;
+        } else {
+          final aliased = _aliasOf(op.c, op.id);
+          deletedProxyIds.add(op.id);
+          if (aliased != null) deletedProxyIds.add(aliased);
+        }
+      }
       SyncRecorder.receiving(op.h, () {
         final item = _entity(store, op);
         if (item != null) linked.add((store, item, op.h));
@@ -161,7 +170,12 @@ final class EntityRecords implements SyncTableRecords {
       SyncRecorder.receiving(h, () => store.writeLinks(linkItem));
       store.dropCache();
     }
-    if (proxiesChanged && _resolvePendingServerProxies()) {
+    if (proxiesChanged && resolvePendingServerProxies()) {
+      Stores.server.dropCache();
+      touched.add(Stores.server);
+    }
+    if (deletedProxyIds.isNotEmpty &&
+        _clearPendingServersForDeletedProxies(deletedProxyIds)) {
       Stores.server.dropCache();
       touched.add(Stores.server);
     }
@@ -303,6 +317,14 @@ final class EntityRecords implements SyncTableRecords {
       if (mappedId == rawProxyId) return spi;
       return spi.copyWith(ssh: spi.ssh!.copyWith(proxyId: () => mappedId));
     }
+    final tombstoned = Stores.sshProxy.db.select(
+      'SELECT 1 FROM tombstone WHERE tbl = ? AND row_id IN (?, ?);',
+      [Stores.sshProxy.table, rawProxyId, mappedId],
+    ).isNotEmpty;
+    if (tombstoned) {
+      _clearPendingServerProxy(spi.id);
+      return spi.copyWith(ssh: spi.ssh!.copyWith(proxyId: () => null));
+    }
     SqliteDb.instance.execute(
       'INSERT INTO sync_state (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v;',
       [
@@ -320,9 +342,46 @@ final class EntityRecords implements SyncTableRecords {
     );
   }
 
-  /// Relinks servers whose synced `ssh.proxyId` arrived before its proxy row
-  /// or alias existed. Returns whether any server row was updated.
-  static bool _resolvePendingServerProxies() {
+  /// Clears pending server proxy links targeting any proxy in [deletedIds]
+  /// (directly or via recorded alias) when a winning proxy tombstone arrives,
+  /// even if no local `ssh_proxy` row existed.
+  static bool _clearPendingServersForDeletedProxies(Set<String> deletedIds) {
+    final pending = SqliteDb.instance.select(
+      'SELECT k, v FROM sync_state WHERE substr(k, 1, ?) = ?;',
+      [_pendingServerProxyPrefix.length, _pendingServerProxyPrefix],
+    );
+    if (pending.isEmpty) return false;
+    var cleared = false;
+    for (final row in pending) {
+      final key = row['k'] as String;
+      final serverId = key.substring(_pendingServerProxyPrefix.length);
+      final String? pendingProxyId;
+      try {
+        final decoded = jsonDecode(row['v'] as String);
+        pendingProxyId = decoded is Map ? decoded['proxyId'] as String? : null;
+      } catch (_) {
+        continue;
+      }
+      if (pendingProxyId == null || pendingProxyId.isEmpty) continue;
+      final aliased = _aliasOf(Stores.sshProxy.table, pendingProxyId);
+      if (deletedIds.contains(pendingProxyId) ||
+          (aliased != null && deletedIds.contains(aliased))) {
+        final targetId = aliased ?? pendingProxyId;
+        final stillAlive = Stores.sshProxy.db.select(
+          'SELECT 1 FROM ssh_proxy WHERE id = ?;',
+          [targetId],
+        ).isNotEmpty;
+        if (stillAlive) continue;
+        _clearPendingServerProxy(serverId);
+        cleared = true;
+      }
+    }
+    return cleared;
+  }
+
+  /// Relinks servers whose synced or restored `ssh.proxyId` arrived before
+  /// its proxy row or alias existed. Returns whether any server row updated.
+  static bool resolvePendingServerProxies() {
     final pending = SqliteDb.instance.select(
       'SELECT k, v FROM sync_state WHERE substr(k, 1, ?) = ?;',
       [_pendingServerProxyPrefix.length, _pendingServerProxyPrefix],

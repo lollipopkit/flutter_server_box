@@ -36,6 +36,7 @@ import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/store_reload.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_recorder.dart';
+import 'package:server_box/data/store/sync_records.dart';
 
 part 'backup2.freezed.dart';
 part 'backup2.g.dart';

@@ -731,7 +731,6 @@ void main() {
         (c: 'ssh_proxy', id: remoteProxy2.id, h: h(4), d: remoteProxy2.toJson()),
       ]);
       expect(touched, contains('server'));
-      Stores.server.dropCache();
       expect(Stores.server.fetchOneRaw('s-order-2')!.ssh!.proxyId, 'local-p');
 
       // A server explicitly configured without a proxy keeps direct SSH behavior.
@@ -860,7 +859,6 @@ void main() {
       EntityRecords.instance.write([
         (c: 'ssh_proxy', id: remoteProxy5.id, h: h(10), d: remoteProxy5.toJson()),
       ]);
-      Stores.server.dropCache();
       expect(Stores.server.fetchOneRaw('s-order-5')!.ssh!.proxyId, 'local-p');
 
       // Conflict-name generation skips occupied short and full-ID candidates.
@@ -904,6 +902,359 @@ void main() {
         Stores.sshProxy.fetchOne('remconflict1')?.name,
         'corp (remconflict1) 2',
       );
+    },
+  );
+
+  test(
+    'SyncRecords clears pending server proxy links on winning proxy tombstone (direct and aliased) while keeping merely absent proxies pending',
+    () {
+      final baseMs = SyncClock.now();
+      String h(int offset) =>
+          syncStampOf(ms: BigInt.from(baseMs + offset), device: BigInt.one);
+
+      Map<String, Object?> serverDoc(Spi spi) => {
+        'spi': jsonDecode(jsonEncode(spi.toJson())),
+        'container': const <String, Object?>{},
+        'pve': null,
+      };
+
+      // Server referencing a proxy that does not exist locally yet.
+      const sDirect = Spi(
+        id: 's-tomb-direct',
+        name: 'tomb-direct',
+        ssh: SshCredential(ip: '10.0.2.1', proxyId: 'p-missing-tomb'),
+      );
+      // Server referencing an aliased proxy ID whose alias target has no row.
+      SqliteDb.instance.execute(
+        'INSERT INTO sync_state (k, v) VALUES (?, ?);',
+        ['alias:ssh_proxy:p-alias-remote', 'p-alias-local'],
+      );
+      const sAliased = Spi(
+        id: 's-tomb-alias',
+        name: 'tomb-alias',
+        ssh: SshCredential(ip: '10.0.2.2', proxyId: 'p-alias-remote'),
+      );
+      // Server referencing a merely absent proxy with no tombstone.
+      const sAbsent = Spi(
+        id: 's-absent-only',
+        name: 'absent-only',
+        ssh: SshCredential(ip: '10.0.2.3', proxyId: 'p-still-absent'),
+      );
+
+      EntityRecords.instance.write([
+        (c: 'server', id: sDirect.id, h: h(1), d: serverDoc(sDirect)),
+        (c: 'server', id: sAliased.id, h: h(2), d: serverDoc(sAliased)),
+        (c: 'server', id: sAbsent.id, h: h(3), d: serverDoc(sAbsent)),
+      ]);
+      expect(Stores.server.fetchOneRaw(sDirect.id)!.ssh!.proxyId, 'p-missing-tomb');
+      expect(Stores.server.fetchOneRaw(sAliased.id)!.ssh!.proxyId, 'p-alias-remote');
+      expect(Stores.server.fetchOneRaw(sAbsent.id)!.ssh!.proxyId, 'p-still-absent');
+
+      // Winning tombstones arrive for p-missing-tomb and p-alias-remote even
+      // though neither has a local ssh_proxy row.
+      final touched = EntityRecords.instance.write([
+        (c: 'ssh_proxy', id: 'p-missing-tomb', h: h(4), d: null),
+        (c: 'ssh_proxy', id: 'p-alias-remote', h: h(5), d: null),
+      ]);
+      expect(touched, contains('server'));
+      // Cache was invalidated by EntityRecords.write without manual dropCache.
+      expect(Stores.server.fetchOneRaw(sDirect.id)!.ssh!.proxyId, isNull);
+      expect(Stores.server.fetchOneRaw(sAliased.id)!.ssh!.proxyId, isNull);
+      // Merely absent proxy (no tombstone) keeps its pending link intact.
+      expect(Stores.server.fetchOneRaw(sAbsent.id)!.ssh!.proxyId, 'p-still-absent');
+
+      // Tombstone arriving BEFORE a server referencing the deleted proxy clears
+      // the route instead of creating a dead pending link.
+      EntityRecords.instance.write([
+        (c: 'ssh_proxy', id: 'p-pre-deleted', h: h(6), d: null),
+      ]);
+      const sAfterTomb = Spi(
+        id: 's-after-tomb',
+        name: 'after-tomb',
+        ssh: SshCredential(ip: '10.0.2.4', proxyId: 'p-pre-deleted'),
+      );
+      EntityRecords.instance.write([
+        (c: 'server', id: sAfterTomb.id, h: h(7), d: serverDoc(sAfterTomb)),
+      ]);
+      expect(Stores.server.fetchOneRaw(sAfterTomb.id)!.ssh!.proxyId, isNull);
+
+      // Same-batch alias tombstone + live canonical proxy update keeps the
+      // pending server relinked to the live canonical proxy instead of direct.
+      SqliteDb.instance.execute(
+        'INSERT INTO sync_state (k, v) VALUES (?, ?);',
+        ['alias:ssh_proxy:p-live-alias', 'p-live-canon'],
+      );
+      const sLiveAlias = Spi(
+        id: 's-live-alias',
+        name: 'live-alias',
+        ssh: SshCredential(ip: '10.0.2.5', proxyId: 'p-live-alias'),
+      );
+      EntityRecords.instance.write([
+        (c: 'server', id: sLiveAlias.id, h: h(8), d: serverDoc(sLiveAlias)),
+      ]);
+      expect(Stores.server.fetchOneRaw(sLiveAlias.id)!.ssh!.proxyId, 'p-live-alias');
+      const liveCanon = SshProxy(
+        id: 'p-live-canon',
+        name: 'live-canon',
+        host: '10.0.0.88',
+        port: 1080,
+      );
+      EntityRecords.instance.write([
+        (c: 'ssh_proxy', id: 'p-live-alias', h: h(9), d: null),
+        (c: 'ssh_proxy', id: liveCanon.id, h: h(10), d: liveCanon.toJson()),
+      ]);
+      expect(Stores.server.fetchOneRaw(sLiveAlias.id)!.ssh!.proxyId, 'p-live-canon');
+    },
+  );
+
+  test(
+    'ServerStore.rename transfers pending proxy on ID change only when SSH route is unchanged',
+    () {
+      final baseMs = SyncClock.now();
+      String h(int offset) =>
+          syncStampOf(ms: BigInt.from(baseMs + offset), device: BigInt.one);
+
+      Map<String, Object?> serverDoc(Spi spi) => {
+        'spi': jsonDecode(jsonEncode(spi.toJson())),
+        'container': const <String, Object?>{},
+        'pve': null,
+      };
+
+      // Case 1: ID change keeping the same pending proxy route transfers pending link.
+      const s1 = Spi(
+        id: 'srv-old-1',
+        name: 'old-1',
+        ssh: SshCredential(ip: '10.0.3.1', proxyId: 'p-pending-1'),
+      );
+      EntityRecords.instance.write([
+        (c: 'server', id: s1.id, h: h(1), d: serverDoc(s1)),
+      ]);
+      final loaded1 = Stores.server.fetchOneRaw('srv-old-1')!;
+      expect(loaded1.ssh!.proxyId, 'p-pending-1');
+
+      final renamed1 = loaded1.copyWith(id: 'srv-new-1', name: 'new-1');
+      Stores.server.rename(loaded1, renamed1);
+      expect(Stores.server.fetchOneRaw('srv-old-1'), isNull);
+      expect(Stores.server.fetchOneRaw('srv-new-1')!.ssh!.proxyId, 'p-pending-1');
+
+      // When p-pending-1 later arrives, srv-new-1 relinks automatically.
+      const p1 = SshProxy(
+        id: 'p-pending-1',
+        name: 'arrived-1',
+        host: '10.0.0.10',
+        port: 1080,
+      );
+      EntityRecords.instance.write([
+        (c: 'ssh_proxy', id: p1.id, h: h(2), d: p1.toJson()),
+      ]);
+      expect(Stores.server.fetchOneRaw('srv-new-1')!.ssh!.proxyId, 'p-pending-1');
+      // Pending entry in sync_state is now cleared (FK column holds the link).
+      final left1 = SqliteDb.instance.select(
+        'SELECT v FROM sync_state WHERE k = ?;',
+        ['${ServerStore.pendingProxySyncPrefix}srv-new-1'],
+      );
+      expect(left1, isEmpty);
+
+      // Case 2: ID change that explicitly clears proxyId to direct does NOT transfer pending.
+      const s2 = Spi(
+        id: 'srv-old-2',
+        name: 'old-2',
+        ssh: SshCredential(ip: '10.0.3.2', proxyId: 'p-pending-2'),
+      );
+      EntityRecords.instance.write([
+        (c: 'server', id: s2.id, h: h(3), d: serverDoc(s2)),
+      ]);
+      final loaded2 = Stores.server.fetchOneRaw('srv-old-2')!;
+      final renamedDirect = loaded2.copyWith(
+        id: 'srv-new-2',
+        ssh: loaded2.ssh!.copyWith(proxyId: () => null),
+      );
+      Stores.server.rename(loaded2, renamedDirect);
+      expect(Stores.server.fetchOneRaw('srv-new-2')!.ssh!.proxyId, isNull);
+
+      const p2 = SshProxy(
+        id: 'p-pending-2',
+        name: 'arrived-2',
+        host: '10.0.0.11',
+        port: 1080,
+      );
+      EntityRecords.instance.write([
+        (c: 'ssh_proxy', id: p2.id, h: h(4), d: p2.toJson()),
+      ]);
+      expect(Stores.server.fetchOneRaw('srv-new-2')!.ssh!.proxyId, isNull);
+
+      // Case 3: ID change that switches to proxyCommand does NOT transfer pending.
+      const s3 = Spi(
+        id: 'srv-old-3',
+        name: 'old-3',
+        ssh: SshCredential(ip: '10.0.3.3', proxyId: 'p-pending-3'),
+      );
+      EntityRecords.instance.write([
+        (c: 'server', id: s3.id, h: h(5), d: serverDoc(s3)),
+      ]);
+      final loaded3 = Stores.server.fetchOneRaw('srv-old-3')!;
+      final renamedCmd = loaded3.copyWith(
+        id: 'srv-new-3',
+        ssh: loaded3.ssh!.copyWith(
+          proxyId: () => null,
+          proxyCommand: () => 'nc %h %p',
+        ),
+      );
+      Stores.server.rename(loaded3, renamedCmd);
+      expect(Stores.server.fetchOneRaw('srv-new-3')!.ssh!.proxyId, isNull);
+      expect(Stores.server.fetchOneRaw('srv-new-3')!.ssh!.proxyCommand, 'nc %h %p');
+    },
+  );
+
+  test(
+    'BackupV2 excludes out-of-range proxy ports, avoids temp-name collisions with target names, and preserves unresolved server proxyId fail-closed',
+    () async {
+      // 1. Out-of-range port proxy cannot release its name to another proxy,
+      //    and valid swaps still commit both final names.
+      Stores.sshProxy.put(
+        const SshProxy(id: 'pA', name: 'alpha', host: '10.0.0.1', port: 1080),
+      );
+      Stores.sshProxy.put(
+        const SshProxy(id: 'pB', name: 'beta', host: '10.0.0.2', port: 1080),
+      );
+      Stores.sshProxy.put(
+        const SshProxy(id: 'pX', name: 'x-name', host: '10.0.0.3', port: 1080),
+      );
+      Stores.sshProxy.put(
+        const SshProxy(id: 'pY', name: 'y-name', host: '10.0.0.4', port: 1080),
+      );
+      final badPortBackup = BackupV2(
+        version: BackupV2.formatVer,
+        date: DateTime.now().millisecondsSinceEpoch,
+        spis: const {},
+        snippets: const {},
+        keys: const {},
+        container: const {},
+        history: const {},
+        settings: const {},
+        sshProxies: {
+          // pA wants 'beta', currently held by pB.
+          'pA': const SshProxy(id: 'pA', name: 'beta', host: '10.0.0.11', port: 1080).toJson(),
+          // pB has an out-of-range port (rejected by CHECK constraint) and tries to move to 'gamma'.
+          'pB': const SshProxy(id: 'pB', name: 'gamma', host: '10.0.0.22', port: 0).toJson(),
+          // Valid swap between pX and pY.
+          'pX': const SshProxy(id: 'pX', name: 'y-name', host: '10.0.0.33', port: 1080).toJson(),
+          'pY': const SshProxy(id: 'pY', name: 'x-name', host: '10.0.0.44', port: 1080).toJson(),
+        },
+      );
+      await badPortBackup.restoreStores(force: true);
+      // pB was excluded so pB kept 'beta' and pA kept 'alpha' (no temp name).
+      expect(Stores.sshProxy.fetchOne('pB')?.name, 'beta');
+      expect(Stores.sshProxy.fetchOne('pB')?.port, 1080);
+      expect(Stores.sshProxy.fetchOne('pA')?.name, 'alpha');
+      // Valid swap succeeded.
+      expect(Stores.sshProxy.fetchOne('pX')?.name, 'y-name');
+      expect(Stores.sshProxy.fetchOne('pY')?.name, 'x-name');
+
+      // 2. Temp-name reservation avoids colliding with target names of winning backup proxies.
+      await Stores.sshProxy.clear();
+      Stores.sshProxy.put(
+        const SshProxy(id: 'p1', name: 'alpha', host: '10.0.0.1', port: 1080),
+      );
+      Stores.sshProxy.put(
+        const SshProxy(id: 'p2', name: 'beta', host: '10.0.0.2', port: 1080),
+      );
+      final targetTmpName = '__sb_restore_tmp_p1_0';
+      final tmpCollisionBackup = BackupV2(
+        version: BackupV2.formatVer,
+        date: DateTime.now().millisecondsSinceEpoch,
+        spis: const {},
+        snippets: const {},
+        keys: const {},
+        container: const {},
+        history: const {},
+        settings: const {},
+        sshProxies: {
+          'p1': const SshProxy(id: 'p1', name: 'beta', host: '10.0.0.10', port: 1080).toJson(),
+          'p2': const SshProxy(id: 'p2', name: 'alpha', host: '10.0.0.20', port: 1080).toJson(),
+          'p3': SshProxy(id: 'p3', name: targetTmpName, host: '10.0.0.30', port: 1080).toJson(),
+        },
+      );
+      await tmpCollisionBackup.restoreStores(force: true);
+      expect(Stores.sshProxy.fetchOne('p1')?.name, 'beta');
+      expect(Stores.sshProxy.fetchOne('p2')?.name, 'alpha');
+      expect(Stores.sshProxy.fetchOne('p3')?.name, targetTmpName);
+
+      // 3. Server restore retains unresolved nonempty proxyId via pending link
+      //    (fail-closed), keeps direct servers direct, and relinks once proxy is restored.
+      await Stores.sshProxy.clear();
+      await Stores.server.clear();
+      final unresolvedBackup = BackupV2(
+        version: BackupV2.formatVer,
+        date: DateTime.now().millisecondsSinceEpoch,
+        spis: {
+          's-unresolved': jsonDecode(
+            jsonEncode(
+              const Spi(
+                id: 's-unresolved',
+                name: 'unresolved-srv',
+                ssh: SshCredential(ip: '10.0.4.1', proxyId: 'p-missing-bak'),
+              ).toJson(),
+            ),
+          ),
+          's-direct-bak': jsonDecode(
+            jsonEncode(
+              const Spi(
+                id: 's-direct-bak',
+                name: 'direct-bak-srv',
+                ssh: SshCredential(ip: '10.0.4.2'),
+              ).toJson(),
+            ),
+          ),
+        },
+        snippets: const {},
+        keys: const {},
+        container: const {},
+        history: const {},
+        settings: const {},
+        sshProxies: const {},
+      );
+      await unresolvedBackup.restoreStores(force: true);
+      final restoredUnresolved = Stores.server.fetchOneRaw('s-unresolved')!;
+      expect(restoredUnresolved.ssh!.proxyId, 'p-missing-bak');
+      await expectLater(
+        genClient(restoredUnresolved),
+        throwsA(
+          isA<SSHErr>().having(
+            (e) => e.message,
+            'message',
+            contains('SSH proxy not found'),
+          ),
+        ),
+      );
+      expect(Stores.server.fetchOneRaw('s-direct-bak')!.ssh!.proxyId, isNull);
+
+      // Restoring the missing proxy later relinks the pending server.
+      final proxyFollowup = BackupV2(
+        version: BackupV2.formatVer,
+        date: DateTime.now().millisecondsSinceEpoch,
+        spis: const {},
+        snippets: const {},
+        keys: const {},
+        container: const {},
+        history: const {},
+        settings: const {},
+        sshProxies: {
+          'p-missing-bak': const SshProxy(
+            id: 'p-missing-bak',
+            name: 'later-proxy',
+            host: '10.0.0.50',
+            port: 1080,
+          ).toJson(),
+        },
+      );
+      await proxyFollowup.restoreStores(force: false);
+      expect(Stores.server.fetchOneRaw('s-unresolved')!.ssh!.proxyId, 'p-missing-bak');
+      final pendingAfter = SqliteDb.instance.select(
+        'SELECT v FROM sync_state WHERE k = ?;',
+        ['${ServerStore.pendingProxySyncPrefix}s-unresolved'],
+      );
+      expect(pendingAfter, isEmpty);
     },
   );
 }

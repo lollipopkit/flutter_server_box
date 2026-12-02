@@ -686,7 +686,12 @@ extension _Actions on _ServerEditPageState {
       final selectedProxyId = _routeMode.value == _SshRouteMode.proxy
           ? _proxyId.value
           : null;
+      final isRetainedPendingProxy =
+          selectedProxyId != null &&
+          spi != null &&
+          Stores.server.pendingProxyIdOf(spi!.id) == selectedProxyId;
       if (selectedProxyId != null &&
+          !isRetainedPendingProxy &&
           !ref.read(sshProxyProvider).proxies.any((e) => e.id == selectedProxyId)) {
         Toast.show('${libL10n.invalid}: ${l10n.sshProxy}');
         return null;
@@ -909,10 +914,13 @@ extension _Actions on _ServerEditPageState {
             proxyId:
                 _routeMode.value == _SshRouteMode.proxy &&
                     _proxyId.value != null &&
-                    ref
-                        .read(sshProxyProvider)
-                        .proxies
-                        .any((e) => e.id == _proxyId.value)
+                    (ref
+                            .read(sshProxyProvider)
+                            .proxies
+                            .any((e) => e.id == _proxyId.value) ||
+                        (spi != null &&
+                            Stores.server.pendingProxyIdOf(spi!.id) ==
+                                _proxyId.value))
                 ? _proxyId.value
                 : null,
             proxyCommand: _routeMode.value == _SshRouteMode.command
@@ -1204,15 +1212,12 @@ extension _Utils on _ServerEditPageState {
       };
       _altUrlController.text = ssh.alterUrl ?? '';
       _jumpServers.value = ssh.resolvedJumpIds;
-      final savedProxyId = ssh.proxyId;
+      final savedProxyId = ssh.proxyId?.trim();
+      // Retain an unresolved/pending proxy ID so unrelated edits never drop it
+      // or switch the route to Direct; cleared only on explicit route change
+      // or confirmed proxy deletion.
       _proxyId.value =
-          savedProxyId != null &&
-              ref
-                  .read(sshProxyProvider)
-                  .proxies
-                  .any((e) => e.id == savedProxyId)
-          ? savedProxyId
-          : null;
+          savedProxyId != null && savedProxyId.isNotEmpty ? savedProxyId : null;
       _proxyCommandCtrl.text = ssh.proxyCommand ?? '';
       if (_jumpServers.value.isNotEmpty) {
         _routeMode.value = _SshRouteMode.jump;

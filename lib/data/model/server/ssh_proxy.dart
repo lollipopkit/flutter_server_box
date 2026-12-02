@@ -239,7 +239,13 @@ class SshProxy {
       if (user.isEmpty) user = null;
       if (pwd != null && pwd.isEmpty) pwd = null;
     }
-    final host = stripBrackets(uri.host);
+    var host = stripBrackets(uri.host);
+    // RFC 6874 encodes the IPv6 zone separator `%` as `%25` inside URIs.
+    final encodedZone = host.indexOf('%25');
+    if (encodedZone != -1 && host.substring(0, encodedZone).contains(':')) {
+      host =
+          '${host.substring(0, encodedZone)}%${host.substring(encodedZone + 3)}';
+    }
     if (!isValidHost(host)) return null;
     return (type: type, host: host, port: port, user: user, pwd: pwd);
   }

@@ -34,7 +34,10 @@ extension BackupV2Restore on BackupV2 {
         force ? write() : SyncRecorder.applying(write);
     final changed = asChanged(() => SqliteStore.transact(() {
       final keysChanged = Stores.key.merge(keys, force: force, notify: false);
-      _releaseRenamedProxyNames(restored.proxies, force: force);
+      final parkedProxies = _releaseRenamedProxyNames(
+        restored.proxies,
+        force: force,
+      );
       final proxiesChanged = Stores.sshProxy.merge(
         restored.proxies,
         force: force,
@@ -42,6 +45,18 @@ extension BackupV2Restore on BackupV2 {
         // [_restoredServerGraph] matched them, and every server reference with them.
         byName: false,
       );
+      // Never commit a temporary parked name if a final proxy write was skipped.
+      for (final MapEntry(key: id, value: tmpName) in parkedProxies.entries) {
+        final stuck = Stores.sshProxy.db.select(
+          'SELECT 1 FROM ssh_proxy WHERE id = ? AND name = ?;',
+          [id, tmpName],
+        ).isNotEmpty;
+        if (stuck) {
+          throw StateError(
+            'Proxy restore aborted: parked proxy $id was not finalized',
+          );
+        }
+      }
       final credsChanged = Stores.bmcCredential.merge(
         bmcCredentials,
         force: force,
@@ -56,6 +71,9 @@ extension BackupV2Restore on BackupV2 {
         // [_restoredServerGraph] matched them, and every reference with them.
         byName: false,
       );
+      if (proxiesChanged && EntityRecords.resolvePendingServerProxies()) {
+        serversChanged = true;
+      }
       final snippetsChanged = Stores.snippet.merge(
         _snippetsWithRestoredServerIds(restored.serverIds),
         force: force,
@@ -436,6 +454,10 @@ extension BackupV2Restore on BackupV2 {
           ...proxyMap,
           'id': backupId,
         });
+        if (decoded.port < 1 || decoded.port > 65535) {
+          passthroughMalformed[entry.key] = entry.value;
+          continue;
+        }
       } catch (_) {
         // Malformed records are skipped by merge too; preserve as-is.
         passthroughMalformed[entry.key] = entry.value;
@@ -573,15 +595,16 @@ extension BackupV2Restore on BackupV2 {
   /// (including local rows that `merge` is about to delete via tombstone,
   /// since `EntityStore.merge` writes records before deleting tombstones).
   ///
-  /// Uses a fixed-point pass to exclude rows that are transitively blocked by
-  /// an untouched local row or by an earlier duplicate target name in the same
-  /// backup, so no parked row can ever fail in `merge` and retain a temp name.
-  static void _releaseRenamedProxyNames(
+  /// Uses a fixed-point pass to exclude rows rejected by `ssh_proxy` table
+  /// constraints, transitively blocked by an untouched local row, or shadowed
+  /// by an earlier duplicate target name in the same backup. Returns the map
+  /// of `id -> tmpName` parked so the caller can verify none remain stuck.
+  static Map<String, String> _releaseRenamedProxyNames(
     Map<String, Object?> proxies, {
     required bool force,
   }) {
     final localById = {for (final p in Stores.sshProxy.fetch()) p.id: p};
-    if (localById.isEmpty) return;
+    if (localById.isEmpty) return const {};
     final currentTs = Stores.sshProxy.timestamps;
     final rawTsMap = proxies[StoreDefaults.defaultLastUpdateTsKey];
     final incomingTs = rawTsMap is Map ? rawTsMap : const <Object?, Object?>{};
@@ -594,7 +617,7 @@ extension BackupV2Restore on BackupV2 {
       return (bakTs ?? 0) > (currentTs[id] ?? 0);
     }
 
-    // Decode all winning incoming proxies in iteration order.
+    // Decode all winning incoming proxies accepted by `ssh_proxy` table checks.
     final winningDecoded = <String, SshProxy>{};
     for (final entry in proxies.entries) {
       if (_isInternalStoreKey(entry.key) || entry.value is! Map) continue;
@@ -602,9 +625,10 @@ extension BackupV2Restore on BackupV2 {
       final json = Map<String, dynamic>.from(entry.value as Map);
       json['id'] ??= entry.key;
       final decoded = Stores.sshProxy.fromJson(json);
-      if (decoded != null) winningDecoded[entry.key] = decoded;
+      if (decoded == null || decoded.port < 1 || decoded.port > 65535) continue;
+      winningDecoded[entry.key] = decoded;
     }
-    if (winningDecoded.isEmpty) return;
+    if (winningDecoded.isEmpty) return const {};
 
     final deletingIds = <String>{};
     final blockedNames = <String>{};
@@ -654,16 +678,23 @@ extension BackupV2Restore on BackupV2 {
         }
       }
     }
-    if (movable.isEmpty) return;
+    if (movable.isEmpty) return const {};
 
-    final existingNames = {for (final p in localById.values) p.name};
+    // Reserve both current local names and winning target names so a generated
+    // temp name can never collide with any restored proxy name.
+    final reservedNames = <String>{
+      for (final p in localById.values) p.name,
+      for (final p in winningDecoded.values) p.name,
+    };
+    final parked = <String, String>{};
     var seq = 0;
     void park(String id) {
       String tmpName;
       do {
         tmpName = '__sb_restore_tmp_${id}_${seq++}';
-      } while (existingNames.contains(tmpName));
-      existingNames.add(tmpName);
+      } while (reservedNames.contains(tmpName));
+      reservedNames.add(tmpName);
+      parked[id] = tmpName;
       Stores.sshProxy.db.execute(
         'UPDATE ssh_proxy SET name = ? WHERE id = ?;',
         [tmpName, id],
@@ -683,6 +714,7 @@ extension BackupV2Restore on BackupV2 {
       final claimedByMovable = movable.values.any((p) => p.name == local.name);
       if (claimedByMovable) park(id);
     }
+    return parked;
   }
 
   /// Backup id -> local id, for the records of [store] whose name already

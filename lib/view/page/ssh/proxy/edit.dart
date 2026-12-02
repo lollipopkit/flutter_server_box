@@ -39,7 +39,10 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
   final _type = ValueNotifier<SshProxyType>(SshProxyType.socks5);
 
   var _lastHostLen = 0;
-  (SshProxyType, String, int?)? _credEndpoint;
+  (SshProxyType, String, int)? _userEndpoint;
+  (SshProxyType, String, int)? _pwdEndpoint;
+  var _userFromOrigin = false;
+  var _pwdFromOrigin = false;
 
   late final _notifier = ref.read(sshProxyProvider.notifier);
 
@@ -61,11 +64,19 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
     _portCtrl.text = '${existing.port}';
     _userCtrl.text = existing.user ?? '';
     _pwdCtrl.text = existing.pwd ?? '';
-    _credEndpoint = (
+    final endpoint = (
       existing.type,
       SshProxy.stripBrackets(existing.host).toLowerCase(),
       existing.port,
     );
+    if (existing.user?.isNotEmpty ?? false) {
+      _userEndpoint = endpoint;
+      _userFromOrigin = true;
+    }
+    if (existing.pwd?.isNotEmpty ?? false) {
+      _pwdEndpoint = endpoint;
+      _pwdFromOrigin = true;
+    }
   }
 
   @override
@@ -156,7 +167,7 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
               label: libL10n.user,
               icon: Icons.person_outline,
               suggestion: false,
-              onChanged: (_) => _syncCredEndpoint(),
+              onChanged: (_) => _onUserChanged(),
             ),
             Input(
               controller: _pwdCtrl,
@@ -167,7 +178,7 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
                   ? AppAuth.confirm
                   : null,
               suggestion: false,
-              onChanged: (_) => _syncCredEndpoint(),
+              onChanged: (_) => _onPwdChanged(),
               onSubmitted: (_) => _onSave(),
             ),
             const SizedBox(height: 17),
@@ -210,36 +221,60 @@ extension on _SshProxyEditPageState {
     }
   }
 
-  void _syncCredEndpoint() {
+  (SshProxyType, String, int)? _currentEndpoint() {
     final host = SshProxy.stripBrackets(_hostCtrl.text).toLowerCase();
-    if (host.isEmpty) return;
-    _credEndpoint = (
-      _type.value,
-      host,
-      int.tryParse(_portCtrl.text.trim()),
-    );
+    final port = int.tryParse(_portCtrl.text.trim());
+    if (host.isEmpty || port == null || port < 1 || port > 65535) return null;
+    return (_type.value, host, port);
+  }
+
+  void _onUserChanged() {
+    _userFromOrigin = false;
+    _userEndpoint = _userCtrl.text.trim().isEmpty ? null : _currentEndpoint();
+  }
+
+  void _onPwdChanged() {
+    _pwdFromOrigin = false;
+    _pwdEndpoint = _pwdCtrl.text.isEmpty ? null : _currentEndpoint();
   }
 
   bool _applyUriIfValid(String value) {
     final parsed = SshProxy.tryParseUri(value);
     if (parsed == null) return false;
     final nextEndpoint = (parsed.type, parsed.host.toLowerCase(), parsed.port);
-    final endpointChanged =
-        _credEndpoint != null && _credEndpoint != nextEndpoint;
+    final userChanged = _userEndpoint != null && _userEndpoint != nextEndpoint;
+    final pwdChanged = _pwdEndpoint != null && _pwdEndpoint != nextEndpoint;
     _type.value = parsed.type;
     _hostCtrl.text = parsed.host;
     _lastHostLen = parsed.host.length;
     _portCtrl.text = '${parsed.port}';
-    if (endpointChanged) {
-      // Replacing the target endpoint replaces both credentials so secrets
-      // belonging to a previous proxy cannot leak onto a different host.
-      _userCtrl.text = parsed.user ?? '';
-      _pwdCtrl.text = parsed.pwd ?? '';
-    } else {
-      if (parsed.user != null) _userCtrl.text = parsed.user!;
-      if (parsed.pwd != null) _pwdCtrl.text = parsed.pwd!;
+
+    // Replace credentials tied to a previous endpoint so secrets cannot leak
+    // onto a different proxy, while preserving credentials on same-endpoint URIs.
+    if (parsed.user != null) {
+      _userCtrl.text = parsed.user!;
+      _userEndpoint = nextEndpoint;
+      _userFromOrigin = true;
+    } else if (userChanged) {
+      _userCtrl.text = '';
+      _userEndpoint = null;
+      _userFromOrigin = false;
+    } else if (_userCtrl.text.trim().isNotEmpty) {
+      _userEndpoint ??= nextEndpoint;
     }
-    _credEndpoint = nextEndpoint;
+
+    if (parsed.pwd != null) {
+      _pwdCtrl.text = parsed.pwd!;
+      _pwdEndpoint = nextEndpoint;
+      _pwdFromOrigin = true;
+    } else if (pwdChanged) {
+      _pwdCtrl.text = '';
+      _pwdEndpoint = null;
+      _pwdFromOrigin = false;
+    } else if (_pwdCtrl.text.isNotEmpty) {
+      _pwdEndpoint ??= nextEndpoint;
+    }
+
     if (_nameCtrl.text.trim().isEmpty) {
       _nameCtrl.text = parsed.host;
     }
@@ -262,6 +297,25 @@ extension on _SshProxyEditPageState {
 
     final user = _userCtrl.text.trim().selfNotEmptyOrNull;
     final pwd = _pwdCtrl.text.selfNotEmptyOrNull;
+
+    // Refuse stale credentials belonging to a previous saved/URI endpoint when
+    // the user changed type, host (including plain non-URI edits), or port
+    // without updating or clearing each credential.
+    final effectiveEndpoint = (_type.value, host.toLowerCase(), port);
+    final staleUser =
+        user != null &&
+        _userFromOrigin &&
+        _userEndpoint != null &&
+        _userEndpoint != effectiveEndpoint;
+    final stalePwd =
+        pwd != null &&
+        _pwdFromOrigin &&
+        _pwdEndpoint != null &&
+        _pwdEndpoint != effectiveEndpoint;
+    if (staleUser || stalePwd) {
+      Toast.error(libL10n.fail, body: libL10n.invalid);
+      return;
+    }
 
     switch (_type.value) {
       case SshProxyType.socks5:

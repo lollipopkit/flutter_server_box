@@ -153,7 +153,9 @@ class ServerStore extends EntityStore<Spi> {
     return out;
   }
 
-  String? _pendingProxyIdOf(String serverId) {
+  /// Returns the unresolved synced/restored SSH proxy ID persisted in
+  /// `sync_state` for [serverId], or null if none is pending.
+  String? pendingProxyIdOf(String serverId) {
     try {
       final row = db
           .select('SELECT v FROM sync_state WHERE k = ?;', [
@@ -172,6 +174,18 @@ class ServerStore extends EntityStore<Spi> {
       return null;
     }
     return null;
+  }
+
+  void _writePendingProxy(String serverId, String proxyId) {
+    try {
+      db.execute(
+        'INSERT INTO sync_state (k, v) VALUES (?, ?) '
+        'ON CONFLICT (k) DO UPDATE SET v = excluded.v;',
+        ['$pendingProxySyncPrefix$serverId', jsonEncode({'proxyId': proxyId})],
+      );
+    } on SqliteException {
+      // Older migration fixtures may not have `sync_state` yet.
+    }
   }
 
   void _clearPendingProxy(String serverId) {
@@ -554,30 +568,38 @@ class ServerStore extends EntityStore<Spi> {
     String? resolvedProxyId = rawProxyId == null || rawProxyId.isEmpty
         ? null
         : rawProxyId;
-    final existingPending = _pendingProxyIdOf(item.id);
-    var keepPending = false;
+    final existingPending = pendingProxyIdOf(item.id);
+    String? pendingToPersist;
     if (resolvedProxyId != null) {
       final proxyExists = db.select('SELECT 1 FROM ssh_proxy WHERE id = ?;', [
         resolvedProxyId,
       ]).isNotEmpty;
       if (!proxyExists) {
         if (strict) {
-          // Preserve an already-pending synced proxy across unrelated local
-          // edits (tags, Monitor certs, etc.) instead of failing FK, while
-          // still rejecting any other invalid proxyId via SQLite FK.
-          if (existingPending != null && resolvedProxyId == existingPending) {
+          // Preserve an already-pending synced/restored proxy across unrelated
+          // local edits (tags, Monitor certs, etc.) instead of failing FK,
+          // while still rejecting any other invalid proxyId or mixed route via SQLite FK.
+          final samePendingRoute =
+              existingPending != null &&
+              resolvedProxyId == existingPending &&
+              item.ssh != null &&
+              item.ssh!.resolvedJumpIds.isEmpty &&
+              (item.ssh!.proxyCommand?.trim().isEmpty ?? true);
+          if (samePendingRoute) {
+            pendingToPersist = existingPending;
             resolvedProxyId = null;
-            keepPending = true;
           }
         } else {
+          // Non-strict (backup restore / sync): retain unresolved proxyId via
+          // pending-link so the server stays fail-closed rather than silently
+          // becoming direct SSH while satisfying the SQLite foreign key.
           final enforceFk =
               (db.select('PRAGMA foreign_keys;').firstOrNull?['foreign_keys']
                       as int? ??
                   0) !=
               0;
           if (enforceFk) {
-            keepPending =
-                existingPending != null && resolvedProxyId == existingPending;
+            pendingToPersist = resolvedProxyId;
             resolvedProxyId = null;
           }
         }
@@ -587,7 +609,9 @@ class ServerStore extends EntityStore<Spi> {
       resolvedProxyId,
       item.id,
     ]);
-    if (!keepPending) {
+    if (pendingToPersist != null) {
+      _writePendingProxy(item.id, pendingToPersist);
+    } else {
       _clearPendingProxy(item.id);
     }
   }
@@ -746,6 +770,19 @@ class ServerStore extends EntityStore<Spi> {
           ],
         );
         write(replacement);
+        // Carry over a matching pending proxy entry only when the renamed
+        // server retains the exact same unresolved proxy route.
+        final oldPending = pendingProxyIdOf(old.id);
+        final replacementProxyId = replacement.ssh?.proxyId?.trim();
+        final retainPending =
+            oldPending != null &&
+            replacementProxyId == oldPending &&
+            replacement.ssh != null &&
+            replacement.ssh!.resolvedJumpIds.isEmpty &&
+            (replacement.ssh!.proxyCommand?.trim().isEmpty ?? true);
+        if (retainPending) {
+          _writePendingProxy(replacement.id, oldPending);
+        }
         writeLinks(replacement, strict: true);
 
         // Every table whose `server_id` references this row. A table left out

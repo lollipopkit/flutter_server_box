@@ -257,7 +257,7 @@ Future<SSHClient> genClient(
             );
           } catch (e) {
             Loggers.app.warning('genClient proxy', e);
-            if (e is SSHErr && e.type == SSHErrType.auth) rethrow;
+            if (isProxyDenialError(e)) rethrow;
             if (ssh.alterUrl == null) rethrow;
             try {
               final res = ssh.parseAlterUrl();
@@ -640,8 +640,25 @@ final _httpProxyStatusPattern = RegExp(
   r'http proxy connect failed:\s*http/1\.[01]\s+(\d{3})\b',
 );
 
-bool isJumpFailoverError(Object error) {
+/// Whether [error] is a proxy authentication/authorization denial (such as
+/// SOCKS5 auth failure or HTTP 401/403/407) that must not trigger `alterUrl`
+/// retries or jump-candidate failover.
+bool isProxyDenialError(Object error) {
   if (error is SSHErr && error.type == SSHErrType.auth) {
+    return true;
+  }
+  final httpMatch = _httpProxyStatusPattern.firstMatch(
+    error.toString().toLowerCase(),
+  );
+  if (httpMatch != null) {
+    final code = int.parse(httpMatch.group(1)!);
+    if (code == 401 || code == 403 || code == 407) return true;
+  }
+  return false;
+}
+
+bool isJumpFailoverError(Object error) {
+  if (isProxyDenialError(error)) {
     return false;
   }
   if (error is SSHAuthFailError) {
@@ -661,8 +678,6 @@ bool isJumpFailoverError(Object error) {
     final code = int.parse(httpMatch.group(1)!);
     // 5xx is a proxy-side fault regardless of reason-phrase wording.
     if (code >= 500 && code <= 599) return true;
-    // 401/403/407 are auth/authorization denials even without a reason phrase.
-    if (code == 401 || code == 403 || code == 407) return false;
   }
   // A missing proxy on a jump candidate is a route fault regardless of whether
   // the jump server's name contains words like "auth".

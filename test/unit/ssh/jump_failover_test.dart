@@ -129,4 +129,66 @@ void main() {
       expect(isJumpFailoverError(SSHAuthFailError('bad key')), isFalse);
     });
   });
+
+  group('isProxyDenialError', () {
+    test('classifies proxy auth and HTTP 401/403/407 denials', () {
+      expect(
+        isProxyDenialError(
+          SSHErr(
+            type: SSHErrType.auth,
+            message: 'SOCKS5 authentication failed',
+          ),
+        ),
+        isTrue,
+      );
+      for (final status in const [
+        'HTTP/1.1 401 Unauthorized',
+        'HTTP/1.1 401',
+        'HTTP/1.1 403 Forbidden',
+        'HTTP/1.1 403',
+        'HTTP/1.1 407 Proxy Authentication Required',
+        'HTTP/1.1 407',
+      ]) {
+        expect(
+          isProxyDenialError(
+            SSHErr(
+              type: SSHErrType.connect,
+              message: 'HTTP proxy CONNECT failed: $status',
+            ),
+          ),
+          isTrue,
+          reason: status,
+        );
+      }
+    });
+
+    test('does not classify 5xx, 400, network, or missing-proxy errors as denials', () {
+      for (final err in <Object>[
+        'Connection refused',
+        'SocketException: timed out',
+        SSHErr(
+          type: SSHErrType.connect,
+          message: 'HTTP proxy CONNECT failed: HTTP/1.1 502 Bad Gateway',
+        ),
+        SSHErr(
+          type: SSHErrType.connect,
+          message: 'HTTP proxy CONNECT failed: HTTP/1.1 503 Service Unavailable',
+        ),
+        SSHErr(
+          type: SSHErrType.connect,
+          message: 'HTTP proxy CONNECT failed: HTTP/1.1 400 Bad Request',
+        ),
+        SSHErr(
+          type: SSHErrType.connect,
+          message: 'SOCKS5 CONNECT failed: host unreachable',
+        ),
+        SSHErr(
+          type: SSHErrType.connect,
+          message: 'SSH proxy not found for bastion: p-missing',
+        ),
+      ]) {
+        expect(isProxyDenialError(err), isFalse, reason: '$err');
+      }
+    });
+  });
 }

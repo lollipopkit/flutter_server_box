@@ -10,6 +10,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
+import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/host_key_probe.dart';
@@ -917,16 +918,112 @@ void main() {
         ),
       );
 
-      final out = await runCommandVia(
-        spi: target,
-        jumpSpisById: {
-          brokenJump.id: brokenJump,
-          healthyJump.id: healthyJump,
-        },
-        proxiesById: {goodProxy.id: goodProxy},
-        command: 'echo failover-ok',
+      final before = socks5NoAuth.connectionsHandled;
+      final logs = <String>[];
+      final logSub = Loggers.app.onRecord.listen(
+        (record) => logs.add(record.message),
       );
-      expect(out, 'failover-ok');
+      try {
+        final out = await runCommandVia(
+          spi: target,
+          jumpSpisById: {
+            brokenJump.id: brokenJump,
+            healthyJump.id: healthyJump,
+          },
+          proxiesById: {goodProxy.id: goodProxy},
+          command: 'echo failover-ok',
+        );
+        expect(out, 'failover-ok');
+      } finally {
+        await logSub.cancel();
+      }
+      expect(socks5NoAuth.connectionsHandled, before + 1);
+      expect(
+        logs,
+        contains(contains('SSH proxy not found for broken-jump: missing-proxy-id')),
+      );
+    });
+
+    test('genClient does not retry alterUrl on HTTP 401/403/407 proxy denials, but retries on HTTP 502', () async {
+      for (final status in const ['401', '403', '407']) {
+        var attempts = 0;
+        final denyServer = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        final sub = denyServer.listen((client) async {
+          attempts++;
+          try {
+            final head = SocketHead(client);
+            await head.takeUntil(const [13, 10, 13, 10], maxBytes: 4096);
+            client.add(utf8.encode('HTTP/1.1 $status\r\n\r\n'));
+            await client.flush();
+            await head.cancel();
+          } catch (_) {
+          } finally {
+            client.destroy();
+          }
+        });
+        try {
+          final denyProxy = SshProxy(
+            id: 'p-deny-$status',
+            name: 'deny-$status',
+            type: SshProxyType.http,
+            host: '127.0.0.1',
+            port: denyServer.port,
+          );
+          final spi = Spi(
+            id: 's-deny-$status',
+            name: 'deny-srv-$status',
+            ssh: SshCredential(
+              ip: '127.0.0.1',
+              port: sshd.port,
+              user: sshd.user,
+              keyId: 'k1',
+              proxyId: denyProxy.id,
+              alterUrl: '${sshd.user}@localhost:${sshd.port}',
+            ),
+          );
+          await expectLater(
+            genClient(spi, proxiesById: {denyProxy.id: denyProxy}),
+            throwsA(isA<SSHErr>()),
+          );
+          expect(attempts, 1, reason: 'HTTP $status must not retry alterUrl');
+        } finally {
+          await sub.cancel();
+          await denyServer.close();
+        }
+      }
+
+      // HTTP 502 on the primary target retries alterUrl through the proxy.
+      final unusedProbe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final closedPort = unusedProbe.port;
+      await unusedProbe.close();
+
+      final httpProxy = SshProxy(
+        id: 'p-http-502-retry',
+        name: 'http-502-retry',
+        type: SshProxyType.http,
+        host: '127.0.0.1',
+        port: httpNoAuth.port,
+      );
+      final retrySpi = Spi(
+        id: 's-http-502-retry',
+        name: 'http-502-retry',
+        ssh: SshCredential(
+          ip: '127.0.0.1',
+          port: closedPort,
+          user: sshd.user,
+          keyId: 'k1',
+          proxyId: httpProxy.id,
+          alterUrl: '${sshd.user}@127.0.0.1:${sshd.port}',
+        ),
+      );
+      final before = httpNoAuth.connectionsHandled;
+      final out = await runCommandVia(
+        spi: retrySpi,
+        proxiesById: {httpProxy.id: httpProxy},
+        command: 'echo alter-url-ok',
+      );
+      expect(out, 'alter-url-ok');
+      expect(httpNoAuth.connectionsHandled, before + 2);
     });
   });
 }
