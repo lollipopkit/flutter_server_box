@@ -181,4 +181,15 @@ void main() {
       expect(LlmStores.chat.fetch('c-s2-a'), isNull);
     },
   );
+
+  test('exportFileName guards Windows reserved first dot-segments while keeping ordinary names', () {
+    expect(AgentHistoryPanel.exportFileName('NUL', 'md'), 'conversation.md');
+    expect(AgentHistoryPanel.exportFileName('NUL.notes', 'md'), 'conversation.md');
+    expect(AgentHistoryPanel.exportFileName('con.v2.bak', 'json'), 'conversation.json');
+    expect(AgentHistoryPanel.exportFileName('COM1 .notes', 'md'), 'conversation.md');
+    expect(AgentHistoryPanel.exportFileName('notes.v2', 'md'), 'notes.v2.md');
+    expect(AgentHistoryPanel.exportFileName('notes.NUL', 'md'), 'notes.NUL.md');
+    expect(AgentHistoryPanel.exportFileName('   ...  ', 'md'), 'conversation.md');
+    expect(AgentHistoryPanel.exportFileName('  ..hello  ', 'json'), 'hello.json');
+  });
 }

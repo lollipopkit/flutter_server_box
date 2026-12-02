@@ -64,6 +64,33 @@ class AgentHistoryPanel extends StatefulWidget {
   final bool inSheet;
   final String? scope;
 
+  static final _windowsReservedFileName = RegExp(
+    r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$',
+    caseSensitive: false,
+  );
+
+  /// Sanitizes an exported conversation filename across platforms, including
+  /// Windows reserved device names (checked against the first dot-separated
+  /// segment).
+  @visibleForTesting
+  static String exportFileName(String name, String ext) {
+    final cleaned = name
+        .trim()
+        .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_')
+        .replaceAll(RegExp(r'^\.+'), '')
+        .replaceAll(RegExp(r'[\s.]+$'), '')
+        .trim();
+    var stem = cleaned.isEmpty
+        ? 'conversation'
+        : String.fromCharCodes(cleaned.runes.take(60))
+            .replaceAll(RegExp(r'[\s.]+$'), '');
+    final firstSegment = stem.split('.').first.trimRight();
+    if (stem.isEmpty || _windowsReservedFileName.hasMatch(firstSegment)) {
+      stem = 'conversation';
+    }
+    return '$stem.$ext';
+  }
+
   @override
   State<AgentHistoryPanel> createState() => _AgentHistoryPanelState();
 }
@@ -94,11 +121,6 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
   /// Shared across sidebar and sheet instances so concurrent imports or exports
   /// cannot overlap from two open history panels.
   static var _transferring = false;
-
-  static final _windowsReservedFileName = RegExp(
-    r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$',
-    caseSensitive: false,
-  );
 
   String? get _scope => widget.scope;
 
@@ -312,22 +334,8 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
 
   // ---------------------------------------------------------- import / export
 
-  String _fileName(String name, String ext) {
-    final cleaned = name
-        .trim()
-        .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_')
-        .replaceAll(RegExp(r'^\.+'), '')
-        .replaceAll(RegExp(r'[\s.]+$'), '')
-        .trim();
-    var stem = cleaned.isEmpty
-        ? 'conversation'
-        : String.fromCharCodes(cleaned.runes.take(60))
-            .replaceAll(RegExp(r'[\s.]+$'), '');
-    if (stem.isEmpty || _windowsReservedFileName.hasMatch(stem)) {
-      stem = 'conversation';
-    }
-    return '$stem.$ext';
-  }
+  String _fileName(String name, String ext) =>
+      AgentHistoryPanel.exportFileName(name, ext);
 
   /// Writes [text] and shares it the way a server share does: the sheet on
   /// a phone, the file revealed on a desktop.
