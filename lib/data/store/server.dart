@@ -617,11 +617,7 @@ class ServerStore extends EntityStore<Spi> {
   }
 
   @override
-  Future<bool> clear() async {
-    final result = await super.clear();
-    _clearAllPendingProxies();
-    return result;
-  }
+  void onClearedInTransaction() => _clearAllPendingProxies();
 
   @override
   Map<String, dynamic> toJson(Spi item) => item.toJson();

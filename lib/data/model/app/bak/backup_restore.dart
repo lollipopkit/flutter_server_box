@@ -34,6 +34,7 @@ extension BackupV2Restore on BackupV2 {
         force ? write() : SyncRecorder.applying(write);
     final changed = asChanged(() => SqliteStore.transact(() {
       final keysChanged = Stores.key.merge(keys, force: force, notify: false);
+      final proxyTsBefore = Stores.sshProxy.timestamps;
       final parkedProxies = _releaseRenamedProxyNames(
         restored.proxies,
         force: force,
@@ -57,6 +58,13 @@ extension BackupV2Restore on BackupV2 {
           );
         }
       }
+      final deletedProxyIds = _winningDeletedProxyIds(
+        rawProxies: sshProxies,
+        restoredProxies: restored.proxies,
+        proxyIds: restored.proxyIds,
+        proxyTsBefore: proxyTsBefore,
+        force: force,
+      );
       final credsChanged = Stores.bmcCredential.merge(
         bmcCredentials,
         force: force,
@@ -71,7 +79,11 @@ extension BackupV2Restore on BackupV2 {
         // [_restoredServerGraph] matched them, and every reference with them.
         byName: false,
       );
-      if (proxiesChanged && EntityRecords.resolvePendingServerProxies()) {
+      if (EntityRecords.resolvePendingServerProxies(
+        extraAliases: restored.proxyIds,
+        deletedProxyIds: deletedProxyIds,
+      )) {
+        Stores.server.dropCache();
         serversChanged = true;
       }
       final snippetsChanged = Stores.snippet.merge(
@@ -289,6 +301,7 @@ extension BackupV2Restore on BackupV2 {
   /// be restored as one.
   ({
     Map<String, Object?> proxies,
+    Map<String, String> proxyIds,
     Map<String, Object?> servers,
     Map<String, String> serverIds,
     Map<String, String> credIds,
@@ -399,10 +412,60 @@ extension BackupV2Restore on BackupV2 {
     }
     return (
       proxies: proxies,
+      proxyIds: proxyIds,
       servers: servers,
       serverIds: serverIds,
       credIds: credIds,
     );
+  }
+
+  /// Collects backup proxy IDs (both original and remapped) whose winning
+  /// deletion stamp means any pending server link targeting them should be
+  /// cleared, even when no local `ssh_proxy` row or tombstone existed.
+  static Set<String> _winningDeletedProxyIds({
+    required Map<String, Object?> rawProxies,
+    required Map<String, Object?> restoredProxies,
+    required Map<String, String> proxyIds,
+    required Map<String, int> proxyTsBefore,
+    required bool force,
+  }) {
+    final restoredRecords = {
+      for (final key in restoredProxies.keys)
+        if (!_isInternalStoreKey(key)) key,
+    };
+    final rawRecords = {
+      for (final key in rawProxies.keys)
+        if (!_isInternalStoreKey(key)) key,
+    };
+    final deleted = <String>{};
+
+    bool wins(String id, int bakTs) {
+      if (force) return true;
+      if (!proxyTsBefore.containsKey(id)) return true;
+      return bakTs > proxyTsBefore[id]!;
+    }
+
+    final restoredTs = EntityStore.parseTimestamps(
+      restoredProxies[StoreDefaults.defaultLastUpdateTsKey],
+    );
+    for (final MapEntry(key: id, value: bakTs) in restoredTs.entries) {
+      if (restoredRecords.contains(id)) continue;
+      if (wins(id, bakTs)) deleted.add(id);
+    }
+
+    final rawTs = EntityStore.parseTimestamps(
+      rawProxies[StoreDefaults.defaultLastUpdateTsKey],
+    );
+    for (final MapEntry(key: rawId, value: bakTs) in rawTs.entries) {
+      if (rawRecords.contains(rawId) || proxyIds.containsKey(rawId)) continue;
+      if (wins(rawId, bakTs)) deleted.add(rawId);
+    }
+
+    // Include local proxy tombstones still present after merge (e.g. a newer
+    // local deletion that beat an older backup stamp or record), matching
+    // log-sync tombstone semantics.
+    deleted.addAll(Stores.sshProxy.tombstonedIds);
+    return deleted;
   }
 
   /// Resolves every backup proxy to one distinct destination id before the
@@ -412,6 +475,7 @@ extension BackupV2Restore on BackupV2 {
   ({Map<String, Object?> proxies, Map<String, String> proxyIds})
   _restoredProxies({required bool force}) {
     final rawTimestamps = sshProxies[StoreDefaults.defaultLastUpdateTsKey];
+    final parsedTimestamps = EntityStore.parseTimestamps(rawTimestamps);
     final backupIds = <String>{
       for (final entry in sshProxies.entries)
         if (!_isInternalStoreKey(entry.key) && entry.value is Map) ...[
@@ -421,8 +485,7 @@ extension BackupV2Restore on BackupV2 {
         ],
       // Include tombstoned proxy ids so another backup proxy reusing a deleted
       // proxy's name does not reconcile onto the row being deleted.
-      if (rawTimestamps is Map)
-        for (final key in rawTimestamps.keys) '$key',
+      ...parsedTimestamps.keys,
     };
 
     final proxyIds = <String, String>{};
@@ -494,16 +557,14 @@ extension BackupV2Restore on BackupV2 {
       }
     }
 
-    final timestamps = sshProxies[StoreDefaults.defaultLastUpdateTsKey];
-    Map<String, Object?>? remappedTimestamps;
-    if (timestamps is Map) {
-      remappedTimestamps = <String, Object?>{};
-      for (final entry in timestamps.entries) {
-        final targetKey = proxyIds['${entry.key}'] ?? '${entry.key}';
+    Map<String, int>? remappedTimestamps;
+    if (rawTimestamps != null) {
+      remappedTimestamps = <String, int>{};
+      for (final entry in parsedTimestamps.entries) {
+        final targetKey = proxyIds[entry.key] ?? entry.key;
         final prev = remappedTimestamps[targetKey];
-        final next = entry.value;
-        if (prev is int && next is int && prev > next) continue;
-        remappedTimestamps[targetKey] = next;
+        if (prev != null && prev > entry.value) continue;
+        remappedTimestamps[targetKey] = entry.value;
       }
     }
 
@@ -515,10 +576,7 @@ extension BackupV2Restore on BackupV2 {
     if (!force) {
       final currentTs = Stores.sshProxy.timestamps;
       bool wins(String id) {
-        final rawTs = remappedTimestamps?[id];
-        final bakTs = rawTs is int
-            ? rawTs
-            : (rawTs is num ? rawTs.toInt() : null);
+        final bakTs = remappedTimestamps?[id];
         if (!currentTs.containsKey(id)) return true;
         return (bakTs ?? 0) > (currentTs[id] ?? 0);
       }
@@ -531,7 +589,7 @@ extension BackupV2Restore on BackupV2 {
             !newInserts.containsKey(local.id) &&
             !passthroughMalformed.containsKey(local.id) &&
             remappedTimestamps != null &&
-            remappedTimestamps[local.id] is int &&
+            remappedTimestamps.containsKey(local.id) &&
             wins(local.id);
         if (!isUpdated && !isDeleted) {
           occupiedNames.add(local.name);
@@ -606,13 +664,13 @@ extension BackupV2Restore on BackupV2 {
     final localById = {for (final p in Stores.sshProxy.fetch()) p.id: p};
     if (localById.isEmpty) return const {};
     final currentTs = Stores.sshProxy.timestamps;
-    final rawTsMap = proxies[StoreDefaults.defaultLastUpdateTsKey];
-    final incomingTs = rawTsMap is Map ? rawTsMap : const <Object?, Object?>{};
+    final incomingTs = EntityStore.parseTimestamps(
+      proxies[StoreDefaults.defaultLastUpdateTsKey],
+    );
 
     bool wins(String id) {
       if (force) return true;
-      final rawTs = incomingTs[id];
-      final bakTs = rawTs is int ? rawTs : null;
+      final bakTs = incomingTs[id];
       if (!currentTs.containsKey(id)) return true;
       return (bakTs ?? 0) > (currentTs[id] ?? 0);
     }

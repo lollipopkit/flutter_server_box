@@ -143,6 +143,8 @@ final class EntityRecords implements SyncTableRecords {
     final linked = <(EntityStore, Object, String)>[];
     var proxiesChanged = false;
     final deletedProxyIds = <String>{};
+    final retainedProxyLinks = <String, String>{};
+    final serversTouchedInBatch = <String>{};
     for (final op in ops) {
       final store = entities[op.c];
       if (store == null) continue;
@@ -152,12 +154,28 @@ final class EntityRecords implements SyncTableRecords {
           proxiesChanged = true;
         } else {
           final aliased = _aliasOf(op.c, op.id);
+          final canonicalId = aliased ?? op.id;
           deletedProxyIds.add(op.id);
           if (aliased != null) deletedProxyIds.add(aliased);
+          // Snapshot linked servers before DELETE triggers ON DELETE SET NULL,
+          // so a surviving canonical proxy in the same batch can restore links
+          // for servers whose routes were not changed by this batch.
+          for (final row in Stores.server.db.select(
+            'SELECT id FROM server WHERE ssh_proxy_id = ?;',
+            [canonicalId],
+          )) {
+            retainedProxyLinks.putIfAbsent(
+              row['id'] as String,
+              () => canonicalId,
+            );
+          }
         }
       }
       SyncRecorder.receiving(op.h, () {
         final item = _entity(store, op);
+        if (store == Stores.server && (op.d == null || item != null)) {
+          serversTouchedInBatch.add(_aliasOf(op.c, op.id) ?? op.id);
+        }
         if (item != null) linked.add((store, item, op.h));
       });
     }
@@ -170,12 +188,40 @@ final class EntityRecords implements SyncTableRecords {
       SyncRecorder.receiving(h, () => store.writeLinks(linkItem));
       store.dropCache();
     }
+    var serverLinksChanged = false;
+    if (retainedProxyLinks.isNotEmpty) {
+      // ON DELETE SET NULL already modified server rows; invalidate cache even
+      // when deletion is final.
+      serverLinksChanged = true;
+      for (final MapEntry(key: serverId, value: proxyId)
+          in retainedProxyLinks.entries) {
+        if (serversTouchedInBatch.contains(serverId)) continue;
+        final proxyExists = Stores.sshProxy.db.select(
+          'SELECT 1 FROM ssh_proxy WHERE id = ?;',
+          [proxyId],
+        ).isNotEmpty;
+        if (!proxyExists) continue;
+        final serverRows = Stores.server.db.select(
+          'SELECT ssh_proxy_id FROM server WHERE id = ?;',
+          [serverId],
+        );
+        if (serverRows.isNotEmpty &&
+            serverRows.single['ssh_proxy_id'] == null) {
+          Stores.server.db.execute(
+            'UPDATE server SET ssh_proxy_id = ? WHERE id = ?;',
+            [proxyId, serverId],
+          );
+        }
+      }
+    }
     if (proxiesChanged && resolvePendingServerProxies()) {
-      Stores.server.dropCache();
-      touched.add(Stores.server);
+      serverLinksChanged = true;
     }
     if (deletedProxyIds.isNotEmpty &&
         _clearPendingServersForDeletedProxies(deletedProxyIds)) {
+      serverLinksChanged = true;
+    }
+    if (serverLinksChanged) {
       Stores.server.dropCache();
       touched.add(Stores.server);
     }
@@ -380,14 +426,20 @@ final class EntityRecords implements SyncTableRecords {
   }
 
   /// Relinks servers whose synced or restored `ssh.proxyId` arrived before
-  /// its proxy row or alias existed. Returns whether any server row updated.
-  static bool resolvePendingServerProxies() {
+  /// its proxy row or alias existed, and clears pending links whose proxy has
+  /// a winning deletion stamp in [deletedProxyIds]. [extraAliases] supplies
+  /// restore-time proxy ID mappings alongside persisted log-sync aliases.
+  /// Returns whether any server route or pending link changed.
+  static bool resolvePendingServerProxies({
+    Map<String, String> extraAliases = const {},
+    Set<String> deletedProxyIds = const {},
+  }) {
     final pending = SqliteDb.instance.select(
       'SELECT k, v FROM sync_state WHERE substr(k, 1, ?) = ?;',
       [_pendingServerProxyPrefix.length, _pendingServerProxyPrefix],
     );
     if (pending.isEmpty) return false;
-    var relinked = false;
+    var changed = false;
     for (final row in pending) {
       final key = row['k'] as String;
       final serverId = key.substring(_pendingServerProxyPrefix.length);
@@ -407,13 +459,6 @@ final class EntityRecords implements SyncTableRecords {
         _clearPendingServerProxy(serverId);
         continue;
       }
-      final targetId =
-          _aliasOf(Stores.sshProxy.table, pendingProxyId) ?? pendingProxyId;
-      final proxyExists = Stores.sshProxy.db.select(
-        'SELECT 1 FROM ssh_proxy WHERE id = ?;',
-        [targetId],
-      ).isNotEmpty;
-      if (!proxyExists) continue;
 
       final serverRows = Stores.server.db.select(
         'SELECT ssh_proxy_id FROM server WHERE id = ?;',
@@ -423,16 +468,45 @@ final class EntityRecords implements SyncTableRecords {
         _clearPendingServerProxy(serverId);
         continue;
       }
-      if (serverRows.single['ssh_proxy_id'] == null) {
+      if (serverRows.single['ssh_proxy_id'] != null) {
+        _clearPendingServerProxy(serverId);
+        continue;
+      }
+
+      final extraAlias = extraAliases[pendingProxyId];
+      final syncAlias = _aliasOf(Stores.sshProxy.table, pendingProxyId);
+      String? resolvedId;
+      for (final candidate in <String?>[extraAlias, syncAlias, pendingProxyId]) {
+        if (candidate == null || candidate.isEmpty) continue;
+        final proxyExists = Stores.sshProxy.db.select(
+          'SELECT 1 FROM ssh_proxy WHERE id = ?;',
+          [candidate],
+        ).isNotEmpty;
+        if (proxyExists) {
+          resolvedId = candidate;
+          break;
+        }
+      }
+
+      if (resolvedId != null) {
         Stores.server.db.execute(
           'UPDATE server SET ssh_proxy_id = ? WHERE id = ?;',
-          [targetId, serverId],
+          [resolvedId, serverId],
         );
-        relinked = true;
+        _clearPendingServerProxy(serverId);
+        changed = true;
+        continue;
       }
-      _clearPendingServerProxy(serverId);
+
+      if (deletedProxyIds.isNotEmpty &&
+          (deletedProxyIds.contains(pendingProxyId) ||
+              (extraAlias != null && deletedProxyIds.contains(extraAlias)) ||
+              (syncAlias != null && deletedProxyIds.contains(syncAlias)))) {
+        _clearPendingServerProxy(serverId);
+        changed = true;
+      }
     }
-    return relinked;
+    return changed;
   }
 
   static String _suffixed(EntityStore store, String name, String id, ({String scope, String scopeJson})? scope, Map<String, dynamic> map) {

@@ -992,6 +992,73 @@ void main() {
         }
       }
 
+      // SOCKS5 ruleset denial (0x02) must not retry alterUrl.
+      var s5Attempts = 0;
+      final rulesetServer = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final rulesetSub = rulesetServer.listen((client) async {
+        s5Attempts++;
+        final head = SocketHead(client);
+        try {
+          final greeting = await head.take(2);
+          if (greeting[0] == 0x05) {
+            await head.take(greeting[1]);
+            client.add(const [0x05, 0x00]);
+            await client.flush();
+            final req = await head.take(4);
+            if (req[3] == 0x01) {
+              await head.take(6);
+            } else if (req[3] == 0x03) {
+              final len = (await head.take(1))[0];
+              await head.take(len + 2);
+            } else if (req[3] == 0x04) {
+              await head.take(18);
+            }
+            // Reply 0x02: connection not allowed by ruleset.
+            client.add(const [0x05, 0x02, 0x00, 0x01, 0, 0, 0, 0, 0, 0]);
+            await client.flush();
+          }
+          await head.cancel();
+        } catch (_) {
+        } finally {
+          client.destroy();
+        }
+      });
+      try {
+        final rulesetProxy = SshProxy(
+          id: 'p-s5-ruleset',
+          name: 's5-ruleset',
+          type: SshProxyType.socks5,
+          host: '127.0.0.1',
+          port: rulesetServer.port,
+        );
+        final spi = Spi(
+          id: 's-s5-ruleset',
+          name: 's5-ruleset-srv',
+          ssh: SshCredential(
+            ip: '127.0.0.1',
+            port: sshd.port,
+            user: sshd.user,
+            keyId: 'k1',
+            proxyId: rulesetProxy.id,
+            alterUrl: '${sshd.user}@localhost:${sshd.port}',
+          ),
+        );
+        await expectLater(
+          genClient(spi, proxiesById: {rulesetProxy.id: rulesetProxy}),
+          throwsA(
+            isA<SSHErr>().having(
+              (e) => e.message,
+              'message',
+              contains('connection not allowed by ruleset'),
+            ),
+          ),
+        );
+        expect(s5Attempts, 1, reason: 'SOCKS5 ruleset denial must not retry alterUrl');
+      } finally {
+        await rulesetSub.cancel();
+        await rulesetServer.close();
+      }
+
       // HTTP 502 on the primary target retries alterUrl through the proxy.
       final unusedProbe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
       final closedPort = unusedProbe.port;

@@ -1151,13 +1151,18 @@ void main() {
       expect(Stores.sshProxy.fetchOne('pX')?.name, 'y-name');
       expect(Stores.sshProxy.fetchOne('pY')?.name, 'x-name');
 
-      // 2. Temp-name reservation avoids colliding with target names of winning backup proxies.
+      // 2. Temp-name reservation avoids colliding with target names of winning
+      //    backup proxies even when an existing proxy claims targetTmpName first
+      //    while p1 is still parked.
       await Stores.sshProxy.clear();
       Stores.sshProxy.put(
         const SshProxy(id: 'p1', name: 'alpha', host: '10.0.0.1', port: 1080),
       );
       Stores.sshProxy.put(
         const SshProxy(id: 'p2', name: 'beta', host: '10.0.0.2', port: 1080),
+      );
+      Stores.sshProxy.put(
+        const SshProxy(id: 'p3', name: 'gamma', host: '10.0.0.3', port: 1080),
       );
       final targetTmpName = '__sb_restore_tmp_p1_0';
       final tmpCollisionBackup = BackupV2(
@@ -1170,9 +1175,9 @@ void main() {
         history: const {},
         settings: const {},
         sshProxies: {
+          'p3': SshProxy(id: 'p3', name: targetTmpName, host: '10.0.0.30', port: 1080).toJson(),
           'p1': const SshProxy(id: 'p1', name: 'beta', host: '10.0.0.10', port: 1080).toJson(),
           'p2': const SshProxy(id: 'p2', name: 'alpha', host: '10.0.0.20', port: 1080).toJson(),
-          'p3': SshProxy(id: 'p3', name: targetTmpName, host: '10.0.0.30', port: 1080).toJson(),
         },
       );
       await tmpCollisionBackup.restoreStores(force: true);
@@ -1255,6 +1260,315 @@ void main() {
         ['${ServerStore.pendingProxySyncPrefix}s-unresolved'],
       );
       expect(pendingAfter, isEmpty);
+    },
+  );
+
+  test(
+    'BackupV2 resolves pending server proxies through restore ID mapping, clears pending links on backup deletion stamps, handles non-int stamps uniformly, and strips proxy creds in plaintext exports',
+    () async {
+      // 1. Pending server referencing remote proxy ID resolves through the
+      //    restore's name-reconciled ID mapping when the mapped proxy exists.
+      Stores.sshProxy.put(
+        const SshProxy(
+          id: 'local-corp',
+          name: 'corp',
+          host: '10.0.0.1',
+          port: 1080,
+        ),
+      );
+      const pendingRemapSrv = Spi(
+        id: 's-pend-remap',
+        name: 'pend-remap',
+        ssh: SshCredential(ip: '10.0.6.1', proxyId: 'remote-corp'),
+      );
+      Stores.server.write(pendingRemapSrv);
+      Stores.server.writeLinks(pendingRemapSrv, strict: false);
+      Stores.server.dropCache();
+      expect(Stores.server.fetchOneRaw('s-pend-remap')!.ssh!.proxyId, 'remote-corp');
+
+      final remapBackup = BackupV2(
+        version: BackupV2.formatVer,
+        date: DateTime.now().millisecondsSinceEpoch,
+        spis: const {},
+        snippets: const {},
+        keys: const {},
+        container: const {},
+        history: const {},
+        settings: const {},
+        sshProxies: {
+          'remote-corp': const SshProxy(
+            id: 'remote-corp',
+            name: 'corp',
+            host: '10.0.0.2',
+            port: 1080,
+          ).toJson(),
+        },
+      );
+      await remapBackup.restoreStores(force: true);
+      expect(Stores.server.fetchOneRaw('s-pend-remap')!.ssh!.proxyId, 'local-corp');
+      expect(Stores.server.pendingProxyIdOf('s-pend-remap'), isNull);
+
+      // 2. Backup deletion stamp clears pending server links even when no local
+      //    ssh_proxy row or tombstone exists, while preserving pending links
+      //    with neither a record nor a deletion stamp.
+      await Stores.sshProxy.clear();
+      await Stores.server.clear();
+      const sPendDel = Spi(
+        id: 's-pend-del',
+        name: 'pend-del',
+        ssh: SshCredential(ip: '10.0.6.2', proxyId: 'p-bak-deleted'),
+      );
+      const sPendKeep = Spi(
+        id: 's-pend-keep',
+        name: 'pend-keep',
+        ssh: SshCredential(ip: '10.0.6.3', proxyId: 'p-bak-absent'),
+      );
+      Stores.server.write(sPendDel);
+      Stores.server.writeLinks(sPendDel, strict: false);
+      Stores.server.write(sPendKeep);
+      Stores.server.writeLinks(sPendKeep, strict: false);
+      Stores.server.dropCache();
+
+      final delStampBackup = BackupV2(
+        version: BackupV2.formatVer,
+        date: SyncClock.now() + 5000,
+        spis: const {},
+        snippets: const {},
+        keys: const {},
+        container: const {},
+        history: const {},
+        settings: const {},
+        sshProxies: {
+          EntityStore.lastModKey: {'p-bak-deleted': SyncClock.now() + 5000},
+        },
+      );
+      await delStampBackup.restoreStores(force: false);
+      expect(Stores.server.fetchOneRaw('s-pend-del')!.ssh!.proxyId, isNull);
+      expect(Stores.server.pendingProxyIdOf('s-pend-del'), isNull);
+      expect(Stores.server.fetchOneRaw('s-pend-keep')!.ssh!.proxyId, 'p-bak-absent');
+      expect(Stores.server.pendingProxyIdOf('s-pend-keep'), 'p-bak-absent');
+
+      // ServerStore.clear removes pending proxy entries atomically with server rows.
+      await Stores.server.clear();
+      expect(Stores.server.pendingProxyIdOf('s-pend-keep'), isNull);
+
+      // 2b. Newer local proxy tombstone still clears pending server links even
+      //     when the backup carries an older deletion stamp for that proxy.
+      await Stores.sshProxy.clear();
+      Stores.sshProxy.put(
+        const SshProxy(
+          id: 'p-local-tomb',
+          name: 'local-tomb',
+          host: '10.0.0.9',
+          port: 1080,
+        ),
+      );
+      Stores.sshProxy.deleteById('p-local-tomb');
+      final localTombTs = Stores.sshProxy.timestamps['p-local-tomb']!;
+      final olderTombBackup = BackupV2(
+        version: BackupV2.formatVer,
+        date: localTombTs - 1000,
+        spis: {
+          's-older-tomb': jsonDecode(
+            jsonEncode(
+              const Spi(
+                id: 's-older-tomb',
+                name: 'older-tomb-srv',
+                ssh: SshCredential(ip: '10.0.6.4', proxyId: 'p-local-tomb'),
+              ).toJson(),
+            ),
+          ),
+        },
+        snippets: const {},
+        keys: const {},
+        container: const {},
+        history: const {},
+        settings: const {},
+        sshProxies: {
+          EntityStore.lastModKey: {'p-local-tomb': localTombTs - 1000},
+        },
+      );
+      await olderTombBackup.restoreStores(force: false);
+      expect(Stores.server.fetchOneRaw('s-older-tomb')!.ssh!.proxyId, isNull);
+      expect(Stores.server.pendingProxyIdOf('s-older-tomb'), isNull);
+
+      // 3. Non-integer proxy stamps are rejected consistently by both the name
+      //    planner and EntityStore.merge, preventing name collisions.
+      await Stores.sshProxy.clear();
+      Stores.sshProxy.put(
+        const SshProxy(id: 'p-local', name: 'alpha', host: '10.0.0.1', port: 1080),
+      );
+      final localTs = Stores.sshProxy.timestamps['p-local']!;
+      final nonIntStampBackup = BackupV2(
+        version: BackupV2.formatVer,
+        date: localTs + 5000,
+        spis: const {},
+        snippets: const {},
+        keys: const {},
+        container: const {},
+        history: const {},
+        settings: const {},
+        sshProxies: {
+          // Double timestamp is ignored by EntityStore.merge; planner must agree
+          // so 'alpha' stays occupied and p-new receives a disambiguated name.
+          'p-local': const SshProxy(
+            id: 'p-local',
+            name: 'gamma',
+            host: '10.0.0.1',
+            port: 1080,
+          ).toJson(),
+          'p-new': const SshProxy(
+            id: 'p-new',
+            name: 'alpha',
+            host: '10.0.0.99',
+            port: 1080,
+          ).toJson(),
+          EntityStore.lastModKey: {
+            'p-local': (localTs + 5000).toDouble(),
+            'p-new': localTs + 5000,
+          },
+        },
+      );
+      await nonIntStampBackup.restoreStores(force: false);
+      expect(Stores.sshProxy.fetchOne('p-local')?.name, 'alpha');
+      expect(Stores.sshProxy.fetchOne('p-new')?.name, 'alpha (p-new)');
+
+      // 4. Plaintext export via withoutSecrets strips proxy credentials while
+      //    preserving proxy routes; encrypted export keeps credentials.
+      await Stores.sshProxy.clear();
+      await Stores.server.clear();
+      Stores.sshProxy.put(
+        const SshProxy(
+          id: 'p-secret',
+          name: 'corp-auth',
+          type: SshProxyType.socks5,
+          host: 'proxy.corp.local',
+          port: 1080,
+          user: 'alice',
+          pwd: 'top-secret-password',
+        ),
+      );
+      Stores.server.put(
+        const Spi(
+          id: 's-secret-route',
+          name: 'secret-route-srv',
+          ssh: SshCredential(ip: '10.0.7.1', proxyId: 'p-secret'),
+        ),
+      );
+
+      final loaded = await BackupV2.loadFromStore(only: const {});
+      // Plaintext export strips proxy credentials via withoutSecrets() while
+      // preserving the proxy host/port and server proxyId route.
+      final plainBak = BackupV2.fromJsonString(
+        loaded.withoutSecrets().toJsonString(),
+      );
+      final plainProxy = plainBak.sshProxies['p-secret'] as Map<String, dynamic>;
+      expect(plainProxy['host'], 'proxy.corp.local');
+      expect(plainProxy['port'], 1080);
+      expect(plainProxy['user'], isNull);
+      expect(plainProxy['pwd'], isNull);
+      expect(
+        ((plainBak.spis['s-secret-route'] as Map)['ssh'] as Map)['proxyId'],
+        'p-secret',
+      );
+
+      // Encrypted export does not call withoutSecrets(), preserving credentials.
+      final encProxy = loaded.sshProxies['p-secret'] as Map<String, dynamic>;
+      expect(encProxy['user'], 'alice');
+      expect(encProxy['pwd'], 'top-secret-password');
+
+      // In-memory SshProxy instances inside sshProxies are also stripped by withoutSecrets().
+      final inMemoryBak = BackupV2(
+        version: BackupV2.formatVer,
+        date: DateTime.now().millisecondsSinceEpoch,
+        spis: const {},
+        snippets: const {},
+        keys: const {},
+        container: const {},
+        history: const {},
+        settings: const {},
+        sshProxies: {
+          'p-obj': const SshProxy(
+            id: 'p-obj',
+            name: 'obj-proxy',
+            host: '10.0.0.7',
+            port: 1080,
+            user: 'bob',
+            pwd: 'obj-secret',
+          ),
+        },
+      );
+      final strippedObj = BackupV2.fromJsonString(
+        inMemoryBak.withoutSecrets().toJsonString(),
+      );
+      final strippedObjMap = strippedObj.sshProxies['p-obj'] as Map<String, dynamic>;
+      expect(strippedObjMap['host'], '10.0.0.7');
+      expect(strippedObjMap['user'], isNull);
+      expect(strippedObjMap['pwd'], isNull);
+    },
+  );
+
+  test(
+    'EntityRecords.write retains and restores linked servers across same-batch alias tombstone + surviving canonical proxy, and leaves them cleared on final delete',
+    () {
+      final baseMs = SyncClock.now();
+      String h(int offset) =>
+          syncStampOf(ms: BigInt.from(baseMs + offset), device: BigInt.one);
+
+      Map<String, Object?> serverDoc(Spi spi) => {
+        'spi': jsonDecode(jsonEncode(spi.toJson())),
+        'container': const <String, Object?>{},
+        'pve': null,
+      };
+
+      const canon = SshProxy(
+        id: 'p-canon-keep',
+        name: 'canon-keep',
+        host: '10.0.0.10',
+        port: 1080,
+      );
+      Stores.sshProxy.put(canon);
+      SqliteDb.instance.execute(
+        'INSERT INTO sync_state (k, v) VALUES (?, ?);',
+        ['alias:ssh_proxy:p-alias-del', 'p-canon-keep'],
+      );
+      const sKeep = Spi(
+        id: 's-linked-keep',
+        name: 'linked-keep',
+        ssh: SshCredential(ip: '10.0.8.1', proxyId: 'p-canon-keep'),
+      );
+      const sChanged = Spi(
+        id: 's-linked-changed',
+        name: 'linked-changed',
+        ssh: SshCredential(ip: '10.0.8.2', proxyId: 'p-canon-keep'),
+      );
+      Stores.server.put(sKeep);
+      Stores.server.put(sChanged);
+
+      // Same batch deletes the alias (triggering DELETE + ON DELETE SET NULL on
+      // p-canon-keep) and re-writes p-canon-keep, while also switching
+      // s-linked-changed to Direct.
+      final updatedCanon = canon.copyWith(host: '10.0.0.11');
+      final sChangedDirect = sChanged.copyWith(
+        ssh: sChanged.ssh!.copyWith(proxyId: () => null),
+      );
+      final touched = EntityRecords.instance.write([
+        (c: 'ssh_proxy', id: 'p-alias-del', h: h(1), d: null),
+        (c: 'ssh_proxy', id: updatedCanon.id, h: h(2), d: updatedCanon.toJson()),
+        (c: 'server', id: sChanged.id, h: h(3), d: serverDoc(sChangedDirect)),
+      ]);
+      expect(touched, contains('server'));
+      // Unchanged server keeps its canonical proxy link; batch-changed server stays Direct.
+      expect(Stores.server.fetchOneRaw('s-linked-keep')!.ssh!.proxyId, 'p-canon-keep');
+      expect(Stores.server.fetchOneRaw('s-linked-changed')!.ssh!.proxyId, isNull);
+
+      // Final tombstone with no surviving proxy leaves s-linked-keep cleared
+      // and invalidates the server cache automatically.
+      final touchedDel = EntityRecords.instance.write([
+        (c: 'ssh_proxy', id: 'p-canon-keep', h: h(4), d: null),
+      ]);
+      expect(touchedDel, contains('server'));
+      expect(Stores.server.fetchOneRaw('s-linked-keep')!.ssh!.proxyId, isNull);
     },
   );
 }

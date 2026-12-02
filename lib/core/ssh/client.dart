@@ -641,15 +641,17 @@ final _httpProxyStatusPattern = RegExp(
 );
 
 /// Whether [error] is a proxy authentication/authorization denial (such as
-/// SOCKS5 auth failure or HTTP 401/403/407) that must not trigger `alterUrl`
-/// retries or jump-candidate failover.
+/// SOCKS5 auth or ruleset denial, or HTTP 401/403/407) that must not trigger
+/// `alterUrl` retries or jump-candidate failover.
 bool isProxyDenialError(Object error) {
   if (error is SSHErr && error.type == SSHErrType.auth) {
     return true;
   }
-  final httpMatch = _httpProxyStatusPattern.firstMatch(
-    error.toString().toLowerCase(),
-  );
+  final errStr = error.toString().toLowerCase();
+  if (errStr.contains('connection not allowed by ruleset')) {
+    return true;
+  }
+  final httpMatch = _httpProxyStatusPattern.firstMatch(errStr);
   if (httpMatch != null) {
     final code = int.parse(httpMatch.group(1)!);
     if (code == 401 || code == 403 || code == 407) return true;

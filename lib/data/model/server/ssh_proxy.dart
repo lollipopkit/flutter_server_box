@@ -150,10 +150,11 @@ class SshProxy {
 
   static final _digitsOnly = RegExp(r'^\d+$');
 
-  /// Extracts an explicit `:port` from the raw URI authority starting at
-  /// [authorityStart], before `Uri.tryParse` normalizes scheme default ports
-  /// (such as `:80` for `http://`) or `:0`.
-  static ({bool present, int? port}) _extractExplicitPort(
+  /// Extracts the raw bracketed IPv6 literal (preserving original zone case)
+  /// and explicit `:port` from the raw URI authority starting at
+  /// [authorityStart], before `Uri.tryParse` normalizes host case or scheme
+  /// default ports (such as `:80` for `http://` or `:0`).
+  static ({String? bracketedHost, bool present, int? port}) _extractAuthority(
     String raw,
     int authorityStart,
   ) {
@@ -171,21 +172,37 @@ class SshProxy {
     final authority = raw.substring(authorityStart, authorityEnd);
     final atIdx = authority.lastIndexOf('@');
     final hostPort = atIdx == -1 ? authority : authority.substring(atIdx + 1);
+    String? bracketedHost;
     final String portStr;
     if (hostPort.startsWith('[')) {
       final closeBracket = hostPort.indexOf(']');
-      if (closeBracket == -1) return (present: true, port: null);
+      if (closeBracket == -1) {
+        return (bracketedHost: null, present: true, port: null);
+      }
+      bracketedHost = hostPort.substring(1, closeBracket);
       final rest = hostPort.substring(closeBracket + 1);
-      if (rest.isEmpty) return (present: false, port: null);
-      if (!rest.startsWith(':')) return (present: true, port: null);
+      if (rest.isEmpty) {
+        return (bracketedHost: bracketedHost, present: false, port: null);
+      }
+      if (!rest.startsWith(':')) {
+        return (bracketedHost: bracketedHost, present: true, port: null);
+      }
       portStr = rest.substring(1);
     } else {
       final colon = hostPort.indexOf(':');
-      if (colon == -1) return (present: false, port: null);
+      if (colon == -1) {
+        return (bracketedHost: null, present: false, port: null);
+      }
       portStr = hostPort.substring(colon + 1);
     }
-    if (!_digitsOnly.hasMatch(portStr)) return (present: true, port: null);
-    return (present: true, port: int.tryParse(portStr));
+    if (!_digitsOnly.hasMatch(portStr)) {
+      return (bracketedHost: bracketedHost, present: true, port: null);
+    }
+    return (
+      bracketedHost: bracketedHost,
+      present: true,
+      port: int.tryParse(portStr),
+    );
   }
 
   /// Parses `socks5://[user[:pass]@]host[:port]` or `http://...` into fields.
@@ -210,10 +227,10 @@ class SshProxy {
       _ => null,
     };
     if (type == null) return null;
-    final explicitPort = _extractExplicitPort(trimmed, schemeEnd + 3);
+    final authority = _extractAuthority(trimmed, schemeEnd + 3);
     final int port;
-    if (explicitPort.present) {
-      final parsed = explicitPort.port;
+    if (authority.present) {
+      final parsed = authority.port;
       if (parsed == null) return null;
       port = parsed;
     } else {
@@ -241,10 +258,32 @@ class SshProxy {
     }
     var host = stripBrackets(uri.host);
     // RFC 6874 encodes the IPv6 zone separator `%` as `%25` inside URIs.
-    final encodedZone = host.indexOf('%25');
-    if (encodedZone != -1 && host.substring(0, encodedZone).contains(':')) {
-      host =
-          '${host.substring(0, encodedZone)}%${host.substring(encodedZone + 3)}';
+    // Read the zone from the original bracketed authority so literal and
+    // percent-encoded zone characters retain their original case.
+    if (authority.bracketedHost case final rawBracketed?) {
+      final encodedZone = rawBracketed.indexOf('%25');
+      if (encodedZone != -1 &&
+          rawBracketed.substring(0, encodedZone).contains(':')) {
+        final rawZone = rawBracketed.substring(encodedZone + 3);
+        final String decodedZone;
+        try {
+          decodedZone = Uri.decodeComponent(rawZone);
+        } on ArgumentError {
+          return null;
+        } on FormatException {
+          return null;
+        }
+        // Validate untrimmed decodedZone before stripBrackets/isValidHost so
+        // percent-encoded trailing whitespace or CRLF cannot be trimmed away.
+        if (decodedZone.isEmpty || !_validZoneId.hasMatch(decodedZone)) {
+          return null;
+        }
+        final normalizedZoneIdx = host.indexOf('%25');
+        final addrPart = normalizedZoneIdx != -1
+            ? host.substring(0, normalizedZoneIdx)
+            : rawBracketed.substring(0, encodedZone).toLowerCase();
+        host = '$addrPart%$decodedZone';
+      }
     }
     if (!isValidHost(host)) return null;
     return (type: type, host: host, port: port, user: user, pwd: pwd);

@@ -54,11 +54,15 @@ void main() {
       expect(s5h.user, isNull);
       expect(s5h.pwd, isNull);
 
-      final scopedS5 = SshProxy.tryParseUri('socks5://[fe80::1%25en0]:1080');
+      final scopedS5 = SshProxy.tryParseUri('socks5://[fe80::1%25En0]:1080');
       expect(scopedS5, isNotNull);
       expect(scopedS5!.type, SshProxyType.socks5);
-      expect(scopedS5.host, 'fe80::1%en0');
+      expect(scopedS5.host, 'fe80::1%En0');
       expect(scopedS5.port, 1080);
+
+      final scopedPct = SshProxy.tryParseUri('socks5://[fe80::1%25Vlan%41]:1080');
+      expect(scopedPct, isNotNull);
+      expect(scopedPct!.host, 'fe80::1%VlanA');
 
       final scopedHttp = SshProxy.tryParseUri('http://[fe80::1%25eth0]');
       expect(scopedHttp, isNotNull);
@@ -66,7 +70,13 @@ void main() {
       expect(scopedHttp.host, 'fe80::1%eth0');
       expect(scopedHttp.port, 8080);
 
+      final unscopedUpper = SshProxy.tryParseUri('socks5://[2001:DB8::1]:1080');
+      expect(unscopedUpper, isNotNull);
+      expect(unscopedUpper!.host, '2001:db8::1');
+
       expect(SshProxy.tryParseUri('socks5://[fe80::1%25]:1080'), isNull);
+      expect(SshProxy.tryParseUri('socks5://[fe80::1%25En0%20]:1080'), isNull);
+      expect(SshProxy.tryParseUri('socks5://[fe80::1%25En0%0D%0A]:1080'), isNull);
 
       final http = SshProxy.tryParseUri('http://10.0.0.2');
       expect(http, isNotNull);

@@ -59,6 +59,15 @@ void main() {
         isJumpFailoverError(
           SSHErr(
             type: SSHErrType.connect,
+            message: 'SOCKS5 CONNECT failed: connection refused',
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isJumpFailoverError(
+          SSHErr(
+            type: SSHErrType.connect,
             message: 'SSH proxy not found for bastion: p-missing',
           ),
         ),
@@ -126,17 +135,35 @@ void main() {
         ),
         isFalse,
       );
+      expect(
+        isJumpFailoverError(
+          SSHErr(
+            type: SSHErrType.connect,
+            message: 'SOCKS5 CONNECT failed: connection not allowed by ruleset',
+          ),
+        ),
+        isFalse,
+      );
       expect(isJumpFailoverError(SSHAuthFailError('bad key')), isFalse);
     });
   });
 
   group('isProxyDenialError', () {
-    test('classifies proxy auth and HTTP 401/403/407 denials', () {
+    test('classifies proxy auth, SOCKS5 ruleset, and HTTP 401/403/407 denials', () {
       expect(
         isProxyDenialError(
           SSHErr(
             type: SSHErrType.auth,
             message: 'SOCKS5 authentication failed',
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isProxyDenialError(
+          SSHErr(
+            type: SSHErrType.connect,
+            message: 'SOCKS5 CONNECT failed: connection not allowed by ruleset',
           ),
         ),
         isTrue,
@@ -181,6 +208,10 @@ void main() {
         SSHErr(
           type: SSHErrType.connect,
           message: 'SOCKS5 CONNECT failed: host unreachable',
+        ),
+        SSHErr(
+          type: SSHErrType.connect,
+          message: 'SOCKS5 CONNECT failed: connection refused',
         ),
         SSHErr(
           type: SSHErrType.connect,

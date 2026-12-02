@@ -28,6 +28,7 @@ import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/wol_cfg.dart';
 import 'package:server_box/data/res/misc.dart';
+import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m030_pve_virt.dart';
 import 'package:server_box/data/store/migrations/m043_bmc_target.dart';
@@ -223,9 +224,29 @@ abstract class BackupV2 with _$BackupV2 implements Mergeable {
     );
   }
 
+  static Map<String, Object?> _stripProxyCredentials(
+    Map<String, Object?> proxies,
+  ) => {
+    for (final e in proxies.entries)
+      if (_isInternalStoreKey(e.key))
+        e.key: e.value
+      else if (e.value is SshProxy)
+        e.key: (e.value as SshProxy).copyWith(user: () => null, pwd: () => null)
+      else if (e.value is Map)
+        e.key: {
+          for (final field in (e.value as Map).entries)
+            if (field.key != 'user' && field.key != 'pwd')
+              '${field.key}': field.value,
+        }
+      else
+        e.key: e.value,
+  };
+
   /// This backup without the stores of [SyncCategory.secrets] and
-  /// [SyncCategory.passphrases]: what a file without a password holds.
+  /// [SyncCategory.passphrases] or proxy credentials: what a file without a
+  /// password holds.
   BackupV2 withoutSecrets() => copyWith(
+    sshProxies: _stripProxyCredentials(sshProxies),
     stores: {
       for (final e in stores.entries)
         if (!const {SyncCategory.secrets, SyncCategory.passphrases}.contains(SyncCategory.of('kv:${e.key}')))
