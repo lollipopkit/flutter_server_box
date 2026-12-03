@@ -163,6 +163,7 @@ class ProxySocket implements SSHSocket {
       throw SSHErr(
         type: SSHErrType.connect,
         message: 'Invalid SOCKS5 version: ${choice[0]}',
+        retryable: true,
       );
     }
     switch (choice[1]) {
@@ -194,6 +195,7 @@ class ProxySocket implements SSHSocket {
         throw SSHErr(
           type: SSHErrType.connect,
           message: 'Unsupported SOCKS5 authentication method: ${choice[1]}',
+          retryable: true,
         );
     }
 
@@ -215,13 +217,18 @@ class ProxySocket implements SSHSocket {
       throw SSHErr(
         type: SSHErrType.connect,
         message: 'Invalid SOCKS5 reply version: ${header[0]}',
+        retryable: true,
       );
     }
     final rep = header[1];
     if (rep != 0x00) {
+      final isPolicyDenial = rep == 0x02;
       throw SSHErr(
-        type: SSHErrType.connect,
+        // RFC 1928 §6: 0x02 is an explicit proxy policy/ruleset denial and
+        // must not trigger alterUrl retries or jump-candidate failover.
+        type: isPolicyDenial ? SSHErrType.auth : SSHErrType.connect,
         message: 'SOCKS5 CONNECT failed: ${_socks5ReplyMessage(rep)}',
+        retryable: !isPolicyDenial,
       );
     }
     switch (header[3]) {
@@ -236,6 +243,7 @@ class ProxySocket implements SSHSocket {
         throw SSHErr(
           type: SSHErrType.connect,
           message: 'Unsupported SOCKS5 reply address type: ${header[3]}',
+          retryable: true,
         );
     }
   }
@@ -273,6 +281,7 @@ class ProxySocket implements SSHSocket {
           type: SSHErrType.connect,
           message:
               'HTTP proxy response header exceeded $_maxHttpHeaderBytes bytes',
+          retryable: true,
         );
       }
       final Uint8List rawHeader;
@@ -285,6 +294,7 @@ class ProxySocket implements SSHSocket {
           type: SSHErrType.connect,
           message:
               'HTTP proxy response header exceeded $_maxHttpHeaderBytes bytes',
+          retryable: true,
         );
       }
       remainingHeaderBytes -= rawHeader.length;
@@ -299,6 +309,7 @@ class ProxySocket implements SSHSocket {
         throw SSHErr(
           type: SSHErrType.connect,
           message: 'Invalid HTTP proxy response: $safeStatus',
+          retryable: true,
         );
       }
       final statusCode = int.parse(match.group(1)!);
@@ -311,10 +322,17 @@ class ProxySocket implements SSHSocket {
           message: 'HTTP proxy authentication required (407)',
         );
       }
+      if (statusCode == 401 || statusCode == 403) {
+        throw SSHErr(
+          type: SSHErrType.auth,
+          message: 'HTTP proxy CONNECT failed: $safeStatus',
+        );
+      }
       if (statusCode < 200 || statusCode >= 300) {
         throw SSHErr(
           type: SSHErrType.connect,
           message: 'HTTP proxy CONNECT failed: $safeStatus',
+          retryable: true,
         );
       }
       return;

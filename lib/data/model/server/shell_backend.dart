@@ -65,6 +65,7 @@ class SshShellSession implements ShellSession {
   SshShellSession(this.session);
 
   final SSHSession session;
+  bool _closed = false;
 
   @override
   Stream<Uint8List>? get stdout => session.stdout;
@@ -73,11 +74,20 @@ class SshShellSession implements ShellSession {
   Stream<Uint8List>? get stderr => session.stderr;
 
   @override
-  void write(List<int> data) =>
+  void write(List<int> data) {
+    if (_closed || data.isEmpty) return;
+    try {
       session.write(data is Uint8List ? data : Uint8List.fromList(data));
+    } on SSHStateError {
+      // Transport closed before `done` was observed; drop trailing input.
+    } on StateError {
+      // Stdin controller already closed during channel teardown.
+    }
+  }
 
   @override
   void resizeTerminal(int width, int height) {
+    if (_closed) return;
     try {
       session.resizeTerminal(width, height);
     } on SSHStateError {
@@ -90,5 +100,13 @@ class SshShellSession implements ShellSession {
   Future<void> get done => session.done;
 
   @override
-  void close() => session.close();
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    try {
+      session.close();
+    } on SSHStateError {
+      // Transport already closed; nothing left to signal.
+    }
+  }
 }

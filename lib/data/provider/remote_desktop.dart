@@ -586,7 +586,22 @@ class RemoteDesktopSessions extends _$RemoteDesktopSessions {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text;
     if (text == null || text.isEmpty) return;
-    entry.handle?.sendClipboardText(text: text);
+    if (_disposed || !state.acceptsInput(id)) return;
+    final current = _entries[id];
+    if (!identical(current, entry)) return;
+    try {
+      entry.handle?.sendClipboardText(text: text);
+    } on ffi.RemoteDesktopBridgeError_SessionClosed {
+      return;
+    } on ffi.RemoteDesktopBridgeError_QueueFull {
+      Loggers.app.warning(
+        'Remote desktop clipboard dropped: command queue full',
+      );
+    } on ffi.RemoteDesktopBridgeError catch (e) {
+      Loggers.app.warning('Remote desktop clipboard failed: $e');
+    } catch (e) {
+      Loggers.app.info('Remote desktop clipboard send ignored: $e');
+    }
   }
 
   void resize(
@@ -604,13 +619,23 @@ class RemoteDesktopSessions extends _$RemoteDesktopSessions {
     entry.width = width.clamp(1, 8192);
     entry.height = height.clamp(1, 8192);
     entry.scaleFactor = scaleFactor.clamp(100, 500);
-    entry.handle?.resize(
-      width: entry.width,
-      height: entry.height,
-      scaleFactor: entry.scaleFactor,
-      physicalWidthMm: physicalWidthMm,
-      physicalHeightMm: physicalHeightMm,
-    );
+    try {
+      entry.handle?.resize(
+        width: entry.width,
+        height: entry.height,
+        scaleFactor: entry.scaleFactor,
+        physicalWidthMm: physicalWidthMm,
+        physicalHeightMm: physicalHeightMm,
+      );
+    } on ffi.RemoteDesktopBridgeError_SessionClosed {
+      return;
+    } on ffi.RemoteDesktopBridgeError_QueueFull {
+      Loggers.app.warning('Remote desktop resize dropped: command queue full');
+    } on ffi.RemoteDesktopBridgeError catch (e) {
+      Loggers.app.warning('Remote desktop resize rejected: $e');
+    } catch (e) {
+      Loggers.app.info('Remote desktop resize ignored: $e');
+    }
   }
 
   void releaseAllKeys(String id) {
@@ -707,16 +732,84 @@ class RemoteDesktopSessions extends _$RemoteDesktopSessions {
           'error': Redact.error(error),
         },
       );
+      final classified = classifyConnectError(error);
       await _connectionEnded(
         entry,
         generation,
-        ffi.RemoteDesktopEndReason.transportError,
-        error.toString(),
-        hint: error is Err ? error.solution : null,
-        retryable: error is! ServerTcpErr || error.retryable,
+        classified.reason,
+        classified.message,
+        hint: classified.hint,
+        retryable: classified.retryable,
       );
     }
   }
+
+  /// Classifies a synchronous or tunnel error from [_connect] by concrete type
+  /// so permanent FFI validation failures are reported as configuration errors
+  /// without entering the reconnect backoff loop.
+  @visibleForTesting
+  static ({
+    ffi.RemoteDesktopEndReason reason,
+    String message,
+    String? hint,
+    bool retryable,
+  })
+  classifyConnectError(Object error) => switch (error) {
+    ffi.RemoteDesktopBridgeError_InvalidConfig(:final message) => (
+      reason: ffi.RemoteDesktopEndReason.configurationError,
+      message: message,
+      hint: null,
+      retryable: false,
+    ),
+    ffi.RemoteDesktopBridgeError_WorkerSpawnFailed(:final message) => (
+      reason: ffi.RemoteDesktopEndReason.transportError,
+      message: message,
+      hint: null,
+      retryable: true,
+    ),
+    ffi.RemoteDesktopBridgeError_SessionClosed() => (
+      reason: ffi.RemoteDesktopEndReason.transportError,
+      message: 'Remote desktop session closed',
+      hint: null,
+      retryable: true,
+    ),
+    ffi.RemoteDesktopBridgeError_QueueFull() => (
+      reason: ffi.RemoteDesktopEndReason.transportError,
+      message: 'Remote desktop command queue full',
+      hint: null,
+      retryable: true,
+    ),
+    ffi.RemoteDesktopBridgeError_Internal(:final message) => (
+      reason: ffi.RemoteDesktopEndReason.transportError,
+      message: message,
+      hint: null,
+      retryable: true,
+    ),
+    final ServerTcpErr tcp => (
+      reason: ffi.RemoteDesktopEndReason.transportError,
+      message: tcp.toString(),
+      hint: tcp.solution,
+      retryable: tcp.retryable,
+    ),
+    final SSHErr ssh => (
+      reason: ffi.RemoteDesktopEndReason.transportError,
+      message: ssh.toString(),
+      hint: ssh.solution,
+      retryable: ssh.retryable,
+    ),
+    final Err err => (
+      reason: ffi.RemoteDesktopEndReason.transportError,
+      message: err.toString(),
+      hint: err.solution,
+      retryable: true,
+    ),
+    _ => (
+      reason: ffi.RemoteDesktopEndReason.transportError,
+      message: error.toString(),
+      hint: null,
+      retryable: true,
+    ),
+  };
 
   /// The local loopback a session connects to, carried by whichever transport
   /// can reach the target — see [ServerTcpDialer], which owns the ordering and

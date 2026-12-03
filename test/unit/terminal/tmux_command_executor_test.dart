@@ -80,5 +80,18 @@ void main() {
       );
       expect(executor.isClosed, isTrue);
     });
+
+    test('synchronous write failure returns failed future without leaking pending entry', () async {
+      final executor = TmuxCommandExecutor(
+        writeCommand: (_) => throw StateError('transport closed'),
+      );
+      executor.complete(
+        const TmuxControlCommandResult(lines: [], error: false),
+      );
+
+      final future = executor.run('send-keys');
+      expect(executor.pendingCount, 0);
+      await expectLater(future, throwsA(isA<StateError>()));
+    });
   });
 }

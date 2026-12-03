@@ -13,6 +13,452 @@ part of 'remote_desktop.dart';
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
+mixin _$RemoteDesktopBridgeError {
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RemoteDesktopBridgeError);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+    return 'RemoteDesktopBridgeError()';
+}
+
+
+}
+
+/// @nodoc
+class $RemoteDesktopBridgeErrorCopyWith<$Res>  {
+$RemoteDesktopBridgeErrorCopyWith(RemoteDesktopBridgeError _, $Res Function(RemoteDesktopBridgeError) __);
+}
+
+
+/// Adds pattern-matching-related methods to [RemoteDesktopBridgeError].
+extension RemoteDesktopBridgeErrorPatterns on RemoteDesktopBridgeError {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( RemoteDesktopBridgeError_SessionClosed value)?  sessionClosed,TResult Function( RemoteDesktopBridgeError_QueueFull value)?  queueFull,TResult Function( RemoteDesktopBridgeError_InvalidConfig value)?  invalidConfig,TResult Function( RemoteDesktopBridgeError_WorkerSpawnFailed value)?  workerSpawnFailed,TResult Function( RemoteDesktopBridgeError_Internal value)?  internal,required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case RemoteDesktopBridgeError_SessionClosed() when sessionClosed != null:
+return sessionClosed(_that);case RemoteDesktopBridgeError_QueueFull() when queueFull != null:
+return queueFull(_that);case RemoteDesktopBridgeError_InvalidConfig() when invalidConfig != null:
+return invalidConfig(_that);case RemoteDesktopBridgeError_WorkerSpawnFailed() when workerSpawnFailed != null:
+return workerSpawnFailed(_that);case RemoteDesktopBridgeError_Internal() when internal != null:
+return internal(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( RemoteDesktopBridgeError_SessionClosed value)  sessionClosed,required TResult Function( RemoteDesktopBridgeError_QueueFull value)  queueFull,required TResult Function( RemoteDesktopBridgeError_InvalidConfig value)  invalidConfig,required TResult Function( RemoteDesktopBridgeError_WorkerSpawnFailed value)  workerSpawnFailed,required TResult Function( RemoteDesktopBridgeError_Internal value)  internal,}){
+final _that = this;
+switch (_that) {
+case RemoteDesktopBridgeError_SessionClosed():
+return sessionClosed(_that);case RemoteDesktopBridgeError_QueueFull():
+return queueFull(_that);case RemoteDesktopBridgeError_InvalidConfig():
+return invalidConfig(_that);case RemoteDesktopBridgeError_WorkerSpawnFailed():
+return workerSpawnFailed(_that);case RemoteDesktopBridgeError_Internal():
+return internal(_that);}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( RemoteDesktopBridgeError_SessionClosed value)?  sessionClosed,TResult? Function( RemoteDesktopBridgeError_QueueFull value)?  queueFull,TResult? Function( RemoteDesktopBridgeError_InvalidConfig value)?  invalidConfig,TResult? Function( RemoteDesktopBridgeError_WorkerSpawnFailed value)?  workerSpawnFailed,TResult? Function( RemoteDesktopBridgeError_Internal value)?  internal,}){
+final _that = this;
+switch (_that) {
+case RemoteDesktopBridgeError_SessionClosed() when sessionClosed != null:
+return sessionClosed(_that);case RemoteDesktopBridgeError_QueueFull() when queueFull != null:
+return queueFull(_that);case RemoteDesktopBridgeError_InvalidConfig() when invalidConfig != null:
+return invalidConfig(_that);case RemoteDesktopBridgeError_WorkerSpawnFailed() when workerSpawnFailed != null:
+return workerSpawnFailed(_that);case RemoteDesktopBridgeError_Internal() when internal != null:
+return internal(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  sessionClosed,TResult Function()?  queueFull,TResult Function( String message)?  invalidConfig,TResult Function( String message)?  workerSpawnFailed,TResult Function( String message)?  internal,required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case RemoteDesktopBridgeError_SessionClosed() when sessionClosed != null:
+return sessionClosed();case RemoteDesktopBridgeError_QueueFull() when queueFull != null:
+return queueFull();case RemoteDesktopBridgeError_InvalidConfig() when invalidConfig != null:
+return invalidConfig(_that.message);case RemoteDesktopBridgeError_WorkerSpawnFailed() when workerSpawnFailed != null:
+return workerSpawnFailed(_that.message);case RemoteDesktopBridgeError_Internal() when internal != null:
+return internal(_that.message);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  sessionClosed,required TResult Function()  queueFull,required TResult Function( String message)  invalidConfig,required TResult Function( String message)  workerSpawnFailed,required TResult Function( String message)  internal,}) {final _that = this;
+switch (_that) {
+case RemoteDesktopBridgeError_SessionClosed():
+return sessionClosed();case RemoteDesktopBridgeError_QueueFull():
+return queueFull();case RemoteDesktopBridgeError_InvalidConfig():
+return invalidConfig(_that.message);case RemoteDesktopBridgeError_WorkerSpawnFailed():
+return workerSpawnFailed(_that.message);case RemoteDesktopBridgeError_Internal():
+return internal(_that.message);}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  sessionClosed,TResult? Function()?  queueFull,TResult? Function( String message)?  invalidConfig,TResult? Function( String message)?  workerSpawnFailed,TResult? Function( String message)?  internal,}) {final _that = this;
+switch (_that) {
+case RemoteDesktopBridgeError_SessionClosed() when sessionClosed != null:
+return sessionClosed();case RemoteDesktopBridgeError_QueueFull() when queueFull != null:
+return queueFull();case RemoteDesktopBridgeError_InvalidConfig() when invalidConfig != null:
+return invalidConfig(_that.message);case RemoteDesktopBridgeError_WorkerSpawnFailed() when workerSpawnFailed != null:
+return workerSpawnFailed(_that.message);case RemoteDesktopBridgeError_Internal() when internal != null:
+return internal(_that.message);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+
+class RemoteDesktopBridgeError_SessionClosed extends RemoteDesktopBridgeError {
+  const RemoteDesktopBridgeError_SessionClosed(): super._();
+  
+
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RemoteDesktopBridgeError_SessionClosed);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+    return 'RemoteDesktopBridgeError.sessionClosed()';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+
+
+class RemoteDesktopBridgeError_QueueFull extends RemoteDesktopBridgeError {
+  const RemoteDesktopBridgeError_QueueFull(): super._();
+  
+
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RemoteDesktopBridgeError_QueueFull);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+    return 'RemoteDesktopBridgeError.queueFull()';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+
+
+class RemoteDesktopBridgeError_InvalidConfig extends RemoteDesktopBridgeError {
+  const RemoteDesktopBridgeError_InvalidConfig({required this.message}): super._();
+  
+
+ final  String message;
+
+/// Create a copy of RemoteDesktopBridgeError
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$RemoteDesktopBridgeError_InvalidConfigCopyWith<RemoteDesktopBridgeError_InvalidConfig> get copyWith => _$RemoteDesktopBridgeError_InvalidConfigCopyWithImpl<RemoteDesktopBridgeError_InvalidConfig>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RemoteDesktopBridgeError_InvalidConfig&&(identical(other.message, message) || other.message == message));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,message);
+}
+
+@override
+String toString() {
+    return 'RemoteDesktopBridgeError.invalidConfig(message: $message)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $RemoteDesktopBridgeError_InvalidConfigCopyWith<$Res> implements $RemoteDesktopBridgeErrorCopyWith<$Res> {
+  factory $RemoteDesktopBridgeError_InvalidConfigCopyWith(RemoteDesktopBridgeError_InvalidConfig value, $Res Function(RemoteDesktopBridgeError_InvalidConfig) _then) = _$RemoteDesktopBridgeError_InvalidConfigCopyWithImpl;
+@useResult
+$Res call({
+ String message
+});
+
+
+
+
+}
+/// @nodoc
+class _$RemoteDesktopBridgeError_InvalidConfigCopyWithImpl<$Res>
+    implements $RemoteDesktopBridgeError_InvalidConfigCopyWith<$Res> {
+  _$RemoteDesktopBridgeError_InvalidConfigCopyWithImpl(this._self, this._then);
+
+  final RemoteDesktopBridgeError_InvalidConfig _self;
+  final $Res Function(RemoteDesktopBridgeError_InvalidConfig) _then;
+
+/// Create a copy of RemoteDesktopBridgeError
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? message = null,}) {
+  return _then(RemoteDesktopBridgeError_InvalidConfig(
+message: null == message ? _self.message : message // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class RemoteDesktopBridgeError_WorkerSpawnFailed extends RemoteDesktopBridgeError {
+  const RemoteDesktopBridgeError_WorkerSpawnFailed({required this.message}): super._();
+  
+
+ final  String message;
+
+/// Create a copy of RemoteDesktopBridgeError
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$RemoteDesktopBridgeError_WorkerSpawnFailedCopyWith<RemoteDesktopBridgeError_WorkerSpawnFailed> get copyWith => _$RemoteDesktopBridgeError_WorkerSpawnFailedCopyWithImpl<RemoteDesktopBridgeError_WorkerSpawnFailed>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RemoteDesktopBridgeError_WorkerSpawnFailed&&(identical(other.message, message) || other.message == message));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,message);
+}
+
+@override
+String toString() {
+    return 'RemoteDesktopBridgeError.workerSpawnFailed(message: $message)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $RemoteDesktopBridgeError_WorkerSpawnFailedCopyWith<$Res> implements $RemoteDesktopBridgeErrorCopyWith<$Res> {
+  factory $RemoteDesktopBridgeError_WorkerSpawnFailedCopyWith(RemoteDesktopBridgeError_WorkerSpawnFailed value, $Res Function(RemoteDesktopBridgeError_WorkerSpawnFailed) _then) = _$RemoteDesktopBridgeError_WorkerSpawnFailedCopyWithImpl;
+@useResult
+$Res call({
+ String message
+});
+
+
+
+
+}
+/// @nodoc
+class _$RemoteDesktopBridgeError_WorkerSpawnFailedCopyWithImpl<$Res>
+    implements $RemoteDesktopBridgeError_WorkerSpawnFailedCopyWith<$Res> {
+  _$RemoteDesktopBridgeError_WorkerSpawnFailedCopyWithImpl(this._self, this._then);
+
+  final RemoteDesktopBridgeError_WorkerSpawnFailed _self;
+  final $Res Function(RemoteDesktopBridgeError_WorkerSpawnFailed) _then;
+
+/// Create a copy of RemoteDesktopBridgeError
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? message = null,}) {
+  return _then(RemoteDesktopBridgeError_WorkerSpawnFailed(
+message: null == message ? _self.message : message // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class RemoteDesktopBridgeError_Internal extends RemoteDesktopBridgeError {
+  const RemoteDesktopBridgeError_Internal({required this.message}): super._();
+  
+
+ final  String message;
+
+/// Create a copy of RemoteDesktopBridgeError
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$RemoteDesktopBridgeError_InternalCopyWith<RemoteDesktopBridgeError_Internal> get copyWith => _$RemoteDesktopBridgeError_InternalCopyWithImpl<RemoteDesktopBridgeError_Internal>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RemoteDesktopBridgeError_Internal&&(identical(other.message, message) || other.message == message));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,message);
+}
+
+@override
+String toString() {
+    return 'RemoteDesktopBridgeError.internal(message: $message)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $RemoteDesktopBridgeError_InternalCopyWith<$Res> implements $RemoteDesktopBridgeErrorCopyWith<$Res> {
+  factory $RemoteDesktopBridgeError_InternalCopyWith(RemoteDesktopBridgeError_Internal value, $Res Function(RemoteDesktopBridgeError_Internal) _then) = _$RemoteDesktopBridgeError_InternalCopyWithImpl;
+@useResult
+$Res call({
+ String message
+});
+
+
+
+
+}
+/// @nodoc
+class _$RemoteDesktopBridgeError_InternalCopyWithImpl<$Res>
+    implements $RemoteDesktopBridgeError_InternalCopyWith<$Res> {
+  _$RemoteDesktopBridgeError_InternalCopyWithImpl(this._self, this._then);
+
+  final RemoteDesktopBridgeError_Internal _self;
+  final $Res Function(RemoteDesktopBridgeError_Internal) _then;
+
+/// Create a copy of RemoteDesktopBridgeError
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? message = null,}) {
+  return _then(RemoteDesktopBridgeError_Internal(
+message: null == message ? _self.message : message // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
 mixin _$RemoteDesktopEvent {
 
 

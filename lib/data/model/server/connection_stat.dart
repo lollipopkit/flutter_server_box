@@ -2,8 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
+import 'package:dio/dio.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:server_box/core/ssh/mosh.dart';
+import 'package:server_box/data/model/app/error.dart';
 
 part 'connection_stat.freezed.dart';
 part 'connection_stat.g.dart';
@@ -53,19 +56,105 @@ enum ConnectionResult {
   @JsonValue('unknown_error')
   unknownError;
 
-  /// What a failed connection attempt was. A dial that ran out of time is a
-  /// `SocketException` saying so, so the timeout is asked first.
+  static bool _mentionsTimeout(String text) {
+    final lower = text.toLowerCase();
+    return lower.contains('timed out') || lower.contains('timeout');
+  }
+
+  static bool _isSocketTimeout(SocketException e) {
+    // POSIX ETIMEDOUT (macOS/BSD 60, Linux 110) and Windows WSAETIMEDOUT (10060).
+    final code = e.osError?.errorCode;
+    if (code == 60 || code == 110 || code == 10060) return true;
+    if (_mentionsTimeout(e.message)) return true;
+    final osMsg = e.osError?.message;
+    return osMsg != null && _mentionsTimeout(osMsg);
+  }
+
+  /// What a failed connection attempt was. Known exception types are
+  /// classified directly before any text fallback so hostnames or error
+  /// details containing words like "auth" cannot misclassify transport errors.
   static ConnectionResult fromError(Object e) {
+    switch (e) {
+      case TimeoutException() || SSHKeepAliveError():
+        return timeout;
+      case SSHAuthAbortError(:final message, :final reason):
+        if (reason != null) return fromError(reason);
+        return _mentionsTimeout(message) ? timeout : authFailed;
+      case SSHAuthError() || SSHHostkeyError():
+        return authFailed;
+      case SSHErr(:final type, :final cause):
+        return switch (type) {
+          SSHErrType.auth ||
+          SSHErrType.interactiveAuth ||
+          SSHErrType.noPrivateKey => authFailed,
+          SSHErrType.connect => switch (cause != null
+              ? fromError(cause)
+              : networkError) {
+            unknownError => networkError,
+            final classified => classified,
+          },
+          SSHErrType.agent ||
+          SSHErrType.segments ||
+          SSHErrType.writeScript ||
+          SSHErrType.getStatus ||
+          SSHErrType.unknown => cause != null ? fromError(cause) : unknownError,
+        };
+      case MonitorHttpErr(:final type):
+        return switch (type) {
+          MonitorHttpErrType.auth ||
+          MonitorHttpErrType.loginFailed ||
+          MonitorHttpErrType.forbidden ||
+          MonitorHttpErrType.reauth ||
+          MonitorHttpErrType.notGranted ||
+          MonitorHttpErrType.relayForbidden ||
+          MonitorHttpErrType.sudoRefused => authFailed,
+          MonitorHttpErrType.net ||
+          MonitorHttpErrType.targetUnreachable => networkError,
+          _ => unknownError,
+        };
+      case DioException(:final type, :final response, :final error):
+        return switch (type) {
+          DioExceptionType.connectionTimeout ||
+          DioExceptionType.sendTimeout ||
+          DioExceptionType.receiveTimeout => timeout,
+          DioExceptionType.connectionError => networkError,
+          DioExceptionType.badResponse => switch (response?.statusCode) {
+            401 || 403 => authFailed,
+            408 || 504 => timeout,
+            _ => unknownError,
+          },
+          DioExceptionType.unknown when error != null => fromError(error),
+          _ => unknownError,
+        };
+      case MoshException(:final type):
+        return switch (type) {
+          MoshErrType.udpTimeout => timeout,
+          MoshErrType.sendBufferFull ||
+          MoshErrType.connectFailed => networkError,
+          MoshErrType.serverNotFound ||
+          MoshErrType.invalidConfig => unknownError,
+        };
+      case SocketException():
+        return _isSocketTimeout(e) ? timeout : networkError;
+      case SSHHandshakeError(:final message):
+        return _mentionsTimeout(message) ? timeout : networkError;
+      case SSHSocketError(:final error):
+        return switch (fromError(error)) {
+          unknownError => networkError,
+          final classified => classified,
+        };
+      default:
+        break;
+    }
+
     final said = e.toString().toLowerCase();
-    if (e is TimeoutException || said.contains('timed out') || said.contains('timeout')) return timeout;
-    if (e is SSHAuthError ||
-        said.contains('auth') ||
+    if (_mentionsTimeout(said)) return timeout;
+    if (said.contains('auth') ||
         said.contains('permission denied') ||
         said.contains('access denied')) {
       return authFailed;
     }
-    if (e is SocketException ||
-        said.contains('connection refused') ||
+    if (said.contains('connection refused') ||
         said.contains('no route to host') ||
         said.contains('network') ||
         said.contains('socket')) {

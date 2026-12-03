@@ -36,6 +36,7 @@ final class TmuxControlShellSession implements ShellSession, RedrawingShell {
   StreamSubscription<TmuxControlPaneOutput>? _paneOutputSubscription;
   StreamSubscription<TmuxControlSnapshot>? _snapshotSubscription;
   Future<void> _done = Future.value();
+  bool _ended = false;
   bool _closed = false;
   TmuxPaneId? _normalizedPaneId;
 
@@ -65,13 +66,13 @@ final class TmuxControlShellSession implements ShellSession, RedrawingShell {
 
   @override
   void write(List<int> data) {
-    if (_closed) return;
+    if (_ended || _closed) return;
     _client.sendInput(data);
   }
 
   @override
   void resizeTerminal(int width, int height) {
-    if (_closed) return;
+    if (_ended || _closed) return;
     _session.resizeTerminal(width, height);
     _client.resizeWindow(width, height);
   }
@@ -83,6 +84,7 @@ final class TmuxControlShellSession implements ShellSession, RedrawingShell {
   void close() {
     if (_closed) return;
     _flushOutputNormalizer();
+    _ended = true;
     _closed = true;
     unawaited(_client.dispose());
     unawaited(_snapshotSubscription?.cancel());
@@ -97,7 +99,7 @@ final class TmuxControlShellSession implements ShellSession, RedrawingShell {
   }
 
   void _handlePaneOutput(TmuxControlPaneOutput event) {
-    if (_closed) return;
+    if (_ended || _closed) return;
     final activePane = _client.snapshot?.activePaneId;
     if (activePane == null || event.paneId != activePane) {
       _scanHiddenPane(event);
@@ -129,6 +131,7 @@ final class TmuxControlShellSession implements ShellSession, RedrawingShell {
   }
 
   void _handleSnapshot(TmuxControlSnapshot snapshot) {
+    if (_ended || _closed) return;
     final panes = snapshot.paneWindows.keys;
     // An empty list is a refresh that could not read it, not a session
     // without panes: tmux has none of those.
@@ -138,6 +141,7 @@ final class TmuxControlShellSession implements ShellSession, RedrawingShell {
   }
 
   void _handleDone() {
+    _ended = true;
     _flushOutputNormalizer();
     if (_outputController.isClosed) return;
     _outputController.close();

@@ -182,6 +182,94 @@ String redactMoshSecrets(String raw) => raw.replaceAll(
   'MOSH CONNECT [REDACTED]',
 );
 
+String _moshBridgeErrorMessage(mosh_ffi.MoshBridgeError error) =>
+    switch (error) {
+      mosh_ffi.MoshBridgeError_SessionClosed() => 'Mosh session closed.',
+      mosh_ffi.MoshBridgeError_SendBufferFull(:final message) ||
+      mosh_ffi.MoshBridgeError_HandshakeTimeout(:final message) ||
+      mosh_ffi.MoshBridgeError_InvalidConfig(:final message) ||
+      mosh_ffi.MoshBridgeError_Other(:final message) => redactMoshSecrets(
+        message,
+      ),
+    };
+
+/// Maps a typed Rust [mosh_ffi.MoshBridgeError] from `moshBuildServerCommand`
+/// to a [MoshException].
+@visibleForTesting
+MoshException classifyMoshBuildCommandError(mosh_ffi.MoshBridgeError error) =>
+    switch (error) {
+      mosh_ffi.MoshBridgeError_InvalidConfig(:final message) => MoshException(
+        MoshErrType.invalidConfig,
+        redactMoshSecrets(message),
+      ),
+      mosh_ffi.MoshBridgeError_SessionClosed() ||
+      mosh_ffi.MoshBridgeError_SendBufferFull() ||
+      mosh_ffi.MoshBridgeError_HandshakeTimeout() ||
+      mosh_ffi.MoshBridgeError_Other() => MoshException(
+        MoshErrType.connectFailed,
+        _moshBridgeErrorMessage(error),
+      ),
+    };
+
+/// Maps a typed Rust [mosh_ffi.MoshBridgeError] from `MoshBridgeSession.connect`
+/// to a user-facing [MoshException] without inspecting diagnostic strings.
+@visibleForTesting
+MoshException classifyMoshConnectError(
+  mosh_ffi.MoshBridgeError error, {
+  required String targetHost,
+  required int port,
+  String? moshPort,
+}) {
+  final portHint = (moshPort == null || moshPort.trim().isEmpty)
+      ? '60000-61000'
+      : moshPort.trim();
+  return switch (error) {
+    mosh_ffi.MoshBridgeError_HandshakeTimeout() => MoshException(
+      MoshErrType.udpTimeout,
+      'UDP handshake to $targetHost:$port timed out. Check that UDP port $portHint is open on the server.',
+    ),
+    mosh_ffi.MoshBridgeError_InvalidConfig(:final message) => MoshException(
+      MoshErrType.invalidConfig,
+      redactMoshSecrets(message),
+    ),
+    mosh_ffi.MoshBridgeError_SendBufferFull(:final message) => MoshException(
+      MoshErrType.sendBufferFull,
+      redactMoshSecrets(message),
+    ),
+    mosh_ffi.MoshBridgeError_SessionClosed() => const MoshException(
+      MoshErrType.connectFailed,
+      'Mosh session closed during handshake.',
+    ),
+    mosh_ffi.MoshBridgeError_Other(:final message) => MoshException(
+      MoshErrType.connectFailed,
+      redactMoshSecrets(message),
+    ),
+  };
+}
+
+/// Maps a typed Rust [mosh_ffi.MoshBridgeError] from `MoshBridgeSession.write`
+/// to a [MoshException], or `null` for [mosh_ffi.MoshBridgeError_SessionClosed]
+/// (expected while keystrokes race with a closing session).
+@visibleForTesting
+MoshException? classifyMoshWriteError(mosh_ffi.MoshBridgeError error) =>
+    switch (error) {
+      mosh_ffi.MoshBridgeError_SessionClosed() => null,
+      mosh_ffi.MoshBridgeError_SendBufferFull(:final message) => MoshException(
+        MoshErrType.sendBufferFull,
+        redactMoshSecrets(message),
+      ),
+      mosh_ffi.MoshBridgeError_HandshakeTimeout(:final message) =>
+        MoshException(MoshErrType.udpTimeout, redactMoshSecrets(message)),
+      mosh_ffi.MoshBridgeError_InvalidConfig(:final message) => MoshException(
+        MoshErrType.invalidConfig,
+        redactMoshSecrets(message),
+      ),
+      mosh_ffi.MoshBridgeError_Other(:final message) => MoshException(
+        MoshErrType.connectFailed,
+        redactMoshSecrets(message),
+      ),
+    };
+
 /// Extracts a UTF-8 locale assignment (`KEY=VALUE`) from [environment] if set.
 @visibleForTesting
 String? selectMoshLocaleFromEnv(Map<String, String>? environment) {
@@ -280,8 +368,13 @@ class MoshShellBackend implements ShellBackend {
           colors: 256,
           locale: localeArg,
         );
+      } on mosh_ffi.MoshBridgeError catch (e) {
+        throw classifyMoshBuildCommandError(e);
       } catch (e) {
-        throw MoshException(MoshErrType.invalidConfig, e.toString());
+        throw MoshException(
+          MoshErrType.connectFailed,
+          redactMoshSecrets(e.toString()),
+        );
       }
 
       final bootstrap = await _runBootstrap(command, environment: environment);
@@ -325,16 +418,18 @@ class MoshShellBackend implements ShellBackend {
         predictionMode: toFfiPredictionMode(ssh.moshPrediction),
         handshakeTimeoutMs: handshakeTimeout.inMilliseconds,
       );
+    } on mosh_ffi.MoshBridgeError catch (e) {
+      throw classifyMoshConnectError(
+        e,
+        targetHost: targetHost,
+        port: connectInfo.port,
+        moshPort: ssh.moshPort,
+      );
     } catch (e) {
-      final msg = redactMoshSecrets(e.toString());
-      final lower = msg.toLowerCase();
-      if (lower.contains('timeout') || lower.contains('timed out')) {
-        throw MoshException(
-          MoshErrType.udpTimeout,
-          'UDP handshake to $targetHost:${connectInfo.port} timed out. Check that UDP port ${ssh.moshPort ?? '60000-61000'} is open on the server.',
-        );
-      }
-      throw MoshException(MoshErrType.connectFailed, msg);
+      throw MoshException(
+        MoshErrType.connectFailed,
+        redactMoshSecrets(e.toString()),
+      );
     }
 
     final session = MoshShellSession(bridge);
@@ -359,6 +454,11 @@ class MoshShellBackend implements ShellBackend {
       final fromStdout = mosh_ffi.moshParseConnect(output: stdout);
       if (fromStdout != null) return fromStdout;
       return mosh_ffi.moshParseConnect(output: stderr);
+    } on mosh_ffi.MoshBridgeError catch (e) {
+      throw MoshException(
+        MoshErrType.connectFailed,
+        _moshBridgeErrorMessage(e),
+      );
     } catch (e) {
       throw MoshException(
         MoshErrType.connectFailed,
@@ -550,15 +650,17 @@ class MoshShellSession implements ShellSession {
     if (_closed || data.isEmpty) return;
     try {
       _bridge.write(data: data);
+    } on mosh_ffi.MoshBridgeError catch (e) {
+      if (_closed) return;
+      final err = classifyMoshWriteError(e);
+      if (err == null) return;
+      onWriteError?.call(err);
+      throw err;
     } catch (e) {
       if (_closed) return;
-      final msg = redactMoshSecrets(e.toString());
-      final lower = msg.toLowerCase();
       final err = MoshException(
-        lower.contains('buffer') || lower.contains('limit')
-            ? MoshErrType.sendBufferFull
-            : MoshErrType.connectFailed,
-        msg,
+        MoshErrType.connectFailed,
+        redactMoshSecrets(e.toString()),
       );
       onWriteError?.call(err);
       throw err;
@@ -573,6 +675,8 @@ class MoshShellSession implements ShellSession {
         cols: width.clamp(1, 65535),
         rows: height.clamp(1, 65535),
       );
+    } on mosh_ffi.MoshBridgeError_SessionClosed {
+      return;
     } catch (e) {
       Loggers.app.info('Mosh resize ignored: $e');
     }
@@ -596,6 +700,8 @@ class MoshShellSession implements ShellSession {
         rows: rows.clamp(1, 65535),
         inAltScreen: inAltScreen,
       );
+    } on mosh_ffi.MoshBridgeError_SessionClosed {
+      return;
     } catch (e) {
       Loggers.app.info('Mosh syncCursor ignored: $e');
     }
@@ -606,6 +712,8 @@ class MoshShellSession implements ShellSession {
     if (_closed) return;
     try {
       _bridge.setPredictionMode(mode: toFfiPredictionMode(mode));
+    } on mosh_ffi.MoshBridgeError_SessionClosed {
+      return;
     } catch (e) {
       Loggers.app.info('Mosh setPredictionMode ignored: $e');
     }
@@ -617,6 +725,8 @@ class MoshShellSession implements ShellSession {
     if (_closed) return;
     try {
       _bridge.rebind();
+    } on mosh_ffi.MoshBridgeError_SessionClosed {
+      return;
     } catch (e) {
       Loggers.app.info('Mosh rebind ignored: $e');
     }

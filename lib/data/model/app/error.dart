@@ -29,6 +29,28 @@ class RemoteBackupPasswordMissing implements Exception {
   String toString() => l10n.remoteBackupPasswordRequired;
 }
 
+final _authFailurePattern = RegExp(
+  r'permission denied'
+  r'|access denied'
+  r'|too many authentication failures'
+  r'|no more authentication methods'
+  r'|\b(?:proxy\s+)?authenticat(?:ion|ed)\s+(?:failed|failure|error|required|rejected|refused|denied)'
+  r'|\bauthoriz(?:ation|ed)\s+(?:failed|failure|error|required|rejected|refused|denied)'
+  r'|\bauth\s+(?:failed|failure|error|required|rejected|refused|denied)'
+  r'|\b(?:failed|unable)\s+to\s+(?:authenticate|authorize)\b'
+  r'|\b(?:unauthenticated|unauthorized|not authenticated|not authorized)\b'
+  r'|\b(?:invalid|bad)\s+credentials\b'
+  r'|\blogin\s+failed\b',
+);
+
+/// Whether unstructured external CLI stderr (such as `ProxyCommand` output
+/// without a structured status code) reports an authentication failure.
+///
+/// Matches specific failure phrases rather than isolated words like `auth` so
+/// hostnames such as `auth.bastion.example` remain transport failures.
+bool isAuthFailureMessage(String text) =>
+    _authFailurePattern.hasMatch(text.toLowerCase());
+
 enum SSHErrType {
   unknown,
   connect,
@@ -44,11 +66,21 @@ enum SSHErrType {
 }
 
 class SSHErr extends Err<SSHErrType> {
-  const SSHErr({required super.type, super.message, this.cause});
+  const SSHErr({
+    required super.type,
+    super.message,
+    this.cause,
+    this.retryable = false,
+  });
 
   /// What was thrown, where there was something: kept for the log and the
   /// crash report, which a message alone does not let anyone trace.
   final Object? cause;
+
+  /// Whether retrying the connection or failing over to another jump candidate
+  /// may succeed. Defaults to `false` so permanent configuration, validation,
+  /// and rate-limit errors are never retried accidentally.
+  final bool retryable;
 
   @override
   String? get solution => switch (type) {

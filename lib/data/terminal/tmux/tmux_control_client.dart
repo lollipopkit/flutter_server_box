@@ -116,6 +116,7 @@ final class TmuxControlClient {
   /// Used on the resize path, where Flutter should not block a layout change
   /// on a round trip to the server.
   void send(String command) {
+    if (_commands.isClosed) return;
     unawaited(
       run(command).catchError((Object error) {
         onCommandError?.call(command, error);
@@ -129,7 +130,7 @@ final class TmuxControlClient {
   /// Hex input avoids a second shell and avoids tmux command-parser quoting
   /// for arbitrary text. The pane receives exactly the bytes xterm produced.
   void sendInput(List<int> data) {
-    if (data.isEmpty) return;
+    if (data.isEmpty || _commands.isClosed) return;
     final paneId = _snapshot?.activePaneId;
     if (paneId == null) return;
 
@@ -655,6 +656,7 @@ final class TmuxControlClient {
   }
 
   void _resumePaneOutput(TmuxPaneId paneId) {
+    if (_commands.isClosed) return;
     unawaited(
       runRequired("refresh-client -A '$paneId:continue'").catchError((
         Object error,

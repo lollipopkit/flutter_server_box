@@ -91,6 +91,7 @@ Future<SSHSocket?> openThroughMaster(
         type: SSHErrType.connect,
         message: 'OpenSSH master ${jump.name}: channel open failed: ${e.message}',
         cause: e,
+        retryable: true,
       );
     } on SSHErr {
       rethrow;

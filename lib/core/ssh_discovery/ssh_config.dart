@@ -46,7 +46,7 @@ final class SshConfigDiscovery implements SshDiscovery {
     try {
       servers = await SSHConfig.parseConfig(input);
     } on FileSystemException catch (e) {
-      if (e is! PathAccessException && !'$e'.contains('not permitted')) {
+      if (!isPermissionDeniedError(e)) {
         rethrow;
       }
       throw SshDiscoveryException(
@@ -56,6 +56,20 @@ final class SshConfigDiscovery implements SshDiscovery {
       );
     }
     return (hosts: hostsOf(servers), scope: input ?? _path);
+  }
+
+  /// Whether [e] represents an OS-level permission error (`PathAccessException`,
+  /// POSIX `EPERM`/`EACCES`, or Windows `ERROR_ACCESS_DENIED`).
+  @visibleForTesting
+  static bool isPermissionDeniedError(
+    FileSystemException e, {
+    bool? isWindows,
+  }) {
+    if (e is PathAccessException) return true;
+    final code = e.osError?.errorCode;
+    if (code == null) return false;
+    final windows = isWindows ?? Platform.isWindows;
+    return windows ? code == 5 : (code == 1 || code == 13);
   }
 
   /// One host per server, each carrying the servers its jumps name.
