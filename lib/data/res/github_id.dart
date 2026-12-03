@@ -37,7 +37,10 @@ abstract final class GithubIds {
     'CR4SH3UR',
     'Dave-he',
     'aliafshany',
-    'zintown'
+    'zintown',
+    'fuzzbuster',
+    'pwu2775-dev',
+    'Clementine-Miles'
   };
 
   static const participants = <GhId>{
@@ -261,7 +264,18 @@ abstract final class GithubIds {
     'qingwan123',
     'Quinn-Zero',
     'comegome',
-    'kwasosdev'
+    'kwasosdev',
+    'daminoac',
+    'n44897162-eng',
+    'xrh0905',
+    'K3333M',
+    'Zch0',
+    'atticu55',
+    'lmq8267',
+    'MustaphaAlioglou',
+    'danielw01',
+    'horizonl',
+    '88860'
   };
 }
 
