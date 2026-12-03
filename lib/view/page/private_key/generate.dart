@@ -102,8 +102,8 @@ class _PrivateKeyGeneratePageState
                 if (_working || value == null) return;
                 setState(() => _algorithm = value);
                 // The choice is made, so the list has done its job — leaving
-                // it open would cover the rest of the form with four rows
-                // nobody is reading any more.
+                // it open would cover the rest of the form with rows nobody
+                // is reading any more.
                 _algorithmTile.collapse();
               },
               child: Column(
@@ -193,6 +193,8 @@ class _PrivateKeyGeneratePageState
     SshKeyAlgorithm.ed25519 => 'Ed25519',
     SshKeyAlgorithm.mldsa44Ed25519 => 'ML-DSA-44 + Ed25519',
     SshKeyAlgorithm.ecdsaP256 => 'ECDSA (P-256)',
+    SshKeyAlgorithm.ecdsaP384 => 'ECDSA (P-384)',
+    SshKeyAlgorithm.ecdsaP521 => 'ECDSA (P-521)',
     SshKeyAlgorithm.rsa2048 => 'RSA 2048',
     SshKeyAlgorithm.rsa4096 => 'RSA 4096',
   };
@@ -204,6 +206,8 @@ class _PrivateKeyGeneratePageState
     SshKeyAlgorithm.ed25519 => l10n.sshKeyRecommended,
     SshKeyAlgorithm.mldsa44Ed25519 => 'ssh-mldsa44-ed25519',
     SshKeyAlgorithm.ecdsaP256 => 'ecdsa-sha2-nistp256',
+    SshKeyAlgorithm.ecdsaP384 => 'ecdsa-sha2-nistp384',
+    SshKeyAlgorithm.ecdsaP521 => 'ecdsa-sha2-nistp521',
     SshKeyAlgorithm.rsa2048 || SshKeyAlgorithm.rsa4096 => 'ssh-rsa',
   };
 
