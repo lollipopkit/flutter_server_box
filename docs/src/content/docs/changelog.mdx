@@ -3,6 +3,53 @@ title: Changelog
 description: What changed in each released version
 ---
 
+## v1.0.2017 — 2026-12-03
+
+### Added
+
+- **Mosh terminal transport:** connect to interactive shells over Mosh's UDP
+  transport with local echo prediction, link-health indicators and network
+  roaming support.
+- **Reusable SSH proxies:** create, manage and reuse SOCKS5 and HTTP CONNECT
+  proxies (with optional authentication and URI import) directly from the server
+  editor's SSH route section, including on jump hosts.
+- **Post-quantum SSH and expanded key generation:** support
+  `mlkem768x25519-sha256`, extended post-quantum key exchange and
+  `ssh-mldsa44-ed25519` keys, plus ECDSA P-384 and P-521 key generation and
+  native ECDH.
+- **Tag management and Status category filtering:** rename, reorder and delete
+  tags across servers and standalone BMCs, and filter the Status tab by category
+  (All / Server / BMC).
+- **Agent conversation export, import and unified history:** export and import
+  Agent conversations and browse local history from one place.
+
+### Changed
+
+- **Redesigned Benchmark, About and Settings layouts:** refreshed benchmark
+  setup and result views with complete localization, updated the About page, and
+  streamlined the settings layout.
+- Removed ServerBox OS and install images.
+
+### Fixed
+
+- **Terminal and session close races:** typing as a Mosh, SSH, tmux or remote
+  desktop session ends no longer raises spurious errors; two-finger drag scrolls
+  terminal history; dictation rewriting committed text is no longer typed twice;
+  a waiting snippet stops typing when its shell is replaced.
+- **Sync recovery:** fixed stale backup password mismatch errors with a two-tier
+  sync reset flow and updated the WebDAV client.
+- **iOS local Linux on older Apple Silicon:** fixed `SIGILL` crashes on A9–A12
+  devices when running SHA-512 or CRC32 instructions.
+- **Platform UI fixes:** prevented Android home-screen widget bottom clipping
+  and matched the Windows tray menu to the app theme.
+- **Status, service logs and MCP diagnostics:** server stale thresholds now
+  adapt to the polling interval, failed systemd journal reads report an error
+  instead of an empty log, and MCP container actions report when no container
+  runtime is installed.
+- **SSH jump failover and connection stats:** hostnames containing words like
+  `auth` no longer break jump failover or get misclassified as authentication
+  failures.
+
 ## v1.0.1986 — 2026-12-01
 
 ### Added
