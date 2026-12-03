@@ -276,4 +276,96 @@ void main() {
       expect(sessions.containsKey('broken-chat'), isFalse);
     },
   );
+
+  group('partial import', () {
+    test('a chat that lands before the failure stays, and the failure says so', () async {
+      final stored = <String, ChatMeta>{};
+      final sessions = <String, ({List<Map<String, Object?>> entries, String? tip})>{};
+      final originTrace = StackTrace.fromString('session-write-origin');
+      var calls = 0;
+
+      Object? caught;
+      try {
+        await AgentChatArchive.import(
+          [
+            _dump(_meta('first', title: 'Lands'), entries: [_msgEntry('u1')]),
+            _dump(_meta('second', title: 'Breaks'), entries: [_msgEntry('u2')]),
+            _dump(_meta('third', title: 'Never reached')),
+          ],
+          exists: stored.containsKey,
+          putMeta: (m) => stored[m.id] = m,
+          importSession: (id, entries, {tip}) async {
+            calls++;
+            if (calls == 2) {
+              Error.throwWithStackTrace(
+                StateError('session write failed'),
+                originTrace,
+              );
+            }
+            sessions[id] = (entries: entries, tip: tip);
+            return (added: entries.length, orphans: <String>{});
+          },
+          deleteSession: (id) async => sessions.remove(id),
+        );
+      } on AgentChatImportPartial catch (e) {
+        caught = e;
+      }
+
+      // The failure names what landed, not just what broke.
+      final e = caught as AgentChatImportPartial;
+      expect(e.imported, 1);
+      expect(e.skipped, 0);
+      expect(e.cause, isA<StateError>());
+      expect(e.stackTrace, same(originTrace));
+      // The chat that landed stays written, session and metadata both.
+      expect(stored.containsKey('first'), isTrue);
+      expect(sessions.containsKey('first'), isTrue);
+      // The one that broke rolled back; the third was never reached.
+      expect(stored.containsKey('second'), isFalse);
+      expect(sessions.containsKey('second'), isFalse);
+      expect(stored.containsKey('third'), isFalse);
+    });
+
+    test('the first chat failing is the plain error, as before', () async {
+      final stored = <String, ChatMeta>{};
+
+      await expectLater(
+        AgentChatArchive.import(
+          [_dump(_meta('only', title: 'Breaks'), entries: [_msgEntry('u1')])],
+          exists: stored.containsKey,
+          putMeta: (m) => stored[m.id] = m,
+          importSession: (id, entries, {tip}) async =>
+              throw StateError('session write failed'),
+          deleteSession: (id) async {},
+        ),
+        throwsStateError,
+      );
+      expect(stored, isEmpty);
+    });
+
+    test('skips are counted even when the first new chat fails', () async {
+      final stored = <String, ChatMeta>{
+        'existing': _meta('existing', title: 'Keep me'),
+      };
+
+      Object? caught;
+      try {
+        await AgentChatArchive.import(
+          [
+            _dump(_meta('existing', title: 'Skipped')),
+            _dump(_meta('new', title: 'Breaks'), entries: [_msgEntry('u1')]),
+          ],
+          exists: stored.containsKey,
+          putMeta: (m) => stored[m.id] = m,
+          importSession: (id, entries, {tip}) async =>
+              throw StateError('session write failed'),
+          deleteSession: (id) async {},
+        );
+      } on AgentChatImportPartial catch (e) {
+        caught = e;
+      }
+      expect(caught, isA<AgentChatImportPartial>());
+      expect((caught as AgentChatImportPartial).skipped, 1);
+    });
+  });
 }

@@ -3,6 +3,37 @@ import 'dart:convert';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart';
 import 'package:server_box/data/provider/ai/agent_scope.dart';
 
+/// An import that failed part-way, with what landed before it did.
+///
+/// Chats already written stay written — each chat's rollback is its own — so
+/// the failure is not a reset, and the caller says how far it got rather than
+/// leaving the user to find out by re-importing (which skips what landed,
+/// making every count after that a mystery).
+final class AgentChatImportPartial implements Exception {
+  const AgentChatImportPartial(
+    this.imported,
+    this.skipped,
+    this.cause,
+    this.stackTrace,
+  );
+
+  /// Chats written and published before the one that failed.
+  final int imported;
+
+  /// Chats the plan had skipped as already here or duplicated.
+  final int skipped;
+
+  /// The failure the chat that did not land threw.
+  final Object cause;
+
+  /// The stack trace from [cause], before this wrapper was thrown.
+  final StackTrace stackTrace;
+
+  @override
+  String toString() => 'AgentChatImportPartial(imported: $imported, '
+      'skipped: $skipped, cause: $cause)';
+}
+
 /// One chat in an Agent conversation file: its [ChatMeta] (including [ChatMeta.scope])
 /// and the session [Chats.exportChat] returns.
 final class AgentChatDump {
@@ -221,6 +252,7 @@ abstract final class AgentChatArchive {
     final writeMeta = putMeta ?? LlmStores.chat.put;
     final writeSession = importSession ?? Chats.importChat;
     final removeSession = deleteSession ?? Llm.rt.deleteSession;
+    var imported = 0;
     for (final chat in decided.toImport) {
       // Not trashed: a file is something the user wants in the list.
       final meta = chat.meta.trashed ? chat.meta.copyWith(restore: true) : chat.meta;
@@ -231,13 +263,18 @@ abstract final class AgentChatArchive {
           throw const FormatException('This file is not an Agent conversation export.');
         }
         writeMeta(meta);
-      } catch (_) {
+        imported++;
+      } catch (e, s) {
         try {
           await removeSession(meta.id);
         } catch (_) {}
-        rethrow;
+        // Nothing had landed: the failure is the whole answer, as before.
+        // Something had: it stays written, and the caller says how far the
+        // import got instead of leaving the counts to be re-derived.
+        if (imported == 0 && decided.skipped.isEmpty) rethrow;
+        throw AgentChatImportPartial(imported, decided.skipped.length, e, s);
       }
     }
-    return (imported: decided.toImport.length, skipped: decided.skipped.length);
+    return (imported: imported, skipped: decided.skipped.length);
   }
 }
