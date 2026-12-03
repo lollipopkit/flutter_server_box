@@ -279,8 +279,4 @@ extension GhIdX on GhId {
   /// closed by now, and that is the part worth reading.
   String get issuesUrl =>
       '${Urls.thisRepo}/issues?q=is%3Aissue+involves%3A$this';
-
-  String get prsMarkdownLink => '[$this]($prsUrl)';
-
-  String get issuesMarkdownLink => '[$this]($issuesUrl)';
 }

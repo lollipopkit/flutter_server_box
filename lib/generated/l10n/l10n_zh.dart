@@ -7348,6 +7348,30 @@ class AppLocalizationsZh extends AppLocalizations {
   String syncResetRemoteConfirm(String remote) {
     return '确定删除 $remote 上的同步数据与同步密钥，并以本机数据重新上传吗？其他设备需使用当前备份密码重新同步。';
   }
+
+  @override
+  String get aboutOtherApps => '其他应用';
+
+  @override
+  String get aboutMosaicItDesc => '本地离线隐私打码';
+
+  @override
+  String get aboutLlmBoxDesc => '跨平台多模型 AI 客户端';
+
+  @override
+  String get aboutMFuseDesc => '轻量媒体与文件聚合工具';
+
+  @override
+  String get aboutAcknowledgements => '致谢';
+
+  @override
+  String get aboutContributors => '贡献者';
+
+  @override
+  String get aboutParticipants => '参与者';
+
+  @override
+  String get aboutMapData => '地图数据';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -14655,4 +14679,28 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String syncResetRemoteConfirm(String remote) {
     return '確定刪除 $remote 上的同步資料與同步金鑰，並以本機資料重新上傳嗎？其他裝置需使用目前備份密碼重新同步。';
   }
+
+  @override
+  String get aboutOtherApps => '其他應用';
+
+  @override
+  String get aboutMosaicItDesc => '本機離線隱私打碼';
+
+  @override
+  String get aboutLlmBoxDesc => '跨平台多模型 AI 用戶端';
+
+  @override
+  String get aboutMFuseDesc => '輕量媒體與檔案聚合工具';
+
+  @override
+  String get aboutAcknowledgements => '致謝';
+
+  @override
+  String get aboutContributors => '貢獻者';
+
+  @override
+  String get aboutParticipants => '參與者';
+
+  @override
+  String get aboutMapData => '地圖資料';
 }

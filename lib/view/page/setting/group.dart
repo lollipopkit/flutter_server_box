@@ -58,6 +58,7 @@ final class SettingsGroup {
     this.title,
     this.rows, {
     this.carded = true,
+    this.right,
     this.onTitleTap,
   });
 
@@ -71,6 +72,9 @@ final class SettingsGroup {
   /// diagnostics picker is a list of cards, and a card round it is a card
   /// round cards.
   final bool carded;
+
+  /// Optional summary shown at the far end of the group heading rule.
+  final String? right;
 
   /// Optional tap handler on the group heading (used by search results to jump
   /// to the owning section).
@@ -145,6 +149,7 @@ final class SettingsGroupView extends StatelessWidget {
         // here is the seventeen the design draws.
         GroupTitle(
           group.title,
+          right: group.right,
           onTap: group.onTitleTap,
           padding: const EdgeInsets.fromLTRB(3, 4, 3, 7),
         ),

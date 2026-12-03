@@ -13294,6 +13294,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Delete synced data and the sync key on {remote}, then re-upload from this device? Other devices will need the current backup password to sync again.'**
   String syncResetRemoteConfirm(String remote);
+
+  /// No description provided for @aboutOtherApps.
+  ///
+  /// In en, this message translates to:
+  /// **'Other apps'**
+  String get aboutOtherApps;
+
+  /// No description provided for @aboutMosaicItDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'On-device offline privacy redaction'**
+  String get aboutMosaicItDesc;
+
+  /// No description provided for @aboutLlmBoxDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Cross-platform multi-model AI client'**
+  String get aboutLlmBoxDesc;
+
+  /// No description provided for @aboutMFuseDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Lightweight media & file utility'**
+  String get aboutMFuseDesc;
+
+  /// No description provided for @aboutAcknowledgements.
+  ///
+  /// In en, this message translates to:
+  /// **'Acknowledgements'**
+  String get aboutAcknowledgements;
+
+  /// No description provided for @aboutContributors.
+  ///
+  /// In en, this message translates to:
+  /// **'Contributors'**
+  String get aboutContributors;
+
+  /// No description provided for @aboutParticipants.
+  ///
+  /// In en, this message translates to:
+  /// **'Participants'**
+  String get aboutParticipants;
+
+  /// No description provided for @aboutMapData.
+  ///
+  /// In en, this message translates to:
+  /// **'Map data'**
+  String get aboutMapData;
 }
 
 class _AppLocalizationsDelegate
