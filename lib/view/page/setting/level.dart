@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:fl_lib/fl_lib.dart';
@@ -126,21 +125,15 @@ final class SettingsTabs extends StatelessWidget {
     // A level wider than the window ends at the window's edge, and a tab cut
     // off square there reads as the last one rather than as one of several
     // more — hence [EdgeFadeScroll] around it, which says the bar carries on.
-    return EdgeFadeScroll(
-      builder: (context, controller) => LayoutBuilder(
-        builder: (context, constraints) => SingleChildScrollView(
+    return Align(
+      alignment: Alignment.bottomCenter,
+      heightFactor: 1,
+      child: EdgeFadeScroll(
+        builder: (context, controller) => SingleChildScrollView(
           controller: controller,
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.all(kSettingsTabsMargin),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minWidth: math.max(0, constraints.maxWidth - kSettingsTabsMargin * 2),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [bar],
-            ),
-          ),
+          child: bar,
         ),
       ),
     );
