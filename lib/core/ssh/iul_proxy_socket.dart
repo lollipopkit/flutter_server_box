@@ -355,25 +355,27 @@ final class IulProxySocket implements SSHSocket {
       final said = [_text(_preamble.toBytes()), stderr]
           .where((e) => e.isNotEmpty)
           .join('\n');
+      final isAuthFailure = exitCode != 97 && isAuthFailureMessage(said);
       _ready.completeError(
         SSHErr(
-          type: SSHErrType.connect,
+          type: isAuthFailure ? SSHErrType.auth : SSHErrType.connect,
           message: exitCode == 97
               ? 'ProxyCommand: the terminal could not be made raw.'
               : 'ProxyCommand exited before connecting'
                     '${exitCode == null ? '' : ' ($exitCode)'}'
                     '${said.isEmpty ? '.' : ': $said'}',
-          retryable: exitCode != 97,
+          retryable: exitCode != 97 && !isAuthFailure,
         ),
       );
     } else if (!_receivedAny && stderr.isNotEmpty) {
       // Said on the stream, where SSH reports it as the connection's failure,
       // rather than only in a log nobody reading the error will open.
+      final isAuthFailure = isAuthFailureMessage(stderr);
       _incoming.addError(
         SSHErr(
-          type: SSHErrType.connect,
+          type: isAuthFailure ? SSHErrType.auth : SSHErrType.connect,
           message: 'ProxyCommand exited: $stderr',
-          retryable: true,
+          retryable: !isAuthFailure,
         ),
       );
     } else if (stderr.isNotEmpty) {

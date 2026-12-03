@@ -56,13 +56,15 @@ extension RemoteDesktopBridgeErrorPatterns on RemoteDesktopBridgeError {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( RemoteDesktopBridgeError_SessionClosed value)?  sessionClosed,TResult Function( RemoteDesktopBridgeError_InvalidConfig value)?  invalidConfig,TResult Function( RemoteDesktopBridgeError_WorkerSpawnFailed value)?  workerSpawnFailed,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( RemoteDesktopBridgeError_SessionClosed value)?  sessionClosed,TResult Function( RemoteDesktopBridgeError_QueueFull value)?  queueFull,TResult Function( RemoteDesktopBridgeError_InvalidConfig value)?  invalidConfig,TResult Function( RemoteDesktopBridgeError_WorkerSpawnFailed value)?  workerSpawnFailed,TResult Function( RemoteDesktopBridgeError_Internal value)?  internal,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case RemoteDesktopBridgeError_SessionClosed() when sessionClosed != null:
-return sessionClosed(_that);case RemoteDesktopBridgeError_InvalidConfig() when invalidConfig != null:
+return sessionClosed(_that);case RemoteDesktopBridgeError_QueueFull() when queueFull != null:
+return queueFull(_that);case RemoteDesktopBridgeError_InvalidConfig() when invalidConfig != null:
 return invalidConfig(_that);case RemoteDesktopBridgeError_WorkerSpawnFailed() when workerSpawnFailed != null:
-return workerSpawnFailed(_that);case _:
+return workerSpawnFailed(_that);case RemoteDesktopBridgeError_Internal() when internal != null:
+return internal(_that);case _:
   return orElse();
 
 }
@@ -80,13 +82,15 @@ return workerSpawnFailed(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( RemoteDesktopBridgeError_SessionClosed value)  sessionClosed,required TResult Function( RemoteDesktopBridgeError_InvalidConfig value)  invalidConfig,required TResult Function( RemoteDesktopBridgeError_WorkerSpawnFailed value)  workerSpawnFailed,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( RemoteDesktopBridgeError_SessionClosed value)  sessionClosed,required TResult Function( RemoteDesktopBridgeError_QueueFull value)  queueFull,required TResult Function( RemoteDesktopBridgeError_InvalidConfig value)  invalidConfig,required TResult Function( RemoteDesktopBridgeError_WorkerSpawnFailed value)  workerSpawnFailed,required TResult Function( RemoteDesktopBridgeError_Internal value)  internal,}){
 final _that = this;
 switch (_that) {
 case RemoteDesktopBridgeError_SessionClosed():
-return sessionClosed(_that);case RemoteDesktopBridgeError_InvalidConfig():
+return sessionClosed(_that);case RemoteDesktopBridgeError_QueueFull():
+return queueFull(_that);case RemoteDesktopBridgeError_InvalidConfig():
 return invalidConfig(_that);case RemoteDesktopBridgeError_WorkerSpawnFailed():
-return workerSpawnFailed(_that);}
+return workerSpawnFailed(_that);case RemoteDesktopBridgeError_Internal():
+return internal(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -100,13 +104,15 @@ return workerSpawnFailed(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( RemoteDesktopBridgeError_SessionClosed value)?  sessionClosed,TResult? Function( RemoteDesktopBridgeError_InvalidConfig value)?  invalidConfig,TResult? Function( RemoteDesktopBridgeError_WorkerSpawnFailed value)?  workerSpawnFailed,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( RemoteDesktopBridgeError_SessionClosed value)?  sessionClosed,TResult? Function( RemoteDesktopBridgeError_QueueFull value)?  queueFull,TResult? Function( RemoteDesktopBridgeError_InvalidConfig value)?  invalidConfig,TResult? Function( RemoteDesktopBridgeError_WorkerSpawnFailed value)?  workerSpawnFailed,TResult? Function( RemoteDesktopBridgeError_Internal value)?  internal,}){
 final _that = this;
 switch (_that) {
 case RemoteDesktopBridgeError_SessionClosed() when sessionClosed != null:
-return sessionClosed(_that);case RemoteDesktopBridgeError_InvalidConfig() when invalidConfig != null:
+return sessionClosed(_that);case RemoteDesktopBridgeError_QueueFull() when queueFull != null:
+return queueFull(_that);case RemoteDesktopBridgeError_InvalidConfig() when invalidConfig != null:
 return invalidConfig(_that);case RemoteDesktopBridgeError_WorkerSpawnFailed() when workerSpawnFailed != null:
-return workerSpawnFailed(_that);case _:
+return workerSpawnFailed(_that);case RemoteDesktopBridgeError_Internal() when internal != null:
+return internal(_that);case _:
   return null;
 
 }
@@ -123,12 +129,14 @@ return workerSpawnFailed(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  sessionClosed,TResult Function( String message)?  invalidConfig,TResult Function( String message)?  workerSpawnFailed,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  sessionClosed,TResult Function()?  queueFull,TResult Function( String message)?  invalidConfig,TResult Function( String message)?  workerSpawnFailed,TResult Function( String message)?  internal,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case RemoteDesktopBridgeError_SessionClosed() when sessionClosed != null:
-return sessionClosed();case RemoteDesktopBridgeError_InvalidConfig() when invalidConfig != null:
+return sessionClosed();case RemoteDesktopBridgeError_QueueFull() when queueFull != null:
+return queueFull();case RemoteDesktopBridgeError_InvalidConfig() when invalidConfig != null:
 return invalidConfig(_that.message);case RemoteDesktopBridgeError_WorkerSpawnFailed() when workerSpawnFailed != null:
-return workerSpawnFailed(_that.message);case _:
+return workerSpawnFailed(_that.message);case RemoteDesktopBridgeError_Internal() when internal != null:
+return internal(_that.message);case _:
   return orElse();
 
 }
@@ -146,12 +154,14 @@ return workerSpawnFailed(_that.message);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  sessionClosed,required TResult Function( String message)  invalidConfig,required TResult Function( String message)  workerSpawnFailed,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  sessionClosed,required TResult Function()  queueFull,required TResult Function( String message)  invalidConfig,required TResult Function( String message)  workerSpawnFailed,required TResult Function( String message)  internal,}) {final _that = this;
 switch (_that) {
 case RemoteDesktopBridgeError_SessionClosed():
-return sessionClosed();case RemoteDesktopBridgeError_InvalidConfig():
+return sessionClosed();case RemoteDesktopBridgeError_QueueFull():
+return queueFull();case RemoteDesktopBridgeError_InvalidConfig():
 return invalidConfig(_that.message);case RemoteDesktopBridgeError_WorkerSpawnFailed():
-return workerSpawnFailed(_that.message);}
+return workerSpawnFailed(_that.message);case RemoteDesktopBridgeError_Internal():
+return internal(_that.message);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -165,12 +175,14 @@ return workerSpawnFailed(_that.message);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  sessionClosed,TResult? Function( String message)?  invalidConfig,TResult? Function( String message)?  workerSpawnFailed,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  sessionClosed,TResult? Function()?  queueFull,TResult? Function( String message)?  invalidConfig,TResult? Function( String message)?  workerSpawnFailed,TResult? Function( String message)?  internal,}) {final _that = this;
 switch (_that) {
 case RemoteDesktopBridgeError_SessionClosed() when sessionClosed != null:
-return sessionClosed();case RemoteDesktopBridgeError_InvalidConfig() when invalidConfig != null:
+return sessionClosed();case RemoteDesktopBridgeError_QueueFull() when queueFull != null:
+return queueFull();case RemoteDesktopBridgeError_InvalidConfig() when invalidConfig != null:
 return invalidConfig(_that.message);case RemoteDesktopBridgeError_WorkerSpawnFailed() when workerSpawnFailed != null:
-return workerSpawnFailed(_that.message);case _:
+return workerSpawnFailed(_that.message);case RemoteDesktopBridgeError_Internal() when internal != null:
+return internal(_that.message);case _:
   return null;
 
 }
@@ -202,6 +214,38 @@ int get hashCode => runtimeType.hashCode;
 @override
 String toString() {
     return 'RemoteDesktopBridgeError.sessionClosed()';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+
+
+class RemoteDesktopBridgeError_QueueFull extends RemoteDesktopBridgeError {
+  const RemoteDesktopBridgeError_QueueFull(): super._();
+  
+
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RemoteDesktopBridgeError_QueueFull);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+    return 'RemoteDesktopBridgeError.queueFull()';
 }
 
 
@@ -338,6 +382,74 @@ class _$RemoteDesktopBridgeError_WorkerSpawnFailedCopyWithImpl<$Res>
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') $Res call({Object? message = null,}) {
   return _then(RemoteDesktopBridgeError_WorkerSpawnFailed(
+message: null == message ? _self.message : message // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class RemoteDesktopBridgeError_Internal extends RemoteDesktopBridgeError {
+  const RemoteDesktopBridgeError_Internal({required this.message}): super._();
+  
+
+ final  String message;
+
+/// Create a copy of RemoteDesktopBridgeError
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$RemoteDesktopBridgeError_InternalCopyWith<RemoteDesktopBridgeError_Internal> get copyWith => _$RemoteDesktopBridgeError_InternalCopyWithImpl<RemoteDesktopBridgeError_Internal>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RemoteDesktopBridgeError_Internal&&(identical(other.message, message) || other.message == message));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,message);
+}
+
+@override
+String toString() {
+    return 'RemoteDesktopBridgeError.internal(message: $message)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $RemoteDesktopBridgeError_InternalCopyWith<$Res> implements $RemoteDesktopBridgeErrorCopyWith<$Res> {
+  factory $RemoteDesktopBridgeError_InternalCopyWith(RemoteDesktopBridgeError_Internal value, $Res Function(RemoteDesktopBridgeError_Internal) _then) = _$RemoteDesktopBridgeError_InternalCopyWithImpl;
+@useResult
+$Res call({
+ String message
+});
+
+
+
+
+}
+/// @nodoc
+class _$RemoteDesktopBridgeError_InternalCopyWithImpl<$Res>
+    implements $RemoteDesktopBridgeError_InternalCopyWith<$Res> {
+  _$RemoteDesktopBridgeError_InternalCopyWithImpl(this._self, this._then);
+
+  final RemoteDesktopBridgeError_Internal _self;
+  final $Res Function(RemoteDesktopBridgeError_Internal) _then;
+
+/// Create a copy of RemoteDesktopBridgeError
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? message = null,}) {
+  return _then(RemoteDesktopBridgeError_Internal(
 message: null == message ? _self.message : message // ignore: cast_nullable_to_non_nullable
 as String,
   ));

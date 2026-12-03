@@ -27,14 +27,14 @@
 
 // Section: imports
 
-use crate::api::remote_desktop::*;
+use crate::api::control_master::*;
+use crate::api::ssh_crypto::*;
+use crate::api::virt::*;
+use crate::api::agent_pipe::*;
 use crate::api::pve::*;
 use crate::api::mosh::*;
-use crate::api::bmc::*;
-use crate::api::agent_pipe::*;
-use crate::api::control_master::*;
-use crate::api::virt::*;
-use crate::api::ssh_crypto::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::remote_desktop::*;
+use crate::api::bmc::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};
 
@@ -11391,10 +11391,13 @@ return crate::api::storage::Refusal{status: var_status, error: var_error, device
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut tag_ = <i32>::sse_decode(deserializer);
             match tag_ {0 => { return crate::api::remote_desktop::RemoteDesktopBridgeError::SessionClosed; }
-1 => { let mut var_message = <String>::sse_decode(deserializer);
-return crate::api::remote_desktop::RemoteDesktopBridgeError::InvalidConfig{message: var_message}; }
+1 => { return crate::api::remote_desktop::RemoteDesktopBridgeError::QueueFull; }
 2 => { let mut var_message = <String>::sse_decode(deserializer);
+return crate::api::remote_desktop::RemoteDesktopBridgeError::InvalidConfig{message: var_message}; }
+3 => { let mut var_message = <String>::sse_decode(deserializer);
 return crate::api::remote_desktop::RemoteDesktopBridgeError::WorkerSpawnFailed{message: var_message}; }
+4 => { let mut var_message = <String>::sse_decode(deserializer);
+return crate::api::remote_desktop::RemoteDesktopBridgeError::Internal{message: var_message}; }
  _ => { unimplemented!(""); }}}
                 }
                 
@@ -17888,9 +17891,12 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::storage::Refusal>>
             impl flutter_rust_bridge::IntoDart for crate::api::remote_desktop::RemoteDesktopBridgeError {
                 fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
                     match self {crate::api::remote_desktop::RemoteDesktopBridgeError::SessionClosed => { [0.into_dart()].into_dart() }
-crate::api::remote_desktop::RemoteDesktopBridgeError::InvalidConfig{message} => { [1.into_dart(),
+crate::api::remote_desktop::RemoteDesktopBridgeError::QueueFull => { [1.into_dart()].into_dart() }
+crate::api::remote_desktop::RemoteDesktopBridgeError::InvalidConfig{message} => { [2.into_dart(),
 message.into_into_dart().into_dart()].into_dart() }
-crate::api::remote_desktop::RemoteDesktopBridgeError::WorkerSpawnFailed{message} => { [2.into_dart(),
+crate::api::remote_desktop::RemoteDesktopBridgeError::WorkerSpawnFailed{message} => { [3.into_dart(),
+message.into_into_dart().into_dart()].into_dart() }
+crate::api::remote_desktop::RemoteDesktopBridgeError::Internal{message} => { [4.into_dart(),
 message.into_into_dart().into_dart()].into_dart() }
  _ => { unimplemented!(""); }}
                 }
@@ -24746,9 +24752,12 @@ crate::api::bmc::RedfishFailure::Closed => { 12 }
                 impl SseEncode for crate::api::remote_desktop::RemoteDesktopBridgeError {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {match self {crate::api::remote_desktop::RemoteDesktopBridgeError::SessionClosed => { <i32>::sse_encode(0, serializer);  }
-crate::api::remote_desktop::RemoteDesktopBridgeError::InvalidConfig{message} => { <i32>::sse_encode(1, serializer); <String>::sse_encode(message, serializer);
+crate::api::remote_desktop::RemoteDesktopBridgeError::QueueFull => { <i32>::sse_encode(1, serializer);  }
+crate::api::remote_desktop::RemoteDesktopBridgeError::InvalidConfig{message} => { <i32>::sse_encode(2, serializer); <String>::sse_encode(message, serializer);
  }
-crate::api::remote_desktop::RemoteDesktopBridgeError::WorkerSpawnFailed{message} => { <i32>::sse_encode(2, serializer); <String>::sse_encode(message, serializer);
+crate::api::remote_desktop::RemoteDesktopBridgeError::WorkerSpawnFailed{message} => { <i32>::sse_encode(3, serializer); <String>::sse_encode(message, serializer);
+ }
+crate::api::remote_desktop::RemoteDesktopBridgeError::Internal{message} => { <i32>::sse_encode(4, serializer); <String>::sse_encode(message, serializer);
  }
  _ => { unimplemented!(""); }}}
                 }
@@ -26561,14 +26570,14 @@ crate::api::virt_libvirt::VirtResourceOp::NetDelete{name} => { <i32>::sse_encode
 
 // Section: imports
 
-use crate::api::remote_desktop::*;
+use crate::api::control_master::*;
+use crate::api::ssh_crypto::*;
+use crate::api::virt::*;
+use crate::api::agent_pipe::*;
 use crate::api::pve::*;
 use crate::api::mosh::*;
-use crate::api::bmc::*;
-use crate::api::agent_pipe::*;
-use crate::api::control_master::*;
-use crate::api::virt::*;
-use crate::api::ssh_crypto::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::remote_desktop::*;
+use crate::api::bmc::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
 
@@ -26735,14 +26744,14 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 
 // Section: imports
 
-use crate::api::remote_desktop::*;
+use crate::api::control_master::*;
+use crate::api::ssh_crypto::*;
+use crate::api::virt::*;
+use crate::api::agent_pipe::*;
 use crate::api::pve::*;
 use crate::api::mosh::*;
-use crate::api::bmc::*;
-use crate::api::agent_pipe::*;
-use crate::api::control_master::*;
-use crate::api::virt::*;
-use crate::api::ssh_crypto::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::remote_desktop::*;
+use crate::api::bmc::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
                 use flutter_rust_bridge::for_generated::wasm_bindgen;

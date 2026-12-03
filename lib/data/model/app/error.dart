@@ -29,6 +29,16 @@ class RemoteBackupPasswordMissing implements Exception {
   String toString() => l10n.remoteBackupPasswordRequired;
 }
 
+final _authFailurePattern = RegExp(
+  r'\b(auth|authc|authn|authz|authenticat\w*|authoriz\w*|unauthenticat\w*|unauthoriz\w*)\b'
+  r'|permission denied|access denied|sshauth\w*',
+);
+
+/// Whether unstructured external diagnostic text (such as `ProxyCommand`
+/// stderr or untyped third-party errors) indicates an authentication failure.
+bool isAuthFailureMessage(String text) =>
+    _authFailurePattern.hasMatch(text.toLowerCase());
+
 enum SSHErrType {
   unknown,
   connect,

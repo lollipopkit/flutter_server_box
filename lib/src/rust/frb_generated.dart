@@ -23969,11 +23969,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 0:
         return RemoteDesktopBridgeError_SessionClosed();
       case 1:
+        return RemoteDesktopBridgeError_QueueFull();
+      case 2:
         return RemoteDesktopBridgeError_InvalidConfig(
           message: dco_decode_String(raw[1]),
         );
-      case 2:
+      case 3:
         return RemoteDesktopBridgeError_WorkerSpawnFailed(
+          message: dco_decode_String(raw[1]),
+        );
+      case 4:
+        return RemoteDesktopBridgeError_Internal(
           message: dco_decode_String(raw[1]),
         );
       default:
@@ -34104,11 +34110,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 0:
         return RemoteDesktopBridgeError_SessionClosed();
       case 1:
-        var var_message = sse_decode_String(deserializer);
-        return RemoteDesktopBridgeError_InvalidConfig(message: var_message);
+        return RemoteDesktopBridgeError_QueueFull();
       case 2:
         var var_message = sse_decode_String(deserializer);
+        return RemoteDesktopBridgeError_InvalidConfig(message: var_message);
+      case 3:
+        var var_message = sse_decode_String(deserializer);
         return RemoteDesktopBridgeError_WorkerSpawnFailed(message: var_message);
+      case 4:
+        var var_message = sse_decode_String(deserializer);
+        return RemoteDesktopBridgeError_Internal(message: var_message);
       default:
         throw UnimplementedError('');
     }
@@ -43867,11 +43878,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     switch (self) {
       case RemoteDesktopBridgeError_SessionClosed():
         sse_encode_i_32(0, serializer);
-      case RemoteDesktopBridgeError_InvalidConfig(message: final message):
+      case RemoteDesktopBridgeError_QueueFull():
         sse_encode_i_32(1, serializer);
+      case RemoteDesktopBridgeError_InvalidConfig(message: final message):
+        sse_encode_i_32(2, serializer);
         sse_encode_String(message, serializer);
       case RemoteDesktopBridgeError_WorkerSpawnFailed(message: final message):
-        sse_encode_i_32(2, serializer);
+        sse_encode_i_32(3, serializer);
+        sse_encode_String(message, serializer);
+      case RemoteDesktopBridgeError_Internal(message: final message):
+        sse_encode_i_32(4, serializer);
         sse_encode_String(message, serializer);
     }
   }

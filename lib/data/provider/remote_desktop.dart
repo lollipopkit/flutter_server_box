@@ -593,6 +593,12 @@ class RemoteDesktopSessions extends _$RemoteDesktopSessions {
       entry.handle?.sendClipboardText(text: text);
     } on ffi.RemoteDesktopBridgeError_SessionClosed {
       return;
+    } on ffi.RemoteDesktopBridgeError_QueueFull {
+      Loggers.app.warning(
+        'Remote desktop clipboard dropped: command queue full',
+      );
+    } on ffi.RemoteDesktopBridgeError catch (e) {
+      Loggers.app.warning('Remote desktop clipboard failed: $e');
     } catch (e) {
       Loggers.app.info('Remote desktop clipboard send ignored: $e');
     }
@@ -623,8 +629,10 @@ class RemoteDesktopSessions extends _$RemoteDesktopSessions {
       );
     } on ffi.RemoteDesktopBridgeError_SessionClosed {
       return;
+    } on ffi.RemoteDesktopBridgeError_QueueFull {
+      Loggers.app.warning('Remote desktop resize dropped: command queue full');
     } on ffi.RemoteDesktopBridgeError catch (e) {
-      Loggers.app.info('Remote desktop resize rejected: $e');
+      Loggers.app.warning('Remote desktop resize rejected: $e');
     } catch (e) {
       Loggers.app.info('Remote desktop resize ignored: $e');
     }
@@ -762,6 +770,18 @@ class RemoteDesktopSessions extends _$RemoteDesktopSessions {
     ffi.RemoteDesktopBridgeError_SessionClosed() => (
       reason: ffi.RemoteDesktopEndReason.transportError,
       message: 'Remote desktop session closed',
+      hint: null,
+      retryable: true,
+    ),
+    ffi.RemoteDesktopBridgeError_QueueFull() => (
+      reason: ffi.RemoteDesktopEndReason.transportError,
+      message: 'Remote desktop command queue full',
+      hint: null,
+      retryable: true,
+    ),
+    ffi.RemoteDesktopBridgeError_Internal(:final message) => (
+      reason: ffi.RemoteDesktopEndReason.transportError,
+      message: message,
       hint: null,
       retryable: true,
     ),

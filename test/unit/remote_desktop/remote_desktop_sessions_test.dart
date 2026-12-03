@@ -136,6 +136,21 @@ void main() {
     expect(closed.reason, ffi.RemoteDesktopEndReason.transportError);
     expect(closed.retryable, isTrue);
 
+    final queueFull = RemoteDesktopSessions.classifyConnectError(
+      const ffi.RemoteDesktopBridgeError.queueFull(),
+    );
+    expect(queueFull.reason, ffi.RemoteDesktopEndReason.transportError);
+    expect(queueFull.retryable, isTrue);
+
+    final internal = RemoteDesktopSessions.classifyConnectError(
+      const ffi.RemoteDesktopBridgeError.internal(
+        message: 'remote desktop command queue lock poisoned',
+      ),
+    );
+    expect(internal.reason, ffi.RemoteDesktopEndReason.transportError);
+    expect(internal.message, 'remote desktop command queue lock poisoned');
+    expect(internal.retryable, isTrue);
+
     final nonRetryableSsh = RemoteDesktopSessions.classifyConnectError(
       const SSHErr(type: SSHErrType.connect, message: 'config error'),
     );

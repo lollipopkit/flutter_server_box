@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/iul_proxy_socket.dart';
 import 'package:server_box/data/model/app/error.dart';
 
@@ -306,6 +308,79 @@ void main() {
       await socket.done;
       expect(flushDuringFinish, isNotNull);
       await flushDuringFinish!;
+    });
+
+    test('auth failure stderr before readiness is non-retryable and does not fail over', () async {
+      final dir = await Directory.systemTemp.createTemp('iul_proxy_auth_pre_');
+      addTearDown(() => dir.delete(recursive: true));
+      final errFile = File('${dir.path}/proxy.err');
+      await errFile.writeAsString('Permission denied (publickey).\n');
+
+      var closed = false;
+      final socket = IulProxySocket.forTesting(
+        errFile: errFile,
+        read: (_, {Duration timeout = Duration.zero}) => null,
+        tryWrite: (_, bytes) => bytes.length,
+        exitCode: (_) => closed ? 255 : null,
+        closeSession: (_) => closed = true,
+      );
+
+      Object? caught;
+      try {
+        await socket.ready;
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught, isA<SSHErr>());
+      final sshErr = caught! as SSHErr;
+      expect(sshErr.type, SSHErrType.auth);
+      expect(sshErr.retryable, isFalse);
+      expect(isJumpFailoverError(sshErr), isFalse);
+    });
+
+    test('auth failure stderr after readiness is non-retryable and does not fail over', () async {
+      final dir = await Directory.systemTemp.createTemp('iul_proxy_auth_post_');
+      addTearDown(() => dir.delete(recursive: true));
+      final errFile = File('${dir.path}/proxy.err');
+      await errFile.writeAsString('Authentication failed\n');
+
+      var call = 0;
+      var closed = false;
+      final socket = IulProxySocket.forTesting(
+        errFile: errFile,
+        read: (_, {Duration timeout = Duration.zero}) {
+          call++;
+          if (call == 1) {
+            return Uint8List.fromList(utf8.encode(IulProxySocket.readyMarker));
+          }
+          return null;
+        },
+        tryWrite: (_, bytes) => bytes.length,
+        exitCode: (_) => closed ? 255 : null,
+        closeSession: (_) => closed = true,
+      );
+
+      final streamErr = Completer<Object>();
+      socket.stream.listen(
+        (_) {},
+        onError: (Object error) {
+          if (!streamErr.isCompleted) streamErr.complete(error);
+        },
+      );
+      await socket.ready;
+      final err = await streamErr.future;
+      expect(err, isA<SSHErr>());
+      final sshErr = err as SSHErr;
+      expect(sshErr.type, SSHErrType.auth);
+      expect(sshErr.retryable, isFalse);
+      expect(isJumpFailoverError(sshErr), isFalse);
+      expect(
+        isJumpFailoverError(
+          SSHAuthAbortError('aborted', SSHSocketError(sshErr)),
+        ),
+        isFalse,
+      );
+      await socket.done;
     });
   });
 }

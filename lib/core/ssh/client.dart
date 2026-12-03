@@ -637,11 +637,6 @@ List<Spi> _resolveJumpCandidates({
   return candidates;
 }
 
-final _authFailurePattern = RegExp(
-  r'\b(auth|authc|authn|authz|authenticat\w*|authoriz\w*|unauthenticat\w*|unauthoriz\w*)\b'
-  r'|permission denied|access denied|sshauth\w*',
-);
-
 /// Whether [error] is a proxy authentication/authorization denial (such as
 /// SOCKS5 auth or ruleset denial, or HTTP 401/403/407) that must not trigger
 /// `alterUrl` retries or jump-candidate failover.
@@ -670,9 +665,15 @@ bool isJumpFailoverError(Object error) {
     }
     return error.retryable;
   }
+  if (error is SSHSocketError) {
+    final inner = error.error;
+    if (inner is SSHErr || inner is SSHAuthError || inner is SSHHostkeyError) {
+      return isJumpFailoverError(inner);
+    }
+    return true;
+  }
   if (error is TimeoutException ||
       error is SocketException ||
-      error is SSHSocketError ||
       error is SSHHandshakeError ||
       error is SSHChannelOpenError ||
       error is MuxError) {
@@ -680,7 +681,7 @@ bool isJumpFailoverError(Object error) {
   }
   // Fallback for untyped errors from external libraries or raw strings.
   final errStr = error.toString().toLowerCase();
-  if (_authFailurePattern.hasMatch(errStr)) {
+  if (isAuthFailureMessage(errStr)) {
     return false;
   }
   return errStr.contains('timed out') ||
