@@ -43,6 +43,10 @@ final class MonitorHttpCredential {
   /// over plaintext: `[remote_access] allow_insecure = true`.
   final bool allowInsecure;
 
+  /// Optional userspace Tailscale account (`TailscaleAccount.id`) used to dial
+  /// this monitor endpoint without occupying the system VPN.
+  final String? tailscaleAccountId;
+
   const MonitorHttpCredential({
     required this.addr,
     this.fallbackAddr,
@@ -50,6 +54,7 @@ final class MonitorHttpCredential {
     this.legacyUser,
     this.certSha256,
     this.allowInsecure = false,
+    this.tailscaleAccountId,
   });
 
   /// The same agent, signed in to as [user] — see [legacyUser].
@@ -106,11 +111,16 @@ final class MonitorHttpCredential {
   MonitorHttpCredential withCertSha256(String? pin) =>
       _copy(certSha256: () => pin);
 
+  /// The same connection dialed through [accountId] (or directly when null).
+  MonitorHttpCredential withTailscaleAccountId(String? accountId) =>
+      _copy(tailscaleAccountId: () => accountId);
+
   MonitorHttpCredential _copy({
     String? pwd,
     String? legacyUser,
     String? Function()? certSha256,
     bool? allowInsecure,
+    String? Function()? tailscaleAccountId,
   }) => MonitorHttpCredential(
     addr: addr,
     fallbackAddr: fallbackAddr,
@@ -118,6 +128,9 @@ final class MonitorHttpCredential {
     legacyUser: legacyUser ?? this.legacyUser,
     certSha256: certSha256 == null ? this.certSha256 : certSha256(),
     allowInsecure: allowInsecure ?? this.allowInsecure,
+    tailscaleAccountId: tailscaleAccountId == null
+        ? this.tailscaleAccountId
+        : tailscaleAccountId(),
   );
 
   @override
@@ -128,7 +141,8 @@ final class MonitorHttpCredential {
         other.pwd == pwd &&
         other.legacyUser == legacyUser &&
         other.certSha256 == certSha256 &&
-        other.allowInsecure == allowInsecure;
+        other.allowInsecure == allowInsecure &&
+        other.tailscaleAccountId == tailscaleAccountId;
   }
 
   @override
@@ -139,5 +153,6 @@ final class MonitorHttpCredential {
     legacyUser,
     certSha256,
     allowInsecure,
+    tailscaleAccountId,
   );
 }

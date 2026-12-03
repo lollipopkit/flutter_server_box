@@ -501,9 +501,19 @@ abstract final class ServerShareInstaller {
       );
     }
     if (spi.ssh != null &&
-        (spi.ssh!.proxyId != null || mappedProxyId != null)) {
+        (spi.ssh!.proxyId != null ||
+            mappedProxyId != null ||
+            spi.ssh!.tailscaleAccountId != null)) {
       spi = spi.copyWith(
-        ssh: spi.ssh!.copyWith(proxyId: () => mappedProxyId),
+        ssh: spi.ssh!.copyWith(
+          proxyId: () => mappedProxyId,
+          tailscaleAccountId: () => null,
+        ),
+      );
+    }
+    if (spi.monitorHttp?.tailscaleAccountId != null) {
+      spi = spi.copyWith(
+        monitorHttp: spi.monitorHttp!.withTailscaleAccountId(null),
       );
     }
 

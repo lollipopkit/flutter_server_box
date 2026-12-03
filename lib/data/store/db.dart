@@ -108,6 +108,31 @@ class SshProxies extends Table with SyncMeta {
   ];
 }
 
+/// Reusable userspace Tailscale / Headscale accounts referenced by
+/// `server.ssh_tailscale_account_id` and `server.monitor_tailscale_account_id`.
+///
+/// Only account configuration lives here; each device keeps its own `tsnet`
+/// state directory (node keys) locally so syncing never creates duplicate nodes.
+@DataClassName('TailscaleAccountRow')
+class TailscaleAccounts extends Table with SyncMeta {
+  @override
+  String get tableName => 'tailscale_account';
+  @override
+  bool get withoutRowId => true;
+
+  TextColumn get id => text()();
+  TextColumn get name => text().unique()();
+  TextColumn get controlUrl => text().nullable()();
+  TextColumn get hostname => text().nullable()();
+  TextColumn get authMode =>
+      text().withDefault(const Constant('interactive'))();
+  TextColumn get authKey => text().nullable()();
+  BoolColumn get ephemeral => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 /// The SSH and monitor credentials are columns rather than tables of their
 /// own: both are one-to-one and neither is ever read without the server.
 ///
@@ -246,6 +271,16 @@ class Servers extends Table with SyncMeta {
   TextColumn get sshProxyId => text()
       .nullable()
       .references(SshProxies, #id, onDelete: KeyAction.setNull)();
+
+  /// [SshCredential.tailscaleAccountId] and
+  /// [MonitorHttpCredential.tailscaleAccountId]. Last, for the reason
+  /// [diskCountsNetwork] is.
+  TextColumn get sshTailscaleAccountId => text()
+      .nullable()
+      .references(TailscaleAccounts, #id, onDelete: KeyAction.setNull)();
+  TextColumn get monitorTailscaleAccountId => text()
+      .nullable()
+      .references(TailscaleAccounts, #id, onDelete: KeyAction.setNull)();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -859,6 +894,7 @@ class BmcTargetTags extends Table {
     // alone.
     BmcCredentials,
     SshProxies,
+    TailscaleAccounts,
     Servers,
     ServerTags,
     ServerEnvs,
@@ -921,6 +957,20 @@ class AppDb extends _$AppDb {
       table: 'server',
       column: 'ssh_proxy_id',
       sql: 'CREATE INDEX IF NOT EXISTS idx_server_ssh_proxy ON server(ssh_proxy_id);',
+    ),
+    (
+      table: 'server',
+      column: 'ssh_tailscale_account_id',
+      sql:
+          'CREATE INDEX IF NOT EXISTS idx_server_ssh_tailscale '
+          'ON server(ssh_tailscale_account_id);',
+    ),
+    (
+      table: 'server',
+      column: 'monitor_tailscale_account_id',
+      sql:
+          'CREATE INDEX IF NOT EXISTS idx_server_monitor_tailscale '
+          'ON server(monitor_tailscale_account_id);',
     ),
     (
       table: 'server_key',

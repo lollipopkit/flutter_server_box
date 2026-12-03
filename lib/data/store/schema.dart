@@ -131,7 +131,9 @@ abstract final class SchemaVersion {
   /// v45: `server_key`, ordered stored private keys per server
   /// v46: `server.ssh_mosh_*` (Mosh toggle, UDP port, server binary path, prediction)
   /// v47: `ssh_proxy` table and `server.ssh_proxy_id`
-  static const current = 47;
+  /// v48: `tailscale_account` table, `server.ssh_tailscale_account_id`, and
+  ///      `server.monitor_tailscale_account_id`
+  static const current = 48;
 
   /// Internal key names in the `'setting'` SQLite KV store.
   static const versionKey = '${StoreDefaults.prefixKey}schemaVersion';
