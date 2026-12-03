@@ -753,7 +753,7 @@ void _asymmetricTests(NativeSshCrypto native) {
       sshCryptoBackend = native;
       expect(native.supportsMlKem768, isTrue);
 
-      final clientKex = await SSHKexMlKem768X25519.createAsync();
+      final clientKex = await SSHKexMlKem768X25519.createAsync(native);
       expect(clientKex.publicKey.length, 1216);
 
       final clientEk = clientKex.publicKey.sublist(0, 1184);
