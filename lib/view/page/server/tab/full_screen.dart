@@ -107,10 +107,10 @@ extension _FullScreen on _ServerPageState {
   List<String> _fullScreenOrder() {
     final state = ref.watch(serversProvider);
     final tag = _tag.value;
-    if (tag == TagSwitcher.kDefaultTag) return state.serverOrder;
+    if (isAllTagFilter(tag)) return state.serverOrder;
     return [
       for (final id in state.serverOrder)
-        if (state.servers[id]?.tags?.contains(tag) == true) id,
+        if (matchesTagFilter(tag, state.servers[id]?.tags)) id,
     ];
   }
 
@@ -237,8 +237,10 @@ extension _FullScreen on _ServerPageState {
         children: [
           Flexible(
             child: Text(
-              _tag.value == TagSwitcher.kDefaultTag
+              isAllTagFilter(_tag.value)
                   ? l10n.fullScreenAllServers
+                  : isUngroupedTagFilter(_tag.value)
+                  ? l10n.ungrouped
                   : '#${_tag.value}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -272,7 +274,7 @@ extension _FullScreen on _ServerPageState {
           ServerFullScreenAction(
             icon: MingCute.hashtag_line,
             label: libL10n.tag,
-            onTap: () => _showTagSheet(_tags.value.toList()),
+            onTap: () => _showTagSheet(includeKinds: false),
           ),
           ServerFullScreenAction(
             icon: Icons.crop_landscape,

@@ -2,15 +2,18 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/data/model/app/tag_entry.dart';
+import 'package:server_box/data/model/status/card_item.dart';
+import 'package:server_box/view/widget/tag_switcher.dart';
 
 /// What the page shows with no cards on it, which is three different
 /// things.
 ///
-/// A tag with nothing under it is a filter to undo — the servers are still
-/// there, and an empty page that does not say so reads as having lost them.
-/// A search with no hits is the same again, and the one that would be read
-/// most wrongly: with no tag on it used to answer "no servers yet" and offer
-/// to add one, on a page whose servers are all still there. No servers at
+/// A tag or category with nothing under it is a filter to undo — the servers
+/// are still there, and an empty page that does not say so reads as having
+/// lost them. A search with no hits is the same again, and the one that would
+/// be read most wrongly: with no tag on it used to answer "no servers yet" and
+/// offer to add one, on a page whose servers are all still there. No servers at
 /// all is the first thing a new install sees, and the one place worth
 /// spelling out what to do.
 ///
@@ -24,15 +27,16 @@ class ServerListEmpty extends StatelessWidget {
   ServerListEmpty({
     required this.query,
     required this.tag,
+    this.kinds = const {},
     required this.onClearSearch,
-    required this.onClearTag,
+    required this.onClearFilter,
     required this.onAdd,
   }) : super(
          key: ValueKey(
            query.isNotEmpty
                ? 'empty-search'
-               : tag.isNotEmpty
-               ? 'empty-tag'
+               : (tag.isNotEmpty || kinds.isNotEmpty)
+               ? 'empty-filter'
                : 'empty-none',
          ),
        );
@@ -44,11 +48,14 @@ class ServerListEmpty extends StatelessWidget {
   /// The tag the list is narrowed to, or empty for all of them.
   final String tag;
 
+  /// The categories the list is narrowed to, or empty for all of them.
+  final Set<StatusCardKind> kinds;
+
   /// Clears the search, which is the way out of an empty one.
   final VoidCallback onClearSearch;
 
-  /// Goes back to every tag, which is the way out of an empty one.
-  final VoidCallback onClearTag;
+  /// Goes back to every tag and category, which is the way out of an empty one.
+  final VoidCallback onClearFilter;
 
   /// Starts adding a server, which is the way out of there being none. Given
   /// the button, which is what the choices drop from.
@@ -68,14 +75,24 @@ class ServerListEmpty extends StatelessWidget {
       );
     }
 
-    if (tag.isNotEmpty) {
+    if (tag.isNotEmpty || kinds.isNotEmpty) {
+      final ungrouped = isUngroupedTagFilter(tag);
+      final kindText = kinds.isEmpty ? null : formatStatusCardKinds(kinds);
+      final tagText = tag.isEmpty
+          ? null
+          : (ungrouped ? l10n.ungrouped : '#$tag');
+      final title = [?tagText, ?kindText].join(' · ');
+      final icon = tagText == null
+          ? (kinds.length == 1 ? kinds.single.icon : Icons.filter_list)
+          : (ungrouped ? Icons.label_off_outlined : MingCute.hashtag_line);
+      final label = tag.isNotEmpty && !ungrouped && kinds.isEmpty
+          ? l10n.tagEmptyState(tag)
+          : libL10n.empty;
       return EmptyPane(
-        icon: MingCute.hashtag_line,
-        title: '#$tag',
-        // Where tags come from, which is the question an empty one raises and
-        // which nothing on this tab answers.
-        label: l10n.tagsEmptyTip,
-        action: Btn.text(text: libL10n.clear, onTap: onClearTag),
+        icon: icon,
+        title: title,
+        label: label,
+        action: Btn.text(text: libL10n.clear, onTap: onClearFilter),
       );
     }
 

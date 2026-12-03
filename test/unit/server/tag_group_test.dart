@@ -74,4 +74,22 @@ void main() {
   test('nothing at all is no groups, not an empty heading', () {
     expect(_group([]), isEmpty);
   });
+
+  test('respects explicit tagOrder before alphabetical fallback', () {
+    final groups = groupByTag<_Item>(
+      [
+        (name: 'a', tags: ['alpha']),
+        (name: 'b', tags: ['zeta']),
+        (name: 'c', tags: ['beta']),
+        (name: 'd', tags: null),
+      ],
+      (e) => e.tags,
+      tagOrder: const ['zeta', 'beta'],
+    );
+
+    expect(
+      [for (final g in groups) g.label],
+      ['zeta', 'beta', 'alpha', l10n.ungrouped],
+    );
+  });
 }

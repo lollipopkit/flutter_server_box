@@ -66,17 +66,15 @@ extension _Bulk on _ServerPageState {
   }
 
   Future<void> _bulkTag() async {
-    final tag = await context.showSheet<String>(
-      title: libL10n.tag,
-      child: Input(
-        autoFocus: true,
-        type: TextInputType.text,
-        hint: libL10n.tag,
-        onSubmitted: (value) => context.popSheet(value.trim()),
-      ),
-      actions: Btn.cancel().toList,
+    final raw = await showManagedTagSinglePicker(
+      context,
+      scope: TagScope.server,
     );
-    if (tag == null || tag.isEmpty || !mounted) return;
+    final tag = raw == null ? '' : sanitizeTagName(raw);
+    if (tag.isEmpty || !mounted) return;
+    ref.read(tagRegistryProvider(TagScope.server).notifier).ensureRegistered([
+      tag,
+    ]);
 
     final serverNotifier = ref.read(serversProvider.notifier);
     final servers = ref.read(serversProvider).servers;

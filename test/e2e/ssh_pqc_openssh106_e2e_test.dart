@@ -114,13 +114,16 @@ Future<void> _waitForSsh(int port) async {
 String _sshdScript({
   required String setup,
   required String hostKeyAlgorithms,
+  String hostKeyFile = 'host_mldsa',
+  String kexAlgorithms = 'mlkem768x25519-sha256',
+  String pubkeyAlgorithms = 'ssh-mldsa44-ed25519',
   String extraConfig = '',
 }) =>
     '''
 set -e
 mkdir -p /home/testuser/.ssh /tmp/ssh
-cp /work/host_mldsa /tmp/ssh/host_mldsa
-chmod 600 /tmp/ssh/host_mldsa
+cp /work/$hostKeyFile /tmp/ssh/$hostKeyFile
+chmod 600 /tmp/ssh/$hostKeyFile
 $setup
 chown -R testuser:testuser /home/testuser/.ssh
 chmod 700 /home/testuser/.ssh
@@ -128,11 +131,11 @@ chmod 600 /home/testuser/.ssh/authorized_keys
 cat > /tmp/ssh/sshd_config <<'EOF'
 Port 2222
 ListenAddress 0.0.0.0
-HostKey /tmp/ssh/host_mldsa
+HostKey /tmp/ssh/$hostKeyFile
 $extraConfig
-KexAlgorithms mlkem768x25519-sha256
+KexAlgorithms $kexAlgorithms
 HostKeyAlgorithms $hostKeyAlgorithms
-PubkeyAcceptedAlgorithms ssh-mldsa44-ed25519
+PubkeyAcceptedAlgorithms $pubkeyAlgorithms
 PubkeyAuthentication yes
 PasswordAuthentication no
 AuthorizedKeysFile .ssh/authorized_keys
@@ -387,6 +390,144 @@ mv /work/host_mldsa-cert.pub /work/host_mldsa_by_pq-cert.pub
               expect(otherPrompted, isTrue, reason: label);
             } finally {
               otherClient.close();
+            }
+          }
+        },
+      );
+
+      test(
+        'sntrup761x25519-sha512, sntrup761x25519-sha512@openssh.com, and diffie-hellman-group18-sha512 KEX',
+        () async {
+          final workDir = Directory.systemTemp.createTempSync('sb-kex-e2e-');
+          addTearDown(() => workDir.deleteSync(recursive: true));
+          File work(String name) => File('${workDir.path}/$name');
+
+          _runSetup(workDir, '''
+ssh-keygen -t ed25519 -N "" -C "host@10.6" -f /work/host_ed >/dev/null
+ssh-keygen -t ed25519 -N "" -C "user@10.6" -f /work/user_ed >/dev/null
+''');
+          final userIdentities = SSHKeyPair.fromPem(
+            work('user_ed').readAsStringSync(),
+          );
+
+          for (final kex in [
+            'sntrup761x25519-sha512',
+            'sntrup761x25519-sha512@openssh.com',
+            'diffie-hellman-group18-sha512',
+          ]) {
+            final port = await _startSshd(
+              workDir,
+              _sshdScript(
+                setup: 'cp /work/user_ed.pub /home/testuser/.ssh/authorized_keys',
+                hostKeyFile: 'host_ed',
+                hostKeyAlgorithms: 'ssh-ed25519',
+                kexAlgorithms: kex,
+                pubkeyAlgorithms: 'ssh-ed25519',
+              ),
+            );
+            final client = SSHClient(
+              await SSHSocket.connect('127.0.0.1', port),
+              username: 'testuser',
+              identities: userIdentities,
+              onVerifyHostKey: (_, _) => true,
+            );
+            try {
+              await client.authenticated;
+              final output = utf8.decode(
+                await client.run('echo ok:$kex'),
+              ).trim();
+              expect(output, 'ok:$kex', reason: kex);
+            } finally {
+              client.close();
+            }
+          }
+        },
+      );
+
+      test(
+        'ECDSA P-384 and P-521 keygen, host keys, and ECDH KEX against OpenSSH 10.6p2',
+        () async {
+          final workDir = Directory.systemTemp.createTempSync('sb-nist-e2e-');
+          addTearDown(() => workDir.deleteSync(recursive: true));
+          File work(String name) => File('${workDir.path}/$name');
+
+          for (final (alg, bits, curveName) in [
+            (SshKeyAlgorithm.ecdsaP384, '384', 'nistp384'),
+            (SshKeyAlgorithm.ecdsaP521, '521', 'nistp521'),
+          ]) {
+            final plain = await generateSshKey(
+              algorithm: alg,
+              comment: 'sb-$curveName-plain@test',
+            );
+            final enc = await generateSshKey(
+              algorithm: alg,
+              comment: 'sb-$curveName-enc@test',
+              passphrase: 'nist-secret-$curveName',
+            );
+            work('sb_${curveName}_plain').writeAsStringSync(plain.privatePem);
+            work('sb_${curveName}_enc').writeAsStringSync(enc.privatePem);
+
+            _runSetup(workDir, '''
+chmod 600 /work/sb_${curveName}_plain /work/sb_${curveName}_enc
+ssh-keygen -y -P "" -f /work/sb_${curveName}_plain > /work/sb_${curveName}_plain.pub
+ssh-keygen -y -P "nist-secret-$curveName" -f /work/sb_${curveName}_enc > /work/sb_${curveName}_enc.pub
+ssh-keygen -t ecdsa -b $bits -N "" -C "host-$curveName@10.6" -f /work/host_$curveName >/dev/null
+ssh-keygen -l -f /work/host_$curveName.pub > /work/host_$curveName.fp
+''');
+            expect(
+              work('sb_${curveName}_plain.pub').readAsStringSync().trim(),
+              plain.publicLine,
+            );
+            expect(
+              work('sb_${curveName}_enc.pub').readAsStringSync().trim(),
+              enc.publicLine,
+            );
+
+            work('auth_$curveName').writeAsStringSync(
+              '${plain.publicLine}\n${enc.publicLine}\n',
+            );
+            final expectedHostFp = _fingerprintIn(work('host_$curveName.fp'));
+            final port = await _startSshd(
+              workDir,
+              _sshdScript(
+                setup: 'cp /work/auth_$curveName /home/testuser/.ssh/authorized_keys',
+                hostKeyFile: 'host_$curveName',
+                hostKeyAlgorithms: 'ecdsa-sha2-$curveName',
+                kexAlgorithms: 'ecdh-sha2-$curveName',
+                pubkeyAlgorithms: 'ecdsa-sha2-$curveName',
+              ),
+            );
+
+            for (final (label, ids) in [
+              ('plain-$curveName', SSHKeyPair.fromPem(plain.privatePem)),
+              (
+                'enc-$curveName',
+                SSHKeyPair.fromPem(enc.privatePem, 'nist-secret-$curveName'),
+              ),
+            ]) {
+              String? seenType;
+              String? seenFp;
+              final client = SSHClient(
+                await SSHSocket.connect('127.0.0.1', port),
+                username: 'testuser',
+                identities: ids,
+                onVerifyHostKey: (type, fp) {
+                  seenType = type;
+                  seenFp = utf8.decode(fp);
+                  return true;
+                },
+              );
+              try {
+                await client.authenticated;
+                expect(seenType, 'ecdsa-sha2-$curveName', reason: label);
+                expect(seenFp, expectedHostFp, reason: label);
+                final out = utf8.decode(
+                  await client.run('echo ok:$label'),
+                ).trim();
+                expect(out, 'ok:$label', reason: label);
+              } finally {
+                client.close();
+              }
             }
           }
         },

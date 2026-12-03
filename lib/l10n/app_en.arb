@@ -2418,7 +2418,7 @@
   "@benchmarkNoOutputYet": {
     "description": "User-facing label or message for benchmark no output yet."
   },
-  "tagsEmptyTip": "No tags yet. Add one while editing a server and it will appear here.",
+  "tagsEmptyTip": "No tags yet. Create one here or while editing a server.",
   "@tagsEmptyTip": {
     "description": "Help text for the tags empty setting or action."
   },
@@ -9613,5 +9613,62 @@
   "aboutAcknowledgements": "Acknowledgements",
   "aboutContributors": "Contributors",
   "aboutParticipants": "Participants",
-  "aboutMapData": "Map data"
+  "aboutMapData": "Map data",
+  "tagManage": "Manage tags",
+  "tagHidden": "Hidden",
+  "tagDuplicate": "Tag already exists",
+  "tagHideInstead": "Hide instead",
+  "tagDeleteInUseTip": "Removes #{tag} from {count} items without deleting the items themselves.",
+  "@tagDeleteInUseTip": {
+    "placeholders": {
+      "tag": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tagDeleteUnusedTip": "No items currently use #{tag}. Turn off its switch instead if you want to keep it for later.",
+  "@tagDeleteUnusedTip": {
+    "placeholders": {
+      "tag": {
+        "type": "String"
+      }
+    }
+  },
+  "tagHiddenToast": "Hidden #{tag}",
+  "@tagHiddenToast": {
+    "placeholders": {
+      "tag": {
+        "type": "String"
+      }
+    }
+  },
+  "tagEnabledToast": "Enabled #{tag}",
+  "@tagEnabledToast": {
+    "placeholders": {
+      "tag": {
+        "type": "String"
+      }
+    }
+  },
+  "tagBuiltIn": "Built-in",
+  "tagEmptyState": "No items under #{tag}",
+  "@tagEmptyState": {
+    "placeholders": {
+      "tag": {
+        "type": "String"
+      }
+    }
+  },
+  "tagDeleteHiddenTip": "No items currently use #{tag}.",
+  "@tagDeleteHiddenTip": {
+    "placeholders": {
+      "tag": {
+        "type": "String"
+      }
+    }
+  },
+  "tagAllHidden": "All tags are hidden"
 }

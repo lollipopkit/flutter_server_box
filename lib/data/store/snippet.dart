@@ -111,6 +111,7 @@ class SnippetStore extends EntityStore<Snippet> {
   ///
   /// The parents are stamped so the change is one the sync can see.
   void renameTag(String from, String to) {
+    if (from == to) return;
     SqliteStore.transact(() {
       final owners = db
           .select('SELECT snippet_id FROM snippet_tag WHERE tag = ?;', [from])
@@ -123,6 +124,22 @@ class SnippetStore extends EntityStore<Snippet> {
         to,
         from,
       ]);
+      for (final id in owners) {
+        synced.stamp(id);
+      }
+    });
+    invalidate();
+  }
+
+  /// Removes a tag from every snippet carrying it, stamping affected rows.
+  void removeTag(String tag) {
+    SqliteStore.transact(() {
+      final owners = db
+          .select('SELECT snippet_id FROM snippet_tag WHERE tag = ?;', [tag])
+          .map((r) => r['snippet_id'] as String)
+          .toList();
+      if (owners.isEmpty) return;
+      db.execute('DELETE FROM snippet_tag WHERE tag = ?;', [tag]);
       for (final id in owners) {
         synced.stamp(id);
       }

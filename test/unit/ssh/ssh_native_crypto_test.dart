@@ -21,6 +21,9 @@ import 'package:dartssh2/src/hostkey/hostkey_ecdsa.dart';
 import 'package:dartssh2/src/hostkey/hostkey_ed25519.dart';
 import 'package:dartssh2/src/hostkey/hostkey_mldsa44_ed25519.dart';
 import 'package:dartssh2/src/kex/kex_mlkem768_x25519.dart';
+import 'package:dartssh2/src/kex/kex_mlkem_nist.dart';
+import 'package:dartssh2/src/kex/kex_nist.dart';
+import 'package:dartssh2/src/kex/kex_sntrup761_x25519.dart';
 import 'package:dartssh2/src/kex/kex_x25519.dart';
 import 'package:dartssh2/src/utils/bcrypt.dart' as builtin_bcrypt;
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
@@ -776,6 +779,146 @@ void _asymmetricTests(NativeSshCrypto native) {
           ..setRange(32, 64, serverKCl),
       );
       expect(clientSecret, expected);
+    });
+  });
+
+  group('native NIST ECDH', () {
+    tearDown(() => sshCryptoBackend = null);
+
+    test('matches pointycastle across P-256, P-384, and P-521 (including compressed peer keys)',
+        () async {
+      for (final (curveName, sshCurve, width) in [
+        ('p256', 'nistp256', 32),
+        ('p384', 'nistp384', 48),
+        ('p521', 'nistp521', 66),
+      ]) {
+        sshCryptoBackend = native;
+        final nativeSide = await SSHKexNist.createAsync(curveName);
+        sshCryptoBackend = null;
+        final dartSide = await SSHKexNist.createAsync(curveName);
+
+        final dartSecret = await dartSide.computeRawSecretAsync(
+          nativeSide.publicKey,
+        );
+        sshCryptoBackend = native;
+        final nativeSecret = await nativeSide.computeRawSecretAsync(
+          dartSide.publicKey,
+        );
+        expect(nativeSecret.length, width, reason: sshCurve);
+        expect(nativeSecret, dartSecret, reason: sshCurve);
+
+        final compressedPeer = dartSide.curve.curve
+            .decodePoint(dartSide.publicKey)!
+            .getEncoded(true);
+        final nativeCompressed = await nativeSide.computeRawSecretAsync(
+          compressedPeer,
+        );
+        expect(nativeCompressed, dartSecret, reason: '$sshCurve compressed');
+
+        final badPoint = Uint8List.fromList(dartSide.publicKey)
+          ..[dartSide.publicKey.length - 1] ^= 1;
+        await expectLater(
+          nativeSide.computeRawSecretAsync(badPoint),
+          throwsA(isA<SSHHandshakeError>()),
+        );
+        nativeSide.clear();
+        dartSide.clear();
+      }
+    });
+  });
+
+  group('mlkem1024nistp384-sha384 & mlkem768nistp256-sha256', () {
+    tearDown(() => sshCryptoBackend = null);
+
+    test('mlkem1024nistp384-sha384 reaches the same 48-byte hybrid shared secret',
+        () async {
+      sshCryptoBackend = native;
+      expect(native.supportsMlKem1024, isTrue);
+
+      final clientKex = await SSHKexMlKemNist.createMlKem1024NistP384Async(
+        native,
+      );
+      expect(clientKex.publicKey.length, 1568 + 97);
+
+      final clientEk = clientKex.publicKey.sublist(0, 1568);
+      final clientEcPub = clientKex.publicKey.sublist(1568);
+      final (ct, serverKPq) = native.mlKem1024Encapsulate(clientEk)!;
+      final serverEc = await SSHKexNist.p384Async();
+      final serverKCl = await serverEc.computeRawSecretAsync(clientEcPub);
+
+      final serverReply = Uint8List(1568 + 97)
+        ..setRange(0, 1568, ct)
+        ..setRange(1568, 1568 + 97, serverEc.publicKey);
+      final clientSecret = await clientKex.computeSecretAsync(serverReply);
+      final expected = SHA384Digest().process(
+        Uint8List(80)
+          ..setRange(0, 32, serverKPq)
+          ..setRange(32, 80, serverKCl),
+      );
+      expect(clientSecret, expected);
+      clientKex.clear();
+      serverEc.clear();
+    });
+
+    test('mlkem768nistp256-sha256 reaches the same 32-byte hybrid shared secret',
+        () async {
+      sshCryptoBackend = native;
+      final clientKex = await SSHKexMlKemNist.createMlKem768NistP256Async(
+        native,
+      );
+      expect(clientKex.publicKey.length, 1184 + 65);
+
+      final clientEk = clientKex.publicKey.sublist(0, 1184);
+      final clientEcPub = clientKex.publicKey.sublist(1184);
+      final (ct, serverKPq) = native.mlKem768Encapsulate(clientEk)!;
+      final serverEc = await SSHKexNist.p256Async();
+      final serverKCl = await serverEc.computeRawSecretAsync(clientEcPub);
+
+      final serverReply = Uint8List(1088 + 65)
+        ..setRange(0, 1088, ct)
+        ..setRange(1088, 1088 + 65, serverEc.publicKey);
+      final clientSecret = await clientKex.computeSecretAsync(serverReply);
+      final expected = SHA256Digest().process(
+        Uint8List(64)
+          ..setRange(0, 32, serverKPq)
+          ..setRange(32, 64, serverKCl),
+      );
+      expect(clientSecret, expected);
+      clientKex.clear();
+      serverEc.clear();
+    });
+  });
+
+  group('sntrup761x25519-sha512', () {
+    tearDown(() => sshCryptoBackend = null);
+
+    test('client and server reach the same 64-byte hybrid shared secret',
+        () async {
+      sshCryptoBackend = native;
+      expect(native.supportsSntrup761, isTrue);
+
+      final clientKex = await SSHKexSntrup761X25519.createAsync(native);
+      expect(clientKex.publicKey.length, 1158 + 32);
+
+      final clientPk = clientKex.publicKey.sublist(0, 1158);
+      final clientX25519Pub = clientKex.publicKey.sublist(1158);
+      final (ct, serverKPq) = native.sntrup761Encapsulate(clientPk)!;
+      final serverX25519 = await SSHKexX25519.createAsync();
+      final serverKCl = await serverX25519.computeRawSecretAsync(
+        clientX25519Pub,
+      );
+
+      final serverReply = Uint8List(1039 + 32)
+        ..setRange(0, 1039, ct)
+        ..setRange(1039, 1039 + 32, serverX25519.publicKey);
+      final clientSecret = await clientKex.computeSecretAsync(serverReply);
+      final expected = SHA512Digest().process(
+        Uint8List(64)
+          ..setRange(0, 32, serverKPq)
+          ..setRange(32, 64, serverKCl),
+      );
+      expect(clientSecret, expected);
+      clientKex.clear();
     });
   });
 

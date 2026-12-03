@@ -24,6 +24,7 @@ import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/tab/tab.dart';
+import 'package:server_box/view/widget/tag_manager_sheet.dart';
 
 import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';
@@ -130,12 +131,12 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text(l10n.tagsEmptyTip), findsOneWidget);
-    // `All` is still a row: it is the current state, and a sheet of nothing
-    // but a sentence reads as an error. Scoped to the sheet, since the bar's
-    // own label says `All` too.
+    // `All` is still shown as a chip: it is the current state, and a sheet of
+    // nothing but a sentence reads as an error. Scoped to the sheet, since the
+    // bar's own label says `All` too.
     expect(
       find.descendant(
-        of: find.byType(SheetChoiceTile),
+        of: find.byType(TagOptionChip),
         matching: find.text(libL10n.all),
       ),
       findsOneWidget,

@@ -3345,7 +3345,7 @@ abstract class AppLocalizations {
   /// Help text for the tags empty setting or action.
   ///
   /// In en, this message translates to:
-  /// **'No tags yet. Add one while editing a server and it will appear here.'**
+  /// **'No tags yet. Create one here or while editing a server.'**
   String get tagsEmptyTip;
 
   /// User-facing label or message for benchmark no servers.
@@ -13342,6 +13342,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Map data'**
   String get aboutMapData;
+
+  /// No description provided for @tagManage.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage tags'**
+  String get tagManage;
+
+  /// No description provided for @tagHidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden'**
+  String get tagHidden;
+
+  /// No description provided for @tagDuplicate.
+  ///
+  /// In en, this message translates to:
+  /// **'Tag already exists'**
+  String get tagDuplicate;
+
+  /// No description provided for @tagHideInstead.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide instead'**
+  String get tagHideInstead;
+
+  /// No description provided for @tagDeleteInUseTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Removes #{tag} from {count} items without deleting the items themselves.'**
+  String tagDeleteInUseTip(String tag, int count);
+
+  /// No description provided for @tagDeleteUnusedTip.
+  ///
+  /// In en, this message translates to:
+  /// **'No items currently use #{tag}. Turn off its switch instead if you want to keep it for later.'**
+  String tagDeleteUnusedTip(String tag);
+
+  /// No description provided for @tagHiddenToast.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden #{tag}'**
+  String tagHiddenToast(String tag);
+
+  /// No description provided for @tagEnabledToast.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled #{tag}'**
+  String tagEnabledToast(String tag);
+
+  /// No description provided for @tagBuiltIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Built-in'**
+  String get tagBuiltIn;
+
+  /// No description provided for @tagEmptyState.
+  ///
+  /// In en, this message translates to:
+  /// **'No items under #{tag}'**
+  String tagEmptyState(String tag);
+
+  /// No description provided for @tagDeleteHiddenTip.
+  ///
+  /// In en, this message translates to:
+  /// **'No items currently use #{tag}.'**
+  String tagDeleteHiddenTip(String tag);
+
+  /// No description provided for @tagAllHidden.
+  ///
+  /// In en, this message translates to:
+  /// **'All tags are hidden'**
+  String get tagAllHidden;
 }
 
 class _AppLocalizationsDelegate

@@ -28,9 +28,10 @@ md-5 = "0.11"
 ml-dsa = { version = "0.1", default-features = false, features = ["alloc", "getrandom", "zeroize"] }
 ml-kem = { version = "0.3", features = ["getrandom", "zeroize"] }
 mosh-rs = { path = "../../packages/mosh.rs" }
-p256 = "0.14"
-p384 = "0.14"
-p521 = "0.14"
+p256 = { version = "0.14", features = ["ecdh", "getrandom"] }
+p384 = { version = "0.14", features = ["ecdh", "getrandom"] }
+p521 = { version = "0.14", features = ["ecdh", "getrandom"] }
+sntrup-kem = { version = "0.1.0-rc.0", features = ["kem", "getrandom"] }
 sbm_mcp = { path = "../sbm_mcp" }
 sbm_parser = { path = "../sbm_parser" }
 sbm_virt = { path = "../sbm_virt" }

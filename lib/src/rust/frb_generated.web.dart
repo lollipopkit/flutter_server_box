@@ -1022,6 +1022,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Drive dco_decode_drive(dynamic raw);
 
   @protected
+  EcdhKeyPair dco_decode_ecdh_key_pair(dynamic raw);
+
+  @protected
   EcdsaSignature dco_decode_ecdsa_signature(dynamic raw);
 
   @protected
@@ -1579,6 +1582,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Memory dco_decode_memory(dynamic raw);
+
+  @protected
+  MlKem1024Encapsulation dco_decode_ml_kem_1024_encapsulation(dynamic raw);
+
+  @protected
+  MlKem1024KeyPair dco_decode_ml_kem_1024_key_pair(dynamic raw);
 
   @protected
   MlKem768Encapsulation dco_decode_ml_kem_768_encapsulation(dynamic raw);
@@ -2192,6 +2201,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SnippetContext dco_decode_snippet_context(dynamic raw);
+
+  @protected
+  Sntrup761Encapsulation dco_decode_sntrup_761_encapsulation(dynamic raw);
+
+  @protected
+  Sntrup761KeyPair dco_decode_sntrup_761_key_pair(dynamic raw);
 
   @protected
   Stats dco_decode_stats(dynamic raw);
@@ -3559,6 +3574,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Drive sse_decode_drive(SseDeserializer deserializer);
 
   @protected
+  EcdhKeyPair sse_decode_ecdh_key_pair(SseDeserializer deserializer);
+
+  @protected
   EcdsaSignature sse_decode_ecdsa_signature(SseDeserializer deserializer);
 
   @protected
@@ -4218,6 +4236,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Memory sse_decode_memory(SseDeserializer deserializer);
+
+  @protected
+  MlKem1024Encapsulation sse_decode_ml_kem_1024_encapsulation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MlKem1024KeyPair sse_decode_ml_kem_1024_key_pair(
+    SseDeserializer deserializer,
+  );
 
   @protected
   MlKem768Encapsulation sse_decode_ml_kem_768_encapsulation(
@@ -4963,6 +4991,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SnippetContext sse_decode_snippet_context(SseDeserializer deserializer);
+
+  @protected
+  Sntrup761Encapsulation sse_decode_sntrup_761_encapsulation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Sntrup761KeyPair sse_decode_sntrup_761_key_pair(SseDeserializer deserializer);
 
   @protected
   Stats sse_decode_stats(SseDeserializer deserializer);
@@ -6616,6 +6652,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_drive(Drive self, SseSerializer serializer);
 
   @protected
+  void sse_encode_ecdh_key_pair(EcdhKeyPair self, SseSerializer serializer);
+
+  @protected
   void sse_encode_ecdsa_signature(
     EcdsaSignature self,
     SseSerializer serializer,
@@ -7469,6 +7508,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_memory(Memory self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ml_kem_1024_encapsulation(
+    MlKem1024Encapsulation self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ml_kem_1024_key_pair(
+    MlKem1024KeyPair self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_ml_kem_768_encapsulation(
@@ -8430,6 +8481,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_snippet_context(
     SnippetContext self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_sntrup_761_encapsulation(
+    Sntrup761Encapsulation self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_sntrup_761_key_pair(
+    Sntrup761KeyPair self,
     SseSerializer serializer,
   );
 

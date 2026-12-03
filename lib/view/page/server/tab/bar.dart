@@ -20,7 +20,13 @@ extension _Bar on _ServerPageState {
     if (_selecting) return _buildSelectionBar(filtered);
     final narrow = !_opensInPlace(context);
     return PreferredSizeListenBuilder(
-      listenable: Listenable.merge([_tags, _tag, _sortVersion, _autoDensity]),
+      listenable: Listenable.merge([
+        _tags,
+        _tag,
+        _kinds,
+        _sortVersion,
+        _autoDensity,
+      ]),
       preferSize: const Size.fromHeight(SwitcherBar.height),
       builder: () {
         if (narrow) {
@@ -205,8 +211,11 @@ extension _Bar on _ServerPageState {
       if (items.length <= 1) return ServerListDensity.cards;
       if (_autoDensity.value case final known?) return known;
     }
+    final tagOrder = ref.read(tagRegistryProvider(TagScope.server)).allNames;
     final groups = ServerListGrouping.of(_tag.value) == ServerListGrouping.tag
-        ? groupByTag(items, (item) => item.tags).map((g) => g.items).toList()
+        ? groupByTag(items, (item) => item.tags, tagOrder: tagOrder)
+              .map((g) => g.items)
+              .toList()
         : null;
     final folded = Stores.setting.collapseUIDefault.fetch();
     final unfolded = ServerCardExpanded.reader;
@@ -252,19 +261,13 @@ extension _Bar on _ServerPageState {
   }
 
   Widget _buildTagSwitcher() {
-    final tags = _tags.value.toList();
+    final tags = _tags.value;
     return tagSwitcherLabel(
       tags: tags,
       current: _tag.value,
-      // Opens even with no tags anywhere. It used to be a plain label then —
-      // the rule the session strips follow with nothing open — but the two
-      // cases are not alike: a terminal strip with no sessions is a feature
-      // nobody has started using, while this is a filter whose whole
-      // vocabulary is defined elsewhere. Someone looking for tags taps the
-      // thing marked with a `#`, and a control that does nothing answers
-      // neither "there are none" nor "here is where they come from". The
-      // sheet says both.
-      onTap: () => _showTagSheet(tags),
+      kinds: _kinds.value,
+      // Opens even with no tags anywhere so the user can create or manage tags.
+      onTap: _showTagSheet,
     );
   }
 

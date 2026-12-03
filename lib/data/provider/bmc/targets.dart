@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:server_box/core/sync/sync.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/provider/bmc/selection.dart';
 import 'package:server_box/data/store/bmc_target.dart';
@@ -121,7 +122,9 @@ class BmcTargetsNotifier extends _$BmcTargetsNotifier {
   }
 
   void renameTag(String from, String to) {
+    if (from == to) return;
     Stores.bmcTarget.renameTag(from, to);
     reload();
+    bakSync.syncSoon();
   }
 }

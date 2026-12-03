@@ -9,10 +9,12 @@ import 'package:server_box/data/model/app/app_link.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/snippet.dart';
+import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/view/page/ssh/snippet_run.dart';
 import 'package:server_box/view/widget/app_link.dart';
 import 'package:server_box/view/widget/server_picker.dart';
+import 'package:server_box/view/widget/tag_manager_sheet.dart';
 
 final class SnippetEditPageArgs {
   final Snippet? snippet;
@@ -77,6 +79,10 @@ class _SnippetEditPageState extends ConsumerState<SnippetEditPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(
+      tagRegistryProvider(TagScope.snippet),
+      (prev, next) => syncTagSelectionOnRegistryChange(_tags, prev, next),
+    );
     return Scaffold(
       appBar: CustomAppBar(
         title: Text(libL10n.edit),
@@ -185,6 +191,11 @@ class _SnippetEditPageState extends ConsumerState<SnippetEditPage> {
       } else {
         notifier.add(snippet);
       }
+      if (snippet.tags case final savedTags? when savedTags.isNotEmpty) {
+        ref
+            .read(tagRegistryProvider(TagScope.snippet).notifier)
+            .ensureRegistered(savedTags);
+      }
     } on DuplicateNameException catch (e) {
       // The name is unique in the schema rather than in whichever dialog last
       // remembered to check, so this is where a collision is found. The page
@@ -251,8 +262,12 @@ class _SnippetEditPageState extends ConsumerState<SnippetEditPage> {
           ),
           Consumer(
             builder: (_, ref, _) {
-              final tags = ref.watch(snippetProvider.select((p) => p.tags));
-              return TagTile(tags: _tags, allTags: tags).cardx;
+              final registry = ref.watch(tagRegistryProvider(TagScope.snippet));
+              return TagTile(
+                tags: _tags,
+                allTags: registry.allNameSet,
+                onEdit: _editTags,
+              ).cardx;
             },
           ),
           Input(
@@ -268,6 +283,14 @@ class _SnippetEditPageState extends ConsumerState<SnippetEditPage> {
           _buildAutoRunOn(),
           _buildTip(),
         ],
+    );
+  }
+
+  Future<void> _editTags(BuildContext context) {
+    return showManagedTagPicker(
+      context,
+      scope: TagScope.snippet,
+      tags: _tags,
     );
   }
 

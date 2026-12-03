@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `join_rs`, `split_rs`, `to_array32`
+// These functions are ignored because they are not marked as `pub`: `join_rs`, `mlkem1024_decapsulate_inner`, `mlkem1024_encapsulate_inner`, `mlkem1024_keypair_inner`, `mlkem768_decapsulate_inner`, `mlkem768_encapsulate_inner`, `mlkem768_keypair_inner`, `split_rs`, `to_array32`
 
 /// A fresh x25519 keypair.
 ///
@@ -116,6 +116,31 @@ Uint8List bcryptPbkdf({
   outputLen: outputLen,
 );
 
+/// A fresh ephemeral ECDH keypair on a NIST curve (`nistp256`, `nistp384`,
+/// `nistp521`).
+///
+/// The scalar is drawn from the OS CSPRNG and returned as fixed-width
+/// big-endian bytes (32/48/66); the public key is the uncompressed SEC1 point
+/// (`0x04 || X || Y`: 65/97/133 bytes).
+EcdhKeyPair ecdhKeypair({required String curve}) =>
+    RustLib.instance.api.crateApiSshAsymEcdhKeypair(curve: curve);
+
+/// Computes the fixed-width big-endian ECDH shared secret on `curve`
+/// (`nistp256`: 32 bytes, `nistp384`: 48 bytes, `nistp521`: 66 bytes).
+///
+/// Accepts both uncompressed (`0x04 || X || Y`) and compressed (`0x02`/`0x03 || X`)
+/// SEC1 peer public keys, rejecting the point at infinity and off-curve points
+/// per RFC 5656 and RFC 10042.
+Uint8List ecdhSharedSecret({
+  required String curve,
+  required List<int> privateKey,
+  required List<int> peerPublicKey,
+}) => RustLib.instance.api.crateApiSshAsymEcdhSharedSecret(
+  curve: curve,
+  privateKey: privateKey,
+  peerPublicKey: peerPublicKey,
+);
+
 /// Generates a fresh FIPS 203 ML-KEM-768 keypair from the OS CSPRNG.
 ///
 /// Stores the 64-byte FIPS 203 seed as `decapsulation_key` and exports the
@@ -137,6 +162,55 @@ Uint8List mlkem768Decapsulate({
   required List<int> decapsulationKey,
   required List<int> ciphertext,
 }) => RustLib.instance.api.crateApiSshAsymMlkem768Decapsulate(
+  decapsulationKey: decapsulationKey,
+  ciphertext: ciphertext,
+);
+
+/// Generates a fresh FIPS 203 ML-KEM-1024 keypair from the OS CSPRNG.
+///
+/// Stores the 64-byte FIPS 203 seed as `decapsulation_key` and exports the
+/// 1568-byte `encapsulation_key`.
+MlKem1024KeyPair mlkem1024Keypair() =>
+    RustLib.instance.api.crateApiSshAsymMlkem1024Keypair();
+
+/// Encapsulates a fresh 32-byte shared secret to a 1568-byte FIPS 203
+/// ML-KEM-1024 `encapsulation_key`.
+MlKem1024Encapsulation mlkem1024Encapsulate({
+  required List<int> encapsulationKey,
+}) => RustLib.instance.api.crateApiSshAsymMlkem1024Encapsulate(
+  encapsulationKey: encapsulationKey,
+);
+
+/// Decapsulates a 1568-byte FIPS 203 ML-KEM-1024 `ciphertext` with the 64-byte
+/// `decapsulation_key` seed returned by [`mlkem1024_keypair`].
+Uint8List mlkem1024Decapsulate({
+  required List<int> decapsulationKey,
+  required List<int> ciphertext,
+}) => RustLib.instance.api.crateApiSshAsymMlkem1024Decapsulate(
+  decapsulationKey: decapsulationKey,
+  ciphertext: ciphertext,
+);
+
+/// Generates a fresh Streamlined NTRU Prime 761 keypair from the OS CSPRNG.
+///
+/// Returns the 1763-byte `decapsulation_key` and 1158-byte `encapsulation_key`.
+Sntrup761KeyPair sntrup761Keypair() =>
+    RustLib.instance.api.crateApiSshAsymSntrup761Keypair();
+
+/// Encapsulates a fresh 32-byte shared secret to a 1158-byte Streamlined NTRU
+/// Prime 761 `encapsulation_key`.
+Sntrup761Encapsulation sntrup761Encapsulate({
+  required List<int> encapsulationKey,
+}) => RustLib.instance.api.crateApiSshAsymSntrup761Encapsulate(
+  encapsulationKey: encapsulationKey,
+);
+
+/// Decapsulates a 1039-byte Streamlined NTRU Prime 761 `ciphertext` with the
+/// 1763-byte `decapsulation_key`.
+Uint8List sntrup761Decapsulate({
+  required List<int> decapsulationKey,
+  required List<int> ciphertext,
+}) => RustLib.instance.api.crateApiSshAsymSntrup761Decapsulate(
   decapsulationKey: decapsulationKey,
   ciphertext: ciphertext,
 );
@@ -175,6 +249,27 @@ bool mldsa44Verify({
   signature: signature,
 );
 
+/// One end of an elliptic-curve Diffie-Hellman key exchange on a NIST curve:
+/// fixed-width big-endian private scalar and uncompressed SEC1 public point
+/// (`0x04 || X || Y`).
+class EcdhKeyPair {
+  final Uint8List privateKey;
+  final Uint8List publicKey;
+
+  const EcdhKeyPair({required this.privateKey, required this.publicKey});
+
+  @override
+  int get hashCode => privateKey.hashCode ^ publicKey.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EcdhKeyPair &&
+          runtimeType == other.runtimeType &&
+          privateKey == other.privateKey &&
+          publicKey == other.publicKey;
+}
+
 /// An ECDSA signature as SSH carries it — two fixed-width big-endian integers.
 ///
 /// Fixed width, not minimal: `r` and `s` are the curve's field size, which is
@@ -197,6 +292,52 @@ class EcdsaSignature {
           runtimeType == other.runtimeType &&
           r == other.r &&
           s == other.s;
+}
+
+/// Output of ML-KEM-1024 encapsulation: 1568-byte ciphertext and 32-byte shared
+/// secret.
+class MlKem1024Encapsulation {
+  final Uint8List ciphertext;
+  final Uint8List sharedSecret;
+
+  const MlKem1024Encapsulation({
+    required this.ciphertext,
+    required this.sharedSecret,
+  });
+
+  @override
+  int get hashCode => ciphertext.hashCode ^ sharedSecret.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MlKem1024Encapsulation &&
+          runtimeType == other.runtimeType &&
+          ciphertext == other.ciphertext &&
+          sharedSecret == other.sharedSecret;
+}
+
+/// An ML-KEM-1024 keypair: the 64-byte seed decapsulation key and the
+/// 1568-byte encapsulation (public) key.
+class MlKem1024KeyPair {
+  final Uint8List decapsulationKey;
+  final Uint8List encapsulationKey;
+
+  const MlKem1024KeyPair({
+    required this.decapsulationKey,
+    required this.encapsulationKey,
+  });
+
+  @override
+  int get hashCode => decapsulationKey.hashCode ^ encapsulationKey.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MlKem1024KeyPair &&
+          runtimeType == other.runtimeType &&
+          decapsulationKey == other.decapsulationKey &&
+          encapsulationKey == other.encapsulationKey;
 }
 
 /// Output of ML-KEM-768 encapsulation: 1088-byte ciphertext and 32-byte shared
@@ -240,6 +381,52 @@ class MlKem768KeyPair {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is MlKem768KeyPair &&
+          runtimeType == other.runtimeType &&
+          decapsulationKey == other.decapsulationKey &&
+          encapsulationKey == other.encapsulationKey;
+}
+
+/// Output of Streamlined NTRU Prime 761 encapsulation: 1039-byte ciphertext
+/// and 32-byte shared secret.
+class Sntrup761Encapsulation {
+  final Uint8List ciphertext;
+  final Uint8List sharedSecret;
+
+  const Sntrup761Encapsulation({
+    required this.ciphertext,
+    required this.sharedSecret,
+  });
+
+  @override
+  int get hashCode => ciphertext.hashCode ^ sharedSecret.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Sntrup761Encapsulation &&
+          runtimeType == other.runtimeType &&
+          ciphertext == other.ciphertext &&
+          sharedSecret == other.sharedSecret;
+}
+
+/// A Streamlined NTRU Prime 761 keypair: the 1763-byte decapsulation key and
+/// the 1158-byte encapsulation (public) key.
+class Sntrup761KeyPair {
+  final Uint8List decapsulationKey;
+  final Uint8List encapsulationKey;
+
+  const Sntrup761KeyPair({
+    required this.decapsulationKey,
+    required this.encapsulationKey,
+  });
+
+  @override
+  int get hashCode => decapsulationKey.hashCode ^ encapsulationKey.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Sntrup761KeyPair &&
           runtimeType == other.runtimeType &&
           decapsulationKey == other.decapsulationKey &&
           encapsulationKey == other.encapsulationKey;

@@ -93,6 +93,8 @@ void main() {
     expect(find.text('RSA 2048'), findsOneWidget);
     expect(find.text('RSA 4096'), findsOneWidget);
     expect(find.text('ECDSA (P-256)'), findsOneWidget);
+    expect(find.text('ECDSA (P-384)'), findsOneWidget);
+    expect(find.text('ECDSA (P-521)'), findsOneWidget);
     // Twice now: once as the tile's subtitle, once as a choice.
     expect(find.text('Ed25519'), findsNWidgets(2));
   });

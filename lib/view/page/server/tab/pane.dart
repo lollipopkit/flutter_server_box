@@ -217,13 +217,20 @@ extension _Pane on _ServerPageState {
       ),
     };
 
+    final tagOrder = ref.watch(
+      tagRegistryProvider(TagScope.server).select((s) => s.allNames),
+    );
     return ListView(
       padding: EdgeInsets.only(
         top: 4,
         bottom: 4 + MediaQuery.paddingOf(context).bottom,
       ),
       children: [
-        for (final group in groupByTag(filtered, (i) => i.tags)) ...[
+        for (final group in groupByTag(
+          filtered,
+          (i) => i.tags,
+          tagOrder: tagOrder,
+        )) ...[
           if (group.label case final label?) SideBarSection(label),
           for (final item in group.items) tile(item),
         ],
