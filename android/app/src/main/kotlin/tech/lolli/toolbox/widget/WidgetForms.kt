@@ -110,9 +110,13 @@ object WidgetForms {
      */
     fun tiny(widthDp: Float, fontScale: Float, content: WidgetContent): TinyFit {
         val n = Needs(fontScale, content, stacked = false)
-        if (widthDp < n.tinyLeft) return TinyFit(TinyCaption.NONE, side = false)
-        val side = widthDp >= n.tinyLeft + n.tinySide
-        val full = widthDp >= n.tinyCaptionWidth + (if (side) n.tinySide else 0f)
+        if (widthDp < n.tinyLabelRow) return TinyFit(TinyCaption.NONE, side = false)
+        val side = widthDp >= n.tinyLeftWithName + n.tinySide
+        val full = if (side) {
+            widthDp >= n.tinyCaptionWithName + n.tinySide
+        } else {
+            widthDp >= n.tinyCaptionRow
+        }
         return TinyFit(if (full) TinyCaption.FULL else TinyCaption.LABEL, side)
     }
 
@@ -197,11 +201,16 @@ object WidgetForms {
         private val meterWidth = max(widest(content.meterLabels, 11f), widest(meterValueLines.flatten(), 14f))
         val mediumWidth = max(32f + heroWidth + 14f + MIN_CHART_W, 32f + 3 * meterWidth + 2 * 12f)
 
-        // Name (7dp dot + 5dp gap + capped 120dp name) or the reading and its
-        // caption on the left, the side lines on the right (`widget_tiny`).
-        private val tinyName = if (content.name.isEmpty()) 0f else 12f + min(120f, w(content.name, 12f))
-        val tinyLeft = 32f + max(tinyName, w(content.hero, 28f) + 6f + w(content.label, 12f))
-        val tinyCaptionWidth = 32f + max(tinyName, w(content.hero, 28f) + 6f + w(content.caption, 12f))
+        // `widget_tiny` has two stacked rows on the left (name, then reading +
+        // label/caption) and an optional `tiny_side` column on the right. The
+        // name row ellipsizes on its own when `tiny_side` is hidden, so caption
+        // eligibility depends only on the reading row, while side-line
+        // allocation must account for the wider of the two left rows.
+        val tinyLabelRow = 32f + w(content.hero, 28f) + 6f + w(content.label, 12f)
+        val tinyCaptionRow = 32f + w(content.hero, 28f) + 6f + w(content.caption, 12f)
+        private val tinyNameRow = if (content.name.isEmpty()) 0f else 32f + 12f + min(120f, w(content.name, 12f))
+        val tinyLeftWithName = max(tinyNameRow, tinyLabelRow)
+        val tinyCaptionWithName = max(tinyNameRow, tinyCaptionRow)
         val tinySide = 12f + widest(content.side, 12f)
     }
 }

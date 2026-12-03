@@ -97,7 +97,7 @@ class WidgetFormsTest {
     }
 
     @Test
-    fun `long server name in tiny layout hides side lines before clipping them`() {
+    fun `long server name in tiny layout hides side lines without hiding reading label`() {
         val longName = WidgetContent(
             hero = "23%",
             label = "CPU",
@@ -109,6 +109,25 @@ class WidgetFormsTest {
         )
         assertTrue(WidgetForms.tiny(pixel2x1.first, 1f, cpu).side)
         assertFalse(WidgetForms.tiny(pixel2x1.first, 1f, longName).side)
+
+        // At 150dp, the name ellipsizes on its own row while "23% CPU" still
+        // fits on the reading row below it.
+        val narrowFit = WidgetForms.tiny(150f, 1f, longName)
+        assertFalse(narrowFit.side)
+        assertEquals(WidgetForms.TinyCaption.FULL, narrowFit.caption)
+
+        val longNameWithDetail = WidgetContent(
+            hero = "64%",
+            label = "Memory",
+            caption = "Memory · 2.3g / 3.6g",
+            meterLabels = cpu.meterLabels,
+            meterValues = cpu.meterValues,
+            side = cpu.side,
+            name = "production-web-01",
+        )
+        val detailFit = WidgetForms.tiny(150f, 1f, longNameWithDetail)
+        assertFalse(detailFit.side)
+        assertEquals(WidgetForms.TinyCaption.LABEL, detailFit.caption)
     }
 
     @Test
