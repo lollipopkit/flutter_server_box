@@ -27,9 +27,16 @@ void main() {
   }
 
   final sshKeygen = _whichSshKeygen();
+  // Pure-Dart keygen tests run without the native Rust backend; `mldsa44Ed25519`
+  // is tested with `NativeSshCrypto` in `ssh_native_crypto_test.dart` and E2E
+  // against OpenSSH 10.6+.
+  final pureDartAlgorithms = [
+    for (final a in SshKeyAlgorithm.values)
+      if (a != SshKeyAlgorithm.mldsa44Ed25519) a,
+  ];
 
   group('interop with ssh-keygen', () {
-    for (final algorithm in SshKeyAlgorithm.values) {
+    for (final algorithm in pureDartAlgorithms) {
       for (final encrypted in [false, true]) {
         final label = encrypted ? 'with a passphrase' : 'unencrypted';
         test('${algorithm.name} $label', () {
@@ -76,7 +83,7 @@ void main() {
 
   group('the private key this app will read back', () {
     test('opens without a passphrase when none was set', () {
-      for (final algorithm in SshKeyAlgorithm.values) {
+      for (final algorithm in pureDartAlgorithms) {
         final key = generate(algorithm);
         expect(SSHKeyPair.isEncryptedPem(key.privatePem), isFalse);
         expect(
@@ -116,7 +123,7 @@ void main() {
     });
 
     test('names the type the key actually is', () {
-      for (final algorithm in SshKeyAlgorithm.values) {
+      for (final algorithm in pureDartAlgorithms) {
         expect(
           generate(algorithm).publicLine.split(' ').first,
           algorithm.keyType,
@@ -148,7 +155,7 @@ void main() {
 
   group('describeSshKey', () {
     test('the fingerprint is the one ssh-keygen prints', () {
-      for (final algorithm in SshKeyAlgorithm.values) {
+      for (final algorithm in pureDartAlgorithms) {
         final key = generate(algorithm, comment: 'phone');
         final dir = Directory.systemTemp.createTempSync('sb-fp-');
         addTearDown(() => dir.deleteSync(recursive: true));
@@ -217,6 +224,13 @@ void main() {
         expect(describeSshKey(input).isEmpty, isTrue, reason: input);
       }
     });
+  });
+
+  test('generateSshKeyPair rejects mldsa44Ed25519 directly', () {
+    expect(
+      () => generateSshKeyPair([SshKeyAlgorithm.mldsa44Ed25519.name, '', '']),
+      throwsUnsupportedError,
+    );
   });
 }
 

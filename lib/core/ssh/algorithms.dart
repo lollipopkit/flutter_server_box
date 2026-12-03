@@ -44,21 +44,30 @@ abstract final class SshAlgorithms {
     Set<String> pinnedKeyTypes = const {},
   }) {
     final base = ssh.allowLegacyAlgorithms ? legacy : const SSHAlgorithms();
-    final hostkey = base.hostkey;
-    if (hostkey.isEmpty || pinnedKeyTypes.contains(hostkey.first.keyType.name)) {
-      return base;
-    }
-    bool relied(SSHHostkeyType type) =>
-        (preferCertificates && type.isCertificate) ||
-        pinnedKeyTypes.contains(type.keyType.name);
-    if (!hostkey.any(relied)) return base;
-    return SSHAlgorithms(
+    // Host keys this device cannot verify are never proposed.
+    final hasMlDsa = sshCryptoBackend?.supportsMlDsa44 ?? false;
+    final hostkey = [
+      for (final t in base.hostkey)
+        if (!t.requiresMlDsa44 || hasMlDsa) t,
+    ];
+    SSHAlgorithms proposing(List<SSHHostkeyType> hostkey) => SSHAlgorithms(
       kex: base.kex,
-      hostkey: [...hostkey.where(relied), ...hostkey.where((t) => !relied(t))],
+      hostkey: hostkey,
       pubkey: base.pubkey,
       cipher: base.cipher,
       mac: base.mac,
     );
+    if (hostkey.isEmpty || pinnedKeyTypes.contains(hostkey.first.keyType.name)) {
+      return proposing(hostkey);
+    }
+    bool relied(SSHHostkeyType type) =>
+        (preferCertificates && type.isCertificate) ||
+        pinnedKeyTypes.contains(type.keyType.name);
+    if (!hostkey.any(relied)) return proposing(hostkey);
+    return proposing([
+      ...hostkey.where(relied),
+      ...hostkey.where((t) => !relied(t)),
+    ]);
   }
 
   /// The defaults with the algorithms SSH has retired appended.

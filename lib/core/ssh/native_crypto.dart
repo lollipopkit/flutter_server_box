@@ -209,6 +209,94 @@ final class NativeSshCrypto extends SSHCryptoBackend {
       return null;
     }
   }
+
+  @override
+  bool get supportsMlKem768 => RustLib.instance.initialized;
+
+  @override
+  (Uint8List, Uint8List)? mlKem768KeyPair() {
+    try {
+      final pair = asym.mlkem768Keypair();
+      return (pair.decapsulationKey, pair.encapsulationKey);
+    } catch (e) {
+      _reportOnce('mlkem768 keypair', e);
+      return null;
+    }
+  }
+
+  @override
+  Uint8List? mlKem768Decapsulate(
+    Uint8List decapsulationKey,
+    Uint8List ciphertext,
+  ) {
+    try {
+      return asym.mlkem768Decapsulate(
+        decapsulationKey: decapsulationKey,
+        ciphertext: ciphertext,
+      );
+    } catch (e) {
+      _reportOnce('mlkem768 decapsulate', e);
+      return null;
+    }
+  }
+
+  @override
+  (Uint8List, Uint8List)? mlKem768Encapsulate(Uint8List encapsulationKey) {
+    try {
+      final enc = asym.mlkem768Encapsulate(encapsulationKey: encapsulationKey);
+      return (enc.ciphertext, enc.sharedSecret);
+    } catch (e) {
+      _reportOnce('mlkem768 encapsulate', e);
+      return null;
+    }
+  }
+
+  @override
+  bool get supportsMlDsa44 => RustLib.instance.initialized;
+
+  @override
+  Uint8List? mlDsa44PublicKeyFromSeed(Uint8List seed) {
+    try {
+      return asym.mldsa44PublicKeyFromSeed(seed: seed);
+    } catch (e) {
+      _reportOnce('mldsa44 pubkey', e);
+      return null;
+    }
+  }
+
+  @override
+  Uint8List? mlDsa44Sign(
+    Uint8List seed,
+    Uint8List message,
+    Uint8List context,
+  ) {
+    try {
+      return asym.mldsa44Sign(seed: seed, message: message, context: context);
+    } catch (e) {
+      _reportOnce('mldsa44 sign', e);
+      return null;
+    }
+  }
+
+  @override
+  bool? mlDsa44Verify(
+    Uint8List publicKey,
+    Uint8List message,
+    Uint8List context,
+    Uint8List signature,
+  ) {
+    try {
+      return asym.mldsa44Verify(
+        publicKey: publicKey,
+        message: message,
+        context: context,
+        signature: signature,
+      );
+    } catch (e) {
+      _reportOnce('mldsa44 verify', e);
+      return null;
+    }
+  }
 }
 
 /// Field width in bytes for an SSH curve name, or null for one this does not

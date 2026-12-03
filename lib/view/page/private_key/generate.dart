@@ -109,15 +109,16 @@ class _PrivateKeyGeneratePageState
               child: Column(
                 children: [
                   for (final algorithm in SshKeyAlgorithm.values)
-                    RadioListTile<SshKeyAlgorithm>(
-                      value: algorithm,
-                      enabled: !_working,
-                      title: Text(_algorithmLabel(algorithm)),
-                      subtitle: Text(
-                        _algorithmSubtitle(algorithm),
-                        style: UIs.textGrey,
+                    if (algorithm.isSupported)
+                      RadioListTile<SshKeyAlgorithm>(
+                        value: algorithm,
+                        enabled: !_working,
+                        title: Text(_algorithmLabel(algorithm)),
+                        subtitle: Text(
+                          _algorithmSubtitle(algorithm),
+                          style: UIs.textGrey,
+                        ),
                       ),
-                    ),
                 ],
               ),
             ),
@@ -190,6 +191,7 @@ class _PrivateKeyGeneratePageState
 
   String _algorithmLabel(SshKeyAlgorithm algorithm) => switch (algorithm) {
     SshKeyAlgorithm.ed25519 => 'Ed25519',
+    SshKeyAlgorithm.mldsa44Ed25519 => 'ML-DSA-44 + Ed25519',
     SshKeyAlgorithm.ecdsaP256 => 'ECDSA (P-256)',
     SshKeyAlgorithm.rsa2048 => 'RSA 2048',
     SshKeyAlgorithm.rsa4096 => 'RSA 4096',
@@ -200,6 +202,7 @@ class _PrivateKeyGeneratePageState
   /// default is a sentence and is translated.
   String _algorithmSubtitle(SshKeyAlgorithm algorithm) => switch (algorithm) {
     SshKeyAlgorithm.ed25519 => l10n.sshKeyRecommended,
+    SshKeyAlgorithm.mldsa44Ed25519 => 'ssh-mldsa44-ed25519',
     SshKeyAlgorithm.ecdsaP256 => 'ecdsa-sha2-nistp256',
     SshKeyAlgorithm.rsa2048 || SshKeyAlgorithm.rsa4096 => 'ssh-rsa',
   };

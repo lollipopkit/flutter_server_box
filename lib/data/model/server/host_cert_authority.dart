@@ -37,6 +37,7 @@ final class HostCertAuthority {
 
   /// The key types dartssh2 verifies a certificate's signature with.
   static final _keyTypes = {
+    SSHHostkeyType.mldsa44Ed25519.name,
     SSHHostkeyType.ed25519.name,
     SSHHostkeyType.rsaSha1.name, // `ssh-rsa`, the key's type, not a signature
     SSHHostkeyType.ecdsa256.name,
@@ -73,6 +74,7 @@ final class HostCertAuthority {
     if (fields == null || fields.isEmpty) return false;
     if (utf8.decode(fields[0], allowMalformed: true) != type) return false;
     return switch (type) {
+      'ssh-mldsa44-ed25519' => fields.length == 2 && fields[1].length == 1344,
       'ssh-ed25519' => fields.length == 2 && fields[1].length == 32,
       'ssh-rsa' => fields.length == 3 && fields[2].isNotEmpty,
       _ =>

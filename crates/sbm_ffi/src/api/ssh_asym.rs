@@ -31,11 +31,35 @@
 //! this boundary keeps the Dart side from having to know what any crate wanted.
 
 use ed25519_dalek::{Signer as _, Verifier as _};
+use ml_dsa::{
+    EncodedVerifyingKey, Keypair as _, MlDsa44, Seed as MlDsaSeed, Signature as MlDsaSignature,
+    SigningKey as MlDsaSigningKey, VerifyingKey as MlDsaVerifyingKey,
+};
+use ml_kem::{
+    Ciphertext as MlKemCiphertext, Decapsulate as _, DecapsulationKey as MlKemDecapsulationKey,
+    Encapsulate as _, EncapsulationKey as MlKemEncapsulationKey, Kem as _, Key as MlKemKey,
+    KeyExport as _, MlKem768, Seed as MlKemSeed,
+};
+use zeroize::{Zeroize as _, Zeroizing};
 
 /// One end of a key exchange: the scalar to keep and the point to send.
 pub struct X25519KeyPair {
     pub private_key: Vec<u8>,
     pub public_key: Vec<u8>,
+}
+
+/// An ML-KEM-768 keypair: the 64-byte seed decapsulation key and the 1184-byte
+/// encapsulation (public) key.
+pub struct MlKem768KeyPair {
+    pub decapsulation_key: Vec<u8>,
+    pub encapsulation_key: Vec<u8>,
+}
+
+/// Output of ML-KEM-768 encapsulation: 1088-byte ciphertext and 32-byte shared
+/// secret.
+pub struct MlKem768Encapsulation {
+    pub ciphertext: Vec<u8>,
+    pub shared_secret: Vec<u8>,
 }
 
 /// An ECDSA signature as SSH carries it — two fixed-width big-endian integers.
@@ -229,6 +253,139 @@ pub fn bcrypt_pbkdf(
     bcrypt_pbkdf::bcrypt_pbkdf(&passphrase, &salt, rounds, &mut out)
         .map_err(|e| format!("bcrypt_pbkdf: {e}"))?;
     Ok(out)
+}
+
+/// Generates a fresh FIPS 203 ML-KEM-768 keypair from the OS CSPRNG.
+///
+/// Stores the 64-byte FIPS 203 seed as `decapsulation_key` and exports the
+/// 1184-byte `encapsulation_key`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mlkem768_keypair() -> Result<MlKem768KeyPair, String> {
+    let (dk, ek) = MlKem768::generate_keypair();
+    let seed = Zeroizing::new(
+        dk.to_seed()
+            .ok_or_else(|| "ml-kem-768 keypair did not yield a seed".to_string())?,
+    );
+    Ok(MlKem768KeyPair {
+        decapsulation_key: seed.as_slice().to_vec(),
+        encapsulation_key: ek.to_bytes().as_slice().to_vec(),
+    })
+}
+
+/// Encapsulates a fresh 32-byte shared secret to a 1184-byte FIPS 203
+/// ML-KEM-768 `encapsulation_key`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mlkem768_encapsulate(
+    encapsulation_key: Vec<u8>,
+) -> Result<MlKem768Encapsulation, String> {
+    let ek_arr = MlKemKey::<MlKemEncapsulationKey<MlKem768>>::try_from(encapsulation_key.as_slice())
+        .map_err(|_| {
+            format!(
+                "ml-kem-768 encapsulation key is 1184 bytes, got {}",
+                encapsulation_key.len()
+            )
+        })?;
+    let ek = MlKemEncapsulationKey::<MlKem768>::new(&ek_arr)
+        .map_err(|_| "invalid ml-kem-768 encapsulation key".to_string())?;
+    let (ct, ss) = ek.encapsulate();
+    let ss = Zeroizing::new(ss);
+    Ok(MlKem768Encapsulation {
+        ciphertext: ct.as_slice().to_vec(),
+        shared_secret: ss.as_slice().to_vec(),
+    })
+}
+
+/// Decapsulates a 1088-byte FIPS 203 ML-KEM-768 `ciphertext` with the 64-byte
+/// `decapsulation_key` seed returned by [`mlkem768_keypair`].
+#[flutter_rust_bridge::frb(sync)]
+pub fn mlkem768_decapsulate(
+    mut decapsulation_key: Vec<u8>,
+    ciphertext: Vec<u8>,
+) -> Result<Vec<u8>, String> {
+    let seed_res = MlKemSeed::try_from(decapsulation_key.as_slice())
+        .map(Zeroizing::new)
+        .map_err(|_| {
+            format!(
+                "ml-kem-768 decapsulation key seed is 64 bytes, got {}",
+                decapsulation_key.len()
+            )
+        });
+    decapsulation_key.zeroize();
+    let seed = seed_res?;
+    let ct = MlKemCiphertext::<MlKem768>::try_from(ciphertext.as_slice()).map_err(|_| {
+        format!(
+            "ml-kem-768 ciphertext is 1088 bytes, got {}",
+            ciphertext.len()
+        )
+    })?;
+    let dk = MlKemDecapsulationKey::<MlKem768>::from_seed(*seed);
+    let ss = Zeroizing::new(dk.decapsulate(&ct));
+    Ok(ss.as_slice().to_vec())
+}
+
+/// Derives the 1312-byte FIPS 204 ML-DSA-44 public (verifying) key from a
+/// 32-byte `seed`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mldsa44_public_key_from_seed(mut seed: Vec<u8>) -> Result<Vec<u8>, String> {
+    let seed_res = MlDsaSeed::try_from(seed.as_slice())
+        .map(Zeroizing::new)
+        .map_err(|_| format!("ml-dsa-44 seed is 32 bytes, got {}", seed.len()));
+    seed.zeroize();
+    let seed_arr = seed_res?;
+    let sk = MlDsaSigningKey::<MlDsa44>::from_seed(&seed_arr);
+    Ok(sk.verifying_key().encode().as_slice().to_vec())
+}
+
+/// Signs `message` with `context` under FIPS 204 ML-DSA-44 (hedged signing)
+/// using the key expanded from a 32-byte `seed`, returning the 2420-byte
+/// signature.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mldsa44_sign(
+    mut seed: Vec<u8>,
+    message: Vec<u8>,
+    context: Vec<u8>,
+) -> Result<Vec<u8>, String> {
+    let seed_res = MlDsaSeed::try_from(seed.as_slice())
+        .map(Zeroizing::new)
+        .map_err(|_| format!("ml-dsa-44 seed is 32 bytes, got {}", seed.len()));
+    seed.zeroize();
+    let seed_arr = seed_res?;
+    if context.len() > 255 {
+        return Err(format!(
+            "ml-dsa-44 context must be at most 255 bytes, got {}",
+            context.len()
+        ));
+    }
+    let sk = MlDsaSigningKey::<MlDsa44>::from_seed(&seed_arr);
+    let sig = sk
+        .expanded_key()
+        .sign_randomized(&message, &context, &mut ml_dsa::common::getrandom::SysRng)
+        .map_err(|_| "ml-dsa-44 signing failed".to_string())?;
+    Ok(sig.encode().as_slice().to_vec())
+}
+
+/// Whether `signature` (2420 bytes) is a valid FIPS 204 ML-DSA-44 signature
+/// over `message` with `context` under `public_key` (1312 bytes).
+///
+/// Malformed inputs answer `false`, matching [`ed25519_verify`].
+#[flutter_rust_bridge::frb(sync)]
+pub fn mldsa44_verify(
+    public_key: Vec<u8>,
+    message: Vec<u8>,
+    context: Vec<u8>,
+    signature: Vec<u8>,
+) -> bool {
+    if context.len() > 255 {
+        return false;
+    }
+    let Ok(pk_arr) = EncodedVerifyingKey::<MlDsa44>::try_from(public_key.as_slice()) else {
+        return false;
+    };
+    let Ok(sig) = MlDsaSignature::<MlDsa44>::try_from(signature.as_slice()) else {
+        return false;
+    };
+    let vk = MlDsaVerifyingKey::<MlDsa44>::decode(&pk_arr);
+    vk.verify_with_context(&message, &context, &sig)
 }
 
 fn to_array32(bytes: &[u8], what: &str) -> Result<[u8; 32], String> {
@@ -444,5 +601,53 @@ mod tests {
             bcrypt_pbkdf(b"password".to_vec(), b"salt".to_vec(), 4, 32).unwrap(),
             hex("5bbf0cc293587f1c3635555c27796598d47e579071bf427e9d8fbe842aba34d9")
         );
+    }
+
+    #[test]
+    fn mlkem768_encap_decap_round_trips() {
+        let kp = mlkem768_keypair().unwrap();
+        assert_eq!(kp.decapsulation_key.len(), 64);
+        assert_eq!(kp.encapsulation_key.len(), 1184);
+
+        let enc = mlkem768_encapsulate(kp.encapsulation_key).unwrap();
+        assert_eq!(enc.ciphertext.len(), 1088);
+        assert_eq!(enc.shared_secret.len(), 32);
+
+        let decap = mlkem768_decapsulate(kp.decapsulation_key, enc.ciphertext).unwrap();
+        assert_eq!(decap, enc.shared_secret);
+    }
+
+    #[test]
+    fn mlkem768_rejects_bad_lengths() {
+        assert!(mlkem768_encapsulate(vec![0u8; 100]).is_err());
+        assert!(mlkem768_decapsulate(vec![0u8; 32], vec![0u8; 1088]).is_err());
+        assert!(mlkem768_decapsulate(vec![0u8; 64], vec![0u8; 100]).is_err());
+    }
+
+    #[test]
+    fn mldsa44_sign_verify_with_context_round_trips() {
+        let seed = vec![0x42u8; 32];
+        let pk = mldsa44_public_key_from_seed(seed.clone()).unwrap();
+        assert_eq!(pk.len(), 1312);
+
+        let msg = b"composite-message-representative".to_vec();
+        let ctx = b"COMPSIG-MLDSA44-Ed25519-SHA512".to_vec();
+        let sig = mldsa44_sign(seed, msg.clone(), ctx.clone()).unwrap();
+        assert_eq!(sig.len(), 2420);
+
+        assert!(mldsa44_verify(pk.clone(), msg.clone(), ctx.clone(), sig.clone()));
+        // Wrong context must fail.
+        assert!(!mldsa44_verify(pk.clone(), msg.clone(), vec![], sig.clone()));
+        // Tampered signature must fail.
+        let mut bad_sig = sig.clone();
+        bad_sig[0] ^= 1;
+        assert!(!mldsa44_verify(pk.clone(), msg.clone(), ctx.clone(), bad_sig));
+        // Wrong message must fail.
+        let mut other = msg;
+        other[0] ^= 1;
+        assert!(!mldsa44_verify(pk.clone(), other, ctx, sig));
+        // Malformed inputs answer false.
+        assert!(!mldsa44_verify(vec![0; 10], vec![], vec![], vec![0; 2420]));
+        assert!(!mldsa44_verify(pk, vec![], vec![0; 256], vec![0; 2420]));
     }
 }
