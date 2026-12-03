@@ -38,9 +38,23 @@ use ml_dsa::{
 use ml_kem::{
     Ciphertext as MlKemCiphertext, Decapsulate as _, DecapsulationKey as MlKemDecapsulationKey,
     Encapsulate as _, EncapsulationKey as MlKemEncapsulationKey, Kem as _, Key as MlKemKey,
-    KeyExport as _, MlKem768, Seed as MlKemSeed,
+    KeyExport as _, MlKem1024, MlKem768, Seed as MlKemSeed,
+};
+use p256::elliptic_curve::sec1::ToSec1Point as _;
+use sntrup_kem::kem::{
+    Ciphertext as SntrupCiphertext, DecapsulationKey as SntrupDecapsulationKey,
+    EncapsulationKey as SntrupEncapsulationKey, Key as SntrupKey, Sntrup761Params,
+    TryKeyInit as _,
 };
 use zeroize::{Zeroize as _, Zeroizing};
+
+/// One end of an elliptic-curve Diffie-Hellman key exchange on a NIST curve:
+/// fixed-width big-endian private scalar and uncompressed SEC1 public point
+/// (`0x04 || X || Y`).
+pub struct EcdhKeyPair {
+    pub private_key: Vec<u8>,
+    pub public_key: Vec<u8>,
+}
 
 /// One end of a key exchange: the scalar to keep and the point to send.
 pub struct X25519KeyPair {
@@ -58,6 +72,34 @@ pub struct MlKem768KeyPair {
 /// Output of ML-KEM-768 encapsulation: 1088-byte ciphertext and 32-byte shared
 /// secret.
 pub struct MlKem768Encapsulation {
+    pub ciphertext: Vec<u8>,
+    pub shared_secret: Vec<u8>,
+}
+
+/// An ML-KEM-1024 keypair: the 64-byte seed decapsulation key and the
+/// 1568-byte encapsulation (public) key.
+pub struct MlKem1024KeyPair {
+    pub decapsulation_key: Vec<u8>,
+    pub encapsulation_key: Vec<u8>,
+}
+
+/// Output of ML-KEM-1024 encapsulation: 1568-byte ciphertext and 32-byte shared
+/// secret.
+pub struct MlKem1024Encapsulation {
+    pub ciphertext: Vec<u8>,
+    pub shared_secret: Vec<u8>,
+}
+
+/// A Streamlined NTRU Prime 761 keypair: the 1763-byte decapsulation key and
+/// the 1158-byte encapsulation (public) key.
+pub struct Sntrup761KeyPair {
+    pub decapsulation_key: Vec<u8>,
+    pub encapsulation_key: Vec<u8>,
+}
+
+/// Output of Streamlined NTRU Prime 761 encapsulation: 1039-byte ciphertext
+/// and 32-byte shared secret.
+pub struct Sntrup761Encapsulation {
     pub ciphertext: Vec<u8>,
     pub shared_secret: Vec<u8>,
 }
@@ -255,20 +297,185 @@ pub fn bcrypt_pbkdf(
     Ok(out)
 }
 
+/// A fresh ephemeral ECDH keypair on a NIST curve (`nistp256`, `nistp384`,
+/// `nistp521`).
+///
+/// The scalar is drawn from the OS CSPRNG and returned as fixed-width
+/// big-endian bytes (32/48/66); the public key is the uncompressed SEC1 point
+/// (`0x04 || X || Y`: 65/97/133 bytes).
+#[flutter_rust_bridge::frb(sync)]
+pub fn ecdh_keypair(curve: String) -> Result<EcdhKeyPair, String> {
+    match curve.as_str() {
+        "nistp256" => {
+            use p256::elliptic_curve::Generate as _;
+            let secret = p256::SecretKey::generate();
+            let public = secret.public_key().to_sec1_point(false);
+            let raw_priv = Zeroizing::new(secret.to_bytes());
+            Ok(EcdhKeyPair {
+                private_key: raw_priv.to_vec(),
+                public_key: public.as_bytes().to_vec(),
+            })
+        }
+        "nistp384" => {
+            use p384::elliptic_curve::Generate as _;
+            let secret = p384::SecretKey::generate();
+            let public = secret.public_key().to_sec1_point(false);
+            let raw_priv = Zeroizing::new(secret.to_bytes());
+            Ok(EcdhKeyPair {
+                private_key: raw_priv.to_vec(),
+                public_key: public.as_bytes().to_vec(),
+            })
+        }
+        "nistp521" => {
+            use p521::elliptic_curve::Generate as _;
+            let secret = p521::SecretKey::generate();
+            let public = secret.public_key().to_sec1_point(false);
+            let raw_priv = Zeroizing::new(secret.to_bytes());
+            Ok(EcdhKeyPair {
+                private_key: raw_priv.to_vec(),
+                public_key: public.as_bytes().to_vec(),
+            })
+        }
+        other => Err(format!("unsupported curve: {other}")),
+    }
+}
+
+/// Computes the fixed-width big-endian ECDH shared secret on `curve`
+/// (`nistp256`: 32 bytes, `nistp384`: 48 bytes, `nistp521`: 66 bytes).
+///
+/// Accepts both uncompressed (`0x04 || X || Y`) and compressed (`0x02`/`0x03 || X`)
+/// SEC1 peer public keys, rejecting the point at infinity and off-curve points
+/// per RFC 5656 and RFC 10042.
+#[flutter_rust_bridge::frb(sync)]
+pub fn ecdh_shared_secret(
+    curve: String,
+    private_key: Vec<u8>,
+    peer_public_key: Vec<u8>,
+) -> Result<Vec<u8>, String> {
+    let private_key = Zeroizing::new(private_key);
+    match curve.as_str() {
+        "nistp256" => {
+            let secret = p256::SecretKey::from_slice(&private_key)
+                .map_err(|e| format!("nistp256 private key: {e}"))?;
+            let peer = p256::PublicKey::from_sec1_bytes(&peer_public_key)
+                .map_err(|e| format!("nistp256 peer public key: {e}"))?;
+            let shared = p256::ecdh::diffie_hellman(secret.to_nonzero_scalar(), peer.as_affine());
+            Ok(shared.raw_secret_bytes().to_vec())
+        }
+        "nistp384" => {
+            let secret = p384::SecretKey::from_slice(&private_key)
+                .map_err(|e| format!("nistp384 private key: {e}"))?;
+            let peer = p384::PublicKey::from_sec1_bytes(&peer_public_key)
+                .map_err(|e| format!("nistp384 peer public key: {e}"))?;
+            let shared = p384::ecdh::diffie_hellman(secret.to_nonzero_scalar(), peer.as_affine());
+            Ok(shared.raw_secret_bytes().to_vec())
+        }
+        "nistp521" => {
+            let secret = p521::SecretKey::from_slice(&private_key)
+                .map_err(|e| format!("nistp521 private key: {e}"))?;
+            let peer = p521::PublicKey::from_sec1_bytes(&peer_public_key)
+                .map_err(|e| format!("nistp521 peer public key: {e}"))?;
+            let shared = p521::ecdh::diffie_hellman(secret.to_nonzero_scalar(), peer.as_affine());
+            Ok(shared.raw_secret_bytes().to_vec())
+        }
+        other => Err(format!("unsupported curve: {other}")),
+    }
+}
+
+macro_rules! mlkem_ops {
+    (
+        $param:ty,
+        $label:literal,
+        $ek_len:literal,
+        $ct_len:literal,
+        $keypair_fn:ident,
+        $encap_fn:ident,
+        $decap_fn:ident
+    ) => {
+        fn $keypair_fn() -> Result<(Vec<u8>, Vec<u8>), String> {
+            let (dk, ek) = <$param>::generate_keypair();
+            let seed = Zeroizing::new(
+                dk.to_seed()
+                    .ok_or_else(|| format!("{} keypair did not yield a seed", $label))?,
+            );
+            Ok((seed.as_slice().to_vec(), ek.to_bytes().as_slice().to_vec()))
+        }
+
+        fn $encap_fn(encapsulation_key: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
+            let ek_arr =
+                MlKemKey::<MlKemEncapsulationKey<$param>>::try_from(encapsulation_key).map_err(
+                    |_| {
+                        format!(
+                            "{} encapsulation key is {} bytes, got {}",
+                            $label,
+                            $ek_len,
+                            encapsulation_key.len()
+                        )
+                    },
+                )?;
+            let ek = MlKemEncapsulationKey::<$param>::new(&ek_arr)
+                .map_err(|_| format!("invalid {} encapsulation key", $label))?;
+            let (ct, ss) = ek.encapsulate();
+            let ss = Zeroizing::new(ss);
+            Ok((ct.as_slice().to_vec(), ss.as_slice().to_vec()))
+        }
+
+        fn $decap_fn(mut decapsulation_key: Vec<u8>, ciphertext: &[u8]) -> Result<Vec<u8>, String> {
+            let seed_res = MlKemSeed::try_from(decapsulation_key.as_slice())
+                .map(Zeroizing::new)
+                .map_err(|_| {
+                    format!(
+                        "{} decapsulation key seed is 64 bytes, got {}",
+                        $label,
+                        decapsulation_key.len()
+                    )
+                });
+            decapsulation_key.zeroize();
+            let seed = seed_res?;
+            let ct = MlKemCiphertext::<$param>::try_from(ciphertext).map_err(|_| {
+                format!(
+                    "{} ciphertext is {} bytes, got {}",
+                    $label,
+                    $ct_len,
+                    ciphertext.len()
+                )
+            })?;
+            let dk = MlKemDecapsulationKey::<$param>::from_seed(*seed);
+            let ss = Zeroizing::new(dk.decapsulate(&ct));
+            Ok(ss.as_slice().to_vec())
+        }
+    };
+}
+
+mlkem_ops!(
+    MlKem768,
+    "ml-kem-768",
+    1184,
+    1088,
+    mlkem768_keypair_inner,
+    mlkem768_encapsulate_inner,
+    mlkem768_decapsulate_inner
+);
+mlkem_ops!(
+    MlKem1024,
+    "ml-kem-1024",
+    1568,
+    1568,
+    mlkem1024_keypair_inner,
+    mlkem1024_encapsulate_inner,
+    mlkem1024_decapsulate_inner
+);
+
 /// Generates a fresh FIPS 203 ML-KEM-768 keypair from the OS CSPRNG.
 ///
 /// Stores the 64-byte FIPS 203 seed as `decapsulation_key` and exports the
 /// 1184-byte `encapsulation_key`.
 #[flutter_rust_bridge::frb(sync)]
 pub fn mlkem768_keypair() -> Result<MlKem768KeyPair, String> {
-    let (dk, ek) = MlKem768::generate_keypair();
-    let seed = Zeroizing::new(
-        dk.to_seed()
-            .ok_or_else(|| "ml-kem-768 keypair did not yield a seed".to_string())?,
-    );
+    let (decapsulation_key, encapsulation_key) = mlkem768_keypair_inner()?;
     Ok(MlKem768KeyPair {
-        decapsulation_key: seed.as_slice().to_vec(),
-        encapsulation_key: ek.to_bytes().as_slice().to_vec(),
+        decapsulation_key,
+        encapsulation_key,
     })
 }
 
@@ -278,20 +485,10 @@ pub fn mlkem768_keypair() -> Result<MlKem768KeyPair, String> {
 pub fn mlkem768_encapsulate(
     encapsulation_key: Vec<u8>,
 ) -> Result<MlKem768Encapsulation, String> {
-    let ek_arr = MlKemKey::<MlKemEncapsulationKey<MlKem768>>::try_from(encapsulation_key.as_slice())
-        .map_err(|_| {
-            format!(
-                "ml-kem-768 encapsulation key is 1184 bytes, got {}",
-                encapsulation_key.len()
-            )
-        })?;
-    let ek = MlKemEncapsulationKey::<MlKem768>::new(&ek_arr)
-        .map_err(|_| "invalid ml-kem-768 encapsulation key".to_string())?;
-    let (ct, ss) = ek.encapsulate();
-    let ss = Zeroizing::new(ss);
+    let (ciphertext, shared_secret) = mlkem768_encapsulate_inner(&encapsulation_key)?;
     Ok(MlKem768Encapsulation {
-        ciphertext: ct.as_slice().to_vec(),
-        shared_secret: ss.as_slice().to_vec(),
+        ciphertext,
+        shared_secret,
     })
 }
 
@@ -299,26 +496,113 @@ pub fn mlkem768_encapsulate(
 /// `decapsulation_key` seed returned by [`mlkem768_keypair`].
 #[flutter_rust_bridge::frb(sync)]
 pub fn mlkem768_decapsulate(
+    decapsulation_key: Vec<u8>,
+    ciphertext: Vec<u8>,
+) -> Result<Vec<u8>, String> {
+    mlkem768_decapsulate_inner(decapsulation_key, &ciphertext)
+}
+
+/// Generates a fresh FIPS 203 ML-KEM-1024 keypair from the OS CSPRNG.
+///
+/// Stores the 64-byte FIPS 203 seed as `decapsulation_key` and exports the
+/// 1568-byte `encapsulation_key`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mlkem1024_keypair() -> Result<MlKem1024KeyPair, String> {
+    let (decapsulation_key, encapsulation_key) = mlkem1024_keypair_inner()?;
+    Ok(MlKem1024KeyPair {
+        decapsulation_key,
+        encapsulation_key,
+    })
+}
+
+/// Encapsulates a fresh 32-byte shared secret to a 1568-byte FIPS 203
+/// ML-KEM-1024 `encapsulation_key`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn mlkem1024_encapsulate(
+    encapsulation_key: Vec<u8>,
+) -> Result<MlKem1024Encapsulation, String> {
+    let (ciphertext, shared_secret) = mlkem1024_encapsulate_inner(&encapsulation_key)?;
+    Ok(MlKem1024Encapsulation {
+        ciphertext,
+        shared_secret,
+    })
+}
+
+/// Decapsulates a 1568-byte FIPS 203 ML-KEM-1024 `ciphertext` with the 64-byte
+/// `decapsulation_key` seed returned by [`mlkem1024_keypair`].
+#[flutter_rust_bridge::frb(sync)]
+pub fn mlkem1024_decapsulate(
+    decapsulation_key: Vec<u8>,
+    ciphertext: Vec<u8>,
+) -> Result<Vec<u8>, String> {
+    mlkem1024_decapsulate_inner(decapsulation_key, &ciphertext)
+}
+
+/// Generates a fresh Streamlined NTRU Prime 761 keypair from the OS CSPRNG.
+///
+/// Returns the 1763-byte `decapsulation_key` and 1158-byte `encapsulation_key`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn sntrup761_keypair() -> Sntrup761KeyPair {
+    let (dk, ek) = Sntrup761Params::generate_keypair();
+    let dk_bytes = Zeroizing::new(dk.to_bytes());
+    Sntrup761KeyPair {
+        decapsulation_key: dk_bytes.as_slice().to_vec(),
+        encapsulation_key: ek.to_bytes().as_slice().to_vec(),
+    }
+}
+
+/// Encapsulates a fresh 32-byte shared secret to a 1158-byte Streamlined NTRU
+/// Prime 761 `encapsulation_key`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn sntrup761_encapsulate(
+    encapsulation_key: Vec<u8>,
+) -> Result<Sntrup761Encapsulation, String> {
+    let ek_arr = SntrupKey::<SntrupEncapsulationKey<Sntrup761Params>>::try_from(
+        encapsulation_key.as_slice(),
+    )
+            .map_err(|_| {
+                format!(
+                    "sntrup761 encapsulation key is 1158 bytes, got {}",
+                    encapsulation_key.len()
+                )
+            })?;
+    let ek = SntrupEncapsulationKey::<Sntrup761Params>::new(&ek_arr)
+        .map_err(|_| "invalid sntrup761 encapsulation key".to_string())?;
+    let (ct, ss) = ek.encapsulate();
+    let ss = Zeroizing::new(ss);
+    Ok(Sntrup761Encapsulation {
+        ciphertext: ct.as_slice().to_vec(),
+        shared_secret: ss.as_slice().to_vec(),
+    })
+}
+
+/// Decapsulates a 1039-byte Streamlined NTRU Prime 761 `ciphertext` with the
+/// 1763-byte `decapsulation_key`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn sntrup761_decapsulate(
     mut decapsulation_key: Vec<u8>,
     ciphertext: Vec<u8>,
 ) -> Result<Vec<u8>, String> {
-    let seed_res = MlKemSeed::try_from(decapsulation_key.as_slice())
-        .map(Zeroizing::new)
-        .map_err(|_| {
-            format!(
-                "ml-kem-768 decapsulation key seed is 64 bytes, got {}",
-                decapsulation_key.len()
-            )
-        });
+    let dk_res = SntrupKey::<SntrupDecapsulationKey<Sntrup761Params>>::try_from(
+        decapsulation_key.as_slice(),
+    )
+            .map(Zeroizing::new)
+            .map_err(|_| {
+                format!(
+                    "sntrup761 decapsulation key is 1763 bytes, got {}",
+                    decapsulation_key.len()
+                )
+            });
     decapsulation_key.zeroize();
-    let seed = seed_res?;
-    let ct = MlKemCiphertext::<MlKem768>::try_from(ciphertext.as_slice()).map_err(|_| {
+    let dk_arr = dk_res?;
+    let dk = SntrupDecapsulationKey::<Sntrup761Params>::new(&dk_arr)
+        .map_err(|_| "invalid sntrup761 decapsulation key".to_string())?;
+    let ct = SntrupCiphertext::<Sntrup761Params>::try_from(ciphertext.as_slice()).map_err(|_| {
         format!(
-            "ml-kem-768 ciphertext is 1088 bytes, got {}",
+            "sntrup761 ciphertext is 1039 bytes, got {}",
             ciphertext.len()
         )
     })?;
-    let dk = MlKemDecapsulationKey::<MlKem768>::from_seed(*seed);
     let ss = Zeroizing::new(dk.decapsulate(&ct));
     Ok(ss.as_slice().to_vec())
 }
@@ -622,6 +906,106 @@ mod tests {
         assert!(mlkem768_encapsulate(vec![0u8; 100]).is_err());
         assert!(mlkem768_decapsulate(vec![0u8; 32], vec![0u8; 1088]).is_err());
         assert!(mlkem768_decapsulate(vec![0u8; 64], vec![0u8; 100]).is_err());
+    }
+
+    #[test]
+    fn ecdh_round_trips_on_every_curve_and_rejects_bad_points() {
+        for (curve, priv_len, pub_len) in [
+            ("nistp256", 32, 65),
+            ("nistp384", 48, 97),
+            ("nistp521", 66, 133),
+        ] {
+            let a = ecdh_keypair(curve.into()).unwrap();
+            let b = ecdh_keypair(curve.into()).unwrap();
+            assert_eq!(a.private_key.len(), priv_len, "{curve} priv len");
+            assert_eq!(a.public_key.len(), pub_len, "{curve} pub len");
+            assert_eq!(a.public_key[0], 0x04, "{curve} uncompressed prefix");
+
+            let ab = ecdh_shared_secret(
+                curve.into(),
+                a.private_key.clone(),
+                b.public_key.clone(),
+            )
+            .unwrap();
+            let ba = ecdh_shared_secret(
+                curve.into(),
+                b.private_key.clone(),
+                a.public_key.clone(),
+            )
+            .unwrap();
+            assert_eq!(ab.len(), priv_len, "{curve} secret len");
+            assert_eq!(ab, ba, "{curve} shared secret agreement");
+
+            // Compressed SEC1 peer key must also be accepted (RFC 10042 §2.3).
+            let mut compressed = vec![if b.public_key[pub_len - 1] & 1 == 1 { 0x03 } else { 0x02 }];
+            compressed.extend_from_slice(&b.public_key[1..1 + priv_len]);
+            let ab_compressed = ecdh_shared_secret(
+                curve.into(),
+                a.private_key.clone(),
+                compressed,
+            )
+            .unwrap();
+            assert_eq!(ab_compressed, ab, "{curve} compressed peer key");
+
+            // Reject identity point, zero scalar, and off-curve point.
+            assert!(ecdh_shared_secret(curve.into(), a.private_key.clone(), vec![0x00]).is_err());
+            let mut bad_pub = b.public_key.clone();
+            bad_pub[pub_len - 1] ^= 1;
+            assert!(ecdh_shared_secret(curve.into(), a.private_key, bad_pub).is_err());
+            assert!(ecdh_shared_secret(curve.into(), vec![0u8; priv_len], b.public_key).is_err());
+        }
+        assert!(ecdh_keypair("nistp192".into()).is_err());
+        assert!(ecdh_shared_secret("nistp192".into(), vec![1; 24], vec![4; 49]).is_err());
+    }
+
+    #[test]
+    fn mlkem1024_encap_decap_round_trips() {
+        let kp = mlkem1024_keypair().unwrap();
+        assert_eq!(kp.decapsulation_key.len(), 64);
+        assert_eq!(kp.encapsulation_key.len(), 1568);
+
+        let enc = mlkem1024_encapsulate(kp.encapsulation_key).unwrap();
+        assert_eq!(enc.ciphertext.len(), 1568);
+        assert_eq!(enc.shared_secret.len(), 32);
+
+        let decap = mlkem1024_decapsulate(kp.decapsulation_key, enc.ciphertext).unwrap();
+        assert_eq!(decap, enc.shared_secret);
+    }
+
+    #[test]
+    fn mlkem1024_rejects_bad_lengths() {
+        assert!(mlkem1024_encapsulate(vec![0u8; 100]).is_err());
+        assert!(mlkem1024_decapsulate(vec![0u8; 32], vec![0u8; 1568]).is_err());
+        assert!(mlkem1024_decapsulate(vec![0u8; 64], vec![0u8; 100]).is_err());
+    }
+
+    #[test]
+    fn sntrup761_encap_decap_round_trips_and_implicitly_rejects() {
+        let kp = sntrup761_keypair();
+        assert_eq!(kp.decapsulation_key.len(), 1763);
+        assert_eq!(kp.encapsulation_key.len(), 1158);
+
+        let enc = sntrup761_encapsulate(kp.encapsulation_key).unwrap();
+        assert_eq!(enc.ciphertext.len(), 1039);
+        assert_eq!(enc.shared_secret.len(), 32);
+
+        let decap =
+            sntrup761_decapsulate(kp.decapsulation_key.clone(), enc.ciphertext.clone()).unwrap();
+        assert_eq!(decap, enc.shared_secret);
+
+        // Tampered ciphertext triggers implicit rejection: still 32 bytes, not equal.
+        let mut bad_ct = enc.ciphertext;
+        bad_ct[0] ^= 1;
+        let bad_decap = sntrup761_decapsulate(kp.decapsulation_key, bad_ct).unwrap();
+        assert_eq!(bad_decap.len(), 32);
+        assert_ne!(bad_decap, enc.shared_secret);
+    }
+
+    #[test]
+    fn sntrup761_rejects_bad_lengths() {
+        assert!(sntrup761_encapsulate(vec![0u8; 100]).is_err());
+        assert!(sntrup761_decapsulate(vec![0u8; 100], vec![0u8; 1039]).is_err());
+        assert!(sntrup761_decapsulate(vec![0u8; 1763], vec![0u8; 100]).is_err());
     }
 
     #[test]

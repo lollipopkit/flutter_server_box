@@ -9,11 +9,9 @@ import 'package:pointycastle/export.dart';
 
 /// The algorithms this app will make a key with.
 ///
-/// Not everything OpenSSH understands: DSA is long dead, and ECDSA P-384 and
-/// P-521 are the same trade-off as P-256 with a longer key, which nobody needs
-/// a phone to choose between. What is here is one modern default and the two
-/// answers to "the server will not take that" — an older RSA-only sshd, and a
-/// policy that requires NIST curves.
+/// Covers the modern defaults (Ed25519, hybrid post-quantum ML-DSA-44 +
+/// Ed25519), the full NIST ECDSA family (P-256, P-384, P-521 — with P-384 and
+/// P-521 required by CNSA 2.0 / FIPS policies), and RSA for older daemons.
 enum SshKeyAlgorithm {
   /// The default, and the right answer unless something refuses it: small
   /// keys, fast signatures, and no parameters to get wrong.
@@ -21,6 +19,8 @@ enum SshKeyAlgorithm {
   /// Hybrid post-quantum ML-DSA-44 + Ed25519 (OpenSSH 10.6+).
   mldsa44Ed25519,
   ecdsaP256,
+  ecdsaP384,
+  ecdsaP521,
   rsa2048,
   rsa4096;
 
@@ -30,6 +30,8 @@ enum SshKeyAlgorithm {
     ed25519 => 'ssh-ed25519',
     mldsa44Ed25519 => 'ssh-mldsa44-ed25519',
     ecdsaP256 => 'ecdsa-sha2-nistp256',
+    ecdsaP384 => 'ecdsa-sha2-nistp384',
+    ecdsaP521 => 'ecdsa-sha2-nistp521',
     rsa2048 || rsa4096 => 'ssh-rsa',
   };
 
@@ -112,7 +114,9 @@ List<String> generateSshKeyPair(List<String> args) {
       'mldsa44Ed25519 requires the native SSHCryptoBackend on the calling '
       'isolate; call generateSshKey instead of generateSshKeyPair',
     ),
-    SshKeyAlgorithm.ecdsaP256 => _ecdsaP256(comment),
+    SshKeyAlgorithm.ecdsaP256 => _ecdsa('nistp256', ECCurve_secp256r1(), comment),
+    SshKeyAlgorithm.ecdsaP384 => _ecdsa('nistp384', ECCurve_secp384r1(), comment),
+    SshKeyAlgorithm.ecdsaP521 => _ecdsa('nistp521', ECCurve_secp521r1(), comment),
     SshKeyAlgorithm.rsa2048 => _rsa(2048, comment),
     SshKeyAlgorithm.rsa4096 => _rsa(4096, comment),
   };
@@ -166,11 +170,15 @@ OpenSSHEd25519KeyPair _ed25519(String comment) {
   );
 }
 
-OpenSSHEcdsaKeyPair _ecdsaP256(String comment) {
+OpenSSHEcdsaKeyPair _ecdsa(
+  String curveName,
+  ECDomainParameters curve,
+  String comment,
+) {
   final generator = ECKeyGenerator()
     ..init(
       ParametersWithRandom(
-        ECKeyGeneratorParameters(ECCurve_secp256r1()),
+        ECKeyGeneratorParameters(curve),
         _seededRandom(),
       ),
     );
@@ -178,7 +186,7 @@ OpenSSHEcdsaKeyPair _ecdsaP256(String comment) {
   final public = pair.publicKey;
   final private = pair.privateKey;
   return OpenSSHEcdsaKeyPair(
-    'nistp256',
+    curveName,
     // Uncompressed: `0x04 || X || Y`, which is the only encoding the SSH wire
     // format uses for a point.
     public.Q!.getEncoded(false),

@@ -44,7 +44,9 @@ abstract final class SshAlgorithms {
     Set<String> pinnedKeyTypes = const {},
   }) {
     final base = ssh.allowLegacyAlgorithms ? legacy : const SSHAlgorithms();
-    // Host keys this device cannot verify are never proposed.
+    // Host keys this device cannot verify are never proposed (KEX capability
+    // gating happens in `SSHTransport._supportedKexAlgorithms` against each
+    // connection's pinned backend).
     final hasMlDsa = sshCryptoBackend?.supportsMlDsa44 ?? false;
     final hostkey = [
       for (final t in base.hostkey)

@@ -120,6 +120,40 @@ final class NativeSshCrypto extends SSHCryptoBackend {
   }
 
   @override
+  (Uint8List, Uint8List)? ecdhKeyPair(String curveId) {
+    if (!RustLib.instance.initialized || _curveWidth(curveId) == null) {
+      return null;
+    }
+    try {
+      final pair = asym.ecdhKeypair(curve: curveId);
+      return (pair.privateKey, pair.publicKey);
+    } catch (e) {
+      _reportOnce('ecdh keypair $curveId', e);
+      return null;
+    }
+  }
+
+  @override
+  Uint8List? ecdhSharedSecret(
+    String curveId,
+    Uint8List privateKey,
+    Uint8List peerPublicKey,
+  ) {
+    if (!RustLib.instance.initialized || _curveWidth(curveId) == null) {
+      return null;
+    }
+    try {
+      return asym.ecdhSharedSecret(
+        curve: curveId,
+        privateKey: privateKey,
+        peerPublicKey: peerPublicKey,
+      );
+    } catch (e) {
+      throw SSHHandshakeError('ECDH $curveId failed: $e');
+    }
+  }
+
+  @override
   Uint8List? ed25519Sign(Uint8List privateKey, Uint8List message) {
     try {
       return asym.ed25519Sign(privateKey: privateKey, message: message);
@@ -215,6 +249,7 @@ final class NativeSshCrypto extends SSHCryptoBackend {
 
   @override
   (Uint8List, Uint8List)? mlKem768KeyPair() {
+    if (!RustLib.instance.initialized) return null;
     try {
       final pair = asym.mlkem768Keypair();
       return (pair.decapsulationKey, pair.encapsulationKey);
@@ -229,6 +264,7 @@ final class NativeSshCrypto extends SSHCryptoBackend {
     Uint8List decapsulationKey,
     Uint8List ciphertext,
   ) {
+    if (!RustLib.instance.initialized) return null;
     try {
       return asym.mlkem768Decapsulate(
         decapsulationKey: decapsulationKey,
@@ -242,6 +278,7 @@ final class NativeSshCrypto extends SSHCryptoBackend {
 
   @override
   (Uint8List, Uint8List)? mlKem768Encapsulate(Uint8List encapsulationKey) {
+    if (!RustLib.instance.initialized) return null;
     try {
       final enc = asym.mlkem768Encapsulate(encapsulationKey: encapsulationKey);
       return (enc.ciphertext, enc.sharedSecret);
@@ -252,10 +289,99 @@ final class NativeSshCrypto extends SSHCryptoBackend {
   }
 
   @override
+  bool get supportsMlKem1024 => RustLib.instance.initialized;
+
+  @override
+  (Uint8List, Uint8List)? mlKem1024KeyPair() {
+    if (!RustLib.instance.initialized) return null;
+    try {
+      final pair = asym.mlkem1024Keypair();
+      return (pair.decapsulationKey, pair.encapsulationKey);
+    } catch (e) {
+      _reportOnce('mlkem1024 keypair', e);
+      return null;
+    }
+  }
+
+  @override
+  Uint8List? mlKem1024Decapsulate(
+    Uint8List decapsulationKey,
+    Uint8List ciphertext,
+  ) {
+    if (!RustLib.instance.initialized) return null;
+    try {
+      return asym.mlkem1024Decapsulate(
+        decapsulationKey: decapsulationKey,
+        ciphertext: ciphertext,
+      );
+    } catch (e) {
+      _reportOnce('mlkem1024 decapsulate', e);
+      return null;
+    }
+  }
+
+  @override
+  (Uint8List, Uint8List)? mlKem1024Encapsulate(Uint8List encapsulationKey) {
+    if (!RustLib.instance.initialized) return null;
+    try {
+      final enc = asym.mlkem1024Encapsulate(encapsulationKey: encapsulationKey);
+      return (enc.ciphertext, enc.sharedSecret);
+    } catch (e) {
+      _reportOnce('mlkem1024 encapsulate', e);
+      return null;
+    }
+  }
+
+  @override
+  bool get supportsSntrup761 => RustLib.instance.initialized;
+
+  @override
+  (Uint8List, Uint8List)? sntrup761KeyPair() {
+    if (!RustLib.instance.initialized) return null;
+    try {
+      final pair = asym.sntrup761Keypair();
+      return (pair.decapsulationKey, pair.encapsulationKey);
+    } catch (e) {
+      _reportOnce('sntrup761 keypair', e);
+      return null;
+    }
+  }
+
+  @override
+  Uint8List? sntrup761Decapsulate(
+    Uint8List decapsulationKey,
+    Uint8List ciphertext,
+  ) {
+    if (!RustLib.instance.initialized) return null;
+    try {
+      return asym.sntrup761Decapsulate(
+        decapsulationKey: decapsulationKey,
+        ciphertext: ciphertext,
+      );
+    } catch (e) {
+      _reportOnce('sntrup761 decapsulate', e);
+      return null;
+    }
+  }
+
+  @override
+  (Uint8List, Uint8List)? sntrup761Encapsulate(Uint8List encapsulationKey) {
+    if (!RustLib.instance.initialized) return null;
+    try {
+      final enc = asym.sntrup761Encapsulate(encapsulationKey: encapsulationKey);
+      return (enc.ciphertext, enc.sharedSecret);
+    } catch (e) {
+      _reportOnce('sntrup761 encapsulate', e);
+      return null;
+    }
+  }
+
+  @override
   bool get supportsMlDsa44 => RustLib.instance.initialized;
 
   @override
   Uint8List? mlDsa44PublicKeyFromSeed(Uint8List seed) {
+    if (!RustLib.instance.initialized) return null;
     try {
       return asym.mldsa44PublicKeyFromSeed(seed: seed);
     } catch (e) {
@@ -270,6 +396,7 @@ final class NativeSshCrypto extends SSHCryptoBackend {
     Uint8List message,
     Uint8List context,
   ) {
+    if (!RustLib.instance.initialized) return null;
     try {
       return asym.mldsa44Sign(seed: seed, message: message, context: context);
     } catch (e) {
@@ -285,6 +412,7 @@ final class NativeSshCrypto extends SSHCryptoBackend {
     Uint8List context,
     Uint8List signature,
   ) {
+    if (!RustLib.instance.initialized) return null;
     try {
       return asym.mldsa44Verify(
         publicKey: publicKey,
