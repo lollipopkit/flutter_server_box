@@ -9605,5 +9605,13 @@
         "type": "String"
       }
     }
-  }
+  },
+  "aboutOtherApps": "Other apps",
+  "aboutMosaicItDesc": "On-device offline privacy redaction",
+  "aboutLlmBoxDesc": "Cross-platform multi-model AI client",
+  "aboutMFuseDesc": "Lightweight media & file utility",
+  "aboutAcknowledgements": "Acknowledgements",
+  "aboutContributors": "Contributors",
+  "aboutParticipants": "Participants",
+  "aboutMapData": "Map data"
 }

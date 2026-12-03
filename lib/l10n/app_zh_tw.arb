@@ -2179,5 +2179,13 @@
   "syncResetLocalTip": "清除本機同步狀態並重新從 {remote} 拉取，不刪除雲端資料。",
   "syncResetRemote": "清空雲端同步資料",
   "syncResetRemoteTip": "刪除 {remote} 上的同步資料與金鑰，並以本機資料重新上傳。",
-  "syncResetRemoteConfirm": "確定刪除 {remote} 上的同步資料與同步金鑰，並以本機資料重新上傳嗎？其他裝置需使用目前備份密碼重新同步。"
+  "syncResetRemoteConfirm": "確定刪除 {remote} 上的同步資料與同步金鑰，並以本機資料重新上傳嗎？其他裝置需使用目前備份密碼重新同步。",
+  "aboutOtherApps": "其他應用",
+  "aboutMosaicItDesc": "本機離線隱私打碼",
+  "aboutLlmBoxDesc": "跨平台多模型 AI 用戶端",
+  "aboutMFuseDesc": "輕量媒體與檔案聚合工具",
+  "aboutAcknowledgements": "致謝",
+  "aboutContributors": "貢獻者",
+  "aboutParticipants": "參與者",
+  "aboutMapData": "地圖資料"
 }

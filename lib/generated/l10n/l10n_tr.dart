@@ -7750,4 +7750,28 @@ class AppLocalizationsTr extends AppLocalizations {
   String syncResetRemoteConfirm(String remote) {
     return 'Delete synced data and the sync key on $remote, then re-upload from this device? Other devices will need the current backup password to sync again.';
   }
+
+  @override
+  String get aboutOtherApps => 'Other apps';
+
+  @override
+  String get aboutMosaicItDesc => 'On-device offline privacy redaction';
+
+  @override
+  String get aboutLlmBoxDesc => 'Cross-platform multi-model AI client';
+
+  @override
+  String get aboutMFuseDesc => 'Lightweight media & file utility';
+
+  @override
+  String get aboutAcknowledgements => 'Acknowledgements';
+
+  @override
+  String get aboutContributors => 'Contributors';
+
+  @override
+  String get aboutParticipants => 'Participants';
+
+  @override
+  String get aboutMapData => 'Map data';
 }
