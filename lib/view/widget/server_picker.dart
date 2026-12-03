@@ -200,14 +200,48 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(tagRegistryProvider(TagScope.server), (prev, next) {
+      final rename = next.lastRename;
+      if (rename != null &&
+          rename != prev?.lastRename &&
+          _tag == rename.from) {
+        final resolved = next.isEnabled(rename.to)
+            ? rename.to
+            : TagSwitcher.kDefaultTag;
+        if (resolved != _tag) setState(() => _tag = resolved);
+      }
+    });
     final order = ref.watch(serversProvider.select((s) => s.serverOrder));
     final byId = {for (final spi in Stores.server.fetch()) spi.id: spi};
+    final registry = ref.watch(tagRegistryProvider(TagScope.server));
+    final where = widget.where;
+
+    final used = <String>{
+      for (final id in order)
+        if (byId[id] case final spi? when where == null || where(ref, spi))
+          ...?spi.tags,
+    };
+    final tags = <String>{
+      for (final t in registry.enabledNames)
+        if (used.contains(t)) t,
+      for (final t in used)
+        if (registry.isEnabled(t)) t,
+    };
+    final activeTag =
+        _tag == TagSwitcher.kDefaultTag || tags.contains(_tag)
+        ? _tag
+        : TagSwitcher.kDefaultTag;
+    if (activeTag != _tag) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _tag != activeTag) setState(() => _tag = activeTag);
+      });
+    }
 
     // The arrangement the user made, viewed however their sort setting says —
     // the same call the server tab makes, so the two lists never disagree.
     // Per tag, as there: the order under a tag is the one the tab shows
     // under it.
-    final sort = ServerSortOrder.of(_tag);
+    final sort = ServerSortOrder.of(activeTag);
     // Watched for an order that reads a machine's state, as the tab does: a
     // reading that changes while this is open moves the row.
     final sorted = sort.apply(
@@ -218,7 +252,6 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
           : ref.read(serverProvider(id)),
     );
 
-    final where = widget.where;
     _all = [
       for (final id in sorted)
         if (byId[id] case final spi? when where == null || where(ref, spi)) spi,
@@ -228,14 +261,6 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
     // `ValueNotifier` during build notifies its listeners mid-build, and a
     // fresh `Set` is never equal to the last one — so assigning unconditionally
     // told the switcher to rebuild on every frame, forever.
-    final registry = ref.watch(tagRegistryProvider(TagScope.server));
-    final used = {for (final spi in _all) ...?spi.tags};
-    final tags = <String>{
-      for (final t in registry.enabledNames)
-        if (used.contains(t)) t,
-      for (final t in used)
-        if (registry.isEnabled(t)) t,
-    };
     if (!listEquals(_tags.value.toList(), tags.toList())) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _tags.value = tags;
@@ -244,16 +269,16 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
 
     final shown = [
       for (final spi in _all)
-        if (_matchesTag(spi) && _matchesNeedle(spi)) spi,
+        if (_matchesTag(spi, activeTag) && _matchesNeedle(spi)) spi,
     ];
     // Rows with fixed names: under a filter they would read as results.
-    final extras = _needle.isEmpty && _tag == TagSwitcher.kDefaultTag
+    final extras = _needle.isEmpty && activeTag == TagSwitcher.kDefaultTag
         ? widget.single?.extras ?? const <_ExtraRow>[]
         : const <_ExtraRow>[];
 
     _tagSwitcher = TagSwitcher(
       tags: _tags,
-      initTag: _tag,
+      initTag: activeTag,
       onTagChanged: (tag) => setState(() => _tag = tag),
       singleLine: true,
     );
@@ -275,7 +300,7 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
       header: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _buildSearch(),
+          _buildSearch(activeTag),
           // Height-bounded: on one line `TagSwitcher` is a horizontal
           // `ListView`, and a horizontal viewport in a `Column` has no height
           // to expand into. It carries its own — it is built to be an app
@@ -310,8 +335,9 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
   static String _addrOf(Spi spi) =>
       spi.local ? 'localhost' : spi.ssh?.ip ?? spi.monitor?.addr ?? '';
 
-  bool _matchesTag(Spi spi) =>
-      _tag == TagSwitcher.kDefaultTag || (spi.tags?.contains(_tag) ?? false);
+  bool _matchesTag(Spi spi, String activeTag) =>
+      activeTag == TagSwitcher.kDefaultTag ||
+      (spi.tags?.contains(activeTag) ?? false);
 }
 
 extension _Actions on _ServerPickerSheetState {
@@ -338,7 +364,7 @@ extension _Actions on _ServerPickerSheetState {
 }
 
 extension _Widgets on _ServerPickerSheetState {
-  Widget _buildSearch() {
+  Widget _buildSearch(String activeTag) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(17, 0, 17, 7),
       child: Row(
@@ -354,9 +380,9 @@ extension _Widgets on _ServerPickerSheetState {
             ),
           ),
           IconButton(
-            icon: Icon(ServerSortOrder.of(_tag).icon),
+            icon: Icon(ServerSortOrder.of(activeTag).icon),
             tooltip: libL10n.sort,
-            onPressed: _showSort,
+            onPressed: () => _showSort(activeTag),
           ),
         ],
       ),
@@ -364,9 +390,9 @@ extension _Widgets on _ServerPickerSheetState {
   }
 
   /// The server tab's own setting: one answer for both lists.
-  Future<void> _showSort() => showRowsSheet<void>(
+  Future<void> _showSort(String activeTag) => showRowsSheet<void>(
     context,
-    rows: (ctx) => serverSortRows(ctx, _tag, () {
+    rows: (ctx) => serverSortRows(ctx, activeTag, () {
       if (mounted) setState(() {});
     }),
   );

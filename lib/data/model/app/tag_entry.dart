@@ -38,11 +38,11 @@ final class TagEntry {
   static TagEntry? fromJson(Object? raw) {
     if (raw is! Map) return null;
     final rawName = raw['name'];
-    if (rawName is! String) return null;
-    final name = sanitizeTagName(rawName);
-    if (name.isEmpty) return null;
+    if (rawName is! String || rawName.isEmpty || rawName.contains('\u0000')) {
+      return null;
+    }
     final enabled = raw['enabled'];
-    return TagEntry(name: name, enabled: enabled is bool ? enabled : true);
+    return TagEntry(name: rawName, enabled: enabled is bool ? enabled : true);
   }
 
   @override
@@ -70,16 +70,15 @@ List<TagEntry> reconcileTagEntries(
   final seen = <String>{};
 
   for (final entry in stored) {
-    final name = sanitizeTagName(entry.name);
-    if (name.isEmpty || !seen.add(name)) continue;
-    result.add(name == entry.name ? entry : entry.copyWith(name: name));
+    final name = entry.name;
+    if (name.isEmpty || name.contains('\u0000') || !seen.add(name)) continue;
+    result.add(entry);
   }
 
   final discovered = <String>[];
   for (final raw in usedTags) {
-    final name = sanitizeTagName(raw);
-    if (name.isEmpty || !seen.add(name)) continue;
-    discovered.add(name);
+    if (raw.isEmpty || raw.contains('\u0000') || !seen.add(raw)) continue;
+    discovered.add(raw);
   }
   discovered.sort();
   for (final name in discovered) {

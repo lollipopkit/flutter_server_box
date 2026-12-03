@@ -449,38 +449,77 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
       Toast.show(err);
       return;
     }
-    final payload = result.payload!;
+
+    final preRegistry = ref.read(tagRegistryProvider(TagScope.server));
+    final preGroup = _groupName;
+    final tagRegistryNotifier = ref.read(
+      tagRegistryProvider(TagScope.server).notifier,
+    );
 
     setState(() => _saving = true);
     try {
-      final notifier = ref.read(uptimerProvider.notifier);
-      if (_editingId case final id?) {
-        final updated = await notifier.updateMonitor(id, payload);
-        _reconcileActiveBaseline(updated);
-        if (submittedActive && _initialWasPaused) {
-          _reconcileActiveBaseline(await notifier.resumeMonitor(id));
-        } else if (!submittedActive && !_initialWasPaused) {
-          _reconcileActiveBaseline(await notifier.pauseMonitor(id));
-        }
+      await tagRegistryNotifier.runSerialized(() async {
         if (!mounted) return;
-        if (_groupName.isNotEmpty) {
-          ref
-              .read(tagRegistryProvider(TagScope.server).notifier)
-              .ensureRegistered([_groupName]);
+        final liveRegistry = ref.read(tagRegistryProvider(TagScope.server));
+        final effectiveGroup = _groupName != preGroup
+            ? _groupName
+            : resolveSingleTagOnRegistryChange(
+                preGroup,
+                preRegistry,
+                liveRegistry,
+              );
+        if (effectiveGroup != _groupName) {
+          setState(() => _groupName = effectiveGroup);
         }
-        Navigator.of(context).pop(UptimerEditResult.saved);
-      } else {
-        final mutation = await notifier.createMonitor(payload);
-        if (!mounted) return;
-        if (_groupName.isNotEmpty) {
-          ref
-              .read(tagRegistryProvider(TagScope.server).notifier)
-              .ensureRegistered([_groupName]);
+        final rebuilt = effectiveGroup == preGroup
+            ? result
+            : validateAndBuildUptimerPayload(
+                isEditing: _isEditing,
+                type: _type,
+                ctrls: _ctrls,
+                rawGroupName: effectiveGroup,
+                minInterval: minInterval,
+                showOnStatusPage: _showOnStatusPage,
+                submittedActive: submittedActive,
+                initialIsActive: _initialIsActive,
+                initialWasPaused: _initialWasPaused,
+                httpMethod: _httpMethod,
+                followRedirects: _followRedirects,
+                rawHeaders: _headers,
+                keywordMode: _keywordMode,
+                forbiddenKeywordMode: _forbiddenKeywordMode,
+              );
+        if (rebuilt.error case final err?) {
+          Toast.show(err);
+          return;
         }
-        setState(() => _saving = false);
-        await _showPushUrl(mutation.monitor.name, mutation.pushToken);
-        if (mounted) Navigator.of(context).pop(UptimerEditResult.saved);
-      }
+        final activePayload = rebuilt.payload!;
+        final committedGroup = (activePayload['group_name'] as String?) ?? '';
+        final notifier = ref.read(uptimerProvider.notifier);
+        if (_editingId case final id?) {
+          final updated = await notifier.updateMonitor(id, activePayload);
+          _reconcileActiveBaseline(updated);
+          if (submittedActive && _initialWasPaused) {
+            _reconcileActiveBaseline(await notifier.resumeMonitor(id));
+          } else if (!submittedActive && !_initialWasPaused) {
+            _reconcileActiveBaseline(await notifier.pauseMonitor(id));
+          }
+          if (!mounted) return;
+          if (committedGroup.isNotEmpty) {
+            tagRegistryNotifier.ensureRegistered([committedGroup]);
+          }
+          Navigator.of(context).pop(UptimerEditResult.saved);
+        } else {
+          final mutation = await notifier.createMonitor(activePayload);
+          if (!mounted) return;
+          if (committedGroup.isNotEmpty) {
+            tagRegistryNotifier.ensureRegistered([committedGroup]);
+          }
+          setState(() => _saving = false);
+          await _showPushUrl(mutation.monitor.name, mutation.pushToken);
+          if (mounted) Navigator.of(context).pop(UptimerEditResult.saved);
+        }
+      });
     } catch (e) {
       if (!mounted) return;
       if (_editingId case final id?) {

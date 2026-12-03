@@ -56,21 +56,27 @@ void main() {
   });
 
   group('pure helpers', () {
-    test('reconcileTagEntries keeps 0-item tags and appends discovered sorted', () {
+    test('reconcileTagEntries preserves existing owner keys verbatim and appends discovered sorted', () {
       final out = reconcileTagEntries(
         const [
           TagEntry(name: 'temp', enabled: true),
           TagEntry(name: 'retired', enabled: false),
           TagEntry(name: 'temp', enabled: false),
         ],
-        const ['zeta', 'alpha', 'temp', ''],
+        const ['zeta', 'alpha', ' padded ', 'temp', ''],
       );
       expect(out, const [
         TagEntry(name: 'temp', enabled: true),
         TagEntry(name: 'retired', enabled: false),
+        TagEntry(name: ' padded ', enabled: true),
         TagEntry(name: 'alpha', enabled: true),
         TagEntry(name: 'zeta', enabled: true),
       ]);
+      expect(
+        TagEntry.fromJson(const {'name': ' padded ', 'enabled': false}),
+        const TagEntry(name: ' padded ', enabled: false),
+      );
+      expect(sanitizeTagName('  newTag \u0000 '), 'newTag');
     });
 
     test('matchesTagFilter handles all, ungrouped, and named tags', () {
@@ -252,6 +258,16 @@ void main() {
     test('external SettingStore sync and syncTagSelectionOnRegistryChange', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
+
+      // Initialize the provider before external SettingStore writes occur so
+      // this verifies live listener propagation rather than cold-start load.
+      final sub = container.listen(
+        tagRegistryProvider(TagScope.server),
+        (_, _) {},
+        fireImmediately: true,
+      );
+      addTearDown(sub.close);
+      expect(sub.read().allNames, isEmpty);
 
       // Simulate external sync updating SettingStore directly.
       Stores.setting.serverTagRegistry.put([

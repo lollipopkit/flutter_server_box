@@ -320,6 +320,11 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
     _commitEntries(next);
   }
 
+  /// Runs [action] on this notifier's mutation queue so external async writes
+  /// (such as saving an Uptimer monitor) cannot race with [renameTag] or
+  /// [deleteTag].
+  Future<T> runSerialized<T>(Future<T> Function() action) => _serialized(action);
+
   /// Renames [from] to [rawTo] across all entities in [scope], per-tag prefs,
   /// and the registry itself.
   ///
@@ -368,21 +373,36 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
         next.add(TagEntry(name: to, enabled: true));
       }
 
-      // Publish `_lastRename` and write every local store + registry before
-      // reloading any watched provider so no rebuild observes an intermediate
-      // state without `lastRename` (which would drop the active filter to All).
+      // Run entity renames and registry/prefs writes in one SQLite savepoint
+      // so a failed store rename leaves the registry on the old name. Publish
+      // `_lastRename` before registry/prefs writes and reloads so no rebuild
+      // observes an intermediate state without `lastRename`.
       final event = (from: from, to: to, seq: ++_renameSeq);
-      _lastRename = event;
-      _writeEntries(next, markUserEdit: true);
-      switch (scope) {
-        case TagScope.server:
-          Stores.server.renameTag(from, to);
-          if (getIt.isRegistered<BmcTargetStore>()) {
-            Stores.bmcTarget.renameTag(from, to);
+      final prevRename = _lastRename;
+      try {
+        SqliteStore.transact(() {
+          switch (scope) {
+            case TagScope.server:
+              Stores.server.renameTag(from, to);
+              if (getIt.isRegistered<BmcTargetStore>()) {
+                Stores.bmcTarget.renameTag(from, to);
+              }
+            case TagScope.snippet:
+              Stores.snippet.renameTag(from, to);
           }
-          if (_hasSettingStore) {
+          _lastRename = event;
+          _writeEntries(next, markUserEdit: true);
+          if (scope == TagScope.server && _hasSettingStore) {
             Stores.setting.renamePerTagServerPrefs(from, to);
           }
+        });
+      } catch (_) {
+        _lastRename = prevRename;
+        rethrow;
+      }
+
+      switch (scope) {
+        case TagScope.server:
           unawaited(
             ref
                 .read(serversProvider.notifier)
@@ -392,7 +412,6 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
             ref.read(bmcTargetsProvider.notifier).reload();
           }
         case TagScope.snippet:
-          Stores.snippet.renameTag(from, to);
           ref.read(snippetProvider.notifier).reload();
       }
 
@@ -430,16 +449,24 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
           if (e.name != name) e,
       ];
 
-      _writeEntries(next, markUserEdit: true);
+      SqliteStore.transact(() {
+        switch (scope) {
+          case TagScope.server:
+            Stores.server.removeTag(name);
+            if (getIt.isRegistered<BmcTargetStore>()) {
+              Stores.bmcTarget.removeTag(name);
+            }
+          case TagScope.snippet:
+            Stores.snippet.removeTag(name);
+        }
+        _writeEntries(next, markUserEdit: true);
+        if (scope == TagScope.server && _hasSettingStore) {
+          Stores.setting.removePerTagServerPrefs(name);
+        }
+      });
+
       switch (scope) {
         case TagScope.server:
-          Stores.server.removeTag(name);
-          if (getIt.isRegistered<BmcTargetStore>()) {
-            Stores.bmcTarget.removeTag(name);
-          }
-          if (_hasSettingStore) {
-            Stores.setting.removePerTagServerPrefs(name);
-          }
           unawaited(
             ref
                 .read(serversProvider.notifier)
@@ -449,7 +476,6 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
             ref.read(bmcTargetsProvider.notifier).reload();
           }
         case TagScope.snippet:
-          Stores.snippet.removeTag(name);
           ref.read(snippetProvider.notifier).reload();
       }
 

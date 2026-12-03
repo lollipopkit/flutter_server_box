@@ -29,10 +29,13 @@ extension _Tags on _ServerEditPageState {
       next,
     );
     if (listEquals(expectedTags, baseline.tags)) return;
+    final sortedExpectedTags = expectedTags == null
+        ? null
+        : (List<String>.of(expectedTags)..sort());
     final current = Stores.server.fetch().firstWhereOrNull(
       (s) => s.id == baseline.id,
     );
-    if (current == baseline.copyWith(tags: expectedTags)) {
+    if (current == baseline.copyWith(tags: sortedExpectedTags)) {
       spi = current;
     }
   }

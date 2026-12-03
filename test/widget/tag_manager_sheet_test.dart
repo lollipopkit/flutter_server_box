@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show Tristate;
 
 import 'package:fl_lib/fl_lib.dart' hide Provider;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -453,10 +454,19 @@ void main() {
         findsOneWidget,
       );
 
-      // Toggle Server, then BMC -> multi-select.
-      await tester.tap(find.byKey(const ValueKey(StatusCardKind.server)));
+      // Toggle Server, then BMC -> multi-select, with selected semantics exposed.
+      final serverChip = find.byKey(const ValueKey(StatusCardKind.server));
+      expect(
+        tester.getSemantics(serverChip).flagsCollection.isSelected,
+        Tristate.isFalse,
+      );
+      await tester.tap(serverChip);
       await settleFrames(tester, 5);
       expect(kinds.value, {StatusCardKind.server});
+      expect(
+        tester.getSemantics(serverChip).flagsCollection.isSelected,
+        Tristate.isTrue,
+      );
 
       await tester.tap(find.byKey(const ValueKey(StatusCardKind.bmc)));
       await settleFrames(tester, 5);
