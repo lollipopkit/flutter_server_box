@@ -10,7 +10,7 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'mosh.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `resolve_udp_addr`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
 
 /// Builds a shell-agnostic SSH command that starts `mosh-server`.
 String moshBuildServerCommand({
@@ -79,6 +79,30 @@ abstract class MoshBridgeSession implements RustOpaqueInterface {
 
   /// Sends raw terminal input bytes (synchronous, non-blocking).
   void write({required List<int> data});
+}
+
+@freezed
+sealed class MoshBridgeError with _$MoshBridgeError implements FrbException {
+  const MoshBridgeError._();
+
+  /// The session's run loop has already exited (remote exit or local close).
+  const factory MoshBridgeError.sessionClosed() = MoshBridgeError_SessionClosed;
+
+  /// Unacknowledged outgoing terminal input exceeded the send buffer limit.
+  const factory MoshBridgeError.sendBufferFull({required String message}) =
+      MoshBridgeError_SendBufferFull;
+
+  /// UDP handshake did not complete before the deadline.
+  const factory MoshBridgeError.handshakeTimeout({required String message}) =
+      MoshBridgeError_HandshakeTimeout;
+
+  /// Invalid key, host, or session configuration rejected before connecting.
+  const factory MoshBridgeError.invalidConfig({required String message}) =
+      MoshBridgeError_InvalidConfig;
+
+  /// Any other transport, DNS, or I/O failure.
+  const factory MoshBridgeError.other({required String message}) =
+      MoshBridgeError_Other;
 }
 
 @freezed

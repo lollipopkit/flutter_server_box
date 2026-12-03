@@ -1590,6 +1590,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MonitorReleasePage dco_decode_monitor_release_page(dynamic raw);
 
   @protected
+  MoshBridgeError dco_decode_mosh_bridge_error(dynamic raw);
+
+  @protected
   MoshBridgeEvent dco_decode_mosh_bridge_event(dynamic raw);
 
   @protected
@@ -2061,6 +2064,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Refusal dco_decode_refusal(dynamic raw);
+
+  @protected
+  RemoteDesktopBridgeError dco_decode_remote_desktop_bridge_error(dynamic raw);
 
   @protected
   RemoteDesktopConnectionState dco_decode_remote_desktop_connection_state(
@@ -4227,6 +4233,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  MoshBridgeError sse_decode_mosh_bridge_error(SseDeserializer deserializer);
+
+  @protected
   MoshBridgeEvent sse_decode_mosh_bridge_event(SseDeserializer deserializer);
 
   @protected
@@ -4806,6 +4815,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Refusal sse_decode_refusal(SseDeserializer deserializer);
+
+  @protected
+  RemoteDesktopBridgeError sse_decode_remote_desktop_bridge_error(
+    SseDeserializer deserializer,
+  );
 
   @protected
   RemoteDesktopConnectionState sse_decode_remote_desktop_connection_state(
@@ -7475,6 +7489,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_mosh_bridge_error(
+    MoshBridgeError self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_mosh_bridge_event(
     MoshBridgeEvent self,
     SseSerializer serializer,
@@ -8229,6 +8249,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_refusal(Refusal self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_remote_desktop_bridge_error(
+    RemoteDesktopBridgeError self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_remote_desktop_connection_state(

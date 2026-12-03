@@ -368,12 +368,7 @@ Subsystem sftp internal-sftp
               predictionMode: mosh_ffi.MoshPredictionMode.adaptive,
               handshakeTimeoutMs: 700,
             ),
-            throwsA(
-              predicate(
-                (e) => e.toString().toLowerCase().contains('timed out'),
-                'contains timed out',
-              ),
-            ),
+            throwsA(isA<mosh_ffi.MoshBridgeError_HandshakeTimeout>()),
           );
           sw.stop();
           expect(sw.elapsedMilliseconds, lessThan(4000));

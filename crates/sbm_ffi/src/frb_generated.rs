@@ -28,13 +28,13 @@
 // Section: imports
 
 use crate::api::agent_pipe::*;
-use crate::api::virt::*;
+use crate::api::control_master::*;
 use crate::api::mosh::*;
 use crate::api::bmc::*;
-use crate::api::pve::*;
 use crate::api::remote_desktop::*;
 use crate::api::ssh_crypto::*;
-use crate::api::control_master::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::pve::*;
+use crate::api::virt::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};
 
@@ -492,7 +492,7 @@ let api_cols = <u16>::sse_decode(&mut deserializer);
 let api_rows = <u16>::sse_decode(&mut deserializer);
 let api_prediction_mode = <crate::api::mosh::MoshPredictionMode>::sse_decode(&mut deserializer);
 let api_handshake_timeout_ms = <u32>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
-                    transform_result_sse::<_, String>((move || async move {
+                    transform_result_sse::<_, crate::api::mosh::MoshBridgeError>((move || async move {
                          let output_ok = crate::api::mosh::MoshBridgeSession::connect(api_host, api_port, api_key, api_cols, api_rows, api_prediction_mode, api_handshake_timeout_ms).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
@@ -519,7 +519,7 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<MoshBridgeSession>>>::sse_decode(&mut deserializer);deserializer.end();
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::mosh::MoshBridgeError>((move || {
                     let mut api_that_guard = None;
 let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
@@ -538,7 +538,7 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
             let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<MoshBridgeSession>>>::sse_decode(&mut deserializer);
 let api_cols = <u16>::sse_decode(&mut deserializer);
 let api_rows = <u16>::sse_decode(&mut deserializer);deserializer.end();
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::mosh::MoshBridgeError>((move || {
                     let mut api_that_guard = None;
 let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
@@ -556,7 +556,7 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<MoshBridgeSession>>>::sse_decode(&mut deserializer);
 let api_mode = <crate::api::mosh::MoshPredictionMode>::sse_decode(&mut deserializer);deserializer.end();
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::mosh::MoshBridgeError>((move || {
                     let mut api_that_guard = None;
 let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
@@ -578,7 +578,7 @@ let api_col = <u16>::sse_decode(&mut deserializer);
 let api_cols = <u16>::sse_decode(&mut deserializer);
 let api_rows = <u16>::sse_decode(&mut deserializer);
 let api_in_alt_screen = <bool>::sse_decode(&mut deserializer);deserializer.end();
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::mosh::MoshBridgeError>((move || {
                     let mut api_that_guard = None;
 let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
@@ -596,7 +596,7 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<MoshBridgeSession>>>::sse_decode(&mut deserializer);
 let api_data = <Vec<u8>>::sse_decode(&mut deserializer);deserializer.end();
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::mosh::MoshBridgeError>((move || {
                     let mut api_that_guard = None;
 let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
@@ -1790,7 +1790,7 @@ let api_height = <u16>::sse_decode(&mut deserializer);
 let api_scale_factor = <u32>::sse_decode(&mut deserializer);
 let api_physical_width_mm = <Option<u32>>::sse_decode(&mut deserializer);
 let api_physical_height_mm = <Option<u32>>::sse_decode(&mut deserializer);deserializer.end();
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::remote_desktop::RemoteDesktopBridgeError>((move || {
                     let mut api_that_guard = None;
 let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
@@ -1808,7 +1808,7 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_that = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<RemoteDesktopSessionHandle>>>::sse_decode(&mut deserializer);
 let api_text = <String>::sse_decode(&mut deserializer);deserializer.end();
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::remote_desktop::RemoteDesktopBridgeError>((move || {
                     let mut api_that_guard = None;
 let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(&api_that, 0, false)]);
         for i in decode_indices_ {
@@ -1922,7 +1922,7 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_params = <crate::api::remote_desktop::RdpSessionParams>::sse_decode(&mut deserializer);deserializer.end();
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::remote_desktop::RemoteDesktopBridgeError>((move || {
                      let output_ok = crate::api::remote_desktop::RemoteDesktopSessionHandle::start_rdp(api_params)?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__remote_desktop__RemoteDesktopSessionHandle_start_vnc_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
@@ -1930,7 +1930,7 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_params = <crate::api::remote_desktop::VncSessionParams>::sse_decode(&mut deserializer);deserializer.end();
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::remote_desktop::RemoteDesktopBridgeError>((move || {
                      let output_ok = crate::api::remote_desktop::RemoteDesktopSessionHandle::start_vnc(api_params)?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__ssh_crypto__SshAead_new_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
@@ -3476,7 +3476,7 @@ let api_udp_port = <Option<String>>::sse_decode(&mut deserializer);
 let api_bind_ssh_ip = <bool>::sse_decode(&mut deserializer);
 let api_colors = <u16>::sse_decode(&mut deserializer);
 let api_locale = <Option<String>>::sse_decode(&mut deserializer);deserializer.end();
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::mosh::MoshBridgeError>((move || {
                      let output_ok = crate::api::mosh::mosh_build_server_command(api_server_binary, api_udp_port, api_bind_ssh_ip, api_colors, api_locale)?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__mosh__mosh_parse_connect_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
@@ -3484,7 +3484,7 @@ let api_locale = <Option<String>>::sse_decode(&mut deserializer);deserializer.en
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_output = <String>::sse_decode(&mut deserializer);deserializer.end();
-                transform_result_sse::<_, String>((move || {
+                transform_result_sse::<_, crate::api::mosh::MoshBridgeError>((move || {
                      let output_ok = crate::api::mosh::mosh_parse_connect(api_output)?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__script__parse_custom_cmds_listing_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
@@ -9797,6 +9797,21 @@ let mut var_readOn = <bool>::sse_decode(deserializer);
 return crate::api::script::MonitorReleasePage{newest: var_newest, read_on: var_readOn};}
                 }
                 
+                impl SseDecode for crate::api::mosh::MoshBridgeError {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut tag_ = <i32>::sse_decode(deserializer);
+            match tag_ {0 => { return crate::api::mosh::MoshBridgeError::SessionClosed; }
+1 => { let mut var_message = <String>::sse_decode(deserializer);
+return crate::api::mosh::MoshBridgeError::SendBufferFull{message: var_message}; }
+2 => { let mut var_message = <String>::sse_decode(deserializer);
+return crate::api::mosh::MoshBridgeError::HandshakeTimeout{message: var_message}; }
+3 => { let mut var_message = <String>::sse_decode(deserializer);
+return crate::api::mosh::MoshBridgeError::InvalidConfig{message: var_message}; }
+4 => { let mut var_message = <String>::sse_decode(deserializer);
+return crate::api::mosh::MoshBridgeError::Other{message: var_message}; }
+ _ => { unimplemented!(""); }}}
+                }
+                
                 impl SseDecode for crate::api::mosh::MoshBridgeEvent {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut tag_ = <i32>::sse_decode(deserializer);
@@ -11281,6 +11296,17 @@ let mut var_error = <String>::sse_decode(deserializer);
 let mut var_device = <Option<String>>::sse_decode(deserializer);
 let mut var_why = <Option<String>>::sse_decode(deserializer);
 return crate::api::storage::Refusal{status: var_status, error: var_error, device: var_device, why: var_why};}
+                }
+                
+                impl SseDecode for crate::api::remote_desktop::RemoteDesktopBridgeError {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut tag_ = <i32>::sse_decode(deserializer);
+            match tag_ {0 => { return crate::api::remote_desktop::RemoteDesktopBridgeError::SessionClosed; }
+1 => { let mut var_message = <String>::sse_decode(deserializer);
+return crate::api::remote_desktop::RemoteDesktopBridgeError::InvalidConfig{message: var_message}; }
+2 => { let mut var_message = <String>::sse_decode(deserializer);
+return crate::api::remote_desktop::RemoteDesktopBridgeError::WorkerSpawnFailed{message: var_message}; }
+ _ => { unimplemented!(""); }}}
                 }
                 
                 impl SseDecode for crate::api::remote_desktop::RemoteDesktopConnectionState {
@@ -16623,6 +16649,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::script::MonitorReleasePage> f
             }
         }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+            impl flutter_rust_bridge::IntoDart for crate::api::mosh::MoshBridgeError {
+                fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+                    match self {crate::api::mosh::MoshBridgeError::SessionClosed => { [0.into_dart()].into_dart() }
+crate::api::mosh::MoshBridgeError::SendBufferFull{message} => { [1.into_dart(),
+message.into_into_dart().into_dart()].into_dart() }
+crate::api::mosh::MoshBridgeError::HandshakeTimeout{message} => { [2.into_dart(),
+message.into_into_dart().into_dart()].into_dart() }
+crate::api::mosh::MoshBridgeError::InvalidConfig{message} => { [3.into_dart(),
+message.into_into_dart().into_dart()].into_dart() }
+crate::api::mosh::MoshBridgeError::Other{message} => { [4.into_dart(),
+message.into_into_dart().into_dart()].into_dart() }
+ _ => { unimplemented!(""); }}
+                }
+            }
+            impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::mosh::MoshBridgeError {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::mosh::MoshBridgeError> for crate::api::mosh::MoshBridgeError {
+            fn into_into_dart(self) -> crate::api::mosh::MoshBridgeError {
+                self
+            }
+        }
+// Codec=Dco (DartCObject based), see doc to use other codecs
             impl flutter_rust_bridge::IntoDart for crate::api::mosh::MoshBridgeEvent {
                 fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
                     match self {crate::api::mosh::MoshBridgeEvent::Output{data} => { [0.into_dart(),
@@ -17679,6 +17726,23 @@ self.0.why.into_into_dart().into_dart()
 impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::storage::Refusal>> for crate::api::storage::Refusal {
             fn into_into_dart(self) -> FrbWrapper<crate::api::storage::Refusal> {
                 self.into()
+            }
+        }
+// Codec=Dco (DartCObject based), see doc to use other codecs
+            impl flutter_rust_bridge::IntoDart for crate::api::remote_desktop::RemoteDesktopBridgeError {
+                fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+                    match self {crate::api::remote_desktop::RemoteDesktopBridgeError::SessionClosed => { [0.into_dart()].into_dart() }
+crate::api::remote_desktop::RemoteDesktopBridgeError::InvalidConfig{message} => { [1.into_dart(),
+message.into_into_dart().into_dart()].into_dart() }
+crate::api::remote_desktop::RemoteDesktopBridgeError::WorkerSpawnFailed{message} => { [2.into_dart(),
+message.into_into_dart().into_dart()].into_dart() }
+ _ => { unimplemented!(""); }}
+                }
+            }
+            impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::remote_desktop::RemoteDesktopBridgeError {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::remote_desktop::RemoteDesktopBridgeError> for crate::api::remote_desktop::RemoteDesktopBridgeError {
+            fn into_into_dart(self) -> crate::api::remote_desktop::RemoteDesktopBridgeError {
+                self
             }
         }
 // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -23156,6 +23220,20 @@ crate::api::bmc::LogScope::Manager => { 1 }
 <bool>::sse_encode(self.read_on, serializer);}
                 }
                 
+                impl SseEncode for crate::api::mosh::MoshBridgeError {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {match self {crate::api::mosh::MoshBridgeError::SessionClosed => { <i32>::sse_encode(0, serializer);  }
+crate::api::mosh::MoshBridgeError::SendBufferFull{message} => { <i32>::sse_encode(1, serializer); <String>::sse_encode(message, serializer);
+ }
+crate::api::mosh::MoshBridgeError::HandshakeTimeout{message} => { <i32>::sse_encode(2, serializer); <String>::sse_encode(message, serializer);
+ }
+crate::api::mosh::MoshBridgeError::InvalidConfig{message} => { <i32>::sse_encode(3, serializer); <String>::sse_encode(message, serializer);
+ }
+crate::api::mosh::MoshBridgeError::Other{message} => { <i32>::sse_encode(4, serializer); <String>::sse_encode(message, serializer);
+ }
+ _ => { unimplemented!(""); }}}
+                }
+                
                 impl SseEncode for crate::api::mosh::MoshBridgeEvent {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {match self {crate::api::mosh::MoshBridgeEvent::Output{data} => { <i32>::sse_encode(0, serializer); <Vec<u8>>::sse_encode(data, serializer);
@@ -24459,6 +24537,16 @@ crate::api::bmc::RedfishFailure::Closed => { 12 }
 <String>::sse_encode(self.error, serializer);
 <Option<String>>::sse_encode(self.device, serializer);
 <Option<String>>::sse_encode(self.why, serializer);}
+                }
+                
+                impl SseEncode for crate::api::remote_desktop::RemoteDesktopBridgeError {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {match self {crate::api::remote_desktop::RemoteDesktopBridgeError::SessionClosed => { <i32>::sse_encode(0, serializer);  }
+crate::api::remote_desktop::RemoteDesktopBridgeError::InvalidConfig{message} => { <i32>::sse_encode(1, serializer); <String>::sse_encode(message, serializer);
+ }
+crate::api::remote_desktop::RemoteDesktopBridgeError::WorkerSpawnFailed{message} => { <i32>::sse_encode(2, serializer); <String>::sse_encode(message, serializer);
+ }
+ _ => { unimplemented!(""); }}}
                 }
                 
                 impl SseEncode for crate::api::remote_desktop::RemoteDesktopConnectionState {
@@ -26258,13 +26346,13 @@ crate::api::virt_libvirt::VirtResourceOp::NetDelete{name} => { <i32>::sse_encode
 // Section: imports
 
 use crate::api::agent_pipe::*;
-use crate::api::virt::*;
+use crate::api::control_master::*;
 use crate::api::mosh::*;
 use crate::api::bmc::*;
-use crate::api::pve::*;
 use crate::api::remote_desktop::*;
 use crate::api::ssh_crypto::*;
-use crate::api::control_master::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::pve::*;
+use crate::api::virt::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
 
@@ -26432,13 +26520,13 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 // Section: imports
 
 use crate::api::agent_pipe::*;
-use crate::api::virt::*;
+use crate::api::control_master::*;
 use crate::api::mosh::*;
 use crate::api::bmc::*;
-use crate::api::pve::*;
 use crate::api::remote_desktop::*;
 use crate::api::ssh_crypto::*;
-use crate::api::control_master::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::pve::*;
+use crate::api::virt::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
                 use flutter_rust_bridge::for_generated::wasm_bindgen;

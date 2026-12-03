@@ -33,7 +33,12 @@ final class TmuxCommandExecutor {
     }
     final completer = Completer<TmuxControlCommandResult>();
     _pending.add(completer);
-    _writeCommand(command);
+    try {
+      _writeCommand(command);
+    } catch (error, stackTrace) {
+      _pending.remove(completer);
+      return Future.error(error, stackTrace);
+    }
     return completer.future;
   }
 

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh_discovery/cloudflare.dart';
@@ -168,5 +169,36 @@ void main() {
       ['b', 'e'],
     ]);
     expect(hosts.last.detail, 'ProxyJump edge');
+  });
+
+  test('SshConfigDiscovery.isPermissionDeniedError uses PathAccessException and OS error codes', () {
+    expect(
+      SshConfigDiscovery.isPermissionDeniedError(
+        const PathAccessException('/Users/u/.ssh/config', OSError('denied', 13)),
+        isWindows: false,
+      ),
+      isTrue,
+    );
+    expect(
+      SshConfigDiscovery.isPermissionDeniedError(
+        const FileSystemException('localized error', '/Users/u/.ssh/config', OSError('操作不被允许', 1)),
+        isWindows: false,
+      ),
+      isTrue,
+    );
+    expect(
+      SshConfigDiscovery.isPermissionDeniedError(
+        const FileSystemException('denied', r'C:\.ssh\config', OSError('拒绝访问', 5)),
+        isWindows: true,
+      ),
+      isTrue,
+    );
+    expect(
+      SshConfigDiscovery.isPermissionDeniedError(
+        const FileSystemException('not found', '/Users/u/.ssh/config', OSError('No such file', 2)),
+        isWindows: false,
+      ),
+      isFalse,
+    );
   });
 }

@@ -3070,7 +3070,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         codec: SseCodec(
           decodeSuccessData:
               sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession,
-          decodeErrorData: sse_decode_String,
+          decodeErrorData: sse_decode_mosh_bridge_error,
         ),
         constMeta: kCrateApiMoshMoshBridgeSessionConnectConstMeta,
         argValues: [
@@ -3151,7 +3151,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_String,
+          decodeErrorData: sse_decode_mosh_bridge_error,
         ),
         constMeta: kCrateApiMoshMoshBridgeSessionRebindConstMeta,
         argValues: [that],
@@ -3186,7 +3186,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_String,
+          decodeErrorData: sse_decode_mosh_bridge_error,
         ),
         constMeta: kCrateApiMoshMoshBridgeSessionResizeConstMeta,
         argValues: [that, cols, rows],
@@ -3219,7 +3219,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_String,
+          decodeErrorData: sse_decode_mosh_bridge_error,
         ),
         constMeta: kCrateApiMoshMoshBridgeSessionSetPredictionModeConstMeta,
         argValues: [that, mode],
@@ -3260,7 +3260,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_String,
+          decodeErrorData: sse_decode_mosh_bridge_error,
         ),
         constMeta: kCrateApiMoshMoshBridgeSessionSyncCursorConstMeta,
         argValues: [that, row, col, cols, rows, inAltScreen],
@@ -3293,7 +3293,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_String,
+          decodeErrorData: sse_decode_mosh_bridge_error,
         ),
         constMeta: kCrateApiMoshMoshBridgeSessionWriteConstMeta,
         argValues: [that, data],
@@ -5672,7 +5672,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_String,
+          decodeErrorData: sse_decode_remote_desktop_bridge_error,
         ),
         constMeta:
             kCrateApiRemoteDesktopRemoteDesktopSessionHandleResizeConstMeta,
@@ -5721,7 +5721,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
-          decodeErrorData: sse_decode_String,
+          decodeErrorData: sse_decode_remote_desktop_bridge_error,
         ),
         constMeta:
             kCrateApiRemoteDesktopRemoteDesktopSessionHandleSendClipboardTextConstMeta,
@@ -5954,7 +5954,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         codec: SseCodec(
           decodeSuccessData:
               sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRemoteDesktopSessionHandle,
-          decodeErrorData: sse_decode_String,
+          decodeErrorData: sse_decode_remote_desktop_bridge_error,
         ),
         constMeta:
             kCrateApiRemoteDesktopRemoteDesktopSessionHandleStartRdpConstMeta,
@@ -5990,7 +5990,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         codec: SseCodec(
           decodeSuccessData:
               sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRemoteDesktopSessionHandle,
-          decodeErrorData: sse_decode_String,
+          decodeErrorData: sse_decode_remote_desktop_bridge_error,
         ),
         constMeta:
             kCrateApiRemoteDesktopRemoteDesktopSessionHandleStartVncConstMeta,
@@ -11356,7 +11356,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
-          decodeErrorData: sse_decode_String,
+          decodeErrorData: sse_decode_mosh_bridge_error,
         ),
         constMeta: kCrateApiMoshMoshBuildServerCommandConstMeta,
         argValues: [serverBinary, udpPort, bindSshIp, colors, locale],
@@ -11386,7 +11386,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_opt_box_autoadd_mosh_connect_data,
-          decodeErrorData: sse_decode_String,
+          decodeErrorData: sse_decode_mosh_bridge_error,
         ),
         constMeta: kCrateApiMoshMoshParseConnectConstMeta,
         argValues: [output],
@@ -22236,6 +22236,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MoshBridgeError dco_decode_mosh_bridge_error(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return MoshBridgeError_SessionClosed();
+      case 1:
+        return MoshBridgeError_SendBufferFull(
+          message: dco_decode_String(raw[1]),
+        );
+      case 2:
+        return MoshBridgeError_HandshakeTimeout(
+          message: dco_decode_String(raw[1]),
+        );
+      case 3:
+        return MoshBridgeError_InvalidConfig(
+          message: dco_decode_String(raw[1]),
+        );
+      case 4:
+        return MoshBridgeError_Other(message: dco_decode_String(raw[1]));
+      default:
+        throw Exception("unreachable");
+    }
+  }
+
+  @protected
   MoshBridgeEvent dco_decode_mosh_bridge_event(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     switch (raw[0]) {
@@ -23622,6 +23647,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       device: dco_decode_opt_String(arr[2]),
       why: dco_decode_opt_String(arr[3]),
     );
+  }
+
+  @protected
+  RemoteDesktopBridgeError dco_decode_remote_desktop_bridge_error(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return RemoteDesktopBridgeError_SessionClosed();
+      case 1:
+        return RemoteDesktopBridgeError_InvalidConfig(
+          message: dco_decode_String(raw[1]),
+        );
+      case 2:
+        return RemoteDesktopBridgeError_WorkerSpawnFailed(
+          message: dco_decode_String(raw[1]),
+        );
+      default:
+        throw Exception("unreachable");
+    }
   }
 
   @protected
@@ -31639,6 +31683,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MoshBridgeError sse_decode_mosh_bridge_error(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        return MoshBridgeError_SessionClosed();
+      case 1:
+        var var_message = sse_decode_String(deserializer);
+        return MoshBridgeError_SendBufferFull(message: var_message);
+      case 2:
+        var var_message = sse_decode_String(deserializer);
+        return MoshBridgeError_HandshakeTimeout(message: var_message);
+      case 3:
+        var var_message = sse_decode_String(deserializer);
+        return MoshBridgeError_InvalidConfig(message: var_message);
+      case 4:
+        var var_message = sse_decode_String(deserializer);
+        return MoshBridgeError_Other(message: var_message);
+      default:
+        throw UnimplementedError('');
+    }
+  }
+
+  @protected
   MoshBridgeEvent sse_decode_mosh_bridge_event(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -33651,6 +33720,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       device: var_device,
       why: var_why,
     );
+  }
+
+  @protected
+  RemoteDesktopBridgeError sse_decode_remote_desktop_bridge_error(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        return RemoteDesktopBridgeError_SessionClosed();
+      case 1:
+        var var_message = sse_decode_String(deserializer);
+        return RemoteDesktopBridgeError_InvalidConfig(message: var_message);
+      case 2:
+        var var_message = sse_decode_String(deserializer);
+        return RemoteDesktopBridgeError_WorkerSpawnFailed(message: var_message);
+      default:
+        throw UnimplementedError('');
+    }
   }
 
   @protected
@@ -41524,6 +41614,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_mosh_bridge_error(
+    MoshBridgeError self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case MoshBridgeError_SessionClosed():
+        sse_encode_i_32(0, serializer);
+      case MoshBridgeError_SendBufferFull(message: final message):
+        sse_encode_i_32(1, serializer);
+        sse_encode_String(message, serializer);
+      case MoshBridgeError_HandshakeTimeout(message: final message):
+        sse_encode_i_32(2, serializer);
+        sse_encode_String(message, serializer);
+      case MoshBridgeError_InvalidConfig(message: final message):
+        sse_encode_i_32(3, serializer);
+        sse_encode_String(message, serializer);
+      case MoshBridgeError_Other(message: final message):
+        sse_encode_i_32(4, serializer);
+        sse_encode_String(message, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_mosh_bridge_event(
     MoshBridgeEvent self,
     SseSerializer serializer,
@@ -43318,6 +43432,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.error, serializer);
     sse_encode_opt_String(self.device, serializer);
     sse_encode_opt_String(self.why, serializer);
+  }
+
+  @protected
+  void sse_encode_remote_desktop_bridge_error(
+    RemoteDesktopBridgeError self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case RemoteDesktopBridgeError_SessionClosed():
+        sse_encode_i_32(0, serializer);
+      case RemoteDesktopBridgeError_InvalidConfig(message: final message):
+        sse_encode_i_32(1, serializer);
+        sse_encode_String(message, serializer);
+      case RemoteDesktopBridgeError_WorkerSpawnFailed(message: final message):
+        sse_encode_i_32(2, serializer);
+        sse_encode_String(message, serializer);
+    }
   }
 
   @protected

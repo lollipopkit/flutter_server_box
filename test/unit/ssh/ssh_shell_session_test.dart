@@ -17,9 +17,29 @@ void main() {
 
     expect(() => session.resizeTerminal(-1, 24), throwsArgumentError);
   });
+
+  test('writing or closing a closed session does not throw', () {
+    final session = SshShellSession(_ClosedSession());
+
+    expect(() => session.write([0x61]), returnsNormally);
+    expect(() => session.close(), returnsNormally);
+    // Repeated writes/resizes after close are ignored without touching session.
+    expect(() => session.write([0x62]), returnsNormally);
+    expect(() => session.resizeTerminal(-1, 24), returnsNormally);
+  });
 }
 
 final class _ClosedSession implements SSHSession {
+  @override
+  void write(data) {
+    throw StateError('Cannot add event after closing');
+  }
+
+  @override
+  void close() {
+    throw SSHStateError('Transport is closed');
+  }
+
   @override
   void resizeTerminal(
     int width,

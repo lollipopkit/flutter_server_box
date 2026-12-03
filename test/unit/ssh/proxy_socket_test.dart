@@ -878,5 +878,71 @@ void main() {
         );
       },
     );
+
+    test('maps HTTP 401/403 and SOCKS5 ruleset denial (0x02) to SSHErrType.auth', () async {
+      final httpServer = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(httpServer.close);
+      final statuses = ['HTTP/1.1 401 Unauthorized', 'HTTP/1.1 403 Forbidden'];
+      var httpIdx = 0;
+      final httpSub = httpServer.listen((client) async {
+        final head = SocketHead(client);
+        try {
+          await head.takeUntil(const [13, 10, 13, 10], maxBytes: 4096);
+          client.add(utf8.encode('${statuses[httpIdx++]}\r\n\r\n'));
+          await client.flush();
+        } finally {
+          await head.cancel();
+          client.destroy();
+        }
+      });
+      addTearDown(httpSub.cancel);
+
+      final httpProxy = SshProxy(
+        id: 'p-http-deny',
+        name: 'http-deny',
+        type: SshProxyType.http,
+        host: InternetAddress.loopbackIPv4.address,
+        port: httpServer.port,
+      );
+      for (final _ in statuses) {
+        await expectLater(
+          ProxySocket.connect(proxy: httpProxy, host: '10.0.0.1', port: 22),
+          throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
+        );
+      }
+
+      final socksServer = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(socksServer.close);
+      final socksSub = socksServer.listen((client) async {
+        final head = SocketHead(client);
+        try {
+          await head.take(3);
+          client.add(const [0x05, 0x00]);
+          await client.flush();
+          final req = await head.take(4);
+          if (req[3] == 0x01) {
+            await head.take(6);
+          }
+          client.add(const [0x05, 0x02, 0x00, 0x01, 0, 0, 0, 0, 0, 0]);
+          await client.flush();
+        } finally {
+          await head.cancel();
+          client.destroy();
+        }
+      });
+      addTearDown(socksSub.cancel);
+
+      final socksProxy = SshProxy(
+        id: 'p-s5-deny',
+        name: 's5-deny',
+        type: SshProxyType.socks5,
+        host: InternetAddress.loopbackIPv4.address,
+        port: socksServer.port,
+      );
+      await expectLater(
+        ProxySocket.connect(proxy: socksProxy, host: '10.0.0.1', port: 22),
+        throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
+      );
+    });
   });
 }

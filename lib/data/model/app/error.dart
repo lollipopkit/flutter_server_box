@@ -44,11 +44,21 @@ enum SSHErrType {
 }
 
 class SSHErr extends Err<SSHErrType> {
-  const SSHErr({required super.type, super.message, this.cause});
+  const SSHErr({
+    required super.type,
+    super.message,
+    this.cause,
+    this.retryable = false,
+  });
 
   /// What was thrown, where there was something: kept for the log and the
   /// crash report, which a message alone does not let anyone trace.
   final Object? cause;
+
+  /// Whether retrying the connection or failing over to another jump candidate
+  /// may succeed. Defaults to `false` so permanent configuration, validation,
+  /// and rate-limit errors are never retried accidentally.
+  final bool retryable;
 
   @override
   String? get solution => switch (type) {

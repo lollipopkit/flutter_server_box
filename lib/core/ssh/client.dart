@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
@@ -22,6 +23,7 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/src/rust/api/control_master.dart' show MuxError;
 
 enum GenSSHClientStatus { socket, key, pwd }
 
@@ -246,7 +248,11 @@ Future<SSHClient> genClient(
           if (proxy == null) {
             final message = 'SSH proxy not found for ${spi.name}: $proxyId';
             Loggers.app.warning(message);
-            throw SSHErr(type: SSHErrType.connect, message: message);
+            throw SSHErr(
+              type: SSHErrType.connect,
+              message: message,
+              retryable: true,
+            );
           }
           try {
             return await ProxySocket.connect(
@@ -636,58 +642,44 @@ final _authFailurePattern = RegExp(
   r'|permission denied|access denied|sshauth\w*',
 );
 
-final _httpProxyStatusPattern = RegExp(
-  r'http proxy connect failed:\s*http/1\.[01]\s+(\d{3})\b',
-);
-
 /// Whether [error] is a proxy authentication/authorization denial (such as
 /// SOCKS5 auth or ruleset denial, or HTTP 401/403/407) that must not trigger
 /// `alterUrl` retries or jump-candidate failover.
 bool isProxyDenialError(Object error) {
-  if (error is SSHErr && error.type == SSHErrType.auth) {
-    return true;
-  }
-  final errStr = error.toString().toLowerCase();
-  if (errStr.contains('connection not allowed by ruleset')) {
-    return true;
-  }
-  final httpMatch = _httpProxyStatusPattern.firstMatch(errStr);
-  if (httpMatch != null) {
-    final code = int.parse(httpMatch.group(1)!);
-    if (code == 401 || code == 403 || code == 407) return true;
-  }
-  return false;
+  return error is SSHErr && error.type == SSHErrType.auth;
 }
 
 bool isJumpFailoverError(Object error) {
-  if (isProxyDenialError(error)) {
-    return false;
-  }
-  if (error is SSHAuthFailError) {
-    return false;
-  }
   if (error is SSHAuthAbortError) {
     final reason = error.reason;
     if (reason == null) return false;
     return isJumpFailoverError(reason);
   }
-  if (error is SSHAuthError) {
+  if (isProxyDenialError(error)) {
     return false;
   }
-  final errStr = error.toString().toLowerCase();
-  final httpMatch = _httpProxyStatusPattern.firstMatch(errStr);
-  if (httpMatch != null) {
-    final code = int.parse(httpMatch.group(1)!);
-    // 5xx is a proxy-side fault regardless of reason-phrase wording.
-    if (code >= 500 && code <= 599) return true;
+  if (error is SSHAuthFailError ||
+      error is SSHAuthError ||
+      error is SSHHostkeyError) {
+    return false;
   }
-  // A missing proxy on a jump candidate is a route fault regardless of whether
-  // the jump server's name contains words like "auth".
-  if (errStr.contains('ssh proxy not found')) {
+  if (error is SSHErr) {
+    if (error.cause case final cause?) {
+      return (error.retryable || error.type == SSHErrType.connect) &&
+          isJumpFailoverError(cause);
+    }
+    return error.retryable;
+  }
+  if (error is TimeoutException ||
+      error is SocketException ||
+      error is SSHSocketError ||
+      error is SSHHandshakeError ||
+      error is SSHChannelOpenError ||
+      error is MuxError) {
     return true;
   }
-  // Exclude genuine authentication failures (including "too many
-  // authentication failures") without matching unrelated words like "authority".
+  // Fallback for untyped errors from external libraries or raw strings.
+  final errStr = error.toString().toLowerCase();
   if (_authFailurePattern.hasMatch(errStr)) {
     return false;
   }
@@ -703,10 +695,6 @@ bool isJumpFailoverError(Object error) {
       errStr.contains('socketexception') ||
       errStr.contains('failed host lookup') ||
       errStr.contains('forwardlocal') ||
-      errStr.contains('socks5 connect failed') ||
-      errStr.contains('http proxy connect failed') ||
-      errStr.contains('proxycommand exited') ||
-      errStr.contains('proxycommand timed out') ||
       errStr.contains('channel open failed') ||
       errStr.contains('maxsessions') ||
       (errStr.contains('too many') && errStr.contains('session')) ||

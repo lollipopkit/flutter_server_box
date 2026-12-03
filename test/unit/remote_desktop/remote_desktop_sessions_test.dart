@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/provider/remote_desktop.dart';
 import 'package:server_box/src/rust/api/remote_desktop.dart' as ffi;
@@ -108,5 +109,36 @@ void main() {
     );
     expect(unnamed.failure, isNull);
     expect(ended.copyWith(clearEndReason: true).failure, isNull);
+  });
+
+  test('classifyConnectError stops auto-retry on typed InvalidConfig errors', () {
+    final invalid = RemoteDesktopSessions.classifyConnectError(
+      const ffi.RemoteDesktopBridgeError.invalidConfig(
+        message: 'RDP username is empty',
+      ),
+    );
+    expect(invalid.reason, ffi.RemoteDesktopEndReason.configurationError);
+    expect(invalid.message, 'RDP username is empty');
+    expect(invalid.retryable, isFalse);
+
+    final spawnFailed = RemoteDesktopSessions.classifyConnectError(
+      const ffi.RemoteDesktopBridgeError.workerSpawnFailed(
+        message: 'thread spawn failed',
+      ),
+    );
+    expect(spawnFailed.reason, ffi.RemoteDesktopEndReason.transportError);
+    expect(spawnFailed.message, 'thread spawn failed');
+    expect(spawnFailed.retryable, isTrue);
+
+    final closed = RemoteDesktopSessions.classifyConnectError(
+      const ffi.RemoteDesktopBridgeError.sessionClosed(),
+    );
+    expect(closed.reason, ffi.RemoteDesktopEndReason.transportError);
+    expect(closed.retryable, isTrue);
+
+    final nonRetryableSsh = RemoteDesktopSessions.classifyConnectError(
+      const SSHErr(type: SSHErrType.connect, message: 'config error'),
+    );
+    expect(nonRetryableSsh.retryable, isFalse);
   });
 }

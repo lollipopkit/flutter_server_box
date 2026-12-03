@@ -493,6 +493,19 @@ impl EventSender {
     }
 }
 
+/// Structured error returned by [`RemoteDesktopSessionHandle`] FFI calls so
+/// Dart distinguishes closed-session races and permanent configuration errors
+/// without matching strings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoteDesktopBridgeError {
+    /// The background worker thread has already closed its command channel.
+    SessionClosed,
+    /// Permanent session parameter validation error (do not auto-retry).
+    InvalidConfig { message: String },
+    /// Failed to spawn the background worker thread.
+    WorkerSpawnFailed { message: String },
+}
+
 /// Opaque native session. Only commands and one-at-a-time event reads cross FFI.
 #[flutter_rust_bridge::frb(opaque)]
 pub struct RemoteDesktopSessionHandle {
@@ -502,33 +515,44 @@ pub struct RemoteDesktopSessionHandle {
 
 impl RemoteDesktopSessionHandle {
     #[flutter_rust_bridge::frb(sync)]
-    pub fn start_rdp(params: RdpSessionParams) -> Result<Self, String> {
-        validate_endpoint(&params.connect_host, params.connect_port)?;
-        validate_size(u32::from(params.width), u32::from(params.height))?;
+    pub fn start_rdp(params: RdpSessionParams) -> Result<Self, RemoteDesktopBridgeError> {
+        validate_endpoint(&params.connect_host, params.connect_port)
+            .map_err(|message| RemoteDesktopBridgeError::InvalidConfig { message })?;
+        validate_size(u32::from(params.width), u32::from(params.height))
+            .map_err(|message| RemoteDesktopBridgeError::InvalidConfig { message })?;
         if params.server_name.trim().is_empty() {
-            return Err("RDP server name is empty".to_owned());
+            return Err(RemoteDesktopBridgeError::InvalidConfig {
+                message: "RDP server name is empty".to_owned(),
+            });
         }
         if params.server_port == 0 {
-            return Err("RDP server port must be non-zero".to_owned());
+            return Err(RemoteDesktopBridgeError::InvalidConfig {
+                message: "RDP server port must be non-zero".to_owned(),
+            });
         }
         if params.username.is_empty() {
-            return Err("RDP username is empty".to_owned());
+            return Err(RemoteDesktopBridgeError::InvalidConfig {
+                message: "RDP username is empty".to_owned(),
+            });
         }
         Self::spawn(move |commands, events| run_rdp(params, commands, events))
     }
 
     #[flutter_rust_bridge::frb(sync)]
-    pub fn start_vnc(params: VncSessionParams) -> Result<Self, String> {
-        validate_endpoint(&params.connect_host, params.connect_port)?;
+    pub fn start_vnc(params: VncSessionParams) -> Result<Self, RemoteDesktopBridgeError> {
+        validate_endpoint(&params.connect_host, params.connect_port)
+            .map_err(|message| RemoteDesktopBridgeError::InvalidConfig { message })?;
         if let Some(password) = &params.password {
             if sbm_parser::desktop::validate_vnc_password(password).is_err() {
-                return Err("VNC passwords must be ASCII".to_owned());
+                return Err(RemoteDesktopBridgeError::InvalidConfig {
+                    message: "VNC passwords must be ASCII".to_owned(),
+                });
             }
         }
         Self::spawn(move |commands, events| run_vnc(params, commands, events))
     }
 
-    fn spawn<F, Fut>(run: F) -> Result<Self, String>
+    fn spawn<F, Fut>(run: F) -> Result<Self, RemoteDesktopBridgeError>
     where
         F: FnOnce(Arc<CommandQueue>, EventSender) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = ()> + 'static,
@@ -554,7 +578,9 @@ impl RemoteDesktopSessionHandle {
                 worker_commands.close();
                 worker_events.close();
             })
-            .map_err(|error| format!("failed to start remote desktop worker: {error}"))?;
+            .map_err(|error| RemoteDesktopBridgeError::WorkerSpawnFailed {
+                message: format!("failed to start remote desktop worker: {error}"),
+            })?;
         Ok(Self {
             commands: command_tx,
             receiver: tokio::sync::Mutex::new(EventReceiver {
@@ -636,10 +662,10 @@ impl RemoteDesktopSessionHandle {
     }
 
     #[flutter_rust_bridge::frb(sync)]
-    pub fn send_clipboard_text(&self, text: String) -> Result<(), String> {
+    pub fn send_clipboard_text(&self, text: String) -> Result<(), RemoteDesktopBridgeError> {
         self.commands
             .send(SessionCommand::Clipboard(text))
-            .map_err(|_| "remote desktop session is closed".to_owned())
+            .map_err(|_| RemoteDesktopBridgeError::SessionClosed)
     }
 
     #[flutter_rust_bridge::frb(sync)]
@@ -650,8 +676,9 @@ impl RemoteDesktopSessionHandle {
         scale_factor: u32,
         physical_width_mm: Option<u32>,
         physical_height_mm: Option<u32>,
-    ) -> Result<(), String> {
-        validate_size(u32::from(width), u32::from(height))?;
+    ) -> Result<(), RemoteDesktopBridgeError> {
+        validate_size(u32::from(width), u32::from(height))
+            .map_err(|message| RemoteDesktopBridgeError::InvalidConfig { message })?;
         self.commands
             .send(SessionCommand::Resize {
                 width,
@@ -660,7 +687,7 @@ impl RemoteDesktopSessionHandle {
                 physical_width_mm,
                 physical_height_mm,
             })
-            .map_err(|_| "remote desktop session is closed".to_owned())
+            .map_err(|_| RemoteDesktopBridgeError::SessionClosed)
     }
 
     #[flutter_rust_bridge::frb(sync)]
@@ -2291,7 +2318,37 @@ mod tests {
             password: Some("密码".to_owned()),
             shared: true,
         });
-        assert!(result.is_err());
+        assert!(matches!(
+            result,
+            Err(RemoteDesktopBridgeError::InvalidConfig { .. })
+        ));
+    }
+
+    #[test]
+    fn closed_handle_reports_typed_session_closed_error() {
+        let commands = CommandQueue::new();
+        let events = EventQueue::new();
+        let (_frame_tx, frame_rx) = watch::channel(None);
+        commands.close();
+        let handle = RemoteDesktopSessionHandle {
+            commands,
+            receiver: tokio::sync::Mutex::new(EventReceiver {
+                events,
+                frames: frame_rx,
+            }),
+        };
+        assert_eq!(
+            handle.send_clipboard_text("hello".to_owned()),
+            Err(RemoteDesktopBridgeError::SessionClosed)
+        );
+        assert_eq!(
+            handle.resize(800, 600, 100, None, None),
+            Err(RemoteDesktopBridgeError::SessionClosed)
+        );
+        assert!(matches!(
+            handle.resize(0, 600, 100, None, None),
+            Err(RemoteDesktopBridgeError::InvalidConfig { .. })
+        ));
     }
 
     #[test]

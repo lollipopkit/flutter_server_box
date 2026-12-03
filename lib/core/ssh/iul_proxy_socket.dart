@@ -181,12 +181,14 @@ final class IulProxySocket implements SSHSocket {
     try {
       final ready = socket._ready.future;
       await (timeout == null ? ready : ready.timeout(timeout));
-    } on TimeoutException {
+    } on TimeoutException catch (e) {
       await socket.close();
       throw SSHErr(
         type: SSHErrType.connect,
         message:
             'ProxyCommand did not start within ${timeout!.inSeconds}s.',
+        cause: e,
+        retryable: true,
       );
     } catch (_) {
       await socket.close();
@@ -361,6 +363,7 @@ final class IulProxySocket implements SSHSocket {
               : 'ProxyCommand exited before connecting'
                     '${exitCode == null ? '' : ' ($exitCode)'}'
                     '${said.isEmpty ? '.' : ': $said'}',
+          retryable: exitCode != 97,
         ),
       );
     } else if (!_receivedAny && stderr.isNotEmpty) {
@@ -370,6 +373,7 @@ final class IulProxySocket implements SSHSocket {
         SSHErr(
           type: SSHErrType.connect,
           message: 'ProxyCommand exited: $stderr',
+          retryable: true,
         ),
       );
     } else if (stderr.isNotEmpty) {

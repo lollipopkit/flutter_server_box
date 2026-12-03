@@ -124,7 +124,7 @@ class ProxyCommandSocket implements SSHSocket {
       process = timeout == null
           ? await processFuture
           : await processFuture.timeout(timeout);
-    } on TimeoutException {
+    } on TimeoutException catch (e) {
       // Timing out this Future does not cancel process creation. Kill a child
       // that appears later instead of leaving a detached proxy behind — and
       // only then free the guest it was running in.
@@ -140,6 +140,8 @@ class ProxyCommandSocket implements SSHSocket {
         type: SSHErrType.connect,
         message:
             'ProxyCommand process start timed out after ${timeout!.inSeconds}s.',
+        cause: e,
+        retryable: true,
       );
     } catch (_) {
       guest?.release();

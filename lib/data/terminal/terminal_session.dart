@@ -605,6 +605,9 @@ class TerminalSession {
         Loggers.app.warning('Mosh write rejected: ${e.message}');
         onMoshWriteError?.call(e);
         return;
+      } catch (e) {
+        Loggers.app.info('Terminal input not sent: $e');
+        return;
       }
       // What the terminal answers on its own while output is being written —
       // a cursor position, a device attribute — is not typing, and sent to
@@ -677,6 +680,8 @@ class TerminalSession {
     await session.done;
     if (!identical(_foreground, session)) return;
     _detachMoshCallbacks();
+    terminal.onOutput = null;
+    terminal.onResize = null;
     _foreground = null;
     drainOutput();
     status.shell.processExited();
@@ -690,6 +695,8 @@ class TerminalSession {
   /// is what a reconnect and a tmux switch both want.
   void unbindForeground() {
     _detachMoshCallbacks();
+    terminal.onOutput = null;
+    terminal.onResize = null;
     _foreground = null;
     _cancelOutputSubscriptions();
   }
