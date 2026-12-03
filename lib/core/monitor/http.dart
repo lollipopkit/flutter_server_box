@@ -9,6 +9,8 @@ import 'package:fl_pi_llm/fl_pi_llm.dart' show LlmPermissionMode, LlmPermissions
 import 'package:meta/meta.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/service/monitor_login_devices.dart';
+import 'package:server_box/core/tailscale/errors.dart';
+import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/core/utils/cert_fingerprint.dart';
 import 'package:server_box/core/utils/secure_endpoint.dart';
 import 'package:server_box/data/model/app/error.dart';
@@ -24,6 +26,8 @@ import 'package:server_box/data/model/server/monitor/monitor_overview.dart';
 import 'package:server_box/data/model/server/monitor/monitor_push.dart';
 import 'package:server_box/data/model/server/monitor/monitor_settings.dart';
 import 'package:server_box/data/model/server/monitor/monitor_stack.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/bmc.dart' show certPinAccepts;
 import 'package:server_box/src/rust/api/protocol.dart';
 
@@ -241,24 +245,50 @@ class MonitorHttpClient {
     if (uri == null || uri.host.isEmpty) return;
     _probing = true;
     try {
-      // Held as the raw socket, so a handshake that never completes can be
-      // ended here rather than left open: the secure layer is put on this
-      // same object, and closing it is what aborts the handshake.
-      final raw = await RawSocket.connect(uri.host, uri.port, timeout: _probeTimeout);
-      _probeSocket = raw;
-      try {
-        if (uri.isScheme('https')) {
-          final secure = await RawSecureSocket.secure(
-            raw,
-            host: uri.host,
-            onBadCertificate: (cert) =>
-                certPinAccepts(pin: monitor.certSha256, der: cert.der),
-          ).timeout(_probeTimeout);
-          await secure.close();
+      final tsAccount = _resolveTailscaleAccount();
+      if (tsAccount != null) {
+        final port = uri.hasPort
+            ? uri.port
+            : (uri.isScheme('https') ? 443 : 80);
+        final sock = await TailscaleManager.shared.connectSocket(
+          tsAccount,
+          uri.host,
+          port,
+          timeout: _probeTimeout,
+        );
+        try {
+          if (uri.isScheme('https')) {
+            final secure = await SecureSocket.secure(
+              sock,
+              host: uri.host,
+              onBadCertificate: (cert) =>
+                  certPinAccepts(pin: monitor.certSha256, der: cert.der),
+            ).timeout(_probeTimeout);
+            await secure.close();
+          }
+        } finally {
+          sock.destroy();
         }
-      } finally {
-        _probeSocket = null;
-        await raw.close();
+      } else {
+        // Held as the raw socket, so a handshake that never completes can be
+        // ended here rather than left open: the secure layer is put on this
+        // same object, and closing it is what aborts the handshake.
+        final raw = await RawSocket.connect(uri.host, uri.port, timeout: _probeTimeout);
+        _probeSocket = raw;
+        try {
+          if (uri.isScheme('https')) {
+            final secure = await RawSecureSocket.secure(
+              raw,
+              host: uri.host,
+              onBadCertificate: (cert) =>
+                  certPinAccepts(pin: monitor.certSha256, der: cert.der),
+            ).timeout(_probeTimeout);
+            await secure.close();
+          }
+        } finally {
+          _probeSocket = null;
+          await raw.close();
+        }
       }
       if (_disposed || _route == 0) return;
       Loggers.app.info('Monitor reachable again at ${_addrAt(0)}');
@@ -280,16 +310,45 @@ class MonitorHttpClient {
   /// and requests failing together all read it.
   X509Certificate? _refusedCert;
 
+  TailscaleAccount? _resolveTailscaleAccount() {
+    final id = monitor.tailscaleAccountId?.trim();
+    if (id == null || id.isEmpty) return null;
+    final account = Stores.tailscaleAccount.fetchOne(id);
+    if (account == null) {
+      throw TailscaleErr(
+        type: TailscaleErrType.accountNotFound,
+        message: 'Tailscale account not found: $id',
+      );
+    }
+    return account;
+  }
+
   /// Trusts what the system trusts, and otherwise only the certificate
   /// [MonitorHttpCredential.certSha256] names — an agent's own self-signed
   /// one, accepted by the user once (`sbm_redfish`'s `cert_pin_accepts`).
   HttpClient _httpClient() {
-    return HttpClient()
+    final client = HttpClient()
       ..badCertificateCallback = (cert, _, _) {
         if (certPinAccepts(pin: monitor.certSha256, der: cert.der)) return true;
         _refusedCert = cert;
         return false;
       };
+    final tsId = monitor.tailscaleAccountId?.trim();
+    if (tsId != null && tsId.isNotEmpty) {
+      client.connectionFactory = (uri, proxyHost, proxyPort) async {
+        final account = _resolveTailscaleAccount()!;
+        final port = uri.hasPort
+            ? uri.port
+            : (uri.isScheme('https') ? 443 : 80);
+        return TailscaleManager.shared.startConnect(
+          account,
+          uri.host,
+          port,
+          timeout: _connectTimeout,
+        );
+      };
+    }
+    return client;
   }
 
   /// [cause] as the certificate refusal it is, when the handshake refused one.

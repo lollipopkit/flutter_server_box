@@ -3,12 +3,14 @@ import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/identities.dart';
 import 'package:server_box/core/ssh/jump_chain.dart';
 import 'package:server_box/core/ssh/key_unlock.dart';
+import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/stores.dart';
 
 /// One end of a transfer: somewhere files live, and a path in it.
@@ -210,10 +212,22 @@ class SshTransferCreds {
       if (proxy != null) collectedProxies[id] = proxy;
     }
 
+    final collectedTailscales = <String, TailscaleAccount>{};
+    void collectTailscale(String? accountId) {
+      final id = accountId?.trim();
+      if (id == null || id.isEmpty || collectedTailscales.containsKey(id)) {
+        return;
+      }
+      final account = Stores.tailscaleAccount.fetchOne(id);
+      if (account != null) collectedTailscales[id] = account;
+    }
+
     collectProxy(ssh?.proxyId);
+    collectTailscale(ssh?.tailscaleAccountId);
     for (final jump in jumpSpisById?.values ?? const <Spi>[]) {
       final jumpSsh = jump.ssh;
       collectProxy(jumpSsh?.proxyId);
+      collectTailscale(jumpSsh?.tailscaleAccountId);
       final jumpKeyRefs = jumpSsh?.keyRefs ?? const <String>[];
       if (jumpKeyRefs.isEmpty ||
           jumpKeyRefs.every(privateKeysByKeyId!.containsKey)) {
@@ -224,6 +238,9 @@ class SshTransferCreds {
 
     if (jumpSpisById != null && jumpSpisById!.isEmpty) jumpSpisById = null;
     if (collectedProxies.isNotEmpty) proxiesById = collectedProxies;
+    if (collectedTailscales.isNotEmpty) {
+      tailscaleAccountsById = collectedTailscales;
+    }
     if (privateKeysByKeyId != null && privateKeysByKeyId!.isEmpty) {
       privateKeysByKeyId = null;
     }
@@ -250,6 +267,8 @@ class SshTransferCreds {
   final Spi spi;
   Map<String, Spi>? jumpSpisById;
   Map<String, SshProxy>? proxiesById;
+  Map<String, TailscaleAccount>? tailscaleAccountsById;
+  String? tailscaleStateRoot;
   Map<String, String>? privateKeysByKeyId;
 
   Map<String, String>? knownHostFingerprints;
@@ -266,6 +285,9 @@ class SshTransferCreds {
   /// Awaited once, where the transfer starts. A key already opened this run
   /// costs nothing here.
   Future<void> unlockKeys() async {
+    if (tailscaleAccountsById != null && tailscaleAccountsById!.isNotEmpty) {
+      tailscaleStateRoot ??= await TailscaleManager.shared.stateRootDir();
+    }
     final keys = privateKeysByKeyId;
     if (keys == null) return;
     final total = keys.length;

@@ -11,6 +11,7 @@ import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
+import 'package:server_box/data/store/migrations/m047_tailscale_account.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/ssh_proxy.dart';
@@ -38,6 +39,11 @@ Future<void> _v46() async {
   await createTables(SqliteDb.instance);
   final db = SqliteDb.instance;
   db.execute('PRAGMA foreign_keys = OFF;');
+  db.execute('DROP INDEX IF EXISTS idx_server_ssh_tailscale;');
+  db.execute('DROP INDEX IF EXISTS idx_server_monitor_tailscale;');
+  db.execute('ALTER TABLE server DROP COLUMN ssh_tailscale_account_id;');
+  db.execute('ALTER TABLE server DROP COLUMN monitor_tailscale_account_id;');
+  db.execute('DROP TABLE tailscale_account;');
   db.execute('DROP INDEX IF EXISTS idx_server_ssh_proxy;');
   db.execute('ALTER TABLE server DROP COLUMN ssh_proxy_id;');
   db.execute('DROP TABLE ssh_proxy;');
@@ -52,11 +58,10 @@ void main() {
     await SqliteDb.close();
   });
 
-  test('is registered once, from 46, as the latest migration', () {
+  test('is registered once, from 46', () {
     expect(const SshProxyMigration().from, 46);
     expect(const SshProxyMigration().olderBuildsRead, isFalse);
     expect(kSchemaMigrations.whereType<SshProxyMigration>(), hasLength(1));
-    expect(kSchemaMigrations.last.from, SchemaVersion.current - 1);
   });
 
   test('creates the same table and server column shape as a fresh database', () async {
@@ -82,6 +87,7 @@ void main() {
   test('allows storing proxies and linking servers after migration', () async {
     await _v46();
     await const SshProxyMigration().apply();
+    await const TailscaleAccountMigration().apply();
 
     final proxyStore = SshProxyStore();
     const proxy = SshProxy(

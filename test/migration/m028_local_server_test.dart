@@ -18,6 +18,7 @@ import 'package:server_box/data/store/migrations/m041_ssh_control_path.dart';
 import 'package:server_box/data/store/migrations/m042_monitor_fallback_addr.dart';
 import 'package:server_box/data/store/migrations/m045_ssh_mosh.dart';
 import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
+import 'package:server_box/data/store/migrations/m047_tailscale_account.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -214,6 +215,7 @@ void main() {
     await const MonitorFallbackAddrMigration().apply();
     await const SshMoshMigration().apply();
     await const SshProxyMigration().apply();
+    await const TailscaleAccountMigration().apply();
 
     final store = ServerStore();
     store.put(

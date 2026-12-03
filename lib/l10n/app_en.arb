@@ -9718,5 +9718,35 @@
       }
     }
   },
-  "tagAllHidden": "All tags are hidden"
+  "tagAllHidden": "All tags are hidden",
+  "tailscaleAccount": "Tailscale Account",
+  "tailscaleAccounts": "Tailscale",
+  "tailscaleAuthMode": "Authentication",
+  "tailscaleAuthInteractive": "Interactive sign-in",
+  "tailscaleAuthKey": "Auth key",
+  "tailscaleControlUrl": "Control server URL",
+  "tailscaleHostname": "Node hostname",
+  "tailscaleEphemeral": "Ephemeral node",
+  "tailscaleSession": "Session",
+  "tailscaleSignIn": "Sign in",
+  "tailscaleConnect": "Connect",
+  "tailscaleDisconnect": "Disconnect",
+  "tailscaleLogout": "Log out",
+  "tailscaleLogoutConfirm": "Log out this device from the tailnet and clear its local Tailscale node state?",
+  "tailscaleStateConnected": "Connected",
+  "tailscaleStateConnecting": "Connecting",
+  "tailscaleStateNeedsLogin": "Sign-in required",
+  "tailscaleStateNeedsApproval": "Approval required",
+  "tailscaleStateDisconnected": "Disconnected",
+  "tailscaleUnavailable": "Userspace Tailscale is not available in this build.",
+  "tailscaleAccountSharedTip": "Editing this account affects every server bound to it.",
+  "tailscaleAccountInUse": "{count, plural, =1{1 server uses it. Its Tailscale binding will be cleared.} other{{count} servers use it. Their Tailscale bindings will be cleared.}}",
+  "@tailscaleAccountInUse": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "sshTailscaleConflict": "Tailscale cannot be combined with jump server, proxy, or ProxyCommand."
 }

@@ -25,6 +25,7 @@ import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 
 import '../helpers/rust_lib_helper.dart';
 import '../helpers/test_db.dart';
@@ -534,6 +535,9 @@ void main() {
       }
       if (!getIt.isRegistered<SshProxyStore>()) {
         getIt.registerSingleton<SshProxyStore>(SshProxyStore());
+      }
+      if (!getIt.isRegistered<TailscaleAccountStore>()) {
+        getIt.registerSingleton<TailscaleAccountStore>(TailscaleAccountStore());
       }
       await Stores.setting.init();
       Stores.server.dropCache();

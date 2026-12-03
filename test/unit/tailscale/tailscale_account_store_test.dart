@@ -1,0 +1,367 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/tailscale/engine.dart';
+import 'package:server_box/core/tailscale/errors.dart';
+import 'package:server_box/core/tailscale/manager.dart';
+import 'package:server_box/core/tailscale/socket.dart';
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/entity_store.dart';
+import 'package:server_box/data/store/server.dart';
+import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
+
+import '../../helpers/test_db.dart';
+
+final class _FakeConn implements TailscaleConn {
+  final _in = StreamController<Uint8List>();
+  final _done = Completer<void>();
+  final written = <Uint8List>[];
+  bool closed = false;
+
+  void pushFromRemote(List<int> data) {
+    if (!_in.isClosed) _in.add(Uint8List.fromList(data));
+  }
+
+  @override
+  Stream<Uint8List> get stream => _in.stream;
+
+  @override
+  Future<void> write(Uint8List data) async {
+    written.add(Uint8List.fromList(data));
+  }
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  Future<void> close() async {
+    destroy();
+  }
+
+  @override
+  void destroy() {
+    if (closed) return;
+    closed = true;
+    if (!_in.isClosed) unawaited(_in.close());
+    if (!_done.isCompleted) _done.complete();
+  }
+
+  @override
+  Future<void> get done => _done.future;
+}
+
+final class _FakeTailscaleEngine implements TailscaleEngine {
+  var _nextHandle = 1;
+  final openedByAccount = <String, int>{};
+  final stateDirsByHandle = <int, String>{};
+  final stateByHandle = <int, TailscaleNodeState>{};
+  final dialedTargets = <(int handle, String host, int port)>[];
+  final closedHandles = <int>[];
+  final loggedOutHandles = <int>[];
+  _FakeConn Function(int handle, String host, int port)? onDial;
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  Future<int> openNode({
+    required TailscaleAccount account,
+    required String stateDir,
+    required String defaultHostname,
+  }) async {
+    final existing = openedByAccount[account.id];
+    if (existing != null) return existing;
+    final h = _nextHandle++;
+    openedByAccount[account.id] = h;
+    stateDirsByHandle[h] = stateDir;
+    stateByHandle[h] = TailscaleNodeState(
+      state: account.authMode == TailscaleAuthMode.authKey
+          ? TailscaleBackendState.running
+          : TailscaleBackendState.needsLogin,
+      ips: account.authMode == TailscaleAuthMode.authKey
+          ? const ['100.64.0.2']
+          : const [],
+    );
+    return h;
+  }
+
+  @override
+  int lookupNode(String accountId) => openedByAccount[accountId] ?? 0;
+
+  @override
+  Future<void> startNode(int handle) async {}
+
+  @override
+  Future<void> startLoginInteractive(int handle) async {
+    stateByHandle[handle] = const TailscaleNodeState(
+      state: TailscaleBackendState.needsLogin,
+      authUrl: 'https://login.tailscale.com/a/fake-token',
+    );
+  }
+
+  @override
+  Future<void> waitUp(int handle, Duration timeout) async {
+    final st = stateByHandle[handle];
+    if (st?.state == TailscaleBackendState.needsLogin) {
+      throw TailscaleErr(
+        type: TailscaleErrType.authRequired,
+        message: 'Sign in required',
+        authUrl: st?.authUrl,
+      );
+    }
+  }
+
+  @override
+  Future<TailscaleNodeState> getState(int handle) async =>
+      stateByHandle[handle] ?? const TailscaleNodeState();
+
+  @override
+  Future<String> statusJson(int handle, Duration timeout) async =>
+      jsonEncode({
+        'BackendState': 'Running',
+        'Peer': {},
+      });
+
+  @override
+  Future<TailscaleConn> dialTcp(
+    int handle,
+    String host,
+    int port,
+    Duration timeout,
+  ) async {
+    dialedTargets.add((handle, host, port));
+    return onDial?.call(handle, host, port) ?? _FakeConn();
+  }
+
+  @override
+  Future<void> logoutNode(int handle, Duration timeout) async {
+    loggedOutHandles.add(handle);
+    await closeNode(handle);
+  }
+
+  @override
+  Future<void> closeNode(int handle) async {
+    closedHandles.add(handle);
+    openedByAccount.removeWhere((_, v) => v == handle);
+    stateByHandle.remove(handle);
+  }
+}
+
+void main() {
+  setUp(() async {
+    await openTestDb();
+    if (!getIt.isRegistered<ServerStore>()) {
+      getIt.registerSingleton<ServerStore>(ServerStore());
+    }
+    if (!getIt.isRegistered<TailscaleAccountStore>()) {
+      getIt.registerSingleton<TailscaleAccountStore>(TailscaleAccountStore());
+    }
+  });
+
+  tearDown(closeTestDb);
+
+  test('TailscaleAccount model validates control URL, hostname, and auth key', () {
+    const validInteractive = TailscaleAccount(
+      id: 'a1',
+      name: 'Personal',
+      hostname: 'my-mac',
+    );
+    expect(validInteractive.isComplete, isTrue);
+    expect(validInteractive.controlHostLabel, 'tailscale.com');
+    expect(validInteractive.label, 'tailscale.com · my-mac');
+
+    const headscaleAuthKey = TailscaleAccount(
+      id: 'a2',
+      name: 'Homelab',
+      controlUrl: 'https://hs.example.com:8443',
+      authMode: TailscaleAuthMode.authKey,
+      authKey: 'tskey-auth-123',
+      ephemeral: true,
+    );
+    expect(headscaleAuthKey.isComplete, isTrue);
+    expect(headscaleAuthKey.controlHostLabel, 'hs.example.com:8443');
+    expect(headscaleAuthKey.toString(), isNot(contains('tskey-auth-123')));
+
+    const missingKey = TailscaleAccount(
+      id: 'a3',
+      name: 'Missing Key',
+      authMode: TailscaleAuthMode.authKey,
+    );
+    expect(missingKey.isComplete, isFalse);
+
+    expect(TailscaleAccount.isValidControlUrl('ftp://invalid'), isFalse);
+    expect(TailscaleAccount.isValidControlUrl('https://hs.example.com'), isTrue);
+    expect(TailscaleAccount.isValidHostname('bad host!'), isFalse);
+    expect(TailscaleAccount.isValidHostname('serverbox-phone'), isTrue);
+  });
+
+  test('Spi.validate rejects combining Tailscale with jump, proxy, or ProxyCommand', () {
+    const ok = Spi(
+      id: 's1',
+      name: 'ts',
+      ssh: SshCredential(ip: '100.64.0.1', tailscaleAccountId: 'a1'),
+    );
+    expect(ok.validate(), isNull);
+    expect(ok.ssh!.canUseMosh, isFalse);
+
+    const conflictJump = Spi(
+      id: 's2',
+      name: 'ts-jump',
+      ssh: SshCredential(
+        ip: '100.64.0.1',
+        tailscaleAccountId: 'a1',
+        jumpIds: ['j1'],
+      ),
+    );
+    expect(conflictJump.validate(), SpiValidationError.sshTailscaleConflict);
+
+    const conflictProxy = Spi(
+      id: 's3',
+      name: 'ts-proxy',
+      ssh: SshCredential(
+        ip: '100.64.0.1',
+        tailscaleAccountId: 'a1',
+        proxyId: 'p1',
+      ),
+    );
+    expect(conflictProxy.validate(), SpiValidationError.sshProxyConflict);
+
+    const conflictCmd = Spi(
+      id: 's4',
+      name: 'ts-cmd',
+      ssh: SshCredential(
+        ip: '100.64.0.1',
+        tailscaleAccountId: 'a1',
+        proxyCommand: 'nc %h %p',
+      ),
+    );
+    expect(conflictCmd.validate(), SpiValidationError.sshTailscaleConflict);
+  });
+
+  test('TailscaleAccountStore enforces unique names and tracks SSH + Monitor usage', () {
+    const a1 = TailscaleAccount(id: 'a1', name: 'Work');
+    const dup = TailscaleAccount(id: 'a2', name: 'Work');
+    Stores.tailscaleAccount.put(a1);
+    expect(() => Stores.tailscaleAccount.put(dup), throwsA(isA<DuplicateNameException>()));
+
+    Stores.server.put(
+      const Spi(
+        id: 's1',
+        name: 'App',
+        ssh: SshCredential(ip: '100.64.0.1', tailscaleAccountId: 'a1'),
+        monitorHttp: MonitorHttpCredential(
+          addr: 'https://100.64.0.1:3770',
+          tailscaleAccountId: 'a1',
+        ),
+      ),
+    );
+    expect(Stores.tailscaleAccount.serversUsing('a1'), 1);
+
+    Stores.tailscaleAccount.deleteById('a1');
+    Stores.server.invalidate();
+    final updated = Stores.server.fetchOneRaw('s1')!;
+    expect(updated.ssh?.tailscaleAccountId, isNull);
+    expect(updated.monitorHttp?.tailscaleAccountId, isNull);
+  });
+
+  test('TailscaleManager runs multiple accounts side by side with isolated state dirs', () async {
+    final tmp = await Directory.systemTemp.createTemp('ts-mgr-test-');
+    addTearDown(() => tmp.delete(recursive: true));
+
+    final engine = _FakeTailscaleEngine();
+    final mgr = TailscaleManager(
+      engine: engine,
+      stateRootResolver: () async => tmp.path,
+      defaultHostnameResolver: () => 'test-device',
+    );
+
+    const accA = TailscaleAccount(
+      id: 'acc-a',
+      name: 'Work',
+      authMode: TailscaleAuthMode.authKey,
+      authKey: 'tskey-auth-a',
+    );
+    const accB = TailscaleAccount(
+      id: 'acc-b',
+      name: 'Personal',
+      authMode: TailscaleAuthMode.interactive,
+    );
+
+    final sockA = await mgr.connectSsh(accA, '100.64.0.10', 22);
+    expect(sockA.accountLabel, 'Work');
+    expect(engine.dialedTargets, hasLength(1));
+
+    final loginState = await mgr.startInteractiveLogin(accB);
+    expect(loginState.needsLogin, isTrue);
+    expect(loginState.authUrl, 'https://login.tailscale.com/a/fake-token');
+
+    final hA = engine.lookupNode('acc-a');
+    final hB = engine.lookupNode('acc-b');
+    expect(hA, isNot(equals(hB)));
+    expect(engine.stateDirsByHandle[hA], isNot(equals(engine.stateDirsByHandle[hB])));
+
+    await sockA.close();
+    await mgr.onAccountDeleted(accA);
+    expect(engine.closedHandles, contains(hA));
+    expect(engine.lookupNode('acc-a'), 0);
+    expect(engine.lookupNode('acc-b'), hB);
+    await mgr.closeAll();
+  });
+
+  test('bridgeTailscaleConnToSocket relays bytes bidirectionally over loopback', () async {
+    final fakeConn = _FakeConn();
+    final socket = await bridgeTailscaleConnToSocket(fakeConn);
+    addTearDown(socket.destroy);
+
+    final received = Completer<String>();
+    socket.listen((chunk) {
+      if (!received.isCompleted) received.complete(utf8.decode(chunk));
+    });
+
+    socket.add(utf8.encode('ping'));
+    await socket.flush();
+    fakeConn.pushFromRemote(utf8.encode('pong'));
+
+    expect(await received.future.timeout(const Duration(seconds: 2)), 'pong');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(
+      fakeConn.written.map(utf8.decode).join(),
+      contains('ping'),
+    );
+  });
+
+  test('NativeTailscaleEngine loads bundled C ABI and opens/closes a node cleanly', () async {
+    final engine = NativeTailscaleEngine();
+    if (!engine.isAvailable) {
+      markTestSkipped('serverbox_tsnet native asset not bundled in this build');
+      return;
+    }
+    final tmp = await Directory.systemTemp.createTemp('ts-ffi-smoke-');
+    addTearDown(() => tmp.delete(recursive: true));
+
+    expect(engine.lookupNode('nonexistent-account'), 0);
+    const acc = TailscaleAccount(
+      id: 'ffi-smoke-acc',
+      name: 'FFI Smoke',
+      hostname: 'serverbox-test',
+    );
+    final handle = await engine.openNode(
+      account: acc,
+      stateDir: tmp.path,
+      defaultHostname: 'serverbox-test',
+    );
+    expect(handle, greaterThan(0));
+    expect(engine.lookupNode(acc.id), handle);
+    final state = await engine.getState(handle);
+    expect(state.state, TailscaleBackendState.noState);
+    await engine.closeNode(handle);
+    expect(engine.lookupNode(acc.id), 0);
+  });
+}

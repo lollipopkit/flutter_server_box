@@ -10,10 +10,12 @@ import 'package:server_box/core/sync/category.dart';
 import 'package:server_box/core/sync/failure.dart';
 import 'package:server_box/core/sync/sync.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
@@ -219,11 +221,24 @@ void main() {
         pwd: 'proxy-secret',
       ),
     );
+    Stores.tailscaleAccount.put(
+      const TailscaleAccount(
+        id: 'ts-bak-auth',
+        name: 'corp-tailnet',
+        controlUrl: 'https://headscale.example.com',
+        authMode: TailscaleAuthMode.authKey,
+        authKey: 'tskey-auth-secret-123',
+      ),
+    );
     Stores.server.put(
       const Spi(
         id: 's-bak-proxy',
         name: 'bak-proxy-srv',
         ssh: SshCredential(ip: '10.0.0.2', proxyId: 'p-bak-auth'),
+        monitorHttp: MonitorHttpCredential(
+          addr: 'https://100.64.0.9:3770',
+          tailscaleAccountId: 'ts-bak-auth',
+        ),
       ),
     );
     final plain = await BackupV2.backup('plain.json', null);
@@ -235,9 +250,19 @@ void main() {
     expect(plainProxy['port'], 1080);
     expect(plainProxy['user'], isNull);
     expect(plainProxy['pwd'], isNull);
+    final plainTs =
+        unencrypted.tailscaleAccounts['ts-bak-auth'] as Map<String, dynamic>;
+    expect(plainTs['name'], 'corp-tailnet');
+    expect(plainTs['controlUrl'], 'https://headscale.example.com');
+    expect(plainTs['authKey'], isNull);
     expect(
       ((unencrypted.spis['s-bak-proxy'] as Map)['ssh'] as Map)['proxyId'],
       'p-bak-auth',
+    );
+    expect(
+      ((unencrypted.spis['s-bak-proxy'] as Map)['monitorHttp']
+          as Map)['tailscaleAccountId'],
+      'ts-bak-auth',
     );
 
     final sealed = await BackupV2.backup('sealed.age', 'remote-password');
@@ -250,9 +275,15 @@ void main() {
     final sealedProxy = opened.sshProxies['p-bak-auth'] as Map<String, dynamic>;
     expect(sealedProxy['user'], 'alice');
     expect(sealedProxy['pwd'], 'proxy-secret');
+    final sealedTs =
+        opened.tailscaleAccounts['ts-bak-auth'] as Map<String, dynamic>;
+    expect(sealedTs['authKey'], 'tskey-auth-secret-123');
     final syncedProxy = fromSync.sshProxies['p-bak-auth'] as Map<String, dynamic>;
     expect(syncedProxy['user'], 'alice');
     expect(syncedProxy['pwd'], 'proxy-secret');
+    final syncedTs =
+        fromSync.tailscaleAccounts['ts-bak-auth'] as Map<String, dynamic>;
+    expect(syncedTs['authKey'], 'tskey-auth-secret-123');
 
     // Nor carried into one from another device's.
     final carried = await BackupV2.backup('carried.json', null, only: {SyncCategory.ai}, carry: opened);
@@ -262,6 +293,56 @@ void main() {
     expect(carriedProxy['host'], 'proxy.example.com');
     expect(carriedProxy['user'], isNull);
     expect(carriedProxy['pwd'], isNull);
+    final carriedTs =
+        clear.tailscaleAccounts['ts-bak-auth'] as Map<String, dynamic>;
+    expect(carriedTs['name'], 'corp-tailnet');
+    expect(carriedTs['authKey'], isNull);
+  });
+
+  test('Tailscale accounts and linked server routes sync across devices', () async {
+    Stores.tailscaleAccount.put(
+      const TailscaleAccount(
+        id: 'ts-sync-1',
+        name: 'work-tailnet',
+        controlUrl: 'https://hs.work.example',
+        hostname: 'serverbox-work',
+        authMode: TailscaleAuthMode.authKey,
+        authKey: 'tskey-auth-work',
+        ephemeral: true,
+      ),
+    );
+    Stores.server.put(
+      const Spi(
+        id: 'srv-ts-1',
+        name: 'work-box',
+        ssh: SshCredential(
+          ip: '100.64.0.10',
+          pwd: 'pw',
+          tailscaleAccountId: 'ts-sync-1',
+        ),
+        monitorHttp: MonitorHttpCredential(
+          addr: 'https://100.64.0.10:3770',
+          tailscaleAccountId: 'ts-sync-1',
+        ),
+      ),
+    );
+    await write('remote.json');
+    await becomeAnotherDevice();
+
+    await bakSync.sync(throttleMilli: 0, rs: _FileRemote(remote));
+
+    final restoredAccount = Stores.tailscaleAccount.fetchOne('ts-sync-1');
+    expect(restoredAccount, isNotNull);
+    expect(restoredAccount!.name, 'work-tailnet');
+    expect(restoredAccount.controlUrl, 'https://hs.work.example');
+    expect(restoredAccount.hostname, 'serverbox-work');
+    expect(restoredAccount.authKey, 'tskey-auth-work');
+    expect(restoredAccount.ephemeral, isTrue);
+
+    final restoredServer = Stores.server.fetchOneRaw('srv-ts-1');
+    expect(restoredServer, isNotNull);
+    expect(restoredServer!.ssh!.tailscaleAccountId, 'ts-sync-1');
+    expect(restoredServer.monitorHttp!.tailscaleAccountId, 'ts-sync-1');
   });
 
   test('a sync nobody waits for handles its own network failure', () async {
