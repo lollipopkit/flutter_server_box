@@ -32,9 +32,93 @@ void main() {
       expect(const LocalFileRef('/a/b').child('c.txt').path, '/a/b/c.txt');
     });
 
+    test('a root or a trailing slash joins without doubling', () {
+      expect(const LocalFileRef('/').child('a').path, '/a');
+      expect(const LocalFileRef('/a/').child('b').path, '/a/b');
+      expect(const LocalFileRef('/a///').child('b').path, '/a/b');
+      if (Platform.isWindows) {
+        expect(const LocalFileRef(r'C:\').child('a').path, 'C:/a');
+      }
+    });
+
+    test('duplicate and trailing slashes do not make two places', () {
+      expect(const LocalFileRef('/a//b') == const LocalFileRef('/a/b'), isTrue);
+      expect(const LocalFileRef('/a/b/') == const LocalFileRef('/a/b'), isTrue);
+      expect(
+        const LocalFileRef('/a/b/').hashCode,
+        const LocalFileRef('/a/b').hashCode,
+      );
+    });
+
     test('two ends are the same place only when both halves match', () {
       expect(const LocalFileRef('/a/b') == const LocalFileRef('/a/b'), isTrue);
       expect(const LocalFileRef('/a/b') == const LocalFileRef('/a/c'), isFalse);
+    });
+
+    test('backslash normalization applies only on Windows', () {
+      // Windows: backslashes fold to forward slashes, duplicate/trailing
+      // slashes collapse.
+      expect(normalizeLocalPath(r'C:\a\b', windows: true), 'C:/a/b');
+      expect(normalizeLocalPath(r'C:\', windows: true), 'C:');
+      expect(normalizeLocalPath(r'C:\\a\\b\\', windows: true), 'C:/a/b');
+      expect(normalizeLocalPath('/', windows: true), '/');
+
+      // POSIX: backslashes are valid filename characters and stay untouched,
+      // while duplicate/trailing forward slashes still normalize.
+      expect(normalizeLocalPath(r'/a\b', windows: false), r'/a\b');
+      expect(normalizeLocalPath(r'/a\b/', windows: false), r'/a\b');
+      expect(normalizeLocalPath(r'/a\\b//c/', windows: false), r'/a\\b/c');
+      expect(normalizeLocalPath('/', windows: false), '/');
+
+      if (Platform.isWindows) {
+        expect(
+          const LocalFileRef(r'C:\a\b') == const LocalFileRef('C:/a/b'),
+          isTrue,
+        );
+        expect(
+          const LocalFileRef(r'C:\a\b').hashCode,
+          const LocalFileRef('C:/a/b').hashCode,
+        );
+        expect(const LocalFileRef(r'C:\a\b').name, 'b');
+      } else {
+        expect(
+          const LocalFileRef(r'/tmp/a\b') == const LocalFileRef('/tmp/a/b'),
+          isFalse,
+        );
+        expect(
+          const LocalFileRef(r'/tmp/a\b').child('c').path,
+          r'/tmp/a\b/c',
+        );
+        expect(const LocalFileRef(r'/tmp/a\b').name, r'a\b');
+      }
+    });
+
+    test('remote refs join root and trailing slashes without doubling', () {
+      final monitor = MonitorFileRef.forServer(
+        const Spi(
+          name: 'agent',
+          id: 'agent',
+          monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.3:3770'),
+        ),
+        '/',
+      );
+      expect(monitor.child('etc').path, '/etc');
+      expect(
+        MonitorFileRef(
+          spi: monitor.spi,
+          monitor: monitor.monitor,
+          path: '/var///',
+        ).child('log').path,
+        '/var/log',
+      );
+      expect(
+        MonitorFileRef(
+          spi: monitor.spi,
+          monitor: monitor.monitor,
+          path: r'/tmp/a\b',
+        ).name,
+        r'a\b',
+      );
     });
   });
 
