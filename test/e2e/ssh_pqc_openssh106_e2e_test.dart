@@ -379,6 +379,6 @@ exec /usr/local/sbin/sshd -D -e -f /tmp/ssh/sshd_config
     },
     skip: hasDockerImage
         ? null
-        : 'Docker image $_imageName not available locally',
+        : 'Docker image $_imageName not available locally (run scripts/ssh-pqc-e2e.sh)',
   );
 }

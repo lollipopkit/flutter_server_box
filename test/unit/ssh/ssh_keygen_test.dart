@@ -225,6 +225,13 @@ void main() {
       }
     });
   });
+
+  test('generateSshKeyPair rejects mldsa44Ed25519 directly', () {
+    expect(
+      () => generateSshKeyPair([SshKeyAlgorithm.mldsa44Ed25519.name, '', '']),
+      throwsUnsupportedError,
+    );
+  });
 }
 
 String? _whichSshKeygen() {

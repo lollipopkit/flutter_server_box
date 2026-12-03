@@ -69,17 +69,21 @@ Future<GeneratedSshKey> generateSshKey({
   // (`bcrypt_pbkdf`) is offloaded to a worker isolate so UI frames stay smooth.
   if (algorithm == SshKeyAlgorithm.mldsa44Ed25519) {
     final pair = OpenSSHMldsa44Ed25519KeyPair.generate(comment: comment);
-    final pubLine = publicKeyLine(pair, comment);
-    if (passphrase == null || passphrase.isEmpty) {
-      return GeneratedSshKey(privatePem: pair.toPem(), publicLine: pubLine);
+    try {
+      final pubLine = publicKeyLine(pair, comment);
+      if (passphrase == null || passphrase.isEmpty) {
+        return GeneratedSshKey(privatePem: pair.toPem(), publicLine: pubLine);
+      }
+      final encryptedPem = await compute(_encryptMldsa44Ed25519Pem, (
+        pair.publicKey,
+        pair.privateKey,
+        comment,
+        passphrase,
+      ));
+      return GeneratedSshKey(privatePem: encryptedPem, publicLine: pubLine);
+    } finally {
+      pair.privateKey.fillRange(0, pair.privateKey.length, 0);
     }
-    final encryptedPem = await compute(_encryptMldsa44Ed25519Pem, (
-      pair.publicKey,
-      pair.privateKey,
-      comment,
-      passphrase,
-    ));
-    return GeneratedSshKey(privatePem: encryptedPem, publicLine: pubLine);
   }
   final result = await compute(generateSshKeyPair, [
     algorithm.name,
@@ -104,8 +108,10 @@ List<String> generateSshKeyPair(List<String> args) {
 
   final pair = switch (algorithm) {
     SshKeyAlgorithm.ed25519 => _ed25519(comment),
-    SshKeyAlgorithm.mldsa44Ed25519 =>
-      OpenSSHMldsa44Ed25519KeyPair.generate(comment: comment),
+    SshKeyAlgorithm.mldsa44Ed25519 => throw UnsupportedError(
+      'mldsa44Ed25519 requires the native SSHCryptoBackend on the calling '
+      'isolate; call generateSshKey instead of generateSshKeyPair',
+    ),
     SshKeyAlgorithm.ecdsaP256 => _ecdsaP256(comment),
     SshKeyAlgorithm.rsa2048 => _rsa(2048, comment),
     SshKeyAlgorithm.rsa4096 => _rsa(4096, comment),
