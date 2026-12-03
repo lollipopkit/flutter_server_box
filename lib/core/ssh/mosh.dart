@@ -553,6 +553,13 @@ class MoshShellSession implements ShellSession {
     } catch (e) {
       if (_closed) return;
       final msg = redactMoshSecrets(e.toString());
+      // The run loop lags the close request by one select round, so a key
+      // pressed while the shell is exiting lands here with the bridge's
+      // "session closed" while _closed is still false. That is the shell
+      // ending, not a failure — the same answer the _closed check above
+      // gives a moment later, and saying anything else toasts an error at
+      // the user for a session they saw exit normally.
+      if (msg.toLowerCase().contains('session closed')) return;
       final lower = msg.toLowerCase();
       final err = MoshException(
         lower.contains('buffer') || lower.contains('limit')
