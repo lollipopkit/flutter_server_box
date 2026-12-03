@@ -623,6 +623,13 @@ extension _Edit on _SftpPageState {
     if (size == null || !mounted) return;
     if (!fitsEditor(entry.name, size)) return;
 
+    // When the file was last touched, as the listing said it — the one fact
+    // the save-back can compare against what the server now says, so an edit
+    // opened on a file that somebody changed meanwhile is not overwritten
+    // silently. The monitor's editor path has had exactly this check since it
+    // was written; this path is the default one and had none.
+    final openedMtime = entry.modified;
+
     final localPath = serverLocalPath(_spi.id, remotePath);
     if (!await _fetch(
       remotePath,
@@ -638,7 +645,8 @@ extension _Edit on _SftpPageState {
       context,
       args: fileEditorArgs(
         path: localPath,
-        onSave: (_) => _saveBack(handle, localPath, remotePath, useSudo),
+        onSave: (_) =>
+            _saveBack(handle, localPath, remotePath, useSudo, openedMtime),
       ),
     );
   }
@@ -736,8 +744,32 @@ extension _Edit on _SftpPageState {
     FileBrowserHandle handle,
     String localPath,
     String remotePath,
-    bool useSudo,
-  ) async {
+    bool useSudo, [
+    DateTime? openedMtime,
+  ]) async {
+    // What the server says now, against what it said when the edit opened: a
+    // different mtime is somebody else's write between the two moments, and
+    // the editor's buffer would replace it without this ever being said.
+    // Asked whether to go ahead rather than refused outright — the user may
+    // have seen the change and want their version anyway — and the answer is
+    // only as good as the server's own stat, so a stat that cannot be had
+    // writes as before rather than blocking an edit it knows nothing about.
+    if (openedMtime != null) {
+      DateTime? now;
+      try {
+        now = (await handle.backend.stat(remotePath))?.modified;
+      } catch (e, s) {
+        Loggers.app.warning('Stat before saving $remotePath', e, s);
+      }
+      if (now != null && now != openedMtime && mounted) {
+        final overwrite = await context.showSheet<bool>(
+          title: libL10n.attention,
+          child: Text(l10n.fileChangedOverwrite(remotePath.split('/').last)),
+          actions: Btnx.cancelRedOk,
+        );
+        if (overwrite != true || !mounted) return;
+      }
+    }
     if (!useSudo) {
       final id = ref
           .read(fileTransferProvider.notifier)
