@@ -105,59 +105,56 @@ class AppLocalizationsFa extends AppLocalizations {
       'از این دستگاه حذف می‌شود. این عمل غیرقابل‌بازگشت است.';
 
   @override
-  String get agentNoConversations => 'No saved conversations';
+  String get agentNoConversations => 'گفتگوی ذخیره‌شده‌ای وجود ندارد';
 
   @override
-  String get agentClearTerminalHistoryTitle =>
-      'Clear this terminal\'s conversations?';
+  String get agentClearTerminalHistoryTitle => 'گفتگوهای این ترمینال پاک شوند؟';
 
   @override
   String get agentClearTerminalHistoryTip =>
-      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
+      'گفتگوهای ترمینال این سرور از این دستگاه حذف خواهند شد. این عمل قابل بازگشت نیست.';
 
   @override
-  String get agentClearAllHistoryTitle =>
-      'Clear all conversations on this device?';
+  String get agentClearAllHistoryTitle => 'همه گفتگوهای این دستگاه پاک شوند؟';
 
   @override
   String get agentClearAllHistoryTip =>
-      'All Agent conversations on this device, including those in each server\'s terminal, will be removed. Cannot be undone.';
+      'همه گفتگوهای Agent در این دستگاه، از جمله گفتگوهای ترمینال هر سرور، حذف خواهند شد. این عمل قابل بازگشت نیست.';
 
   @override
-  String get agentTransfer => 'Import or export';
+  String get agentTransfer => 'ورود یا خروجی';
 
   @override
-  String get agentExportMarkdown => 'Export as Markdown';
+  String get agentExportMarkdown => 'خروجی به‌صورت Markdown';
 
   @override
-  String get agentExportJson => 'Export as JSON';
+  String get agentExportJson => 'خروجی به‌صورت JSON';
 
   @override
-  String get agentExportListMarkdown => 'Export list as Markdown';
+  String get agentExportListMarkdown => 'خروجی فهرست به‌صورت Markdown';
 
   @override
-  String get agentExportListJson => 'Export list as JSON';
+  String get agentExportListJson => 'خروجی فهرست به‌صورت JSON';
 
   @override
-  String get agentExportAll => 'Export all conversations';
+  String get agentExportAll => 'خروجی همه گفتگوها';
 
   @override
-  String get agentImport => 'Import conversations';
+  String get agentImport => 'وارد کردن گفتگوها';
 
   @override
-  String get agentImportInvalid =>
-      'This file is not an Agent conversation export.';
+  String get agentImportInvalid => 'این فایل یک خروجی گفتگوی Agent نیست.';
 
   @override
-  String get agentImportNone => 'No new conversations to import.';
+  String get agentImportNone => 'گفتگوی جدیدی برای وارد کردن وجود ندارد.';
 
   @override
   String agentImportResult(int imported, int skipped) {
-    return 'Imported $imported. Skipped $skipped that already exist.';
+    return '$imported مورد وارد شد. $skipped مورد که از قبل وجود داشتند نادیده گرفته شدند.';
   }
 
   @override
-  String get agentSshTerminal => 'Terminal';
+  String get agentSshTerminal => 'ترمینال';
 
   @override
   String get agentCommandMayStillRun =>
@@ -1670,7 +1667,7 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get agentLocalExecRootfsTip =>
-      'به Agent امکان می‌دهد به‌صورت محلی و محدود به کانتینر لینوکسی که ServerBox نصب کرده است کار کند';
+      'به Agent امکان می‌دهد به‌صورت محلی و محدود به کانتینر Linux که ServerBox نصب کرده است کار کند';
 
   @override
   String get agentRedact => 'پنهان‌سازی اسرار پیش از ارسال';
@@ -1709,7 +1706,7 @@ class AppLocalizationsFa extends AppLocalizations {
       'تنظیمات BMC در حین نوشتن تغییر کرد. دوباره تلاش کنید.';
 
   @override
-  String get bmcWriteInProgress => 'Another BMC write is already in progress.';
+  String get bmcWriteInProgress => 'یک عملیات نوشتن BMC دیگر در حال انجام است.';
 
   @override
   String get privacyBlur => 'حریم خصوصی در پس‌زمینه';
@@ -1775,10 +1772,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String get benchmark => 'بنچ‌مارک';
 
   @override
-  String get benchmarkIntro =>
-      'اسکریپت Yet Another Bench Script را روی این سرور اجرا می‌کند: دیسک، شبکه و CPU. اجرای کامل ۱۰ تا ۲۰ دقیقه طول می‌کشد و حتی اگر از این صفحه خارج شوید یا برنامه را ببندید ادامه می‌یابد.';
-
-  @override
   String get benchmarkNoRuns => 'هنوز بنچ‌مارکی وجود ندارد.';
 
   @override
@@ -1816,11 +1809,7 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get benchmarkCpuTip =>
-      'برنامه اختصاصی Geekbench را دانلود کرده و **نتیجه را در صفحه‌ای عمومی در geekbench.com منتشر می‌کند** — شامل مدل CPU، تعداد هسته‌ها و حافظه.';
-
-  @override
-  String get benchmarkSensitiveOptions =>
-      'گزینه‌های زیر نرم‌افزارهای شخص ثالث را روی این سرور دانلود و اجرا کرده یا اطلاعات سرور را به اشخاص ثالث ارسال می‌کنند. این گزینه‌ها به‌طور پیش‌فرض غیرفعال هستند.';
+      'برنامه اختصاصی Geekbench را دانلود کرده و نتیجه را در صفحه‌ای عمومی در geekbench.com منتشر می‌کند — شامل مدل CPU، تعداد هسته‌ها و حافظه.';
 
   @override
   String get benchmarkIpInfoTip =>
@@ -1842,6 +1831,52 @@ class AppLocalizationsFa extends AppLocalizations {
   @override
   String get benchmarkWorkDirTip =>
       'سیستم فایلی را که آزمایش دیسک اندازه‌گیری می‌کند تعیین می‌نماید. خالی بودن به معنی پوشه خانگی حساب کاربری ورود است.';
+
+  @override
+  String get benchmarkAdvanced => 'پیشرفته';
+
+  @override
+  String get benchmarkCompare => 'مقایسه';
+
+  @override
+  String get benchmarkRerun => 'اجرای مجدد';
+
+  @override
+  String get benchmarkThroughput => 'توان عملیاتی';
+
+  @override
+  String get benchmarkBlockSize => 'بلوک';
+
+  @override
+  String get benchmarkPeakDisk => 'بیشینه سرعت دیسک';
+
+  @override
+  String get benchmarkBestDown => 'بهترین سرعت دانلود';
+
+  @override
+  String get benchmarkPublicBadge => 'عمومی در geekbench.com';
+
+  @override
+  String get benchmarkPlainHttpBadge => 'HTTP ساده';
+
+  @override
+  String get benchmarkPublic => 'عمومی';
+
+  @override
+  String get benchmarkCopySummary => 'خلاصه Markdown';
+
+  @override
+  String get benchmarkCopyJson => 'JSON خام';
+
+  @override
+  String get benchmarkFilterIssues => 'مشکلات';
+
+  @override
+  String get benchmarkPickCompare => 'انتخاب اجرا برای مقایسه';
+
+  @override
+  String get benchmarkNoComparable =>
+      'برای مقایسه حداقل به دو اجرای تکمیل‌شده نیاز است.';
 
   @override
   String benchmarkEstimatedTime(int minutes) {
@@ -1874,10 +1909,6 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get benchmarkViewOnGeekbench => 'مشاهده در Geekbench';
-
-  @override
-  String get benchmarkGeekbenchPublic =>
-      'این نتیجه به‌صورت عمومی در پیوند بالا منتشر شده است.';
 
   @override
   String get benchmarkSingleCore => 'تک‌هسته‌ای';
@@ -1962,7 +1993,7 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get userManagerLinuxOnly =>
-      'مدیریت کاربران سیستم در حال حاضر از سرورهای لینوکس پشتیبانی می‌کند.';
+      'مدیریت کاربران سیستم در حال حاضر از سرورهای Linux پشتیبانی می‌کند.';
 
   @override
   String get userRegularAccount => 'عادی';
@@ -2383,7 +2414,7 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get localServerUnsupported =>
-      'این پلتفرم نمی‌تواند این دستگاه را به‌عنوان سرور بخواند. لینوکس، ویندوز و نسخه DMG در macOS این قابلیت را دارند.';
+      'این پلتفرم نمی‌تواند این دستگاه را به‌عنوان سرور بخواند. Linux، ویندوز و نسخه DMG در macOS این قابلیت را دارند.';
 
   @override
   String get transportSectionOff =>
@@ -2471,7 +2502,7 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get scheduledTaskLinuxOnly =>
-      'مدیریت وظایف زمان‌بندی‌شده در حال حاضر از سرورهای لینوکس پشتیبانی می‌کند.';
+      'مدیریت وظایف زمان‌بندی‌شده در حال حاضر از سرورهای Linux پشتیبانی می‌کند.';
 
   @override
   String get scheduledTaskUnavailable =>
@@ -4430,7 +4461,7 @@ class AppLocalizationsFa extends AppLocalizations {
   String get virtNetNew => 'شبکه جدید';
 
   @override
-  String get virtNetNewBridge => 'پل لینوکسی جدید';
+  String get virtNetNewBridge => 'پل Linux جدید';
 
   @override
   String get virtNetVirtual => 'شبکه مجازی';
@@ -4497,7 +4528,7 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get pveTokenTipStorage =>
-      'مدیریت فضای ذخیره‌سازی نیازمند مجوز Datastore.Allocate در مسیر /storage (برای افزودن، غیرفعال کردن، حذف)، مجوز Datastore.AllocateSpace (برای حجم‌ها) و مجوز Datastore.AllocateTemplate (برای بارگذاری‌ها) است؛ پل‌های لینوکس و اعمال پیکربندی شبکه به Sys.Modify روی گره نیاز دارند.';
+      'مدیریت فضای ذخیره‌سازی نیازمند مجوز Datastore.Allocate در مسیر /storage (برای افزودن، غیرفعال کردن، حذف)، مجوز Datastore.AllocateSpace (برای حجم‌ها) و مجوز Datastore.AllocateTemplate (برای بارگذاری‌ها) است؛ پل‌های Linux و اعمال پیکربندی شبکه به Sys.Modify روی گره نیاز دارند.';
 
   @override
   String get virtCreateUnnamed => 'بدون نام';
@@ -5150,7 +5181,7 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get firewallLinuxOnly =>
-      'مدیریت فایروال از سرورهای لینوکس با ufw یا firewalld پشتیبانی می‌کند.';
+      'مدیریت فایروال از سرورهای Linux با ufw یا firewalld پشتیبانی می‌کند.';
 
   @override
   String get firewallNeedsRoot =>
@@ -7693,205 +7724,206 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get webdavRemoveConfirm =>
-      'Clear the saved WebDAV URL and credentials? Remote backups will not be deleted.';
+      'نشانی و اعتبارنامه‌های ذخیره‌شده WebDAV پاک شوند؟ نسخه‌های پشتیبان راه‌دور حذف نخواهند شد.';
 
   @override
   String get webdavRemoveActiveConfirm =>
-      'Clear the saved WebDAV URL and credentials and turn off auto sync? Remote backups will not be deleted.';
+      'نشانی و اعتبارنامه‌های ذخیره‌شده WebDAV پاک و همگام‌سازی خودکار خاموش شود؟ نسخه‌های پشتیبان راه‌دور حذف نخواهند شد.';
 
   @override
-  String get sshProxy => 'Proxy';
+  String get sshProxy => 'پراکسی';
 
   @override
-  String get sshProxies => 'Proxies';
+  String get sshProxies => 'پراکسی‌ها';
 
   @override
-  String get sshRoute => 'Route';
+  String get sshRoute => 'مسیر';
 
   @override
-  String get sshRouteDirect => 'Direct';
+  String get sshRouteDirect => 'مستقیم';
 
   @override
-  String get sshRouteJump => 'Jump';
+  String get sshRouteJump => 'واسط';
 
   @override
-  String get sshRouteCommand => 'Command';
+  String get sshRouteCommand => 'دستور';
 
   @override
   String get sshProxyConflict =>
-      'Proxy cannot be used together with jump server or ProxyCommand.';
+      'پراکسی را نمی‌توان هم‌زمان با سرور واسط یا ProxyCommand استفاده کرد.';
 
   @override
   String get sshProxySharedTip =>
-      'Editing this proxy changes what all associated servers use.';
+      'ویرایش این پراکسی تنظیمات همه سرورهای مرتبط با آن را تغییر می‌دهد.';
 
   @override
   String sshProxyInUse(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count servers use it. They will switch to direct connection.',
-      one: '1 server uses it. It will switch to direct connection.',
+      other:
+          '$count سرور از آن استفاده می‌کنند و به اتصال مستقیم تغییر خواهند کرد.',
+      one: '1 سرور از آن استفاده می‌کند و به اتصال مستقیم تغییر خواهد کرد.',
     );
     return '$_temp0';
   }
 
   @override
   String get shareOmittedMissingProxy =>
-      'The SSH proxy, because it is not in this device’s proxy store.';
+      'پراکسی SSH، زیرا در فهرست پراکسی‌های این دستگاه موجود نیست.';
 
   @override
-  String get settingsCredentials => 'Credentials & Network';
+  String get settingsCredentials => 'اعتبارنامه‌ها و شبکه';
 
   @override
-  String get tray => 'Tray';
+  String get tray => 'سینی سیستم';
 
   @override
   String get mosh => 'Mosh';
 
   @override
   String get moshTip =>
-      'UDP terminal with local echo prediction and roaming. Requires mosh-server and direct UDP access.';
+      'ترمینال UDP با پیش‌بینی محلی ورودی و جابه‌جایی شبکه. نیازمند mosh-server و دسترسی مستقیم UDP است.';
 
   @override
-  String get moshPrediction => 'Prediction';
+  String get moshPrediction => 'پیش‌بینی';
 
   @override
-  String get moshPredictionAdaptive => 'Adaptive';
+  String get moshPredictionAdaptive => 'تطبیقی';
 
   @override
-  String get moshPredictionAlways => 'Always';
+  String get moshPredictionAlways => 'همیشه';
 
   @override
-  String get moshPredictionNever => 'Never';
+  String get moshPredictionNever => 'هرگز';
 
   @override
-  String get moshUdpPort => 'UDP port';
+  String get moshUdpPort => 'پورت UDP';
 
   @override
-  String get moshServerPath => 'mosh-server path';
+  String get moshServerPath => 'مسیر mosh-server';
 
   @override
   String get moshUnavailableViaProxy =>
-      'Unavailable with jump server, proxy, or ProxyCommand.';
+      'با سرور واسط، پراکسی یا ProxyCommand در دسترس نیست.';
 
   @override
   String moshLastContactFmt(int sec) {
-    return 'Mosh · Last contact ${sec}s ago';
+    return 'Mosh · آخرین ارتباط $sec ثانیه پیش';
   }
 
   @override
-  String get moshUseSsh => 'Use SSH';
+  String get moshUseSsh => 'استفاده از SSH';
 
   @override
-  String get moshServerNotFound => 'mosh-server was not found on the server.';
+  String get moshServerNotFound => 'برنامه mosh-server روی سرور یافت نشد.';
 
   @override
   String get moshUdpTimeout =>
-      'UDP handshake timed out. Ensure UDP ports 60000–61000 are open.';
+      'زمان دست‌دهی UDP به پایان رسید. مطمئن شوید پورت‌های UDP 60000–61000 باز هستند.';
 
   @override
-  String get appleWatchApp => 'Watch app';
+  String get appleWatchApp => 'برنامه ساعت';
 
   @override
-  String get settingsGroupPreferences => 'Preferences';
+  String get settingsGroupPreferences => 'ترجیحات';
 
   @override
-  String get settingsGroupDataAbout => 'Data & About';
+  String get settingsGroupDataAbout => 'داده‌ها و درباره';
 
   @override
-  String get syncReset => 'Reset sync';
+  String get syncReset => 'بازنشانی همگام‌سازی';
 
   @override
-  String get syncResetLocal => 'Reset local state';
+  String get syncResetLocal => 'بازنشانی وضعیت محلی';
 
   @override
   String syncResetLocalTip(String remote) {
-    return 'Clear local sync state and pull again from $remote. Cloud data is kept.';
+    return 'وضعیت همگام‌سازی محلی پاک شده و دوباره از $remote دریافت می‌شود. داده‌های ابری حفظ می‌شوند.';
   }
 
   @override
-  String get syncResetRemote => 'Reset cloud data';
+  String get syncResetRemote => 'بازنشانی داده‌های ابری';
 
   @override
   String syncResetRemoteTip(String remote) {
-    return 'Delete synced data and key on $remote, then upload from this device.';
+    return 'داده‌های همگام‌سازی‌شده و کلید در $remote حذف شده و از این دستگاه بارگذاری می‌شوند.';
   }
 
   @override
   String syncResetRemoteConfirm(String remote) {
-    return 'Delete synced data and the sync key on $remote, then re-upload from this device? Other devices will need the current backup password to sync again.';
+    return 'داده‌های همگام‌سازی‌شده و کلید همگام‌سازی در $remote حذف و دوباره از این دستگاه بارگذاری شوند؟ سایر دستگاه‌ها برای همگام‌سازی مجدد به گذرواژه پشتیبان‌گیری فعلی نیاز خواهند داشت.';
   }
 
   @override
-  String get aboutOtherApps => 'Other apps';
+  String get aboutOtherApps => 'سایر برنامه‌ها';
 
   @override
-  String get aboutMosaicItDesc => 'On-device offline privacy redaction';
+  String get aboutMosaicItDesc => 'پوشاندن آفلاین و روی‌دستگاه حریم خصوصی';
 
   @override
-  String get aboutLlmBoxDesc => 'Cross-platform multi-model AI client';
+  String get aboutLlmBoxDesc => 'کلاینت چندمدله و چندسکویی AI';
 
   @override
-  String get aboutMFuseDesc => 'Lightweight media & file utility';
+  String get aboutMFuseDesc => 'ابزار سبک رسانه و فایل';
 
   @override
-  String get aboutAcknowledgements => 'Acknowledgements';
+  String get aboutAcknowledgements => 'قدردانی‌ها';
 
   @override
-  String get aboutContributors => 'Contributors';
+  String get aboutContributors => 'مشارکت‌کنندگان';
 
   @override
-  String get aboutParticipants => 'Participants';
+  String get aboutParticipants => 'همراهان';
 
   @override
-  String get aboutMapData => 'Map data';
+  String get aboutMapData => 'داده‌های نقشه';
 
   @override
-  String get tagManage => 'Manage tags';
+  String get tagManage => 'مدیریت برچسب‌ها';
 
   @override
-  String get tagHidden => 'Hidden';
+  String get tagHidden => 'پنهان‌شده';
 
   @override
-  String get tagDuplicate => 'Tag already exists';
+  String get tagDuplicate => 'برچسب از قبل وجود دارد';
 
   @override
-  String get tagHideInstead => 'Hide instead';
+  String get tagHideInstead => 'به‌جای آن پنهان کن';
 
   @override
   String tagDeleteInUseTip(String tag, int count) {
-    return 'Removes #$tag from $count items without deleting the items themselves.';
+    return 'برچسب #$tag را از $count مورد حذف می‌کند بدون آنکه خود موارد حذف شوند.';
   }
 
   @override
   String tagDeleteUnusedTip(String tag) {
-    return 'No items currently use #$tag. Turn off its switch instead if you want to keep it for later.';
+    return 'در حال حاضر هیچ موردی از #$tag استفاده نمی‌کند. اگر می‌خواهید برای بعد نگهش دارید، به‌جای آن کلیدش را خاموش کنید.';
   }
 
   @override
   String tagHiddenToast(String tag) {
-    return 'Hidden #$tag';
+    return '#$tag پنهان شد';
   }
 
   @override
   String tagEnabledToast(String tag) {
-    return 'Enabled #$tag';
+    return '#$tag فعال شد';
   }
 
   @override
-  String get tagBuiltIn => 'Built-in';
+  String get tagBuiltIn => 'داخلی';
 
   @override
   String tagEmptyState(String tag) {
-    return 'No items under #$tag';
+    return 'موردی زیر #$tag وجود ندارد';
   }
 
   @override
   String tagDeleteHiddenTip(String tag) {
-    return 'No items currently use #$tag.';
+    return 'در حال حاضر هیچ موردی از #$tag استفاده نمی‌کند.';
   }
 
   @override
-  String get tagAllHidden => 'All tags are hidden';
+  String get tagAllHidden => 'همه برچسب‌ها پنهان هستند';
 }

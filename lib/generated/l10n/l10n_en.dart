@@ -1769,10 +1769,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get benchmark => 'Benchmark';
 
   @override
-  String get benchmarkIntro =>
-      'Runs Yet Another Bench Script on this server: disk, network and CPU. A full run takes 10–20 minutes and keeps going if you leave this page or close the app.';
-
-  @override
   String get benchmarkNoRuns => 'No benchmarks yet.';
 
   @override
@@ -1789,36 +1785,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get benchmarkDeleteConfirm => 'Delete this benchmark result?';
 
   @override
-  String get benchmarkNothingSelected =>
-      'Every phase is off. The run will collect system information only, and take a few seconds.';
+  String get benchmarkNothingSelected => 'System info only · a few seconds';
 
   @override
-  String get benchmarkDiskTip =>
-      'fio at four block sizes, about 3 minutes. Writes a 2 GB test file into the working directory and needs that much free.';
+  String get benchmarkDiskTip => 'fio · 4K/64K/512K/1M · 2 GB temp file';
 
   @override
-  String get benchmarkNetworkTip =>
-      'iperf3 against public servers, about 4 minutes.';
+  String get benchmarkNetworkTip => 'iperf3 · public bidirectional nodes';
 
   @override
   String get benchmarkReducedNetwork => 'Fewer locations';
 
   @override
   String benchmarkReducedNetworkTip(String full, String reduced) {
-    return 'Three locations instead of seven. Roughly $full of traffic becomes $reduced.';
+    return '3 locations instead of 7 · $full → $reduced';
   }
 
   @override
-  String get benchmarkCpuTip =>
-      'Downloads Geekbench, a proprietary program, and **publishes the result to a public page on geekbench.com** — CPU model, core count and memory included.';
+  String get benchmarkCpuTip => 'Geekbench proprietary binary';
 
   @override
-  String get benchmarkSensitiveOptions =>
-      'The options below download and run third-party software on this server or send server information to third parties. They are off by default.';
-
-  @override
-  String get benchmarkIpInfoTip =>
-      'Sends this server\'s public address to ip-api.com over plain HTTP.';
+  String get benchmarkIpInfoTip => 'ip-api.com';
 
   @override
   String get benchmarkIpInfo => 'Look up IP owner';
@@ -1828,14 +1815,59 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get benchmarkPreferBinTip =>
-      'Downloads them from GitHub instead of using the host\'s packages. Turn on only if the host has neither installed.';
+      'Fetch from GitHub instead of host packages';
 
   @override
   String get benchmarkWorkDir => 'Working directory';
 
   @override
-  String get benchmarkWorkDirTip =>
-      'Decides which filesystem the disk test measures. Empty means the login account\'s home directory.';
+  String get benchmarkWorkDirTip => 'Defaults to login home directory';
+
+  @override
+  String get benchmarkAdvanced => 'Advanced';
+
+  @override
+  String get benchmarkCompare => 'Compare';
+
+  @override
+  String get benchmarkRerun => 'Re-run';
+
+  @override
+  String get benchmarkThroughput => 'Throughput';
+
+  @override
+  String get benchmarkBlockSize => 'Block';
+
+  @override
+  String get benchmarkPeakDisk => 'Peak disk';
+
+  @override
+  String get benchmarkBestDown => 'Best down';
+
+  @override
+  String get benchmarkPublicBadge => 'Public on geekbench.com';
+
+  @override
+  String get benchmarkPlainHttpBadge => 'Plain HTTP';
+
+  @override
+  String get benchmarkPublic => 'Public';
+
+  @override
+  String get benchmarkCopySummary => 'Markdown summary';
+
+  @override
+  String get benchmarkCopyJson => 'Raw JSON';
+
+  @override
+  String get benchmarkFilterIssues => 'Issues';
+
+  @override
+  String get benchmarkPickCompare => 'Pick run to compare';
+
+  @override
+  String get benchmarkNoComparable =>
+      'Need at least two completed runs to compare.';
 
   @override
   String benchmarkEstimatedTime(int minutes) {
@@ -1868,10 +1900,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get benchmarkViewOnGeekbench => 'View on Geekbench';
-
-  @override
-  String get benchmarkGeekbenchPublic =>
-      'This result is published publicly at the link above.';
 
   @override
   String get benchmarkSingleCore => 'Single core';

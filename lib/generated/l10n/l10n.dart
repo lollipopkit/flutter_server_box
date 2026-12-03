@@ -3102,12 +3102,6 @@ abstract class AppLocalizations {
   /// **'Benchmark'**
   String get benchmark;
 
-  /// Introductory text for the benchmark screen or section.
-  ///
-  /// In en, this message translates to:
-  /// **'Runs Yet Another Bench Script on this server: disk, network and CPU. A full run takes 10–20 minutes and keeps going if you leave this page or close the app.'**
-  String get benchmarkIntro;
-
   /// User-facing label or message for benchmark no runs.
   ///
   /// In en, this message translates to:
@@ -3141,19 +3135,19 @@ abstract class AppLocalizations {
   /// User-facing label or message for benchmark nothing selected.
   ///
   /// In en, this message translates to:
-  /// **'Every phase is off. The run will collect system information only, and take a few seconds.'**
+  /// **'System info only · a few seconds'**
   String get benchmarkNothingSelected;
 
   /// Help text for the benchmark disk setting or action.
   ///
   /// In en, this message translates to:
-  /// **'fio at four block sizes, about 3 minutes. Writes a 2 GB test file into the working directory and needs that much free.'**
+  /// **'fio · 4K/64K/512K/1M · 2 GB temp file'**
   String get benchmarkDiskTip;
 
   /// Help text for the benchmark network setting or action.
   ///
   /// In en, this message translates to:
-  /// **'iperf3 against public servers, about 4 minutes.'**
+  /// **'iperf3 · public bidirectional nodes'**
   String get benchmarkNetworkTip;
 
   /// User-facing label or message for benchmark reduced network.
@@ -3165,25 +3159,19 @@ abstract class AppLocalizations {
   /// Help text for the benchmark reduced network setting or action.
   ///
   /// In en, this message translates to:
-  /// **'Three locations instead of seven. Roughly {full} of traffic becomes {reduced}.'**
+  /// **'3 locations instead of 7 · {full} → {reduced}'**
   String benchmarkReducedNetworkTip(String full, String reduced);
 
   /// Help text for the benchmark CPU setting or action.
   ///
   /// In en, this message translates to:
-  /// **'Downloads Geekbench, a proprietary program, and **publishes the result to a public page on geekbench.com** — CPU model, core count and memory included.'**
+  /// **'Geekbench proprietary binary'**
   String get benchmarkCpuTip;
-
-  /// User-facing label or message for benchmark sensitive options.
-  ///
-  /// In en, this message translates to:
-  /// **'The options below download and run third-party software on this server or send server information to third parties. They are off by default.'**
-  String get benchmarkSensitiveOptions;
 
   /// Help text for the benchmark IP info setting or action.
   ///
   /// In en, this message translates to:
-  /// **'Sends this server\'s public address to ip-api.com over plain HTTP.'**
+  /// **'ip-api.com'**
   String get benchmarkIpInfoTip;
 
   /// User-facing label or message for benchmark IP info.
@@ -3201,7 +3189,7 @@ abstract class AppLocalizations {
   /// Help text for the benchmark prefer bin setting or action.
   ///
   /// In en, this message translates to:
-  /// **'Downloads them from GitHub instead of using the host\'s packages. Turn on only if the host has neither installed.'**
+  /// **'Fetch from GitHub instead of host packages'**
   String get benchmarkPreferBinTip;
 
   /// User-facing label or message for benchmark work dir.
@@ -3213,8 +3201,98 @@ abstract class AppLocalizations {
   /// Help text for the benchmark work dir setting or action.
   ///
   /// In en, this message translates to:
-  /// **'Decides which filesystem the disk test measures. Empty means the login account\'s home directory.'**
+  /// **'Defaults to login home directory'**
   String get benchmarkWorkDirTip;
+
+  /// Collapsible section label for advanced benchmark options.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced'**
+  String get benchmarkAdvanced;
+
+  /// Action label to compare two benchmark runs side by side.
+  ///
+  /// In en, this message translates to:
+  /// **'Compare'**
+  String get benchmarkCompare;
+
+  /// Action label to run a benchmark again with the same options.
+  ///
+  /// In en, this message translates to:
+  /// **'Re-run'**
+  String get benchmarkRerun;
+
+  /// Chart mode label for disk throughput.
+  ///
+  /// In en, this message translates to:
+  /// **'Throughput'**
+  String get benchmarkThroughput;
+
+  /// Table column header for fio block size.
+  ///
+  /// In en, this message translates to:
+  /// **'Block'**
+  String get benchmarkBlockSize;
+
+  /// KPI label for peak disk throughput.
+  ///
+  /// In en, this message translates to:
+  /// **'Peak disk'**
+  String get benchmarkPeakDisk;
+
+  /// KPI label for highest network download speed.
+  ///
+  /// In en, this message translates to:
+  /// **'Best down'**
+  String get benchmarkBestDown;
+
+  /// Inline badge warning that Geekbench publishes results publicly.
+  ///
+  /// In en, this message translates to:
+  /// **'Public on geekbench.com'**
+  String get benchmarkPublicBadge;
+
+  /// Inline badge warning that IP lookup uses unencrypted HTTP.
+  ///
+  /// In en, this message translates to:
+  /// **'Plain HTTP'**
+  String get benchmarkPlainHttpBadge;
+
+  /// Badge indicating a Geekbench result is public.
+  ///
+  /// In en, this message translates to:
+  /// **'Public'**
+  String get benchmarkPublic;
+
+  /// Copy option for formatted Markdown benchmark summary.
+  ///
+  /// In en, this message translates to:
+  /// **'Markdown summary'**
+  String get benchmarkCopySummary;
+
+  /// Copy option for raw YABS JSON output.
+  ///
+  /// In en, this message translates to:
+  /// **'Raw JSON'**
+  String get benchmarkCopyJson;
+
+  /// Filter chip for failed or cancelled benchmark runs.
+  ///
+  /// In en, this message translates to:
+  /// **'Issues'**
+  String get benchmarkFilterIssues;
+
+  /// Sheet title when choosing a benchmark run for comparison.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick run to compare'**
+  String get benchmarkPickCompare;
+
+  /// Message shown when fewer than two completed runs exist for comparison.
+  ///
+  /// In en, this message translates to:
+  /// **'Need at least two completed runs to compare.'**
+  String get benchmarkNoComparable;
 
   /// User-facing label or message for benchmark estimated time.
   ///
@@ -3269,12 +3347,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'View on Geekbench'**
   String get benchmarkViewOnGeekbench;
-
-  /// User-facing label or message for benchmark geekbench public.
-  ///
-  /// In en, this message translates to:
-  /// **'This result is published publicly at the link above.'**
-  String get benchmarkGeekbenchPublic;
 
   /// User-facing label or message for benchmark single core.
   ///

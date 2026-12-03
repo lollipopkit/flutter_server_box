@@ -46,6 +46,7 @@ import 'package:server_box/src/rust/api/users.dart';
 import 'package:server_box/view/page/agent/permissions.dart';
 import 'package:server_box/view/page/agent/settings.dart';
 import 'package:server_box/view/page/backup.dart';
+import 'package:server_box/view/page/benchmark/compare.dart';
 import 'package:server_box/view/page/benchmark/result.dart';
 import 'package:server_box/view/page/bmc/common.dart';
 import 'package:server_box/view/page/bmc/credential/edit.dart';
@@ -178,6 +179,31 @@ void main() {
     'AgentSkillsPage': (c) => AgentSkillsPage.route.go(c),
     'AgentToolsPage': (c) => AgentToolsPage.route.go(c),
     'BackupPage': (c) => BackupPage.route.go(c),
+    'BenchmarkComparePage': (c) => BenchmarkComparePage.route.go(
+      c,
+      BenchmarkCompareArgs(
+        initialA: BenchmarkRun(
+          id: 'b1',
+          serverId: stored().id,
+          startedAt: DateTime(2026),
+          finishedAt: DateTime(2026),
+          status: BenchmarkStatus.completed,
+          options: const YabsOptions(),
+          runDir: '/tmp/b1',
+          exitCode: 0,
+        ),
+        initialB: BenchmarkRun(
+          id: 'b2',
+          serverId: stored().id,
+          startedAt: DateTime(2026),
+          finishedAt: DateTime(2026),
+          status: BenchmarkStatus.completed,
+          options: const YabsOptions(),
+          runDir: '/tmp/b2',
+          exitCode: 0,
+        ),
+      ),
+    ),
     'BenchmarkResultPage': (c) => BenchmarkResultPage.route.go(
       c,
       BenchmarkRun(

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
+import 'package:server_box/data/model/server/benchmark/yabs_options.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/benchmark.dart';
 import 'package:server_box/view/page/benchmark/config.dart';
@@ -23,37 +24,30 @@ class BenchmarkRunPage extends ConsumerStatefulWidget {
     required this.args,
     this.inPane = false,
     this.appBar,
+    this.seedOptions,
+    this.onStarted,
   });
 
   final SpiRequiredArgs args;
 
   /// Supplied by whoever is showing this, or the plain one below.
-  ///
-  /// With one column this page *is* the tab, so its bar is the tab's: which
-  /// machine, and the way to the rest. Beside a history column it needs
-  /// neither — both are already on screen — and a `CustomAppBar` naming the
-  /// machine is the whole of it.
   final PreferredSizeWidget? appBar;
 
   /// Whether this is the root of a detail pane rather than a pushed page.
-  ///
-  /// `CustomAppBar` offers a back button at a pane's root, wired to closing the
-  /// detail. Right for something opened *into* the pane; wrong here, where this
-  /// is what a detail is closed back *to* — the button would have nowhere to go.
   final bool inPane;
+
+  /// Explicit options seeded by a "Re-run" action, overriding the newest run.
+  final YabsOptions? seedOptions;
+
+  /// Invoked when the user triggers a run so one-shot [seedOptions] can clear.
+  final VoidCallback? onStarted;
 
   @override
   ConsumerState<BenchmarkRunPage> createState() => _BenchmarkRunPageState();
 }
 
 class _BenchmarkRunPageState extends ConsumerState<BenchmarkRunPage> {
-  /// Read through rather than held.
-  ///
-  /// Whoever shows this keys it on `spi.id`, and the tab rebuilds its `Spi`
-  /// from the store on every build — so renaming a machine arrives as new
-  /// `args` under an unchanged key. The element survives that, and a copy taken
-  /// in `initState` would keep the old name in the bar for as long as the tab
-  /// is open.
+  /// Read through rather than held so renaming a machine updates the bar.
   Spi get _spi => widget.args.spi;
 
   /// Redraws the elapsed clock. The record itself only changes when a poll
@@ -61,11 +55,6 @@ class _BenchmarkRunPageState extends ConsumerState<BenchmarkRunPage> {
   Timer? _tick;
 
   /// Whether a run is going, as of the last build.
-  ///
-  /// The clock reads this rather than the provider: a timer fires whenever it
-  /// likes, including while the element is deactivated — moved between panes —
-  /// and `ref` there fails ("looking up a deactivated widget's ancestor").
-  /// `build` already watches the provider, and every change rebuilds.
   var _running = false;
 
   @override
@@ -95,6 +84,7 @@ class _BenchmarkRunPageState extends ConsumerState<BenchmarkRunPage> {
       ref.read(benchmarkProvider(_spi.id).notifier).clearError();
     });
 
+    final active = state.active;
     return Scaffold(
       appBar:
           widget.appBar ??
@@ -102,25 +92,31 @@ class _BenchmarkRunPageState extends ConsumerState<BenchmarkRunPage> {
             leading: widget.inPane ? const SizedBox.shrink() : null,
             title: Text(_spi.name),
           ),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
-        children: [
-          if (state.active case final run?)
-            BenchmarkRunningCard(
-              run: run,
-              busy: state.isBusy,
-              onCancel: _onCancel,
+      body: active != null
+          ? ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+              children: [
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 780),
+                    child: BenchmarkRunningCard(
+                      run: active,
+                      busy: state.isBusy,
+                      onCancel: _onCancel,
+                    ),
+                  ),
+                ),
+                UIs.height13,
+              ],
             )
-          else
-            BenchmarkConfig(
-              initial: state.history.firstOrNull?.options,
+          : BenchmarkConfig(
+              initial: widget.seedOptions ?? state.history.firstOrNull?.options,
               busy: state.isBusy,
-              onStart: (options) =>
-                  ref.read(benchmarkProvider(_spi.id).notifier).start(options),
+              onStart: (options) {
+                widget.onStarted?.call();
+                ref.read(benchmarkProvider(_spi.id).notifier).start(options);
+              },
             ),
-          UIs.height13,
-        ],
-      ),
     );
   }
 
@@ -130,7 +126,7 @@ class _BenchmarkRunPageState extends ConsumerState<BenchmarkRunPage> {
       child: Text(l10n.benchmarkCancelConfirm),
       actions: Btnx.cancelRedOk,
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
     await ref.read(benchmarkProvider(_spi.id).notifier).cancel();
   }
 }

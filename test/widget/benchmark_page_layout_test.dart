@@ -1,15 +1,5 @@
-/// Where the benchmark configuration's rows start on the left.
-///
-/// The column mixes three kinds of row — a `SwitchListTile`, a `ListTile` with
-/// a dropdown, and a text field that is neither — and each of them derives its
-/// text position differently. `ListTile` takes its from `minLeadingWidth` and
-/// `horizontalTitleGap`, both of which fall back to theme values; `Input` wraps
-/// itself in a `CardX` with padding of its own unless told not to. So three
-/// left edges appeared where there should be one, and nothing in the type
-/// system or the analyzer had anything to say about it.
-///
-/// Asserted by measuring what was rendered rather than by comparing against the
-/// constants the page uses, which would only prove the page agrees with itself.
+/// Where the benchmark configuration's rows start on the left, and how
+/// sensitive and advanced options behave.
 library;
 
 import 'dart:io';
@@ -19,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/data/model/server/benchmark/yabs_options.dart';
 import 'package:server_box/data/store/benchmark.dart';
 import 'package:server_box/data/store/private_key.dart';
 import 'package:server_box/data/store/server.dart';
@@ -64,11 +55,6 @@ void main() {
   });
 
   Future<void> pumpPage(WidgetTester tester) async {
-    // Tall enough that every row is built: a `ListView` only lays out what is
-    // on screen, and the rows this is about are the ones at the bottom.
-    //
-    // The view, not `setSurfaceSize` — that changes layout without changing
-    // what `MediaQuery` reports.
     tester.view.physicalSize = const Size(1200, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -85,22 +71,12 @@ void main() {
         ),
       ),
     );
-    // Never `pumpAndSettle`: the page keeps a one-second timer for the elapsed
-    // clock and holds text fields with blinking cursors, so nothing ever
-    // settles and it would only give up after its ten-minute default.
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    // Pumped away so the timer is cancelled before the binding checks for
-    // pending ones.
     addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
   }
 
-  /// The leftmost edge of anything rendering [text].
-  ///
-  /// Leftmost because a row can render its label twice — the Geekbench version
-  /// appears as the row's title and again inside the dropdown that sits at its
-  /// trailing edge — and it is the title whose position is the subject here.
   double leftEdgeOf(WidgetTester tester, String text) {
     final finder = find.text(text);
     expect(finder, findsWidgets, reason: 'no row rendered "$text"');
@@ -113,22 +89,20 @@ void main() {
   testWidgets('every option starts on one left edge', (tester) async {
     await pumpPage(tester);
 
-    // Geekbench is off by default, so its version row is not in the tree.
-    // Switched on here because a sub-option that only exists in one state is
-    // exactly the kind that gets left behind by a layout change.
+    // Enable CPU so the Geekbench version sub-row appears, and expand Advanced
+    // so every row in both cards is measured together.
     await tester.tap(find.text('CPU'));
+    await tester.tap(find.byKey(const ValueKey('benchmark-advanced-toggle')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
     final rows = {
-      // Top level, each with an icon.
       'disk': libL10n.disk,
       'network': libL10n.network,
       'cpu': 'CPU',
       'ipInfo': l10n.benchmarkIpInfo,
       'preferBin': l10n.benchmarkPreferBin,
       'workDir': l10n.benchmarkWorkDir,
-      // Sub-options, which reserve the icon column instead of filling it.
       'reducedNetwork': l10n.benchmarkReducedNetwork,
       'geekbenchVersion': 'Geekbench 6',
     };
@@ -145,51 +119,51 @@ void main() {
         moreOrLessEquals(expected, epsilon: 0.5),
         reason:
             '"${rows[entry.key]}" starts at ${entry.value}, but the first row '
-            'starts at $expected. Every row in this column shares one text '
-            'edge; see the geometry constants on the page.',
+            'starts at $expected. Every row in this column shares one text edge.',
       );
     }
   });
 
-  testWidgets('sensitive options are isolated and off by default', (
-    tester,
-  ) async {
-    await pumpPage(tester);
+  testWidgets(
+    'sensitive options are off by default and surface inline badges when on',
+    (tester) async {
+      await pumpPage(tester);
 
-    final section = find.ancestor(
-      of: find.text(l10n.benchmarkSensitiveOptions),
-      matching: find.byType(CardX),
-    );
-    expect(section, findsOneWidget);
-    expect(
-      find.descendant(of: section, matching: find.text('CPU')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: section, matching: find.text(l10n.benchmarkIpInfo)),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: section,
-        matching: find.text(l10n.benchmarkPreferBin),
-      ),
-      findsOneWidget,
-    );
+      // Advanced starts collapsed on default options.
+      expect(find.text(l10n.benchmarkIpInfo), findsNothing);
+      expect(find.text(l10n.benchmarkPublicBadge), findsNothing);
+      expect(find.text('Geekbench 6'), findsNothing);
 
-    for (final title in [
-      'CPU',
-      l10n.benchmarkIpInfo,
-      l10n.benchmarkPreferBin,
-    ]) {
-      final option = find.ancestor(
-        of: find.text(title),
-        matching: find.byType(SwitchListTile),
+      // Turning CPU on reveals the public-disclosure badge and segmented
+      // Geekbench version picker.
+      await tester.tap(find.text('CPU'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(l10n.benchmarkPublicBadge), findsOneWidget);
+      expect(
+        find.byType(SegmentedTabs<GeekbenchVersion>),
+        findsOneWidget,
       );
-      expect(tester.widget<SwitchListTile>(option).value, isFalse);
-    }
-    expect(find.text('Geekbench 6'), findsNothing);
-  });
+
+      // Expanding Advanced shows IP owner and precompiled binary toggles, both
+      // off by default.
+      await tester.tap(find.byKey(const ValueKey('benchmark-advanced-toggle')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      for (final title in [l10n.benchmarkIpInfo, l10n.benchmarkPreferBin]) {
+        final option = find.ancestor(
+          of: find.text(title),
+          matching: find.byType(SwitchListTile),
+        );
+        expect(tester.widget<SwitchListTile>(option).value, isFalse);
+      }
+
+      await tester.tap(find.text(l10n.benchmarkIpInfo));
+      await tester.pump();
+      expect(find.text(l10n.benchmarkPlainHttpBadge), findsOneWidget);
+    },
+  );
 
   testWidgets('an icon sits left of the text, in its own column', (
     tester,
@@ -204,9 +178,6 @@ void main() {
       lessThan(textEdge),
       reason: 'the icon column is to the left of the text column',
     );
-    // The gap is the icon plus the space after it. A sub-option reserves
-    // exactly this much and draws nothing in it, which is what keeps its text
-    // on the same edge as a row that has an icon.
     expect(textEdge - iconEdge, moreOrLessEquals(40, epsilon: 0.5));
   });
 
@@ -214,6 +185,9 @@ void main() {
     tester,
   ) async {
     await pumpPage(tester);
+    await tester.tap(find.byKey(const ValueKey('benchmark-advanced-toggle')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     final field = find.byKey(const ValueKey('benchmark-work-dir-input'));
     expect(field, findsOneWidget);
