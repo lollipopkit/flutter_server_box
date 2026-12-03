@@ -21,6 +21,14 @@ void main() {
 
   List<String> names(Iterable<Object?> algorithms) =>
       [for (final a in algorithms) (a as dynamic).name as String];
+  bool mlDsa(String n) =>
+      n == 'ssh-mldsa44-ed25519' || n == 'ssh-mldsa44-ed25519-cert';
+
+  // Every test says which backend it runs with: whether ML-DSA host keys are
+  // proposed depends on it.
+  final savedBackend = sshCryptoBackend;
+  setUp(() => sshCryptoBackend = const _FakeMlDsaBackend());
+  tearDown(() => sshCryptoBackend = savedBackend);
 
   test('a server without the switch is proposed the default set', () {
     final offered = SshAlgorithms.of(plain);
@@ -29,6 +37,38 @@ void main() {
     expect(names(offered.pubkey), names(modern.pubkey));
     expect(names(offered.cipher), names(modern.cipher));
     expect(names(offered.mac), names(modern.mac));
+  });
+
+  test('ML-DSA host keys are left out where they cannot be verified', () {
+    sshCryptoBackend = null;
+    for (final ssh in [plain, optedIn]) {
+      for (final ca in [false, true]) {
+        for (final pinned in [
+          const <String>{},
+          const {'ssh-ed25519'},
+          const {'ssh-mldsa44-ed25519'},
+        ]) {
+          final offered = SshAlgorithms.of(
+            ssh,
+            preferCertificates: ca,
+            pinnedKeyTypes: pinned,
+          );
+          expect(
+            names(offered.hostkey).where(mlDsa),
+            isEmpty,
+            reason: 'legacy: ${ssh.allowLegacyAlgorithms}, ca: $ca, '
+                'pinned: $pinned',
+          );
+          final base = ssh.allowLegacyAlgorithms
+              ? SshAlgorithms.legacy
+              : modern;
+          expect(names(offered.kex), names(base.kex));
+          expect(names(offered.pubkey), names(base.pubkey));
+          expect(names(offered.cipher), names(base.cipher));
+          expect(names(offered.mac), names(base.mac));
+        }
+      }
+    }
   });
 
   test('which no longer contains the retired spellings', () {
@@ -76,9 +116,6 @@ void main() {
   // OpenSSH's `order_hostkeyalgs`: what can be relied on goes first, unless
   // the first choice's key is already the one pinned.
   group('ordered by what is trusted for the host', () {
-    final savedBackend = sshCryptoBackend;
-    tearDown(() => sshCryptoBackend = savedBackend);
-
     bool cert(String n) =>
         n.endsWith('-cert-v01@openssh.com') || n == 'ssh-mldsa44-ed25519-cert';
     List<String> hostkey({bool ca = false, Set<String> pinned = const {}}) =>
@@ -90,18 +127,19 @@ void main() {
     final base = names(modern.hostkey);
     final baseWithoutMlDsa = [
       for (final n in base)
-        if (n != 'ssh-mldsa44-ed25519' && n != 'ssh-mldsa44-ed25519-cert') n,
+        if (!mlDsa(n)) n,
     ];
 
     test('nothing trusted: as it is', () {
-      sshCryptoBackend = null;
       expect(hostkey(), base);
+      sshCryptoBackend = null;
+      expect(hostkey(), baseWithoutMlDsa);
     });
 
     test('the first choice pinned: as it is, authority or not', () {
       sshCryptoBackend = null;
-      expect(hostkey(pinned: {'ssh-ed25519'}), base);
-      expect(hostkey(ca: true, pinned: {'ssh-ed25519'}), base);
+      expect(hostkey(pinned: {'ssh-ed25519'}), baseWithoutMlDsa);
+      expect(hostkey(ca: true, pinned: {'ssh-ed25519'}), baseWithoutMlDsa);
 
       sshCryptoBackend = const _FakeMlDsaBackend();
       expect(hostkey(pinned: {'ssh-mldsa44-ed25519'}), base);
