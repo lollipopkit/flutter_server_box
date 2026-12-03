@@ -17,6 +17,7 @@
 //! the weights' own format ([`vllm_memory_gib`]).
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// An inference engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -271,6 +272,9 @@ pub fn parse_probe(out: &str) -> Hardware {
     let mut hw = Hardware::default();
     let mut apple_chip = None;
     let mut drm_amd: Vec<u64> = Vec::new();
+    // `rocm-smi`'s answer, when its output was read: real card names and VRAM
+    // figures for the cards the sysfs DRM probe could only see as a vendor id.
+    let mut rocm_gpus: Vec<Gpu> = Vec::new();
     let mut drm_intel = false;
     let mut nvidia_runtime = false;
     for line in out.lines() {
@@ -309,14 +313,63 @@ pub fn parse_probe(out: &str) -> Hardware {
             "python" => hw.python = true,
             "ollama" => hw.ollama = true,
             "nvidia_runtime" | "nvidia_cdi" => nvidia_runtime = true,
+            "rocm" if !drm_amd.iter().any(|vram| *vram > 0) => {
+                // rocm-smi's `--json` output, keyed by card: `{"card0": {"gpu_type":
+                // ..., "vram": {"total": ..., "unit": ...}}, ...}`. Only consulted
+                // when the sysfs DRM probe found no AMD card with a real VRAM
+                // figure — where it can read one, `mem_info_vram_total` already
+                // answered, and the two would list the same card twice.
+                let Ok(Value::Object(cards)) = serde_json::from_str::<Value>(value) else {
+                    continue;
+                };
+                for card in cards.values() {
+                    let name = card
+                        .get("gpu_type")
+                        .or_else(|| card.get("market_name"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("AMD GPU");
+                    let vram = card.get("vram");
+                    let total = vram
+                        .and_then(|v| v.get("total"))
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0);
+                    let unit = vram
+                        .and_then(|v| v.get("unit"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("MB");
+                    let mib = match unit.to_ascii_uppercase().as_str() {
+                        "GB" => total * 1024,
+                        "KB" => total / 1024,
+                        "B" => total / 1024 / 1024,
+                        _ => total,
+                    };
+                    rocm_gpus.push(Gpu {
+                        vendor: "amd".into(),
+                        name: name.to_string(),
+                        memory_mib: (mib > 0).then_some(mib),
+                        compute: None,
+                    });
+                }
+            }
             _ => {}
         }
     }
     hw.nvidia_containers = nvidia_runtime;
     hw.rocm_devices &= hw.dri;
     for vram in drm_amd {
+        // A card the sysfs probe saw but could not read a VRAM figure for
+        // (`mem_info_vram_total` absent — some iGPUs, some containers): what
+        // rocm-smi said about it is strictly better than an unnamed entry
+        // carrying nothing, so the two are one card, said once.
+        if vram == 0 && !rocm_gpus.is_empty() {
+            hw.gpus.push(rocm_gpus.remove(0));
+            continue;
+        }
         hw.gpus.push(Gpu { vendor: "amd".into(), name: "AMD GPU".into(), memory_mib: (vram > 0).then_some(vram), compute: None });
     }
+    // More rocm cards than the DRM probe had blind slots for: they are real
+    // cards too, and this is the only place their names and memory appear.
+    hw.gpus.extend(rocm_gpus);
     if drm_intel {
         hw.gpus.push(Gpu { vendor: "intel".into(), name: "Intel GPU".into(), memory_mib: None, compute: None });
     }
@@ -1069,6 +1122,44 @@ mod tests {
         let f = engines(&hw);
         assert_eq!((f[0].engine, f[0].backend), (Engine::LlamaCpp, Backend::Rocm));
         assert!(f.iter().any(|f| f.engine == Engine::Vllm && f.blocked.as_deref() == Some("needsNvidia")));
+    }
+
+    #[test]
+    fn rocm_smi_answers_where_the_drm_probe_cannot() {
+        // An iGPU or a container whose sysfs carries no `mem_info_vram_total`:
+        // the DRM line reads zero, and rocm-smi is the only source left. Its
+        // output was run on every probe and then dropped on the floor —
+        // `parse_probe` had no `rocm` arm. The blind DRM slot is replaced by
+        // the card rocm-smi actually saw, by name and memory.
+        let out = concat!(
+            "os=Linux\narch=x86_64\nmemory_kib=16000000\n",
+            "drm=0x1002 0\nkfd=1\ndri=1\n",
+            r#"rocm={"card0":{"gpu_type":"AMD Radeon 780M","vram":{"total":16384,"unit":"MB"}},"card1":{"market_name":"Radeon Pro W7900","vram":{"total":48,"unit":"GB"}}}"#,
+            "\n",
+        );
+        let hw = parse_probe(out);
+        assert_eq!(
+            hw.gpus,
+            vec![
+                Gpu { vendor: "amd".into(), name: "AMD Radeon 780M".into(), memory_mib: Some(16384), compute: None },
+                Gpu { vendor: "amd".into(), name: "Radeon Pro W7900".into(), memory_mib: Some(48 * 1024), compute: None },
+            ]
+        );
+    }
+
+    #[test]
+    fn rocm_smi_does_not_duplicate_a_card_the_drm_probe_found() {
+        // Where sysfs already answered with a real VRAM figure, rocm-smi's
+        // output is the same card a second time and is left out.
+        let out = concat!(
+            "os=Linux\narch=x86_64\n",
+            "drm=0x1002 17163091968\nkfd=1\ndri=1\n",
+            r#"rocm={"card0":{"gpu_type":"AMD Radeon 780M","vram":{"total":16384,"unit":"MB"}}}"#,
+            "\n",
+        );
+        let hw = parse_probe(out);
+        assert_eq!(hw.gpus.len(), 1);
+        assert_eq!(hw.gpus[0].memory_mib, Some(16368));
     }
 
     #[test]
