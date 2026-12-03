@@ -112,6 +112,9 @@ dependencies:
     path: packages/fl_pi_llm/fl_pi_llm_ui
   # Imported by the app itself, not only through the packages that bring them
   # in: a transitive dependency can drop or change one under it.
+  code_assets: ^2.2.0
+  ffi: ^2.2.0
+  hooks: ^2.2.0
   path_provider: ^2.1.6
   path: ^1.9.1
   window_manager: ^0.7.1
