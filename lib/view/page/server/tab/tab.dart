@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +14,7 @@ import 'package:server_box/core/route.dart';
 import 'package:server_box/core/utils/tag_group.dart';
 import 'package:server_box/data/model/app/keybinding.dart';
 import 'package:server_box/data/model/app/tab.dart';
+import 'package:server_box/data/model/app/tag_entry.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -34,6 +36,7 @@ import 'package:server_box/data/provider/server/selection.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/sort.dart';
 import 'package:server_box/data/provider/status/selection.dart';
+import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/provider/uptimer/detail.dart';
 import 'package:server_box/data/provider/uptimer/selection.dart';
 import 'package:server_box/data/provider/uptimer/uptimer.dart';
@@ -73,6 +76,7 @@ import 'package:server_box/view/page/uptimer/detail.dart';
 import 'package:server_box/view/page/uptimer/edit.dart';
 import 'package:server_box/view/widget/pane_settings.dart';
 import 'package:server_box/view/widget/server_sort_rows.dart';
+import 'package:server_box/view/widget/tag_manager_sheet.dart';
 import 'package:server_box/view/widget/tag_switcher.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -216,11 +220,14 @@ class _ServerPageState extends ConsumerState<ServerPage>
   /// Between [deactivate] and [activate]: no timer is started.
   bool _inactive = false;
 
-  late final ValueNotifier<Set<String>> _tags;
+  late final ValueNotifier<List<String>> _tags;
 
   Timer? _timer;
 
   final _tag = ''.vn;
+
+  /// Active category filter (empty = all kinds: Server, BMC, Uptimer).
+  final _kinds = ValueNotifier<Set<StatusCardKind>>(const {});
 
   final _scrollController = ScrollController();
 
@@ -696,17 +703,21 @@ class _ServerPageState extends ConsumerState<ServerPage>
     _timer?.cancel();
     _globeGuideTimer?.cancel();
     _scrollController.dispose();
-    _sortVersion.dispose();
-    _autoDensity.dispose();
-    _search.dispose();
     Stores.setting.globeEnabled.listenable().removeListener(
       _globeEnabledListener,
     );
     Stores.setting.collapseUIDefault.listenable().removeListener(
       _uiFoldListener,
     );
+    Stores.setting.serverListGroup.listenable().removeListener(
+      _sortVersion.notify,
+    );
+    _sortVersion.dispose();
+    _autoDensity.dispose();
+    _search.dispose();
     _globe.dispose();
     _tag.dispose();
+    _kinds.dispose();
     _tags.dispose();
     Stores.setting.fullScreenJitter.listenable().removeListener(
       _burnInListener,
@@ -731,11 +742,9 @@ class _ServerPageState extends ConsumerState<ServerPage>
   @override
   void initState() {
     super.initState();
-    _tags = ValueNotifier({
-      ...ref.read(serversProvider).tags,
-      ...ref.read(bmcTargetsProvider).tags,
-      ...ref.read(uptimerProvider).tags,
-    });
+    _tags = ValueNotifier(
+      ref.read(tagRegistryProvider(TagScope.server)).enabledNames,
+    );
     // The chrome follows the card rather than being timed against it: what
     // says the growth has finished is the growth finishing.
     _openCtrl.addStatusListener((status) {
@@ -753,6 +762,9 @@ class _ServerPageState extends ConsumerState<ServerPage>
     });
     Stores.setting.globeEnabled.listenable().addListener(_globeEnabledListener);
     Stores.setting.collapseUIDefault.listenable().addListener(_uiFoldListener);
+    Stores.setting.serverListGroup.listenable().addListener(
+      _sortVersion.notify,
+    );
     Stores.setting.fullScreenJitter.listenable().addListener(_burnInListener);
     _ensureWindow();
     _startAvoidJitterTimer();
@@ -781,24 +793,28 @@ class _ServerPageState extends ConsumerState<ServerPage>
     _startAvoidJitterTimer();
   }
 
-  void _syncTags() {
-    final next = {
-      ...ref.read(serversProvider).tags,
-      ...ref.read(bmcTargetsProvider).tags,
-      ...ref.read(uptimerProvider).tags,
-    };
-    if (_tags.value.length == next.length && _tags.value.containsAll(next)) {
+  void _onTagRegistryChanged(TagRegistryState? prev, TagRegistryState next) {
+    final enabled = next.enabledNames;
+    if (!listEquals(_tags.value, enabled)) {
+      _tags.value = enabled;
+    }
+    final rename = next.lastRename;
+    if (rename != null &&
+        rename != prev?.lastRename &&
+        _tag.value == rename.from) {
+      _tag.value = next.resolveFilter(rename.to);
       return;
     }
-    _tags.value = next;
+    final resolved = next.resolveFilter(_tag.value);
+    if (resolved != _tag.value) {
+      _tag.value = resolved;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    ref.listen(serversProvider, (_, _) => _syncTags());
-    ref.listen(bmcTargetsProvider, (_, _) => _syncTags());
-    ref.listen(uptimerProvider, (_, _) => _syncTags());
+    ref.listen(tagRegistryProvider(TagScope.server), _onTagRegistryChanged);
     return OrientationBuilder(
       builder: (_, orientation) => ValueListenableBuilder(
         valueListenable: _fsManual,
@@ -871,7 +887,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
                   };
 
             return ListenableBuilder(
-              listenable: Listenable.merge([_search, _globe]),
+              listenable: Listenable.merge([_search, _globe, _kinds]),
               builder: (_, _) {
                 final ordered = sortOrder.applyItems(
                   rawItems,
@@ -1009,8 +1025,12 @@ class _ServerPageState extends ConsumerState<ServerPage>
     final empty = ServerListEmpty(
       query: _search.needle,
       tag: _tag.value,
+      kinds: _kinds.value,
       onClearSearch: _search.end,
-      onClearTag: () => _tag.value = TagSwitcher.kDefaultTag,
+      onClearFilter: () {
+        _tag.value = TagSwitcher.kDefaultTag;
+        _kinds.value = const {};
+      },
       onAdd: _onTapAddServer,
     );
     if (!uptimer.signedIn || uptimer.error == null) {

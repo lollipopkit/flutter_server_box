@@ -6,6 +6,7 @@ import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/uptimer/uptimer.dart';
+import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/provider/uptimer/client.dart';
 import 'package:server_box/data/provider/uptimer/uptimer.dart';
 import 'package:server_box/view/page/uptimer/common.dart';
@@ -13,6 +14,7 @@ import 'package:server_box/view/page/uptimer/detail_sections.dart';
 import 'package:server_box/view/page/uptimer/edit_http_section.dart';
 import 'package:server_box/view/page/uptimer/edit_sections.dart';
 import 'package:server_box/view/page/uptimer/edit_validator.dart';
+import 'package:server_box/view/widget/tag_manager_sheet.dart';
 
 /// Create / edit page for an Uptimer monitor, following [ServerEditPage]'s
 /// single-column `GroupTitle` + `CardX` + `ExpandableTile` layout and AppBar
@@ -188,11 +190,19 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
         });
       }
     });
+    ref.listen(tagRegistryProvider(TagScope.server), (prev, next) {
+      if (_groupName.isEmpty) return;
+      final nextGroup = resolveSingleTagOnRegistryChange(
+        _groupName,
+        prev,
+        next,
+      );
+      if (nextGroup != _groupName) {
+        setState(() => _groupName = nextGroup);
+      }
+    });
     final quota = ref.watch(uptimerProvider.select((s) => s.quota));
     final minInterval = quota?.minIntervalSec ?? 60;
-    final existingGroups = ref.watch(
-      uptimerProvider.select((s) => s.sortedGroupNames),
-    );
 
     return Scaffold(
       appBar: CustomAppBar(
@@ -213,7 +223,7 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
       ),
       body: GestureDetector(
         onTap: () => FocusScope.of(context).unfocus(),
-        child: _buildBody(context, minInterval, existingGroups),
+        child: _buildBody(context, minInterval),
       ),
     );
   }
@@ -234,11 +244,7 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
     );
   }
 
-  Widget _buildBody(
-    BuildContext context,
-    int minInterval,
-    List<String> existingGroups,
-  ) {
+  Widget _buildBody(BuildContext context, int minInterval) {
     if (_loadingConfig ||
         (_isEditing && !_hydratedConfig && _loadError == null)) {
       return const Center(
@@ -284,7 +290,7 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 trailing: const Icon(Icons.keyboard_arrow_right),
-                onTap: () => unawaited(_pickGroup(existingGroups)),
+                onTap: () => unawaited(_pickGroup()),
               ).cardx,
               UptimerTargetSection(
                 isEditing: _isEditing,
@@ -366,11 +372,13 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
     );
   }
 
-  Future<void> _pickGroup(List<String> existingGroups) async {
-    final result = await showUptimerGroupPicker(
+  Future<void> _pickGroup() async {
+    final result = await showManagedTagSinglePicker(
       context,
+      scope: TagScope.server,
+      title: l10n.uptimerGroup,
       current: _groupName,
-      existingGroups: existingGroups,
+      allowClear: true,
     );
     if (result != null && mounted) {
       setState(() => _groupName = result);
@@ -454,10 +462,21 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
         } else if (!submittedActive && !_initialWasPaused) {
           _reconcileActiveBaseline(await notifier.pauseMonitor(id));
         }
-        if (mounted) Navigator.of(context).pop(UptimerEditResult.saved);
+        if (!mounted) return;
+        if (_groupName.isNotEmpty) {
+          ref
+              .read(tagRegistryProvider(TagScope.server).notifier)
+              .ensureRegistered([_groupName]);
+        }
+        Navigator.of(context).pop(UptimerEditResult.saved);
       } else {
         final mutation = await notifier.createMonitor(payload);
         if (!mounted) return;
+        if (_groupName.isNotEmpty) {
+          ref
+              .read(tagRegistryProvider(TagScope.server).notifier)
+              .ensureRegistered([_groupName]);
+        }
         setState(() => _saving = false);
         await _showPushUrl(mutation.monitor.name, mutation.pushToken);
         if (mounted) Navigator.of(context).pop(UptimerEditResult.saved);

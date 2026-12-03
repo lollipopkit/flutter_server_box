@@ -7780,4 +7780,52 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get aboutMapData => 'Map data';
+
+  @override
+  String get tagManage => 'Manage tags';
+
+  @override
+  String get tagHidden => 'Hidden';
+
+  @override
+  String get tagDuplicate => 'Tag already exists';
+
+  @override
+  String get tagHideInstead => 'Hide instead';
+
+  @override
+  String tagDeleteInUseTip(String tag, int count) {
+    return 'Removes #$tag from $count items without deleting the items themselves.';
+  }
+
+  @override
+  String tagDeleteUnusedTip(String tag) {
+    return 'No items currently use #$tag. Turn off its switch instead if you want to keep it for later.';
+  }
+
+  @override
+  String tagHiddenToast(String tag) {
+    return 'Hidden #$tag';
+  }
+
+  @override
+  String tagEnabledToast(String tag) {
+    return 'Enabled #$tag';
+  }
+
+  @override
+  String get tagBuiltIn => 'Built-in';
+
+  @override
+  String tagEmptyState(String tag) {
+    return 'No items under #$tag';
+  }
+
+  @override
+  String tagDeleteHiddenTip(String tag) {
+    return 'No items currently use #$tag.';
+  }
+
+  @override
+  String get tagAllHidden => 'All tags are hidden';
 }

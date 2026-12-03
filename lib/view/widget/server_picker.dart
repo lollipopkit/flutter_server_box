@@ -8,6 +8,7 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/sort.dart';
+import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
 import 'package:server_box/view/widget/server_sort_rows.dart';
@@ -227,8 +228,15 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
     // `ValueNotifier` during build notifies its listeners mid-build, and a
     // fresh `Set` is never equal to the last one — so assigning unconditionally
     // told the switcher to rebuild on every frame, forever.
-    final tags = {for (final spi in _all) ...?spi.tags};
-    if (!setEquals(_tags.value, tags)) {
+    final registry = ref.watch(tagRegistryProvider(TagScope.server));
+    final used = {for (final spi in _all) ...?spi.tags};
+    final tags = <String>{
+      for (final t in registry.enabledNames)
+        if (used.contains(t)) t,
+      for (final t in used)
+        if (registry.isEnabled(t)) t,
+    };
+    if (!listEquals(_tags.value.toList(), tags.toList())) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _tags.value = tags;
       });

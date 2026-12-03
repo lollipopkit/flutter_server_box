@@ -31,6 +31,7 @@ import 'package:server_box/data/provider/app/terminal_shell.dart';
 import 'package:server_box/data/provider/server/await_client.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/snippet.dart';
+import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/provider/virtual_keyboard.dart';
 import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -1031,7 +1032,14 @@ class SSHPageState extends ConsumerState<SSHPage>
       // There is one picker now: the key called a copy of this that bailed
       // without a word whenever there was no server, so the snippet key did
       // nothing at all on a shell on this device.
-      final tags = ref.read(snippetProvider.select((p) => p.tags));
+      final usedTags = ref.read(snippetProvider.select((p) => p.tags));
+      final tagRegistry = ref.read(tagRegistryProvider(TagScope.snippet));
+      final tags = <String>{
+        for (final t in tagRegistry.enabledNames)
+          if (usedTags.contains(t)) t,
+        for (final t in usedTags)
+          if (tagRegistry.isEnabled(t)) t,
+      };
       final picked = await context.showPickWithTagSheet<Snippet>(
         title: libL10n.snippet,
         tags: tags.vn,

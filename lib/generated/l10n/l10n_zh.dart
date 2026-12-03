@@ -1766,7 +1766,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '暂时没有输出。YABS 在输出第一行前会先检查能否访问 google.com 和 icanhazip.com；如果网络屏蔽其中任一站点，可能需要等待数分钟。';
 
   @override
-  String get tagsEmptyTip => '还没有标签。编辑服务器时添加标签，它就会显示在这里。';
+  String get tagsEmptyTip => '还没有标签，可在此新建或在编辑服务器时添加。';
 
   @override
   String get benchmarkNoServers => '请先添加服务器，再运行性能测试。';
@@ -7372,6 +7372,54 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get aboutMapData => '地图数据';
+
+  @override
+  String get tagManage => '管理标签';
+
+  @override
+  String get tagHidden => '已隐藏';
+
+  @override
+  String get tagDuplicate => '标签已存在';
+
+  @override
+  String get tagHideInstead => '仅隐藏';
+
+  @override
+  String tagDeleteInUseTip(String tag, int count) {
+    return '将从 $count 个项目中移除 #$tag，不会删除项目本身。';
+  }
+
+  @override
+  String tagDeleteUnusedTip(String tag) {
+    return '当前没有项目使用 #$tag。若后续还需复用，可改为关闭开关隐藏。';
+  }
+
+  @override
+  String tagHiddenToast(String tag) {
+    return '已隐藏 #$tag';
+  }
+
+  @override
+  String tagEnabledToast(String tag) {
+    return '已启用 #$tag';
+  }
+
+  @override
+  String get tagBuiltIn => '内置';
+
+  @override
+  String tagEmptyState(String tag) {
+    return '#$tag 下暂无项目';
+  }
+
+  @override
+  String tagDeleteHiddenTip(String tag) {
+    return '当前没有项目使用 #$tag。';
+  }
+
+  @override
+  String get tagAllHidden => '所有标签均已隐藏';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -9134,7 +9182,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
       '暫時沒有輸出。YABS 在輸出第一行前會先檢查能否連線至 google.com 和 icanhazip.com；如果網路封鎖其中任一網站，可能需要等待數分鐘。';
 
   @override
-  String get tagsEmptyTip => '尚無標籤。編輯伺服器時新增標籤，就會顯示在這裡。';
+  String get tagsEmptyTip => '尚無標籤，可在此新增或在編輯伺服器時新增。';
 
   @override
   String get benchmarkNoServers => '請先新增伺服器，再執行效能測試。';
@@ -14703,4 +14751,52 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get aboutMapData => '地圖資料';
+
+  @override
+  String get tagManage => '管理標籤';
+
+  @override
+  String get tagHidden => '已隱藏';
+
+  @override
+  String get tagDuplicate => '標籤已存在';
+
+  @override
+  String get tagHideInstead => '僅隱藏';
+
+  @override
+  String tagDeleteInUseTip(String tag, int count) {
+    return '將從 $count 個項目中移除 #$tag，不會刪除項目本身。';
+  }
+
+  @override
+  String tagDeleteUnusedTip(String tag) {
+    return '目前沒有項目使用 #$tag。若後續仍需重複使用，可改為關閉開關隱藏。';
+  }
+
+  @override
+  String tagHiddenToast(String tag) {
+    return '已隱藏 #$tag';
+  }
+
+  @override
+  String tagEnabledToast(String tag) {
+    return '已啟用 #$tag';
+  }
+
+  @override
+  String get tagBuiltIn => '內建';
+
+  @override
+  String tagEmptyState(String tag) {
+    return '#$tag 下暫無項目';
+  }
+
+  @override
+  String tagDeleteHiddenTip(String tag) {
+    return '目前沒有項目使用 #$tag。';
+  }
+
+  @override
+  String get tagAllHidden => '所有標籤均已隱藏';
 }

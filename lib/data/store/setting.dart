@@ -1090,6 +1090,63 @@ class SettingStore extends SqliteStore with ThemeSettings {
     fromObj: (obj) => Map<String, String>.from(obj as Map),
   );
 
+  /// Ordered persisted tag definitions (`{name, enabled}`) for the server tab
+  /// (covering servers, BMC targets, and uptimer monitors).
+  late final serverTagRegistry = propertyDefault<List<Map<String, Object?>>>(
+    'serverTagRegistry',
+    const [],
+    fromObj: _mapList,
+  );
+
+  /// Whether the built-in "Ungrouped" filter entry is shown on the server tab.
+  late final serverShowUngroupedTag = propertyDefault(
+    'serverShowUngroupedTag',
+    true,
+  );
+
+  /// Ordered persisted tag definitions (`{name, enabled}`) for snippets.
+  late final snippetTagRegistry = propertyDefault<List<Map<String, Object?>>>(
+    'snippetTagRegistry',
+    const [],
+    fromObj: _mapList,
+  );
+
+  /// Whether the built-in "Ungrouped" filter entry is shown on the snippet tab.
+  late final snippetShowUngroupedTag = propertyDefault(
+    'snippetShowUngroupedTag',
+    true,
+  );
+
+  static List<Map<String, Object?>> _mapList(Object? raw) => [
+    if (raw is List)
+      for (final r in raw)
+        if (r is Map) r.map((k, v) => MapEntry(k.toString(), v)),
+  ];
+
+  /// Migrates per-tag server list preferences (density, sort, grouping) when a
+  /// tag is renamed from [from] to [to].
+  void renamePerTagServerPrefs(String from, String to) {
+    if (from.isEmpty || to.isEmpty || from == to) return;
+    for (final prop in [serverListDensity, serverListSort, serverListGroup]) {
+      final map = Map<String, String>.from(prop.fetch());
+      if (!map.containsKey(from)) continue;
+      final value = map.remove(from)!;
+      map.putIfAbsent(to, () => value);
+      prop.put(map);
+    }
+  }
+
+  /// Removes per-tag server list preferences when [tag] is deleted.
+  void removePerTagServerPrefs(String tag) {
+    if (tag.isEmpty) return;
+    for (final prop in [serverListDensity, serverListSort, serverListGroup]) {
+      final map = Map<String, String>.from(prop.fetch());
+      if (map.remove(tag) != null) {
+        prop.put(map);
+      }
+    }
+  }
+
   /// Whether the globe exists at all.
   ///
   /// On by default, and off is a real off: no button in the server tab, no

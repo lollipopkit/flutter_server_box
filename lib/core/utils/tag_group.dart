@@ -29,8 +29,9 @@ typedef TagGroup<T> = ({String? label, List<T> items});
 /// list was already in — the server rail's is the user's own ordering.
 List<TagGroup<T>> groupByTag<T>(
   Iterable<T> items,
-  Iterable<String>? Function(T item) tagsOf,
-) {
+  Iterable<String>? Function(T item) tagsOf, {
+  List<String>? tagOrder,
+}) {
   final byTag = SplayTreeMap<String, List<T>>();
   final byCount = SplayTreeMap<int, List<T>>();
   final untagged = <T>[];
@@ -47,8 +48,21 @@ List<TagGroup<T>> groupByTag<T>(
     }
   }
 
+  final orderedSingles = <TagGroup<T>>[];
+  if (tagOrder != null && tagOrder.isNotEmpty) {
+    for (final tag in tagOrder) {
+      final matched = byTag.remove(tag);
+      if (matched != null) {
+        orderedSingles.add((label: tag, items: matched));
+      }
+    }
+  }
+  for (final entry in byTag.entries) {
+    orderedSingles.add((label: entry.key, items: entry.value));
+  }
+
   return [
-    for (final entry in byTag.entries) (label: entry.key, items: entry.value),
+    ...orderedSingles,
     for (final entry in byCount.entries)
       (label: l10n.nTags(entry.key), items: entry.value),
     if (untagged.isNotEmpty) (label: l10n.ungrouped, items: untagged),

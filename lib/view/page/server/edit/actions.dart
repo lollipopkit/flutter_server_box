@@ -11,122 +11,30 @@ final _hostReg = RegExp(r'^[a-zA-Z0-9\.\-_:%;]+$');
 const _kNewEntity = '\u0000new';
 
 extension _Tags on _ServerEditPageState {
-  /// How many servers carry each tag.
-  ///
-  /// Counted here rather than kept anywhere: a tag is not a record, only a
-  /// string repeated across servers, and the count is what makes the editor's
-  /// list worth reading — it says which of `prod` and `production` is the one
-  /// everything else already uses.
-  Map<String, int> _tagUsage() {
-    final counts = <String, int>{};
-    for (final spi in ref.read(serversProvider).servers.values) {
-      for (final tag in spi.tags ?? const <String>[]) {
-        counts[tag] = (counts[tag] ?? 0) + 1;
-      }
-    }
-    return counts;
-  }
-
   Future<void> _onEditTags(BuildContext context) {
-    final counts = _tagUsage();
-    final all = ref.read(serversProvider).tags;
-    return showTagEditor(
+    return showManagedTagPicker(
       context,
+      scope: TagScope.server,
       tags: _tags,
-      allTags: all,
-      hint: l10n.tagNewHint,
-      listTitle: l10n.tagAllTags,
-      matchingTitle: l10n.tagMatching,
-      countLabel: l10n.tagOnThisServerFmt,
-      // "Create" only when there is something to create. Typing the name of a
-      // tag that already exists is how someone reaches a row far down the
-      // list, and offering to create it again would be offering a duplicate
-      // of the row right underneath.
-      createLabel: (needle) =>
-          all.contains(needle) ? libL10n.add : l10n.tagCreateFmt(needle),
-      noteOf: (tag, selected, matching) => [
-        if (selected) l10n.tagOnThisServer,
-        if (matching && !selected) l10n.tagMatchesTyped,
-        l10n.tagServersFmt(counts[tag] ?? 0),
-      ].join(' · '),
-      onRename: _onRenameTag,
-      note: l10n.tagEditorTip,
-      footer: l10n.tagRenamesOnSave,
     );
   }
 
-  /// Records a rename, to be carried out across every server on save.
-  ///
-  /// Staged rather than written now, because this page has not written
-  /// anything yet: leaving it by the back gesture undoes the name, the tags
-  /// and the address, and a rename that had already reached four other servers
-  /// would be the one edit that survived a cancel.
-  void _onRenameTag(String from, String to) {
-    // Collapsed, so renaming `a` to `b` and then `b` to `c` is one rename of
-    // `a` to `c` rather than two, the second of which would find nothing left
-    // called `b` on any server.
-    final origin = _pendingTagRenames.entries
-        .firstWhereOrNull((e) => e.value == from)
-        ?.key;
-    _pendingTagRenames.remove(origin);
-    if ((origin ?? from) != to) _pendingTagRenames[origin ?? from] = to;
-  }
-
-  /// Rewrites the staged renames onto every other server that carries one.
-  ///
-  /// This server is not among them: its own tags are whatever `_tags` holds,
-  /// and the save that calls this has already written them.
-  Future<void> _applyTagRenames() async {
-    if (_pendingTagRenames.isEmpty) return;
-    final notifier = ref.read(serversProvider.notifier);
-    for (final old in ref.read(serversProvider).servers.values.toList()) {
-      if (old.id == _serverId) continue;
-      final tags = old.tags;
-      if (tags == null || tags.isEmpty) continue;
-
-      var changed = false;
-      final next = <String>[];
-      for (final tag in tags) {
-        final to = _pendingTagRenames[tag];
-        if (to == null) {
-          if (!next.contains(tag)) next.add(tag);
-          continue;
-        }
-        changed = true;
-        // A rename onto a name the server already carries is a merge, not a
-        // second copy of it.
-        if (!next.contains(to)) next.add(to);
-      }
-      if (!changed) continue;
-
-      await notifier.updateServer(
-        old,
-        old.copyWith(tags: next.isEmpty ? null : next),
-      );
+  void _onTagRegistryChanged(TagRegistryState? prev, TagRegistryState next) {
+    syncTagSelectionOnRegistryChange(_tags, prev, next);
+    final baseline = spi;
+    if (baseline == null) return;
+    final expectedTags = applyTagRegistryChangeToList(
+      baseline.tags,
+      prev,
+      next,
+    );
+    if (listEquals(expectedTags, baseline.tags)) return;
+    final current = Stores.server.fetch().firstWhereOrNull(
+      (s) => s.id == baseline.id,
+    );
+    if (current == baseline.copyWith(tags: expectedTags)) {
+      spi = current;
     }
-    if (getIt.isRegistered<BmcTargetStore>()) {
-      final bmcNotifier = ref.read(bmcTargetsProvider.notifier);
-      for (final target
-          in ref.read(bmcTargetsProvider).targets.values.toList()) {
-        final tags = target.tags;
-        if (tags == null || tags.isEmpty) continue;
-
-        var changed = false;
-        final next = <String>[];
-        for (final tag in tags) {
-          final to = _pendingTagRenames[tag];
-          if (to == null) {
-            if (!next.contains(tag)) next.add(tag);
-            continue;
-          }
-          changed = true;
-          if (!next.contains(to)) next.add(to);
-        }
-        if (!changed) continue;
-        bmcNotifier.setTags(target.id, next.isEmpty ? null : next);
-      }
-    }
-    _pendingTagRenames.clear();
   }
 }
 
@@ -971,7 +879,7 @@ extension _Actions on _ServerEditPageState {
     );
   }
 
-  /// Writes [spi], its sudo password, its PVE/BMC configs and the tag renames.
+  /// Writes [spi], its sudo password, and its PVE/BMC configs.
   /// False when it did not save, having said why.
   Future<bool> _persist(Spi spi, PveConfig? pve, BmcCfg? bmc) async {
     try {
@@ -990,10 +898,11 @@ extension _Actions on _ServerEditPageState {
       // A child of the server row, so only once that row exists.
       Stores.pve.put(spi.id, _pveKeepsPin(pve, spi));
       _persistLinkedBmc(spi, bmc);
-      // After this server is written, so that a failure above leaves the other
-      // servers alone — and so that the state this reads back already has this
-      // server's own tags in it.
-      await _applyTagRenames();
+      if (spi.tags case final savedTags? when savedTags.isNotEmpty) {
+        ref
+            .read(tagRegistryProvider(TagScope.server).notifier)
+            .ensureRegistered(savedTags);
+      }
     } on DuplicateNameException catch (e) {
       if (mounted) Toast.error(l10n.nameAlreadyExistsFmt(e.name));
       return false;

@@ -1,9 +1,42 @@
+import 'dart:async';
+
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/data/model/app/tag_entry.dart';
+import 'package:server_box/data/model/status/card_item.dart';
+import 'package:server_box/data/provider/server/sort.dart';
+import 'package:server_box/data/provider/tag_registry.dart';
+import 'package:server_box/data/store/setting.dart';
+import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/view/widget/tag_manager_sheet.dart';
 
-/// The tag a list is filtered by, as the switcher of a [SwitcherBar]: "All"
-/// or `#tag`, which of the tags it is, and the sheet of the others.
+/// Display label and icon for each [StatusCardKind].
+extension StatusCardKindUi on StatusCardKind {
+  String get label => switch (this) {
+    StatusCardKind.server => libL10n.server,
+    StatusCardKind.bmc => 'BMC',
+    StatusCardKind.uptimer => l10n.uptimer,
+  };
+
+  IconData get icon => switch (this) {
+    StatusCardKind.server => BoxIcons.bx_server,
+    StatusCardKind.bmc => Icons.developer_board,
+    StatusCardKind.uptimer => Icons.monitor_heart_outlined,
+  };
+}
+
+/// Ordered display text for a non-empty subset of [StatusCardKind]s.
+String formatStatusCardKinds(Set<StatusCardKind> kinds) => [
+  for (final kind in StatusCardKind.values)
+    if (kinds.contains(kind)) kind.label,
+].join(', ');
+
+/// The tag (and optional category) a list is filtered by, as the switcher of a
+/// [SwitcherBar]: "All", "Ungrouped", `#tag`, or category label, and the sheet
+/// of the others.
 ///
 /// [onTap] null is a label rather than a way anywhere — for a list with no
 /// tags and nothing to say about where they come from.
@@ -11,10 +44,31 @@ SessionSwitcherLabel tagSwitcherLabel({
   required List<String> tags,
   required String current,
   required VoidCallback? onTap,
+  Set<StatusCardKind> kinds = const {},
 }) {
+  final kindText = kinds.isEmpty ? null : formatStatusCardKinds(kinds);
+  if (isUngroupedTagFilter(current)) {
+    return SessionSwitcherLabel(
+      name: kindText == null ? l10n.ungrouped : '${l10n.ungrouped} · $kindText',
+      position: null,
+      total: tags.length,
+      icon: Icons.label_off_outlined,
+      onTap: onTap,
+    );
+  }
+  if (isAllTagFilter(current) && kindText != null) {
+    return SessionSwitcherLabel(
+      name: kindText,
+      position: null,
+      total: tags.length,
+      icon: kinds.length == 1 ? kinds.single.icon : Icons.filter_list,
+      onTap: onTap,
+    );
+  }
   final at = tags.indexOf(current);
+  final baseName = current.isEmpty ? libL10n.all : '#$current';
   return SessionSwitcherLabel(
-    name: current.isEmpty ? libL10n.all : '#$current',
+    name: kindText == null ? baseName : '$baseName · $kindText',
     // Counting from 1, and null on "all" — which is not one of the tags but
     // the absence of a choice among them, so it shows the icon instead.
     position: at < 0 ? null : at + 1,
@@ -24,55 +78,289 @@ SessionSwitcherLabel tagSwitcherLabel({
   );
 }
 
-/// The tags, as rows. The same sheet the session switchers open, for the
-/// same reason: a strip of them would be as wide as the names happened to be.
+/// Live tag filter sheet backed by [tagRegistryProvider] for [scope], with a
+/// direct entry into [showTagManagerSheet] on the same [SheetStack].
 ///
-/// [emptyTip] says where tags come from, for a sheet that would otherwise be
-/// one row saying "All" — which reads as a broken filter rather than as an
-/// empty one.
-Future<void> showTagSheet(
+/// When [kinds] is provided, also renders live Server / BMC / Uptimer category
+/// filter chips in the same sheet.
+Future<void> showManagedTagSheet(
   BuildContext context, {
-  required List<String> tags,
+  required TagScope scope,
   required String current,
   required ValueChanged<String> onPick,
+  ValueNotifier<Set<StatusCardKind>>? kinds,
+  bool? showGroupByTag,
   String? emptyTip,
-}) async {
-  await showRowsSheet<void>(
+}) {
+  return showResizableSheet<void>(
     context,
-    rows: (ctx) {
-      void pick(String tag) {
-        Navigator.of(ctx).pop();
-        onPick(tag);
-      }
-
-      return [
-        SheetChoiceTile(
-          icon: MingCute.hashtag_line,
-          title: libL10n.all,
-          selected: current.isEmpty,
-          onTap: () => pick(TagSwitcher.kDefaultTag),
-        ),
-        const Divider(height: 1),
-        if (tags.isEmpty && emptyTip != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(17, 17, 17, 27),
-            child: Text(
-              emptyTip,
-              style: UIs.textGrey,
-              textAlign: TextAlign.center,
-            ),
-          )
-        else
-          for (final tag in tags)
-            // The same shape as the row above it: the mark, then the name.
-            // The mark is the `#`, so the name does not carry one as well.
-            SheetChoiceTile(
-              icon: MingCute.hashtag_line,
-              title: tag,
-              selected: tag == current,
-              onTap: () => pick(tag),
-            ),
-      ];
-    },
+    restLimit: SheetScaffold.restLimit,
+    builder: (ctx) => _ManagedTagSheet(
+      scope: scope,
+      initialCurrent: current,
+      onPick: onPick,
+      kinds: kinds,
+      showGroupByTag: showGroupByTag ?? (scope == TagScope.server),
+      emptyTip: emptyTip,
+    ),
   );
+}
+
+final class _ManagedTagSheet extends ConsumerStatefulWidget {
+  const _ManagedTagSheet({
+    required this.scope,
+    required this.initialCurrent,
+    required this.onPick,
+    this.kinds,
+    required this.showGroupByTag,
+    this.emptyTip,
+  });
+
+  final TagScope scope;
+  final String initialCurrent;
+  final ValueChanged<String> onPick;
+  final ValueNotifier<Set<StatusCardKind>>? kinds;
+  final bool showGroupByTag;
+  final String? emptyTip;
+
+  @override
+  ConsumerState<_ManagedTagSheet> createState() => _ManagedTagSheetState();
+}
+
+final class _ManagedTagSheetState extends ConsumerState<_ManagedTagSheet> {
+  late String _current = widget.initialCurrent;
+
+  void _onRegistryChanged(TagRegistryState? prev, TagRegistryState next) {
+    final rename = next.lastRename;
+    if (rename != null &&
+        rename != prev?.lastRename &&
+        _current == rename.from) {
+      final resolved = next.resolveFilter(rename.to);
+      if (resolved != _current) setState(() => _current = resolved);
+      return;
+    }
+    final resolved = next.resolveFilter(_current);
+    if (resolved != _current) {
+      setState(() => _current = resolved);
+    }
+  }
+
+  void _toggleKind(StatusCardKind kind) {
+    final notifier = widget.kinds;
+    if (notifier == null) return;
+    final next = {...notifier.value};
+    if (!next.remove(kind)) next.add(kind);
+    notifier.value =
+        next.length == StatusCardKind.values.length ? const {} : next;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(tagRegistryProvider(widget.scope), _onRegistryChanged);
+    final registry = ref.watch(tagRegistryProvider(widget.scope));
+    final counts = ref.watch(tagUsageCountsProvider(widget.scope));
+    final kindCounts = widget.kinds == null
+        ? null
+        : ref.watch(statusKindCountsProvider);
+    final enabled = registry.enabledNames;
+    final showUngrouped = registry.hasUngroupedFilter;
+    final effectiveCurrent = registry.resolveFilter(_current);
+
+    void pick(String tag) {
+      if (isAllTagFilter(tag) &&
+          isAllTagFilter(effectiveCurrent) &&
+          widget.kinds != null &&
+          widget.kinds!.value.isNotEmpty) {
+        widget.kinds!.value = const {};
+      }
+      context.popSheet();
+      widget.onPick(tag);
+    }
+
+    final scheme = Theme.of(context).colorScheme;
+    return SheetScaffold(
+      title: Row(
+        children: [
+          Expanded(child: Text(libL10n.tag)),
+          Btn.row(
+            mainAxisSize: MainAxisSize.min,
+            icon: Icon(Icons.tune_rounded, size: 17, color: scheme.primary),
+            text: libL10n.manage,
+            textStyle: TextStyle(
+              color: scheme.primary,
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+            ),
+            onTap: () =>
+                unawaited(showTagManagerSheet(context, scope: widget.scope)),
+          ),
+        ],
+      ),
+      contentPadding: const EdgeInsets.fromLTRB(17, 8, 17, 16),
+      child: SingleChildScrollView(
+        child: SizedBox(
+          width: double.infinity,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  TagOptionChip(
+                    label: libL10n.all,
+                    leadingIcon: MingCute.hashtag_line,
+                    showHashPrefix: false,
+                    selected: isAllTagFilter(effectiveCurrent),
+                    count: counts.total,
+                    showZeroCount: true,
+                    onTap: () => pick(TagSwitcher.kDefaultTag),
+                  ),
+                  for (final tag in enabled)
+                    TagOptionChip(
+                      key: ValueKey(tag),
+                      label: tag,
+                      selected: tag == effectiveCurrent,
+                      count: counts.byTag[tag] ?? 0,
+                      showZeroCount: true,
+                      onTap: () => pick(tag),
+                    ),
+                  if (showUngrouped)
+                    TagOptionChip(
+                      label: l10n.ungrouped,
+                      leadingIcon: Icons.label_off_outlined,
+                      showHashPrefix: false,
+                      selected: isUngroupedTagFilter(effectiveCurrent),
+                      count: counts.ungrouped,
+                      showZeroCount: true,
+                      onTap: () => pick(kUngroupedTag),
+                    ),
+                ],
+              ),
+              if (widget.kinds case final kindsNotifier?) ...[
+                const Divider(height: 24),
+                kindsNotifier.listenVal(
+                  (selectedKinds) => Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final kind in StatusCardKind.values)
+                        TagOptionChip(
+                          key: ValueKey(kind),
+                          label: kind.label,
+                          leadingIcon: kind.icon,
+                          showHashPrefix: false,
+                          selected: selectedKinds.contains(kind),
+                          count: kindCounts?[kind] ?? 0,
+                          showZeroCount: true,
+                          onTap: () => _toggleKind(kind),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+              if (widget.showGroupByTag &&
+                  getIt.isRegistered<SettingStore>()) ...[
+                const Divider(height: 24),
+                Stores.setting.serverListGroup.listenable().listenVal((_) {
+                  final on =
+                      ServerListGrouping.of(effectiveCurrent) ==
+                      ServerListGrouping.tag;
+                  void setGrouping(bool next) => ServerListGrouping.put(
+                    effectiveCurrent,
+                    next ? ServerListGrouping.tag : ServerListGrouping.none,
+                  );
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => setGrouping(!on),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Icon(
+                            MingCute.hashtag_line,
+                            size: 18,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          UIs.width7,
+                          Expanded(
+                            child: Text(
+                              l10n.groupByTag,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w500,
+                                color: scheme.onSurface,
+                              ),
+                            ),
+                          ),
+                          SwitchX(value: on, onChanged: setGrouping),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              ],
+              if (enabled.isEmpty && !showUngrouped) ...[
+                const SizedBox(height: 16),
+                if (registry.entries.isNotEmpty) ...[
+                  Text(
+                    l10n.tagAllHidden,
+                    style: UIs.textGrey,
+                    textAlign: TextAlign.center,
+                  ),
+                  UIs.height13,
+                  Center(
+                    child: Btn.row(
+                      mainAxisSize: MainAxisSize.min,
+                      icon: Icon(
+                        Icons.tune_rounded,
+                        size: 17,
+                        color: scheme.primary,
+                      ),
+                      text: libL10n.manage,
+                      textStyle: TextStyle(
+                        color: scheme.primary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      onTap: () => unawaited(
+                        showTagManagerSheet(context, scope: widget.scope),
+                      ),
+                    ),
+                  ),
+                ] else ...[
+                  if (widget.emptyTip != null) ...[
+                    Text(
+                      widget.emptyTip!,
+                      style: UIs.textGrey,
+                      textAlign: TextAlign.center,
+                    ),
+                    UIs.height13,
+                  ],
+                  Center(
+                    child: Btn.row(
+                      mainAxisSize: MainAxisSize.min,
+                      icon: Icon(Icons.add, size: 18, color: scheme.primary),
+                      text: l10n.tagNewHint,
+                      textStyle: TextStyle(
+                        color: scheme.primary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      onTap: () => unawaited(
+                        showTagFormSheet(context, scope: widget.scope),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

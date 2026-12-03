@@ -631,6 +631,42 @@ class ServerStore extends EntityStore<Spi> {
       .map((r) => r['tag'] as String)
       .toList();
 
+  /// Renames a tag across every server carrying it, stamping affected rows.
+  void renameTag(String from, String to) {
+    if (from == to) return;
+    SqliteStore.transact(() {
+      final owners = db
+          .select('SELECT server_id FROM server_tag WHERE tag = ?;', [from])
+          .map((r) => r['server_id'] as String)
+          .toList();
+      if (owners.isEmpty) return;
+      db.execute(
+        'UPDATE OR REPLACE server_tag SET tag = ? WHERE tag = ?;',
+        [to, from],
+      );
+      for (final id in owners) {
+        synced.stamp(id);
+      }
+    });
+    invalidate();
+  }
+
+  /// Removes a tag from every server carrying it, stamping affected rows.
+  void removeTag(String tag) {
+    SqliteStore.transact(() {
+      final owners = db
+          .select('SELECT server_id FROM server_tag WHERE tag = ?;', [tag])
+          .map((r) => r['server_id'] as String)
+          .toList();
+      if (owners.isEmpty) return;
+      db.execute('DELETE FROM server_tag WHERE tag = ?;', [tag]);
+      for (final id in owners) {
+        synced.stamp(id);
+      }
+    });
+    invalidate();
+  }
+
   @override
   void deleteById(String id, {bool notify = true}) {
     final pfIds = db

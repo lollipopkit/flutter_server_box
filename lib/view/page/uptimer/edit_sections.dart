@@ -8,69 +8,6 @@ import 'package:server_box/view/page/uptimer/detail_sections.dart';
 import 'package:server_box/view/page/uptimer/edit_validator.dart';
 import 'package:server_box/view/widget/group_title.dart';
 
-/// Opens the group selection / custom-group entry bottom sheet.
-Future<String?> showUptimerGroupPicker(
-  BuildContext context, {
-  required String current,
-  required List<String> existingGroups,
-}) {
-  final customCtrl = TextEditingController(text: current);
-  return context.showSheet<String>(
-    title: l10n.uptimerGroup,
-    childBuilder: (ctx) => DisposeWith(
-      notifiers: [customCtrl],
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                current.isEmpty
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_unchecked,
-              ),
-              title: Text(libL10n.none),
-              onTap: () => ctx.popSheet(''),
-            ),
-            for (final g in existingGroups)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(
-                  current == g
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_unchecked,
-                ),
-                title: Text(g),
-                onTap: () => ctx.popSheet(g),
-              ),
-            const SizedBox(height: 8),
-            Input(
-              controller: customCtrl,
-              label: libL10n.custom,
-              hint: 'BASE / SERVICE',
-              icon: Icons.folder_outlined,
-              autoCorrect: false,
-              onSubmitted: (v) => ctx.popSheet(v.trim()),
-            ),
-          ],
-        ),
-      ),
-    ),
-    actionsBuilder: (ctx) => [
-      TextButton(
-        onPressed: () => ctx.popSheet(),
-        child: Text(libL10n.cancel),
-      ),
-      TextButton(
-        onPressed: () => ctx.popSheet(customCtrl.text.trim()),
-        child: Text(libL10n.ok),
-      ),
-    ],
-  );
-}
-
 /// Centered error state shown when loading an existing monitor config fails.
 final class UptimerEditLoadError extends StatelessWidget {
   final Object error;
