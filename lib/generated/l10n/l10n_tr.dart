@@ -104,55 +104,55 @@ class AppLocalizationsTr extends AppLocalizations {
   String get askAiDeleteConversationTip => 'Bu cihazdan siler. Geri alınamaz.';
 
   @override
-  String get agentNoConversations => 'No saved conversations';
+  String get agentNoConversations => 'Kayıtlı sohbet yok';
 
   @override
   String get agentClearTerminalHistoryTitle =>
-      'Clear this terminal\'s conversations?';
+      'Bu terminalin sohbetleri temizlensin mi?';
 
   @override
   String get agentClearTerminalHistoryTip =>
-      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
+      'Bu sunucunun terminalindeki sohbetler bu cihazdan kaldırılacak. Bu işlem geri alınamaz.';
 
   @override
   String get agentClearAllHistoryTitle =>
-      'Clear all conversations on this device?';
+      'Bu cihazdaki tüm sohbetler temizlensin mi?';
 
   @override
   String get agentClearAllHistoryTip =>
-      'All Agent conversations on this device, including those in each server\'s terminal, will be removed. Cannot be undone.';
+      'Her sunucunun terminalindekiler dahil olmak üzere bu cihazdaki tüm Agent sohbetleri kaldırılacak. Bu işlem geri alınamaz.';
 
   @override
-  String get agentTransfer => 'Import or export';
+  String get agentTransfer => 'İçe veya dışa aktar';
 
   @override
-  String get agentExportMarkdown => 'Export as Markdown';
+  String get agentExportMarkdown => 'Markdown olarak dışa aktar';
 
   @override
-  String get agentExportJson => 'Export as JSON';
+  String get agentExportJson => 'JSON olarak dışa aktar';
 
   @override
-  String get agentExportListMarkdown => 'Export list as Markdown';
+  String get agentExportListMarkdown => 'Listeyi Markdown olarak dışa aktar';
 
   @override
-  String get agentExportListJson => 'Export list as JSON';
+  String get agentExportListJson => 'Listeyi JSON olarak dışa aktar';
 
   @override
-  String get agentExportAll => 'Export all conversations';
+  String get agentExportAll => 'Tüm sohbetleri dışa aktar';
 
   @override
-  String get agentImport => 'Import conversations';
+  String get agentImport => 'Sohbetleri içe aktar';
 
   @override
   String get agentImportInvalid =>
-      'This file is not an Agent conversation export.';
+      'Bu dosya bir Agent sohbet dışa aktarımı değil.';
 
   @override
-  String get agentImportNone => 'No new conversations to import.';
+  String get agentImportNone => 'İçe aktarılacak yeni sohbet yok.';
 
   @override
   String agentImportResult(int imported, int skipped) {
-    return 'Imported $imported. Skipped $skipped that already exist.';
+    return '$imported içe aktarıldı. Zaten var olan $skipped sohbet atlandı.';
   }
 
   @override
@@ -598,7 +598,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get ungrouped => 'Gruplandırılmamış';
 
   @override
-  String get containerReclaimable => 'Reclaimable';
+  String get containerReclaimable => 'Geri kazanılabilir';
 
   @override
   String get unused => 'Kullanılmıyor';
@@ -1549,10 +1549,10 @@ class AppLocalizationsTr extends AppLocalizations {
       'Bu hesabın sunucuda kullanıcı oturum veri yolu yok, bu yüzden yalnızca sistem unit\'leri gösteriliyor.';
 
   @override
-  String get serviceSearchHint => 'Unit name';
+  String get serviceSearchHint => 'Birim adı';
 
   @override
-  String get serviceNeedsAttention => 'Needs attention';
+  String get serviceNeedsAttention => 'Dikkat gerektirir';
 
   @override
   String serviceOtherUnits(int count) {
@@ -1572,7 +1572,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get serviceUnitType => 'Tür';
 
   @override
-  String get serviceScope => 'Scope';
+  String get serviceScope => 'Kapsam';
 
   @override
   String get serviceStartup => 'Başlangıç';
@@ -1603,10 +1603,10 @@ class AppLocalizationsTr extends AppLocalizations {
   }
 
   @override
-  String get serviceFullJournal => 'Full journal';
+  String get serviceFullJournal => 'Tam günlük';
 
   @override
-  String get serviceUnitFile => 'Unit file';
+  String get serviceUnitFile => 'Birim dosyası';
 
   @override
   String serviceJournalRecent(int count) {
@@ -1701,7 +1701,8 @@ class AppLocalizationsTr extends AppLocalizations {
   String get bmcStaleWrite => 'Yazma sırasında BMC değişti. Tekrar dene.';
 
   @override
-  String get bmcWriteInProgress => 'Another BMC write is already in progress.';
+  String get bmcWriteInProgress =>
+      'Başka bir BMC yazma işlemi zaten devam ediyor.';
 
   @override
   String get privacyBlur => 'Arka planda gizlilik';
@@ -1766,10 +1767,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get benchmark => 'Performans testi';
 
   @override
-  String get benchmarkIntro =>
-      'Disk, ağ ve CPU\'yu test etmek için bu sunucuda Yet Another Bench Script\'i çalıştırır. Tam bir test 10–20 dakika sürer ve bu sayfadan ayrılsanız veya uygulamayı kapatsanız da devam eder.';
-
-  @override
   String get benchmarkNoRuns => 'Henüz performans testi yok.';
 
   @override
@@ -1807,11 +1804,7 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get benchmarkCpuTip =>
-      'Tescilli bir program olan Geekbench\'i indirir ve **sonucu geekbench.com\'da herkese açık bir sayfada yayımlar**; CPU modeli, çekirdek sayısı ve bellek bilgileri de yayımlanır.';
-
-  @override
-  String get benchmarkSensitiveOptions =>
-      'Aşağıdaki seçenekler bu sunucuda üçüncü taraf yazılımları indirip çalıştırır veya sunucu bilgilerini üçüncü taraflara gönderir. Varsayılan olarak kapalıdır.';
+      'Tescilli bir program olan Geekbench\'i indirir ve sonucu geekbench.com\'da herkese açık bir sayfada yayımlar; CPU modeli, çekirdek sayısı ve bellek bilgileri de yayımlanır.';
 
   @override
   String get benchmarkIpInfoTip =>
@@ -1833,6 +1826,52 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get benchmarkWorkDirTip =>
       'Disk testinin hangi dosya sistemini ölçeceğini belirler. Boş bırakılırsa oturum açılan hesabın ana dizini kullanılır.';
+
+  @override
+  String get benchmarkAdvanced => 'Gelişmiş';
+
+  @override
+  String get benchmarkCompare => 'Karşılaştır';
+
+  @override
+  String get benchmarkRerun => 'Yeniden çalıştır';
+
+  @override
+  String get benchmarkThroughput => 'Veri aktarım hızı';
+
+  @override
+  String get benchmarkBlockSize => 'Blok';
+
+  @override
+  String get benchmarkPeakDisk => 'En yüksek disk hızı';
+
+  @override
+  String get benchmarkBestDown => 'En iyi indirme';
+
+  @override
+  String get benchmarkPublicBadge => 'geekbench.com üzerinde herkese açık';
+
+  @override
+  String get benchmarkPlainHttpBadge => 'Düz HTTP';
+
+  @override
+  String get benchmarkPublic => 'Herkese açık';
+
+  @override
+  String get benchmarkCopySummary => 'Markdown özeti';
+
+  @override
+  String get benchmarkCopyJson => 'Ham JSON';
+
+  @override
+  String get benchmarkFilterIssues => 'Sorunlar';
+
+  @override
+  String get benchmarkPickCompare => 'Karşılaştırılacak testi seçin';
+
+  @override
+  String get benchmarkNoComparable =>
+      'Karşılaştırmak için en az iki tamamlanmış test gerekir.';
 
   @override
   String benchmarkEstimatedTime(int minutes) {
@@ -1865,10 +1904,6 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get benchmarkViewOnGeekbench => 'Geekbench\'te görüntüle';
-
-  @override
-  String get benchmarkGeekbenchPublic =>
-      'Bu sonuç yukarıdaki bağlantıda herkese açık olarak yayımlanmıştır.';
 
   @override
   String get benchmarkSingleCore => 'Tek çekirdek';
@@ -1956,13 +1991,13 @@ class AppLocalizationsTr extends AppLocalizations {
       'Sistem kullanıcı yönetimi şu anda yalnızca Linux sunucularını destekliyor.';
 
   @override
-  String get userRegularAccount => 'Regular';
+  String get userRegularAccount => 'Normal';
 
   @override
-  String get userCurrentAccount => 'Current account';
+  String get userCurrentAccount => 'Geçerli hesap';
 
   @override
-  String get userSystemAccount => 'System account';
+  String get userSystemAccount => 'Sistem hesabı';
 
   @override
   String get userUid => 'UID';
@@ -1971,7 +2006,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get userLoginStatus => 'Durum';
 
   @override
-  String get userLoginEnabled => 'Login enabled';
+  String get userLoginEnabled => 'Oturum açma etkin';
 
   @override
   String get userDetailAccount => 'Hesap';
@@ -1980,13 +2015,13 @@ class AppLocalizationsTr extends AppLocalizations {
   String get userDetailSecurity => 'Güvenlik';
 
   @override
-  String get userSshKeys => 'SSH keys';
+  String get userSshKeys => 'SSH anahtarları';
 
   @override
-  String get userExpires => 'Expires';
+  String get userExpires => 'Süre sonu';
 
   @override
-  String get userNever => 'Never';
+  String get userNever => 'Asla';
 
   @override
   String get userPasswordSet => 'Ayarlı';
@@ -1998,7 +2033,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get userPasswordNone => 'Yok';
 
   @override
-  String get userSuperuser => 'Superuser';
+  String get userSuperuser => 'Süper kullanıcı';
 
   @override
   String get userOpenShell => 'Kabuk aç';
@@ -2011,13 +2046,13 @@ class AppLocalizationsTr extends AppLocalizations {
   String get userComment => 'Açıklama';
 
   @override
-  String get userPrimaryGroup => 'Primary group';
+  String get userPrimaryGroup => 'Birincil grup';
 
   @override
   String get userSupplementaryGroups => 'Ek gruplar';
 
   @override
-  String get userLoginShell => 'Login shell';
+  String get userLoginShell => 'Oturum açma kabuğu';
 
   @override
   String get userCreateHome => 'Home dizini oluştur';
@@ -2445,7 +2480,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get tagRenamesOnSave => 'Yeniden adlandırmalar kaydederken uygulanır';
 
   @override
-  String get scheduledTasks => 'Scheduled tasks';
+  String get scheduledTasks => 'Zamanlanmış görevler';
 
   @override
   String get scheduledTaskLinuxOnly =>
@@ -2462,21 +2497,21 @@ class AppLocalizationsTr extends AppLocalizations {
   String get scheduledTaskSchedule => 'Zamanlama';
 
   @override
-  String get scheduledTaskAdd => 'Add task';
+  String get scheduledTaskAdd => 'Görev ekle';
 
   @override
   String get scheduledTaskNextRun => 'Sonraki çalışma';
 
   @override
   String scheduledTaskNextInFmt(String time) {
-    return 'in $time';
+    return '$time içinde';
   }
 
   @override
   String get scheduledTaskEnabled => 'Etkin';
 
   @override
-  String get scheduledTaskCommentedOut => 'Commented out';
+  String get scheduledTaskCommentedOut => 'Yorum satırına alındı';
 
   @override
   String scheduledTaskSummaryFmt(int enabled, int total) {
@@ -2484,16 +2519,16 @@ class AppLocalizationsTr extends AppLocalizations {
   }
 
   @override
-  String get scheduledTaskFilterHint => 'Filter tasks';
+  String get scheduledTaskFilterHint => 'Görevleri filtrele';
 
   @override
-  String get scheduledTaskPreserved => 'Preserved lines';
+  String get scheduledTaskPreserved => 'Korunan satırlar';
 
   @override
-  String get scheduledTaskRaw => 'Raw crontab';
+  String get scheduledTaskRaw => 'Ham crontab';
 
   @override
-  String get scheduledTaskEnableNow => 'Enable now';
+  String get scheduledTaskEnableNow => 'Şimdi etkinleştir';
 
   @override
   String get scheduledTaskEnableNowTip =>
@@ -2505,7 +2540,7 @@ class AppLocalizationsTr extends AppLocalizations {
   }
 
   @override
-  String get scheduledTaskFieldMinute => 'Minute';
+  String get scheduledTaskFieldMinute => 'Dakika';
 
   @override
   String get scheduledTaskFieldHour => 'Saat';
@@ -2514,7 +2549,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get scheduledTaskFieldDayOfMonth => 'Ayın günü';
 
   @override
-  String get scheduledTaskFieldMonth => 'Month';
+  String get scheduledTaskFieldMonth => 'Ay';
 
   @override
   String get scheduledTaskFieldDayOfWeek => 'Haftanın günü';
@@ -2537,7 +2572,7 @@ class AppLocalizationsTr extends AppLocalizations {
       'Cron zamanlaması beş alandan veya @reboot gibi bir makrodan oluşmalıdır.';
 
   @override
-  String get cronAtBoot => 'At boot';
+  String get cronAtBoot => 'Açılışta';
 
   @override
   String get cronEveryMin => 'Her dakika';
@@ -2606,16 +2641,16 @@ class AppLocalizationsTr extends AppLocalizations {
       'Genişletilmiş döngü smartctl, sensors ve amd-smi komutlarını çalıştırır. Hiçbir istemci veri istemezken döngüyü duraklatmak, diskin okunmayacak veriler için uyandırılmasını önler.';
 
   @override
-  String get idlePauseThreshold => 'Idle after';
+  String get idlePauseThreshold => 'Boşta kalma süresi';
 
   @override
-  String get monitorAlerts => 'Alerts';
+  String get monitorAlerts => 'Uyarılar';
 
   @override
-  String get monitoringRules => 'Alert rules';
+  String get monitoringRules => 'Uyarı kuralları';
 
   @override
-  String get ruleMonitorType => 'Metric';
+  String get ruleMonitorType => 'Metrik';
 
   @override
   String get ruleThreshold => 'Eşik';
@@ -2637,7 +2672,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get pushRate => 'Hız sınırı';
 
   @override
-  String get pushHeaders => 'Headers';
+  String get pushHeaders => 'Üstbilgiler';
 
   @override
   String get pushSecretSet => 'Monitor’de ayarlı, gösterilmiyor.';
@@ -2673,10 +2708,10 @@ class AppLocalizationsTr extends AppLocalizations {
       'Kapalıysa Monitor hiçbir şeyi silmez ve veritabanı sınırsız büyür.';
 
   @override
-  String get retentionMetrics => 'Keep metrics';
+  String get retentionMetrics => 'Metrikleri sakla';
 
   @override
-  String get retentionAlerts => 'Keep alerts';
+  String get retentionAlerts => 'Uyarıları sakla';
 
   @override
   String get retentionCleanup => 'Temizleme sıklığı';
@@ -5243,10 +5278,10 @@ class AppLocalizationsTr extends AppLocalizations {
   String get firewallZone => 'Zone';
 
   @override
-  String get firewallTarget => 'Target';
+  String get firewallTarget => 'Hedef';
 
   @override
-  String get firewallMasquerade => 'Masquerade';
+  String get firewallMasquerade => 'IP maskeleme';
 
   @override
   String get firewallServices => 'Servisler';
@@ -5261,7 +5296,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get firewallInterfaces => 'Arayüzler';
 
   @override
-  String get firewallRichRules => 'Rich rules';
+  String get firewallRichRules => 'Gelişmiş kurallar';
 
   @override
   String get firewallForwardPorts => 'Yönlendirilen portlar';
@@ -6979,10 +7014,10 @@ class AppLocalizationsTr extends AppLocalizations {
   String get keyArrowUp => 'Yukarı ok';
 
   @override
-  String get keyControl => 'Control';
+  String get keyControl => 'Kontrol tuşu';
 
   @override
-  String get keyEscape => 'Escape';
+  String get keyEscape => 'Escape tuşu';
 
   @override
   String get keyPageDown => 'Sayfa aşağı';
@@ -7017,7 +7052,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get userMembersHint => 'alice,bob';
 
   @override
-  String get userRegularGroup => 'Regular';
+  String get userRegularGroup => 'Normal';
 
   @override
   String get termMetricsBar => 'Terminalin altında sunucu değerleri';
@@ -7581,7 +7616,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get uptimerMatchRegex => 'Regex';
 
   @override
-  String get uptimerPushUrl => 'Push URL';
+  String get uptimerPushUrl => 'Push URL\'si';
 
   @override
   String get uptimerRotatePushUrl => 'Push URL\'sini yenile';
@@ -7621,205 +7656,207 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get webdavRemoveConfirm =>
-      'Clear the saved WebDAV URL and credentials? Remote backups will not be deleted.';
+      'Kayıtlı WebDAV URL\'si ve kimlik bilgileri temizlensin mi? Uzak yedekler silinmez.';
 
   @override
   String get webdavRemoveActiveConfirm =>
-      'Clear the saved WebDAV URL and credentials and turn off auto sync? Remote backups will not be deleted.';
+      'Kayıtlı WebDAV URL\'si ve kimlik bilgileri temizlenip otomatik eşitleme kapatılsın mı? Uzak yedekler silinmez.';
 
   @override
-  String get sshProxy => 'Proxy';
+  String get sshProxy => 'Vekil sunucu';
 
   @override
-  String get sshProxies => 'Proxies';
+  String get sshProxies => 'Vekil sunucular';
 
   @override
-  String get sshRoute => 'Route';
+  String get sshRoute => 'Rota';
 
   @override
-  String get sshRouteDirect => 'Direct';
+  String get sshRouteDirect => 'Doğrudan';
 
   @override
-  String get sshRouteJump => 'Jump';
+  String get sshRouteJump => 'Atlama';
 
   @override
-  String get sshRouteCommand => 'Command';
+  String get sshRouteCommand => 'Komut';
 
   @override
   String get sshProxyConflict =>
-      'Proxy cannot be used together with jump server or ProxyCommand.';
+      'Vekil sunucu, atlama sunucusu veya ProxyCommand ile birlikte kullanılamaz.';
 
   @override
   String get sshProxySharedTip =>
-      'Editing this proxy changes what all associated servers use.';
+      'Bu vekil sunucuyu düzenlemek, ilişkili tüm sunucuların kullandığı ayarı değiştirir.';
 
   @override
   String sshProxyInUse(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count servers use it. They will switch to direct connection.',
-      one: '1 server uses it. It will switch to direct connection.',
+      other: '$count sunucu bunu kullanıyor ve doğrudan bağlantıya geçecek.',
+      one: '1 sunucu bunu kullanıyor ve doğrudan bağlantıya geçecek.',
     );
     return '$_temp0';
   }
 
   @override
   String get shareOmittedMissingProxy =>
-      'The SSH proxy, because it is not in this device’s proxy store.';
+      'SSH vekil sunucusu; çünkü bu cihazın vekil sunucu deposunda bulunmuyor.';
 
   @override
-  String get settingsCredentials => 'Credentials & Network';
+  String get settingsCredentials => 'Kimlik Bilgileri ve Ağ';
 
   @override
-  String get tray => 'Tray';
+  String get tray => 'Sistem tepsisi';
 
   @override
   String get mosh => 'Mosh';
 
   @override
   String get moshTip =>
-      'UDP terminal with local echo prediction and roaming. Requires mosh-server and direct UDP access.';
+      'Yerel yankı tahmini ve ağ geçişi destekli UDP terminali. mosh-server ve doğrudan UDP erişimi gerektirir.';
 
   @override
-  String get moshPrediction => 'Prediction';
+  String get moshPrediction => 'Tahmin';
 
   @override
-  String get moshPredictionAdaptive => 'Adaptive';
+  String get moshPredictionAdaptive => 'Uyarlanabilir';
 
   @override
-  String get moshPredictionAlways => 'Always';
+  String get moshPredictionAlways => 'Her zaman';
 
   @override
-  String get moshPredictionNever => 'Never';
+  String get moshPredictionNever => 'Asla';
 
   @override
-  String get moshUdpPort => 'UDP port';
+  String get moshUdpPort => 'UDP portu';
 
   @override
-  String get moshServerPath => 'mosh-server path';
+  String get moshServerPath => 'mosh-server yolu';
 
   @override
   String get moshUnavailableViaProxy =>
-      'Unavailable with jump server, proxy, or ProxyCommand.';
+      'Atlama sunucusu, vekil sunucu veya ProxyCommand ile kullanılamaz.';
 
   @override
   String moshLastContactFmt(int sec) {
-    return 'Mosh · Last contact ${sec}s ago';
+    return 'Mosh · Son temas $sec sn önce';
   }
 
   @override
-  String get moshUseSsh => 'Use SSH';
+  String get moshUseSsh => 'SSH kullan';
 
   @override
-  String get moshServerNotFound => 'mosh-server was not found on the server.';
+  String get moshServerNotFound => 'Sunucuda mosh-server bulunamadı.';
 
   @override
   String get moshUdpTimeout =>
-      'UDP handshake timed out. Ensure UDP ports 60000–61000 are open.';
+      'UDP el sıkışması zaman aşımına uğradı. 60000–61000 UDP portlarının açık olduğundan emin olun.';
 
   @override
-  String get appleWatchApp => 'Watch app';
+  String get appleWatchApp => 'Watch uygulaması';
 
   @override
-  String get settingsGroupPreferences => 'Preferences';
+  String get settingsGroupPreferences => 'Tercihler';
 
   @override
-  String get settingsGroupDataAbout => 'Data & About';
+  String get settingsGroupDataAbout => 'Veri ve Hakkında';
 
   @override
-  String get syncReset => 'Reset sync';
+  String get syncReset => 'Eşitlemeyi sıfırla';
 
   @override
-  String get syncResetLocal => 'Reset local state';
+  String get syncResetLocal => 'Yerel durumu sıfırla';
 
   @override
   String syncResetLocalTip(String remote) {
-    return 'Clear local sync state and pull again from $remote. Cloud data is kept.';
+    return 'Yerel eşitleme durumunu temizler ve $remote üzerinden yeniden çeker. Bulut verileri korunur.';
   }
 
   @override
-  String get syncResetRemote => 'Reset cloud data';
+  String get syncResetRemote => 'Bulut verilerini sıfırla';
 
   @override
   String syncResetRemoteTip(String remote) {
-    return 'Delete synced data and key on $remote, then upload from this device.';
+    return '$remote üzerindeki eşitlenmiş verileri ve anahtarı siler, ardından bu cihazdan yükler.';
   }
 
   @override
   String syncResetRemoteConfirm(String remote) {
-    return 'Delete synced data and the sync key on $remote, then re-upload from this device? Other devices will need the current backup password to sync again.';
+    return '$remote üzerindeki eşitlenmiş veriler ve eşitleme anahtarı silinip bu cihazdan yeniden yüklensin mi? Diğer cihazların tekrar eşitlemesi için mevcut yedekleme parolası gerekir.';
   }
 
   @override
-  String get aboutOtherApps => 'Other apps';
+  String get aboutOtherApps => 'Diğer uygulamalar';
 
   @override
-  String get aboutMosaicItDesc => 'On-device offline privacy redaction';
+  String get aboutMosaicItDesc =>
+      'Cihaz üzerinde çevrimdışı gizlilik sansürleme';
 
   @override
-  String get aboutLlmBoxDesc => 'Cross-platform multi-model AI client';
+  String get aboutLlmBoxDesc =>
+      'Çok platformlu, çok modelli yapay zeka istemcisi';
 
   @override
-  String get aboutMFuseDesc => 'Lightweight media & file utility';
+  String get aboutMFuseDesc => 'Hafif medya ve dosya aracı';
 
   @override
-  String get aboutAcknowledgements => 'Acknowledgements';
+  String get aboutAcknowledgements => 'Teşekkürler';
 
   @override
-  String get aboutContributors => 'Contributors';
+  String get aboutContributors => 'Katkıda bulunanlar';
 
   @override
-  String get aboutParticipants => 'Participants';
+  String get aboutParticipants => 'Katılımcılar';
 
   @override
-  String get aboutMapData => 'Map data';
+  String get aboutMapData => 'Harita verileri';
 
   @override
-  String get tagManage => 'Manage tags';
+  String get tagManage => 'Etiketleri yönet';
 
   @override
-  String get tagHidden => 'Hidden';
+  String get tagHidden => 'Gizli';
 
   @override
-  String get tagDuplicate => 'Tag already exists';
+  String get tagDuplicate => 'Etiket zaten var';
 
   @override
-  String get tagHideInstead => 'Hide instead';
+  String get tagHideInstead => 'Bunun yerine gizle';
 
   @override
   String tagDeleteInUseTip(String tag, int count) {
-    return 'Removes #$tag from $count items without deleting the items themselves.';
+    return '#$tag etiketini $count öğeden kaldırır; öğelerin kendisini silmez.';
   }
 
   @override
   String tagDeleteUnusedTip(String tag) {
-    return 'No items currently use #$tag. Turn off its switch instead if you want to keep it for later.';
+    return 'Şu anda #$tag etiketini kullanan öğe yok. Daha sonra kullanmak isterseniz anahtarını kapatın.';
   }
 
   @override
   String tagHiddenToast(String tag) {
-    return 'Hidden #$tag';
+    return '#$tag gizlendi';
   }
 
   @override
   String tagEnabledToast(String tag) {
-    return 'Enabled #$tag';
+    return '#$tag etkinleştirildi';
   }
 
   @override
-  String get tagBuiltIn => 'Built-in';
+  String get tagBuiltIn => 'Yerleşik';
 
   @override
   String tagEmptyState(String tag) {
-    return 'No items under #$tag';
+    return '#$tag altında öğe yok';
   }
 
   @override
   String tagDeleteHiddenTip(String tag) {
-    return 'No items currently use #$tag.';
+    return 'Şu anda #$tag etiketini kullanan öğe yok.';
   }
 
   @override
-  String get tagAllHidden => 'All tags are hidden';
+  String get tagAllHidden => 'Tüm etiketler gizli';
 }

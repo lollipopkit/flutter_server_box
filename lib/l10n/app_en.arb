@@ -2235,10 +2235,6 @@
   "@benchmark": {
     "description": "User-facing label or message for benchmark."
   },
-  "benchmarkIntro": "Runs Yet Another Bench Script on this server: disk, network and CPU. A full run takes 10–20 minutes and keeps going if you leave this page or close the app.",
-  "@benchmarkIntro": {
-    "description": "Introductory text for the benchmark screen or section."
-  },
   "benchmarkNoRuns": "No benchmarks yet.",
   "@benchmarkNoRuns": {
     "description": "User-facing label or message for benchmark no runs."
@@ -2259,15 +2255,15 @@
   "@benchmarkDeleteConfirm": {
     "description": "Confirmation prompt for benchmark delete confirm."
   },
-  "benchmarkNothingSelected": "Every phase is off. The run will collect system information only, and take a few seconds.",
+  "benchmarkNothingSelected": "System info only · a few seconds",
   "@benchmarkNothingSelected": {
     "description": "User-facing label or message for benchmark nothing selected."
   },
-  "benchmarkDiskTip": "fio at four block sizes, about 3 minutes. Writes a 2 GB test file into the working directory and needs that much free.",
+  "benchmarkDiskTip": "fio · 4K/64K/512K/1M · 2 GB temp file",
   "@benchmarkDiskTip": {
     "description": "Help text for the benchmark disk setting or action."
   },
-  "benchmarkNetworkTip": "iperf3 against public servers, about 4 minutes.",
+  "benchmarkNetworkTip": "iperf3 · public bidirectional nodes",
   "@benchmarkNetworkTip": {
     "description": "Help text for the benchmark network setting or action."
   },
@@ -2275,7 +2271,7 @@
   "@benchmarkReducedNetwork": {
     "description": "User-facing label or message for benchmark reduced network."
   },
-  "benchmarkReducedNetworkTip": "Three locations instead of seven. Roughly {full} of traffic becomes {reduced}.",
+  "benchmarkReducedNetworkTip": "3 locations instead of 7 · {full} → {reduced}",
   "@benchmarkReducedNetworkTip": {
     "description": "Help text for the benchmark reduced network setting or action.",
     "placeholders": {
@@ -2287,15 +2283,11 @@
       }
     }
   },
-  "benchmarkCpuTip": "Downloads Geekbench, a proprietary program, and **publishes the result to a public page on geekbench.com** — CPU model, core count and memory included.",
+  "benchmarkCpuTip": "Geekbench proprietary binary",
   "@benchmarkCpuTip": {
     "description": "Help text for the benchmark CPU setting or action."
   },
-  "benchmarkSensitiveOptions": "The options below download and run third-party software on this server or send server information to third parties. They are off by default.",
-  "@benchmarkSensitiveOptions": {
-    "description": "User-facing label or message for benchmark sensitive options."
-  },
-  "benchmarkIpInfoTip": "Sends this server's public address to ip-api.com over plain HTTP.",
+  "benchmarkIpInfoTip": "ip-api.com",
   "@benchmarkIpInfoTip": {
     "description": "Help text for the benchmark IP info setting or action."
   },
@@ -2307,7 +2299,7 @@
   "@benchmarkPreferBin": {
     "description": "User-facing label or message for benchmark prefer bin."
   },
-  "benchmarkPreferBinTip": "Downloads them from GitHub instead of using the host's packages. Turn on only if the host has neither installed.",
+  "benchmarkPreferBinTip": "Fetch from GitHub instead of host packages",
   "@benchmarkPreferBinTip": {
     "description": "Help text for the benchmark prefer bin setting or action."
   },
@@ -2315,9 +2307,69 @@
   "@benchmarkWorkDir": {
     "description": "User-facing label or message for benchmark work dir."
   },
-  "benchmarkWorkDirTip": "Decides which filesystem the disk test measures. Empty means the login account's home directory.",
+  "benchmarkWorkDirTip": "Defaults to login home directory",
   "@benchmarkWorkDirTip": {
     "description": "Help text for the benchmark work dir setting or action."
+  },
+  "benchmarkAdvanced": "Advanced",
+  "@benchmarkAdvanced": {
+    "description": "Collapsible section label for advanced benchmark options."
+  },
+  "benchmarkCompare": "Compare",
+  "@benchmarkCompare": {
+    "description": "Action label to compare two benchmark runs side by side."
+  },
+  "benchmarkRerun": "Re-run",
+  "@benchmarkRerun": {
+    "description": "Action label to run a benchmark again with the same options."
+  },
+  "benchmarkThroughput": "Throughput",
+  "@benchmarkThroughput": {
+    "description": "Chart mode label for disk throughput."
+  },
+  "benchmarkBlockSize": "Block",
+  "@benchmarkBlockSize": {
+    "description": "Table column header for fio block size."
+  },
+  "benchmarkPeakDisk": "Peak disk",
+  "@benchmarkPeakDisk": {
+    "description": "KPI label for peak disk throughput."
+  },
+  "benchmarkBestDown": "Best down",
+  "@benchmarkBestDown": {
+    "description": "KPI label for highest network download speed."
+  },
+  "benchmarkPublicBadge": "Public on geekbench.com",
+  "@benchmarkPublicBadge": {
+    "description": "Inline badge warning that Geekbench publishes results publicly."
+  },
+  "benchmarkPlainHttpBadge": "Plain HTTP",
+  "@benchmarkPlainHttpBadge": {
+    "description": "Inline badge warning that IP lookup uses unencrypted HTTP."
+  },
+  "benchmarkPublic": "Public",
+  "@benchmarkPublic": {
+    "description": "Badge indicating a Geekbench result is public."
+  },
+  "benchmarkCopySummary": "Markdown summary",
+  "@benchmarkCopySummary": {
+    "description": "Copy option for formatted Markdown benchmark summary."
+  },
+  "benchmarkCopyJson": "Raw JSON",
+  "@benchmarkCopyJson": {
+    "description": "Copy option for raw YABS JSON output."
+  },
+  "benchmarkFilterIssues": "Issues",
+  "@benchmarkFilterIssues": {
+    "description": "Filter chip for failed or cancelled benchmark runs."
+  },
+  "benchmarkPickCompare": "Pick run to compare",
+  "@benchmarkPickCompare": {
+    "description": "Sheet title when choosing a benchmark run for comparison."
+  },
+  "benchmarkNoComparable": "Need at least two completed runs to compare.",
+  "@benchmarkNoComparable": {
+    "description": "Message shown when fewer than two completed runs exist for comparison."
   },
   "benchmarkEstimatedTime": "About {minutes} min",
   "@benchmarkEstimatedTime": {
@@ -2364,10 +2416,6 @@
   "benchmarkViewOnGeekbench": "View on Geekbench",
   "@benchmarkViewOnGeekbench": {
     "description": "User-facing label or message for benchmark view on geekbench."
-  },
-  "benchmarkGeekbenchPublic": "This result is published publicly at the link above.",
-  "@benchmarkGeekbenchPublic": {
-    "description": "User-facing label or message for benchmark geekbench public."
   },
   "benchmarkSingleCore": "Single core",
   "@benchmarkSingleCore": {

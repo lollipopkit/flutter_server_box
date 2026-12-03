@@ -124,15 +124,26 @@ class BenchmarkStore {
   /// Both halves are needed. The count alone misses a run ending, and the
   /// running set alone misses a run that starts and fails inside one second —
   /// which is what a poll answering "the run directory is gone" does.
-  ({int total, Set<String> running}) listRevision() {
-    final rows = _db.select('SELECT server_id, status FROM $_table;');
+  ({int total, Set<String> running, int runningLogBytes}) listRevision() {
+    final rows = _db.select(
+      'SELECT server_id, status, '
+      'CASE WHEN status = ? THEN length(log) ELSE 0 END AS log_len '
+      'FROM $_table;',
+      [BenchmarkStatus.running.name],
+    );
     final running = <String>{};
+    var runningLogBytes = 0;
     for (final row in rows) {
       if (row['status'] == BenchmarkStatus.running.name) {
         running.add(row['server_id'] as String);
+        runningLogBytes += (row['log_len'] as int?) ?? 0;
       }
     }
-    return (total: rows.length, running: running);
+    return (
+      total: rows.length,
+      running: running,
+      runningLogBytes: runningLogBytes,
+    );
   }
 
   /// Writes [run], replacing whatever was under its id.

@@ -105,55 +105,54 @@ class AppLocalizationsAz extends AppLocalizations {
       'Söhbəti bu cihazdan silir. Geri qaytarmaq mümkün deyil.';
 
   @override
-  String get agentNoConversations => 'No saved conversations';
+  String get agentNoConversations => 'Yadda saxlanmış söhbət yoxdur';
 
   @override
   String get agentClearTerminalHistoryTitle =>
-      'Clear this terminal\'s conversations?';
+      'Bu terminalın söhbətləri təmizlənsin?';
 
   @override
   String get agentClearTerminalHistoryTip =>
-      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
+      'Bu serverin terminalındakı söhbətlər bu cihazdan silinəcək. Geri qaytarmaq mümkün deyil.';
 
   @override
   String get agentClearAllHistoryTitle =>
-      'Clear all conversations on this device?';
+      'Bu cihazdakı bütün söhbətlər təmizlənsin?';
 
   @override
   String get agentClearAllHistoryTip =>
-      'All Agent conversations on this device, including those in each server\'s terminal, will be removed. Cannot be undone.';
+      'Hər serverin terminalındakı söhbətlər daxil olmaqla, bu cihazdakı bütün Agent söhbətləri silinəcək. Geri qaytarmaq mümkün deyil.';
 
   @override
-  String get agentTransfer => 'Import or export';
+  String get agentTransfer => 'İdxal və ya ixrac';
 
   @override
-  String get agentExportMarkdown => 'Export as Markdown';
+  String get agentExportMarkdown => 'Markdown kimi ixrac et';
 
   @override
-  String get agentExportJson => 'Export as JSON';
+  String get agentExportJson => 'JSON kimi ixrac et';
 
   @override
-  String get agentExportListMarkdown => 'Export list as Markdown';
+  String get agentExportListMarkdown => 'Siyahını Markdown kimi ixrac et';
 
   @override
-  String get agentExportListJson => 'Export list as JSON';
+  String get agentExportListJson => 'Siyahını JSON kimi ixrac et';
 
   @override
-  String get agentExportAll => 'Export all conversations';
+  String get agentExportAll => 'Bütün söhbətləri ixrac et';
 
   @override
-  String get agentImport => 'Import conversations';
+  String get agentImport => 'Söhbətləri idxal et';
 
   @override
-  String get agentImportInvalid =>
-      'This file is not an Agent conversation export.';
+  String get agentImportInvalid => 'Bu fayl Agent söhbət ixracı deyil.';
 
   @override
-  String get agentImportNone => 'No new conversations to import.';
+  String get agentImportNone => 'İdxal ediləcək yeni söhbət yoxdur.';
 
   @override
   String agentImportResult(int imported, int skipped) {
-    return 'Imported $imported. Skipped $skipped that already exist.';
+    return '$imported idxal edildi. Artıq mövcud olan $skipped ötürüldü.';
   }
 
   @override
@@ -602,7 +601,7 @@ class AppLocalizationsAz extends AppLocalizations {
   String get ungrouped => 'Qruplaşdırılmayıb';
 
   @override
-  String get containerReclaimable => 'Reclaimable';
+  String get containerReclaimable => 'Geri alına bilən';
 
   @override
   String get unused => 'İstifadə olunmur';
@@ -1483,13 +1482,13 @@ class AppLocalizationsAz extends AppLocalizations {
   }
 
   @override
-  String get processForceKill => 'Force kill';
+  String get processForceKill => 'Məcburi sonlandır';
 
   @override
-  String get processStarted => 'Started';
+  String get processStarted => 'Başlanıb';
 
   @override
-  String get processThreads => 'Threads';
+  String get processThreads => 'Axınlar';
 
   @override
   String get watchServers => 'Saatdakı serverlər';
@@ -1559,10 +1558,10 @@ class AppLocalizationsAz extends AppLocalizations {
       'Bu hesabın serverdə istifadəçi sessiyası şini yoxdur, buna görə yalnız sistem vahidləri göstərilir.';
 
   @override
-  String get serviceSearchHint => 'Unit name';
+  String get serviceSearchHint => 'Unit adı';
 
   @override
-  String get serviceNeedsAttention => 'Needs attention';
+  String get serviceNeedsAttention => 'Diqqət tələb edir';
 
   @override
   String serviceOtherUnits(int count) {
@@ -1576,16 +1575,16 @@ class AppLocalizationsAz extends AppLocalizations {
   }
 
   @override
-  String get serviceUnit => 'Unit';
+  String get serviceUnit => 'Vahid';
 
   @override
-  String get serviceUnitType => 'Type';
+  String get serviceUnitType => 'Növ';
 
   @override
-  String get serviceScope => 'Scope';
+  String get serviceScope => 'Əhatə dairəsi';
 
   @override
-  String get serviceStartup => 'Startup';
+  String get serviceStartup => 'Başlanğıc';
 
   @override
   String serviceUpFor(String duration) {
@@ -1613,10 +1612,10 @@ class AppLocalizationsAz extends AppLocalizations {
   }
 
   @override
-  String get serviceFullJournal => 'Full journal';
+  String get serviceFullJournal => 'Tam jurnal';
 
   @override
-  String get serviceUnitFile => 'Unit file';
+  String get serviceUnitFile => 'Unit faylı';
 
   @override
   String serviceJournalRecent(int count) {
@@ -1712,7 +1711,8 @@ class AppLocalizationsAz extends AppLocalizations {
       'Məlumat yazılarkən BMC dəyişdi. Yenidən cəhd et.';
 
   @override
-  String get bmcWriteInProgress => 'Another BMC write is already in progress.';
+  String get bmcWriteInProgress =>
+      'Başqa BMC yazma əməliyyatı artıq davam edir.';
 
   @override
   String get privacyBlur => 'Arxa planda məxfilik';
@@ -1778,10 +1778,6 @@ class AppLocalizationsAz extends AppLocalizations {
   String get benchmark => 'Benchmark';
 
   @override
-  String get benchmarkIntro =>
-      'Bu serverdə disk, şəbəkə və CPU üçün Yet Another Bench Script işə salınır. Tam icra 10 ilə 20 dəqiqə arasında vaxt aparır və bu səhifədən çıxsan və ya tətbiqi bağlasan da davam edir.';
-
-  @override
   String get benchmarkNoRuns => 'Hələ benchmark yoxdur.';
 
   @override
@@ -1819,11 +1815,7 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get benchmarkCpuTip =>
-      'Qapalı mənbəli Geekbench proqramını endirir və **nəticəni geekbench.com saytında hamıya açıq səhifədə dərc edir**, CPU modeli, nüvə sayı və yaddaş məlumatları da daxil olmaqla.';
-
-  @override
-  String get benchmarkSensitiveOptions =>
-      'Aşağıdakı seçimlər bu serverə üçüncü tərəf proqramlarını endirib işə salır və ya server məlumatlarını üçüncü tərəflərə göndərir. Standart olaraq söndürülüb.';
+      'Qapalı mənbəli Geekbench proqramını endirir və nəticəni geekbench.com saytında hamıya açıq səhifədə dərc edir, CPU modeli, nüvə sayı və yaddaş məlumatları da daxil olmaqla.';
 
   @override
   String get benchmarkIpInfoTip =>
@@ -1845,6 +1837,52 @@ class AppLocalizationsAz extends AppLocalizations {
   @override
   String get benchmarkWorkDirTip =>
       'Disk sınağının hansı fayl sistemini ölçəcəyini müəyyən edir. Boş saxlanıldıqda daxil olduğun hesabın ev qovluğu istifadə olunur.';
+
+  @override
+  String get benchmarkAdvanced => 'Ətraflı';
+
+  @override
+  String get benchmarkCompare => 'Müqayisə et';
+
+  @override
+  String get benchmarkRerun => 'Yenidən işə sal';
+
+  @override
+  String get benchmarkThroughput => 'Ötürmə qabiliyyəti';
+
+  @override
+  String get benchmarkBlockSize => 'Blok';
+
+  @override
+  String get benchmarkPeakDisk => 'Maksimal disk';
+
+  @override
+  String get benchmarkBestDown => 'Ən yüksək endirmə';
+
+  @override
+  String get benchmarkPublicBadge => 'geekbench.com saytında açıqdır';
+
+  @override
+  String get benchmarkPlainHttpBadge => 'Adi HTTP';
+
+  @override
+  String get benchmarkPublic => 'İctimai';
+
+  @override
+  String get benchmarkCopySummary => 'Markdown xülasəsi';
+
+  @override
+  String get benchmarkCopyJson => 'Xam JSON';
+
+  @override
+  String get benchmarkFilterIssues => 'Problemlər';
+
+  @override
+  String get benchmarkPickCompare => 'Müqayisə üçün sınaq seç';
+
+  @override
+  String get benchmarkNoComparable =>
+      'Müqayisə üçün ən azı iki tamamlanmış sınaq lazımdır.';
 
   @override
   String benchmarkEstimatedTime(int minutes) {
@@ -1877,10 +1915,6 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get benchmarkViewOnGeekbench => 'Geekbench saytında bax';
-
-  @override
-  String get benchmarkGeekbenchPublic =>
-      'Bu nəticə yuxarıdakı keçiddə hamıya açıq şəkildə dərc edilib.';
 
   @override
   String get benchmarkSingleCore => 'Tək nüvə';
@@ -1961,20 +1995,20 @@ class AppLocalizationsAz extends AppLocalizations {
       'Məlumatların bir hissəsini silmək mümkün olmadı və bu versiya qalan məlumatları hələ də aça bilmir. Onlara giriş üçün daha yeni versiyanı yenidən quraşdır.';
 
   @override
-  String get systemUsers => 'Users';
+  String get systemUsers => 'İstifadəçilər';
 
   @override
   String get userManagerLinuxOnly =>
       'Sistem istifadəçilərinin idarəsi hazırda yalnız Linux serverlərini dəstəkləyir.';
 
   @override
-  String get userRegularAccount => 'Regular';
+  String get userRegularAccount => 'Adi hesab';
 
   @override
-  String get userCurrentAccount => 'Current account';
+  String get userCurrentAccount => 'Cari hesab';
 
   @override
-  String get userSystemAccount => 'System account';
+  String get userSystemAccount => 'Sistem hesabı';
 
   @override
   String get userUid => 'UID';
@@ -1983,53 +2017,53 @@ class AppLocalizationsAz extends AppLocalizations {
   String get userLoginStatus => 'Status';
 
   @override
-  String get userLoginEnabled => 'Login enabled';
+  String get userLoginEnabled => 'Giriş aktivdir';
 
   @override
-  String get userDetailAccount => 'Account';
+  String get userDetailAccount => 'Hesab';
 
   @override
-  String get userDetailSecurity => 'Security';
+  String get userDetailSecurity => 'Təhlükəsizlik';
 
   @override
-  String get userSshKeys => 'SSH keys';
+  String get userSshKeys => 'SSH açarları';
 
   @override
-  String get userExpires => 'Expires';
+  String get userExpires => 'Bitmə tarixi';
 
   @override
-  String get userNever => 'Never';
+  String get userNever => 'Heç vaxt';
 
   @override
-  String get userPasswordSet => 'Set';
+  String get userPasswordSet => 'Təyin edilib';
 
   @override
-  String get userPasswordLocked => 'Locked';
+  String get userPasswordLocked => 'Kilidlənib';
 
   @override
-  String get userPasswordNone => 'None';
+  String get userPasswordNone => 'Yoxdur';
 
   @override
-  String get userSuperuser => 'Superuser';
+  String get userSuperuser => 'Superistifadəçi';
 
   @override
-  String get userOpenShell => 'Open shell';
+  String get userOpenShell => 'Shell aç';
 
   @override
   String get userRootChangesWarning =>
       'root hesabına dəyişikliklər bütün sessiyalarda dərhal qüvvəyə minir.';
 
   @override
-  String get userComment => 'Comment';
+  String get userComment => 'Şərh';
 
   @override
-  String get userPrimaryGroup => 'Primary group';
+  String get userPrimaryGroup => 'Əsas qrup';
 
   @override
   String get userSupplementaryGroups => 'Əlavə qruplar';
 
   @override
-  String get userLoginShell => 'Login shell';
+  String get userLoginShell => 'Giriş shell-i';
 
   @override
   String get userCreateHome => 'Home qovluğu yarat';
@@ -2138,7 +2172,7 @@ class AppLocalizationsAz extends AppLocalizations {
       'Uzaq masaüstü profillərini siyahıla; icazənizlə qoşul və ya ayrıl.';
 
   @override
-  String get agentSkills => 'Skills';
+  String get agentSkills => 'Bacarıqlar';
 
   @override
   String get agentSkillsTip =>
@@ -2460,7 +2494,7 @@ class AppLocalizationsAz extends AppLocalizations {
       'Adların dəyişdirilməsi yadda saxlayarkən tətbiq olunur';
 
   @override
-  String get scheduledTasks => 'Scheduled tasks';
+  String get scheduledTasks => 'Planlaşdırılmış tapşırıqlar';
 
   @override
   String get scheduledTaskLinuxOnly =>
@@ -2474,24 +2508,24 @@ class AppLocalizationsAz extends AppLocalizations {
       'Bu crontab-dakı şərhlər, environment variable-lar və tanınmayan sətirlər qorunur.';
 
   @override
-  String get scheduledTaskSchedule => 'Schedule';
+  String get scheduledTaskSchedule => 'Cədvəl';
 
   @override
-  String get scheduledTaskAdd => 'Add task';
+  String get scheduledTaskAdd => 'Tapşırıq əlavə et';
 
   @override
-  String get scheduledTaskNextRun => 'Next run';
+  String get scheduledTaskNextRun => 'Növbəti icra';
 
   @override
   String scheduledTaskNextInFmt(String time) {
-    return 'in $time';
+    return '$time sonra';
   }
 
   @override
-  String get scheduledTaskEnabled => 'Enabled';
+  String get scheduledTaskEnabled => 'Aktivdir';
 
   @override
-  String get scheduledTaskCommentedOut => 'Commented out';
+  String get scheduledTaskCommentedOut => 'Şərhə alınıb';
 
   @override
   String scheduledTaskSummaryFmt(int enabled, int total) {
@@ -2499,16 +2533,16 @@ class AppLocalizationsAz extends AppLocalizations {
   }
 
   @override
-  String get scheduledTaskFilterHint => 'Filter tasks';
+  String get scheduledTaskFilterHint => 'Tapşırıqları süz';
 
   @override
-  String get scheduledTaskPreserved => 'Preserved lines';
+  String get scheduledTaskPreserved => 'Qorunan sətirlər';
 
   @override
-  String get scheduledTaskRaw => 'Raw crontab';
+  String get scheduledTaskRaw => 'Xam crontab';
 
   @override
-  String get scheduledTaskEnableNow => 'Enable now';
+  String get scheduledTaskEnableNow => 'İndi aktivləşdir';
 
   @override
   String get scheduledTaskEnableNowTip =>
@@ -2520,16 +2554,16 @@ class AppLocalizationsAz extends AppLocalizations {
   }
 
   @override
-  String get scheduledTaskFieldMinute => 'Minute';
+  String get scheduledTaskFieldMinute => 'Dəqiqə';
 
   @override
-  String get scheduledTaskFieldHour => 'Hour';
+  String get scheduledTaskFieldHour => 'Saat';
 
   @override
   String get scheduledTaskFieldDayOfMonth => 'Ayın günü';
 
   @override
-  String get scheduledTaskFieldMonth => 'Month';
+  String get scheduledTaskFieldMonth => 'Ay';
 
   @override
   String get scheduledTaskFieldDayOfWeek => 'Həftənin günü';
@@ -2551,10 +2585,10 @@ class AppLocalizationsAz extends AppLocalizations {
       'cron cədvəli beş sahədən və ya @reboot kimi makrodan ibarət olur.';
 
   @override
-  String get cronAtBoot => 'At boot';
+  String get cronAtBoot => 'Başlanğıcda';
 
   @override
-  String get cronEveryMin => 'Every minute';
+  String get cronEveryMin => 'Hər dəqiqə';
 
   @override
   String cronEveryMinsFmt(int minutes) {
@@ -2607,7 +2641,7 @@ class AppLocalizationsAz extends AppLocalizations {
       'Monitor yenidən başladıldıqdan sonra qüvvəyə minir';
 
   @override
-  String get monitorCollection => 'Collection';
+  String get monitorCollection => 'Toplama';
 
   @override
   String get extendedInterval => 'Genişləndirilmiş dövr intervalı';
@@ -2620,22 +2654,22 @@ class AppLocalizationsAz extends AppLocalizations {
       'Genişləndirilmiş dövr smartctl, sensors və amd-smi işlədir. Heç bir client sorğu göndərməyəndə onu dayandırmaq, heç kimin oxumadığı məlumat üçün diskin oyadılmasının qarşısını alır.';
 
   @override
-  String get idlePauseThreshold => 'Idle after';
+  String get idlePauseThreshold => 'Boş qaldıqdan sonra';
 
   @override
-  String get monitorAlerts => 'Alerts';
+  String get monitorAlerts => 'Xəbərdarlıqlar';
 
   @override
-  String get monitoringRules => 'Alert rules';
+  String get monitoringRules => 'Xəbərdarlıq qaydaları';
 
   @override
-  String get ruleMonitorType => 'Metric';
+  String get ruleMonitorType => 'Metrika';
 
   @override
-  String get ruleThreshold => 'Threshold';
+  String get ruleThreshold => 'Hədd';
 
   @override
-  String get ruleMatcher => 'Matcher';
+  String get ruleMatcher => 'Uyğunlaşdırıcı';
 
   @override
   String get ruleTip =>
@@ -2645,13 +2679,13 @@ class AppLocalizationsAz extends AppLocalizations {
   String get pushChannels => 'Bildiriş kanalları';
 
   @override
-  String get pushType => 'Type';
+  String get pushType => 'Növ';
 
   @override
-  String get pushRate => 'Rate limit';
+  String get pushRate => 'Tezlik limiti';
 
   @override
-  String get pushHeaders => 'Headers';
+  String get pushHeaders => 'Başlıqlar';
 
   @override
   String get pushSecretSet => 'Monitor-da təyin edilib, göstərilmir';
@@ -2680,17 +2714,17 @@ class AppLocalizationsAz extends AppLocalizations {
   String get pushJsonInvalid => 'düzgün JSON deyil';
 
   @override
-  String get dataRetention => 'Data retention';
+  String get dataRetention => 'Məlumatların saxlanması';
 
   @override
   String get dataRetentionTip =>
       'Söndürüldükdə Monitor heç nəyi silmir və verilənlər bazası limitsiz böyüyür.';
 
   @override
-  String get retentionMetrics => 'Keep metrics';
+  String get retentionMetrics => 'Metrikaları saxla';
 
   @override
-  String get retentionAlerts => 'Keep alerts';
+  String get retentionAlerts => 'Xəbərdarlıqları saxla';
 
   @override
   String get retentionCleanup => 'Təmizləməni bu aralıqla işə sal';
@@ -2766,7 +2800,7 @@ class AppLocalizationsAz extends AppLocalizations {
   String get connecting => 'Qoşulur…';
 
   @override
-  String get authShort => 'Auth';
+  String get authShort => 'Giriş';
 
   @override
   String get remoteDesktopFitToWindow => 'Pəncərəyə uyğunlaşdır';
@@ -3097,7 +3131,7 @@ class AppLocalizationsAz extends AppLocalizations {
       'Bu funksiya hazırda sınaq mərhələsindədir və yalnız PVE 8+ üzərində sınaqdan keçirilib. Ehtiyatla istifadə et.';
 
   @override
-  String get pveTokenId => 'Token ID';
+  String get pveTokenId => 'Token ID-si';
 
   @override
   String get pveTokenSecret => 'Token sirri';
@@ -4852,7 +4886,7 @@ class AppLocalizationsAz extends AppLocalizations {
       'PVE saxlama seçimləri, məs. keep-last=7,keep-daily=4. Boş: anbarın və ya node-un öz ayarı.';
 
   @override
-  String get virtBackupJobNode => 'Node';
+  String get virtBackupJobNode => 'Qovşaq';
 
   @override
   String get virtBackupJobNodeAny => 'Hər node';
@@ -5247,13 +5281,13 @@ class AppLocalizationsAz extends AppLocalizations {
   String get firewallDefaultZone => 'Standart zone';
 
   @override
-  String get firewallZone => 'Zone';
+  String get firewallZone => 'Zona';
 
   @override
-  String get firewallTarget => 'Target';
+  String get firewallTarget => 'Hədəf';
 
   @override
-  String get firewallMasquerade => 'Masquerade';
+  String get firewallMasquerade => 'Maskarad';
 
   @override
   String get firewallServices => 'Xidmətlər';
@@ -5268,7 +5302,7 @@ class AppLocalizationsAz extends AppLocalizations {
   String get firewallInterfaces => 'İnterfeyslər';
 
   @override
-  String get firewallRichRules => 'Rich rules';
+  String get firewallRichRules => 'Genişləndirilmiş qaydalar';
 
   @override
   String get firewallForwardPorts => 'Yönləndirilən portlar';
@@ -5789,27 +5823,27 @@ class AppLocalizationsAz extends AppLocalizations {
   String get kbServerClose => 'Serverlər: təfərrüatları bağla';
 
   @override
-  String get storageTitle => 'Storage';
+  String get storageTitle => 'Yaddaş';
 
   @override
   String get storageLinuxOnly =>
       'Yaddaş idarəetməsi hazırda Linux serverlərini dəstəkləyir.';
 
   @override
-  String get storageDisks => 'Disks';
+  String get storageDisks => 'Disklər';
 
   @override
   String get storageRaid => 'RAID';
 
   @override
-  String get storagePools => 'ZFS pools';
+  String get storagePools => 'ZFS pulları';
 
   @override
-  String get storageNoFilesystem => 'No filesystem';
+  String get storageNoFilesystem => 'Fayl sistemi yoxdur';
 
   @override
   String storageUsage(Object total, Object used) {
-    return '$used of $total';
+    return '$used / $total';
   }
 
   @override
@@ -5818,208 +5852,209 @@ class AppLocalizationsAz extends AppLocalizations {
   }
 
   @override
-  String get storageBusyMounted => 'In use';
+  String get storageBusyMounted => 'İstifadədədir';
 
   @override
   String get storageBusySwap => 'Swap';
 
   @override
-  String get storageBusyRaid => 'In an array';
+  String get storageBusyRaid => 'Massivdədir';
 
   @override
-  String get storageBusyPool => 'In a pool';
+  String get storageBusyPool => 'Puldadır';
 
   @override
-  String get storageBusyVolume => 'Holds a volume';
+  String get storageBusyVolume => 'Həcm saxlayır';
 
   @override
-  String get storageBusyReadOnly => 'Read only';
+  String get storageBusyReadOnly => 'Yalnız oxuma';
 
   @override
-  String get storageBusySystem => 'System partition';
+  String get storageBusySystem => 'Sistem bölməsi';
 
   @override
   String get storageSystemMount =>
-      'The system uses this mount; it stays mounted.';
+      'Sistem bu qoşulmadan istifadə edir; o, qoşulu qalır.';
 
   @override
-  String get storageNotMounted => 'Nothing is mounted there any more.';
+  String get storageNotMounted => 'Artıq orada heç nə qoşulu deyil.';
 
   @override
-  String get storageMount => 'Mount';
+  String get storageMount => 'Qoş';
 
   @override
-  String get storageUnmount => 'Unmount';
+  String get storageUnmount => 'Ayır';
 
   @override
-  String get storageFormat => 'Format';
+  String get storageFormat => 'Formatla';
 
   @override
-  String get storageInitialize => 'Initialize';
+  String get storageInitialize => 'Başlat';
 
   @override
-  String get storageSmartTest => 'SMART test';
+  String get storageSmartTest => 'SMART testi';
 
   @override
-  String get storageFilesystem => 'Filesystem';
+  String get storageFilesystem => 'Fayl sistemi';
 
   @override
-  String get storageLabel => 'Label';
+  String get storageLabel => 'Etiket';
 
   @override
-  String get storageMountpoint => 'Mount point';
+  String get storageMountpoint => 'Qoşulma nöqtəsi';
 
   @override
-  String get storageMountPersist => 'Mount again at every start (/etc/fstab)';
+  String get storageMountPersist => 'Hər başlanğıcda yenidən qoş (/etc/fstab)';
 
   @override
-  String get storageMountOwn => 'Let ServerBox write here (for backups)';
+  String get storageMountOwn =>
+      'ServerBox-un buraya yazmasına icazə ver (ehtiyat nüsxələr üçün)';
 
   @override
-  String get storageName => 'Name';
+  String get storageName => 'Ad';
 
   @override
-  String get storageLevel => 'Level';
+  String get storageLevel => 'Səviyyə';
 
   @override
-  String get storageLayout => 'Layout';
+  String get storageLayout => 'Düzülüş';
 
   @override
   String storagePickDevices(Object count) {
-    return 'Pick at least $count devices. What they hold is lost.';
+    return 'Ən azı $count cihaz seçin. Onlardakı məlumatlar itiriləcək.';
   }
 
   @override
-  String get storageCreateRaid => 'Create array';
+  String get storageCreateRaid => 'Massiv yarat';
 
   @override
   String storageCreateRaidBody(Object devices, Object level, Object name) {
-    return 'Builds /dev/$name (RAID $level) from $devices. Everything on them is lost.';
+    return '$devices cihazlarından /dev/$name (RAID $level) qurur. Onlardakı hər şey itiriləcək.';
   }
 
   @override
-  String get storageCreatePool => 'Create pool';
+  String get storageCreatePool => 'Pul yarat';
 
   @override
   String storageCreatePoolBody(Object devices, Object layout, Object name) {
-    return 'Builds pool $name ($layout) from $devices. Everything on them is lost.';
+    return '$devices cihazlarından $name ($layout) pulunu qurur. Onlardakı hər şey itiriləcək.';
   }
 
   @override
   String storageFormatBody(Object device) {
-    return 'Makes a new filesystem on $device. Everything on it is lost.';
+    return '$device üzərində yeni fayl sistemi yaradır. Ondakı hər şey itiriləcək.';
   }
 
   @override
   String storageInitializeBody(Object device) {
-    return 'Wipes $device and gives it one partition for the whole disk. Everything on it is lost.';
+    return '$device cihazını təmizləyir və bütün disk üçün bir bölmə yaradır. Ondakı hər şey itiriləcək.';
   }
 
   @override
   String storageMountBody(Object device, Object mountpoint) {
-    return 'Mounts $device at $mountpoint.';
+    return '$device cihazını $mountpoint nöqtəsinə qoşur.';
   }
 
   @override
   String storageUnmountBody(Object mountpoint) {
-    return 'Unmounts $mountpoint and stops mounting it at start.';
+    return '$mountpoint nöqtəsini ayırır və başlanğıcda qoşulmasını dayandırır.';
   }
 
   @override
   String storageSmartTestBody(Object device) {
-    return 'Starts a short self-test on $device. It takes a few minutes; its progress and result show here.';
+    return '$device üzərində qısa öz-test başladır. Bir neçə dəqiqə çəkir; gedişatı və nəticəsi burada görünür.';
   }
 
   @override
-  String get storageAddMember => 'Add disk';
+  String get storageAddMember => 'Disk əlavə et';
 
   @override
   String storageAddMemberBody(Object array, Object device) {
-    return 'Adds $device to /dev/$array: it replaces a failed member, or waits as a spare. What it holds is lost.';
+    return '$device cihazını /dev/$array massivinə əlavə edir: sıradan çıxmış üzvü əvəz edir və ya ehtiyat kimi gözləyir. Ondakı məlumatlar itiriləcək.';
   }
 
   @override
-  String get storageRemoveMember => 'Remove';
+  String get storageRemoveMember => 'Çıxar';
 
   @override
   String storageRemoveMemberBody(Object array, Object device) {
-    return 'Marks $device failed and takes it out of /dev/$array. The array runs on without it, degraded if it was a working member.';
+    return '$device cihazını sıradan çıxmış kimi işarələyir və /dev/$array massivindən çıxarır. Massiv onsuz işləməyə davam edir; işləyən üzv idisə, zəifləmiş vəziyyətdə olur.';
   }
 
   @override
-  String get storageDeleteRaid => 'Delete array';
+  String get storageDeleteRaid => 'Massivi sil';
 
   @override
   String storageDeleteRaidBody(Object array) {
-    return 'Stops /dev/$array and wipes its members\' RAID signatures. Its data is lost.';
+    return '/dev/$array massivini dayandırır və üzvlərinin RAID imzalarını silir. Məlumatları itiriləcək.';
   }
 
   @override
-  String get storageDestroyPool => 'Destroy pool';
+  String get storageDestroyPool => 'Pulu məhv et';
 
   @override
   String storageDestroyPoolBody(Object name) {
-    return 'Destroys pool $name and everything in it.';
+    return '$name pulunu və içindəki hər şeyi məhv edir.';
   }
 
   @override
-  String get storageScrub => 'Scrub';
+  String get storageScrub => 'Yoxla və bərpa et';
 
   @override
   String storageScrubBody(Object name) {
-    return 'Reads all of pool $name and repairs what it can. It runs in the background.';
+    return '$name pulunun hamısını oxuyur və mümkün olanları bərpa edir. Arxa planda işləyir.';
   }
 
   @override
-  String get storageState => 'State';
+  String get storageState => 'Vəziyyət';
 
   @override
-  String get storageHealthy => 'Healthy';
+  String get storageHealthy => 'Sağlam';
 
   @override
-  String get storageDegraded => 'Degraded';
+  String get storageDegraded => 'Zəifləyib';
 
   @override
   String storageSync(Object action) {
-    return 'Sync ($action)';
+    return 'Sinxronizasiya ($action)';
   }
 
   @override
-  String get storageFaulty => 'Failed';
+  String get storageFaulty => 'Sıradan çıxıb';
 
   @override
-  String get storageSpare => 'Spare';
+  String get storageSpare => 'Ehtiyat';
 
   @override
-  String get storageActive => 'Working';
+  String get storageActive => 'İşləyir';
 
   @override
-  String get storageScan => 'Last scan';
+  String get storageScan => 'Son yoxlama';
 
   @override
   String storageErrors(Object count) {
-    return '$count errors';
+    return '$count xəta';
   }
 
   @override
-  String get storageNoDisks => 'No disks';
+  String get storageNoDisks => 'Disk yoxdur';
 
   @override
-  String get storageNoArrays => 'No arrays';
+  String get storageNoArrays => 'Massiv yoxdur';
 
   @override
-  String get storageNoPools => 'No pools';
+  String get storageNoPools => 'Pul yoxdur';
 
   @override
   String get storageNoMdadm =>
-      'mdadm is not installed: arrays cannot be built or changed here.';
+      'mdadm quraşdırılmayıb: burada massiv yaratmaq və ya dəyişmək mümkün deyil.';
 
   @override
-  String get storageNoZfs => 'ZFS is not installed (zfsutils).';
+  String get storageNoZfs => 'ZFS quraşdırılmayıb (zfsutils).';
 
   @override
   String storageTypeToConfirm(Object word) {
-    return 'Type $word to confirm';
+    return 'Təsdiqləmək üçün $word yazın';
   }
 
   @override
@@ -6027,26 +6062,26 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String storageInUse(Object device) {
-    return '$device is in use.';
+    return '$device istifadədədir.';
   }
 
   @override
-  String get storageBusy => 'Another change to the disks is running.';
+  String get storageBusy => 'Disklər üzərində başqa dəyişiklik icra olunur.';
 
   @override
-  String get storageHealthRead => 'Read disk health';
+  String get storageHealthRead => 'Disk sağlamlığını oxu';
 
   @override
-  String get storageHealthWearing => 'Wearing';
+  String get storageHealthWearing => 'Aşınır';
 
   @override
-  String get storageHealthFailing => 'Failing';
+  String get storageHealthFailing => 'Sıradan çıxır';
 
   @override
-  String get storageHealthAsleep => 'Asleep';
+  String get storageHealthAsleep => 'Yuxudadır';
 
   @override
-  String get storageHealthUnsupported => 'No SMART';
+  String get storageHealthUnsupported => 'SMART yoxdur';
 
   @override
   String storageTemperature(Object value) {
@@ -6055,164 +6090,164 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String storagePowerOn(Object hours) {
-    return '$hours h powered on';
+    return '$hours saat işləyib';
   }
 
   @override
   String storageBadSectors(Object count) {
-    return '$count bad sectors';
+    return '$count pis sektor';
   }
 
   @override
   String storageTesting(Object percent) {
-    return 'Self-test: $percent% left';
+    return 'Öz-test: $percent% qalıb';
   }
 
   @override
-  String get storageGrowPartition => 'Grow partition';
+  String get storageGrowPartition => 'Bölməni böyüt';
 
   @override
   String storageGrowPartitionBody(Object device) {
-    return 'Grows $device into the free space after it. Expand its filesystem after.';
+    return '$device bölməsini ondan sonrakı boş yerə doğru böyüdür. Sonra fayl sistemini genişləndirin.';
   }
 
   @override
-  String get storageEncrypt => 'Encrypt (LUKS)';
+  String get storageEncrypt => 'Şifrələ (LUKS)';
 
   @override
-  String get storagePassphrase => 'Passphrase';
+  String get storagePassphrase => 'Parol ifadəsi';
 
   @override
-  String get storagePassphraseAgain => 'The same again';
+  String get storagePassphraseAgain => 'Yenidən daxil edin';
 
   @override
   String get storagePassphraseHint =>
-      'At least 8 characters. Without it the data cannot be read: keep it safe.';
+      'Ən azı 8 simvol. Onsuz məlumatları oxumaq mümkün deyil: etibarlı yerdə saxlayın.';
 
   @override
   String get storageInvalidPassphrase =>
-      'The passphrase must be 8 to 512 characters, on one line.';
+      'Parol ifadəsi bir sətirdə 8 ilə 512 simvol arasında olmalıdır.';
 
   @override
-  String get storagePassphrasesDiffer => 'The two passphrases differ.';
+  String get storagePassphrasesDiffer => 'İki parol ifadəsi fərqlidir.';
 
   @override
-  String get storageEncrypted => 'Encrypted';
+  String get storageEncrypted => 'Şifrələnib';
 
   @override
-  String get storageLocked => 'Locked';
+  String get storageLocked => 'Kilidlənib';
 
   @override
-  String get storageUnlock => 'Unlock';
+  String get storageUnlock => 'Kilidi aç';
 
   @override
   String storageUnlockBody(Object device) {
-    return 'Opens $device with its passphrase.';
+    return '$device cihazını parol ifadəsi ilə açır.';
   }
 
   @override
-  String get storageLock => 'Lock';
+  String get storageLock => 'Kilidlə';
 
   @override
   String storageLockBody(Object device) {
-    return 'Closes $device. Its filesystem must be unmounted.';
+    return '$device cihazını bağlayır. Onun fayl sistemi ayrılmış olmalıdır.';
   }
 
   @override
-  String get storageReplace => 'Replace';
+  String get storageReplace => 'Əvəz et';
 
   @override
   String storageReplaceBody(Object name, Object old, Object replacement) {
-    return 'Replaces $old in pool $name with $replacement. The pool copies its data onto it; what $replacement holds is lost.';
+    return '$name pulundakı $old cihazını $replacement ilə əvəz edir. Pul məlumatlarını ona köçürür; $replacement cihazındakı məlumatlar itiriləcək.';
   }
 
   @override
-  String get storageAttach => 'Mirror';
+  String get storageAttach => 'Güzgülə';
 
   @override
   String storageAttachBody(Object existing, Object replacement) {
-    return 'Mirrors $existing onto $replacement. What $replacement holds is lost.';
+    return '$existing cihazını $replacement üzərinə güzgüləyir. $replacement cihazındakı məlumatlar itiriləcək.';
   }
 
   @override
-  String get storageAddSpare => 'Add spare';
+  String get storageAddSpare => 'Ehtiyat əlavə et';
 
   @override
   String storageAddSpareBody(Object devices, Object name) {
-    return 'Adds $devices to pool $name as spares. What they hold is lost.';
+    return '$devices cihazlarını $name puluna ehtiyat kimi əlavə edir. Onlardakı məlumatlar itiriləcək.';
   }
 
   @override
-  String get storageRemoveDevice => 'Remove';
+  String get storageRemoveDevice => 'Çıxar';
 
   @override
   String storageRemoveDeviceBody(Object device, Object name) {
-    return 'Takes $device out of pool $name.';
+    return '$device cihazını $name pulundan çıxarır.';
   }
 
   @override
-  String get storageOnline => 'Bring online';
+  String get storageOnline => 'Onlayn et';
 
   @override
   String storageOnlineBody(Object device, Object name) {
-    return 'Brings $device back into pool $name, grown into the whole disk.';
+    return '$device cihazını bütün disk ölçüsünə böyüdərək $name puluna qaytarır.';
   }
 
   @override
-  String get storageDetails => 'Details';
+  String get storageDetails => 'Təfərrüatlar';
 
   @override
-  String get storageAttributes => 'Attributes';
+  String get storageAttributes => 'Atributlar';
 
   @override
-  String get storageAttrValue => 'Value';
+  String get storageAttrValue => 'Dəyər';
 
   @override
-  String get storageAttrWorst => 'Worst';
+  String get storageAttrWorst => 'Ən pis';
 
   @override
-  String get storageAttrThresh => 'Threshold';
+  String get storageAttrThresh => 'Hədd';
 
   @override
-  String get storageSelfTests => 'Self-tests';
+  String get storageSelfTests => 'Öz-testlər';
 
   @override
-  String get storageTestShort => 'Short';
+  String get storageTestShort => 'Qısa';
 
   @override
-  String get storageTestLong => 'Long';
+  String get storageTestLong => 'Uzun';
 
   @override
-  String get storageTestPassed => 'Passed';
+  String get storageTestPassed => 'Keçdi';
 
   @override
-  String get storageTestFailed => 'Failed';
+  String get storageTestFailed => 'Uğursuz';
 
   @override
-  String get storageTestAborted => 'Stopped';
+  String get storageTestAborted => 'Dayandırıldı';
 
   @override
   String storageAtHours(Object hours) {
-    return 'at $hours h';
+    return '$hours saatda';
   }
 
   @override
-  String get storageNothingToShow => 'Nothing to show';
+  String get storageNothingToShow => 'Göstəriləcək heç nə yoxdur';
 
   @override
-  String get storageLongTest => 'Long test';
+  String get storageLongTest => 'Uzun test';
 
   @override
   String storageSmartLongTestBody(Object device) {
-    return 'Starts a long self-test on $device. It reads the whole disk: hours on a large one.';
+    return '$device üzərində uzun öz-test başladır. Bütün diski oxuyur: böyük diskdə saatlarla çəkə bilər.';
   }
 
   @override
-  String get storageMountedInside => 'Unmount its filesystem first.';
+  String get storageMountedInside => 'Əvvəlcə fayl sistemini ayırın.';
 
   @override
   String get storageNotRemovable =>
-      'Only a spare or cache device can be taken out here.';
+      'Buradan yalnız ehtiyat və ya keş cihazı çıxarıla bilər.';
 
   @override
   String get storageNotGrowable => 'Bu cihaz burada böyüdülə bilməz.';
@@ -6247,31 +6282,31 @@ class AppLocalizationsAz extends AppLocalizations {
   String get storageKeyRequired => 'Parol ifadəsi tələb olunur.';
 
   @override
-  String get storageExpand => 'Expand';
+  String get storageExpand => 'Genişləndir';
 
   @override
   String storageExpandBody(Object device) {
-    return 'Grows the filesystem on $device to fill its device. It stays mounted.';
+    return '$device üzərindəki fayl sistemini cihazı tam dolduracaq qədər böyüdür. Qoşulu qalır.';
   }
 
   @override
-  String get storageGrowRaid => 'Grow';
+  String get storageGrowRaid => 'Böyüt';
 
   @override
   String storageGrowRaidBody(Object array, Object device) {
-    return 'Adds $device to /dev/$array as one more working member. RAID 1 gains a mirror; RAID 5 and 6 gain room once the reshape ends, which can take hours. Expand its filesystem after. What $device holds is lost.';
+    return '$device cihazını /dev/$array massivinə əlavə işləyən üzv kimi qoşur. RAID 1 güzgü qazanır; RAID 5 və 6 yenidən qurulma bitdikdən sonra yer qazanır və bu saatlarla çəkə bilər. Sonra fayl sistemini genişləndirin. $device cihazındakı məlumatlar itiriləcək.';
   }
 
   @override
-  String get storageAddToPool => 'Add disks';
+  String get storageAddToPool => 'Disklər əlavə et';
 
   @override
   String storageAddToPoolBody(Object devices, Object layout, Object name) {
-    return 'Adds $layout of $devices to pool $name for more room. They cannot be taken out again, and what they hold is lost.';
+    return 'Daha çox yer üçün $devices cihazlarının $layout düzülüşünü $name puluna əlavə edir. Onları sonradan çıxarmaq mümkün deyil və içindəki məlumatlar itiriləcək.';
   }
 
   @override
-  String get sharingTitle => 'Sharing';
+  String get sharingTitle => 'Paylaşım';
 
   @override
   String get sharingSmb => 'SMB';
@@ -6280,199 +6315,201 @@ class AppLocalizationsAz extends AppLocalizations {
   String get sharingNfs => 'NFS';
 
   @override
-  String get sharingService => 'Service';
+  String get sharingService => 'Xidmət';
 
   @override
-  String get sharingRunning => 'Running';
+  String get sharingRunning => 'İşləyir';
 
   @override
-  String get sharingStopped => 'Stopped';
+  String get sharingStopped => 'Dayandırılıb';
 
   @override
-  String get sharingNfsServer => 'NFS server';
+  String get sharingNfsServer => 'NFS serveri';
 
   @override
   String get sharingNoSamba =>
-      'Samba is not installed. Windows, macOS and Linux open SMB shares.';
+      'Samba quraşdırılmayıb. Windows, macOS və Linux SMB paylaşımlarını açır.';
 
   @override
   String get sharingNoNfs =>
-      'The NFS server is not installed. Linux and macOS mount NFS exports.';
+      'NFS serveri quraşdırılmayıb. Linux və macOS NFS eksportlarını qoşur.';
 
   @override
-  String get sharingInstallSamba => 'Install Samba';
+  String get sharingInstallSamba => 'Samba quraşdır';
 
   @override
   String get sharingInstallSambaBody =>
-      'Installs Samba with the machine\'s package manager.';
+      'Maşının paket idarəedicisi ilə Samba quraşdırır.';
 
   @override
-  String get sharingInstallNfs => 'Install NFS server';
+  String get sharingInstallNfs => 'NFS serveri quraşdır';
 
   @override
   String get sharingInstallNfsBody =>
-      'Installs the NFS server with the machine\'s package manager.';
+      'Maşının paket idarəedicisi ilə NFS serverini quraşdırır.';
 
   @override
-  String get sharingAddShare => 'Add share';
+  String get sharingAddShare => 'Paylaşım əlavə et';
 
   @override
-  String get sharingAddExport => 'Add export';
+  String get sharingAddExport => 'Eksport əlavə et';
 
   @override
-  String get sharingEdit => 'Edit';
+  String get sharingEdit => 'Redaktə et';
 
   @override
-  String get sharingRemove => 'Remove';
+  String get sharingRemove => 'Sil';
 
   @override
-  String get sharingSave => 'Save';
+  String get sharingSave => 'Yadda saxla';
 
   @override
   String sharingSaveSmbBody(Object name, Object path) {
-    return 'Shares $path over SMB as $name, then reloads Samba.';
+    return '$path yolunu SMB vasitəsilə $name adı ilə paylaşır, sonra Samba-nı yenidən yükləyir.';
   }
 
   @override
   String sharingSaveNfsBody(Object path) {
-    return 'Exports $path over NFS, then reloads the exports.';
+    return '$path yolunu NFS vasitəsilə eksport edir, sonra eksportları yenidən yükləyir.';
   }
 
   @override
   String sharingRemoveSmbBody(Object name) {
-    return 'Stops sharing $name. The folder and its files stay.';
+    return '$name paylaşımını dayandırır. Qovluq və faylları qalır.';
   }
 
   @override
   String sharingRemoveNfsBody(Object path) {
-    return 'Stops exporting $path. The folder and its files stay.';
+    return '$path eksportunu dayandırır. Qovluq və faylları qalır.';
   }
 
   @override
-  String get sharingElsewhere => 'Set up outside ServerBox';
+  String get sharingElsewhere => 'ServerBox-dan kənarda qurulub';
 
   @override
-  String get sharingNoShares => 'No SMB shares';
+  String get sharingNoShares => 'SMB paylaşımı yoxdur';
 
   @override
-  String get sharingNoExports => 'No NFS exports';
+  String get sharingNoExports => 'NFS eksportu yoxdur';
 
   @override
-  String get sharingReadOnly => 'Read only';
+  String get sharingReadOnly => 'Yalnız oxuma';
 
   @override
-  String get sharingReadWrite => 'Read and write';
+  String get sharingReadWrite => 'Oxuma və yazma';
 
   @override
-  String get sharingGuest => 'Guests';
+  String get sharingGuest => 'Qonaqlar';
 
   @override
   String get sharingGuestLabel =>
-      'Let anyone on the network in without an account';
+      'Şəbəkədəki hər kəsin hesabsız daxil olmasına icazə ver';
 
   @override
   String get sharingUsersHint =>
-      'Accounts allowed in (none ticked: every account with an SMB password):';
+      'İcazə verilən hesablar (heç biri seçilmədikdə: SMB parolu olan bütün hesablar):';
 
   @override
-  String get sharingFolder => 'Folder';
+  String get sharingFolder => 'Qovluq';
 
   @override
   String get sharingFolderHint =>
-      'A folder on the server, e.g. a disk mounted in Storage.';
+      'Serverdəki qovluq, məsələn Yaddaş bölməsində qoşulmuş disk.';
 
   @override
-  String get sharingComment => 'Description';
+  String get sharingComment => 'Təsvir';
 
   @override
-  String get sharingPasswords => 'SMB passwords';
+  String get sharingPasswords => 'SMB parolları';
 
   @override
   String get sharingPasswordsBody =>
-      'Samba keeps its own passwords: set one for each account that connects.';
+      'Samba öz parollarını saxlayır: qoşulan hər hesab üçün bir parol təyin edin.';
 
   @override
-  String get sharingSetPassword => 'Set password';
+  String get sharingSetPassword => 'Parol təyin et';
 
   @override
-  String get sharingNewPassword => 'New SMB password';
+  String get sharingNewPassword => 'Yeni SMB parolu';
 
   @override
-  String get sharingNewPasswordAgain => 'The same again';
+  String get sharingNewPasswordAgain => 'Yenidən daxil edin';
 
   @override
-  String get sharingPasswordsDiffer => 'The two passwords differ.';
+  String get sharingPasswordsDiffer => 'İki parol fərqlidir.';
 
   @override
   String get sharingClientsHint =>
-      'Who may mount it: * for anyone, a host, an address or a network such as 192.168.1.0/24.';
+      'Kim qoşa bilər: hər kəs üçün *, host, ünvan və ya 192.168.1.0/24 kimi şəbəkə.';
 
   @override
-  String get sharingClient => 'Client';
+  String get sharingClient => 'Klient';
 
   @override
-  String get sharingAddClient => 'Add client';
+  String get sharingAddClient => 'Klient əlavə et';
 
   @override
-  String get sharingSquashRoot => 'Root is nobody';
+  String get sharingSquashRoot => 'root nobody olur';
 
   @override
-  String get sharingSquashAll => 'Everyone is nobody';
+  String get sharingSquashAll => 'Hər kəs nobody olur';
 
   @override
-  String get sharingSquashNone => 'Root stays root';
+  String get sharingSquashNone => 'root root qalır';
 
   @override
   String sharingNotAFolder(Object path) {
-    return '$path is not a folder on the server.';
+    return '$path serverdə qovluq deyil.';
   }
 
   @override
   String sharingRefused(Object detail) {
-    return 'The configuration was refused and the previous one is back: $detail';
+    return 'Konfiqurasiya rədd edildi və əvvəlki bərpa olundu: $detail';
   }
 
   @override
-  String get sharingDuplicate => 'Another share has this name or folder.';
+  String get sharingDuplicate => 'Bu ad və ya qovluqla başqa paylaşım var.';
 
   @override
   String get sharingInvalidName =>
-      'A name is letters, digits, _ . - (32 at most).';
+      'Ad hərflər, rəqəmlər, _ . - simvollarından ibarət olmalıdır (ən çox 32).';
 
   @override
   String get sharingInvalidPath =>
-      'The folder must be an absolute path without quotes, backslashes or ..';
+      'Qovluq dırnaq, tərs əyri xətt və ya .. olmadan mütləq yol olmalıdır.';
 
   @override
   String get sharingInvalidClient =>
-      'A client is *, a host, an address or a network.';
+      'Klient *, host, ünvan və ya şəbəkə olmalıdır.';
 
   @override
-  String get sharingInvalidPassword => 'This password cannot be used.';
+  String get sharingInvalidPassword => 'Bu parol istifadə edilə bilməz.';
 
   @override
-  String get sharingTimeMachineOption => 'Time Machine backups (Mac)';
+  String get sharingTimeMachineOption => 'Time Machine ehtiyat nüsxələri (Mac)';
 
   @override
-  String get sharingRecycleOption => 'Keep deleted files in .recycle';
+  String get sharingRecycleOption =>
+      'Silinmiş faylları .recycle qovluğunda saxla';
 
   @override
   String get sharingTimeMachine => 'Time Machine';
 
   @override
-  String get sharingRecycle => 'Recycle bin';
+  String get sharingRecycle => 'Zibil qutusu';
 
   @override
-  String get sharingConnectedNow => 'Connected now';
+  String get sharingConnectedNow => 'Hazırda qoşulub';
 
   @override
-  String get sharingNobodyConnected => 'Nobody is connected';
+  String get sharingNobodyConnected => 'Heç kim qoşulmayıb';
 
   @override
-  String get sharingShowConnections => 'Show connections';
+  String get sharingShowConnections => 'Qoşulmaları göstər';
 
   @override
-  String get sharingShowConnectionsBody => 'Reads who is connected, as root.';
+  String get sharingShowConnectionsBody =>
+      'Kimin qoşulduğunu root kimi oxuyur.';
 
   @override
   String get sharingConnectionsLinuxOnly =>
@@ -6985,10 +7022,10 @@ class AppLocalizationsAz extends AppLocalizations {
   String get keyArrowUp => 'Yuxarı ox';
 
   @override
-  String get keyControl => 'Control';
+  String get keyControl => 'Ctrl düyməsi';
 
   @override
-  String get keyEscape => 'Escape';
+  String get keyEscape => 'Esc düyməsi';
 
   @override
   String get keyPageDown => 'Səhifə aşağı';
@@ -7023,7 +7060,7 @@ class AppLocalizationsAz extends AppLocalizations {
   String get userMembersHint => 'alice,bob';
 
   @override
-  String get userRegularGroup => 'Regular';
+  String get userRegularGroup => 'Adi qrup';
 
   @override
   String get termMetricsBar => 'Terminalın altında server göstəriciləri';
@@ -7317,7 +7354,7 @@ class AppLocalizationsAz extends AppLocalizations {
   String get bmcBootTarget => 'Cihaz';
 
   @override
-  String get bmcVirtualMedia => 'Virtual media';
+  String get bmcVirtualMedia => 'Virtual daşıyıcı';
 
   @override
   String get bmcInsertMedia => 'Daxil et';
@@ -7460,7 +7497,7 @@ class AppLocalizationsAz extends AppLocalizations {
   String get appMcpClient => 'Alətlər və MCP klienti';
 
   @override
-  String get appMcpAddress => 'IPv4:port / [IPv6]:port';
+  String get appMcpAddress => 'IPv4:port nömrəsi / [IPv6]:port nömrəsi';
 
   @override
   String get appMcpRegistry => 'MCP token reyestri yanlışdır.';
@@ -7587,7 +7624,7 @@ class AppLocalizationsAz extends AppLocalizations {
   String get uptimerMatchRegex => 'Regex';
 
   @override
-  String get uptimerPushUrl => 'Push URL';
+  String get uptimerPushUrl => 'Push URL ünvanı';
 
   @override
   String get uptimerRotatePushUrl => 'Push URL-ni yenilə';
@@ -7627,205 +7664,206 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get webdavRemoveConfirm =>
-      'Clear the saved WebDAV URL and credentials? Remote backups will not be deleted.';
+      'Yadda saxlanmış WebDAV URL ünvanı və giriş məlumatları təmizlənsin? Uzaq ehtiyat nüsxələr silinməyəcək.';
 
   @override
   String get webdavRemoveActiveConfirm =>
-      'Clear the saved WebDAV URL and credentials and turn off auto sync? Remote backups will not be deleted.';
+      'Yadda saxlanmış WebDAV URL ünvanı və giriş məlumatları təmizlənsin və avtomatik sinxronlaşdırma söndürülsün? Uzaq ehtiyat nüsxələr silinməyəcək.';
 
   @override
-  String get sshProxy => 'Proxy';
+  String get sshProxy => 'Proksi';
 
   @override
-  String get sshProxies => 'Proxies';
+  String get sshProxies => 'Proksilər';
 
   @override
-  String get sshRoute => 'Route';
+  String get sshRoute => 'Marşrut';
 
   @override
-  String get sshRouteDirect => 'Direct';
+  String get sshRouteDirect => 'Birbaşa';
 
   @override
-  String get sshRouteJump => 'Jump';
+  String get sshRouteJump => 'Vasitəçi';
 
   @override
-  String get sshRouteCommand => 'Command';
+  String get sshRouteCommand => 'Əmr';
 
   @override
   String get sshProxyConflict =>
-      'Proxy cannot be used together with jump server or ProxyCommand.';
+      'Proksi vasitəçi server və ya ProxyCommand ilə birlikdə istifadə edilə bilməz.';
 
   @override
   String get sshProxySharedTip =>
-      'Editing this proxy changes what all associated servers use.';
+      'Bu proksinin redaktəsi bütün əlaqəli serverlərin istifadə etdiyi ayarları dəyişir.';
 
   @override
   String sshProxyInUse(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count servers use it. They will switch to direct connection.',
-      one: '1 server uses it. It will switch to direct connection.',
+      other:
+          '$count server bundan istifadə edir. Onlar birbaşa bağlantıya keçəcək.',
+      one: '1 server bundan istifadə edir. O, birbaşa bağlantıya keçəcək.',
     );
     return '$_temp0';
   }
 
   @override
   String get shareOmittedMissingProxy =>
-      'The SSH proxy, because it is not in this device’s proxy store.';
+      'SSH proksisi, çünki bu cihazın proksi anbarında yoxdur.';
 
   @override
-  String get settingsCredentials => 'Credentials & Network';
+  String get settingsCredentials => 'Giriş məlumatları və şəbəkə';
 
   @override
-  String get tray => 'Tray';
+  String get tray => 'Sistem paneli';
 
   @override
   String get mosh => 'Mosh';
 
   @override
   String get moshTip =>
-      'UDP terminal with local echo prediction and roaming. Requires mosh-server and direct UDP access.';
+      'Yerli əks-səda proqnozu və rouminq dəstəyi olan UDP terminalı. mosh-server və birbaşa UDP girişi tələb edir.';
 
   @override
-  String get moshPrediction => 'Prediction';
+  String get moshPrediction => 'Proqnoz';
 
   @override
-  String get moshPredictionAdaptive => 'Adaptive';
+  String get moshPredictionAdaptive => 'Adaptiv';
 
   @override
-  String get moshPredictionAlways => 'Always';
+  String get moshPredictionAlways => 'Həmişə';
 
   @override
-  String get moshPredictionNever => 'Never';
+  String get moshPredictionNever => 'Heç vaxt';
 
   @override
-  String get moshUdpPort => 'UDP port';
+  String get moshUdpPort => 'UDP portu';
 
   @override
-  String get moshServerPath => 'mosh-server path';
+  String get moshServerPath => 'mosh-server yolu';
 
   @override
   String get moshUnavailableViaProxy =>
-      'Unavailable with jump server, proxy, or ProxyCommand.';
+      'Vasitəçi server, proksi və ya ProxyCommand ilə əlçatan deyil.';
 
   @override
   String moshLastContactFmt(int sec) {
-    return 'Mosh · Last contact ${sec}s ago';
+    return 'Mosh · Son əlaqə $sec san əvvəl';
   }
 
   @override
-  String get moshUseSsh => 'Use SSH';
+  String get moshUseSsh => 'SSH istifadə et';
 
   @override
-  String get moshServerNotFound => 'mosh-server was not found on the server.';
+  String get moshServerNotFound => 'Serverdə mosh-server tapılmadı.';
 
   @override
   String get moshUdpTimeout =>
-      'UDP handshake timed out. Ensure UDP ports 60000–61000 are open.';
+      'UDP əl sıxması vaxt aşımına uğradı. 60000–61000 UDP portlarının açıq olduğundan əmin olun.';
 
   @override
-  String get appleWatchApp => 'Watch app';
+  String get appleWatchApp => 'Saat tətbiqi';
 
   @override
-  String get settingsGroupPreferences => 'Preferences';
+  String get settingsGroupPreferences => 'Üstünlüklər';
 
   @override
-  String get settingsGroupDataAbout => 'Data & About';
+  String get settingsGroupDataAbout => 'Məlumatlar və haqqında';
 
   @override
-  String get syncReset => 'Reset sync';
+  String get syncReset => 'Sinxronizasiyanı sıfırla';
 
   @override
-  String get syncResetLocal => 'Reset local state';
+  String get syncResetLocal => 'Yerli vəziyyəti sıfırla';
 
   @override
   String syncResetLocalTip(String remote) {
-    return 'Clear local sync state and pull again from $remote. Cloud data is kept.';
+    return 'Yerli sinxronizasiya vəziyyətini təmizləyin və $remote mənbəyindən yenidən çəkin. Bulud məlumatları saxlanılır.';
   }
 
   @override
-  String get syncResetRemote => 'Reset cloud data';
+  String get syncResetRemote => 'Bulud məlumatlarını sıfırla';
 
   @override
   String syncResetRemoteTip(String remote) {
-    return 'Delete synced data and key on $remote, then upload from this device.';
+    return '$remote üzərindəki sinxronlaşdırılmış məlumatları və açarı silin, sonra bu cihazdan yükləyin.';
   }
 
   @override
   String syncResetRemoteConfirm(String remote) {
-    return 'Delete synced data and the sync key on $remote, then re-upload from this device? Other devices will need the current backup password to sync again.';
+    return '$remote üzərindəki sinxronlaşdırılmış məlumatlar və sinxronizasiya açarı silinsin, sonra bu cihazdan yenidən yüklənsin? Digər cihazların yenidən sinxronlaşdırması üçün cari ehtiyat nüsxə parolu lazım olacaq.';
   }
 
   @override
-  String get aboutOtherApps => 'Other apps';
+  String get aboutOtherApps => 'Digər tətbiqlər';
 
   @override
-  String get aboutMosaicItDesc => 'On-device offline privacy redaction';
+  String get aboutMosaicItDesc => 'Cihazda oflayn məxfilik redaktəsi';
 
   @override
-  String get aboutLlmBoxDesc => 'Cross-platform multi-model AI client';
+  String get aboutLlmBoxDesc => 'Çarpaz-platformalı çoxmodelli AI klienti';
 
   @override
-  String get aboutMFuseDesc => 'Lightweight media & file utility';
+  String get aboutMFuseDesc => 'Yüngül media və fayl aləti';
 
   @override
-  String get aboutAcknowledgements => 'Acknowledgements';
+  String get aboutAcknowledgements => 'Təşəkkürlər';
 
   @override
-  String get aboutContributors => 'Contributors';
+  String get aboutContributors => 'Töhfə verənlər';
 
   @override
-  String get aboutParticipants => 'Participants';
+  String get aboutParticipants => 'İştirakçılar';
 
   @override
-  String get aboutMapData => 'Map data';
+  String get aboutMapData => 'Xəritə məlumatları';
 
   @override
-  String get tagManage => 'Manage tags';
+  String get tagManage => 'Teqləri idarə et';
 
   @override
-  String get tagHidden => 'Hidden';
+  String get tagHidden => 'Gizli';
 
   @override
-  String get tagDuplicate => 'Tag already exists';
+  String get tagDuplicate => 'Teq artıq mövcuddur';
 
   @override
-  String get tagHideInstead => 'Hide instead';
+  String get tagHideInstead => 'Əvəzində gizlət';
 
   @override
   String tagDeleteInUseTip(String tag, int count) {
-    return 'Removes #$tag from $count items without deleting the items themselves.';
+    return '#$tag teqini elementlərin özlərini silmədən $count elementdən silir.';
   }
 
   @override
   String tagDeleteUnusedTip(String tag) {
-    return 'No items currently use #$tag. Turn off its switch instead if you want to keep it for later.';
+    return 'Hazırda heç bir element #$tag teqindən istifadə etmir. Sonra istifadə etmək üçün saxlamaq istəyirsinizsə, əvəzində onun açarını söndürün.';
   }
 
   @override
   String tagHiddenToast(String tag) {
-    return 'Hidden #$tag';
+    return '#$tag gizlədildi';
   }
 
   @override
   String tagEnabledToast(String tag) {
-    return 'Enabled #$tag';
+    return '#$tag aktivləşdirildi';
   }
 
   @override
-  String get tagBuiltIn => 'Built-in';
+  String get tagBuiltIn => 'Daxili';
 
   @override
   String tagEmptyState(String tag) {
-    return 'No items under #$tag';
+    return '#$tag altında element yoxdur';
   }
 
   @override
   String tagDeleteHiddenTip(String tag) {
-    return 'No items currently use #$tag.';
+    return 'Hazırda heç bir element #$tag teqindən istifadə etmir.';
   }
 
   @override
-  String get tagAllHidden => 'All tags are hidden';
+  String get tagAllHidden => 'Bütün teqlər gizlədilib';
 }

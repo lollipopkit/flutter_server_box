@@ -101,59 +101,56 @@ class AppLocalizationsJa extends AppLocalizations {
   String get askAiDeleteConversationTip => 'この端末から削除します。元に戻せません。';
 
   @override
-  String get agentNoConversations => 'No saved conversations';
+  String get agentNoConversations => '保存された会話はありません';
 
   @override
-  String get agentClearTerminalHistoryTitle =>
-      'Clear this terminal\'s conversations?';
+  String get agentClearTerminalHistoryTitle => 'このターミナルの会話を消去しますか？';
 
   @override
   String get agentClearTerminalHistoryTip =>
-      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
+      'このサーバーのターミナル内の会話がこの端末から削除されます。元に戻せません。';
 
   @override
-  String get agentClearAllHistoryTitle =>
-      'Clear all conversations on this device?';
+  String get agentClearAllHistoryTitle => 'この端末のすべての会話を消去しますか？';
 
   @override
   String get agentClearAllHistoryTip =>
-      'All Agent conversations on this device, including those in each server\'s terminal, will be removed. Cannot be undone.';
+      '各サーバーのターミナル内を含め、この端末上のすべての Agent 会話が削除されます。元に戻せません。';
 
   @override
-  String get agentTransfer => 'Import or export';
+  String get agentTransfer => 'インポート / エクスポート';
 
   @override
-  String get agentExportMarkdown => 'Export as Markdown';
+  String get agentExportMarkdown => 'Markdown としてエクスポート';
 
   @override
-  String get agentExportJson => 'Export as JSON';
+  String get agentExportJson => 'JSON としてエクスポート';
 
   @override
-  String get agentExportListMarkdown => 'Export list as Markdown';
+  String get agentExportListMarkdown => '一覧を Markdown としてエクスポート';
 
   @override
-  String get agentExportListJson => 'Export list as JSON';
+  String get agentExportListJson => '一覧を JSON としてエクスポート';
 
   @override
-  String get agentExportAll => 'Export all conversations';
+  String get agentExportAll => 'すべての会話をエクスポート';
 
   @override
-  String get agentImport => 'Import conversations';
+  String get agentImport => '会話をインポート';
 
   @override
-  String get agentImportInvalid =>
-      'This file is not an Agent conversation export.';
+  String get agentImportInvalid => 'このファイルは Agent 会話のエクスポートではありません。';
 
   @override
-  String get agentImportNone => 'No new conversations to import.';
+  String get agentImportNone => 'インポートする新しい会話はありません。';
 
   @override
   String agentImportResult(int imported, int skipped) {
-    return 'Imported $imported. Skipped $skipped that already exist.';
+    return '$imported 件インポートしました。既存の $skipped 件はスキップしました。';
   }
 
   @override
-  String get agentSshTerminal => 'Terminal';
+  String get agentSshTerminal => 'ターミナル';
 
   @override
   String get agentCommandMayStillRun => '停止したコマンドはサーバー上でまだ実行中の可能性があります。';
@@ -1607,7 +1604,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get bmcStaleWrite => '書き込み中に BMC が変更されました。再試行してください。';
 
   @override
-  String get bmcWriteInProgress => 'Another BMC write is already in progress.';
+  String get bmcWriteInProgress => '別の BMC 書き込み処理がすでに進行中です。';
 
   @override
   String get privacyBlur => 'バックグラウンドのプライバシー';
@@ -1671,10 +1668,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get benchmark => 'ベンチマーク';
 
   @override
-  String get benchmarkIntro =>
-      'このサーバーで Yet Another Bench Script を実行し、ディスク、ネットワーク、CPU を測定します。すべてのテストには 10～20 分かかり、このページを離れたりアプリを閉じたりしても実行は継続します。';
-
-  @override
   String get benchmarkNoRuns => 'ベンチマーク結果はまだありません。';
 
   @override
@@ -1710,11 +1703,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get benchmarkCpuTip =>
-      'プロプライエタリソフトウェアの Geekbench をダウンロードし、**結果を geekbench.com の公開ページに掲載します**。CPU モデル、コア数、メモリも公開されます。';
-
-  @override
-  String get benchmarkSensitiveOptions =>
-      '以下のオプションは、このサーバーにサードパーティ製ソフトウェアをダウンロードして実行するか、サーバー情報を第三者に送信します。デフォルトではオフです。';
+      'プロプライエタリソフトウェアの Geekbench をダウンロードし、結果を geekbench.com の公開ページに掲載します。CPU モデル、コア数、メモリも公開されます。';
 
   @override
   String get benchmarkIpInfoTip =>
@@ -1736,6 +1725,51 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get benchmarkWorkDirTip =>
       'ディスクテストで測定するファイルシステムを決定します。空欄の場合はログインアカウントのホームディレクトリを使用します。';
+
+  @override
+  String get benchmarkAdvanced => '詳細';
+
+  @override
+  String get benchmarkCompare => '比較';
+
+  @override
+  String get benchmarkRerun => '再実行';
+
+  @override
+  String get benchmarkThroughput => 'スループット';
+
+  @override
+  String get benchmarkBlockSize => 'ブロック';
+
+  @override
+  String get benchmarkPeakDisk => '最大ディスク速度';
+
+  @override
+  String get benchmarkBestDown => '最高下り速度';
+
+  @override
+  String get benchmarkPublicBadge => 'geekbench.com に公開';
+
+  @override
+  String get benchmarkPlainHttpBadge => '平文 HTTP';
+
+  @override
+  String get benchmarkPublic => '公開';
+
+  @override
+  String get benchmarkCopySummary => 'Markdown 要約';
+
+  @override
+  String get benchmarkCopyJson => '生 JSON';
+
+  @override
+  String get benchmarkFilterIssues => '問題あり';
+
+  @override
+  String get benchmarkPickCompare => '比較する実行を選択';
+
+  @override
+  String get benchmarkNoComparable => '比較するには完了した実行が 2 件以上必要です。';
 
   @override
   String benchmarkEstimatedTime(int minutes) {
@@ -1768,9 +1802,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get benchmarkViewOnGeekbench => 'Geekbench で表示';
-
-  @override
-  String get benchmarkGeekbenchPublic => 'この結果は上記リンクで一般公開されています。';
 
   @override
   String get benchmarkSingleCore => 'シングルコア';
@@ -2516,7 +2547,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get pushRate => '送信頻度の上限';
 
   @override
-  String get pushHeaders => 'Headers';
+  String get pushHeaders => 'ヘッダー';
 
   @override
   String get pushSecretSet => 'Monitor に設定済み（非表示）';
@@ -7347,205 +7378,202 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get webdavRemoveConfirm =>
-      'Clear the saved WebDAV URL and credentials? Remote backups will not be deleted.';
+      '保存された WebDAV の URL と認証情報を消去しますか？リモートのバックアップは削除されません。';
 
   @override
   String get webdavRemoveActiveConfirm =>
-      'Clear the saved WebDAV URL and credentials and turn off auto sync? Remote backups will not be deleted.';
+      '保存された WebDAV の URL と認証情報を消去し、自動同期をオフにしますか？リモートのバックアップは削除されません。';
 
   @override
-  String get sshProxy => 'Proxy';
+  String get sshProxy => 'プロキシ';
 
   @override
-  String get sshProxies => 'Proxies';
+  String get sshProxies => 'プロキシ';
 
   @override
-  String get sshRoute => 'Route';
+  String get sshRoute => '経路';
 
   @override
-  String get sshRouteDirect => 'Direct';
+  String get sshRouteDirect => '直接接続';
 
   @override
-  String get sshRouteJump => 'Jump';
+  String get sshRouteJump => 'ジャンプ';
 
   @override
-  String get sshRouteCommand => 'Command';
+  String get sshRouteCommand => 'コマンド';
 
   @override
-  String get sshProxyConflict =>
-      'Proxy cannot be used together with jump server or ProxyCommand.';
+  String get sshProxyConflict => 'プロキシはジャンプサーバーや ProxyCommand と併用できません。';
 
   @override
-  String get sshProxySharedTip =>
-      'Editing this proxy changes what all associated servers use.';
+  String get sshProxySharedTip => 'このプロキシを編集すると、関連付けられたすべてのサーバーに反映されます。';
 
   @override
   String sshProxyInUse(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count servers use it. They will switch to direct connection.',
-      one: '1 server uses it. It will switch to direct connection.',
+      other: '$count 台のサーバーがこのプロキシを使用しています。直接接続に切り替わります。',
+      one: '1 台のサーバーがこのプロキシを使用しています。直接接続に切り替わります。',
     );
     return '$_temp0';
   }
 
   @override
-  String get shareOmittedMissingProxy =>
-      'The SSH proxy, because it is not in this device’s proxy store.';
+  String get shareOmittedMissingProxy => 'SSH プロキシ。この端末のプロキシ一覧に保存されていないためです。';
 
   @override
-  String get settingsCredentials => 'Credentials & Network';
+  String get settingsCredentials => '認証情報とネットワーク';
 
   @override
-  String get tray => 'Tray';
+  String get tray => 'トレイ';
 
   @override
   String get mosh => 'Mosh';
 
   @override
   String get moshTip =>
-      'UDP terminal with local echo prediction and roaming. Requires mosh-server and direct UDP access.';
+      'ローカルエコー予測とローミングに対応する UDP ターミナルです。mosh-server と UDP 直接接続が必要です。';
 
   @override
-  String get moshPrediction => 'Prediction';
+  String get moshPrediction => '予測表示';
 
   @override
-  String get moshPredictionAdaptive => 'Adaptive';
+  String get moshPredictionAdaptive => '自動調整';
 
   @override
-  String get moshPredictionAlways => 'Always';
+  String get moshPredictionAlways => '常に';
 
   @override
-  String get moshPredictionNever => 'Never';
+  String get moshPredictionNever => 'なし';
 
   @override
-  String get moshUdpPort => 'UDP port';
+  String get moshUdpPort => 'UDP ポート';
 
   @override
-  String get moshServerPath => 'mosh-server path';
+  String get moshServerPath => 'mosh-server パス';
 
   @override
   String get moshUnavailableViaProxy =>
-      'Unavailable with jump server, proxy, or ProxyCommand.';
+      'ジャンプサーバー、プロキシ、または ProxyCommand の使用時は利用できません。';
 
   @override
   String moshLastContactFmt(int sec) {
-    return 'Mosh · Last contact ${sec}s ago';
+    return 'Mosh · 最終通信 $sec 秒前';
   }
 
   @override
-  String get moshUseSsh => 'Use SSH';
+  String get moshUseSsh => 'SSH を使用';
 
   @override
-  String get moshServerNotFound => 'mosh-server was not found on the server.';
+  String get moshServerNotFound => 'サーバー上に mosh-server が見つかりませんでした。';
 
   @override
   String get moshUdpTimeout =>
-      'UDP handshake timed out. Ensure UDP ports 60000–61000 are open.';
+      'UDP ハンドシェイクがタイムアウトしました。UDP ポート 60000–61000 が開いているか確認してください。';
 
   @override
-  String get appleWatchApp => 'Watch app';
+  String get appleWatchApp => 'Watch アプリ';
 
   @override
-  String get settingsGroupPreferences => 'Preferences';
+  String get settingsGroupPreferences => '環境設定';
 
   @override
-  String get settingsGroupDataAbout => 'Data & About';
+  String get settingsGroupDataAbout => 'データとアプリ情報';
 
   @override
-  String get syncReset => 'Reset sync';
+  String get syncReset => '同期をリセット';
 
   @override
-  String get syncResetLocal => 'Reset local state';
+  String get syncResetLocal => 'ローカル状態をリセット';
 
   @override
   String syncResetLocalTip(String remote) {
-    return 'Clear local sync state and pull again from $remote. Cloud data is kept.';
+    return 'ローカルの同期状態を消去し、$remote から再取得します。クラウドのデータは保持されます。';
   }
 
   @override
-  String get syncResetRemote => 'Reset cloud data';
+  String get syncResetRemote => 'クラウドデータをリセット';
 
   @override
   String syncResetRemoteTip(String remote) {
-    return 'Delete synced data and key on $remote, then upload from this device.';
+    return '$remote 上の同期データとキーを削除し、この端末からアップロードします。';
   }
 
   @override
   String syncResetRemoteConfirm(String remote) {
-    return 'Delete synced data and the sync key on $remote, then re-upload from this device? Other devices will need the current backup password to sync again.';
+    return '$remote 上の同期データと同期キーを削除し、この端末から再アップロードしますか？他の端末が再同期するには現在のバックアップパスワードが必要です。';
   }
 
   @override
-  String get aboutOtherApps => 'Other apps';
+  String get aboutOtherApps => 'その他のアプリ';
 
   @override
-  String get aboutMosaicItDesc => 'On-device offline privacy redaction';
+  String get aboutMosaicItDesc => 'オンデバイス・オフラインのプライバシー保護モザイク';
 
   @override
-  String get aboutLlmBoxDesc => 'Cross-platform multi-model AI client';
+  String get aboutLlmBoxDesc => 'クロスプラットフォーム対応マルチモデル AI クライアント';
 
   @override
-  String get aboutMFuseDesc => 'Lightweight media & file utility';
+  String get aboutMFuseDesc => '軽量なメディア・ファイルユーティリティ';
 
   @override
-  String get aboutAcknowledgements => 'Acknowledgements';
+  String get aboutAcknowledgements => '謝辞';
 
   @override
-  String get aboutContributors => 'Contributors';
+  String get aboutContributors => '貢献者';
 
   @override
-  String get aboutParticipants => 'Participants';
+  String get aboutParticipants => '参加者';
 
   @override
-  String get aboutMapData => 'Map data';
+  String get aboutMapData => '地図データ';
 
   @override
-  String get tagManage => 'Manage tags';
+  String get tagManage => 'タグを管理';
 
   @override
-  String get tagHidden => 'Hidden';
+  String get tagHidden => '非表示';
 
   @override
-  String get tagDuplicate => 'Tag already exists';
+  String get tagDuplicate => 'タグはすでに存在します';
 
   @override
-  String get tagHideInstead => 'Hide instead';
+  String get tagHideInstead => '代わりに非表示にする';
 
   @override
   String tagDeleteInUseTip(String tag, int count) {
-    return 'Removes #$tag from $count items without deleting the items themselves.';
+    return '$count 件の項目から #$tag を外します。項目自体は削除されません。';
   }
 
   @override
   String tagDeleteUnusedTip(String tag) {
-    return 'No items currently use #$tag. Turn off its switch instead if you want to keep it for later.';
+    return '現在 #$tag を使用している項目はありません。後で使う場合は、代わりにスイッチをオフにしてください。';
   }
 
   @override
   String tagHiddenToast(String tag) {
-    return 'Hidden #$tag';
+    return '#$tag を非表示にしました';
   }
 
   @override
   String tagEnabledToast(String tag) {
-    return 'Enabled #$tag';
+    return '#$tag を有効にしました';
   }
 
   @override
-  String get tagBuiltIn => 'Built-in';
+  String get tagBuiltIn => '組み込み';
 
   @override
   String tagEmptyState(String tag) {
-    return 'No items under #$tag';
+    return '#$tag に該当する項目はありません';
   }
 
   @override
   String tagDeleteHiddenTip(String tag) {
-    return 'No items currently use #$tag.';
+    return '現在 #$tag を使用している項目はありません。';
   }
 
   @override
-  String get tagAllHidden => 'All tags are hidden';
+  String get tagAllHidden => 'すべてのタグが非表示です';
 }

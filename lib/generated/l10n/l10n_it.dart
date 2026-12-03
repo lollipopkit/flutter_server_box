@@ -105,59 +105,59 @@ class AppLocalizationsIt extends AppLocalizations {
       'La elimina da questo dispositivo. Non annullabile.';
 
   @override
-  String get agentNoConversations => 'No saved conversations';
+  String get agentNoConversations => 'Nessuna conversazione salvata';
 
   @override
   String get agentClearTerminalHistoryTitle =>
-      'Clear this terminal\'s conversations?';
+      'Cancellare le conversazioni di questo terminale?';
 
   @override
   String get agentClearTerminalHistoryTip =>
-      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
+      'Le conversazioni nel terminale di questo server verranno rimosse da questo dispositivo. L\'operazione non può essere annullata.';
 
   @override
   String get agentClearAllHistoryTitle =>
-      'Clear all conversations on this device?';
+      'Cancellare tutte le conversazioni su questo dispositivo?';
 
   @override
   String get agentClearAllHistoryTip =>
-      'All Agent conversations on this device, including those in each server\'s terminal, will be removed. Cannot be undone.';
+      'Tutte le conversazioni dell\'Agent su questo dispositivo, incluse quelle nel terminale di ciascun server, verranno rimosse. L\'operazione non può essere annullata.';
 
   @override
-  String get agentTransfer => 'Import or export';
+  String get agentTransfer => 'Importa o esporta';
 
   @override
-  String get agentExportMarkdown => 'Export as Markdown';
+  String get agentExportMarkdown => 'Esporta come Markdown';
 
   @override
-  String get agentExportJson => 'Export as JSON';
+  String get agentExportJson => 'Esporta come JSON';
 
   @override
-  String get agentExportListMarkdown => 'Export list as Markdown';
+  String get agentExportListMarkdown => 'Esporta elenco come Markdown';
 
   @override
-  String get agentExportListJson => 'Export list as JSON';
+  String get agentExportListJson => 'Esporta elenco come JSON';
 
   @override
-  String get agentExportAll => 'Export all conversations';
+  String get agentExportAll => 'Esporta tutte le conversazioni';
 
   @override
-  String get agentImport => 'Import conversations';
+  String get agentImport => 'Importa conversazioni';
 
   @override
   String get agentImportInvalid =>
-      'This file is not an Agent conversation export.';
+      'Questo file non è un\'esportazione di conversazioni dell\'Agent.';
 
   @override
-  String get agentImportNone => 'No new conversations to import.';
+  String get agentImportNone => 'Nessuna nuova conversazione da importare.';
 
   @override
   String agentImportResult(int imported, int skipped) {
-    return 'Imported $imported. Skipped $skipped that already exist.';
+    return 'Importate $imported. Ignorate $skipped già esistenti.';
   }
 
   @override
-  String get agentSshTerminal => 'Terminal';
+  String get agentSshTerminal => 'Terminale';
 
   @override
   String get agentCommandMayStillRun =>
@@ -1665,7 +1665,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get fan => 'Ventola';
 
   @override
-  String get clockSpeed => 'Clock';
+  String get clockSpeed => 'Frequenza';
 
   @override
   String get vendor => 'Produttore';
@@ -1723,7 +1723,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'Il BMC è cambiato durante la scrittura. Riprova.';
 
   @override
-  String get bmcWriteInProgress => 'Another BMC write is already in progress.';
+  String get bmcWriteInProgress => 'È già in corso un\'altra scrittura BMC.';
 
   @override
   String get privacyBlur => 'Privacy in background';
@@ -1789,10 +1789,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get benchmark => 'Benchmark';
 
   @override
-  String get benchmarkIntro =>
-      'Esegue Yet Another Bench Script su questo server per testare disco, rete e CPU. Un\'esecuzione completa richiede 10–20 minuti e continua anche se lasci questa pagina o chiudi l\'app.';
-
-  @override
   String get benchmarkNoRuns => 'Nessun benchmark eseguito.';
 
   @override
@@ -1831,11 +1827,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get benchmarkCpuTip =>
-      'Scarica Geekbench, un programma proprietario, e **pubblica il risultato su una pagina pubblica di geekbench.com**, inclusi modello della CPU, numero di core e memoria.';
-
-  @override
-  String get benchmarkSensitiveOptions =>
-      'Le opzioni seguenti scaricano ed eseguono software di terze parti su questo server oppure inviano informazioni sul server a terzi. Sono disattivate per impostazione predefinita.';
+      'Scarica Geekbench, un programma proprietario, e pubblica il risultato su una pagina pubblica di geekbench.com, inclusi modello della CPU, numero di core e memoria.';
 
   @override
   String get benchmarkIpInfoTip =>
@@ -1857,6 +1849,52 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get benchmarkWorkDirTip =>
       'Determina quale file system viene misurato dal test del disco. Se vuota, usa la directory home dell\'account di accesso.';
+
+  @override
+  String get benchmarkAdvanced => 'Avanzate';
+
+  @override
+  String get benchmarkCompare => 'Confronta';
+
+  @override
+  String get benchmarkRerun => 'Riesegui';
+
+  @override
+  String get benchmarkThroughput => 'Velocità di trasferimento';
+
+  @override
+  String get benchmarkBlockSize => 'Blocco';
+
+  @override
+  String get benchmarkPeakDisk => 'Picco disco';
+
+  @override
+  String get benchmarkBestDown => 'Miglior download';
+
+  @override
+  String get benchmarkPublicBadge => 'Pubblico su geekbench.com';
+
+  @override
+  String get benchmarkPlainHttpBadge => 'HTTP in chiaro';
+
+  @override
+  String get benchmarkPublic => 'Pubblico';
+
+  @override
+  String get benchmarkCopySummary => 'Riepilogo Markdown';
+
+  @override
+  String get benchmarkCopyJson => 'JSON grezzo';
+
+  @override
+  String get benchmarkFilterIssues => 'Problemi';
+
+  @override
+  String get benchmarkPickCompare => 'Scegli esecuzione da confrontare';
+
+  @override
+  String get benchmarkNoComparable =>
+      'Servono almeno due esecuzioni completate per il confronto.';
 
   @override
   String benchmarkEstimatedTime(int minutes) {
@@ -1889,10 +1927,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get benchmarkViewOnGeekbench => 'Visualizza su Geekbench';
-
-  @override
-  String get benchmarkGeekbenchPublic =>
-      'Questo risultato è pubblicato tramite il collegamento qui sopra.';
 
   @override
   String get benchmarkSingleCore => 'Single-core';
@@ -2004,7 +2038,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get userDetailSecurity => 'Sicurezza';
 
   @override
-  String get userSshKeys => 'SSH keys';
+  String get userSshKeys => 'Chiavi SSH';
 
   @override
   String get userExpires => 'Scadenza';
@@ -2022,7 +2056,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get userPasswordNone => 'Nessuna';
 
   @override
-  String get userSuperuser => 'Superuser';
+  String get userSuperuser => 'Superutente';
 
   @override
   String get userOpenShell => 'Apri shell';
@@ -2477,7 +2511,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get tagRenamesOnSave => 'Le rinomine si applicano al salvataggio';
 
   @override
-  String get scheduledTasks => 'Scheduled tasks';
+  String get scheduledTasks => 'Attività pianificate';
 
   @override
   String get scheduledTaskLinuxOnly =>
@@ -2495,21 +2529,21 @@ class AppLocalizationsIt extends AppLocalizations {
   String get scheduledTaskSchedule => 'Pianificazione';
 
   @override
-  String get scheduledTaskAdd => 'Add task';
+  String get scheduledTaskAdd => 'Aggiungi attività';
 
   @override
   String get scheduledTaskNextRun => 'Prossima esecuzione';
 
   @override
   String scheduledTaskNextInFmt(String time) {
-    return 'in $time';
+    return 'tra $time';
   }
 
   @override
   String get scheduledTaskEnabled => 'Attivo';
 
   @override
-  String get scheduledTaskCommentedOut => 'Commented out';
+  String get scheduledTaskCommentedOut => 'Commentata';
 
   @override
   String scheduledTaskSummaryFmt(int enabled, int total) {
@@ -2523,16 +2557,16 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String get scheduledTaskFilterHint => 'Filter tasks';
+  String get scheduledTaskFilterHint => 'Filtra attività';
 
   @override
-  String get scheduledTaskPreserved => 'Preserved lines';
+  String get scheduledTaskPreserved => 'Righe conservate';
 
   @override
-  String get scheduledTaskRaw => 'Raw crontab';
+  String get scheduledTaskRaw => 'crontab grezzo';
 
   @override
-  String get scheduledTaskEnableNow => 'Enable now';
+  String get scheduledTaskEnableNow => 'Attiva ora';
 
   @override
   String get scheduledTaskEnableNowTip =>
@@ -2544,7 +2578,7 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String get scheduledTaskFieldMinute => 'Minute';
+  String get scheduledTaskFieldMinute => 'Minuto';
 
   @override
   String get scheduledTaskFieldHour => 'Ora';
@@ -2553,7 +2587,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get scheduledTaskFieldDayOfMonth => 'Giorno del mese';
 
   @override
-  String get scheduledTaskFieldMonth => 'Month';
+  String get scheduledTaskFieldMonth => 'Mese';
 
   @override
   String get scheduledTaskFieldDayOfWeek => 'Giorno della settimana';
@@ -2577,7 +2611,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'Una pianificazione cron contiene cinque campi oppure una macro, ad esempio @reboot.';
 
   @override
-  String get cronAtBoot => 'At boot';
+  String get cronAtBoot => 'All\'avvio';
 
   @override
   String get cronEveryMin => 'Ogni minuto';
@@ -2645,16 +2679,16 @@ class AppLocalizationsIt extends AppLocalizations {
       'Il ciclo esteso esegue smartctl, sensors e amd-smi. Sospenderlo quando nessun client richiede dati evita di riattivare un disco per dati che nessuno sta leggendo.';
 
   @override
-  String get idlePauseThreshold => 'Idle after';
+  String get idlePauseThreshold => 'Inattivo dopo';
 
   @override
-  String get monitorAlerts => 'Alerts';
+  String get monitorAlerts => 'Avvisi';
 
   @override
-  String get monitoringRules => 'Alert rules';
+  String get monitoringRules => 'Regole di avviso';
 
   @override
-  String get ruleMonitorType => 'Metric';
+  String get ruleMonitorType => 'Metrica';
 
   @override
   String get ruleThreshold => 'Soglia';
@@ -2676,7 +2710,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get pushRate => 'Limite di frequenza';
 
   @override
-  String get pushHeaders => 'Headers';
+  String get pushHeaders => 'Intestazioni';
 
   @override
   String get pushSecretSet => 'Impostato nel Monitor, non mostrato';
@@ -2712,10 +2746,10 @@ class AppLocalizationsIt extends AppLocalizations {
       'Quando questa opzione è disattivata, il Monitor non elimina mai i dati e il suo database continua a crescere senza limiti.';
 
   @override
-  String get retentionMetrics => 'Keep metrics';
+  String get retentionMetrics => 'Conserva metriche';
 
   @override
-  String get retentionAlerts => 'Keep alerts';
+  String get retentionAlerts => 'Conserva avvisi';
 
   @override
   String get retentionCleanup => 'Esegui la pulizia ogni';
@@ -2790,7 +2824,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get connecting => 'Connessione…';
 
   @override
-  String get authShort => 'Auth';
+  String get authShort => 'Autent.';
 
   @override
   String get remoteDesktopFitToWindow => 'Adatta alla finestra';
@@ -3979,7 +4013,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get virtHwTpmNote => 'Windows 11 richiede TPM 2.0.';
 
   @override
-  String get virtHwDisplay => 'Display';
+  String get virtHwDisplay => 'Schermo';
 
   @override
   String get virtHwProtocol => 'Protocollo';
@@ -5312,10 +5346,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get firewallZone => 'Zona';
 
   @override
-  String get firewallTarget => 'Target';
+  String get firewallTarget => 'Destinazione';
 
   @override
-  String get firewallMasquerade => 'Masquerade';
+  String get firewallMasquerade => 'Mascheramento';
 
   @override
   String get firewallServices => 'Servizi';
@@ -5330,7 +5364,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get firewallInterfaces => 'Interfacce';
 
   @override
-  String get firewallRichRules => 'Rich rules';
+  String get firewallRichRules => 'Regole avanzate';
 
   @override
   String get firewallForwardPorts => 'Porte inoltrate';
@@ -7449,7 +7483,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get monitorMcpAccess => 'Accesso MCP';
 
   @override
-  String get monitorMcpEndpoint => 'Endpoint';
+  String get monitorMcpEndpoint => 'Punto di connessione';
 
   @override
   String get monitorMcpGlobalPolicy => 'Permessi globali';
@@ -7618,7 +7652,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get uptimerInterval => 'Intervallo';
 
   @override
-  String get uptimerTimeout => 'Timeout';
+  String get uptimerTimeout => 'Tempo limite';
 
   @override
   String get uptimerGracePeriod => 'Periodo di grazia';
@@ -7712,205 +7746,207 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get webdavRemoveConfirm =>
-      'Clear the saved WebDAV URL and credentials? Remote backups will not be deleted.';
+      'Cancellare l\'URL e le credenziali WebDAV salvati? I backup remoti non verranno eliminati.';
 
   @override
   String get webdavRemoveActiveConfirm =>
-      'Clear the saved WebDAV URL and credentials and turn off auto sync? Remote backups will not be deleted.';
+      'Cancellare l\'URL e le credenziali WebDAV salvati e disattivare la sincronizzazione automatica? I backup remoti non verranno eliminati.';
 
   @override
   String get sshProxy => 'Proxy';
 
   @override
-  String get sshProxies => 'Proxies';
+  String get sshProxies => 'Proxy';
 
   @override
-  String get sshRoute => 'Route';
+  String get sshRoute => 'Percorso';
 
   @override
-  String get sshRouteDirect => 'Direct';
+  String get sshRouteDirect => 'Diretto';
 
   @override
-  String get sshRouteJump => 'Jump';
+  String get sshRouteJump => 'Salto';
 
   @override
-  String get sshRouteCommand => 'Command';
+  String get sshRouteCommand => 'Comando';
 
   @override
   String get sshProxyConflict =>
-      'Proxy cannot be used together with jump server or ProxyCommand.';
+      'Il proxy non può essere usato insieme a un jump server o a ProxyCommand.';
 
   @override
   String get sshProxySharedTip =>
-      'Editing this proxy changes what all associated servers use.';
+      'La modifica di questo proxy aggiorna la configurazione di tutti i server associati.';
 
   @override
   String sshProxyInUse(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count servers use it. They will switch to direct connection.',
-      one: '1 server uses it. It will switch to direct connection.',
+      other:
+          '$count server lo utilizzano. Passeranno alla connessione diretta.',
+      one: '1 server lo utilizza. Passerà alla connessione diretta.',
     );
     return '$_temp0';
   }
 
   @override
   String get shareOmittedMissingProxy =>
-      'The SSH proxy, because it is not in this device’s proxy store.';
+      'Il proxy SSH, perché non è presente nell\'archivio proxy di questo dispositivo.';
 
   @override
-  String get settingsCredentials => 'Credentials & Network';
+  String get settingsCredentials => 'Credenziali e rete';
 
   @override
-  String get tray => 'Tray';
+  String get tray => 'Barra di stato';
 
   @override
   String get mosh => 'Mosh';
 
   @override
   String get moshTip =>
-      'UDP terminal with local echo prediction and roaming. Requires mosh-server and direct UDP access.';
+      'Terminale UDP con predizione dell\'eco locale e roaming. Richiede mosh-server e accesso UDP diretto.';
 
   @override
-  String get moshPrediction => 'Prediction';
+  String get moshPrediction => 'Predizione';
 
   @override
-  String get moshPredictionAdaptive => 'Adaptive';
+  String get moshPredictionAdaptive => 'Adattiva';
 
   @override
-  String get moshPredictionAlways => 'Always';
+  String get moshPredictionAlways => 'Sempre';
 
   @override
-  String get moshPredictionNever => 'Never';
+  String get moshPredictionNever => 'Mai';
 
   @override
-  String get moshUdpPort => 'UDP port';
+  String get moshUdpPort => 'Porta UDP';
 
   @override
-  String get moshServerPath => 'mosh-server path';
+  String get moshServerPath => 'Percorso di mosh-server';
 
   @override
   String get moshUnavailableViaProxy =>
-      'Unavailable with jump server, proxy, or ProxyCommand.';
+      'Non disponibile con jump server, proxy o ProxyCommand.';
 
   @override
   String moshLastContactFmt(int sec) {
-    return 'Mosh · Last contact ${sec}s ago';
+    return 'Mosh · Ultimo contatto ${sec}s fa';
   }
 
   @override
-  String get moshUseSsh => 'Use SSH';
+  String get moshUseSsh => 'Usa SSH';
 
   @override
-  String get moshServerNotFound => 'mosh-server was not found on the server.';
+  String get moshServerNotFound => 'mosh-server non trovato sul server.';
 
   @override
   String get moshUdpTimeout =>
-      'UDP handshake timed out. Ensure UDP ports 60000–61000 are open.';
+      'Handshake UDP scaduto. Assicurati che le porte UDP 60000–61000 siano aperte.';
 
   @override
-  String get appleWatchApp => 'Watch app';
+  String get appleWatchApp => 'App Watch';
 
   @override
-  String get settingsGroupPreferences => 'Preferences';
+  String get settingsGroupPreferences => 'Preferenze';
 
   @override
-  String get settingsGroupDataAbout => 'Data & About';
+  String get settingsGroupDataAbout => 'Dati e informazioni';
 
   @override
-  String get syncReset => 'Reset sync';
+  String get syncReset => 'Ripristina sincronizzazione';
 
   @override
-  String get syncResetLocal => 'Reset local state';
+  String get syncResetLocal => 'Ripristina stato locale';
 
   @override
   String syncResetLocalTip(String remote) {
-    return 'Clear local sync state and pull again from $remote. Cloud data is kept.';
+    return 'Cancella lo stato di sincronizzazione locale e scarica di nuovo da $remote. I dati sul cloud vengono conservati.';
   }
 
   @override
-  String get syncResetRemote => 'Reset cloud data';
+  String get syncResetRemote => 'Ripristina dati cloud';
 
   @override
   String syncResetRemoteTip(String remote) {
-    return 'Delete synced data and key on $remote, then upload from this device.';
+    return 'Elimina i dati sincronizzati e la chiave su $remote, quindi carica da questo dispositivo.';
   }
 
   @override
   String syncResetRemoteConfirm(String remote) {
-    return 'Delete synced data and the sync key on $remote, then re-upload from this device? Other devices will need the current backup password to sync again.';
+    return 'Eliminare i dati sincronizzati e la chiave di sincronizzazione su $remote, quindi ricaricare da questo dispositivo? Gli altri dispositivi avranno bisogno della password di backup attuale per sincronizzarsi di nuovo.';
   }
 
   @override
-  String get aboutOtherApps => 'Other apps';
+  String get aboutOtherApps => 'Altre app';
 
   @override
-  String get aboutMosaicItDesc => 'On-device offline privacy redaction';
+  String get aboutMosaicItDesc =>
+      'Oscuramento per la privacy offline sul dispositivo';
 
   @override
-  String get aboutLlmBoxDesc => 'Cross-platform multi-model AI client';
+  String get aboutLlmBoxDesc => 'Client AI multimodello multipiattaforma';
 
   @override
-  String get aboutMFuseDesc => 'Lightweight media & file utility';
+  String get aboutMFuseDesc => 'Utilità leggera per file e media';
 
   @override
-  String get aboutAcknowledgements => 'Acknowledgements';
+  String get aboutAcknowledgements => 'Riconoscimenti';
 
   @override
-  String get aboutContributors => 'Contributors';
+  String get aboutContributors => 'Collaboratori';
 
   @override
-  String get aboutParticipants => 'Participants';
+  String get aboutParticipants => 'Partecipanti';
 
   @override
-  String get aboutMapData => 'Map data';
+  String get aboutMapData => 'Dati cartografici';
 
   @override
-  String get tagManage => 'Manage tags';
+  String get tagManage => 'Gestisci tag';
 
   @override
-  String get tagHidden => 'Hidden';
+  String get tagHidden => 'Nascosto';
 
   @override
-  String get tagDuplicate => 'Tag already exists';
+  String get tagDuplicate => 'Il tag esiste già';
 
   @override
-  String get tagHideInstead => 'Hide instead';
+  String get tagHideInstead => 'Nascondi invece';
 
   @override
   String tagDeleteInUseTip(String tag, int count) {
-    return 'Removes #$tag from $count items without deleting the items themselves.';
+    return 'Rimuove #$tag da $count elementi senza eliminare gli elementi stessi.';
   }
 
   @override
   String tagDeleteUnusedTip(String tag) {
-    return 'No items currently use #$tag. Turn off its switch instead if you want to keep it for later.';
+    return 'Nessun elemento usa attualmente #$tag. Disattiva invece il suo interruttore se vuoi conservarlo per dopo.';
   }
 
   @override
   String tagHiddenToast(String tag) {
-    return 'Hidden #$tag';
+    return '#$tag nascosto';
   }
 
   @override
   String tagEnabledToast(String tag) {
-    return 'Enabled #$tag';
+    return '#$tag attivato';
   }
 
   @override
-  String get tagBuiltIn => 'Built-in';
+  String get tagBuiltIn => 'Predefinito';
 
   @override
   String tagEmptyState(String tag) {
-    return 'No items under #$tag';
+    return 'Nessun elemento con #$tag';
   }
 
   @override
   String tagDeleteHiddenTip(String tag) {
-    return 'No items currently use #$tag.';
+    return 'Nessun elemento usa attualmente #$tag.';
   }
 
   @override
-  String get tagAllHidden => 'All tags are hidden';
+  String get tagAllHidden => 'Tutti i tag sono nascosti';
 }

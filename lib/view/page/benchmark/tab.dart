@@ -9,31 +9,23 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
 import 'package:server_box/data/model/server/benchmark/benchmark_run.dart';
+import 'package:server_box/data/model/server/benchmark/yabs_options.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/benchmark.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/benchmark.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/view/page/benchmark/compare.dart';
 import 'package:server_box/view/page/benchmark/history_tile.dart';
 import 'package:server_box/view/page/benchmark/result.dart';
 import 'package:server_box/view/page/benchmark/run.dart';
 import 'package:server_box/view/widget/pane_settings.dart';
 import 'package:server_box/view/widget/server_picker.dart';
 
-/// The benchmark tab: pick a machine, run one, and read what every machine has
-/// reported so far.
-///
-/// A tab rather than an entry on each server's own page, which is where this
-/// started. A benchmark is not something done *to* a server so much as a
-/// measurement compared *between* them — the number is close to meaningless on
-/// its own and only means something beside another machine's. Keeping the whole
-/// history on one page is that comparison; a per-server page could only ever
-/// show one column of it.
-///
-/// Two columns, like the snippet and server tabs. The history is a list of
-/// records, and what is done with one — start a run, watch it, read a result —
-/// is the other column. A run takes a quarter of an hour, so reading an old
-/// result without losing sight of the one in flight is most of the point.
+enum _HistoryFilter { all, completed, issues }
+
+/// The benchmark tab: pick a machine, run one, read results, and compare runs
+/// across servers.
 class BenchmarkTabPage extends ConsumerStatefulWidget {
   const BenchmarkTabPage({super.key});
 
@@ -48,20 +40,31 @@ class _BenchmarkTabPageState extends ConsumerState<BenchmarkTabPage> {
   /// A past run being read, or null for the selected machine's own column.
   String? _viewingRunId;
 
-  /// The bar's search — the same controller every other tab that searches
-  /// uses, so the field arrives and leaves the same way here as there.
+  /// Two runs being compared in the right column, or null.
+  (String, String)? _comparingIds;
+
+  /// Explicit options seeded by "Re-run" from a past result.
+  YabsOptions? _seedOptions;
+
+  /// Active status filter for the history list.
+  ///
+  /// Held in a [ValueNotifier] so the history sheet (mounted on the root
+  /// navigator) rebuilds when a chip is tapped or an item is deleted.
+  final _filter = ValueNotifier(_HistoryFilter.all);
+
+  /// Bumped whenever the history list changes, so an open history sheet
+  /// redraws after a deletion.
+  final _sheetRev = ValueNotifier<int>(0);
+
+  /// The bar's search controller.
   final _search = InlineSearchController();
 
-  /// Redraws the elapsed clock of a run in flight. The record itself only
-  /// changes when a poll comes back, which is up to twenty seconds apart.
+  late final _listListenable = Listenable.merge([_search, _filter, _sheetRev]);
+
+  /// Redraws the elapsed clock of a run in flight.
   Timer? _tick;
 
-  /// Every run of every server, read once and kept until something changes it.
-  ///
-  /// Held because [BenchmarkStore.all] is the expensive query on this page: it
-  /// decodes every run of every server, logs and result documents included, and
-  /// the tick below used to run it once a second for as long as the tab was on
-  /// screen. Null means "read it again".
+  /// Cached runs list; null means re-read from [BenchmarkStore.all].
   List<BenchmarkRun>? _history;
 
   /// Which servers had a run in flight when [_history] was last read.
@@ -70,6 +73,9 @@ class _BenchmarkTabPageState extends ConsumerState<BenchmarkTabPage> {
   /// How many runs there were then. See [BenchmarkStore.listRevision].
   int _total = 0;
 
+  /// Total log length across running runs, so phase pills update as polls land.
+  int _runningLogBytes = 0;
+
   @override
   void initState() {
     super.initState();
@@ -77,35 +83,30 @@ class _BenchmarkTabPageState extends ConsumerState<BenchmarkTabPage> {
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
   }
 
-  /// Redraws while something is running, and re-reads the history when the set
-  /// of runs changes.
-  ///
-  /// Both are gated. The guard used to be "a machine is selected", which is true
-  /// whenever there is a server at all — so a tab left open with nothing running
-  /// rebuilt every second and re-read the whole table each time, logs and result
-  /// documents included. What the list draws of a run is its machine, its age
-  /// and how it ended, and only the revision below can change any of those.
   void _onTick() {
     if (!mounted) return;
     final rev = Stores.benchmark.listRevision();
-    if (rev.total != _total || !setEquals(rev.running, _running)) {
+    if (rev.total != _total ||
+        !setEquals(rev.running, _running) ||
+        rev.runningLogBytes != _runningLogBytes) {
       _total = rev.total;
       _running = rev.running;
+      _runningLogBytes = rev.runningLogBytes;
       _history = null;
+      _sheetRev.value++;
     } else if (rev.running.isEmpty) {
-      // Nothing in flight and nothing changed: no clock on this page moves.
       return;
+    } else {
+      _sheetRev.value++;
     }
     setState(() {});
   }
 
-  /// Drops the cached history and resyncs what [_onTick] compares against, so
-  /// a write this page made itself is not also reported as a change a second
-  /// later.
   void _syncRevision() {
     final rev = Stores.benchmark.listRevision();
     _total = rev.total;
     _running = rev.running;
+    _runningLogBytes = rev.runningLogBytes;
     _history = null;
   }
 
@@ -113,28 +114,23 @@ class _BenchmarkTabPageState extends ConsumerState<BenchmarkTabPage> {
   void dispose() {
     _tick?.cancel();
     _search.dispose();
+    _filter.dispose();
+    _sheetRev.dispose();
     super.dispose();
   }
 
-  /// Every server, in the order the server tab shows them.
-  ///
-  /// Not filtered by capability, though it could be. Whether a monitor-backed
-  /// server can run a command is its agent's `access` answer, and that is
-  /// unknown until the agent has been asked — so filtering on it would hide
-  /// servers that can, on the strength of not having looked. The run reports a
-  /// refusal itself, which is both later and honest.
   List<Spi> get _servers {
     final order = ref.watch(serversProvider.select((s) => s.serverOrder));
     final byId = _byId;
-    return [
-      for (final id in order) ?byId[id],
-    ];
+    return [for (final id in order) ?byId[id]];
   }
 
-  /// The store has no lookup by id — `fetch()` is the whole list, off a cache —
-  /// so one map serves the picker, the selection and every history row.
   Map<String, Spi> get _byId => {
     for (final spi in Stores.server.fetch()) spi.id: spi,
+  };
+
+  Map<String, String> get _serverNames => {
+    for (final spi in Stores.server.fetch()) spi.id: spi.name,
   };
 
   Spi? get _selected {
@@ -142,17 +138,25 @@ class _BenchmarkTabPageState extends ConsumerState<BenchmarkTabPage> {
     return id == null ? null : _byId[id];
   }
 
-  /// Every past run, off the cache. See [_history].
-  List<BenchmarkRun> get _allRuns =>
-      _history ??= Stores.benchmark.all();
+  List<BenchmarkRun> get _allRuns => _history ??= Stores.benchmark.all();
+
+  List<BenchmarkRun> get _comparableRuns => [
+    for (final r in _allRuns)
+      if (r.status == BenchmarkStatus.completed && r.result != null) r,
+  ];
+
+  String? get _detailId {
+    if (_comparingIds case final pair?) return 'compare:${pair.$1}:${pair.$2}';
+    return _viewingRunId;
+  }
 
   @override
   Widget build(BuildContext context) {
     final servers = _servers;
-    // A run already going decides the selection, once. Whatever else the user
-    // was last looking at, the machine with fifteen minutes of work in flight
-    // is the one worth showing.
-    _selectedId ??= _runningIdAmong(servers) ?? servers.firstOrNull?.id;
+    final byId = _byId;
+    if (_selectedId == null || !byId.containsKey(_selectedId)) {
+      _selectedId = _runningIdAmong(servers) ?? servers.firstOrNull?.id;
+    }
 
     return PaneSettings.listenAll((paneWidth, paneCollapsed) {
       return AdaptivePanes.detail(
@@ -162,19 +166,12 @@ class _BenchmarkTabPageState extends ConsumerState<BenchmarkTabPage> {
         onCollapsedChanged: PaneSettings.saveCollapsed,
         collapseTooltip: libL10n.fold,
         expandTooltip: libL10n.open,
-        // Null while the run column is showing, which is how `NestedNavigator`
-        // is told a change is a way *back*: it reads `rootId` becoming null as
-        // the detail closing, and animates accordingly. Keying this on the
-        // selected machine as well made every return from a result — a
-        // non-null id replacing another non-null id — animate as a way in, so
-        // the result slid off the wrong edge.
-        detailId: _viewingRunId,
-        onCloseDetail: () => setState(() => _viewingRunId = null),
+        detailId: _detailId,
+        onCloseDetail: () => setState(() {
+          _viewingRunId = null;
+          _comparingIds = null;
+        }),
         detailBuilder: (_) => _buildDetail(),
-        // With two columns this is the history. With one it is the whole tab,
-        // and the history is not what somebody opening it came for — starting
-        // a run is. So the single column is the run, and the history moves
-        // behind a button, the way the Agent tab does with its conversations.
         listBuilder: (_, split) =>
             split ? _buildList(servers, true) : _buildSingle(servers),
       );
@@ -192,29 +189,22 @@ class _BenchmarkTabPageState extends ConsumerState<BenchmarkTabPage> {
 // --- Widgets ---
 
 extension _Widgets on _BenchmarkTabPageState {
-  /// The left column: which machine, and everything that has been run.
   Widget _buildList(List<Spi> servers, bool split, {bool inSheet = false}) {
     return ListenBuilder(
-      listenable: _search,
+      listenable: _listListenable,
       builder: () => _buildListWith(servers, split, inSheet: inSheet),
     );
   }
 
-  /// The whole tab, when there is only room for one column.
-  ///
-  /// The run rather than the history: a tab called Benchmark is opened to start
-  /// one. The history is a button away, and the machine is another.
   Widget _buildSingle(List<Spi> servers) {
     final spi = _selected;
     if (spi == null) return _buildList(servers, false);
+    final canCompare = _comparableRuns.length >= 2;
     return BenchmarkRunPage(
       key: ValueKey(spi.id),
       args: SpiRequiredArgs(spi),
-      // The terminal tab's bar, in shape as well as in detail: the switcher on
-      // the left saying which of the set is on screen and opening the rest,
-      // and the other ways out as actions on the right. The chevron is what
-      // makes that reading available at all — it says "one of several" where a
-      // plain title says "this page".
+      seedOptions: _seedOptions,
+      onStarted: _clearSeedOptions,
       appBar: SwitcherBar(
         switcher: SessionSwitcherLabel(
           name: spi.name,
@@ -222,6 +212,12 @@ extension _Widgets on _BenchmarkTabPageState {
           onTap: () => _pickServer(false),
         ),
         actions: [
+          if (canCompare)
+            BarAction(
+              icon: Icons.compare_arrows,
+              label: l10n.benchmarkCompare,
+              onTap: () => _openCompare(split: false),
+            ),
           BarAction(
             icon: Icons.history,
             label: l10n.history,
@@ -239,19 +235,19 @@ extension _Widgets on _BenchmarkTabPageState {
   }) {
     final byId = _byId;
     final needle = _search.needle;
-    // By the machine's name, which is the only thing on a row that a person
-    // would search for — the rest of what a run says is on the result.
+    final all = _allRuns;
+    final canCompare = _comparableRuns.length >= 2;
+
     final history = [
-      for (final run in _allRuns)
-        if (needle.isEmpty ||
-            (byId[run.serverId]?.name.toLowerCase().contains(needle) ?? false))
+      for (final run in all)
+        if (_matchesFilter(run) &&
+            (needle.isEmpty ||
+                (byId[run.serverId]?.name.toLowerCase().contains(needle) ??
+                    false)))
           run,
     ];
 
     return Scaffold(
-      // No title of its own: the nav rail beside this already names the tab.
-      // The head every list column has — the same row of buttons, centred,
-      // and the field it becomes while a search is on.
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(SideBarActions.height),
         child: WindowControlsInset(
@@ -265,8 +261,12 @@ extension _Widgets on _BenchmarkTabPageState {
                 label: libL10n.search,
                 onTap: _search.start,
               ),
-              // Not in the sheet: with one column the run is already on
-              // screen behind it, and it carries this itself.
+              if (canCompare && !inSheet)
+                BarAction(
+                  icon: Icons.compare_arrows,
+                  label: l10n.benchmarkCompare,
+                  onTap: () => _openCompare(split: split),
+                ),
               if (servers.isNotEmpty && !inSheet)
                 BarAction(
                   icon: Icons.play_arrow,
@@ -279,32 +279,85 @@ extension _Widgets on _BenchmarkTabPageState {
       ),
       body: servers.isEmpty
           ? _centered(l10n.benchmarkNoServers)
-          : ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+          : Column(
               children: [
-                if (history.isEmpty)
-                  _centered(
-                    needle.isEmpty ? l10n.benchmarkNoRuns : libL10n.empty,
-                  )
-                else
-                  // Every server's, not the selected one's. Switching machines
-                  // to read a result would make the list jump under the hand
-                  // that switched.
-                  for (final run in history)
-                    BenchmarkHistoryTile(
-                      run: run,
-                      // Named here because the list spans servers, which is the
-                      // whole point of it: a row without one says nothing.
-                      serverName: byId[run.serverId]?.name,
-                      selected: split && _viewingRunId == run.id,
-                      onTap: () => _openRun(run, split, inSheet: inSheet),
-                      onDelete: () => _onDelete(run),
+                if (all.isNotEmpty) _buildFilterBar(all.length),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: 7,
                     ),
-                UIs.height13,
+                    children: [
+                      if (history.isEmpty)
+                        _centered(
+                          needle.isEmpty && _filter.value == _HistoryFilter.all
+                              ? l10n.benchmarkNoRuns
+                              : libL10n.empty,
+                        )
+                      else
+                        for (final run in history)
+                          BenchmarkHistoryTile(
+                            run: run,
+                            serverName: byId[run.serverId]?.name,
+                            selected:
+                                split &&
+                                _comparingIds == null &&
+                                _viewingRunId == run.id,
+                            onTap: () => _openRun(run, split, inSheet: inSheet),
+                            onCompare: canCompare
+                                ? () => _openCompare(
+                                    split: split,
+                                    inSheet: inSheet,
+                                    primary: run,
+                                  )
+                                : null,
+                            onDelete: () => _onDelete(run),
+                          ),
+                      UIs.height13,
+                    ],
+                  ),
+                ),
               ],
             ),
     );
   }
+
+  Widget _buildFilterBar(int totalCount) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(13, 5, 13, 3),
+      child: SegmentedTabs<_HistoryFilter>(
+        expand: true,
+        selected: _filter.value,
+        segments: [
+          SegmentedTab(
+            value: _HistoryFilter.all,
+            icon: Icons.list_rounded,
+            label: '${libL10n.all} ($totalCount)',
+          ),
+          SegmentedTab(
+            value: _HistoryFilter.completed,
+            icon: Icons.check_circle_outline,
+            label: libL10n.success,
+          ),
+          SegmentedTab(
+            value: _HistoryFilter.issues,
+            icon: Icons.error_outline,
+            label: l10n.benchmarkFilterIssues,
+          ),
+        ],
+        onSelected: (v) => _filter.value = v,
+      ),
+    );
+  }
+
+  bool _matchesFilter(BenchmarkRun run) => switch (_filter.value) {
+    _HistoryFilter.all => true,
+    _HistoryFilter.completed => run.status == BenchmarkStatus.completed,
+    _HistoryFilter.issues =>
+      run.status == BenchmarkStatus.failed ||
+          run.status == BenchmarkStatus.cancelled,
+  };
 
   Widget _centered(String text) {
     return Padding(
@@ -313,36 +366,39 @@ extension _Widgets on _BenchmarkTabPageState {
     );
   }
 
-  /// The right column: a result being read, or the selected machine's run.
-  ///
-  /// Both are pages with their own `ref`. That is what lets this build them
-  /// inside the pane's `Builder`: a consumer may only watch or listen from its
-  /// own element, and this method runs on a different one.
   Widget _buildDetail() {
+    if (_comparingIds case final pair?) {
+      final runA = _allRuns.firstWhereOrNull((r) => r.id == pair.$1);
+      final runB = _allRuns.firstWhereOrNull((r) => r.id == pair.$2);
+      if (runA != null && runB != null) {
+        return BenchmarkComparePage(
+          args: BenchmarkCompareArgs(initialA: runA, initialB: runB),
+          onChanged: (aId, bId) =>
+              setState(() => _comparingIds = (aId, bId)),
+        );
+      }
+    }
     if (_viewingRunId case final id?) {
-      // Off the list this pane sits beside, not a query of its own: this runs
-      // on every rebuild, and reading the row back would carry the log and the
-      // result document each time for a page that re-reads them itself.
-      //
-      // Unkeyed. The id is the pane's `detailId`, so choosing another run mints
-      // a new page key in `NestedNavigator` and this is built from scratch
-      // anyway. Null when it was deleted from the list beside it — falls
-      // through to the machine's own column rather than rendering a record
-      // that is gone.
       final run = _allRuns.firstWhereOrNull((run) => run.id == id);
-      if (run != null) return BenchmarkResultPage(args: run);
+      if (run != null) {
+        final canCompare = _comparableRuns.length >= 2;
+        return BenchmarkResultPage(
+          args: run,
+          serverName: _byId[run.serverId]?.name,
+          showCompare: canCompare,
+          onCompare: (r) => _openCompare(split: true, primary: r),
+          onRerun: (r) => _rerun(r),
+        );
+      }
     }
     final spi = _selected;
     if (spi == null) return const EmptyPane(icon: Icons.speed_outlined);
-    // Keyed on the machine, because nothing else here is. `detailId` stays null
-    // across a change of machine — that is what makes closing a result read as
-    // a way back — so `NestedNavigator` rebuilds this child in place and the
-    // element, with its scroll offset and its clock, would otherwise carry from
-    // one machine to the next. What the page *shows* is right either way now
-    // that it reads its `Spi` through `widget` rather than caching one.
     return BenchmarkRunPage(
       key: ValueKey(spi.id),
       args: SpiRequiredArgs(spi),
+      seedOptions: _seedOptions,
+      onStarted: _clearSeedOptions,
+      onPickServer: () => _pickServer(true),
       inPane: true,
     );
   }
@@ -351,21 +407,10 @@ extension _Widgets on _BenchmarkTabPageState {
 // --- Actions ---
 
 extension _Actions on _BenchmarkTabPageState {
-  /// Which machine to run on.
-  ///
-  /// The shared picker, not one of this page's own: with more than a handful of
-  /// servers the question needs search, tags and the arrangement the user
-  /// already made, and a bespoke dropdown here had none of them.
-  /// Setting the selection is the whole of it, in both layouts: with two
-  /// columns the right one rebuilds, and with one the column *is* the run. It
-  /// used to push a page as well, which on a narrow window stacked another
-  /// copy of the run behind every machine ever chosen.
   Future<void> _pickServer(bool split) async {
     final spi = await pickServer(
       context,
       selectedId: _selectedId,
-      // A machine with a run in flight is worth spotting here, since choosing
-      // another is what hides it.
       trailingOf: (spi) => _running.contains(spi.id)
           ? const Icon(Icons.timelapse, size: 17)
           : null,
@@ -373,17 +418,12 @@ extension _Actions on _BenchmarkTabPageState {
     if (spi == null || !mounted) return;
     setState(() {
       _selectedId = spi.id;
-      // Choosing a machine is asking to act on it, so the right column stops
-      // showing whatever old result was being read.
       _viewingRunId = null;
+      _comparingIds = null;
+      _seedOptions = null;
     });
   }
 
-  /// The history, for the layout that has no column to put it in.
-  ///
-  /// The same list, in a sheet — the Agent tab does this with its conversations
-  /// for the same reason. Tall, because it is a list of records rather than a
-  /// short set of choices.
   Future<void> _showHistorySheet(List<Spi> servers) async {
     await showResizableSheet<void>(
       context,
@@ -391,17 +431,91 @@ extension _Actions on _BenchmarkTabPageState {
     );
   }
 
-  /// Reads a past run: in the right column when there is one, as a page when
-  /// the window is too narrow for two.
-  void _openRun(BenchmarkRun run, bool split, {bool inSheet = false}) {
+  Future<void> _openRun(
+    BenchmarkRun run,
+    bool split, {
+    bool inSheet = false,
+  }) async {
     if (split) {
-      setState(() => _viewingRunId = run.id);
+      setState(() {
+        _comparingIds = null;
+        _viewingRunId = run.id;
+      });
       return;
     }
-    // The sheet goes first, or the result is pushed underneath it: the sheet
-    // was raised on the root navigator and this pushes on the tab's.
     if (inSheet) context.popSheet();
-    BenchmarkResultPage.route.go(context, run);
+    final rerunOptions = await BenchmarkResultPage.route.go(context, run);
+    if (rerunOptions != null && mounted) {
+      _rerun(run, options: rerunOptions);
+    }
+  }
+
+  Future<void> _openCompare({
+    required bool split,
+    bool inSheet = false,
+    BenchmarkRun? primary,
+  }) async {
+    final comparable = _comparableRuns;
+    if (comparable.length < 2) {
+      Toast.show(l10n.benchmarkNoComparable);
+      return;
+    }
+    final runA = primary ?? comparable.first;
+    final others = [
+      for (final r in comparable)
+        if (r.id != runA.id) r,
+    ];
+    if (others.isEmpty) return;
+
+    BenchmarkRun? runB;
+    if (primary == null || others.length == 1) {
+      if (inSheet) context.popSheet();
+      runB = others.first;
+    } else {
+      // Push picker as the next page on SheetStack so cancelling returns to the
+      // history list rather than tearing down both sheets.
+      runB = await showBenchmarkRunPickerSheet(
+        context,
+        runs: others,
+        serverNames: _serverNames,
+      );
+      if (runB == null || !mounted) return;
+      if (inSheet) context.popSheet();
+    }
+
+    if (split) {
+      setState(() {
+        _viewingRunId = null;
+        _comparingIds = (runA.id, runB!.id);
+      });
+      return;
+    }
+    unawaited(
+      BenchmarkComparePage.route.go(
+        context,
+        BenchmarkCompareArgs(initialA: runA, initialB: runB),
+      ),
+    );
+  }
+
+  void _clearSeedOptions() {
+    if (_seedOptions != null && mounted) {
+      setState(() => _seedOptions = null);
+    }
+  }
+
+  void _rerun(BenchmarkRun run, {YabsOptions? options}) {
+    final targetId = _byId.containsKey(run.serverId)
+        ? run.serverId
+        : _selectedId;
+    setState(() {
+      _selectedId = targetId;
+      _seedOptions = (targetId != null && _running.contains(targetId))
+          ? null
+          : (options ?? run.options);
+      _viewingRunId = null;
+      _comparingIds = null;
+    });
   }
 
   Future<void> _onDelete(BenchmarkRun run) async {
@@ -410,28 +524,20 @@ extension _Actions on _BenchmarkTabPageState {
       child: Text(l10n.benchmarkDeleteConfirm),
       actions: Btnx.cancelRedOk,
     );
-    if (ok != true) return;
-    // Through the notifier when the run's machine is the one the other column
-    // is showing: that column reads `state.history`, and a delete written
-    // straight to the store leaves the record in it — the run form seeds itself
-    // from the newest entry, so it would come back filled in from a run that no
-    // longer exists.
-    //
-    // Straight to the store for any other machine. Only `BenchmarkRunPage`
-    // reads this provider and only the selected machine has one on screen, so
-    // no notifier is alive for the rest — and reading one into being here would
-    // set it polling the run this is deleting.
+    if (ok != true || !mounted) return;
     if (run.serverId == _selectedId) {
       ref.read(benchmarkProvider(run.serverId).notifier).remove(run.id);
     } else {
       Stores.benchmark.remove(run.id);
     }
-    if (!mounted) return;
     setState(() {
       _syncRevision();
-      // The right column was showing it. Back to the machine's own column,
-      // rather than to a pane rendering a record that no longer exists.
+      _sheetRev.value++;
       if (_viewingRunId == run.id) _viewingRunId = null;
+      if (_comparingIds case final pair?
+          when pair.$1 == run.id || pair.$2 == run.id) {
+        _comparingIds = null;
+      }
     });
   }
 }

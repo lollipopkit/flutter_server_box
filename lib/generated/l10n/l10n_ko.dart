@@ -102,59 +102,56 @@ class AppLocalizationsKo extends AppLocalizations {
   String get askAiDeleteConversationTip => '이 기기에서 삭제합니다. 되돌릴 수 없습니다.';
 
   @override
-  String get agentNoConversations => 'No saved conversations';
+  String get agentNoConversations => '저장된 대화 없음';
 
   @override
-  String get agentClearTerminalHistoryTitle =>
-      'Clear this terminal\'s conversations?';
+  String get agentClearTerminalHistoryTitle => '이 터미널의 대화를 지울까요?';
 
   @override
   String get agentClearTerminalHistoryTip =>
-      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
+      '이 서버 터미널의 대화가 이 기기에서 삭제됩니다. 되돌릴 수 없습니다.';
 
   @override
-  String get agentClearAllHistoryTitle =>
-      'Clear all conversations on this device?';
+  String get agentClearAllHistoryTitle => '이 기기의 모든 대화를 지울까요?';
 
   @override
   String get agentClearAllHistoryTip =>
-      'All Agent conversations on this device, including those in each server\'s terminal, will be removed. Cannot be undone.';
+      '각 서버 터미널의 대화를 포함해 이 기기의 모든 Agent 대화가 삭제됩니다. 되돌릴 수 없습니다.';
 
   @override
-  String get agentTransfer => 'Import or export';
+  String get agentTransfer => '가져오기 또는 내보내기';
 
   @override
-  String get agentExportMarkdown => 'Export as Markdown';
+  String get agentExportMarkdown => 'Markdown으로 내보내기';
 
   @override
-  String get agentExportJson => 'Export as JSON';
+  String get agentExportJson => 'JSON으로 내보내기';
 
   @override
-  String get agentExportListMarkdown => 'Export list as Markdown';
+  String get agentExportListMarkdown => '목록을 Markdown으로 내보내기';
 
   @override
-  String get agentExportListJson => 'Export list as JSON';
+  String get agentExportListJson => '목록을 JSON으로 내보내기';
 
   @override
-  String get agentExportAll => 'Export all conversations';
+  String get agentExportAll => '모든 대화 내보내기';
 
   @override
-  String get agentImport => 'Import conversations';
+  String get agentImport => '대화 가져오기';
 
   @override
-  String get agentImportInvalid =>
-      'This file is not an Agent conversation export.';
+  String get agentImportInvalid => '이 파일은 Agent 대화 내보내기 파일이 아닙니다.';
 
   @override
-  String get agentImportNone => 'No new conversations to import.';
+  String get agentImportNone => '가져올 새 대화가 없습니다.';
 
   @override
   String agentImportResult(int imported, int skipped) {
-    return 'Imported $imported. Skipped $skipped that already exist.';
+    return '$imported개 가져옴. 이미 존재하는 $skipped개 건너뜀.';
   }
 
   @override
-  String get agentSshTerminal => 'Terminal';
+  String get agentSshTerminal => '터미널';
 
   @override
   String get agentCommandMayStillRun => '중지한 명령이 서버에서 아직 실행 중일 수 있습니다.';
@@ -1611,7 +1608,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get bmcStaleWrite => '쓰는 동안 BMC가 변경되었습니다. 다시 시도하세요.';
 
   @override
-  String get bmcWriteInProgress => 'Another BMC write is already in progress.';
+  String get bmcWriteInProgress => '다른 BMC 쓰기 작업이 이미 진행 중입니다.';
 
   @override
   String get privacyBlur => '백그라운드 개인정보 보호';
@@ -1675,10 +1672,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get benchmark => '벤치마크';
 
   @override
-  String get benchmarkIntro =>
-      '이 서버에서 Yet Another Bench Script를 실행하여 디스크, 네트워크, CPU를 측정합니다. 전체 실행에는 10~20분이 걸리며 이 페이지를 나가거나 앱을 닫아도 계속 진행됩니다.';
-
-  @override
   String get benchmarkNoRuns => '아직 벤치마크 결과가 없습니다.';
 
   @override
@@ -1714,11 +1707,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get benchmarkCpuTip =>
-      '독점 프로그램인 Geekbench를 다운로드하고 **결과를 geekbench.com의 공개 페이지에 게시합니다**. CPU 모델, 코어 수, 메모리 정보도 포함됩니다.';
-
-  @override
-  String get benchmarkSensitiveOptions =>
-      '아래 옵션은 이 서버에서 타사 소프트웨어를 다운로드하여 실행하거나 서버 정보를 제3자에게 전송합니다. 기본적으로 꺼져 있습니다.';
+      '독점 프로그램인 Geekbench를 다운로드하고 결과를 geekbench.com의 공개 페이지에 게시합니다. CPU 모델, 코어 수, 메모리 정보도 포함됩니다.';
 
   @override
   String get benchmarkIpInfoTip =>
@@ -1740,6 +1729,51 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get benchmarkWorkDirTip =>
       '디스크 테스트에서 측정할 파일 시스템을 결정합니다. 비워 두면 로그인 계정의 홈 디렉터리를 사용합니다.';
+
+  @override
+  String get benchmarkAdvanced => '고급';
+
+  @override
+  String get benchmarkCompare => '비교';
+
+  @override
+  String get benchmarkRerun => '다시 실행';
+
+  @override
+  String get benchmarkThroughput => '처리량';
+
+  @override
+  String get benchmarkBlockSize => '블록';
+
+  @override
+  String get benchmarkPeakDisk => '최대 디스크 속도';
+
+  @override
+  String get benchmarkBestDown => '최고 다운로드';
+
+  @override
+  String get benchmarkPublicBadge => 'geekbench.com에 공개';
+
+  @override
+  String get benchmarkPlainHttpBadge => '평문 HTTP';
+
+  @override
+  String get benchmarkPublic => '공개';
+
+  @override
+  String get benchmarkCopySummary => 'Markdown 요약';
+
+  @override
+  String get benchmarkCopyJson => '원본 JSON';
+
+  @override
+  String get benchmarkFilterIssues => '문제';
+
+  @override
+  String get benchmarkPickCompare => '비교할 실행 선택';
+
+  @override
+  String get benchmarkNoComparable => '비교하려면 완료된 실행이 최소 두 개 필요합니다.';
 
   @override
   String benchmarkEstimatedTime(int minutes) {
@@ -1772,9 +1806,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get benchmarkViewOnGeekbench => 'Geekbench에서 보기';
-
-  @override
-  String get benchmarkGeekbenchPublic => '이 결과는 위 링크에 공개되어 있습니다.';
 
   @override
   String get benchmarkSingleCore => '싱글 코어';
@@ -2518,7 +2549,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get pushRate => '전송 속도 제한';
 
   @override
-  String get pushHeaders => 'Headers';
+  String get pushHeaders => '헤더';
 
   @override
   String get pushSecretSet => 'Monitor에 설정되어 있어 표시하지 않습니다.';
@@ -7348,205 +7379,202 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get webdavRemoveConfirm =>
-      'Clear the saved WebDAV URL and credentials? Remote backups will not be deleted.';
+      '저장된 WebDAV URL과 인증 정보를 지울까요? 원격 백업은 삭제되지 않습니다.';
 
   @override
   String get webdavRemoveActiveConfirm =>
-      'Clear the saved WebDAV URL and credentials and turn off auto sync? Remote backups will not be deleted.';
+      '저장된 WebDAV URL과 인증 정보를 지우고 자동 동기화를 끌까요? 원격 백업은 삭제되지 않습니다.';
 
   @override
-  String get sshProxy => 'Proxy';
+  String get sshProxy => '프록시';
 
   @override
-  String get sshProxies => 'Proxies';
+  String get sshProxies => '프록시';
 
   @override
-  String get sshRoute => 'Route';
+  String get sshRoute => '경로';
 
   @override
-  String get sshRouteDirect => 'Direct';
+  String get sshRouteDirect => '직접 연결';
 
   @override
-  String get sshRouteJump => 'Jump';
+  String get sshRouteJump => '점프';
 
   @override
-  String get sshRouteCommand => 'Command';
+  String get sshRouteCommand => '명령';
 
   @override
-  String get sshProxyConflict =>
-      'Proxy cannot be used together with jump server or ProxyCommand.';
+  String get sshProxyConflict => '프록시는 점프 서버나 ProxyCommand와 함께 사용할 수 없습니다.';
 
   @override
-  String get sshProxySharedTip =>
-      'Editing this proxy changes what all associated servers use.';
+  String get sshProxySharedTip => '이 프록시를 수정하면 연결된 모든 서버의 설정이 함께 변경됩니다.';
 
   @override
   String sshProxyInUse(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count servers use it. They will switch to direct connection.',
-      one: '1 server uses it. It will switch to direct connection.',
+      other: '서버 $count대가 이 프록시를 사용 중입니다. 직접 연결로 전환됩니다.',
+      one: '서버 1대가 이 프록시를 사용 중입니다. 직접 연결로 전환됩니다.',
     );
     return '$_temp0';
   }
 
   @override
-  String get shareOmittedMissingProxy =>
-      'The SSH proxy, because it is not in this device’s proxy store.';
+  String get shareOmittedMissingProxy => 'SSH 프록시. 이 기기의 프록시 목록에 없기 때문입니다.';
 
   @override
-  String get settingsCredentials => 'Credentials & Network';
+  String get settingsCredentials => '인증 정보 및 네트워크';
 
   @override
-  String get tray => 'Tray';
+  String get tray => '트레이';
 
   @override
   String get mosh => 'Mosh';
 
   @override
   String get moshTip =>
-      'UDP terminal with local echo prediction and roaming. Requires mosh-server and direct UDP access.';
+      '로컬 에코 예측과 로밍을 지원하는 UDP 터미널입니다. mosh-server와 직접 UDP 접근이 필요합니다.';
 
   @override
-  String get moshPrediction => 'Prediction';
+  String get moshPrediction => '예측';
 
   @override
-  String get moshPredictionAdaptive => 'Adaptive';
+  String get moshPredictionAdaptive => '자동';
 
   @override
-  String get moshPredictionAlways => 'Always';
+  String get moshPredictionAlways => '항상';
 
   @override
-  String get moshPredictionNever => 'Never';
+  String get moshPredictionNever => '사용 안 함';
 
   @override
-  String get moshUdpPort => 'UDP port';
+  String get moshUdpPort => 'UDP 포트';
 
   @override
-  String get moshServerPath => 'mosh-server path';
+  String get moshServerPath => 'mosh-server 경로';
 
   @override
   String get moshUnavailableViaProxy =>
-      'Unavailable with jump server, proxy, or ProxyCommand.';
+      '점프 서버, 프록시 또는 ProxyCommand와 함께 사용할 수 없습니다.';
 
   @override
   String moshLastContactFmt(int sec) {
-    return 'Mosh · Last contact ${sec}s ago';
+    return 'Mosh · 마지막 응답 $sec초 전';
   }
 
   @override
-  String get moshUseSsh => 'Use SSH';
+  String get moshUseSsh => 'SSH 사용';
 
   @override
-  String get moshServerNotFound => 'mosh-server was not found on the server.';
+  String get moshServerNotFound => '서버에서 mosh-server를 찾을 수 없습니다.';
 
   @override
   String get moshUdpTimeout =>
-      'UDP handshake timed out. Ensure UDP ports 60000–61000 are open.';
+      'UDP 핸드셰이크 시간이 초과되었습니다. UDP 포트 60000–61000이 열려 있는지 확인하세요.';
 
   @override
-  String get appleWatchApp => 'Watch app';
+  String get appleWatchApp => '워치 앱';
 
   @override
-  String get settingsGroupPreferences => 'Preferences';
+  String get settingsGroupPreferences => '환경설정';
 
   @override
-  String get settingsGroupDataAbout => 'Data & About';
+  String get settingsGroupDataAbout => '데이터 및 정보';
 
   @override
-  String get syncReset => 'Reset sync';
+  String get syncReset => '동기화 초기화';
 
   @override
-  String get syncResetLocal => 'Reset local state';
+  String get syncResetLocal => '로컬 상태 초기화';
 
   @override
   String syncResetLocalTip(String remote) {
-    return 'Clear local sync state and pull again from $remote. Cloud data is kept.';
+    return '로컬 동기화 상태를 지우고 $remote에서 다시 가져옵니다. 클라우드 데이터는 유지됩니다.';
   }
 
   @override
-  String get syncResetRemote => 'Reset cloud data';
+  String get syncResetRemote => '클라우드 데이터 초기화';
 
   @override
   String syncResetRemoteTip(String remote) {
-    return 'Delete synced data and key on $remote, then upload from this device.';
+    return '$remote의 동기화 데이터와 키를 삭제한 뒤 이 기기에서 업로드합니다.';
   }
 
   @override
   String syncResetRemoteConfirm(String remote) {
-    return 'Delete synced data and the sync key on $remote, then re-upload from this device? Other devices will need the current backup password to sync again.';
+    return '$remote의 동기화 데이터와 동기화 키를 삭제하고 이 기기에서 다시 업로드할까요? 다른 기기에서 다시 동기화하려면 현재 백업 비밀번호가 필요합니다.';
   }
 
   @override
-  String get aboutOtherApps => 'Other apps';
+  String get aboutOtherApps => '다른 앱';
 
   @override
-  String get aboutMosaicItDesc => 'On-device offline privacy redaction';
+  String get aboutMosaicItDesc => '온디바이스 오프라인 개인정보 모자이크';
 
   @override
-  String get aboutLlmBoxDesc => 'Cross-platform multi-model AI client';
+  String get aboutLlmBoxDesc => '크로스 플랫폼 멀티모델 AI 클라이언트';
 
   @override
-  String get aboutMFuseDesc => 'Lightweight media & file utility';
+  String get aboutMFuseDesc => '가벼운 미디어 및 파일 유틸리티';
 
   @override
-  String get aboutAcknowledgements => 'Acknowledgements';
+  String get aboutAcknowledgements => '감사의 글';
 
   @override
-  String get aboutContributors => 'Contributors';
+  String get aboutContributors => '기여자';
 
   @override
-  String get aboutParticipants => 'Participants';
+  String get aboutParticipants => '참여자';
 
   @override
-  String get aboutMapData => 'Map data';
+  String get aboutMapData => '지도 데이터';
 
   @override
-  String get tagManage => 'Manage tags';
+  String get tagManage => '태그 관리';
 
   @override
-  String get tagHidden => 'Hidden';
+  String get tagHidden => '숨김';
 
   @override
-  String get tagDuplicate => 'Tag already exists';
+  String get tagDuplicate => '이미 존재하는 태그입니다';
 
   @override
-  String get tagHideInstead => 'Hide instead';
+  String get tagHideInstead => '대신 숨기기';
 
   @override
   String tagDeleteInUseTip(String tag, int count) {
-    return 'Removes #$tag from $count items without deleting the items themselves.';
+    return '항목 자체는 삭제하지 않고 $count개 항목에서 #$tag만 제거합니다.';
   }
 
   @override
   String tagDeleteUnusedTip(String tag) {
-    return 'No items currently use #$tag. Turn off its switch instead if you want to keep it for later.';
+    return '현재 #$tag을(를) 사용하는 항목이 없습니다. 나중에 다시 쓰려면 대신 스위치를 끄세요.';
   }
 
   @override
   String tagHiddenToast(String tag) {
-    return 'Hidden #$tag';
+    return '#$tag 숨김';
   }
 
   @override
   String tagEnabledToast(String tag) {
-    return 'Enabled #$tag';
+    return '#$tag 활성화됨';
   }
 
   @override
-  String get tagBuiltIn => 'Built-in';
+  String get tagBuiltIn => '기본 제공';
 
   @override
   String tagEmptyState(String tag) {
-    return 'No items under #$tag';
+    return '#$tag 아래 항목 없음';
   }
 
   @override
   String tagDeleteHiddenTip(String tag) {
-    return 'No items currently use #$tag.';
+    return '현재 #$tag을(를) 사용하는 항목이 없습니다.';
   }
 
   @override
-  String get tagAllHidden => 'All tags are hidden';
+  String get tagAllHidden => '모든 태그가 숨겨져 있습니다';
 }

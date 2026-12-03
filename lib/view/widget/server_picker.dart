@@ -1,17 +1,24 @@
 // ignore_for_file: invalid_use_of_protected_member
 
 import 'package:fl_lib/fl_lib.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/data/model/app/tag_entry.dart';
+import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/server_sort.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/sort.dart';
 import 'package:server_box/data/provider/tag_registry.dart';
+import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
 import 'package:server_box/view/widget/server_sort_rows.dart';
+import 'package:server_box/view/widget/tag_manager_sheet.dart';
 
 /// Which servers a picker offers, asked with the picker's own [ref] so an
 /// answer read from a server's state follows it while the sheet is up.
@@ -137,15 +144,28 @@ Future<List<Spi>?> pickServers(
     builder: (_) => _ServerPickerSheet(
       title: title,
       where: where,
-      multi: _Multi(initial: initial.toSet(), clearable: clearable, actions: actions),
+      multi: _Multi(
+        initial: initial.toSet(),
+        clearable: clearable,
+        actions: actions,
+      ),
     ),
   );
 }
 
-typedef _ExtraRow = ({IconData icon, String title, bool selected, Object answer});
+typedef _ExtraRow = ({
+  IconData icon,
+  String title,
+  bool selected,
+  Object answer,
+});
 
 final class _Single {
-  const _Single({required this.selectedId, required this.answerOf, required this.extras});
+  const _Single({
+    required this.selectedId,
+    required this.answerOf,
+    required this.extras,
+  });
 
   final String? selectedId;
   final Object Function(Spi spi) answerOf;
@@ -153,7 +173,11 @@ final class _Single {
 }
 
 final class _Multi {
-  const _Multi({required this.initial, required this.clearable, required this.actions});
+  const _Multi({
+    required this.initial,
+    required this.clearable,
+    required this.actions,
+  });
 
   final Set<String> initial;
   final bool clearable;
@@ -161,8 +185,13 @@ final class _Multi {
 }
 
 class _ServerPickerSheet extends ConsumerStatefulWidget {
-  const _ServerPickerSheet({this.title, this.where, this.trailingOf, this.single, this.multi})
-    : assert((single == null) != (multi == null));
+  const _ServerPickerSheet({
+    this.title,
+    this.where,
+    this.trailingOf,
+    this.single,
+    this.multi,
+  }) : assert((single == null) != (multi == null));
 
   final String? title;
   final ServerFilter? where;
@@ -176,14 +205,10 @@ class _ServerPickerSheet extends ConsumerStatefulWidget {
 
 class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
   final _searchCtrl = TextEditingController();
+  final _searchFocus = FocusNode();
   var _needle = '';
   var _tag = TagSwitcher.kDefaultTag;
-
-  /// The tag list is a `ValueNotifier` because `TagSwitcher` takes one.
-  final _tags = ValueNotifier(<String>{});
-
-  /// Held so its own preferred height can bound it — see where it is used.
-  late TagSwitcher _tagSwitcher;
+  var _onlySelected = false;
 
   /// Ticked ids, for [_ServerPickerSheet.multi].
   late final _chosen = {...?widget.multi?.initial};
@@ -194,7 +219,7 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
   @override
   void dispose() {
     _searchCtrl.dispose();
-    _tags.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -216,21 +241,41 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
     final registry = ref.watch(tagRegistryProvider(TagScope.server));
     final where = widget.where;
 
-    final used = <String>{
+    final offered = <Spi>[
       for (final id in order)
         if (byId[id] case final spi? when where == null || where(ref, spi))
-          ...?spi.tags,
-    };
-    final tags = <String>{
+          spi,
+    ];
+
+    final tagCounts = <String, int>{};
+    var ungroupedCount = 0;
+    for (final spi in offered) {
+      final itemTags = spi.tags;
+      if (itemTags == null || itemTags.isEmpty) {
+        ungroupedCount++;
+      } else {
+        for (final t in itemTags.toSet()) {
+          tagCounts[t] = (tagCounts[t] ?? 0) + 1;
+        }
+      }
+    }
+
+    final tags = <String>[
       for (final t in registry.enabledNames)
-        if (used.contains(t)) t,
-      for (final t in used)
-        if (registry.isEnabled(t)) t,
+        if (tagCounts.containsKey(t)) t,
+      for (final t in tagCounts.keys)
+        if (registry.isEnabled(t) && !registry.enabledNames.contains(t)) t,
+    ];
+    final showUngrouped =
+        tags.isNotEmpty && ungroupedCount > 0 && registry.showUngrouped;
+
+    final activeTag = switch (_tag) {
+      final t when isAllTagFilter(t) => t,
+      final t when isUngroupedTagFilter(t) =>
+        showUngrouped ? t : TagSwitcher.kDefaultTag,
+      final t when tags.contains(t) => t,
+      _ => TagSwitcher.kDefaultTag,
     };
-    final activeTag =
-        _tag == TagSwitcher.kDefaultTag || tags.contains(_tag)
-        ? _tag
-        : TagSwitcher.kDefaultTag;
     if (activeTag != _tag) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _tag != activeTag) setState(() => _tag = activeTag);
@@ -244,44 +289,42 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
     final sort = ServerSortOrder.of(activeTag);
     // Watched for an order that reads a machine's state, as the tab does: a
     // reading that changes while this is open moves the row.
+    final offeredIds = [for (final spi in offered) spi.id];
     final sorted = sort.apply(
-      order,
+      offeredIds,
       byId,
       (id) => sort.field.readsStatus
           ? ref.watch(serverProvider(id))
           : ref.read(serverProvider(id)),
     );
 
-    _all = [
-      for (final id in sorted)
-        if (byId[id] case final spi? when where == null || where(ref, spi)) spi,
-    ];
+    _all = [for (final id in sorted) ?byId[id]];
 
-    // Assigned after the frame and only when it actually differs. Writing a
-    // `ValueNotifier` during build notifies its listeners mid-build, and a
-    // fresh `Set` is never equal to the last one — so assigning unconditionally
-    // told the switcher to rebuild on every frame, forever.
-    if (!listEquals(_tags.value.toList(), tags.toList())) {
+    final selectedCount = widget.multi == null
+        ? 0
+        : _all.where((s) => _chosen.contains(s.id)).length;
+    final effectiveOnlySelected = _onlySelected && selectedCount > 0;
+    if (_onlySelected && selectedCount == 0) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _tags.value = tags;
+        if (mounted && _onlySelected) setState(() => _onlySelected = false);
       });
     }
 
     final shown = [
       for (final spi in _all)
-        if (_matchesTag(spi, activeTag) && _matchesNeedle(spi)) spi,
+        if ((!effectiveOnlySelected || _chosen.contains(spi.id)) &&
+            matchesTagFilter(activeTag, spi.tags) &&
+            _matchesNeedle(spi))
+          spi,
     ];
     // Rows with fixed names: under a filter they would read as results.
-    final extras = _needle.isEmpty && activeTag == TagSwitcher.kDefaultTag
+    final extras = _needle.isEmpty && isAllTagFilter(activeTag)
         ? widget.single?.extras ?? const <_ExtraRow>[]
         : const <_ExtraRow>[];
-
-    _tagSwitcher = TagSwitcher(
-      tags: _tags,
-      initTag: activeTag,
-      onTagChanged: (tag) => setState(() => _tag = tag),
-      singleLine: true,
-    );
+    final hasFilter =
+        _needle.isNotEmpty ||
+        !isAllTagFilter(activeTag) ||
+        effectiveOnlySelected;
 
     return SheetScaffold(
       title: switch (widget.title) {
@@ -289,32 +332,38 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
         null => null,
       },
       contentPadding: EdgeInsets.zero,
-      actions: switch (widget.multi) {
-        final multi? => [
-          ...multi.actions,
-          TextButton(onPressed: _confirm, child: Text(libL10n.ok)),
-        ],
-        null => null,
-      },
       headerPadding: EdgeInsets.zero,
       header: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _buildSearch(activeTag),
-          // Height-bounded: on one line `TagSwitcher` is a horizontal
-          // `ListView`, and a horizontal viewport in a `Column` has no height
-          // to expand into. It carries its own — it is built to be an app
-          // bar's `bottom`.
+          _buildSearch(activeTag, sort),
           if (tags.isNotEmpty)
-            SizedBox(
-              height: _tagSwitcher.preferredSize.height,
-              child: _tagSwitcher,
+            _buildTagStrip(
+              tags: tags,
+              tagCounts: tagCounts,
+              activeTag: activeTag,
+              totalCount: _all.length,
+              ungroupedCount: showUngrouped ? ungroupedCount : 0,
+            ),
+          _hairline(),
+        ],
+      ),
+      child: Column(
+        children: [
+          Expanded(
+            child: shown.isEmpty && extras.isEmpty
+                ? _buildEmpty(hasFilter)
+                : _buildList(extras, shown, registry),
+          ),
+          if (widget.multi case final multi?)
+            _buildMultiFooter(
+              multi: multi,
+              shown: shown,
+              selectedCount: selectedCount,
+              onlySelected: effectiveOnlySelected,
             ),
         ],
       ),
-      child: shown.isEmpty && extras.isEmpty
-          ? Center(child: Text(libL10n.empty, style: UIs.textGrey))
-          : _buildList(extras, shown),
     );
   }
 
@@ -324,7 +373,12 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
     if (_needle.isEmpty) return true;
     if (spi.name.toLowerCase().contains(_needle)) return true;
     if (spi.id.toLowerCase().contains(_needle)) return true;
-    if (spi.tags?.any((t) => t.toLowerCase().contains(_needle)) ?? false) {
+    if (spi.tags?.any(
+          (t) =>
+              t.toLowerCase().contains(_needle) ||
+              '#${t.toLowerCase()}'.contains(_needle),
+        ) ??
+        false) {
       return true;
     }
     return _addrOf(spi).toLowerCase().contains(_needle);
@@ -334,10 +388,6 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
   /// another machine's.
   static String _addrOf(Spi spi) =>
       spi.local ? 'localhost' : spi.ssh?.ip ?? spi.monitor?.addr ?? '';
-
-  bool _matchesTag(Spi spi, String activeTag) =>
-      activeTag == TagSwitcher.kDefaultTag ||
-      (spi.tags?.contains(activeTag) ?? false);
 }
 
 extension _Actions on _ServerPickerSheetState {
@@ -348,7 +398,7 @@ extension _Actions on _ServerPickerSheetState {
 
   void _onTap(Spi spi) {
     if (widget.single case final single?) {
-      context.pop(single.answerOf(spi));
+      context.popSheet(single.answerOf(spi));
       return;
     }
     final on = _chosen.contains(spi.id);
@@ -357,34 +407,187 @@ extension _Actions on _ServerPickerSheetState {
     setState(() => on ? _chosen.remove(spi.id) : _chosen.add(spi.id));
   }
 
-  void _confirm() => context.pop([
+  void _toggleVisible(List<Spi> shown, bool allShownSelected) {
+    final multi = widget.multi;
+    if (multi == null || shown.isEmpty) return;
+    setState(() {
+      if (allShownSelected) {
+        final offeredIds = {for (final s in _all) s.id};
+        for (final spi in shown) {
+          final remaining = _chosen.where(offeredIds.contains).length;
+          if (!multi.clearable && remaining <= 1) break;
+          _chosen.remove(spi.id);
+        }
+      } else {
+        for (final spi in shown) {
+          _chosen.add(spi.id);
+        }
+      }
+    });
+  }
+
+  void _clearSearch() {
+    _searchCtrl.clear();
+    setState(() => _needle = '');
+    _searchFocus.requestFocus();
+  }
+
+  void _resetFilters() {
+    _searchCtrl.clear();
+    setState(() {
+      _needle = '';
+      _tag = TagSwitcher.kDefaultTag;
+      _onlySelected = false;
+    });
+  }
+
+  void _confirm() => context.popSheet([
     for (final spi in _all)
       if (_chosen.contains(spi.id)) spi,
   ]);
 }
 
 extension _Widgets on _ServerPickerSheetState {
-  Widget _buildSearch(String activeTag) {
+  Widget _hairline() => Divider(
+    height: Hairline.thickness,
+    thickness: Hairline.thickness,
+    color: Hairline.color(context),
+  );
+
+  Widget _buildSearch(String activeTag, ServerSortOrder sort) {
+    final scheme = Theme.of(context).colorScheme;
+    final customSort = sort.field != ServerSortField.manual;
+    final hasInput = _searchCtrl.text.isNotEmpty;
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(17, 0, 17, 7),
+      padding: const EdgeInsets.fromLTRB(16, 2, 12, 8),
       child: Row(
         children: [
           Expanded(
-            child: Input(
-              controller: _searchCtrl,
-              hint: libL10n.search,
-              icon: Icons.search,
-              suggestion: false,
-              noWrap: true,
-              onChanged: (v) => setState(() => _needle = v.trim().toLowerCase()),
+            child: CallbackShortcuts(
+              bindings: hasInput
+                  ? {
+                      const SingleActivator(LogicalKeyboardKey.escape):
+                          _clearSearch,
+                    }
+                  : const {},
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 42),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(color: Hairline.color(context)),
+                ),
+                padding: const EdgeInsets.fromLTRB(12, 4, 6, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Input(
+                        controller: _searchCtrl,
+                        node: _searchFocus,
+                        hint: libL10n.search,
+                        icon: Icons.search,
+                        suggestion: false,
+                        noWrap: true,
+                        onChanged: (v) =>
+                            setState(() => _needle = v.trim().toLowerCase()),
+                      ),
+                    ),
+                    if (hasInput)
+                      Btn.icon(
+                        icon: const Icon(Icons.close, size: 16),
+                        text: libL10n.clear,
+                        padding: const EdgeInsets.all(6),
+                        onTap: _clearSearch,
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
-          IconButton(
-            icon: Icon(ServerSortOrder.of(activeTag).icon),
-            tooltip: libL10n.sort,
-            onPressed: () => _showSort(activeTag),
+          const SizedBox(width: 6),
+          Btn.icon(
+            icon: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(
+                  sort.icon,
+                  size: 19,
+                  color: customSort ? scheme.primary : null,
+                ),
+                if (customSort)
+                  Positioned(
+                    right: -2,
+                    top: -2,
+                    child: Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: scheme.primary,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            text: libL10n.sort,
+            onTap: () => _showSort(activeTag),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildTagStrip({
+    required List<String> tags,
+    required Map<String, int> tagCounts,
+    required String activeTag,
+    required int totalCount,
+    required int ungroupedCount,
+  }) {
+    return Padding(
+      key: const ValueKey('server-picker-tag-strip'),
+      padding: const EdgeInsets.only(bottom: 10),
+      child: SizedBox(
+        width: double.infinity,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            spacing: 7,
+            children: [
+              TagOptionChip(
+                key: const ValueKey('server-picker-tag-all'),
+                label: libL10n.all,
+                leadingIcon: MingCute.hashtag_line,
+                showHashPrefix: false,
+                selected: isAllTagFilter(activeTag),
+                count: totalCount,
+                showZeroCount: true,
+                onTap: () => setState(() => _tag = TagSwitcher.kDefaultTag),
+              ),
+              for (final tag in tags)
+                TagOptionChip(
+                  key: ValueKey('server-picker-tag-$tag'),
+                  label: tag,
+                  selected: tag == activeTag,
+                  count: tagCounts[tag] ?? 0,
+                  onTap: () => setState(() => _tag = tag),
+                ),
+              if (ungroupedCount > 0)
+                TagOptionChip(
+                  key: const ValueKey('server-picker-tag-ungrouped'),
+                  label: l10n.ungrouped,
+                  leadingIcon: Icons.label_off_outlined,
+                  showHashPrefix: false,
+                  selected: isUngroupedTagFilter(activeTag),
+                  count: ungroupedCount,
+                  onTap: () => setState(() => _tag = kUngroupedTag),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -392,70 +595,389 @@ extension _Widgets on _ServerPickerSheetState {
   /// The server tab's own setting: one answer for both lists.
   Future<void> _showSort(String activeTag) => showRowsSheet<void>(
     context,
+    title: libL10n.sort,
     rows: (ctx) => serverSortRows(ctx, activeTag, () {
       if (mounted) setState(() {});
     }),
   );
 
-  Widget _buildList(List<_ExtraRow> extras, List<Spi> shown) {
+  Widget _buildEmpty(bool hasFilter) {
+    final scheme = Theme.of(context).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.search_off_rounded,
+              size: 36,
+              color: scheme.onSurfaceVariant.withValues(alpha: 0.45),
+            ),
+            UIs.height7,
+            Text(libL10n.empty, style: UIs.textGrey),
+            if (hasFilter) ...[
+              UIs.height7,
+              Btn.text(text: libL10n.reset, onTap: _resetFilters),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildList(
+    List<_ExtraRow> extras,
+    List<Spi> shown,
+    TagRegistryState registry,
+  ) {
     final divided = extras.isNotEmpty && shown.isNotEmpty;
     final lead = extras.length + (divided ? 1 : 0);
     return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 13),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       itemCount: lead + shown.length,
       itemBuilder: (_, i) {
         if (i < extras.length) return _buildExtra(extras[i]);
-        if (i < lead) return const Divider(height: 1);
-        return _buildTile(shown[i - lead]);
+        if (i < lead) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            child: _hairline(),
+          );
+        }
+        return _buildTile(shown[i - lead], registry);
       },
     );
   }
 
   Widget _buildExtra(_ExtraRow extra) {
+    final scheme = Theme.of(context).colorScheme;
     return ListTile(
-      leading: Icon(extra.icon),
-      title: Text(extra.title, style: UIs.text15),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      selectedTileColor: scheme.secondaryContainer.withValues(alpha: 0.42),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
+      leading: Container(
+        width: 30,
+        height: 30,
+        decoration: BoxDecoration(
+          color: extra.selected
+              ? scheme.secondaryContainer
+              : scheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(9),
+        ),
+        alignment: Alignment.center,
+        child: Icon(
+          extra.icon,
+          size: 17,
+          color: extra.selected
+              ? scheme.onSecondaryContainer
+              : scheme.onSurfaceVariant,
+        ),
+      ),
+      title: Text(
+        extra.title,
+        style: extra.selected ? UIs.text15Bold : UIs.text15,
+      ),
       selected: extra.selected,
       trailing: extra.selected ? _tick() : null,
-      onTap: () => context.pop(extra.answer),
+      onTap: () => context.popSheet(extra.answer),
     );
   }
 
-  Widget _buildTile(Spi spi) {
+  Widget _buildTile(Spi spi, TagRegistryState registry) {
+    final scheme = Theme.of(context).colorScheme;
     final selected = _isSelected(spi);
     final trailing = widget.trailingOf?.call(spi);
     // Null rather than an empty box when marks are off — see [distIcon]: a
     // zero-sized widget still reserves the whole leading column.
-    final mark = distIcon(spi.id);
+    final mark = distIcon(spi.id, size: 17);
+    final addr = _ServerPickerSheetState._addrOf(spi);
+    final tags = [
+      for (final t in spi.tags ?? const <String>[])
+        if (registry.isEnabled(t)) t,
+    ];
+    final isMulti = widget.multi != null;
+    final hasTrailing = trailing != null || isMulti || selected;
 
     return ListTile(
-      leading: mark,
-      title: Text(
-        spi.name,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: UIs.text15,
-      ),
-      subtitle: Text(
-        [
-          _ServerPickerSheetState._addrOf(spi),
-          ...?spi.tags,
-        ].where((e) => e.isNotEmpty).join(' · '),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: UIs.text12Grey,
-      ),
-      selected: selected,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      selectedTileColor: scheme.secondaryContainer.withValues(alpha: 0.42),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+      leading: mark == null
+          ? null
+          : SizedBox(
+              width: 30,
+              height: 30,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? scheme.secondaryContainer
+                          : scheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    alignment: Alignment.center,
+                    child: mark,
+                  ),
+                  Positioned(
+                    right: -1,
+                    bottom: -1,
+                    child: _ServerStatusDot(spi.id, ringColor: scheme.surface),
+                  ),
+                ],
+              ),
+            ),
+      title: Row(
         children: [
-          ?trailing,
-          if (selected) _tick(),
+          if (mark == null) _ServerStatusDot(spi.id, inline: true),
+          Expanded(
+            child: Text(
+              spi.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: selected ? UIs.text15Bold : UIs.text15,
+            ),
+          ),
         ],
       ),
+      subtitle: addr.isEmpty && tags.isEmpty
+          ? null
+          : Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 3,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (addr.isNotEmpty)
+                    Text(
+                      addr,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: UIs.text12Grey.copyWith(fontFamily: 'monospace'),
+                    ),
+                  for (final tag in tags)
+                    _ServerTagPill(tag: tag, selected: selected),
+                ],
+              ),
+            ),
+      selected: selected,
+      trailing: hasTrailing
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                ?trailing,
+                if (isMulti)
+                  _multiBox(selected)
+                else if (selected)
+                  _tick(),
+              ],
+            )
+          : null,
       onTap: () => _onTap(spi),
     );
   }
 
-  Widget _tick() => Icon(Icons.check, color: Theme.of(context).colorScheme.primary);
+  Widget _buildMultiFooter({
+    required _Multi multi,
+    required List<Spi> shown,
+    required int selectedCount,
+    required bool onlySelected,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final allShownSelected =
+        shown.isNotEmpty && shown.every((s) => _chosen.contains(s.id));
+    final canClearShown =
+        !allShownSelected || multi.clearable || selectedCount > shown.length;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: Hairline.color(context))),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Material(
+                    color: onlySelected
+                        ? scheme.secondaryContainer
+                        : scheme.surfaceContainerHigh,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      side: BorderSide(
+                        color: onlySelected
+                            ? scheme.primary.withValues(alpha: 0.45)
+                            : Hairline.color(context),
+                      ),
+                    ),
+                    clipBehavior: Clip.hardEdge,
+                    child: InkWell(
+                      onTap: selectedCount == 0
+                          ? null
+                          : () =>
+                                setState(() => _onlySelected = !_onlySelected),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 4,
+                          children: [
+                            if (onlySelected)
+                              Icon(
+                                Icons.check,
+                                size: 13,
+                                color: scheme.onSecondaryContainer,
+                              ),
+                            Flexible(
+                              child: Text(
+                                l10n.selected(selectedCount),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: onlySelected
+                                      ? scheme.onSecondaryContainer
+                                      : scheme.onSurface,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Btn.text(
+                    text: allShownSelected
+                        ? libL10n.clear
+                        : l10n.discoverySelectAll,
+                    onTap: shown.isEmpty || !canClearShown
+                        ? null
+                        : () => _toggleVisible(shown, allShownSelected),
+                  ),
+                ],
+              ),
+            ),
+            ...multi.actions,
+            Btn.ok(onTap: _confirm),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _multiBox(bool selected) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: 19,
+      height: 19,
+      decoration: BoxDecoration(
+        color: selected ? scheme.primary : Colors.transparent,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: selected ? scheme.primary : scheme.outlineVariant,
+          width: 1.5,
+        ),
+      ),
+      alignment: Alignment.center,
+      child: selected
+          ? Icon(Icons.check, size: 14, color: scheme.onPrimary)
+          : null,
+    );
+  }
+
+  Widget _tick() =>
+      Icon(Icons.check, color: Theme.of(context).colorScheme.primary);
+}
+
+final class _ServerTagPill extends StatelessWidget {
+  const _ServerTagPill({required this.tag, required this.selected});
+
+  final String tag;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: selected
+              ? scheme.primary.withValues(alpha: 0.45)
+              : Hairline.color(context),
+        ),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 110),
+        child: Text(
+          '#$tag',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant),
+        ),
+      ),
+    );
+  }
+}
+
+final class _ServerStatusDot extends ConsumerWidget {
+  const _ServerStatusDot(
+    this.serverId, {
+    this.ringColor,
+    this.inline = false,
+  });
+
+  final String serverId;
+  final Color? ringColor;
+  final bool inline;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final known = ref.watch(
+      serversProvider.select((s) => s.servers.containsKey(serverId)),
+    );
+    if (!known) return const SizedBox.shrink();
+    final conn = ref.watch(serverProvider(serverId).select((s) => s.conn));
+    final color = switch (conn) {
+      ServerConn.connected || ServerConn.finished => StatePalette.running,
+      ServerConn.connecting || ServerConn.loading => StatePalette.warn,
+      ServerConn.failed => Theme.of(context).colorScheme.error,
+      ServerConn.disconnected => null,
+    };
+    if (color == null) return const SizedBox.shrink();
+
+    final dot = Container(
+      width: inline ? 7 : 8,
+      height: inline ? 7 : 8,
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        border: ringColor == null
+            ? null
+            : Border.all(color: ringColor!, width: 1.5),
+      ),
+    );
+    return inline
+        ? Padding(padding: const EdgeInsets.only(right: 6), child: dot)
+        : dot;
+  }
 }

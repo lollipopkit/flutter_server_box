@@ -105,59 +105,58 @@ class AppLocalizationsUk extends AppLocalizations {
       'Видаляє її з цього пристрою. Скасувати не можна.';
 
   @override
-  String get agentNoConversations => 'No saved conversations';
+  String get agentNoConversations => 'Немає збережених діалогів';
 
   @override
   String get agentClearTerminalHistoryTitle =>
-      'Clear this terminal\'s conversations?';
+      'Очистити діалоги цього термінала?';
 
   @override
   String get agentClearTerminalHistoryTip =>
-      'Conversations in this server\'s terminal will be removed from this device. Cannot be undone.';
+      'Діалоги в терміналі цього сервера буде видалено з цього пристрою. Цю дію не можна скасувати.';
 
   @override
   String get agentClearAllHistoryTitle =>
-      'Clear all conversations on this device?';
+      'Очистити всі діалоги на цьому пристрої?';
 
   @override
   String get agentClearAllHistoryTip =>
-      'All Agent conversations on this device, including those in each server\'s terminal, will be removed. Cannot be undone.';
+      'Усі діалоги Agent на цьому пристрої, зокрема діалоги в терміналі кожного сервера, буде видалено. Цю дію не можна скасувати.';
 
   @override
-  String get agentTransfer => 'Import or export';
+  String get agentTransfer => 'Імпорт або експорт';
 
   @override
-  String get agentExportMarkdown => 'Export as Markdown';
+  String get agentExportMarkdown => 'Експортувати у Markdown';
 
   @override
-  String get agentExportJson => 'Export as JSON';
+  String get agentExportJson => 'Експортувати у JSON';
 
   @override
-  String get agentExportListMarkdown => 'Export list as Markdown';
+  String get agentExportListMarkdown => 'Експортувати список у Markdown';
 
   @override
-  String get agentExportListJson => 'Export list as JSON';
+  String get agentExportListJson => 'Експортувати список у JSON';
 
   @override
-  String get agentExportAll => 'Export all conversations';
+  String get agentExportAll => 'Експортувати всі діалоги';
 
   @override
-  String get agentImport => 'Import conversations';
+  String get agentImport => 'Імпортувати діалоги';
 
   @override
-  String get agentImportInvalid =>
-      'This file is not an Agent conversation export.';
+  String get agentImportInvalid => 'Цей файл не є експортом діалогів Agent.';
 
   @override
-  String get agentImportNone => 'No new conversations to import.';
+  String get agentImportNone => 'Немає нових діалогів для імпорту.';
 
   @override
   String agentImportResult(int imported, int skipped) {
-    return 'Imported $imported. Skipped $skipped that already exist.';
+    return 'Імпортовано: $imported. Пропущено вже наявних: $skipped.';
   }
 
   @override
-  String get agentSshTerminal => 'Terminal';
+  String get agentSshTerminal => 'Термінал';
 
   @override
   String get agentCommandMayStillRun =>
@@ -602,7 +601,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get ungrouped => 'Без групи';
 
   @override
-  String get containerReclaimable => 'Reclaimable';
+  String get containerReclaimable => 'Можна звільнити';
 
   @override
   String get unused => 'Не використовується';
@@ -647,7 +646,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get pruneUnusedData => 'Очистити невикористані дані';
 
   @override
-  String get pull => 'Pull';
+  String get pull => 'Завантажити';
 
   @override
   String get invalidHostFormat =>
@@ -1567,10 +1566,10 @@ class AppLocalizationsUk extends AppLocalizations {
       'Цей обліковий запис не має шини сеансу користувача на сервері, тому показано лише системні юніти.';
 
   @override
-  String get serviceSearchHint => 'Unit name';
+  String get serviceSearchHint => 'Назва юніта';
 
   @override
-  String get serviceNeedsAttention => 'Needs attention';
+  String get serviceNeedsAttention => 'Потребує уваги';
 
   @override
   String serviceOtherUnits(int count) {
@@ -1590,7 +1589,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get serviceUnitType => 'Тип';
 
   @override
-  String get serviceScope => 'Scope';
+  String get serviceScope => 'Область';
 
   @override
   String get serviceStartup => 'Запуск';
@@ -1621,10 +1620,10 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get serviceFullJournal => 'Full journal';
+  String get serviceFullJournal => 'Повний журнал';
 
   @override
-  String get serviceUnitFile => 'Unit file';
+  String get serviceUnitFile => 'Файл юніта';
 
   @override
   String serviceJournalRecent(int count) {
@@ -1720,7 +1719,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get bmcStaleWrite => 'BMC змінився під час запису. Спробуйте ще раз.';
 
   @override
-  String get bmcWriteInProgress => 'Another BMC write is already in progress.';
+  String get bmcWriteInProgress => 'Інша операція запису BMC уже виконується.';
 
   @override
   String get privacyBlur => 'Приватність у фоні';
@@ -1785,10 +1784,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get benchmark => 'Тест продуктивності';
 
   @override
-  String get benchmarkIntro =>
-      'Запускає на цьому сервері Yet Another Bench Script для перевірки диска, мережі та процесора. Повний тест триває 10–20 хвилин і продовжує виконуватися, якщо залишити цю сторінку або закрити застосунок.';
-
-  @override
   String get benchmarkNoRuns => 'Результатів тестування ще немає.';
 
   @override
@@ -1826,11 +1821,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get benchmarkCpuTip =>
-      'Завантажує Geekbench, пропрієтарну програму, і **публікує результат на загальнодоступній сторінці geekbench.com**, включно з моделлю процесора, кількістю ядер і обсягом пам’яті.';
-
-  @override
-  String get benchmarkSensitiveOptions =>
-      'Наведені нижче параметри завантажують і запускають стороннє програмне забезпечення на цьому сервері або надсилають відомості про сервер третім сторонам. За замовчуванням вони вимкнені.';
+      'Завантажує Geekbench, пропрієтарну програму, і публікує результат на загальнодоступній сторінці geekbench.com, включно з моделлю процесора, кількістю ядер і обсягом пам’яті.';
 
   @override
   String get benchmarkIpInfoTip =>
@@ -1852,6 +1843,52 @@ class AppLocalizationsUk extends AppLocalizations {
   @override
   String get benchmarkWorkDirTip =>
       'Визначає файлову систему для тестування диска. Якщо залишити поле порожнім, буде використано домашній каталог облікового запису.';
+
+  @override
+  String get benchmarkAdvanced => 'Додатково';
+
+  @override
+  String get benchmarkCompare => 'Порівняти';
+
+  @override
+  String get benchmarkRerun => 'Повторити';
+
+  @override
+  String get benchmarkThroughput => 'Пропускна здатність';
+
+  @override
+  String get benchmarkBlockSize => 'Блок';
+
+  @override
+  String get benchmarkPeakDisk => 'Пік диска';
+
+  @override
+  String get benchmarkBestDown => 'Макс. завантаження';
+
+  @override
+  String get benchmarkPublicBadge => 'Публічно на geekbench.com';
+
+  @override
+  String get benchmarkPlainHttpBadge => 'Звичайний HTTP';
+
+  @override
+  String get benchmarkPublic => 'Публічний';
+
+  @override
+  String get benchmarkCopySummary => 'Зведення у Markdown';
+
+  @override
+  String get benchmarkCopyJson => 'Необроблений JSON';
+
+  @override
+  String get benchmarkFilterIssues => 'Проблеми';
+
+  @override
+  String get benchmarkPickCompare => 'Виберіть запуск для порівняння';
+
+  @override
+  String get benchmarkNoComparable =>
+      'Для порівняння потрібно щонайменше два завершені запуски.';
 
   @override
   String benchmarkEstimatedTime(int minutes) {
@@ -1884,10 +1921,6 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get benchmarkViewOnGeekbench => 'Відкрити в Geekbench';
-
-  @override
-  String get benchmarkGeekbenchPublic =>
-      'Цей результат загальнодоступний за наведеним вище посиланням.';
 
   @override
   String get benchmarkSingleCore => 'Одне ядро';
@@ -1975,13 +2008,13 @@ class AppLocalizationsUk extends AppLocalizations {
       'Керування системними користувачами зараз підтримується лише на серверах Linux.';
 
   @override
-  String get userRegularAccount => 'Regular';
+  String get userRegularAccount => 'Звичайні';
 
   @override
-  String get userCurrentAccount => 'Current account';
+  String get userCurrentAccount => 'Поточний обліковий запис';
 
   @override
-  String get userSystemAccount => 'System account';
+  String get userSystemAccount => 'Системний обліковий запис';
 
   @override
   String get userUid => 'UID';
@@ -1990,7 +2023,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get userLoginStatus => 'Стан';
 
   @override
-  String get userLoginEnabled => 'Login enabled';
+  String get userLoginEnabled => 'Вхід дозволено';
 
   @override
   String get userDetailAccount => 'Обліковий запис';
@@ -1999,13 +2032,13 @@ class AppLocalizationsUk extends AppLocalizations {
   String get userDetailSecurity => 'Безпека';
 
   @override
-  String get userSshKeys => 'SSH keys';
+  String get userSshKeys => 'Ключі SSH';
 
   @override
-  String get userExpires => 'Expires';
+  String get userExpires => 'Закінчується';
 
   @override
-  String get userNever => 'Never';
+  String get userNever => 'Ніколи';
 
   @override
   String get userPasswordSet => 'Задано';
@@ -2017,7 +2050,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get userPasswordNone => 'Немає';
 
   @override
-  String get userSuperuser => 'Superuser';
+  String get userSuperuser => 'Суперкористувач';
 
   @override
   String get userOpenShell => 'Відкрити оболонку';
@@ -2030,13 +2063,13 @@ class AppLocalizationsUk extends AppLocalizations {
   String get userComment => 'Коментар';
 
   @override
-  String get userPrimaryGroup => 'Primary group';
+  String get userPrimaryGroup => 'Основна група';
 
   @override
   String get userSupplementaryGroups => 'Додаткові групи';
 
   @override
-  String get userLoginShell => 'Login shell';
+  String get userLoginShell => 'Оболонка входу';
 
   @override
   String get userCreateHome => 'Створити домашній каталог';
@@ -2467,7 +2500,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Перейменування застосовуються під час збереження';
 
   @override
-  String get scheduledTasks => 'Scheduled tasks';
+  String get scheduledTasks => 'Заплановані завдання';
 
   @override
   String get scheduledTaskLinuxOnly =>
@@ -2485,21 +2518,21 @@ class AppLocalizationsUk extends AppLocalizations {
   String get scheduledTaskSchedule => 'Розклад';
 
   @override
-  String get scheduledTaskAdd => 'Add task';
+  String get scheduledTaskAdd => 'Додати завдання';
 
   @override
   String get scheduledTaskNextRun => 'Наступний запуск';
 
   @override
   String scheduledTaskNextInFmt(String time) {
-    return 'in $time';
+    return 'через $time';
   }
 
   @override
   String get scheduledTaskEnabled => 'Увімкнено';
 
   @override
-  String get scheduledTaskCommentedOut => 'Commented out';
+  String get scheduledTaskCommentedOut => 'Закоментовано';
 
   @override
   String scheduledTaskSummaryFmt(int enabled, int total) {
@@ -2507,16 +2540,16 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get scheduledTaskFilterHint => 'Filter tasks';
+  String get scheduledTaskFilterHint => 'Фільтр завдань';
 
   @override
-  String get scheduledTaskPreserved => 'Preserved lines';
+  String get scheduledTaskPreserved => 'Збережені рядки';
 
   @override
-  String get scheduledTaskRaw => 'Raw crontab';
+  String get scheduledTaskRaw => 'Необроблений crontab';
 
   @override
-  String get scheduledTaskEnableNow => 'Enable now';
+  String get scheduledTaskEnableNow => 'Увімкнути зараз';
 
   @override
   String get scheduledTaskEnableNowTip =>
@@ -2528,7 +2561,7 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get scheduledTaskFieldMinute => 'Minute';
+  String get scheduledTaskFieldMinute => 'Хвилина';
 
   @override
   String get scheduledTaskFieldHour => 'Година';
@@ -2537,7 +2570,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get scheduledTaskFieldDayOfMonth => 'День місяця';
 
   @override
-  String get scheduledTaskFieldMonth => 'Month';
+  String get scheduledTaskFieldMonth => 'Місяць';
 
   @override
   String get scheduledTaskFieldDayOfWeek => 'День тижня';
@@ -2561,7 +2594,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Розклад cron має містити п’ять полів або макрос, наприклад @reboot.';
 
   @override
-  String get cronAtBoot => 'At boot';
+  String get cronAtBoot => 'Під час завантаження';
 
   @override
   String get cronEveryMin => 'Щохвилини';
@@ -2629,16 +2662,16 @@ class AppLocalizationsUk extends AppLocalizations {
       'У розширеному циклі запускаються smartctl, sensors і amd-smi. Якщо призупиняти його, коли жоден клієнт не запитує дані, диск не прокидатиметься без потреби.';
 
   @override
-  String get idlePauseThreshold => 'Idle after';
+  String get idlePauseThreshold => 'Простій через';
 
   @override
-  String get monitorAlerts => 'Alerts';
+  String get monitorAlerts => 'Сповіщення';
 
   @override
-  String get monitoringRules => 'Alert rules';
+  String get monitoringRules => 'Правила сповіщень';
 
   @override
-  String get ruleMonitorType => 'Metric';
+  String get ruleMonitorType => 'Метрика';
 
   @override
   String get ruleThreshold => 'Поріг';
@@ -2660,7 +2693,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get pushRate => 'Обмеження частоти';
 
   @override
-  String get pushHeaders => 'Headers';
+  String get pushHeaders => 'Заголовки';
 
   @override
   String get pushSecretSet => 'Задано на Monitor; не показується.';
@@ -2696,10 +2729,10 @@ class AppLocalizationsUk extends AppLocalizations {
       'Якщо вимкнути цей параметр, Monitor ніколи нічого не видаляє, і його база зростає без обмежень.';
 
   @override
-  String get retentionMetrics => 'Keep metrics';
+  String get retentionMetrics => 'Зберігати метрики';
 
   @override
-  String get retentionAlerts => 'Keep alerts';
+  String get retentionAlerts => 'Зберігати сповіщення';
 
   @override
   String get retentionCleanup => 'Запускати очищення кожні';
@@ -5295,10 +5328,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get firewallZone => 'Зона';
 
   @override
-  String get firewallTarget => 'Target';
+  String get firewallTarget => 'Ціль';
 
   @override
-  String get firewallMasquerade => 'Masquerade';
+  String get firewallMasquerade => 'Маскарадинг';
 
   @override
   String get firewallServices => 'Служби';
@@ -5313,7 +5346,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get firewallInterfaces => 'Інтерфейси';
 
   @override
-  String get firewallRichRules => 'Rich rules';
+  String get firewallRichRules => 'Розширені правила';
 
   @override
   String get firewallForwardPorts => 'Перенаправлені порти';
@@ -7037,10 +7070,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get keyArrowUp => 'Стрілка вгору';
 
   @override
-  String get keyControl => 'Control';
+  String get keyControl => 'Клавіша Control';
 
   @override
-  String get keyEscape => 'Escape';
+  String get keyEscape => 'Клавіша Escape';
 
   @override
   String get keyPageDown => 'Сторінка вниз';
@@ -7075,7 +7108,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get userMembersHint => 'alice,bob';
 
   @override
-  String get userRegularGroup => 'Regular';
+  String get userRegularGroup => 'Звичайні';
 
   @override
   String get termMetricsBar => 'Показники сервера під терміналом';
@@ -7645,10 +7678,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get uptimerMatchContains => 'Містить';
 
   @override
-  String get uptimerMatchRegex => 'Regex';
+  String get uptimerMatchRegex => 'Регулярний вираз';
 
   @override
-  String get uptimerPushUrl => 'Push URL';
+  String get uptimerPushUrl => 'URL для push-запитів';
 
   @override
   String get uptimerRotatePushUrl => 'Оновити Push URL';
@@ -7688,205 +7721,212 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get webdavRemoveConfirm =>
-      'Clear the saved WebDAV URL and credentials? Remote backups will not be deleted.';
+      'Очистити збережений URL та облікові дані WebDAV? Віддалені резервні копії не буде видалено.';
 
   @override
   String get webdavRemoveActiveConfirm =>
-      'Clear the saved WebDAV URL and credentials and turn off auto sync? Remote backups will not be deleted.';
+      'Очистити збережений URL та облікові дані WebDAV і вимкнути автосинхронізацію? Віддалені резервні копії не буде видалено.';
 
   @override
-  String get sshProxy => 'Proxy';
+  String get sshProxy => 'Проксі';
 
   @override
-  String get sshProxies => 'Proxies';
+  String get sshProxies => 'Проксі';
 
   @override
-  String get sshRoute => 'Route';
+  String get sshRoute => 'Маршрут';
 
   @override
-  String get sshRouteDirect => 'Direct';
+  String get sshRouteDirect => 'Напряму';
 
   @override
-  String get sshRouteJump => 'Jump';
+  String get sshRouteJump => 'Проміжний';
 
   @override
-  String get sshRouteCommand => 'Command';
+  String get sshRouteCommand => 'Команда';
 
   @override
   String get sshProxyConflict =>
-      'Proxy cannot be used together with jump server or ProxyCommand.';
+      'Проксі не можна використовувати разом із проміжним сервером або ProxyCommand.';
 
   @override
   String get sshProxySharedTip =>
-      'Editing this proxy changes what all associated servers use.';
+      'Редагування цього проксі вплине на всі пов’язані з ним сервери.';
 
   @override
   String sshProxyInUse(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count servers use it. They will switch to direct connection.',
-      one: '1 server uses it. It will switch to direct connection.',
+      other:
+          '$count сервера використовують його. Вони перемкнуться на пряме підключення.',
+      many:
+          '$count серверів використовують його. Вони перемкнуться на пряме підключення.',
+      few:
+          '$count сервери використовують його. Вони перемкнуться на пряме підключення.',
+      one:
+          '$count сервер використовує його та перемкнеться на пряме підключення.',
     );
     return '$_temp0';
   }
 
   @override
   String get shareOmittedMissingProxy =>
-      'The SSH proxy, because it is not in this device’s proxy store.';
+      'SSH-проксі, оскільки його немає у сховищі проксі цього пристрою.';
 
   @override
-  String get settingsCredentials => 'Credentials & Network';
+  String get settingsCredentials => 'Облікові дані та мережа';
 
   @override
-  String get tray => 'Tray';
+  String get tray => 'Трей';
 
   @override
   String get mosh => 'Mosh';
 
   @override
   String get moshTip =>
-      'UDP terminal with local echo prediction and roaming. Requires mosh-server and direct UDP access.';
+      'UDP-термінал із локальним передбаченням введення та роумінгом. Потрібні mosh-server і прямий доступ по UDP.';
 
   @override
-  String get moshPrediction => 'Prediction';
+  String get moshPrediction => 'Передбачення';
 
   @override
-  String get moshPredictionAdaptive => 'Adaptive';
+  String get moshPredictionAdaptive => 'Адаптивне';
 
   @override
-  String get moshPredictionAlways => 'Always';
+  String get moshPredictionAlways => 'Завжди';
 
   @override
-  String get moshPredictionNever => 'Never';
+  String get moshPredictionNever => 'Ніколи';
 
   @override
-  String get moshUdpPort => 'UDP port';
+  String get moshUdpPort => 'Порт UDP';
 
   @override
-  String get moshServerPath => 'mosh-server path';
+  String get moshServerPath => 'Шлях до mosh-server';
 
   @override
   String get moshUnavailableViaProxy =>
-      'Unavailable with jump server, proxy, or ProxyCommand.';
+      'Недоступно за використання проміжного сервера, проксі або ProxyCommand.';
 
   @override
   String moshLastContactFmt(int sec) {
-    return 'Mosh · Last contact ${sec}s ago';
+    return 'Mosh · Останній зв’язок $sec с тому';
   }
 
   @override
-  String get moshUseSsh => 'Use SSH';
+  String get moshUseSsh => 'Використовувати SSH';
 
   @override
-  String get moshServerNotFound => 'mosh-server was not found on the server.';
+  String get moshServerNotFound => 'mosh-server не знайдено на сервері.';
 
   @override
   String get moshUdpTimeout =>
-      'UDP handshake timed out. Ensure UDP ports 60000–61000 are open.';
+      'Минув час очікування UDP-рукостискання. Переконайтеся, що відкрито UDP-порти 60000–61000.';
 
   @override
-  String get appleWatchApp => 'Watch app';
+  String get appleWatchApp => 'Застосунок для годинника';
 
   @override
-  String get settingsGroupPreferences => 'Preferences';
+  String get settingsGroupPreferences => 'Параметри';
 
   @override
-  String get settingsGroupDataAbout => 'Data & About';
+  String get settingsGroupDataAbout => 'Дані та про застосунок';
 
   @override
-  String get syncReset => 'Reset sync';
+  String get syncReset => 'Скинути синхронізацію';
 
   @override
-  String get syncResetLocal => 'Reset local state';
+  String get syncResetLocal => 'Скинути локальний стан';
 
   @override
   String syncResetLocalTip(String remote) {
-    return 'Clear local sync state and pull again from $remote. Cloud data is kept.';
+    return 'Очистити локальний стан синхронізації та завантажити дані з $remote повторно. Хмарні дані збережуться.';
   }
 
   @override
-  String get syncResetRemote => 'Reset cloud data';
+  String get syncResetRemote => 'Скинути хмарні дані';
 
   @override
   String syncResetRemoteTip(String remote) {
-    return 'Delete synced data and key on $remote, then upload from this device.';
+    return 'Видалити синхронізовані дані та ключ на $remote, а потім вивантажити з цього пристрою.';
   }
 
   @override
   String syncResetRemoteConfirm(String remote) {
-    return 'Delete synced data and the sync key on $remote, then re-upload from this device? Other devices will need the current backup password to sync again.';
+    return 'Видалити синхронізовані дані та ключ синхронізації на $remote, а потім повторно вивантажити з цього пристрою? Іншим пристроям знадобиться поточний пароль резервної копії, щоб знову синхронізуватися.';
   }
 
   @override
-  String get aboutOtherApps => 'Other apps';
+  String get aboutOtherApps => 'Інші застосунки';
 
   @override
-  String get aboutMosaicItDesc => 'On-device offline privacy redaction';
+  String get aboutMosaicItDesc =>
+      'Офлайн-приховування конфіденційних даних на пристрої';
 
   @override
-  String get aboutLlmBoxDesc => 'Cross-platform multi-model AI client';
+  String get aboutLlmBoxDesc => 'Кросплатформний мультимодельний AI-клієнт';
 
   @override
-  String get aboutMFuseDesc => 'Lightweight media & file utility';
+  String get aboutMFuseDesc => 'Легка утиліта для медіа та файлів';
 
   @override
-  String get aboutAcknowledgements => 'Acknowledgements';
+  String get aboutAcknowledgements => 'Подяки';
 
   @override
-  String get aboutContributors => 'Contributors';
+  String get aboutContributors => 'Учасники розробки';
 
   @override
-  String get aboutParticipants => 'Participants';
+  String get aboutParticipants => 'Учасники';
 
   @override
-  String get aboutMapData => 'Map data';
+  String get aboutMapData => 'Дані карти';
 
   @override
-  String get tagManage => 'Manage tags';
+  String get tagManage => 'Керування тегами';
 
   @override
-  String get tagHidden => 'Hidden';
+  String get tagHidden => 'Приховано';
 
   @override
-  String get tagDuplicate => 'Tag already exists';
+  String get tagDuplicate => 'Тег уже існує';
 
   @override
-  String get tagHideInstead => 'Hide instead';
+  String get tagHideInstead => 'Приховати замість видалення';
 
   @override
   String tagDeleteInUseTip(String tag, int count) {
-    return 'Removes #$tag from $count items without deleting the items themselves.';
+    return 'Видаляє #$tag із $count елементів, не видаляючи самі елементи.';
   }
 
   @override
   String tagDeleteUnusedTip(String tag) {
-    return 'No items currently use #$tag. Turn off its switch instead if you want to keep it for later.';
+    return 'Жоден елемент зараз не використовує #$tag. Вимкніть перемикач замість видалення, якщо хочете зберегти його на потім.';
   }
 
   @override
   String tagHiddenToast(String tag) {
-    return 'Hidden #$tag';
+    return 'Тег #$tag приховано';
   }
 
   @override
   String tagEnabledToast(String tag) {
-    return 'Enabled #$tag';
+    return 'Тег #$tag увімкнено';
   }
 
   @override
-  String get tagBuiltIn => 'Built-in';
+  String get tagBuiltIn => 'Вбудований';
 
   @override
   String tagEmptyState(String tag) {
-    return 'No items under #$tag';
+    return 'Немає елементів із тегом #$tag';
   }
 
   @override
   String tagDeleteHiddenTip(String tag) {
-    return 'No items currently use #$tag.';
+    return 'Жоден елемент зараз не використовує #$tag.';
   }
 
   @override
-  String get tagAllHidden => 'All tags are hidden';
+  String get tagAllHidden => 'Усі теги приховано';
 }

@@ -1632,10 +1632,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get benchmark => '性能测试';
 
   @override
-  String get benchmarkIntro =>
-      '在服务器上运行 Yet Another Bench Script（YABS），测试磁盘 I/O、网络带宽与 CPU 性能。完整测试约需 10–20 分钟，后台运行不受切出页面或关闭应用影响。';
-
-  @override
   String get benchmarkNoRuns => '还没有测试记录。';
 
   @override
@@ -1651,33 +1647,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get benchmarkDeleteConfirm => '删除此条测试结果？';
 
   @override
-  String get benchmarkNothingSelected => '未勾选任何测试项，本次仅采集系统基本信息，几秒内即可完成。';
+  String get benchmarkNothingSelected => '仅采集系统信息 · 数秒完成';
 
   @override
-  String get benchmarkDiskTip =>
-      '使用 fio 测试 4 种块大小，耗时约 3 分钟。测试期间会在工作目录写入 2 GB 临时文件，请确保空间充足。';
+  String get benchmarkDiskTip => 'fio · 4K/64K/512K/1M · 2 GB 临时文件';
 
   @override
-  String get benchmarkNetworkTip => 'iperf3 对测公共服务器，约 4 分钟。';
+  String get benchmarkNetworkTip => 'iperf3 · 公共节点双向测速';
 
   @override
   String get benchmarkReducedNetwork => '减少测试节点';
 
   @override
   String benchmarkReducedNetworkTip(String full, String reduced) {
-    return '3 个节点而非 7 个，流量从约 $full 降到约 $reduced。';
+    return '3 节点而非 7 节点 · $full → $reduced';
   }
 
   @override
-  String get benchmarkCpuTip =>
-      '下载 Geekbench（专有软件）运行，并**将结果公开发布到 geekbench.com 的公共页面**，包含 CPU 型号、核心数与内存。';
+  String get benchmarkCpuTip => 'Geekbench 专有程序';
 
   @override
-  String get benchmarkSensitiveOptions =>
-      '以下选项会在此服务器下载并运行第三方软件，或向第三方发送服务器信息，默认关闭。';
-
-  @override
-  String get benchmarkIpInfoTip => '通过明文 HTTP 将此服务器的公网地址发送至 ip-api.com。';
+  String get benchmarkIpInfoTip => 'ip-api.com';
 
   @override
   String get benchmarkIpInfo => '查询 IP 归属';
@@ -1686,14 +1676,58 @@ class AppLocalizationsZh extends AppLocalizations {
   String get benchmarkPreferBin => '下载 fio 与 iperf3';
 
   @override
-  String get benchmarkPreferBinTip =>
-      '直接下载官方预编译二进制文件，而不使用系统安装的软件包。仅建议在服务器未安装 fio 或 iperf3 时开启。';
+  String get benchmarkPreferBinTip => '从 GitHub 拉取，跳过系统软件包';
 
   @override
   String get benchmarkWorkDir => '工作目录';
 
   @override
-  String get benchmarkWorkDirTip => '磁盘测试将对该目录所在的文件系统进行读写。留空则默认使用当前登录账户的主目录。';
+  String get benchmarkWorkDirTip => '留空默认使用登录账户主目录';
+
+  @override
+  String get benchmarkAdvanced => '高级选项';
+
+  @override
+  String get benchmarkCompare => '对比';
+
+  @override
+  String get benchmarkRerun => '重测';
+
+  @override
+  String get benchmarkThroughput => '吞吐';
+
+  @override
+  String get benchmarkBlockSize => '块大小';
+
+  @override
+  String get benchmarkPeakDisk => '磁盘峰值';
+
+  @override
+  String get benchmarkBestDown => '网络下行';
+
+  @override
+  String get benchmarkPublicBadge => '结果公开至 geekbench.com';
+
+  @override
+  String get benchmarkPlainHttpBadge => '明文 HTTP';
+
+  @override
+  String get benchmarkPublic => '已公开';
+
+  @override
+  String get benchmarkCopySummary => 'Markdown 摘要';
+
+  @override
+  String get benchmarkCopyJson => '原始 JSON';
+
+  @override
+  String get benchmarkFilterIssues => '异常';
+
+  @override
+  String get benchmarkPickCompare => '选择对比记录';
+
+  @override
+  String get benchmarkNoComparable => '需要至少两条已完成的测试记录才能对比。';
 
   @override
   String benchmarkEstimatedTime(int minutes) {
@@ -1725,9 +1759,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get benchmarkViewOnGeekbench => '在 Geekbench 查看';
-
-  @override
-  String get benchmarkGeekbenchPublic => '此结果已公开发布在上述链接。';
 
   @override
   String get benchmarkSingleCore => '单核';
@@ -2465,7 +2496,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pushRate => '发送频率限制';
 
   @override
-  String get pushHeaders => 'Headers';
+  String get pushHeaders => '请求头';
 
   @override
   String get pushSecretSet => '已保存在 Monitor 中（出于安全原因不回显）';
@@ -9049,10 +9080,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get benchmark => '效能測試';
 
   @override
-  String get benchmarkIntro =>
-      '在此伺服器上執行 Yet Another Bench Script，測試磁碟、網路與 CPU。完整執行一次需要 10–20 分鐘，離開此頁面或關閉 App 都不會中斷。';
-
-  @override
   String get benchmarkNoRuns => '尚無效能測試記錄。';
 
   @override
@@ -9068,33 +9095,27 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get benchmarkDeleteConfirm => '要刪除這筆測試結果嗎？';
 
   @override
-  String get benchmarkNothingSelected => '所有測試項目都已關閉，本次只會收集系統資訊，幾秒內即可完成。';
+  String get benchmarkNothingSelected => '僅收集系統資訊 · 數秒完成';
 
   @override
-  String get benchmarkDiskTip =>
-      '以四種區塊大小執行 fio，約需 3 分鐘。會在工作目錄寫入 2 GB 測試檔案，因此需要同等的可用空間。';
+  String get benchmarkDiskTip => 'fio · 4K/64K/512K/1M · 2 GB 暫存檔';
 
   @override
-  String get benchmarkNetworkTip => '透過 iperf3 對公用伺服器進行測試，約需 4 分鐘。';
+  String get benchmarkNetworkTip => 'iperf3 · 公共節點雙向測速';
 
   @override
   String get benchmarkReducedNetwork => '減少測試節點';
 
   @override
   String benchmarkReducedNetworkTip(String full, String reduced) {
-    return '使用 3 個節點而非 7 個，預估流量會從 $full 降至 $reduced。';
+    return '3 節點而非 7 節點 · $full → $reduced';
   }
 
   @override
-  String get benchmarkCpuTip =>
-      '下載並執行專有軟體 Geekbench，且**會將結果公開發佈至 geekbench.com 的公開頁面**，其中包含 CPU 型號、核心數與記憶體資訊。';
+  String get benchmarkCpuTip => 'Geekbench 專有程式';
 
   @override
-  String get benchmarkSensitiveOptions =>
-      '以下選項會在此伺服器下載並執行第三方軟體，或將伺服器資訊傳送給第三方，預設關閉。';
-
-  @override
-  String get benchmarkIpInfoTip => '透過未加密的 HTTP，將此伺服器的公用 IP 位址傳送至 ip-api.com。';
+  String get benchmarkIpInfoTip => 'ip-api.com';
 
   @override
   String get benchmarkIpInfo => '查詢 IP 所有者';
@@ -9103,13 +9124,58 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get benchmarkPreferBin => '下載 fio 與 iperf3';
 
   @override
-  String get benchmarkPreferBinTip => '從 GitHub 下載，而不使用主機的套件。僅在主機未安裝這兩個程式時啟用。';
+  String get benchmarkPreferBinTip => '從 GitHub 下載，跳過系統套件';
 
   @override
   String get benchmarkWorkDir => '工作目錄';
 
   @override
-  String get benchmarkWorkDirTip => '決定磁碟測試要測量哪個檔案系統。留空表示使用登入帳號的家目錄。';
+  String get benchmarkWorkDirTip => '留空預設使用登入帳號的家目錄';
+
+  @override
+  String get benchmarkAdvanced => '進階選項';
+
+  @override
+  String get benchmarkCompare => '比較';
+
+  @override
+  String get benchmarkRerun => '重測';
+
+  @override
+  String get benchmarkThroughput => '吞吐';
+
+  @override
+  String get benchmarkBlockSize => '區塊';
+
+  @override
+  String get benchmarkPeakDisk => '磁碟峰值';
+
+  @override
+  String get benchmarkBestDown => '網路下載';
+
+  @override
+  String get benchmarkPublicBadge => '結果公開至 geekbench.com';
+
+  @override
+  String get benchmarkPlainHttpBadge => '明文 HTTP';
+
+  @override
+  String get benchmarkPublic => '已公開';
+
+  @override
+  String get benchmarkCopySummary => 'Markdown 摘要';
+
+  @override
+  String get benchmarkCopyJson => '原始 JSON';
+
+  @override
+  String get benchmarkFilterIssues => '異常';
+
+  @override
+  String get benchmarkPickCompare => '選擇比較記錄';
+
+  @override
+  String get benchmarkNoComparable => '需要至少兩筆已完成的測試記錄才能比較。';
 
   @override
   String benchmarkEstimatedTime(int minutes) {
@@ -9141,9 +9207,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get benchmarkViewOnGeekbench => '在 Geekbench 上檢視';
-
-  @override
-  String get benchmarkGeekbenchPublic => '此結果已透過上述連結公開發佈。';
 
   @override
   String get benchmarkSingleCore => '單核心';
@@ -9881,7 +9944,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get pushRate => '發送頻率限制';
 
   @override
-  String get pushHeaders => 'Headers';
+  String get pushHeaders => '請求標頭';
 
   @override
   String get pushSecretSet => '已在 Monitor 上設定，不顯示';
@@ -14694,6 +14757,48 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get tray => '托盤';
+
+  @override
+  String get mosh => 'Mosh';
+
+  @override
+  String get moshTip =>
+      '基於 UDP 的終端連線，支援本機回顯預測與網路漫遊。需要伺服器端安裝 mosh-server 且允許 UDP 直連。';
+
+  @override
+  String get moshPrediction => '本機預測';
+
+  @override
+  String get moshPredictionAdaptive => '自適應';
+
+  @override
+  String get moshPredictionAlways => '始終';
+
+  @override
+  String get moshPredictionNever => '關閉';
+
+  @override
+  String get moshUdpPort => 'UDP 連接埠';
+
+  @override
+  String get moshServerPath => 'mosh-server 路徑';
+
+  @override
+  String get moshUnavailableViaProxy => '使用跳板伺服器、代理或 ProxyCommand 時無法使用。';
+
+  @override
+  String moshLastContactFmt(int sec) {
+    return 'Mosh · $sec 秒前失聯';
+  }
+
+  @override
+  String get moshUseSsh => '使用 SSH';
+
+  @override
+  String get moshServerNotFound => '伺服器上找不到 mosh-server。';
+
+  @override
+  String get moshUdpTimeout => 'UDP 交握逾時，請確認已開啟 UDP 60000–61000 連接埠。';
 
   @override
   String get appleWatchApp => '手錶應用';

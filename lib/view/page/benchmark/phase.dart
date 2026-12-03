@@ -1,4 +1,6 @@
+import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/data/model/server/benchmark/yabs_options.dart';
 
 /// Which part of a run the log says it is in.
 ///
@@ -33,6 +35,29 @@ enum BenchmarkPhase {
     cpu => l10n.benchmarkPhaseCpu,
     finishing => l10n.benchmarkPhaseDone,
   };
+
+  /// Compact one-word label for horizontal phase steppers.
+  String get shortLabel => switch (this) {
+    starting => libL10n.init,
+    system => libL10n.system,
+    disk => libL10n.disk,
+    network => libL10n.network,
+    cpu => 'CPU',
+    finishing => libL10n.done,
+  };
+
+  /// The ordered phases a run configured with [options] will walk through.
+  ///
+  /// Disabled phases are omitted so the stepper never implies a skipped stage
+  /// is about to run.
+  static List<BenchmarkPhase> plannedFor(YabsOptions options) => [
+    starting,
+    system,
+    if (options.disk) disk,
+    if (options.network) network,
+    if (options.cpu) cpu,
+    finishing,
+  ];
 
   /// The last header [log] contains.
   ///

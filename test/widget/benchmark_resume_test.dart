@@ -29,6 +29,7 @@ import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
+import 'package:server_box/view/page/benchmark/compare.dart';
 import 'package:server_box/view/page/benchmark/history_tile.dart';
 import 'package:server_box/view/page/benchmark/result.dart';
 import 'package:server_box/view/page/benchmark/run.dart';
@@ -434,16 +435,15 @@ void main() {
     // The switcher, not a swap icon: which machine is on screen, and the way
     // to the rest — the terminal tab's control, chevron and all.
     expect(find.byType(SessionSwitcherLabel), findsOneWidget);
-    expect(find.byIcon(Icons.expand_more), findsOneWidget);
+    final chevron = find.descendant(
+      of: find.byType(SessionSwitcherLabel),
+      matching: find.byIcon(Icons.expand_more),
+    );
+    expect(chevron, findsOneWidget);
     // The chevron, not the widget's bounds: the label is `Align`ed to the
     // start inside an `Expanded`, so its box spans the bar while the ink only
     // covers the content — a tap at the centre lands on nothing.
-    await tester.tap(
-      find.descendant(
-        of: find.byType(SessionSwitcherLabel),
-        matching: find.byIcon(Icons.expand_more),
-      ),
-    );
+    await tester.tap(chevron);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.text('db').last);
@@ -762,6 +762,214 @@ void main() {
     // and a tracking of 0.25, which spread the two rows of the label apart.
     expect(tooltip.textStyle.height, isNull);
     expect(tooltip.textStyle.letterSpacing, isNull);
+    await close(tester);
+  });
+
+  testWidgets('fio chart scales to peak single direction and switches to IOPS', (
+    tester,
+  ) async {
+    final run = BenchmarkRun(
+      id: 'bench_fio_scale',
+      serverId: sid,
+      startedAt: DateTime.now().subtract(const Duration(minutes: 10)),
+      finishedAt: DateTime.now(),
+      status: BenchmarkStatus.completed,
+      options: const YabsOptions(),
+      runDir: '/tmp/fio',
+      exitCode: 0,
+      resultJson: json.encode({
+        'version': 'v1',
+        'fio': [
+          {
+            'bs': '4k',
+            'speed_r': 100000,
+            'speed_w': 80000,
+            'speed_rw': 180000,
+            'iops_r': 25000,
+            'iops_w': 20000,
+          },
+        ],
+      }),
+    );
+    await pump(tester, BenchmarkResultPage(args: run));
+
+    final chart = tester.widget<BarChart>(find.byType(BarChart));
+    // Scaled to max(read, write) = 100 MB/s * 1.18, not total (180 MB/s).
+    expect(chart.data.maxY, closeTo(1e8 * 1.18, 1));
+
+    await tester.tap(find.text(l10n.benchmarkIops).first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final iopsChart = tester.widget<BarChart>(find.byType(BarChart));
+    expect(iopsChart.data.maxY, closeTo(25000 * 1.18, 1));
+    await close(tester);
+  });
+
+  testWidgets('history filters by status and opens side-by-side compare', (
+    tester,
+  ) async {
+    final other = spiFixture(
+      id: 'srv-cmp-2',
+      name: 'db',
+      ip: 'h2',
+      user: 'u',
+      autoConnect: false,
+    );
+    Stores.server.put(other);
+    final resA = json.encode({
+      'fio': [
+        {
+          'bs': '1m',
+          'speed_r': 1000000,
+          'speed_w': 1000000,
+          'speed_rw': 2000000,
+        },
+      ],
+      'geekbench': [
+        {'version': 6, 'single': 2000, 'multi': 6000},
+      ],
+    });
+    final resB = json.encode({
+      'fio': [
+        {
+          'bs': '1m',
+          'speed_r': 500000,
+          'speed_w': 500000,
+          'speed_rw': 1000000,
+        },
+      ],
+      'geekbench': [
+        {'version': 6, 'single': 1000, 'multi': 3000},
+      ],
+    });
+    Stores.benchmark.put(
+      BenchmarkRun(
+        id: 'cmp_a',
+        serverId: sid,
+        startedAt: DateTime.now().subtract(const Duration(hours: 1)),
+        finishedAt: DateTime.now(),
+        status: BenchmarkStatus.completed,
+        options: const YabsOptions(),
+        runDir: '/tmp/a',
+        exitCode: 0,
+        resultJson: resA,
+      ),
+    );
+    Stores.benchmark.put(
+      BenchmarkRun(
+        id: 'cmp_b',
+        serverId: other.id,
+        startedAt: DateTime.now().subtract(const Duration(hours: 2)),
+        finishedAt: DateTime.now(),
+        status: BenchmarkStatus.completed,
+        options: const YabsOptions(),
+        runDir: '/tmp/b',
+        exitCode: 0,
+        resultJson: resB,
+      ),
+    );
+    Stores.benchmark.put(
+      BenchmarkRun(
+        id: 'cmp_fail',
+        serverId: sid,
+        startedAt: DateTime.now().subtract(const Duration(hours: 3)),
+        finishedAt: DateTime.now(),
+        status: BenchmarkStatus.failed,
+        options: const YabsOptions(),
+        runDir: '/tmp/f',
+        exitCode: 137,
+      ),
+    );
+
+    await pump(tester, const BenchmarkTabPage());
+    expect(find.byType(BenchmarkHistoryTile), findsNWidgets(3));
+
+    // Filter to issues only (narrow 220px pane collapses SegmentedTabs to
+    // icons with tooltips).
+    await tester.tap(find.byTooltip(l10n.benchmarkFilterIssues));
+    await tester.pump();
+    expect(find.byType(BenchmarkHistoryTile), findsOneWidget);
+
+    // Filter back to all and open Compare from the sidebar action.
+    await tester.tap(find.byTooltip('${libL10n.all} (3)'));
+    await tester.pump();
+    expect(find.byType(BenchmarkHistoryTile), findsNWidgets(3));
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(SideBarActions),
+        matching: find.byIcon(Icons.compare_arrows),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(BenchmarkComparePage), findsOneWidget);
+    expect(find.text('A +100%'), findsWidgets);
+    await close(tester);
+  });
+
+  testWidgets('running history tile updates phase label as polls append log', (
+    tester,
+  ) async {
+    final run = seedRunning();
+    await pump(tester, const BenchmarkTabPage());
+
+    expect(
+      find.descendant(
+        of: find.byType(BenchmarkHistoryTile),
+        matching: find.textContaining(libL10n.init),
+      ),
+      findsOneWidget,
+    );
+
+    Stores.benchmark.put(
+      run.copyWith(log: 'Basic System Information:\nfio Disk Speed Tests:\n'),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+
+    expect(
+      find.descendant(
+        of: find.byType(BenchmarkHistoryTile),
+        matching: find.textContaining(libL10n.disk),
+      ),
+      findsOneWidget,
+    );
+    await close(tester);
+  });
+
+  testWidgets('a wide pane can change machine from its header label', (
+    tester,
+  ) async {
+    final other = spiFixture(
+      id: 'srv-wide-pick-2',
+      name: 'db',
+      ip: 'h5',
+      user: 'u',
+      autoConnect: false,
+    );
+    Stores.server.put(other);
+
+    await pump(tester, const BenchmarkTabPage());
+    expect(find.byType(SessionSwitcherLabel), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(SessionSwitcherLabel),
+        matching: find.byIcon(Icons.expand_more),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('db').last);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    final page = tester.widget<BenchmarkRunPage>(find.byType(BenchmarkRunPage));
+    expect(page.args.spi.id, other.id);
     await close(tester);
   });
 }

@@ -9,10 +9,12 @@ library;
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/data/model/app/tag_entry.dart';
 import 'package:server_box/data/model/server/dist.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/server_sort.dart';
@@ -25,6 +27,7 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
 import 'package:server_box/view/widget/server_picker.dart';
+import 'package:server_box/view/widget/tag_manager_sheet.dart';
 
 import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';
@@ -161,28 +164,38 @@ void main() {
     tester,
   ) async {
     await open(tester);
-    expect(find.byType(TagSwitcher), findsOneWidget);
-    // The tag set is published after the frame that computed it, so the chips
-    // arrive one frame behind the row that holds them.
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.byKey(const ValueKey('server-picker-tag-strip')),
+      findsOneWidget,
+    );
+    expect(find.byType(TagOptionChip), findsWidgets);
 
-    // `TagSwitcher` labels a chip `#tag`; the bare word appears only inside a
-    // row's subtitle, joined with the address.
-    await tester.tap(find.text('#prod'));
+    await tester.tap(find.byKey(const ValueKey('server-picker-tag-prod')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('alpha'), findsOneWidget);
     expect(find.text('beta'), findsNothing);
     expect(find.text('gamma'), findsNothing);
+
+    // Ungrouped chip isolates servers with no tags.
+    await tester.tap(find.byKey(const ValueKey('server-picker-tag-ungrouped')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('gamma'), findsOneWidget);
+    expect(find.text('alpha'), findsNothing);
+    expect(find.text('beta'), findsNothing);
     await close(tester);
 
     // Nothing tagged: no row, rather than an empty strip of chrome.
     Stores.server.put(spiFixture(id: 'a', name: 'alpha', ip: '10.0.0.1'));
     Stores.server.put(spiFixture(id: 'b', name: 'beta', ip: '10.0.0.2'));
     await open(tester);
-    expect(find.byType(TagSwitcher), findsNothing);
+    expect(
+      find.byKey(const ValueKey('server-picker-tag-strip')),
+      findsNothing,
+    );
     await close(tester);
   });
 
@@ -280,9 +293,8 @@ void main() {
     expect(find.text('beta'), findsNothing);
     expect(find.text('gamma'), findsOneWidget);
     // The tags are those of what is offered: `staging` was beta's alone.
-    await settle(tester);
-    expect(find.text('#prod'), findsOneWidget);
-    expect(find.text('#staging'), findsNothing);
+    expect(find.byKey(const ValueKey('server-picker-tag-prod')), findsOneWidget);
+    expect(find.byKey(const ValueKey('server-picker-tag-staging')), findsNothing);
     await close(tester);
   });
 
@@ -489,5 +501,124 @@ void main() {
       expect(picked?.map((e) => e.id), ['a', 'c']);
       await close(tester);
     });
+
+    testWidgets('multi footer shows selected count and selects all visible', (
+      tester,
+    ) async {
+      await openMany(tester, initial: ['a'], clearable: true);
+      expect(find.text(l10n.selected(1)), findsOneWidget);
+
+      await tester.tap(find.text(l10n.discoverySelectAll));
+      await tester.pump();
+      expect(find.text(l10n.selected(3)), findsOneWidget);
+
+      // Tapping Clear empties visible selection when clearable.
+      await tester.tap(find.text(libL10n.clear));
+      await tester.pump();
+      expect(find.text(l10n.selected(0)), findsOneWidget);
+
+      await ok(tester);
+      expect(picked, isEmpty);
+      await close(tester);
+    });
+
+    testWidgets(
+      'selected-only filter toggles and auto-resets when cleared',
+      (tester) async {
+        await openMany(tester, initial: ['a'], clearable: true);
+
+        await tester.tap(find.text(l10n.selected(1)));
+        await tester.pump();
+        expect(find.text('alpha'), findsOneWidget);
+        expect(find.text('beta'), findsNothing);
+        expect(find.text('gamma'), findsNothing);
+
+        // Deselecting the last item turns off selected-only automatically.
+        await tester.tap(find.text('alpha'));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('beta'), findsOneWidget);
+        expect(find.text('gamma'), findsOneWidget);
+        await close(tester);
+      },
+    );
+
+    testWidgets('narrow 320px multi footer with extra actions does not overflow', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await raise(
+        tester,
+        (ctx) => pickServers(
+          ctx,
+          initial: const ['a', 'b'],
+          clearable: true,
+          actions: [Btn.text(text: libL10n.note, onTap: () {})],
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text(l10n.selected(2)), findsOneWidget);
+      await close(tester);
+    });
+  });
+
+  testWidgets('Escape clears search first, then dismisses when empty', (
+    tester,
+  ) async {
+    var answered = false;
+    await raise(tester, (ctx) async {
+      final res = await pickServer(ctx);
+      answered = true;
+      return res;
+    });
+
+    await type(tester, 'bet');
+    expect(find.text('alpha'), findsNothing);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(answered, isFalse);
+    expect(find.text('alpha'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(answered, isTrue);
+    await close(tester);
+  });
+
+  testWidgets('hidden tags are omitted from tag strip and inline row pills', (
+    tester,
+  ) async {
+    Stores.setting.serverTagRegistry.put([
+      const TagEntry(name: 'prod', enabled: false).toJson(),
+      const TagEntry(name: 'staging', enabled: true).toJson(),
+    ]);
+
+    await open(tester);
+    expect(find.byKey(const ValueKey('server-picker-tag-prod')), findsNothing);
+    expect(find.text('#prod'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('server-picker-tag-staging')),
+      findsOneWidget,
+    );
+    expect(find.text('#staging'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('empty search state offers Reset to restore list', (
+    tester,
+  ) async {
+    await open(tester);
+    await type(tester, 'does-not-exist');
+    expect(find.text(libL10n.empty), findsOneWidget);
+
+    await tester.tap(find.text(libL10n.reset));
+    await tester.pump();
+    expect(find.text('alpha'), findsOneWidget);
+    expect(find.text('beta'), findsOneWidget);
+    await close(tester);
   });
 }
