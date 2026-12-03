@@ -25,6 +25,8 @@ ironrdp = { path = "../../third_party/ironrdp/crates/ironrdp", default-features 
 ironrdp-tls = { path = "../../third_party/ironrdp/crates/ironrdp-tls", features = ["rustls-ring"] }
 jpeg-decoder = "0.3"
 md-5 = "0.11"
+ml-dsa = { version = "0.1", default-features = false, features = ["alloc", "getrandom", "zeroize"] }
+ml-kem = { version = "0.3", features = ["getrandom", "zeroize"] }
 mosh-rs = { path = "../../packages/mosh.rs" }
 p256 = "0.14"
 p384 = "0.14"

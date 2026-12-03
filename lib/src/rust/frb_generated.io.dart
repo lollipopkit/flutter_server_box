@@ -1579,6 +1579,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Memory dco_decode_memory(dynamic raw);
 
   @protected
+  MlKem768Encapsulation dco_decode_ml_kem_768_encapsulation(dynamic raw);
+
+  @protected
+  MlKem768KeyPair dco_decode_ml_kem_768_key_pair(dynamic raw);
+
+  @protected
   MonitorReleasePage dco_decode_monitor_release_page(dynamic raw);
 
   @protected
@@ -4204,6 +4210,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Memory sse_decode_memory(SseDeserializer deserializer);
+
+  @protected
+  MlKem768Encapsulation sse_decode_ml_kem_768_encapsulation(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  MlKem768KeyPair sse_decode_ml_kem_768_key_pair(SseDeserializer deserializer);
 
   @protected
   MonitorReleasePage sse_decode_monitor_release_page(
@@ -7439,6 +7453,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_memory(Memory self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_ml_kem_768_encapsulation(
+    MlKem768Encapsulation self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_ml_kem_768_key_pair(
+    MlKem768KeyPair self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_monitor_release_page(

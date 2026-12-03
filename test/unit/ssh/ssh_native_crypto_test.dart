@@ -18,6 +18,8 @@ import 'package:dartssh2/dartssh2.dart';
 // ignore_for_file: implementation_imports
 import 'package:dartssh2/src/hostkey/hostkey_ecdsa.dart';
 import 'package:dartssh2/src/hostkey/hostkey_ed25519.dart';
+import 'package:dartssh2/src/hostkey/hostkey_mldsa44_ed25519.dart';
+import 'package:dartssh2/src/kex/kex_mlkem768_x25519.dart';
 import 'package:dartssh2/src/kex/kex_x25519.dart';
 import 'package:dartssh2/src/utils/bcrypt.dart' as builtin_bcrypt;
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
@@ -25,6 +27,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pinenacl/tweetnacl.dart';
 import 'package:pointycastle/export.dart';
+import 'package:server_box/core/ssh/keygen.dart';
 import 'package:server_box/core/ssh/native_crypto.dart';
 
 import '../../helpers/rust_lib_helper.dart';
@@ -739,6 +742,78 @@ void _asymmetricTests(NativeSshCrypto native) {
         () => SSHKeyPair.fromPem(_ed25519EncPem, 'wrong'),
         throwsA(isA<SSHKeyDecryptError>()),
       );
+    });
+  });
+
+  group('mlkem768x25519-sha256', () {
+    tearDown(() => sshCryptoBackend = null);
+
+    test('client and server reach the same 32-byte hybrid shared secret',
+        () async {
+      sshCryptoBackend = native;
+      expect(native.supportsMlKem768, isTrue);
+
+      final clientKex = await SSHKexMlKem768X25519.createAsync();
+      expect(clientKex.publicKey.length, 1216);
+
+      final clientEk = clientKex.publicKey.sublist(0, 1184);
+      final clientX25519Pub = clientKex.publicKey.sublist(1184, 1216);
+      final (ct, serverKPq) = native.mlKem768Encapsulate(clientEk)!;
+      final serverX25519 = await SSHKexX25519.createAsync();
+      final serverKCl = await serverX25519.computeRawSecretAsync(
+        clientX25519Pub,
+      );
+
+      final serverReply = Uint8List(1120)
+        ..setRange(0, 1088, ct)
+        ..setRange(1088, 1120, serverX25519.publicKey);
+      final clientSecret = await clientKex.computeSecretAsync(serverReply);
+
+      final expected = SHA256Digest().process(
+        Uint8List(64)
+          ..setRange(0, 32, serverKPq)
+          ..setRange(32, 64, serverKCl),
+      );
+      expect(clientSecret, expected);
+    });
+  });
+
+  group('ssh-mldsa44-ed25519', () {
+    tearDown(() => sshCryptoBackend = null);
+
+    test('generateSshKey, PEM round-trip, sign, and verify end to end',
+        () async {
+      sshCryptoBackend = native;
+      expect(native.supportsMlDsa44, isTrue);
+      expect(SshKeyAlgorithm.mldsa44Ed25519.isSupported, isTrue);
+
+      final generated = await generateSshKey(
+        algorithm: SshKeyAlgorithm.mldsa44Ed25519,
+        comment: 'pq@serverbox',
+        passphrase: 'secret-passphrase',
+      );
+      expect(generated.publicLine, startsWith('ssh-mldsa44-ed25519 '));
+      expect(generated.publicLine, endsWith(' pq@serverbox'));
+
+      final digest = describeSshKey(generated.privatePem);
+      expect(digest.keyType, 'ssh-mldsa44-ed25519');
+      expect(digest.fingerprint, startsWith('SHA256:'));
+
+      final pair = SSHKeyPair.fromPem(
+        generated.privatePem,
+        'secret-passphrase',
+      ).single as OpenSSHMldsa44Ed25519KeyPair;
+      expect(pair.comment, 'pq@serverbox');
+
+      final sig = pair.sign(message);
+      final pub = pair.toPublicKey() as SSHMldsa44Ed25519PublicKey;
+      expect(pub.verify(message, sig), isTrue);
+
+      // Tampering either half must fail.
+      final badPq = Uint8List.fromList(sig.signature)..[0] ^= 1;
+      expect(pub.verify(message, SSHMldsa44Ed25519Signature(badPq)), isFalse);
+      final badEd = Uint8List.fromList(sig.signature)..[2483] ^= 1;
+      expect(pub.verify(message, SSHMldsa44Ed25519Signature(badEd)), isFalse);
     });
   });
 }

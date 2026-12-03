@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `join_rs`, `split_rs`, `to_array32`
@@ -115,6 +116,65 @@ Uint8List bcryptPbkdf({
   outputLen: outputLen,
 );
 
+/// Generates a fresh FIPS 203 ML-KEM-768 keypair from the OS CSPRNG.
+///
+/// Stores the 64-byte FIPS 203 seed as `decapsulation_key` and exports the
+/// 1184-byte `encapsulation_key`.
+MlKem768KeyPair mlkem768Keypair() =>
+    RustLib.instance.api.crateApiSshAsymMlkem768Keypair();
+
+/// Encapsulates a fresh 32-byte shared secret to a 1184-byte FIPS 203
+/// ML-KEM-768 `encapsulation_key`.
+MlKem768Encapsulation mlkem768Encapsulate({
+  required List<int> encapsulationKey,
+}) => RustLib.instance.api.crateApiSshAsymMlkem768Encapsulate(
+  encapsulationKey: encapsulationKey,
+);
+
+/// Decapsulates a 1088-byte FIPS 203 ML-KEM-768 `ciphertext` with the 64-byte
+/// `decapsulation_key` seed returned by [`mlkem768_keypair`].
+Uint8List mlkem768Decapsulate({
+  required List<int> decapsulationKey,
+  required List<int> ciphertext,
+}) => RustLib.instance.api.crateApiSshAsymMlkem768Decapsulate(
+  decapsulationKey: decapsulationKey,
+  ciphertext: ciphertext,
+);
+
+/// Derives the 1312-byte FIPS 204 ML-DSA-44 public (verifying) key from a
+/// 32-byte `seed`.
+Uint8List mldsa44PublicKeyFromSeed({required List<int> seed}) =>
+    RustLib.instance.api.crateApiSshAsymMldsa44PublicKeyFromSeed(seed: seed);
+
+/// Signs `message` with `context` under FIPS 204 ML-DSA-44 (hedged signing)
+/// using the key expanded from a 32-byte `seed`, returning the 2420-byte
+/// signature.
+Uint8List mldsa44Sign({
+  required List<int> seed,
+  required List<int> message,
+  required List<int> context,
+}) => RustLib.instance.api.crateApiSshAsymMldsa44Sign(
+  seed: seed,
+  message: message,
+  context: context,
+);
+
+/// Whether `signature` (2420 bytes) is a valid FIPS 204 ML-DSA-44 signature
+/// over `message` with `context` under `public_key` (1312 bytes).
+///
+/// Malformed inputs answer `false`, matching [`ed25519_verify`].
+bool mldsa44Verify({
+  required List<int> publicKey,
+  required List<int> message,
+  required List<int> context,
+  required List<int> signature,
+}) => RustLib.instance.api.crateApiSshAsymMldsa44Verify(
+  publicKey: publicKey,
+  message: message,
+  context: context,
+  signature: signature,
+);
+
 /// An ECDSA signature as SSH carries it — two fixed-width big-endian integers.
 ///
 /// Fixed width, not minimal: `r` and `s` are the curve's field size, which is
@@ -137,6 +197,52 @@ class EcdsaSignature {
           runtimeType == other.runtimeType &&
           r == other.r &&
           s == other.s;
+}
+
+/// Output of ML-KEM-768 encapsulation: 1088-byte ciphertext and 32-byte shared
+/// secret.
+class MlKem768Encapsulation {
+  final Uint8List ciphertext;
+  final Uint8List sharedSecret;
+
+  const MlKem768Encapsulation({
+    required this.ciphertext,
+    required this.sharedSecret,
+  });
+
+  @override
+  int get hashCode => ciphertext.hashCode ^ sharedSecret.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MlKem768Encapsulation &&
+          runtimeType == other.runtimeType &&
+          ciphertext == other.ciphertext &&
+          sharedSecret == other.sharedSecret;
+}
+
+/// An ML-KEM-768 keypair: the 64-byte seed decapsulation key and the 1184-byte
+/// encapsulation (public) key.
+class MlKem768KeyPair {
+  final Uint8List decapsulationKey;
+  final Uint8List encapsulationKey;
+
+  const MlKem768KeyPair({
+    required this.decapsulationKey,
+    required this.encapsulationKey,
+  });
+
+  @override
+  int get hashCode => decapsulationKey.hashCode ^ encapsulationKey.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MlKem768KeyPair &&
+          runtimeType == other.runtimeType &&
+          decapsulationKey == other.decapsulationKey &&
+          encapsulationKey == other.encapsulationKey;
 }
 
 /// One end of a key exchange: the scalar to keep and the point to send.

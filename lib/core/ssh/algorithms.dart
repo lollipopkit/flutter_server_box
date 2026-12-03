@@ -44,7 +44,11 @@ abstract final class SshAlgorithms {
     Set<String> pinnedKeyTypes = const {},
   }) {
     final base = ssh.allowLegacyAlgorithms ? legacy : const SSHAlgorithms();
-    final hostkey = base.hostkey;
+    final hasMlDsa = sshCryptoBackend?.supportsMlDsa44 ?? false;
+    final hostkey = [
+      for (final t in base.hostkey)
+        if (!t.requiresMlDsa44 || hasMlDsa) t,
+    ];
     if (hostkey.isEmpty || pinnedKeyTypes.contains(hostkey.first.keyType.name)) {
       return base;
     }

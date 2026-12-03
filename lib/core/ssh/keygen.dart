@@ -18,6 +18,8 @@ enum SshKeyAlgorithm {
   /// The default, and the right answer unless something refuses it: small
   /// keys, fast signatures, and no parameters to get wrong.
   ed25519,
+  /// Hybrid post-quantum ML-DSA-44 + Ed25519 (OpenSSH 10.6+).
+  mldsa44Ed25519,
   ecdsaP256,
   rsa2048,
   rsa4096;
@@ -26,9 +28,17 @@ enum SshKeyAlgorithm {
   /// an `authorized_keys` line.
   String get keyType => switch (this) {
     ed25519 => 'ssh-ed25519',
+    mldsa44Ed25519 => 'ssh-mldsa44-ed25519',
     ecdsaP256 => 'ecdsa-sha2-nistp256',
     rsa2048 || rsa4096 => 'ssh-rsa',
   };
+
+  /// Whether this algorithm can be generated on the current runtime.
+  ///
+  /// ML-DSA-44 relies on the native Rust backend; the classical algorithms
+  /// always have a pure-Dart fallback.
+  bool get isSupported =>
+      this != mldsa44Ed25519 || (sshCryptoBackend?.supportsMlDsa44 ?? false);
 }
 
 /// A key pair that has just been made, in the two forms it is needed in.
@@ -54,6 +64,23 @@ Future<GeneratedSshKey> generateSshKey({
   required String comment,
   String? passphrase,
 }) async {
+  // ML-DSA-44 key generation relies on the native Rust backend installed on
+  // the calling isolate (sub-millisecond in Rust), while passphrase encryption
+  // (`bcrypt_pbkdf`) is offloaded to a worker isolate so UI frames stay smooth.
+  if (algorithm == SshKeyAlgorithm.mldsa44Ed25519) {
+    final pair = OpenSSHMldsa44Ed25519KeyPair.generate(comment: comment);
+    final pubLine = publicKeyLine(pair, comment);
+    if (passphrase == null || passphrase.isEmpty) {
+      return GeneratedSshKey(privatePem: pair.toPem(), publicLine: pubLine);
+    }
+    final encryptedPem = await compute(_encryptMldsa44Ed25519Pem, (
+      pair.publicKey,
+      pair.privateKey,
+      comment,
+      passphrase,
+    ));
+    return GeneratedSshKey(privatePem: encryptedPem, publicLine: pubLine);
+  }
   final result = await compute(generateSshKeyPair, [
     algorithm.name,
     comment,
@@ -77,6 +104,8 @@ List<String> generateSshKeyPair(List<String> args) {
 
   final pair = switch (algorithm) {
     SshKeyAlgorithm.ed25519 => _ed25519(comment),
+    SshKeyAlgorithm.mldsa44Ed25519 =>
+      OpenSSHMldsa44Ed25519KeyPair.generate(comment: comment),
     SshKeyAlgorithm.ecdsaP256 => _ecdsaP256(comment),
     SshKeyAlgorithm.rsa2048 => _rsa(2048, comment),
     SshKeyAlgorithm.rsa4096 => _rsa(4096, comment),
@@ -86,6 +115,21 @@ List<String> generateSshKeyPair(List<String> args) {
     pair.toPem(passphrase: passphrase.isEmpty ? null : passphrase),
     publicKeyLine(pair, comment),
   ];
+}
+
+String _encryptMldsa44Ed25519Pem(
+  (Uint8List, Uint8List, String, String) args,
+) {
+  final (publicKey, privateKey, comment, passphrase) = args;
+  try {
+    return OpenSSHMldsa44Ed25519KeyPair(
+      publicKey,
+      privateKey,
+      comment,
+    ).toPem(passphrase: passphrase);
+  } finally {
+    privateKey.fillRange(0, privateKey.length, 0);
+  }
 }
 
 /// One `authorized_keys` line for [pair].
@@ -273,6 +317,7 @@ String? _commentOf(List<SSHKeyPair> pairs) {
   if (pairs.isEmpty) return null;
   final comment = switch (pairs.first) {
     OpenSSHEd25519KeyPair(:final comment) => comment,
+    OpenSSHMldsa44Ed25519KeyPair(:final comment) => comment,
     OpenSSHRsaKeyPair(:final comment) => comment,
     OpenSSHEcdsaKeyPair(:final comment) => comment,
     _ => null,

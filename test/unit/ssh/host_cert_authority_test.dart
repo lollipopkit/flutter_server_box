@@ -4,6 +4,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +28,29 @@ void main() {
       expect(key, isNotNull);
       final bare = _ed25519.split(' ').take(2).join(' ');
       expect(HostCertAuthority(publicKey: '  $bare\n', hosts: '*').key, key);
+    });
+
+    test('accepts whole ssh-mldsa44-ed25519 CA keys and rejects truncated ones',
+        () {
+      Uint8List encodeBlob(String type, int bodyLen) {
+        final typeBytes = utf8.encode(type);
+        final out = ByteData(4 + typeBytes.length + 4 + bodyLen);
+        out.setUint32(0, typeBytes.length);
+        final bytes = out.buffer.asUint8List();
+        bytes.setRange(4, 4 + typeBytes.length, typeBytes);
+        out.setUint32(4 + typeBytes.length, bodyLen);
+        return bytes;
+      }
+
+      final valid =
+          'ssh-mldsa44-ed25519 ${base64.encode(encodeBlob('ssh-mldsa44-ed25519', 1344))} pq-ca@example.com';
+      final ca = HostCertAuthority(publicKey: valid, hosts: '*');
+      expect(ca.key, isNotNull);
+      expect(ca.type, 'ssh-mldsa44-ed25519');
+
+      final truncated =
+          'ssh-mldsa44-ed25519 ${base64.encode(encodeBlob('ssh-mldsa44-ed25519', 1343))}';
+      expect(HostCertAuthority(publicKey: truncated, hosts: '*').key, isNull);
     });
 
     test('anything else is not a key', () {
