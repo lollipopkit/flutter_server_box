@@ -10,6 +10,7 @@
 // mistake there does not fail loudly — it produces a valid-looking packet the
 // peer cannot authenticate, some way into a session.
 
+import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -808,6 +809,8 @@ void _asymmetricTests(NativeSshCrypto native) {
       final sig = pair.sign(message);
       final pub = pair.toPublicKey() as SSHMldsa44Ed25519PublicKey;
       expect(pub.verify(message, sig), isTrue);
+      // The authorized_keys line names the key that signs, not just its type.
+      expect(base64.decode(generated.publicLine.split(' ')[1]), pub.encode());
 
       // Tampering either half must fail.
       final badPq = Uint8List.fromList(sig.signature)..[0] ^= 1;

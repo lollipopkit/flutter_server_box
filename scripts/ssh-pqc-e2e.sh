@@ -2,8 +2,8 @@
 # Post-quantum SSH interoperability against a real OpenSSH 10.6p2 sshd:
 #
 # 1. builds an Alpine image containing OpenSSH 10.6p2 from the official source
-#    tarball (skipped if the image already exists; set SBM_E2E_REBUILD=1 to
-#    force a rebuild);
+#    tarball (an existing image is reused only if its sshd reports OpenSSH
+#    10.6p2; set SBM_E2E_REBUILD=1 to force a rebuild);
 # 2. runs `test/e2e/ssh_pqc_openssh106_e2e_test.dart` against it, exercising
 #    `mlkem768x25519-sha256` KEX, `ssh-mldsa44-ed25519` host/user keys, and
 #    `ssh-mldsa44-ed25519-cert` host certificates.
@@ -19,7 +19,12 @@ OPENSSH_VERSION=10.6p2
 OPENSSH_URL="https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-${OPENSSH_VERSION}.tar.gz"
 OPENSSH_SHA256=9ae44872090cf2f06b3cf9ff147e7f16f309671340763ed2f99248398ae29d5b
 
-if [ "${SBM_E2E_REBUILD:-0}" = 1 ] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+image_current() {
+    docker image inspect "$IMAGE" >/dev/null 2>&1 &&
+        docker run --rm "$IMAGE" /usr/local/sbin/sshd -V 2>&1 | grep -q "OpenSSH_${OPENSSH_VERSION}"
+}
+
+if [ "${SBM_E2E_REBUILD:-0}" = 1 ] || ! image_current; then
     echo "== image ($IMAGE)"
     docker build -q -t "$IMAGE" \
         --build-arg "OPENSSH_VERSION=$OPENSSH_VERSION" \
@@ -49,8 +54,9 @@ COPY --from=builder /usr/local /usr/local
 ENV PATH="/usr/local/bin:/usr/local/sbin:${PATH}"
 CMD ["/usr/local/sbin/sshd", "-D", "-e"]
 EOF
+    image_current || { echo "$IMAGE does not report OpenSSH_${OPENSSH_VERSION}" >&2; exit 1; }
 fi
 
 echo "== test"
 cd "$ROOT"
-flutter test test/e2e/ssh_pqc_openssh106_e2e_test.dart
+SBM_E2E_SSH_PQC=1 flutter test test/e2e/ssh_pqc_openssh106_e2e_test.dart
