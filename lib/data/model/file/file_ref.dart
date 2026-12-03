@@ -49,18 +49,42 @@ final class LocalFileRef extends FileRef {
   @override
   final String path;
 
-  @override
-  LocalFileRef child(String name) =>
-      LocalFileRef(path.joinPath(name, separator: '/'));
+  /// Forward slashes, whatever was written: a ref built by hand on Windows
+  /// (`Pfs.seperator`) and one built by [child] (`/`) must read as the same
+  /// place, or a transfer into the directory a browser is showing never tells
+  /// that browser to refresh. The local backends accept either.
+  String get _normalizedPath => _normalizeLocalPath(path);
 
   @override
-  bool operator ==(Object other) => other is LocalFileRef && other.path == path;
+  LocalFileRef child(String name) {
+    final dir = _normalizedPath;
+    return LocalFileRef(dir.endsWith('/') ? '$dir$name' : '$dir/$name');
+  }
 
   @override
-  int get hashCode => Object.hash(LocalFileRef, path);
+  bool operator ==(Object other) =>
+      other is LocalFileRef && other._normalizedPath == _normalizedPath;
+
+  @override
+  int get hashCode => Object.hash(LocalFileRef, _normalizedPath);
 
   @override
   String toString() => 'LocalFileRef($path)';
+}
+
+/// A local path as it compares: `\` folded to `/`, duplicate slashes
+/// collapsed, and a trailing slash gone — except the root's own, which is
+/// what says the root is the root. The local backends accept any of these
+/// spellings, so two that do are one place.
+String _normalizeLocalPath(String path) {
+  var out = path.replaceAll(r'\', '/');
+  while (out.contains('//')) {
+    out = out.replaceAll('//', '/');
+  }
+  if (out.length > 1 && out.endsWith('/')) {
+    out = out.substring(0, out.length - 1);
+  }
+  return out;
 }
 
 /// A server, over its SSH connection.
@@ -91,9 +115,18 @@ final class SshFileRef extends FileRef {
       spi.ssh?.fileTransport ?? SshFileTransport.sftp;
 
   /// Always `/`: the far side is a Linux-like system, whatever this device is.
+  /// A root (`/`) joining a name is the name inside the root, not a doubled
+  /// slash — same answer [BrowsePath.join] gives a browser.
   @override
-  SshFileRef child(String name) =>
-      SshFileRef(creds: creds, path: path.joinPath(name, separator: '/'));
+  SshFileRef child(String name) {
+    final dir = path.length > 1 && path.endsWith('/')
+        ? path.substring(0, path.length - 1)
+        : path;
+    return SshFileRef(
+      creds: creds,
+      path: dir.endsWith('/') ? '$dir$name' : '$dir/$name',
+    );
+  }
 
   // The whole [Spi], not its id. A queued transfer names where it is going, and
   // an id outlives an edit that moved the server somewhere else — so two refs
@@ -147,13 +180,19 @@ final class MonitorFileRef extends FileRef {
   final String path;
 
   /// Always `/`: the agent describes a POSIX-shaped filesystem whatever it is
-  /// running on.
+  /// running on. A root (`/`) joining a name is the name inside the root, not
+  /// a doubled slash — same answer [BrowsePath.join] gives a browser.
   @override
-  MonitorFileRef child(String name) => MonitorFileRef(
-    spi: spi,
-    monitor: monitor,
-    path: path.joinPath(name, separator: '/'),
-  );
+  MonitorFileRef child(String name) {
+    final dir = path.length > 1 && path.endsWith('/')
+        ? path.substring(0, path.length - 1)
+        : path;
+    return MonitorFileRef(
+      spi: spi,
+      monitor: monitor,
+      path: dir.endsWith('/') ? '$dir$name' : '$dir/$name',
+    );
+  }
 
   @override
   bool operator ==(Object other) =>

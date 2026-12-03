@@ -32,9 +32,33 @@ void main() {
       expect(const LocalFileRef('/a/b').child('c.txt').path, '/a/b/c.txt');
     });
 
+    test('a root or a trailing slash joins without doubling', () {
+      expect(const LocalFileRef('/').child('a').path, '/a');
+      expect(const LocalFileRef(r'C:\').child('a').path, 'C:/a');
+      expect(const LocalFileRef('/a/').child('b').path, '/a/b');
+    });
+
+    test('duplicate and trailing slashes do not make two places', () {
+      expect(const LocalFileRef('/a//b') == const LocalFileRef('/a/b'), isTrue);
+      expect(const LocalFileRef('/a/b/') == const LocalFileRef('/a/b'), isTrue);
+    });
+
     test('two ends are the same place only when both halves match', () {
       expect(const LocalFileRef('/a/b') == const LocalFileRef('/a/b'), isTrue);
       expect(const LocalFileRef('/a/b') == const LocalFileRef('/a/c'), isFalse);
+    });
+
+    test('a separator written the other way is still the same place', () {
+      // A download's destination is built with the platform's own separator
+      // (`serverLocalPath`), while a browser's `child` always joins with `/`.
+      // On Windows the two spellings must still read as one place, or a
+      // finished download never refreshes the browser showing its directory.
+      expect(
+        const LocalFileRef(r'C:\a\b') == const LocalFileRef('C:/a/b'),
+        isTrue,
+      );
+      expect(const LocalFileRef(r'C:\a\b').hashCode,
+          const LocalFileRef('C:/a/b').hashCode);
     });
   });
 
