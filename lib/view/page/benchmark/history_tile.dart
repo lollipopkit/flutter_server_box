@@ -81,19 +81,15 @@ class BenchmarkHistoryTile extends StatelessWidget {
                   if (onCompare != null &&
                       run.status == BenchmarkStatus.completed &&
                       run.result != null)
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      iconSize: 17,
-                      tooltip: l10n.benchmarkCompare,
-                      icon: const Icon(Icons.compare_arrows),
-                      onPressed: onCompare,
+                    Btn.icon(
+                      text: l10n.benchmarkCompare,
+                      icon: const Icon(Icons.compare_arrows, size: 17),
+                      onTap: onCompare,
                     ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    iconSize: 17,
-                    tooltip: libL10n.delete,
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: onDelete,
+                  Btn.icon(
+                    text: libL10n.delete,
+                    icon: const Icon(Icons.delete_outline, size: 17),
+                    onTap: onDelete,
                   ),
                 ],
               ),

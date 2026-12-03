@@ -127,21 +127,21 @@ class _BenchmarkResultPageState extends State<BenchmarkResultPage> {
         title: Text(serverName ?? _run.startedAt.ymdhms()),
         actions: [
           if (canCompare)
-            IconButton(
-              icon: const Icon(Icons.compare_arrows),
-              tooltip: l10n.benchmarkCompare,
-              onPressed: _onCompare,
+            Btn.icon(
+              icon: const Icon(Icons.compare_arrows, size: 19),
+              text: l10n.benchmarkCompare,
+              onTap: _onCompare,
             ),
           if (canRerun)
-            IconButton(
-              icon: const Icon(Icons.replay),
-              tooltip: l10n.benchmarkRerun,
-              onPressed: _onRerun,
+            Btn.icon(
+              icon: const Icon(Icons.replay, size: 19),
+              text: l10n.benchmarkRerun,
+              onTap: _onRerun,
             ),
-          IconButton(
-            icon: const Icon(Icons.copy),
-            tooltip: libL10n.copy,
-            onPressed: _onCopy,
+          Btn.icon(
+            icon: const Icon(Icons.copy, size: 19),
+            text: libL10n.copy,
+            onTap: _onCopy,
           ),
         ],
       ),
@@ -389,10 +389,10 @@ extension _Sections on _BenchmarkResultPageState {
                 ),
                 if (_run.status == BenchmarkStatus.running) ...[
                   UIs.width7,
-                  const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                  const SizedLoading(
+                    15,
+                    padding: 0,
+                    builder: SizedLoading.circularBuilder,
                   ),
                 ],
               ],
@@ -729,7 +729,7 @@ extension _Sections on _BenchmarkResultPageState {
   }
 
   Widget _fioMatrix(ColorScheme scheme, List<YabsFio> rows) {
-    final hairline = scheme.outlineVariant.withValues(alpha: 0.35);
+    final hairline = Hairline.color(context);
     const tabular = [FontFeature.tabularFigures()];
     return Column(
       children: [
@@ -789,9 +789,18 @@ extension _Sections on _BenchmarkResultPageState {
             ],
           ),
         ),
-        Divider(height: 1, thickness: 1, color: hairline),
+        Divider(
+          height: Hairline.thickness,
+          thickness: Hairline.thickness,
+          color: hairline,
+        ),
         for (var i = 0; i < rows.length; i++) ...[
-          if (i > 0) Divider(height: 1, thickness: 1, color: hairline),
+          if (i > 0)
+            Divider(
+              height: Hairline.thickness,
+              thickness: Hairline.thickness,
+              color: hairline,
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Row(
@@ -1095,10 +1104,12 @@ extension _Sections on _BenchmarkResultPageState {
             UIs.height7,
             Align(
               alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                icon: const Icon(Icons.open_in_new, size: 15),
-                label: Text(l10n.benchmarkViewOnGeekbench),
-                onPressed: () => gb.url.launchUrl(),
+              child: Btn.row(
+                icon: Icon(Icons.open_in_new, size: 15, color: scheme.primary),
+                text: l10n.benchmarkViewOnGeekbench,
+                textStyle: UIs.text13.copyWith(color: scheme.primary),
+                mainAxisSize: MainAxisSize.min,
+                onTap: () => gb.url.launchUrl(),
               ),
             ),
           ],
@@ -1250,12 +1261,10 @@ extension _Sections on _BenchmarkResultPageState {
 
   Widget _rawLogCard() {
     return CardX(
-      child: ExpansionTile(
+      child: ExpandTile(
         tilePadding: const EdgeInsets.symmetric(horizontal: 13),
         childrenPadding: const EdgeInsets.fromLTRB(13, 0, 13, 13),
         initiallyExpanded: false,
-        shape: const Border(),
-        collapsedShape: const Border(),
         title: Text(l10n.benchmarkRawLog, style: UIs.text13Bold),
         children: [BenchmarkLogView(log: _run.log, height: 300)],
       ),

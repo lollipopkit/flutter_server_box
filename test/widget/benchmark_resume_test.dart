@@ -435,16 +435,15 @@ void main() {
     // The switcher, not a swap icon: which machine is on screen, and the way
     // to the rest — the terminal tab's control, chevron and all.
     expect(find.byType(SessionSwitcherLabel), findsOneWidget);
-    expect(find.byIcon(Icons.expand_more), findsOneWidget);
+    final chevron = find.descendant(
+      of: find.byType(SessionSwitcherLabel),
+      matching: find.byIcon(Icons.expand_more),
+    );
+    expect(chevron, findsOneWidget);
     // The chevron, not the widget's bounds: the label is `Align`ed to the
     // start inside an `Expanded`, so its box spans the bar while the ink only
     // covers the content — a tap at the centre lands on nothing.
-    await tester.tap(
-      find.descendant(
-        of: find.byType(SessionSwitcherLabel),
-        matching: find.byIcon(Icons.expand_more),
-      ),
-    );
+    await tester.tap(chevron);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.text('db').last);
@@ -885,13 +884,14 @@ void main() {
     await pump(tester, const BenchmarkTabPage());
     expect(find.byType(BenchmarkHistoryTile), findsNWidgets(3));
 
-    // Filter to issues only.
-    await tester.tap(find.text(l10n.benchmarkFilterIssues));
+    // Filter to issues only (narrow 220px pane collapses SegmentedTabs to
+    // icons with tooltips).
+    await tester.tap(find.byTooltip(l10n.benchmarkFilterIssues));
     await tester.pump();
     expect(find.byType(BenchmarkHistoryTile), findsOneWidget);
 
     // Filter back to all and open Compare from the sidebar action.
-    await tester.tap(find.textContaining(libL10n.all));
+    await tester.tap(find.byTooltip('${libL10n.all} (3)'));
     await tester.pump();
     expect(find.byType(BenchmarkHistoryTile), findsNWidgets(3));
 
@@ -936,6 +936,40 @@ void main() {
       ),
       findsOneWidget,
     );
+    await close(tester);
+  });
+
+  testWidgets('a wide pane can change machine from its header label', (
+    tester,
+  ) async {
+    final other = spiFixture(
+      id: 'srv-wide-pick-2',
+      name: 'db',
+      ip: 'h5',
+      user: 'u',
+      autoConnect: false,
+    );
+    Stores.server.put(other);
+
+    await pump(tester, const BenchmarkTabPage());
+    expect(find.byType(SessionSwitcherLabel), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(SessionSwitcherLabel),
+        matching: find.byIcon(Icons.expand_more),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('db').last);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    final page = tester.widget<BenchmarkRunPage>(find.byType(BenchmarkRunPage));
+    expect(page.args.spi.id, other.id);
     await close(tester);
   });
 }

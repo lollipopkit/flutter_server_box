@@ -324,66 +324,29 @@ extension _Widgets on _BenchmarkTabPageState {
   }
 
   Widget _buildFilterBar(int totalCount) {
-    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(13, 5, 13, 3),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Wrap(
-          spacing: 5,
-          runSpacing: 5,
-          children: [
-            _filterChip(
-              scheme,
-              label: '${libL10n.all} ($totalCount)',
-              selected: _filter.value == _HistoryFilter.all,
-              onTap: () => _filter.value = _HistoryFilter.all,
-            ),
-            _filterChip(
-              scheme,
-              label: libL10n.success,
-              selected: _filter.value == _HistoryFilter.completed,
-              onTap: () => _filter.value = _HistoryFilter.completed,
-            ),
-            _filterChip(
-              scheme,
-              label: l10n.benchmarkFilterIssues,
-              selected: _filter.value == _HistoryFilter.issues,
-              onTap: () => _filter.value = _HistoryFilter.issues,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _filterChip(
-    ColorScheme scheme, {
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: selected
-          ? scheme.secondaryContainer
-          : scheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(30),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              color: selected
-                  ? scheme.onSecondaryContainer
-                  : scheme.onSurfaceVariant,
-            ),
+      child: SegmentedTabs<_HistoryFilter>(
+        expand: true,
+        selected: _filter.value,
+        segments: [
+          SegmentedTab(
+            value: _HistoryFilter.all,
+            icon: Icons.list_rounded,
+            label: '${libL10n.all} ($totalCount)',
           ),
-        ),
+          SegmentedTab(
+            value: _HistoryFilter.completed,
+            icon: Icons.check_circle_outline,
+            label: libL10n.success,
+          ),
+          SegmentedTab(
+            value: _HistoryFilter.issues,
+            icon: Icons.error_outline,
+            label: l10n.benchmarkFilterIssues,
+          ),
+        ],
+        onSelected: (v) => _filter.value = v,
       ),
     );
   }
@@ -435,6 +398,7 @@ extension _Widgets on _BenchmarkTabPageState {
       args: SpiRequiredArgs(spi),
       seedOptions: _seedOptions,
       onStarted: _clearSeedOptions,
+      onPickServer: () => _pickServer(true),
       inPane: true,
     );
   }

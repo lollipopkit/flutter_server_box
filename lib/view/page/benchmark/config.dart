@@ -37,22 +37,16 @@ class BenchmarkConfig extends StatefulWidget {
 class _BenchmarkConfigState extends State<BenchmarkConfig> {
   late var _options = widget.initial ?? const YabsOptions();
   late final _workDirCtrl = TextEditingController(text: _options.workDir);
-  late var _advancedExpanded = _hasCustomAdvanced(_options);
+  var _advancedSeed = 0;
 
   static bool _hasCustomAdvanced(YabsOptions o) =>
       o.ipInfo || o.preferPrecompiledBinaries || o.workDir.trim().isNotEmpty;
 
-  /// One left edge for the icons, one for everything written.
-  ///
-  /// Pinned here rather than left to `ListTile`'s defaults because this column
-  /// mixes switches, a segmented selector and a text field.
-  static const _rowLeft = 17.0;
+  /// Matches `fl_lib`'s `Input` card geometry (`horizontal: 13`, icon 24 + gap 13)
+  /// so every switch row, segmented selector, and input field shares one left edge.
+  static const _rowLeft = 13.0;
   static const _iconSize = 24.0;
-  static const _iconGap = 16.0;
-
-  /// The icon column, left empty for sub-options so their text lands on the
-  /// exact same left edge as parent titles.
-  static const _noIcon = SizedBox(width: _iconSize);
+  static const _iconGap = 13.0;
 
   @override
   void didUpdateWidget(BenchmarkConfig oldWidget) {
@@ -60,7 +54,7 @@ class _BenchmarkConfigState extends State<BenchmarkConfig> {
     if (oldWidget.initial != widget.initial) {
       _options = widget.initial ?? const YabsOptions();
       _workDirCtrl.text = _options.workDir;
-      _advancedExpanded = _hasCustomAdvanced(_options);
+      _advancedSeed++;
     }
   }
 
@@ -91,9 +85,7 @@ class _BenchmarkConfigState extends State<BenchmarkConfig> {
                         child: Column(children: _buildPhaseRows(estimate)),
                       ),
                       UIs.height13,
-                      CardX(
-                        child: Column(children: _buildAdvancedCard(scheme)),
-                      ),
+                      _buildAdvancedGroup(),
                       UIs.height13,
                       Center(
                         child: Text(
@@ -120,7 +112,7 @@ class _BenchmarkConfigState extends State<BenchmarkConfig> {
 extension _Widgets on _BenchmarkConfigState {
   List<Widget> _buildPhaseRows(BenchmarkEstimate estimate) {
     return [
-      _switch(
+      _switchRow(
         title: libL10n.disk,
         subtitle: l10n.benchmarkDiskTip,
         value: _options.disk,
@@ -128,7 +120,7 @@ extension _Widgets on _BenchmarkConfigState {
         onChanged: (v) => setState(() => _options = _options.copyWith(disk: v)),
       ),
       _divider(),
-      _switch(
+      _switchRow(
         title: libL10n.network,
         subtitle: l10n.benchmarkNetworkTip,
         value: _options.network,
@@ -138,19 +130,20 @@ extension _Widgets on _BenchmarkConfigState {
       ),
       if (_options.network) ...[
         _divider(),
-        _switch(
+        _switchRow(
           title: l10n.benchmarkReducedNetwork,
           subtitle: l10n.benchmarkReducedNetworkTip(
             estimate.trafficBytesWith(reduced: false).bytes2Str,
             estimate.trafficBytesWith(reduced: true).bytes2Str,
           ),
           value: _options.reducedNetwork,
+          icon: Icons.location_on_outlined,
           onChanged: (v) =>
               setState(() => _options = _options.copyWith(reducedNetwork: v)),
         ),
       ],
       _divider(),
-      _switch(
+      _switchRow(
         title: 'CPU',
         subtitle: l10n.benchmarkCpuTip,
         value: _options.cpu,
@@ -176,7 +169,11 @@ extension _Widgets on _BenchmarkConfigState {
       ),
       child: Row(
         children: [
-          _BenchmarkConfigState._noIcon,
+          Icon(
+            Icons.layers_outlined,
+            size: _BenchmarkConfigState._iconSize,
+            color: scheme.onSurfaceVariant,
+          ),
           const SizedBox(width: _BenchmarkConfigState._iconGap),
           Expanded(
             child: Wrap(
@@ -205,88 +202,62 @@ extension _Widgets on _BenchmarkConfigState {
     );
   }
 
-  List<Widget> _buildAdvancedCard(ColorScheme scheme) {
+  Widget _buildAdvancedGroup() {
     final activeSummary = [
       if (_options.ipInfo) l10n.benchmarkIpInfo,
       if (_options.preferPrecompiledBinaries) l10n.benchmarkPreferBin,
       if (_options.workDir.trim().isNotEmpty) _options.workDir.trim(),
     ].join(' · ');
 
-    return [
-      InkWell(
-        key: const ValueKey('benchmark-advanced-toggle'),
-        onTap: () => setState(() => _advancedExpanded = !_advancedExpanded),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: _BenchmarkConfigState._rowLeft,
-            vertical: 13,
-          ),
-          child: Row(
+    return ExpandableTile(
+      key: ValueKey(('benchmark-advanced', _advancedSeed)),
+      leading: const Icon(Icons.tune),
+      title: Text(l10n.benchmarkAdvanced),
+      summary: activeSummary.isEmpty ? null : Text(activeSummary),
+      initiallyExpanded: _BenchmarkConfigState._hasCustomAdvanced(_options),
+      children: [
+        CardX(
+          child: Column(
             children: [
-              Expanded(
-                child: Text(
-                  l10n.benchmarkAdvanced,
-                  style: UIs.text13.copyWith(
-                    fontWeight: FontWeight.w500,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
+              _switchRow(
+                title: l10n.benchmarkIpInfo,
+                subtitle: l10n.benchmarkIpInfoTip,
+                value: _options.ipInfo,
+                icon: Icons.public,
+                warnBadge: _options.ipInfo
+                    ? l10n.benchmarkPlainHttpBadge
+                    : null,
+                onChanged: (v) =>
+                    setState(() => _options = _options.copyWith(ipInfo: v)),
               ),
-              if (activeSummary.isNotEmpty && !_advancedExpanded)
-                Flexible(
-                  child: Padding(
-                    padding: const EdgeInsets.only(right: 7),
-                    child: Text(
-                      activeSummary,
-                      style: UIs.text12Grey,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+              _divider(),
+              _switchRow(
+                title: l10n.benchmarkPreferBin,
+                subtitle: l10n.benchmarkPreferBinTip,
+                value: _options.preferPrecompiledBinaries,
+                icon: Icons.download_outlined,
+                onChanged: (v) => setState(
+                  () => _options = _options.copyWith(
+                    preferPrecompiledBinaries: v,
                   ),
                 ),
-              Icon(
-                _advancedExpanded
-                    ? Icons.keyboard_arrow_down
-                    : Icons.keyboard_arrow_right,
-                size: 19,
-                color: scheme.onSurfaceVariant,
               ),
             ],
           ),
         ),
-      ),
-      if (_advancedExpanded) ...[
-        _divider(),
-        _switch(
-          title: l10n.benchmarkIpInfo,
-          subtitle: l10n.benchmarkIpInfoTip,
-          value: _options.ipInfo,
-          icon: Icons.public,
-          warnBadge: _options.ipInfo ? l10n.benchmarkPlainHttpBadge : null,
-          onChanged: (v) =>
-              setState(() => _options = _options.copyWith(ipInfo: v)),
-        ),
-        _divider(),
-        _switch(
-          title: l10n.benchmarkPreferBin,
-          subtitle: l10n.benchmarkPreferBinTip,
-          value: _options.preferPrecompiledBinaries,
-          icon: Icons.download_outlined,
-          onChanged: (v) => setState(
-            () => _options = _options.copyWith(preferPrecompiledBinaries: v),
-          ),
-        ),
-        _divider(),
-        _textField(
+        Input(
+          key: const ValueKey('benchmark-work-dir-input'),
           controller: _workDirCtrl,
+          icon: Icons.folder_outlined,
           label: l10n.benchmarkWorkDir,
           hint: l10n.benchmarkWorkDirTip,
-          icon: Icons.folder_outlined,
+          autoCorrect: false,
+          suggestion: false,
           onChanged: (v) =>
               setState(() => _options = _options.copyWith(workDir: v)),
         ),
       ],
-    ];
+    );
   }
 
   /// Sticky cost estimate and primary Start action.
@@ -294,11 +265,7 @@ extension _Widgets on _BenchmarkConfigState {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: scheme.surface,
-        border: Border(
-          top: BorderSide(
-            color: scheme.outlineVariant.withValues(alpha: 0.35),
-          ),
-        ),
+        border: Border(top: BorderSide(color: Hairline.color(context))),
       ),
       child: SafeArea(
         top: false,
@@ -314,10 +281,10 @@ extension _Widgets on _BenchmarkConfigState {
                   FilledButton.icon(
                     onPressed: widget.busy ? null : _onStart,
                     icon: widget.busy
-                        ? const SizedBox(
-                            width: 15,
-                            height: 15,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                        ? const SizedLoading(
+                            15,
+                            padding: 0,
+                            builder: SizedLoading.circularBuilder,
                           )
                         : const Icon(Icons.play_arrow, size: 18),
                     label: Text(libL10n.start),
@@ -374,21 +341,18 @@ extension _Widgets on _BenchmarkConfigState {
     );
   }
 
-  Widget _divider() {
-    final scheme = Theme.of(context).colorScheme;
-    return Divider(
-      height: 1,
-      thickness: 1,
-      color: scheme.outlineVariant.withValues(alpha: 0.35),
-    );
-  }
+  Widget _divider() => Divider(
+    height: Hairline.thickness,
+    thickness: Hairline.thickness,
+    color: Hairline.color(context),
+  );
 
-  Widget _switch({
+  Widget _switchRow({
     required String title,
     required String subtitle,
     required bool value,
     required ValueChanged<bool> onChanged,
-    IconData? icon,
+    required IconData icon,
     String? warnBadge,
   }) {
     final scheme = Theme.of(context).colorScheme;
@@ -396,16 +360,18 @@ extension _Widgets on _BenchmarkConfigState {
         ? StatePalette.warn
         : (value ? scheme.primary : scheme.onSurfaceVariant);
 
-    return SwitchListTile(
+    return ListTile(
       contentPadding: const EdgeInsets.only(
         left: _BenchmarkConfigState._rowLeft,
         right: 13,
       ),
       minLeadingWidth: _BenchmarkConfigState._iconSize,
       horizontalTitleGap: _BenchmarkConfigState._iconGap,
-      secondary: icon == null
-          ? _BenchmarkConfigState._noIcon
-          : Icon(icon, size: _BenchmarkConfigState._iconSize, color: iconColor),
+      leading: Icon(
+        icon,
+        size: _BenchmarkConfigState._iconSize,
+        color: iconColor,
+      ),
       title: Wrap(
         spacing: 7,
         runSpacing: 4,
@@ -416,8 +382,8 @@ extension _Widgets on _BenchmarkConfigState {
         ],
       ),
       subtitle: Text(subtitle, style: UIs.text12Grey),
-      value: value,
-      onChanged: onChanged,
+      trailing: SwitchX(value: value, onChanged: onChanged),
+      onTap: () => onChanged(!value),
     );
   }
 
@@ -447,65 +413,6 @@ extension _Widgets on _BenchmarkConfigState {
                 fontWeight: FontWeight.w500,
                 color: StatePalette.warn,
               ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _textField({
-    required TextEditingController controller,
-    required String label,
-    required String hint,
-    required ValueChanged<String> onChanged,
-    IconData? icon,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(
-        left: _BenchmarkConfigState._rowLeft,
-        right: 13,
-        top: 7,
-        bottom: 13,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 5),
-            child: SizedBox(
-              width: _BenchmarkConfigState._iconSize,
-              child: icon == null
-                  ? null
-                  : Icon(icon, size: _BenchmarkConfigState._iconSize),
-            ),
-          ),
-          const SizedBox(width: _BenchmarkConfigState._iconGap),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: UIs.text15),
-                const SizedBox(height: 5),
-                TextField(
-                  key: const ValueKey('benchmark-work-dir-input'),
-                  controller: controller,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  onChanged: onChanged,
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-                  decoration: InputDecoration(
-                    hintText: hint,
-                    hintStyle: UIs.text12Grey,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 10,
-                    ),
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-              ],
             ),
           ),
         ],

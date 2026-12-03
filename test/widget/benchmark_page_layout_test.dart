@@ -92,19 +92,19 @@ void main() {
     // Enable CPU so the Geekbench version sub-row appears, and expand Advanced
     // so every row in both cards is measured together.
     await tester.tap(find.text('CPU'));
-    await tester.tap(find.byKey(const ValueKey('benchmark-advanced-toggle')));
+    await tester.tap(find.text(l10n.benchmarkAdvanced));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
     final rows = {
       'disk': libL10n.disk,
       'network': libL10n.network,
+      'reducedNetwork': l10n.benchmarkReducedNetwork,
       'cpu': 'CPU',
+      'geekbenchVersion': 'Geekbench 6',
       'ipInfo': l10n.benchmarkIpInfo,
       'preferBin': l10n.benchmarkPreferBin,
       'workDir': l10n.benchmarkWorkDir,
-      'reducedNetwork': l10n.benchmarkReducedNetwork,
-      'geekbenchVersion': 'Geekbench 6',
     };
 
     final edges = {
@@ -125,9 +125,14 @@ void main() {
   });
 
   testWidgets(
-    'sensitive options are off by default and surface inline badges when on',
+    'uses fl_lib SwitchX, ExpandableTile, Input and keeps sensitive options off by default',
     (tester) async {
       await pumpPage(tester);
+
+      expect(find.byType(SwitchX), findsWidgets);
+      expect(find.byType(SwitchListTile), findsNothing);
+      expect(find.byType(ExpandableTile), findsOneWidget);
+      expect(find.byIcon(Icons.location_on_outlined), findsOneWidget);
 
       // Advanced starts collapsed on default options.
       expect(find.text(l10n.benchmarkIpInfo), findsNothing);
@@ -140,24 +145,29 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text(l10n.benchmarkPublicBadge), findsOneWidget);
-      expect(
-        find.byType(SegmentedTabs<GeekbenchVersion>),
-        findsOneWidget,
-      );
+      expect(find.byType(SegmentedTabs<GeekbenchVersion>), findsOneWidget);
 
-      // Expanding Advanced shows IP owner and precompiled binary toggles, both
-      // off by default.
-      await tester.tap(find.byKey(const ValueKey('benchmark-advanced-toggle')));
+      // Expanding Advanced reveals IP owner, precompiled binary, and fl_lib Input.
+      await tester.tap(find.text(l10n.benchmarkAdvanced));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
       for (final title in [l10n.benchmarkIpInfo, l10n.benchmarkPreferBin]) {
-        final option = find.ancestor(
+        final tile = find.ancestor(
           of: find.text(title),
-          matching: find.byType(SwitchListTile),
+          matching: find.byType(ListTile),
         );
-        expect(tester.widget<SwitchListTile>(option).value, isFalse);
+        final sw = tester.widget<SwitchX>(
+          find.descendant(of: tile, matching: find.byType(SwitchX)),
+        );
+        expect(sw.value, isFalse);
       }
+
+      expect(
+        find.byKey(const ValueKey('benchmark-work-dir-input')),
+        findsOneWidget,
+      );
+      expect(find.byType(Input), findsOneWidget);
 
       await tester.tap(find.text(l10n.benchmarkIpInfo));
       await tester.pump();
@@ -178,24 +188,7 @@ void main() {
       lessThan(textEdge),
       reason: 'the icon column is to the left of the text column',
     );
-    expect(textEdge - iconEdge, moreOrLessEquals(40, epsilon: 0.5));
-  });
-
-  testWidgets('the working-directory field has a visible input boundary', (
-    tester,
-  ) async {
-    await pumpPage(tester);
-    await tester.tap(find.byKey(const ValueKey('benchmark-advanced-toggle')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-
-    final field = find.byKey(const ValueKey('benchmark-work-dir-input'));
-    expect(field, findsOneWidget);
-    final decoration = tester.widget<TextField>(field).decoration;
-    expect(
-      decoration?.border,
-      isA<OutlineInputBorder>(),
-      reason: 'an empty field needs a visible area to show that it is editable',
-    );
+    // Matches fl_lib Input's 24px icon + 13px gap.
+    expect(textEdge - iconEdge, moreOrLessEquals(37, epsilon: 0.5));
   });
 }

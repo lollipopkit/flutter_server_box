@@ -102,11 +102,9 @@ class BenchmarkRunningCard extends StatelessWidget {
             ],
             if (run.log.isNotEmpty) ...[
               UIs.height13,
-              ExpansionTile(
+              ExpandTile(
                 tilePadding: EdgeInsets.zero,
                 initiallyExpanded: true,
-                shape: const Border(),
-                collapsedShape: const Border(),
                 title: Row(
                   children: [
                     Expanded(
@@ -117,12 +115,10 @@ class BenchmarkRunningCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      iconSize: 16,
-                      tooltip: libL10n.copy,
-                      icon: const Icon(Icons.copy),
-                      onPressed: () async {
+                    Btn.icon(
+                      text: libL10n.copy,
+                      icon: const Icon(Icons.copy, size: 17),
+                      onTap: () async {
                         await Clipboard.setData(ClipboardData(text: run.log));
                         Toast.show(libL10n.copy);
                       },
@@ -136,11 +132,16 @@ class BenchmarkRunningCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                TextButton.icon(
-                  style: TextButton.styleFrom(foregroundColor: scheme.error),
-                  onPressed: busy ? null : onCancel,
-                  icon: const Icon(Icons.stop_circle_outlined),
-                  label: Text(libL10n.stop),
+                Btn.row(
+                  text: libL10n.stop,
+                  icon: Icon(
+                    Icons.stop_circle_outlined,
+                    size: 18,
+                    color: scheme.error,
+                  ),
+                  textStyle: UIs.text13.copyWith(color: scheme.error),
+                  mainAxisSize: MainAxisSize.min,
+                  onTap: busy ? null : onCancel,
                 ),
               ],
             ),

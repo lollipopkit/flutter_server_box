@@ -26,6 +26,7 @@ class BenchmarkRunPage extends ConsumerStatefulWidget {
     this.appBar,
     this.seedOptions,
     this.onStarted,
+    this.onPickServer,
   });
 
   final SpiRequiredArgs args;
@@ -41,6 +42,9 @@ class BenchmarkRunPage extends ConsumerStatefulWidget {
 
   /// Invoked when the user triggers a run so one-shot [seedOptions] can clear.
   final VoidCallback? onStarted;
+
+  /// Invoked when the user taps the server name in the bar to switch servers.
+  final VoidCallback? onPickServer;
 
   @override
   ConsumerState<BenchmarkRunPage> createState() => _BenchmarkRunPageState();
@@ -90,7 +94,13 @@ class _BenchmarkRunPageState extends ConsumerState<BenchmarkRunPage> {
           widget.appBar ??
           CustomAppBar(
             leading: widget.inPane ? const SizedBox.shrink() : null,
-            title: Text(_spi.name),
+            title: widget.onPickServer == null
+                ? Text(_spi.name)
+                : SessionSwitcherLabel(
+                    name: _spi.name,
+                    icon: Icons.dns_outlined,
+                    onTap: widget.onPickServer!,
+                  ),
           ),
       body: active != null
           ? ListView(

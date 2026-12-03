@@ -251,7 +251,7 @@ class _BenchmarkComparePageState extends State<BenchmarkComparePage> {
             ),
             UIs.height7,
             for (var i = 0; i < blockSizes.length; i++) ...[
-              if (i > 0) _hairline(scheme),
+              if (i > 0) _hairline(),
               _barPairRow(
                 scheme,
                 label: blockSizes[i],
@@ -295,7 +295,7 @@ class _BenchmarkComparePageState extends State<BenchmarkComparePage> {
               fmt: (v) => v.round().toString(),
               showDelta: !verMismatch,
             ),
-            _hairline(scheme),
+            _hairline(),
             _barPairRow(
               scheme,
               label: l10n.benchmarkMultiCore,
@@ -338,7 +338,7 @@ class _BenchmarkComparePageState extends State<BenchmarkComparePage> {
             ),
             UIs.height7,
             for (var i = 0; i < keys.length; i++) ...[
-              if (i > 0) _hairline(scheme),
+              if (i > 0) _hairline(),
               _barPairRow(
                 scheme,
                 label: '${keys[i].$1} · ${keys[i].$2}',
@@ -354,7 +354,6 @@ class _BenchmarkComparePageState extends State<BenchmarkComparePage> {
   }
 
   Widget _buildSystemCompare(YabsResult rA, YabsResult rB) {
-    final scheme = Theme.of(context).colorScheme;
     final rows = <(String, String, String)>[
       ('CPU', rA.cpu.model, rB.cpu.model),
       (
@@ -385,7 +384,7 @@ class _BenchmarkComparePageState extends State<BenchmarkComparePage> {
             Text(libL10n.system, style: UIs.text15Bold),
             UIs.height7,
             for (var i = 0; i < rows.length; i++) ...[
-              if (i > 0) _hairline(scheme),
+              if (i > 0) _hairline(),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Row(
@@ -548,10 +547,10 @@ class _BenchmarkComparePageState extends State<BenchmarkComparePage> {
     );
   }
 
-  Widget _hairline(ColorScheme scheme) => Divider(
-    height: 1,
-    thickness: 1,
-    color: scheme.outlineVariant.withValues(alpha: 0.35),
+  Widget _hairline() => Divider(
+    height: Hairline.thickness,
+    thickness: Hairline.thickness,
+    color: Hairline.color(context),
   );
 
   Future<void> _pickSlot({required bool isA}) async {
