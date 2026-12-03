@@ -382,5 +382,35 @@ void main() {
       );
       await socket.done;
     });
+
+    test('hostname containing auth in ProxyCommand stderr remains retryable transport error', () async {
+      final dir = await Directory.systemTemp.createTemp('iul_proxy_host_auth_');
+      addTearDown(() => dir.delete(recursive: true));
+      final errFile = File('${dir.path}/proxy.err');
+      await errFile.writeAsString(
+        'ssh: Could not resolve hostname auth.bastion.example: Name or service not known\n',
+      );
+
+      var closed = false;
+      final socket = IulProxySocket.forTesting(
+        errFile: errFile,
+        read: (_, {Duration timeout = Duration.zero}) => null,
+        tryWrite: (_, bytes) => bytes.length,
+        exitCode: (_) => closed ? 255 : null,
+        closeSession: (_) => closed = true,
+      );
+
+      Object? caught;
+      try {
+        await socket.ready;
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught, isA<SSHErr>());
+      final sshErr = caught! as SSHErr;
+      expect(sshErr.type, SSHErrType.connect);
+      expect(sshErr.retryable, isTrue);
+      expect(isJumpFailoverError(sshErr), isTrue);
+    });
   });
 }

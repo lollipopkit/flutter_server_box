@@ -30,12 +30,24 @@ class RemoteBackupPasswordMissing implements Exception {
 }
 
 final _authFailurePattern = RegExp(
-  r'\b(auth|authc|authn|authz|authenticat\w*|authoriz\w*|unauthenticat\w*|unauthoriz\w*)\b'
-  r'|permission denied|access denied|sshauth\w*',
+  r'permission denied'
+  r'|access denied'
+  r'|too many authentication failures'
+  r'|no more authentication methods'
+  r'|\b(?:proxy\s+)?authenticat(?:ion|ed)\s+(?:failed|failure|error|required|rejected|refused|denied)'
+  r'|\bauthoriz(?:ation|ed)\s+(?:failed|failure|error|required|rejected|refused|denied)'
+  r'|\bauth\s+(?:failed|failure|error|required|rejected|refused|denied)'
+  r'|\b(?:failed|unable)\s+to\s+(?:authenticate|authorize)\b'
+  r'|\b(?:unauthenticated|unauthorized|not authenticated|not authorized)\b'
+  r'|\b(?:invalid|bad)\s+credentials\b'
+  r'|\blogin\s+failed\b',
 );
 
-/// Whether unstructured external diagnostic text (such as `ProxyCommand`
-/// stderr or untyped third-party errors) indicates an authentication failure.
+/// Whether unstructured external CLI stderr (such as `ProxyCommand` output
+/// without a structured status code) reports an authentication failure.
+///
+/// Matches specific failure phrases rather than isolated words like `auth` so
+/// hostnames such as `auth.bastion.example` remain transport failures.
 bool isAuthFailureMessage(String text) =>
     _authFailurePattern.hasMatch(text.toLowerCase());
 

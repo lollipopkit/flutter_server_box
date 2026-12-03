@@ -672,34 +672,14 @@ bool isJumpFailoverError(Object error) {
     }
     return true;
   }
-  if (error is TimeoutException ||
+  return error is TimeoutException ||
       error is SocketException ||
       error is SSHHandshakeError ||
       error is SSHChannelOpenError ||
-      error is MuxError) {
-    return true;
-  }
-  // Fallback for untyped errors from external libraries or raw strings.
-  final errStr = error.toString().toLowerCase();
-  if (isAuthFailureMessage(errStr)) {
-    return false;
-  }
-  return errStr.contains('timed out') ||
-      errStr.contains('timeout') ||
-      errStr.contains('connection refused') ||
-      errStr.contains('connection reset') ||
-      errStr.contains('connection closed') ||
-      errStr.contains('no route to host') ||
-      errStr.contains('host unreachable') ||
-      errStr.contains('network unreachable') ||
-      errStr.contains('network is unreachable') ||
-      errStr.contains('socketexception') ||
-      errStr.contains('failed host lookup') ||
-      errStr.contains('forwardlocal') ||
-      errStr.contains('channel open failed') ||
-      errStr.contains('maxsessions') ||
-      (errStr.contains('too many') && errStr.contains('session')) ||
-      (errStr.contains('session') && errStr.contains('failed'));
+      error is SSHKeepAliveError ||
+      error is SSHStateError ||
+      error is MuxError ||
+      error is ProcessException;
 }
 
 Future<void> ensureKnownHostKey(

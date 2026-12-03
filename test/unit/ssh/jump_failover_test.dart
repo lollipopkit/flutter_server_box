@@ -9,9 +9,29 @@ import 'package:server_box/data/model/app/error.dart';
 void main() {
   group('Jump failover errors', () {
     test('network and non-auth proxy CONNECT errors can fail over', () {
-      expect(isJumpFailoverError('Connection refused'), isTrue);
-      expect(isJumpFailoverError('SocketException: timed out'), isTrue);
-      expect(isJumpFailoverError('forwardLocal failed'), isTrue);
+      expect(
+        isJumpFailoverError(const SocketException('Connection refused')),
+        isTrue,
+      );
+      expect(isJumpFailoverError(TimeoutException('timed out')), isTrue);
+      expect(
+        isJumpFailoverError(SSHChannelOpenError(2, 'forwardLocal failed')),
+        isTrue,
+      );
+      expect(
+        isJumpFailoverError(SSHKeepAliveError('keep-alive failed')),
+        isTrue,
+      );
+      expect(
+        isJumpFailoverError(
+          SSHStateError('Connection closed while waiting for channel open'),
+        ),
+        isTrue,
+      );
+      expect(
+        isJumpFailoverError(const ProcessException('ssh', [])),
+        isTrue,
+      );
       expect(
         isJumpFailoverError(
           SSHErr(
@@ -122,12 +142,12 @@ void main() {
       );
     });
 
-    test('auth, host key, and non-retryable config errors do not fail over', () {
+    test('auth, host key, untyped, and non-retryable config errors do not fail over', () {
+      expect(isJumpFailoverError('Connection refused'), isFalse);
       expect(isJumpFailoverError('Authentication failed'), isFalse);
       expect(isJumpFailoverError('Too many authentication failures'), isFalse);
-      expect(isJumpFailoverError('User rejected new SSH host key'), isFalse);
-      expect(isJumpFailoverError('Permission denied'), isFalse);
-      expect(isJumpFailoverError('Access denied'), isFalse);
+      expect(isJumpFailoverError(SSHHostkeyError('host key rejected')), isFalse);
+      expect(isJumpFailoverError(Exception('Permission denied')), isFalse);
       expect(
         isJumpFailoverError(
           SSHErr(
@@ -258,6 +278,38 @@ void main() {
         ),
       ]) {
         expect(isProxyDenialError(err), isFalse, reason: '$err');
+      }
+    });
+  });
+
+  group('isAuthFailureMessage', () {
+    test('matches explicit authentication failure statements', () {
+      for (final msg in const [
+        'Permission denied (publickey).',
+        'Authentication failed',
+        'Too many authentication failures',
+        'No more authentication methods to try',
+        'Access denied',
+        'HTTP/1.1 401 Unauthorized',
+        'user is not authenticated',
+        'Proxy authentication required',
+        'cloudflared: failed to authenticate',
+        'invalid credentials',
+      ]) {
+        expect(isAuthFailureMessage(msg), isTrue, reason: msg);
+      }
+    });
+
+    test('does not match isolated auth tokens in hostnames or non-auth text', () {
+      for (final msg in const [
+        'ssh: Could not resolve hostname auth.bastion.example: Name or service not known',
+        'connect to host auth.example.com port 22: Connection refused',
+        'nc: connect to auth-proxy.internal failed',
+        'HTTP/1.1 503 Non-Authoritative Service Unavailable',
+        'HTTP/1.1 500 Bad Authority',
+        'authz.service.local: Connection timed out',
+      ]) {
+        expect(isAuthFailureMessage(msg), isFalse, reason: msg);
       }
     });
   });
