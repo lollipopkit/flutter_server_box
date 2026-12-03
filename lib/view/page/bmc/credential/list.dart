@@ -22,22 +22,19 @@ class BmcCredentialsListPage extends ConsumerWidget {
 
     return Scaffold(
       body: SafeArea(
+        bottom: false,
         child: creds.isEmpty
             ? Center(child: Text(libL10n.empty))
             : PageColumns(
+                bottomInset: MediaQuery.paddingOf(context).bottom + 72,
                 children: [
                   for (final cred in creds) _buildItem(context, ref, cred),
                 ],
               ),
       ),
-      floatingActionButton: SafeArea(
-        top: false,
-        left: false,
-        right: false,
-        child: FloatingActionButton(
-          onPressed: () => BmcCredentialEditPage.route.go(context),
-          child: const Icon(Icons.add),
-        ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => BmcCredentialEditPage.route.go(context),
+        child: const Icon(Icons.add),
       ),
     );
   }

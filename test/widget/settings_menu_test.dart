@@ -126,12 +126,18 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     required double width,
+    double height = 900,
+    FakeViewPadding? padding,
     bool reduceMotion = false,
     ThemeData? theme,
     bool rail = true,
   }) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = Size(width, 900);
+    tester.view.physicalSize = Size(width, height);
+    if (padding != null) {
+      tester.view.padding = padding;
+      tester.view.viewPadding = padding;
+    }
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
@@ -1303,6 +1309,101 @@ void main() {
           reason: '${section.name} nodeId ${section.nodeId} missing from tree',
         );
       }
+    },
+  );
+
+  testWidgets(
+    'credentials FABs clear the floating settings tabs and open on tap (#2050)',
+    (tester) async {
+      await pump(
+        tester,
+        width: 400,
+        padding: const FakeViewPadding(bottom: 34),
+      );
+      await tester.tap(menuRow(l10n.settingsCredentials));
+      await settle(tester, 20);
+
+      final tabsTop = tester.getTopLeft(find.byKey(settingsTabsKey)).dy;
+      final fab = find.byType(FloatingActionButton);
+      expect(fab, findsOneWidget);
+      final fabBottom = tester.getBottomRight(fab).dy;
+      expect(fabBottom, lessThan(tabsTop));
+      // Outer SafeArea already cleared the 34px bottom inset, so the gap above
+      // the pill stays at kSettingsTabsMargin + kFloatingActionButtonMargin
+      // (~28px) instead of double-counting the home indicator.
+      expect(tabsTop - fabBottom, lessThan(40));
+
+      await tester.tap(fab);
+      await settle(tester, 20);
+      expect(find.text(l10n.sshKeyGenerate), findsOneWidget);
+      expect(find.text(libL10n.import), findsOneWidget);
+
+      // Dismiss sheet and verify sibling tabs with FABs also clear the bar.
+      Navigator.of(tester.element(find.text(l10n.sshKeyGenerate))).pop();
+      await settle(tester, 20);
+
+      for (final tab in [l10n.sshProxies, l10n.bmcAccounts]) {
+        await tester.ensureVisible(tabRow(tab));
+        await settle(tester, 10);
+        await tester.tap(tabRow(tab));
+        await settle(tester, 20);
+        final currentFab = find.byType(FloatingActionButton);
+        expect(currentFab, findsOneWidget);
+        expect(
+          tester.getBottomRight(currentFab).dy,
+          lessThan(tester.getTopLeft(find.byKey(settingsTabsKey)).dy),
+          reason: '$tab FAB must clear the floating SettingsTabs bar',
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    'narrow landscape SettingsTabs lets side taps pass through and FAB opens',
+    (tester) async {
+      await pump(tester, width: 700, height: 400);
+      await tester.scrollUntilVisible(
+        menuRow(l10n.settingsCredentials),
+        150,
+        scrollable: find
+            .descendant(
+              of: find.byKey(settingsMenuKey),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.ensureVisible(menuRow(l10n.settingsCredentials));
+      await settle(tester, 5);
+      await tester.tap(menuRow(l10n.settingsCredentials));
+      await settle(tester, 20);
+
+      final pillRect = tester.getRect(find.byKey(settingsTabsKey));
+      final scroll = find.descendant(
+        of: find.byType(EdgeFadeScroll),
+        matching: find.byType(SingleChildScrollView),
+      );
+      expect(scroll, findsOneWidget);
+      expect(tester.getSize(scroll).width, lessThan(700));
+      expect(tester.getSize(scroll).width, closeTo(pillRect.width + 24, 1));
+
+      // Hit-tests beside the pill at the bar's vertical center must not be
+      // swallowed by SettingsTabs's scroll view.
+      final scrollRender = tester.renderObject(scroll);
+      for (final x in [12.0, 700.0 - 12.0]) {
+        final result = tester.hitTestOnBinding(Offset(x, pillRect.center.dy));
+        expect(
+          result.path.any((entry) => identical(entry.target, scrollRender)),
+          isFalse,
+          reason: 'side tap at x=$x must pass through past SettingsTabs',
+        );
+      }
+
+      final fab = find.byType(FloatingActionButton);
+      expect(fab, findsOneWidget);
+      expect(tester.getBottomRight(fab).dy, lessThan(pillRect.top));
+      await tester.tap(fab);
+      await settle(tester, 20);
+      expect(find.text(l10n.sshKeyGenerate), findsOneWidget);
     },
   );
 }

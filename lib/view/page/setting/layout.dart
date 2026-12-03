@@ -458,6 +458,11 @@ extension _SettingsLayout on _SettingsPageState {
             padding: mediaQuery.padding.copyWith(
               bottom: mediaQuery.padding.bottom + space,
             ),
+            // Nested Scaffolds strip `padding` from `floatingActionButton` and
+            // position the FAB from `viewPadding.bottom`, so keep both aligned.
+            viewPadding: mediaQuery.viewPadding.copyWith(
+              bottom: mediaQuery.padding.bottom + space,
+            ),
           ),
           child: content,
         ),

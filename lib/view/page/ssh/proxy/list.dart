@@ -19,22 +19,19 @@ class SshProxiesListPage extends ConsumerWidget {
 
     return Scaffold(
       body: SafeArea(
+        bottom: false,
         child: proxies.isEmpty
             ? Center(child: Text(libL10n.empty))
             : PageColumns(
+                bottomInset: MediaQuery.paddingOf(context).bottom + 72,
                 children: [
                   for (final proxy in proxies) _buildItem(context, ref, proxy),
                 ],
               ),
       ),
-      floatingActionButton: SafeArea(
-        top: false,
-        left: false,
-        right: false,
-        child: FloatingActionButton(
-          onPressed: () => SshProxyEditPage.route.go(context),
-          child: const Icon(Icons.add),
-        ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => SshProxyEditPage.route.go(context),
+        child: const Icon(Icons.add),
       ),
     );
   }

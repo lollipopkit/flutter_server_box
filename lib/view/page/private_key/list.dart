@@ -24,15 +24,10 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SafeArea(child: _buildBody()),
-      floatingActionButton: SafeArea(
-        top: false,
-        left: false,
-        right: false,
-        child: FloatingActionButton(
-          onPressed: _onTapAdd,
-          child: const Icon(Icons.add),
-        ),
+      body: SafeArea(bottom: false, child: _buildBody()),
+      floatingActionButton: FloatingActionButton(
+        onPressed: _onTapAdd,
+        child: const Icon(Icons.add),
       ),
     );
   }
@@ -46,7 +41,10 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
     }
 
     final children = pkis.map(_buildKeyItem).toList();
-    return PageColumns(children: children);
+    return PageColumns(
+      bottomInset: MediaQuery.paddingOf(context).bottom + 72,
+      children: children,
+    );
   }
 
   Widget _buildKeyItem(PrivateKeyInfo item) {
