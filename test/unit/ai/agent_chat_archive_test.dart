@@ -281,6 +281,7 @@ void main() {
     test('a chat that lands before the failure stays, and the failure says so', () async {
       final stored = <String, ChatMeta>{};
       final sessions = <String, ({List<Map<String, Object?>> entries, String? tip})>{};
+      final originTrace = StackTrace.fromString('session-write-origin');
       var calls = 0;
 
       Object? caught;
@@ -295,7 +296,12 @@ void main() {
           putMeta: (m) => stored[m.id] = m,
           importSession: (id, entries, {tip}) async {
             calls++;
-            if (calls == 2) throw StateError('session write failed');
+            if (calls == 2) {
+              Error.throwWithStackTrace(
+                StateError('session write failed'),
+                originTrace,
+              );
+            }
             sessions[id] = (entries: entries, tip: tip);
             return (added: entries.length, orphans: <String>{});
           },
@@ -310,6 +316,7 @@ void main() {
       expect(e.imported, 1);
       expect(e.skipped, 0);
       expect(e.cause, isA<StateError>());
+      expect(e.stackTrace, same(originTrace));
       // The chat that landed stays written, session and metadata both.
       expect(stored.containsKey('first'), isTrue);
       expect(sessions.containsKey('first'), isTrue);

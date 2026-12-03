@@ -463,21 +463,25 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
           child: Text(message),
           actions: [Btn.ok()],
         );
-      } on AgentChatImportPartial catch (e, s) {
+      } on AgentChatImportPartial catch (e) {
         // What landed before the failure stays written — each chat's rollback
         // is its own — so the error says how far the import got rather than
         // leaving the counts to be re-derived by importing again (which skips
         // what landed).
-        Loggers.app.warning('Import Agent chats', e.cause, s);
+        Loggers.app.warning('Import Agent chats', e.cause, e.stackTrace);
         if (!mounted) return;
+        final summary = context.l10n.agentImportResult(e.imported, e.skipped);
         await context.showSheet(
           title: context.l10n.agentImport,
-          child: Text(
-            '${context.l10n.agentImportResult(e.imported, e.skipped)}\n'
-            '${e.cause}',
-            style: UIs.text13,
-          ),
-          actions: [Btn.ok()],
+          child: SelectableText('$summary\n${e.cause}'),
+          actions: [
+            TextButton(
+              onPressed: () =>
+                  Pfs.copy('$summary\n${e.cause}\n${e.stackTrace}'),
+              child: Text(libL10n.copy),
+            ),
+            Btn.ok(),
+          ],
         );
       } catch (e, s) {
         Loggers.app.warning('Import Agent chats', e, s);

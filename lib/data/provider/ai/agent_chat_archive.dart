@@ -10,7 +10,12 @@ import 'package:server_box/data/provider/ai/agent_scope.dart';
 /// leaving the user to find out by re-importing (which skips what landed,
 /// making every count after that a mystery).
 final class AgentChatImportPartial implements Exception {
-  const AgentChatImportPartial(this.imported, this.skipped, this.cause);
+  const AgentChatImportPartial(
+    this.imported,
+    this.skipped,
+    this.cause,
+    this.stackTrace,
+  );
 
   /// Chats written and published before the one that failed.
   final int imported;
@@ -20,6 +25,9 @@ final class AgentChatImportPartial implements Exception {
 
   /// The failure the chat that did not land threw.
   final Object cause;
+
+  /// The stack trace from [cause], before this wrapper was thrown.
+  final StackTrace stackTrace;
 
   @override
   String toString() => 'AgentChatImportPartial(imported: $imported, '
@@ -256,7 +264,7 @@ abstract final class AgentChatArchive {
         }
         writeMeta(meta);
         imported++;
-      } catch (e) {
+      } catch (e, s) {
         try {
           await removeSession(meta.id);
         } catch (_) {}
@@ -264,7 +272,7 @@ abstract final class AgentChatArchive {
         // Something had: it stays written, and the caller says how far the
         // import got instead of leaving the counts to be re-derived.
         if (imported == 0 && decided.skipped.isEmpty) rethrow;
-        throw AgentChatImportPartial(imported, decided.skipped.length, e);
+        throw AgentChatImportPartial(imported, decided.skipped.length, e, s);
       }
     }
     return (imported: imported, skipped: decided.skipped.length);
