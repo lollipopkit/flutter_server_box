@@ -5,13 +5,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:server_box/core/sync/sync.dart';
 import 'package:server_box/data/model/app/tag_entry.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/status/card_item.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/snippet.dart';
 import 'package:server_box/data/provider/uptimer/uptimer.dart';
 import 'package:server_box/data/store/bmc_target.dart';
+import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/setting.dart';
+import 'package:server_box/data/store/snippet.dart';
 import 'package:server_box/data/store/stores.dart';
 
 /// Which entity collection a tag registry governs.
@@ -126,6 +129,15 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
   };
 
   bool get _hasSettingStore => getIt.isRegistered<SettingStore>();
+  bool get _hasServerStore => getIt.isRegistered<ServerStore>();
+  bool get _hasBmcTargetStore => getIt.isRegistered<BmcTargetStore>();
+  bool get _hasSnippetStore => getIt.isRegistered<SnippetStore>();
+  bool get _hasLocalDbStore =>
+      _hasSettingStore ||
+      switch (scope) {
+        TagScope.server => _hasServerStore || _hasBmcTargetStore,
+        TagScope.snippet => _hasSnippetStore,
+      };
 
   @override
   TagRegistryState build() {
@@ -179,28 +191,36 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
   Set<String> _watchUsedTags() {
     switch (scope) {
       case TagScope.server:
-        final serverTags = ref.watch(serversProvider.select((s) => s.tags));
-        final bmcTags = getIt.isRegistered<BmcTargetStore>()
+        final serverTags = _hasServerStore
+            ? ref.watch(serversProvider.select((s) => s.tags))
+            : const <String>{};
+        final bmcTags = _hasBmcTargetStore
             ? ref.watch(bmcTargetsProvider.select((s) => s.tags))
             : const <String>{};
         final uptimerTags = ref.watch(uptimerProvider.select((s) => s.tags));
         return {...serverTags, ...bmcTags, ...uptimerTags};
       case TagScope.snippet:
-        return ref.watch(snippetProvider.select((s) => s.tags));
+        return _hasSnippetStore
+            ? ref.watch(snippetProvider.select((s) => s.tags))
+            : const <String>{};
     }
   }
 
   Set<String> _readUsedTags() {
     switch (scope) {
       case TagScope.server:
-        final serverTags = ref.read(serversProvider).tags;
-        final bmcTags = getIt.isRegistered<BmcTargetStore>()
+        final serverTags = _hasServerStore
+            ? ref.read(serversProvider).tags
+            : const <String>{};
+        final bmcTags = _hasBmcTargetStore
             ? ref.read(bmcTargetsProvider).tags
             : const <String>{};
         final uptimerTags = ref.read(uptimerProvider).tags;
         return {...serverTags, ...bmcTags, ...uptimerTags};
       case TagScope.snippet:
-        return ref.read(snippetProvider).tags;
+        return _hasSnippetStore
+            ? ref.read(snippetProvider).tags
+            : const <String>{};
     }
   }
 
@@ -379,23 +399,33 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
       // observes an intermediate state without `lastRename`.
       final event = (from: from, to: to, seq: ++_renameSeq);
       final prevRename = _lastRename;
-      try {
-        SqliteStore.transact(() {
-          switch (scope) {
-            case TagScope.server:
+      void commitLocalRename() {
+        switch (scope) {
+          case TagScope.server:
+            if (_hasServerStore) {
               Stores.server.renameTag(from, to);
-              if (getIt.isRegistered<BmcTargetStore>()) {
-                Stores.bmcTarget.renameTag(from, to);
-              }
-            case TagScope.snippet:
+            }
+            if (_hasBmcTargetStore) {
+              Stores.bmcTarget.renameTag(from, to);
+            }
+          case TagScope.snippet:
+            if (_hasSnippetStore) {
               Stores.snippet.renameTag(from, to);
-          }
-          _lastRename = event;
-          _writeEntries(next, markUserEdit: true);
-          if (scope == TagScope.server && _hasSettingStore) {
-            Stores.setting.renamePerTagServerPrefs(from, to);
-          }
-        });
+            }
+        }
+        _lastRename = event;
+        _writeEntries(next, markUserEdit: true);
+        if (scope == TagScope.server && _hasSettingStore) {
+          Stores.setting.renamePerTagServerPrefs(from, to);
+        }
+      }
+
+      try {
+        if (_hasLocalDbStore) {
+          SqliteStore.transact(commitLocalRename);
+        } else {
+          commitLocalRename();
+        }
       } catch (_) {
         _lastRename = prevRename;
         rethrow;
@@ -403,16 +433,20 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
 
       switch (scope) {
         case TagScope.server:
-          unawaited(
-            ref
-                .read(serversProvider.notifier)
-                .reload(refreshConnections: false),
-          );
-          if (getIt.isRegistered<BmcTargetStore>()) {
+          if (_hasServerStore) {
+            unawaited(
+              ref
+                  .read(serversProvider.notifier)
+                  .reload(refreshConnections: false),
+            );
+          }
+          if (_hasBmcTargetStore) {
             ref.read(bmcTargetsProvider.notifier).reload();
           }
         case TagScope.snippet:
-          ref.read(snippetProvider.notifier).reload();
+          if (_hasSnippetStore) {
+            ref.read(snippetProvider.notifier).reload();
+          }
       }
 
       final updated = state.copyWith(entries: next, lastRename: event);
@@ -449,34 +483,48 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
           if (e.name != name) e,
       ];
 
-      SqliteStore.transact(() {
+      void commitLocalDelete() {
         switch (scope) {
           case TagScope.server:
-            Stores.server.removeTag(name);
-            if (getIt.isRegistered<BmcTargetStore>()) {
+            if (_hasServerStore) {
+              Stores.server.removeTag(name);
+            }
+            if (_hasBmcTargetStore) {
               Stores.bmcTarget.removeTag(name);
             }
           case TagScope.snippet:
-            Stores.snippet.removeTag(name);
+            if (_hasSnippetStore) {
+              Stores.snippet.removeTag(name);
+            }
         }
         _writeEntries(next, markUserEdit: true);
         if (scope == TagScope.server && _hasSettingStore) {
           Stores.setting.removePerTagServerPrefs(name);
         }
-      });
+      }
+
+      if (_hasLocalDbStore) {
+        SqliteStore.transact(commitLocalDelete);
+      } else {
+        commitLocalDelete();
+      }
 
       switch (scope) {
         case TagScope.server:
-          unawaited(
-            ref
-                .read(serversProvider.notifier)
-                .reload(refreshConnections: false),
-          );
-          if (getIt.isRegistered<BmcTargetStore>()) {
+          if (_hasServerStore) {
+            unawaited(
+              ref
+                  .read(serversProvider.notifier)
+                  .reload(refreshConnections: false),
+            );
+          }
+          if (_hasBmcTargetStore) {
             ref.read(bmcTargetsProvider.notifier).reload();
           }
         case TagScope.snippet:
-          ref.read(snippetProvider.notifier).reload();
+          if (_hasSnippetStore) {
+            ref.read(snippetProvider.notifier).reload();
+          }
       }
 
       final updated = state.copyWith(entries: next);
@@ -491,9 +539,14 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
 
   List<int> _uptimerIdsForTag(String tag) {
     final uptimer = ref.read(uptimerProvider);
+    final ids = <int>{...uptimer.monitors.keys, ...uptimer.configs.keys};
     return [
-      for (final m in uptimer.monitors.values)
-        if (m.groupName == tag) m.id,
+      for (final id in ids)
+        if ((uptimer.configs.containsKey(id)
+                ? uptimer.configs[id]!.groupName
+                : uptimer.monitors[id]?.groupName) ==
+            tag)
+          id,
     ];
   }
 }
@@ -604,7 +657,9 @@ final tagUsageCountsProvider = Provider.family<TagUsageCounts, TagScope>((
 
   switch (scope) {
     case TagScope.server:
-      final servers = ref.watch(serversProvider).servers;
+      final servers = getIt.isRegistered<ServerStore>()
+          ? ref.watch(serversProvider).servers
+          : const <String, Spi>{};
       for (final spi in servers.values) {
         countItem(spi.tags);
       }
@@ -620,8 +675,10 @@ final tagUsageCountsProvider = Provider.family<TagUsageCounts, TagScope>((
         countItem(g == null || g.isEmpty ? null : [g]);
       }
     case TagScope.snippet:
-      for (final s in ref.watch(snippetProvider).snippets) {
-        countItem(s.tags);
+      if (getIt.isRegistered<SnippetStore>()) {
+        for (final s in ref.watch(snippetProvider).snippets) {
+          countItem(s.tags);
+        }
       }
   }
 
@@ -630,7 +687,9 @@ final tagUsageCountsProvider = Provider.family<TagUsageCounts, TagScope>((
 
 /// Live item counts per [StatusCardKind] on the Status tab.
 final statusKindCountsProvider = Provider<Map<StatusCardKind, int>>((ref) {
-  final servers = ref.watch(serversProvider).servers;
+  final servers = getIt.isRegistered<ServerStore>()
+      ? ref.watch(serversProvider).servers
+      : const <String, Spi>{};
   final bmcCount = getIt.isRegistered<BmcTargetStore>()
       ? ref.watch(bmcTargetsProvider).standalone(servers.keys.toSet()).length
       : 0;

@@ -14,6 +14,8 @@ import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/sort.dart';
 import 'package:server_box/data/provider/snippet.dart';
 import 'package:server_box/data/provider/tag_registry.dart';
+import 'package:server_box/data/provider/uptimer/client.dart';
+import 'package:server_box/data/provider/uptimer/uptimer.dart';
 import 'package:server_box/data/store/bmc_target.dart';
 import 'package:server_box/data/store/connection_stats.dart';
 import 'package:server_box/data/store/private_key.dart';
@@ -354,6 +356,125 @@ void main() {
         StatusCardKind.bmc: 1,
         StatusCardKind.uptimer: 0,
       });
+    });
+
+    test('renameTag uses saved Uptimer configs when monitor cards retain stale group after failed refresh', () async {
+      final user = ValueNotifier<LkcUser?>(
+        LkcUser(
+          id: 'u1',
+          name: 'Tester',
+          group: 'user',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+      );
+      addTearDown(user.dispose);
+
+      var failNextPageRefresh = false;
+      var assignedGroup = 'oldGroup';
+      final assignCalls = <({List<int> ids, String? group})>[];
+
+      Map<String, dynamic> monitorCardJson(String group) => {
+        'id': 1,
+        'name': 'API',
+        'type': 'http',
+        'display_url': 'https://api.example.com',
+        'group_name': group,
+        'is_public': false,
+        'status': 'up',
+        'last_checked_at': 1700000000,
+        'last_latency_ms': 20,
+        'heartbeats': const <Map<String, dynamic>>[],
+        'uptime_30d': const {'total_sec': 1, 'downtime_sec': 0, 'unknown_sec': 0},
+        'uptime_days': const <Map<String, dynamic>>[],
+      };
+
+      Map<String, dynamic> monitorConfigJson(String group) => {
+        'id': 1,
+        'name': 'API',
+        'type': 'http',
+        'target': 'https://api.example.com',
+        'group_name': group,
+        'interval_sec': 60,
+        'grace_sec': 0,
+        'timeout_ms': 10000,
+        'is_active': true,
+        'show_on_status_page': false,
+        'status': 'up',
+      };
+
+      final api = UptimerApi(
+        call: (method, path, {query, body}) async {
+          if (method == 'GET' && path == '/api/v1/me/page') {
+            if (failNextPageRefresh) {
+              failNextPageRefresh = false;
+              throw const LkcException(status: 500, message: 'refresh failed');
+            }
+            return {
+              'generated_at': 1700000000,
+              'overall_status': 'operational',
+              'monitors': [monitorCardJson(assignedGroup)],
+              'active_incidents': const <Map<String, dynamic>>[],
+              'active_maintenances': const <Map<String, dynamic>>[],
+            };
+          }
+          if (method == 'GET' && path == '/api/v1/me/monitors') {
+            return {
+              'monitors': [monitorConfigJson(assignedGroup)],
+            };
+          }
+          if (method == 'PATCH' && path == '/api/v1/me/monitors/1') {
+            final map = (body as Map).cast<String, dynamic>();
+            assignedGroup = (map['group_name'] as String?) ?? '';
+            return {'monitor': monitorConfigJson(assignedGroup)};
+          }
+          if (method == 'POST' && path == '/api/v1/me/monitors/groups/assign') {
+            final map = (body as Map).cast<String, dynamic>();
+            final ids = (map['monitor_ids'] as List).cast<int>();
+            final group = map['group_name'] as String?;
+            assignCalls.add((ids: ids, group: group));
+            assignedGroup = group ?? '';
+            return {};
+          }
+          return {};
+        },
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          uptimerAuthSourceProvider.overrideWithValue((
+            enabled: true,
+            user: user,
+          )),
+          uptimerApiProvider.overrideWithValue(api),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Initial load: both card and config have 'oldGroup'.
+      await container.read(uptimerProvider.notifier).refresh(force: true);
+      await container.read(uptimerProvider.notifier).loadConfigs(force: true);
+      expect(container.read(uptimerProvider).monitors[1]?.groupName, 'oldGroup');
+
+      // Save updates config to 'savedGroup', while post-save page refresh fails
+      // leaving the card stale on 'oldGroup'.
+      failNextPageRefresh = true;
+      await container.read(uptimerProvider.notifier).updateMonitor(1, {
+        'group_name': 'savedGroup',
+      });
+      expect(container.read(uptimerProvider).configs[1]?.groupName, 'savedGroup');
+      expect(container.read(uptimerProvider).monitors[1]?.groupName, 'oldGroup');
+
+      final tagNotifier = container.read(
+        tagRegistryProvider(TagScope.server).notifier,
+      );
+      tagNotifier.ensureRegistered(const ['savedGroup']);
+
+      // Renaming 'savedGroup' -> 'renamedGroup' must include monitor #1 from configs.
+      expect(await tagNotifier.renameTag('savedGroup', 'renamedGroup'), isTrue);
+      expect(assignCalls, hasLength(1));
+      expect(assignCalls.single.ids, [1]);
+      expect(assignCalls.single.group, 'renamedGroup');
     });
   });
 
