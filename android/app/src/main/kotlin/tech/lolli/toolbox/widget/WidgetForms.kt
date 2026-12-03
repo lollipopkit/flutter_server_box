@@ -1,6 +1,7 @@
 package tech.lolli.toolbox.widget
 
 import kotlin.math.max
+import kotlin.math.min
 
 /** Which layout a widget gets. */
 enum class WidgetForm {
@@ -33,6 +34,8 @@ class WidgetContent(
     val meterValues: List<String>,
     /** The one-row widget's side lines ("Memory 61%"). */
     val side: List<String>,
+    /** Server name shown in `widget_tiny`'s left column (capped at 120dp). */
+    val name: String = "",
 )
 
 /**
@@ -47,8 +50,14 @@ class WidgetContent(
  * clipping. Keep the numbers in step with the layouts.
  */
 object WidgetForms {
-    /** A line of text takes about this much more than its size. */
-    private const val LINE = 1.2f
+    /**
+     * Conservative line-height multipliers (with `includeFontPadding="false"`
+     * and `elegantTextHeight="false"`): CJK / OEM sans-serif glyphs (e.g.
+     * NotoSansCJK, OppoSans) sit taller than Latin metrics, and even display
+     * digits exceed 1.0x due to ascent+descent.
+     */
+    private const val LINE = 1.35f
+    private const val HERO_LINE = 1.25f
 
     /** The smallest trend worth drawing, in dp. */
     private const val MIN_CHART_W = 100f
@@ -56,15 +65,18 @@ object WidgetForms {
     private const val MIN_SECOND_CHART_H = 64f
 
     fun formFor(widthDp: Float, heightDp: Float, fontScale: Float, content: WidgetContent): WidgetForm {
-        fun fits(stacked: Boolean, extraHeight: Float): Boolean {
+        fun fitsMedium(stacked: Boolean): Boolean {
             val n = Needs(fontScale, content, stacked)
-            return widthDp >= n.mediumWidth && heightDp >= n.mediumHeight + extraHeight
+            return widthDp >= n.mediumWidth && heightDp >= n.mediumHeight
+        }
+        fun fitsLarge(stacked: Boolean): Boolean {
+            val n = Needs(fontScale, content, stacked)
+            return widthDp >= n.mediumWidth && heightDp >= n.largeHeight
         }
         val n = Needs(fontScale, content, stacked = false)
-        val secondTrend = n.secondFixed + MIN_SECOND_CHART_H
         return when {
-            fits(false, secondTrend) || fits(true, secondTrend) -> WidgetForm.LARGE
-            fits(false, 0f) || fits(true, 0f) -> WidgetForm.MEDIUM
+            fitsLarge(false) || fitsLarge(true) -> WidgetForm.LARGE
+            fitsMedium(false) || fitsMedium(true) -> WidgetForm.MEDIUM
             widthDp >= n.smallWidth && heightDp >= n.smallHeight -> WidgetForm.SMALL
             else -> WidgetForm.TINY
         }
@@ -77,6 +89,15 @@ object WidgetForms {
      */
     fun metersStacked(widthDp: Float, fontScale: Float, content: WidgetContent): Boolean =
         widthDp < Needs(fontScale, content, stacked = false).mediumWidth
+
+    /**
+     * Maximum width in dp for `hero_caption` in `widget_medium` / `widget_large`,
+     * leaving at least [MIN_CHART_W] for the trend beside it.
+     */
+    fun heroCaptionMaxWidth(widthDp: Float, fontScale: Float, content: WidgetContent): Float {
+        val n = Needs(fontScale, content, stacked = false)
+        return (widthDp - 32f - 14f - MIN_CHART_W).coerceAtLeast(n.heroWidth)
+    }
 
     /** What a one-row widget shows beside its reading. */
     enum class TinyCaption { NONE, LABEL, FULL }
@@ -98,28 +119,32 @@ object WidgetForms {
     /** The leading trend's box in dp, in `widget_medium` or `widget_large`. */
     fun heroChartBox(form: WidgetForm, widthDp: Float, heightDp: Float, fontScale: Float, content: WidgetContent): Pair<Float, Float> {
         val n = Needs(fontScale, content, metersStacked(widthDp, fontScale, content))
-        val w = widthDp - 32f - n.heroWidth - 14f
+        val maxCaptionW = heroCaptionMaxWidth(widthDp, fontScale, content)
+        val leftW = max(n.heroWidth, min(width(content.caption, 12f, fontScale), maxCaptionW))
+        val w = widthDp - 32f - leftW - 14f
         val body = heightDp - n.chrome
-        val row = if (form == WidgetForm.LARGE) (body - n.secondFixed) / 2f else body
-        return w.coerceAtLeast(24f) to (row - 12f).coerceAtLeast(16f)
+        val row = if (form == WidgetForm.LARGE) (body - 12f) / 2f else body
+        return w.coerceAtLeast(24f) to (row - 8f).coerceAtLeast(16f)
     }
 
     /** The second trend's box in dp, in `widget_large`. */
     fun secondChartBox(widthDp: Float, heightDp: Float, fontScale: Float, content: WidgetContent): Pair<Float, Float> {
         val n = Needs(fontScale, content, metersStacked(widthDp, fontScale, content))
         val body = heightDp - n.chrome
-        return (widthDp - 32f).coerceAtLeast(24f) to ((body - n.secondFixed) / 2f).coerceAtLeast(16f)
+        val slot = (body - 12f) / 2f
+        return (widthDp - 32f).coerceAtLeast(24f) to (slot - n.secondHeader).coerceAtLeast(16f)
     }
 
     /**
      * How wide [text] is at [sp], in dp: about half an em for Latin digits
-     * and letters, a whole one for CJK.
+     * and letters, a whole one for arrows (often full-width in CJK OEM fonts)
+     * and CJK glyphs.
      */
     fun width(text: String, sp: Float, fontScale: Float): Float =
         text.sumOf {
             when {
                 it.code in 0x2066..0x2069 -> 0.0 // bidi isolates, invisible
-                it.code >= 0x2E80 -> 1.0
+                it.code in 0x2190..0x21FF || it.code >= 0x2E80 -> 1.0
                 else -> 0.56
             }
         }.toFloat() * sp * fontScale
@@ -130,6 +155,7 @@ object WidgetForms {
      */
     private class Needs(val fontScale: Float, val content: WidgetContent, val stacked: Boolean) {
         fun line(sp: Float) = sp * fontScale * LINE
+        fun heroLine(sp: Float) = sp * fontScale * HERO_LINE
         fun w(text: String, sp: Float) = width(text, sp, fontScale)
         fun widest(texts: List<String>, sp: Float) = texts.maxOfOrNull { w(it, sp) } ?: 0f
 
@@ -143,31 +169,39 @@ object WidgetForms {
         private val meters = line(11f) + line(14f) * (meterValueLines.maxOfOrNull { it.size } ?: 1) + 4f + 5f
 
         /** Everything in `widget_medium` that is not the hero row. */
-        val chrome = 28f + header + 4f + meters
+        val chrome = 24f + header + 2f + meters
 
-        /** `widget_large`'s second trend, less its chart: margin, header, gap. */
-        val secondFixed = 12f + line(12f) + 6f
+        /** `widget_large`'s second trend header + gap above its chart. */
+        val secondHeader = line(12f) + 6f
 
-        val smallHeight = 28f + max(24f, line(13f)) + 40f * fontScale + 2f + line(12f) +
-            2 * (line(11f) + 3f + 5f)
-        val smallWidth = 28f + max(w(content.hero, 40f), w(content.label, 12f))
+        val smallHeight = 24f + max(24f, line(13f)) + heroLine(34f) + 2f + line(12f) +
+            6f + 2 * (line(11f) + 3f + 5f)
+        val smallWidth = 28f + max(w(content.hero, 34f), w(content.label, 12f))
 
-        // Hero column: 52sp without font padding, then its label (a longer
-        // caption is ellipsized); at least `widget_medium`'s minWidth.
-        val heroWidth = max(84f, max(w(content.hero, 52f), w(content.label, 12f)))
-        private val heroColumn = 52f * fontScale + 2f + line(12f)
+        // Hero column: 42sp without font padding, then its label (a longer
+        // caption is capped by `heroCaptionMaxWidth`); at least `widget_medium`'s minWidth.
+        val heroWidth = max(84f, max(w(content.hero, 42f), w(content.label, 12f)))
+        private val heroColumn = heroLine(42f) + 2f + line(12f)
 
-        val mediumHeight = chrome + max(heroColumn, MIN_CHART_H + 12f)
+        private val heroRowHeight = max(heroColumn, MIN_CHART_H + 8f)
+        private val secondRowHeight = secondHeader + MIN_SECOND_CHART_H
+
+        val mediumHeight = chrome + heroRowHeight
+
+        // Hero row and second trend container share height 1:1 (weight=1 each),
+        // separated by second's 12dp bottom margin, so both must fit half the
+        // remaining body height.
+        val largeHeight = chrome + 12f + 2f * max(heroRowHeight, secondRowHeight)
 
         // The hero beside a trend, and three meters side by side.
         private val meterWidth = max(widest(content.meterLabels, 11f), widest(meterValueLines.flatten(), 14f))
-        val mediumWidth = max(32f + heroWidth + 14f + MIN_CHART_W, 32f + 3 * meterWidth + 2 * 14f)
+        val mediumWidth = max(32f + heroWidth + 14f + MIN_CHART_W, 32f + 3 * meterWidth + 2 * 12f)
 
-
-        // Name or the reading and its caption on the left, the side lines on
-        // the right (`widget_tiny`).
-        val tinyLeft = 32f + w(content.hero, 28f) + 6f + w(content.label, 12f)
-        val tinyCaptionWidth = 32f + w(content.hero, 28f) + 6f + w(content.caption, 12f)
+        // Name (7dp dot + 5dp gap + capped 120dp name) or the reading and its
+        // caption on the left, the side lines on the right (`widget_tiny`).
+        private val tinyName = if (content.name.isEmpty()) 0f else 12f + min(120f, w(content.name, 12f))
+        val tinyLeft = 32f + max(tinyName, w(content.hero, 28f) + 6f + w(content.label, 12f))
+        val tinyCaptionWidth = 32f + max(tinyName, w(content.hero, 28f) + 6f + w(content.caption, 12f))
         val tinySide = 12f + widest(content.side, 12f)
     }
 }

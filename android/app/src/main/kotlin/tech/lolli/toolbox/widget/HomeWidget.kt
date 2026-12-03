@@ -108,7 +108,7 @@ abstract class HomeWidget : AppWidgetProvider() {
         private const val KEY_PREVIEW_STAMP = "stamp"
 
         /** The size the picker's preview is drawn at: a 4x2 on a phone. */
-        private val PREVIEW_SIZE = SizeF(340f, 180f)
+        private val PREVIEW_SIZE = SizeF(360f, 200f)
 
         /**
          * The launcher picker's preview (Android 15+), drawn by the same code
@@ -122,7 +122,8 @@ abstract class HomeWidget : AppWidgetProvider() {
             // The install, not the version: the system drops generated previews
             // on every package update, a reinstall of the same version included.
             val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
-            val stamp = "$installed/${context.resources.configuration.locales.toLanguageTags()}"
+            val cfg = context.resources.configuration
+            val stamp = "$installed/${cfg.locales.toLanguageTags()}/${cfg.fontScale}"
             val key = "$KEY_PREVIEW_STAMP/${StatusWidget::class.java.simpleName}"
             if (prefs.getString(key, null) == stamp) return
             val ok = try {
@@ -360,6 +361,7 @@ abstract class HomeWidget : AppWidgetProvider() {
             meterLabels = others.map { context.getString(it.labelRes) },
             meterValues = others.map { valueText(it, data, long = false) },
             side = others.take(2).map { inline(context, it, data) },
+            name = data.reading.name,
         )
         val form = WidgetForms.formFor(size.width, size.height, fontScale, content)
         val views = RemoteViews(context.packageName, form.layout)
@@ -390,8 +392,12 @@ abstract class HomeWidget : AppWidgetProvider() {
                 bindStat(context, views, 2, metered[1], data)
             }
             WidgetForm.MEDIUM, WidgetForm.LARGE -> {
+                val maxCaptionDp = WidgetForms.heroCaptionMaxWidth(size.width, fontScale, content)
+                views.setInt(R.id.hero_caption, "setMaxWidth", (maxCaptionDp * density).roundToInt())
                 val stacked = WidgetForms.metersStacked(size.width, fontScale, content)
-                others.forEachIndexed { i, m -> bindStat(context, views, i + 1, m, data, stacked) }
+                others.forEachIndexed { i, m ->
+                    bindStat(context, views, i + 1, m, data, stacked, constrainLines = true)
+                }
                 val (w, h) = WidgetForms.heroChartBox(form, size.width, size.height, fontScale, content)
                 setChart(views, R.id.hero_chart, hero, data, w, h, density, chartPixels)
                 if (form == WidgetForm.LARGE) {
@@ -415,6 +421,7 @@ abstract class HomeWidget : AppWidgetProvider() {
         metric: WidgetMetric,
         data: Data,
         stacked: Boolean = false,
+        constrainLines: Boolean = false,
     ) {
         val (label, value, bar, warn) = when (index) {
             1 -> StatIds(R.id.s1_label, R.id.s1_value, R.id.s1_bar, R.id.s1_bar_warn)
@@ -423,6 +430,9 @@ abstract class HomeWidget : AppWidgetProvider() {
         }
         views.setTextViewText(label, context.getString(metric.labelRes))
         val text = valueText(metric, data, long = false)
+        if (constrainLines) {
+            views.setInt(value, "setMaxLines", if (stacked) 2 else 1)
+        }
         views.setTextViewText(value, if (stacked) text.replace(' ', '\n') else text)
         if (!metric.isPercent) {
             views.setViewVisibility(bar, View.GONE)

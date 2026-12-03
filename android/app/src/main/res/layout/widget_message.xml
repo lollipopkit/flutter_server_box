@@ -8,7 +8,10 @@
     android:background="@drawable/widget_background"
     android:gravity="center_vertical"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:paddingStart="16dp"
+    android:paddingTop="12dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="12dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -32,6 +35,8 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:fontFamily="google-sans-medium"
+            android:elegantTextHeight="false"
+            android:includeFontPadding="false"
             android:singleLine="true"
             android:textColor="@color/widgetOnSurface"
             android:textSize="14sp" />
@@ -53,6 +58,8 @@
         android:layout_marginTop="6dp"
         android:ellipsize="end"
         android:fontFamily="google-sans-text"
+        android:elegantTextHeight="false"
+        android:includeFontPadding="false"
         android:lineSpacingMultiplier="1.15"
         android:maxLines="3"
         android:textColor="@color/widgetOnSurfaceVariant"
