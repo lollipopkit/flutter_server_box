@@ -2,6 +2,9 @@ import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/uptimer/uptimer.dart';
 
+/// Category of a [StatusCardItem], used for type filtering on the Status tab.
+enum StatusCardKind { server, bmc, uptimer }
+
 /// One entry rendered on the Status tab grid, search, grouping, sorting, and
 /// bulk selection.
 ///
@@ -9,6 +12,9 @@ import 'package:server_box/data/model/uptimer/uptimer.dart';
 /// card types (e.g. uptime probes) does not bloat `Spi` or host-only features.
 sealed class StatusCardItem {
   const StatusCardItem();
+
+  /// Category this card belongs to.
+  StatusCardKind get kind;
 
   /// Stable, type-namespaced key used for widget keys, selection, and
   /// per-card UI preferences (`srv:<id>`, `bmc:<id>`, ...).
@@ -33,6 +39,9 @@ final class ServerCardItem extends StatusCardItem {
   final Spi spi;
 
   static String keyOf(String id) => 'srv:$id';
+
+  @override
+  StatusCardKind get kind => StatusCardKind.server;
 
   @override
   String get cardKey => keyOf(spi.id);
@@ -65,6 +74,9 @@ final class BmcCardItem extends StatusCardItem {
   static String keyOf(String id) => 'bmc:$id';
 
   @override
+  StatusCardKind get kind => StatusCardKind.bmc;
+
+  @override
   String get cardKey => keyOf(target.id);
 
   @override
@@ -94,6 +106,9 @@ final class UptimerCardItem extends StatusCardItem {
   final UptimerMonitorCard monitor;
 
   static String keyOf(int id) => 'up:$id';
+
+  @override
+  StatusCardKind get kind => StatusCardKind.uptimer;
 
   @override
   String get cardKey => keyOf(monitor.id);

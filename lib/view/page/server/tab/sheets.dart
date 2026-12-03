@@ -31,56 +31,19 @@ extension _Sheets on _ServerPageState {
     );
   }
 
-  /// How to order the list, and whether to cut it into sections.
-  ///
-  /// The default is the arrangement from the settings, so this starts as a
-  /// view of what the user already decided rather than as a decision it takes
-  /// from them.
-  ///
-  /// The two are in one sheet and are not one choice: an order is which
-  /// machine comes first, and grouping is which machines are read together.
-  /// So picking an order closes the sheet — it is the question that was asked
-  /// — and the switch under them does not, because it is a second question
-  /// that has only now become visible.
-  Future<void> _showSortSheet() async {
-    final tag = _tag.value;
-    await showRowsSheet<void>(
-      context,
-      rows: (ctx) => [
-        ...serverSortRows(ctx, tag, _sortVersion.notify),
-        const Divider(height: 1),
-        StatefulBuilder(
-          builder: (_, setSheetState) {
-            final on = ServerListGrouping.of(tag) == ServerListGrouping.tag;
-            return SwitchListTile(
-              secondary: const Icon(MingCute.hashtag_line),
-              title: Text(l10n.groupByTag),
-              // What it is for, where it is turned on: the sections are cut by
-              // the tags a machine carries, which is a thing set in the
-              // server's own editor and not here.
-              subtitle: Text(l10n.groupByTagTip, style: UIs.text11Grey),
-              value: on,
-              onChanged: (next) {
-                ServerListGrouping.put(
-                  tag,
-                  next ? ServerListGrouping.tag : ServerListGrouping.none,
-                );
-                setSheetState(() {});
-                _sortVersion.notify();
-              },
-            );
-          },
-        ),
-      ],
-    );
-  }
-
-  /// Where tags come from is a server's editor, and nothing on this tab
-  /// says so — see [showTagSheet].
-  Future<void> _showTagSheet(List<String> tags) => showTagSheet(
+  /// How to order the list.
+  Future<void> _showSortSheet() => showRowsSheet<void>(
     context,
-    tags: tags,
+    rows: (ctx) => serverSortRows(ctx, _tag.value, _sortVersion.notify),
+  );
+
+  /// Opens the live tag & category filter sheet with a direct entry to Manage tags.
+  Future<void> _showTagSheet({bool includeKinds = true}) => showManagedTagSheet(
+    context,
+    scope: TagScope.server,
     current: _tag.value,
+    kinds: includeKinds ? _kinds : null,
+    showGroupByTag: includeKinds,
     onPick: (tag) => _tag.value = tag,
     emptyTip: l10n.tagsEmptyTip,
   );

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:choice/choice.dart';
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
@@ -41,6 +42,7 @@ import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/ssh_proxy.dart';
+import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/res/url.dart';
 import 'package:server_box/data/store/bmc_target.dart';
 import 'package:server_box/data/store/entity_store.dart';
@@ -53,6 +55,7 @@ import 'package:server_box/view/page/ssh/proxy/edit.dart';
 import 'package:server_box/view/widget/cert_sheet.dart';
 import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/ssh_discovery/view.dart';
+import 'package:server_box/view/widget/tag_manager_sheet.dart';
 
 part 'actions.dart';
 part 'widget.dart';
@@ -273,11 +276,6 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
   final _env = <String, String>{}.vn;
 
   final _tags = <String>{}.vn;
-
-  /// Tag renames made in the tag editor, from the old name to the new one,
-  /// carried out across every server by `_applyTagRenames` when this page is
-  /// saved. See `_onRenameTag`.
-  final _pendingTagRenames = <String, String>{};
   final _systemType = ValueNotifier<SystemType?>(null);
   final _disabledCmdTypes = <String>{}.vn;
   final _hasStoredSudoPassword = ValueNotifier<bool?>(null);
@@ -423,10 +421,12 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
     // notifier as well as by this method, and a `ref.watch` reached on the
     // notifier's path is one made outside a build.
     final servers = ref.watch(serversProvider);
+    ref.listen(tagRegistryProvider(TagScope.server), _onTagRegistryChanged);
+    final tagRegistry = ref.watch(tagRegistryProvider(TagScope.server));
     final proxies = ref.watch(sshProxyProvider).proxies;
     final tagTile = TagTile(
       tags: _tags,
-      allTags: servers.tags,
+      allTags: tagRegistry.allNameSet,
       onEdit: _onEditTags,
     ).cardx;
     // Here for the same reason as the tags: the group is rebuilt by notifiers.

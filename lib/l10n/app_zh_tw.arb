@@ -507,7 +507,7 @@
   "benchmarkUpstream": "由 Yet Another Bench Script ({version}) 提供",
   "benchmarkPhaseStarting": "正在啟動",
   "benchmarkNoOutputYet": "暫時沒有輸出。YABS 在輸出第一行前會先檢查能否連線至 google.com 和 icanhazip.com；如果網路封鎖其中任一網站，可能需要等待數分鐘。",
-  "tagsEmptyTip": "尚無標籤。編輯伺服器時新增標籤，就會顯示在這裡。",
+  "tagsEmptyTip": "尚無標籤，可在此新增或在編輯伺服器時新增。",
   "benchmarkNoServers": "請先新增伺服器，再執行效能測試。",
   "schemaTooNewTitle": "這些資料比目前 App 新",
   "schemaTooNewBody": "這些資料由較新版本的 ServerBox 寫入（儲存版本 v{stored}）。目前版本最高支援 v{supported}，資料未被更動。",
@@ -2187,5 +2187,17 @@
   "aboutAcknowledgements": "致謝",
   "aboutContributors": "貢獻者",
   "aboutParticipants": "參與者",
-  "aboutMapData": "地圖資料"
+  "aboutMapData": "地圖資料",
+  "tagManage": "管理標籤",
+  "tagHidden": "已隱藏",
+  "tagDuplicate": "標籤已存在",
+  "tagHideInstead": "僅隱藏",
+  "tagDeleteInUseTip": "將從 {count} 個項目中移除 #{tag}，不會刪除項目本身。",
+  "tagDeleteUnusedTip": "目前沒有項目使用 #{tag}。若後續仍需重複使用，可改為關閉開關隱藏。",
+  "tagHiddenToast": "已隱藏 #{tag}",
+  "tagEnabledToast": "已啟用 #{tag}",
+  "tagBuiltIn": "內建",
+  "tagEmptyState": "#{tag} 下暫無項目",
+  "tagDeleteHiddenTip": "目前沒有項目使用 #{tag}。",
+  "tagAllHidden": "所有標籤均已隱藏"
 }

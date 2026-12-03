@@ -16,6 +16,7 @@ import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/snippet.dart';
+import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/container/container.dart';
 import 'package:server_box/view/page/firewall/firewall.dart';
@@ -482,9 +483,16 @@ void runServerFunc(
           Toast.show(libL10n.empty);
           return;
         }
+        final snippetRegistry = ref.read(tagRegistryProvider(TagScope.snippet));
+        final visibleTags = <String>{
+          for (final t in snippetRegistry.enabledNames)
+            if (snippetState.tags.contains(t)) t,
+          for (final t in snippetState.tags)
+            if (snippetRegistry.isEnabled(t)) t,
+        };
         final snippets = await context.showPickWithTagSheet<Snippet>(
           title: libL10n.snippet,
-          tags: snippetState.tags.vn,
+          tags: visibleTags.vn,
           itemsBuilder: (e) {
             if (e == TagSwitcher.kDefaultTag) {
               return snippetState.snippets;

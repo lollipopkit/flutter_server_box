@@ -1,12 +1,18 @@
+import 'dart:async';
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/utils/tag_group.dart';
+import 'package:server_box/data/model/app/tag_entry.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/provider/snippet.dart';
+import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/view/page/snippet/edit.dart';
 import 'package:server_box/view/widget/pane_settings.dart';
+import 'package:server_box/view/widget/tag_manager_sheet.dart';
 import 'package:server_box/view/widget/tag_switcher.dart';
 
 class SnippetListPage extends ConsumerStatefulWidget {
@@ -41,10 +47,26 @@ class _SnippetListPageState extends ConsumerState<SnippetListPage>
     _search.dispose();
   }
 
+  void _onTagRegistryChanged(TagRegistryState? prev, TagRegistryState next) {
+    final rename = next.lastRename;
+    if (rename != null &&
+        rename != prev?.lastRename &&
+        _tag.value == rename.from) {
+      _tag.value = next.resolveFilter(rename.to);
+      return;
+    }
+    final resolved = next.resolveFilter(_tag.value);
+    if (resolved != _tag.value) {
+      _tag.value = resolved;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    ref.listen(tagRegistryProvider(TagScope.snippet), _onTagRegistryChanged);
     final snippets = ref.watch(snippetProvider).snippets;
+    final tagRegistry = ref.watch(tagRegistryProvider(TagScope.snippet));
     final editing = switch (_editing) {
       final String name => snippets.firstWhereOrNull((e) => e.name == name),
       _ => null,
@@ -76,23 +98,26 @@ class _SnippetListPageState extends ConsumerState<SnippetListPage>
           detailBuilder: (_) => _editing == null
               ? const EmptyPane(icon: Icons.code_outlined)
               : SnippetEditPage(args: SnippetEditPageArgs(snippet: editing)),
-          listBuilder: (_, split) => _buildScaffold(snippets, tag, split),
+          listBuilder: (_, split) =>
+              _buildScaffold(snippets, tagRegistry, tag, split),
         );
       });
     });
   }
 
-  Widget _buildScaffold(List<Snippet> snippets, String tag, bool split) {
-    final snippetState = ref.watch(snippetProvider);
-
+  Widget _buildScaffold(
+    List<Snippet> snippets,
+    TagRegistryState tagRegistry,
+    String tag,
+    bool split,
+  ) {
     return ListenBuilder(
       listenable: _search,
       builder: () {
         final needle = _search.needle;
         final filtered = [
           for (final snippet in snippets)
-            if (tag == TagSwitcher.kDefaultTag ||
-                (snippet.tags?.contains(tag) ?? false))
+            if (matchesTagFilter(tag, snippet.tags))
               // The script and the note as well as the name: a snippet is
               // often remembered by the command in it rather than by whatever
               // it was called when it was saved.
@@ -105,15 +130,21 @@ class _SnippetListPageState extends ConsumerState<SnippetListPage>
 
         return Scaffold(
           appBar: _SnippetBar(
-            tags: snippetState.tags.vn,
+            registry: tagRegistry,
             onTagChanged: (tag) => _tag.value = tag,
-            initTag: _tag.value,
+            initTag: tag,
             search: _search,
             split: split,
             onSearch: _search.start,
             onAdd: () => _edit(null, split),
           ),
-          body: _buildSnippetList(filtered, split, searching: needle.isNotEmpty),
+          body: _buildSnippetList(
+            filtered,
+            tagRegistry,
+            tag,
+            split,
+            searching: needle.isNotEmpty,
+          ),
         );
       },
     );
@@ -134,6 +165,8 @@ class _SnippetListPageState extends ConsumerState<SnippetListPage>
 
   Widget _buildSnippetList(
     List<Snippet> filtered,
+    TagRegistryState tagRegistry,
+    String tag,
     bool split, {
     required bool searching,
   }) {
@@ -141,6 +174,18 @@ class _SnippetListPageState extends ConsumerState<SnippetListPage>
     // nothing under it used to draw an empty grid rather than say it was
     // empty.
     if (filtered.isEmpty) {
+      if (!searching && !isAllTagFilter(tag)) {
+        final ungrouped = isUngroupedTagFilter(tag);
+        return EmptyPane(
+          icon: ungrouped ? Icons.label_off_outlined : MingCute.hashtag_line,
+          title: ungrouped ? l10n.ungrouped : '#$tag',
+          label: ungrouped ? libL10n.empty : l10n.tagEmptyState(tag),
+          action: Btn.text(
+            text: libL10n.clear,
+            onTap: () => _tag.value = TagSwitcher.kDefaultTag,
+          ),
+        );
+      }
       return EmptyPane(
         icon: searching ? Icons.search_off : Icons.code_outlined,
         label: searching ? _search.needle : null,
@@ -160,7 +205,11 @@ class _SnippetListPageState extends ConsumerState<SnippetListPage>
         // server rail leaves it.
         padding: const EdgeInsets.only(top: 4, bottom: 77),
         children: [
-          for (final group in groupByTag(filtered, (e) => e.tags)) ...[
+          for (final group in groupByTag(
+            filtered,
+            (e) => e.tags,
+            tagOrder: tagRegistry.allNames,
+          )) ...[
             if (group.label case final label?) SideBarSection(label),
             for (final snippet in group.items)
               SideBarTile(
@@ -206,7 +255,7 @@ class _SnippetListPageState extends ConsumerState<SnippetListPage>
 /// which no other pane has one of — and which only existed beside a pane, so on
 /// a phone there was no way to search at all.
 final class _SnippetBar extends StatelessWidget implements PreferredSizeWidget {
-  final ValueNotifier<Set<String>> tags;
+  final TagRegistryState registry;
   final String initTag;
   final void Function(String) onTagChanged;
   final VoidCallback onSearch;
@@ -221,7 +270,7 @@ final class _SnippetBar extends StatelessWidget implements PreferredSizeWidget {
   final InlineSearchController search;
 
   const _SnippetBar({
-    required this.tags,
+    required this.registry,
     required this.initTag,
     required this.onTagChanged,
     required this.onSearch,
@@ -232,33 +281,34 @@ final class _SnippetBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    final enabled = registry.enabledNames;
     if (!split) {
-      return ListenableBuilder(
-        listenable: tags,
-        builder: (context, _) {
-          final all = tags.value.toList();
-          return SwitcherBar(
-            search: search,
-            switcher: tagSwitcherLabel(
-              tags: all,
+      return SwitcherBar(
+        search: search,
+        switcher: tagSwitcherLabel(
+          tags: enabled,
+          current: initTag,
+          onTap: () => unawaited(
+            showManagedTagSheet(
+              context,
+              scope: TagScope.snippet,
               current: initTag,
-              onTap: all.isEmpty
-                  ? null
-                  : () => showTagSheet(
-                      context,
-                      tags: all,
-                      current: initTag,
-                      onPick: onTagChanged,
-                    ),
+              onPick: onTagChanged,
             ),
-            actions: [
-              BarAction(icon: Icons.search, label: libL10n.search, onTap: onSearch),
-              BarAction(icon: Icons.add, label: libL10n.add, onTap: onAdd),
-            ],
-          );
-        },
+          ),
+        ),
+        actions: [
+          BarAction(icon: Icons.search, label: libL10n.search, onTap: onSearch),
+          BarAction(icon: Icons.add, label: libL10n.add, onTap: onAdd),
+        ],
       );
     }
+    final showUngrouped = registry.hasUngroupedFilter;
+    final label = isAllTagFilter(initTag)
+        ? libL10n.tag
+        : isUngroupedTagFilter(initTag)
+        ? l10n.ungrouped
+        : '#$initTag';
     // Beside the editor: the head of the column, as every other tab's list
     // has — the same row of buttons, centred, and the field it becomes.
     return WindowControlsInset(
@@ -266,29 +316,41 @@ final class _SnippetBar extends StatelessWidget implements PreferredSizeWidget {
       child: SideBarActions(
         search: search,
         actions: [
-          BarAction.listen(
-            listenable: tags,
-            build: (context) => BarAction.menu(
-              icon: MingCute.hashtag_line,
-              label: initTag.isEmpty ? libL10n.tag : '#$initTag',
-              // On in the accent while it filters, as a toggle is.
-              color: initTag.isEmpty
-                  ? null
-                  : Theme.of(context).colorScheme.primary,
-              menu: () => [
+          BarAction.menu(
+            icon: isUngroupedTagFilter(initTag)
+                ? Icons.label_off_outlined
+                : MingCute.hashtag_line,
+            label: label,
+            // On in the accent while it filters, as a toggle is.
+            color: isAllTagFilter(initTag)
+                ? null
+                : Theme.of(context).colorScheme.primary,
+            menu: () => [
+              ContextMenuAction(
+                text: libL10n.all,
+                checked: isAllTagFilter(initTag),
+                onTap: () => onTagChanged(TagSwitcher.kDefaultTag),
+              ),
+              for (final tag in enabled)
                 ContextMenuAction(
-                  text: libL10n.all,
-                  checked: initTag.isEmpty,
-                  onTap: () => onTagChanged(TagSwitcher.kDefaultTag),
+                  text: tag,
+                  checked: tag == initTag,
+                  onTap: () => onTagChanged(tag),
                 ),
-                for (final tag in tags.value)
-                  ContextMenuAction(
-                    text: tag,
-                    checked: tag == initTag,
-                    onTap: () => onTagChanged(tag),
-                  ),
-              ],
-            ),
+              if (showUngrouped)
+                ContextMenuAction(
+                  text: l10n.ungrouped,
+                  checked: isUngroupedTagFilter(initTag),
+                  onTap: () => onTagChanged(kUngroupedTag),
+                ),
+              ContextMenuAction(
+                icon: Icons.tune_rounded,
+                text: l10n.tagManage,
+                onTap: () => unawaited(
+                  showTagManagerSheet(context, scope: TagScope.snippet),
+                ),
+              ),
+            ],
           ),
           BarAction(icon: Icons.search, label: libL10n.search, onTap: onSearch),
           // Beside search rather than floating over the list, which is where

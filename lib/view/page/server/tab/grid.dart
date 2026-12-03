@@ -22,8 +22,11 @@ extension _Grid on _ServerPageState {
     final textScale = _textScale;
     final folded = Stores.setting.collapseUIDefault.fetch();
 
+    final tagOrder = ref.watch(
+      tagRegistryProvider(TagScope.server).select((s) => s.allNames),
+    );
     final groups = ServerListGrouping.of(_tag.value) == ServerListGrouping.tag
-        ? groupByTag(filtered, (item) => item.tags)
+        ? groupByTag(filtered, (item) => item.tags, tagOrder: tagOrder)
         : null;
 
     final unfolded = ServerCardExpanded.reader;
@@ -428,8 +431,9 @@ extension _Grid on _ServerPageState {
     if (_heroId != null) return;
     final viewport = _lastGridViewport;
     if (viewport == null || _lastFiltered.isEmpty) return;
+    final tagOrder = ref.read(tagRegistryProvider(TagScope.server)).allNames;
     final groups = ServerListGrouping.of(_tag.value) == ServerListGrouping.tag
-        ? groupByTag(_lastFiltered, (item) => item.tags)
+        ? groupByTag(_lastFiltered, (item) => item.tags, tagOrder: tagOrder)
               .map((g) => g.items)
               .toList()
         : null;

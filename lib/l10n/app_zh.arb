@@ -527,7 +527,7 @@
   "benchmarkUpstream": "由 Yet Another Bench Script ({version}) 提供",
   "benchmarkPhaseStarting": "正在启动",
   "benchmarkNoOutputYet": "暂时没有输出。YABS 在输出第一行前会先检查能否访问 google.com 和 icanhazip.com；如果网络屏蔽其中任一站点，可能需要等待数分钟。",
-  "tagsEmptyTip": "还没有标签。编辑服务器时添加标签，它就会显示在这里。",
+  "tagsEmptyTip": "还没有标签，可在此新建或在编辑服务器时添加。",
   "benchmarkNoServers": "请先添加服务器，再运行性能测试。",
   "schemaTooNewTitle": "数据版本高于当前应用",
   "schemaTooNewBody": "当前本地数据由更高版本的 ServerBox 创建（存储格式 v{stored}），而本版本最高仅支持 v{supported}。现有数据完好无损。",
@@ -2200,5 +2200,17 @@
   "aboutAcknowledgements": "致谢",
   "aboutContributors": "贡献者",
   "aboutParticipants": "参与者",
-  "aboutMapData": "地图数据"
+  "aboutMapData": "地图数据",
+  "tagManage": "管理标签",
+  "tagHidden": "已隐藏",
+  "tagDuplicate": "标签已存在",
+  "tagHideInstead": "仅隐藏",
+  "tagDeleteInUseTip": "将从 {count} 个项目中移除 #{tag}，不会删除项目本身。",
+  "tagDeleteUnusedTip": "当前没有项目使用 #{tag}。若后续还需复用，可改为关闭开关隐藏。",
+  "tagHiddenToast": "已隐藏 #{tag}",
+  "tagEnabledToast": "已启用 #{tag}",
+  "tagBuiltIn": "内置",
+  "tagEmptyState": "#{tag} 下暂无项目",
+  "tagDeleteHiddenTip": "当前没有项目使用 #{tag}。",
+  "tagAllHidden": "所有标签均已隐藏"
 }

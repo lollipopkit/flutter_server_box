@@ -11,10 +11,12 @@ import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/provider/bmc/bmc_credential.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/server/all.dart';
+import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/view/page/bmc/common.dart';
 import 'package:server_box/view/page/bmc/credential/edit.dart';
 import 'package:server_box/view/widget/marked_title.dart';
 import 'package:server_box/view/widget/server_picker.dart';
+import 'package:server_box/view/widget/tag_manager_sheet.dart';
 
 /// Editor for a standalone or server-linked [BmcTarget].
 final class BmcTargetEditPage extends ConsumerStatefulWidget {
@@ -35,6 +37,7 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
   final _nameCtrl = TextEditingController();
   final _addrCtrl = TextEditingController();
   final _tags = ValueNotifier<Set<String>>({});
+  Set<String> _baselineTags = const {};
 
   String? _credId;
   String? _certSha256;
@@ -62,6 +65,7 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
       _certAddr = existing.certSha256 != null ? existing.addr.trim() : null;
       _serverId = existing.serverId;
       _tags.value = Set<String>.from(existing.tags ?? const []);
+      _baselineTags = Set<String>.from(_tags.value);
     } else {
       _serverId = widget.args?.serverId;
     }
@@ -79,6 +83,11 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
   Widget build(BuildContext context) {
     final creds = ref.watch(bmcCredentialProvider).creds;
     final servers = ref.watch(serversProvider).servers;
+    ref.listen(tagRegistryProvider(TagScope.server), (prev, next) {
+      syncTagSelectionOnRegistryChange(_tags, prev, next);
+      _baselineTags = applyTagRegistryChangeToSet(_baselineTags, prev, next);
+    });
+    final tagRegistry = ref.watch(tagRegistryProvider(TagScope.server));
     final currentCred = _credId == null
         ? null
         : creds.firstWhereOrNull((c) => c.id == _credId);
@@ -175,20 +184,10 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
                       : const Icon(Icons.chevron_right),
                   onTap: servers.isEmpty ? null : _pickServer,
                 ),
-                ValueListenableBuilder<Set<String>>(
-                  valueListenable: _tags,
-                  builder: (_, tags, _) => ListTile(
-                    leading: const Icon(Icons.tag),
-                    title: Text(libL10n.tag),
-                    subtitle: Text(
-                      tags.isEmpty ? libL10n.empty : tags.join(', '),
-                      style: UIs.text12Grey,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: _editTags,
-                  ),
+                TagTile(
+                  tags: _tags,
+                  allTags: tagRegistry.allNameSet,
+                  onEdit: (_) => _editTags(),
                 ),
               ],
             ),
@@ -295,23 +294,10 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
   }
 
   Future<void> _editTags() {
-    final all = {
-      ...ref.read(serversProvider).tags,
-      ...ref.read(bmcTargetsProvider).tags,
-    };
-    return showTagEditor(
+    return showManagedTagPicker(
       context,
+      scope: TagScope.server,
       tags: _tags,
-      allTags: all,
-      hint: l10n.tagNewHint,
-      listTitle: l10n.tagAllTags,
-      matchingTitle: l10n.tagMatching,
-      countLabel: l10n.tagOnThisServerFmt,
-      createLabel: (needle) =>
-          all.contains(needle) ? libL10n.add : l10n.tagCreateFmt(needle),
-      noteOf: (tag, selected, matching) => [
-        if (selected) l10n.tagOnThisServer,
-      ].join(),
     );
   }
 
@@ -328,10 +314,9 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
       final credChanged = _credId != existing.credId;
       final certChanged = _effectiveCertSha256 != existing.certSha256;
       final serverChanged = _serverId != existing.serverId;
-      final oldTags = Set<String>.from(existing.tags ?? const []);
       final tagsChanged =
-          _tags.value.length != oldTags.length ||
-          !_tags.value.containsAll(oldTags);
+          _tags.value.length != _baselineTags.length ||
+          !_tags.value.containsAll(_baselineTags);
 
       if (latest != null &&
           !addrChanged &&
@@ -383,6 +368,11 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
       } else {
         notifier.add(merged);
       }
+      if (finalTags != null && finalTags.isNotEmpty) {
+        ref
+            .read(tagRegistryProvider(TagScope.server).notifier)
+            .ensureRegistered(finalTags);
+      }
       context.pop(merged);
       return;
     }
@@ -416,6 +406,11 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
       tags: tags,
     );
     notifier.add(target);
+    if (tags != null && tags.isNotEmpty) {
+      ref
+          .read(tagRegistryProvider(TagScope.server).notifier)
+          .ensureRegistered(tags);
+    }
     context.pop(target);
   }
 

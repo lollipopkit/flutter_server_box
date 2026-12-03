@@ -142,6 +142,7 @@ class BmcTargetStore extends EntityStore<BmcTarget> {
 
   /// Renames a tag across every BMC target carrying it, stamping affected rows.
   void renameTag(String from, String to) {
+    if (from == to) return;
     SqliteStore.transact(() {
       final owners = db
           .select('SELECT target_id FROM bmc_target_tag WHERE tag = ?;', [from])
@@ -152,6 +153,22 @@ class BmcTargetStore extends EntityStore<BmcTarget> {
         'UPDATE OR REPLACE bmc_target_tag SET tag = ? WHERE tag = ?;',
         [to, from],
       );
+      for (final id in owners) {
+        synced.stamp(id);
+      }
+    });
+    invalidate();
+  }
+
+  /// Removes a tag from every BMC target carrying it, stamping affected rows.
+  void removeTag(String tag) {
+    SqliteStore.transact(() {
+      final owners = db
+          .select('SELECT target_id FROM bmc_target_tag WHERE tag = ?;', [tag])
+          .map((r) => r['target_id'] as String)
+          .toList();
+      if (owners.isEmpty) return;
+      db.execute('DELETE FROM bmc_target_tag WHERE tag = ?;', [tag]);
       for (final id in owners) {
         synced.stamp(id);
       }

@@ -12,6 +12,7 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/remote_desktop.dart';
 import 'package:server_box/data/provider/server/all.dart';
+import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/remote_desktop.dart' as ffi;
 import 'package:server_box/view/page/remote_desktop/pane_slide.dart';
@@ -95,7 +96,14 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
     final state = ref.watch(remoteDesktopSessionsProvider);
     final servers = ref.watch(serversProvider);
     final order = _sortPref.read().apply(servers.serverOrder, servers.servers);
-    final groups = groupByTag(order, (id) => servers.servers[id]?.tags);
+    final tagOrder = ref.watch(
+      tagRegistryProvider(TagScope.server).select((s) => s.allNames),
+    );
+    final groups = groupByTag(
+      order,
+      (id) => servers.servers[id]?.tags,
+      tagOrder: tagOrder,
+    );
     ref.listen(
       remoteDesktopServerRequestProvider,
       (_, _) => _drainServerRequest(),

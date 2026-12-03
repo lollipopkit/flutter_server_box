@@ -350,12 +350,21 @@ bool get _modifierHeld {
 extension _Utils on _ServerPageState {
   List<StatusCardItem> _filterItems(List<StatusCardItem> items) {
     final tag = _tag.value;
-    if (tag == TagSwitcher.kDefaultTag) return _filterItemsByQuery(items);
-
-    return _filterItemsByQuery([
-      for (final item in items)
-        if (item.tags.contains(tag)) item,
-    ]);
+    final kinds = _kinds.value;
+    var list = items;
+    if (kinds.isNotEmpty) {
+      list = [
+        for (final item in list)
+          if (kinds.contains(item.kind)) item,
+      ];
+    }
+    if (!isAllTagFilter(tag)) {
+      list = [
+        for (final item in list)
+          if (matchesTagFilter(tag, item.tags)) item,
+      ];
+    }
+    return _filterItemsByQuery(list);
   }
 
   List<StatusCardItem> _filterItemsByQuery(List<StatusCardItem> items) {
