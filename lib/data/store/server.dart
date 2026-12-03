@@ -261,6 +261,8 @@ class ServerStore extends EntityStore<Spi> {
               alterUrl: row['ssh_alter_url'] as String?,
               proxyId: (row['ssh_proxy_id'] as String?) ?? pendingProxyId,
               proxyCommand: row['ssh_proxy_command'] as String?,
+              tailcatAddress: row['ssh_tailcat_address'] as String?,
+              tailcatDerpMapUrl: row['ssh_tailcat_derp_map_url'] as String?,
               identityAgent: row['ssh_identity_agent'] as String?,
               forwardAgent: (row['ssh_forward_agent'] as int? ?? 0) == 1,
               controlPath: row['ssh_control_path'] as String?,
@@ -405,6 +407,8 @@ class ServerStore extends EntityStore<Spi> {
       'geo_lon',
       'disk_counts_network',
       'ssh_proxy_id',
+      'ssh_tailcat_address',
+      'ssh_tailcat_derp_map_url',
     ];
     upsert(columns, [
       item.id,
@@ -464,6 +468,8 @@ class ServerStore extends EntityStore<Spi> {
       (custom?.diskCountsNetwork ?? false) ? 1 : 0,
       // Populated in [writeLinks] once every referenced proxy exists.
       null,
+      ssh?.tailcatAddress,
+      ssh?.tailcatDerpMapUrl,
     ]);
 
     // Replaced wholesale rather than diffed: the record arrives as one object,

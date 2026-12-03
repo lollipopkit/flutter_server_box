@@ -97,14 +97,25 @@ const bmcServerColumns =
     '"bmc_cert_sha256" TEXT NULL, '
     '"bmc_cred_id" TEXT NULL REFERENCES bmc_credential (id) ON DELETE SET NULL, ';
 
-/// The column m046 added: last, where `ADD COLUMN` puts it too.
+/// The two columns m047 added: last, where `ADD COLUMN` puts them too.
+const sshTailcatColumns =
+    ', "ssh_tailcat_address" TEXT NULL, "ssh_tailcat_derp_map_url" TEXT NULL';
+
+/// `server` as it was before v48, asserted to have been found.
+String serverDdlBeforeSshTailcat(String fresh) {
+  expect(fresh, contains(sshTailcatColumns));
+  return fresh.replaceFirst(sshTailcatColumns, '');
+}
+
+/// The column m046 added: last at v47, where `ADD COLUMN` puts it too.
 const sshProxyIdColumn =
     ', "ssh_proxy_id" TEXT NULL REFERENCES ssh_proxy (id) ON DELETE SET NULL';
 
 /// `server` as it was before v47, asserted to have been found.
 String serverDdlBeforeSshProxy(String fresh) {
-  expect(fresh, contains(sshProxyIdColumn));
-  return fresh.replaceFirst(sshProxyIdColumn, '');
+  final before = serverDdlBeforeSshTailcat(fresh);
+  expect(before, contains(sshProxyIdColumn));
+  return before.replaceFirst(sshProxyIdColumn, '');
 }
 
 /// The four columns m045 added: last at v46, where `ADD COLUMN` puts them too.

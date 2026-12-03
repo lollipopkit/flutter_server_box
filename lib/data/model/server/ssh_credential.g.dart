@@ -28,6 +28,8 @@ SshCredential _$SshCredentialFromJson(Map<String, dynamic> json) =>
           .toList(),
       proxyId: json['proxyId'] as String?,
       proxyCommand: json['proxyCommand'] as String?,
+      tailcatAddress: json['tailcatAddress'] as String?,
+      tailcatDerpMapUrl: json['tailcatDerpMapUrl'] as String?,
       fileTransport:
           $enumDecodeNullable(
             _$SshFileTransportEnumMap,
@@ -63,6 +65,8 @@ Map<String, dynamic> _$SshCredentialToJson(SshCredential instance) =>
       'jumpIds': ?instance.jumpIds,
       'proxyId': ?instance.proxyId,
       'proxyCommand': ?instance.proxyCommand,
+      'tailcatAddress': ?instance.tailcatAddress,
+      'tailcatDerpMapUrl': ?instance.tailcatDerpMapUrl,
       'fileTransport': _$SshFileTransportEnumMap[instance.fileTransport]!,
       'allowLegacyAlgorithms': instance.allowLegacyAlgorithms,
       'moshEnabled': instance.moshEnabled,

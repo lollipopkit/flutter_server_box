@@ -4,6 +4,7 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:server_box/core/ssh/algorithms.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/proxy_socket.dart';
+import 'package:server_box/core/ssh/tailcat_socket.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -41,6 +42,13 @@ Future<HostKeyId?> probeHostKey(
             proxy: resolvedProxy,
             host: ssh.ip,
             port: ssh.port,
+            timeout: timeout,
+          )
+        : ssh.hasTailcat
+        ? await TailcatSocket.connect(
+            address: ssh.tailcatAddress!.trim(),
+            port: ssh.port,
+            derpMapUrl: ssh.tailcatDerpMapUrl?.trim(),
             timeout: timeout,
           )
         : await SSHSocket.connect(

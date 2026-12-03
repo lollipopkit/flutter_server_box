@@ -165,7 +165,11 @@ extension _Actions on _SshDiscoveryViewState {
     for (final MapEntry(:key, value: h) in selected.entries) {
       final ssh = h.server.ssh;
       if (h.via.isNotEmpty || ssh == null) continue;
-      if (ssh.proxyCommand != null || ssh.resolvedJumpIds.isNotEmpty) continue;
+      if (ssh.proxyCommand != null ||
+          ssh.resolvedJumpIds.isNotEmpty ||
+          ssh.hasTailcat) {
+        continue;
+      }
       direct[key] = ssh;
     }
     final known = loadKnownHostFingerprints();

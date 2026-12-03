@@ -17,6 +17,7 @@ import 'package:server_box/core/ssh/agent.dart';
 import 'package:server_box/core/ssh/control_master.dart';
 import 'package:server_box/core/ssh/jump_chain.dart';
 import 'package:server_box/core/ssh/mosh.dart';
+import 'package:server_box/core/ssh/tailcat_ffi.dart';
 import 'package:server_box/core/ssh_discovery/sources.dart';
 import 'package:server_box/core/ssh_discovery/ssh_config.dart';
 import 'package:server_box/core/utils/app_auth.dart';
@@ -68,7 +69,7 @@ enum ServerEditSection {
   pve,
 }
 
-enum _SshRouteMode { direct, jump, proxy, command }
+enum _SshRouteMode { direct, jump, proxy, command, tailcat }
 
 /// What a new server's form starts with, from outside the app. Nothing
 /// secret: see `AddServerLink`.
@@ -113,6 +114,8 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
   final _ipController = TextEditingController();
   final _altUrlController = TextEditingController();
   final _proxyCommandCtrl = TextEditingController();
+  final _tailcatAddressCtrl = TextEditingController();
+  final _tailcatDerpMapCtrl = TextEditingController();
   final _controlPathCtrl = TextEditingController();
   final _portController = TextEditingController();
   final _usernameController = TextEditingController();
@@ -306,6 +309,8 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
     _ipController.dispose();
     _altUrlController.dispose();
     _proxyCommandCtrl.dispose();
+    _tailcatAddressCtrl.dispose();
+    _tailcatDerpMapCtrl.dispose();
     _controlPathCtrl.dispose();
     _portController.dispose();
     _usernameController.dispose();

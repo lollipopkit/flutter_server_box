@@ -13199,6 +13199,42 @@ abstract class AppLocalizations {
   /// **'Command'**
   String get sshRouteCommand;
 
+  /// No description provided for @sshRouteTailcat.
+  ///
+  /// In en, this message translates to:
+  /// **'Tailcat'**
+  String get sshRouteTailcat;
+
+  /// No description provided for @tailcatAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Tailcat address'**
+  String get tailcatAddress;
+
+  /// No description provided for @tailcatDerpMapUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom DERP map URL'**
+  String get tailcatDerpMapUrl;
+
+  /// No description provided for @tailcatAddressInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid Tailcat address (expected tc...)'**
+  String get tailcatAddressInvalid;
+
+  /// No description provided for @tailcatDerpMapUrlInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid DERP map URL (expected http:// or https://)'**
+  String get tailcatDerpMapUrlInvalid;
+
+  /// No description provided for @tailcatConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'Tailcat cannot be used together with jump server, proxy, or ProxyCommand.'**
+  String get tailcatConflict;
+
   /// No description provided for @sshProxyConflict.
   ///
   /// In en, this message translates to:
