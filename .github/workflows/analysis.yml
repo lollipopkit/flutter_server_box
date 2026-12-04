@@ -772,15 +772,6 @@ jobs:
           distribution: "zulu"
           java-version: "21"
 
-      # The Gradle distribution, dependencies and build cache, which every run
-      # downloaded and built again. Saved from main only, like the others.
-      # `basic`: the MIT provider over `actions/cache`; the default is a
-      # proprietary library under its own terms.
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-        with:
-          cache-provider: basic
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-
       - uses: ./.github/actions/setup-flutter
 
       # `gradlew` is not checked in (`android/.gitignore`): Flutter writes it,

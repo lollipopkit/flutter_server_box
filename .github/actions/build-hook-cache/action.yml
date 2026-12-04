@@ -35,13 +35,15 @@ runs:
       working-directory: crates/sbm_ffi
       run: rustup toolchain install --profile minimal --no-self-update
 
-    # Key on the fl_tty gitlink recorded by the parent repo rather than fl_tty's
-    # internal directory layout, so submodule reorganizations (e.g. third_party/)
-    # cannot silently drop hook inputs from the cache key.
-    - name: Resolve fl_tty revision
-      id: fl-tty
+    # Key on the submodule revisions the parent repo records (`packages/`'s
+    # tree: every gitlink), not on their files: fl_tty, fl_lib and fl_pi_llm
+    # each build Rust or C in a hook of their own. Keyed on fl_tty's alone, a
+    # bump of the others kept the key, so main could not save what it built
+    # and every run built them again.
+    - name: Resolve submodule revisions
+      id: packages
       shell: bash
-      run: echo "sha=$(git rev-parse HEAD:packages/fl_tty)" >> "$GITHUB_OUTPUT"
+      run: echo "tree=$(git rev-parse HEAD:packages)" >> "$GITHUB_OUTPUT"
 
     # A partial match is safe to restore: hooks_runner re-runs a hook whose
     # inputs changed, and cargo then rebuilds only what its fingerprints say is
@@ -51,7 +53,7 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .dart_tool/hooks_runner
-        key: hooks-${{ runner.os }}-${{ runner.arch }}${{ inputs.key-suffix }}-${{ steps.fl-tty.outputs.sha }}-${{ hashFiles('pubspec.lock', 'Cargo.lock', 'crates/**', 'hook/**') }}
+        key: hooks-${{ runner.os }}-${{ runner.arch }}${{ inputs.key-suffix }}-${{ steps.packages.outputs.tree }}-${{ hashFiles('pubspec.lock', 'Cargo.lock', 'crates/**', 'hook/**') }}
         restore-keys: hooks-${{ runner.os }}-${{ runner.arch }}${{ inputs.key-suffix }}-
 
     # What the build reads after this point is what it used; see the prune
@@ -87,18 +89,19 @@ runs:
           exit 0
         fi
         echo "used: ${used[*]}"
-        prune() {
-          [[ " ${used[*]} " == *" $(basename "$1") "* ]] && return
-          echo "removing $1"
-          rm -rf "$1"
-        }
-        for dir in "$root"/*/*/; do
-          [[ "$dir" == "$root"/shared/* ]] || prune "$dir"
+        # A configuration is a hash some package has a directory of; what a
+        # hook keeps beside them under `shared/` (sqlite3's downloads) stays.
+        mapfile -t configs < <(find "$root" -mindepth 2 -maxdepth 2 -type d \
+          -not -path "$root/shared/*" -printf '%f\n' | sort -u)
+        for h in "${configs[@]}"; do
+          [[ " ${used[*]} " == *" $h "* ]] && continue
+          for dir in "$root"/*/"$h" "$root"/shared/*/build/"$h"; do
+            [[ -d "$dir" ]] || continue
+            echo "removing $dir"
+            rm -rf "$dir"
+          done
         done
-        for dir in "$root"/shared/*/build/*/; do
-          prune "$dir"
-        done
-        du -sh "$root" "$root"/shared/*/build/* 2>/dev/null | sort -h | tail -n 12
+        du -h -d 4 "$root" | sort -h | tail -n 15
 
     # A key that already exists is a warning, not a failure, so an exact hit
     # needs no check here.
@@ -107,4 +110,4 @@ runs:
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .dart_tool/hooks_runner
-        key: hooks-${{ runner.os }}-${{ runner.arch }}${{ inputs.key-suffix }}-${{ steps.fl-tty.outputs.sha }}-${{ hashFiles('pubspec.lock', 'Cargo.lock', 'crates/**', 'hook/**') }}
+        key: hooks-${{ runner.os }}-${{ runner.arch }}${{ inputs.key-suffix }}-${{ steps.packages.outputs.tree }}-${{ hashFiles('pubspec.lock', 'Cargo.lock', 'crates/**', 'hook/**') }}
