@@ -5125,7 +5125,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get termPaletteDark => '暗色调色板';
 
   @override
-  String get termPaletteTip => '控制终端文字、背景和 16 色 ANSI 颜色，不受主题包（.fsbt）影响。';
+  String get termPaletteTip =>
+      '支持导入 Windows Terminal、iTerm2 或 ServerBox JSON 调色板，不受主题包（.fsbt）影响。';
 
   @override
   String get termFollowAppBg => '跟随应用主题背景';
@@ -12594,7 +12595,8 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get termPaletteDark => '暗色調色盤';
 
   @override
-  String get termPaletteTip => '控制終端機文字、背景和 16 色 ANSI 顏色，不受主題包（.fsbt）影響。';
+  String get termPaletteTip =>
+      '支援匯入 Windows Terminal、iTerm2 或 ServerBox JSON 調色盤，不受主題包（.fsbt）影響。';
 
   @override
   String get termFollowAppBg => '跟隨應用主題背景';
