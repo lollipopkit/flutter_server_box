@@ -55,23 +55,41 @@ where
     ntex::forward_shutdown!(St, service);
 
     async fn call(&self, mut req: WebRequest<In>, ctx: Ctx<'_, Self, St>) -> Result<WebResponse, Self::Error> {
-        if !has_body(&req) {
+        let framing = classify_body(&req);
+        if matches!(framing, BodyFraming::Empty) {
             return ctx.call(&self.service, req).await;
         }
+        let can_drain = matches!(framing, BodyFraming::Drainable);
         let body = Rc::new(Body { payload: RefCell::new(req.take_payload()), ended: Cell::new(false) });
         req.set_payload(Payload::from_stream(Watched(body.clone())));
         let mut res = ctx.call(&self.service, req).await?;
-        if !body.ended.get() && !body.drain().await {
+        if !body.ended.get() && (!can_drain || !body.drain().await) {
             res.response_mut().head_mut().set_connection_type(ConnectionType::Close);
         }
         Ok(res)
     }
 }
 
-fn has_body<In>(req: &WebRequest<In>) -> bool {
+enum BodyFraming {
+    Empty,
+    Drainable,
+    Close,
+}
+
+fn classify_body<In>(req: &WebRequest<In>) -> BodyFraming {
     let headers = req.headers();
-    let length = headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
-    length.is_some_and(|n| n > 0) || headers.contains_key(header::TRANSFER_ENCODING)
+    let has_te = headers.contains_key(header::TRANSFER_ENCODING);
+    let mut cl = headers.get_all(header::CONTENT_LENGTH);
+    match (has_te, cl.next(), cl.next()) {
+        (false, None, None) => BodyFraming::Empty,
+        (true, None, None) => BodyFraming::Drainable,
+        (true, Some(_), _) | (_, _, Some(_)) => BodyFraming::Close,
+        (false, Some(value), None) => match value.to_str().ok().and_then(|s| s.trim().parse::<u64>().ok()) {
+            Some(0) => BodyFraming::Empty,
+            Some(n) if n <= MAX_DRAIN as u64 => BodyFraming::Drainable,
+            Some(_) | None => BodyFraming::Close,
+        },
+    }
 }
 
 /// The request's body, shared by the handler's reads and what is drained
