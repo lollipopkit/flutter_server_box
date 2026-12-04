@@ -3,7 +3,7 @@ title: Changelog
 description: What changed in each released version
 ---
 
-## v1.0.2017 — 2026-12-03
+## v1.0.2028 — 2026-12-04
 
 ### Added
 
@@ -21,7 +21,8 @@ description: What changed in each released version
   tags across servers and standalone BMCs, and filter the Status tab by category
   (All / Server / BMC).
 - **Agent conversation export, import and unified history:** export and import
-  Agent conversations and browse local history from one place.
+  Agent conversations (reporting progress if an import fails partway through)
+  and browse local history from one place.
 
 ### Changed
 
@@ -32,6 +33,13 @@ description: What changed in each released version
 
 ### Fixed
 
+- **Remote file editing conflict checks:** saving an edited remote file over
+  SFTP, SCP, symlinks or `sudo` now checks whether the file changed on the
+  server since it was opened, asks before overwriting, and preserves symlinks
+  and file permissions across saves.
+- **Expired OpenSSH password handling:** servers refusing non-interactive `exec`
+  because an account password has expired now direct you to a terminal to update
+  the password.
 - **Terminal and session close races:** typing as a Mosh, SSH, tmux or remote
   desktop session ends no longer raises spurious errors; two-finger drag scrolls
   terminal history; dictation rewriting committed text is no longer typed twice;
@@ -40,12 +48,15 @@ description: What changed in each released version
   sync reset flow and updated the WebDAV client.
 - **iOS local Linux on older Apple Silicon:** fixed `SIGILL` crashes on A9–A12
   devices when running SHA-512 or CRC32 instructions.
-- **Platform UI fixes:** prevented Android home-screen widget bottom clipping
-  and matched the Windows tray menu to the app theme.
-- **Status, service logs and MCP diagnostics:** server stale thresholds now
-  adapt to the polling interval, failed systemd journal reads report an error
-  instead of an empty log, and MCP container actions report when no container
-  runtime is installed.
+- **Platform UI fixes:** prevented Android home-screen widget bottom clipping,
+  matched the Windows tray menu to the app theme, and lifted the settings
+  floating action button above floating tabs while letting side taps pass
+  through.
+- **Inference, local files, status, service logs and MCP diagnostics:**
+  inference metrics now parse `rocm-smi` output, local file references resolve
+  paths consistently, server stale thresholds adapt to the polling interval,
+  failed systemd journal reads report an error instead of an empty log, and MCP
+  container actions report when no container runtime is installed.
 - **SSH jump failover and connection stats:** hostnames containing words like
   `auth` no longer break jump failover or get misclassified as authentication
   failures.
