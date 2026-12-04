@@ -51,7 +51,12 @@ extension _Widgets on _ServerEditPageState {
     return switch (method) {
       _Method.monitorHttp => _monitorAddrCtrl.text.selfNotEmptyOrNull ?? '',
       _Method.ssh => [
-        if (_ipController.text.trim().isNotEmpty)
+        if (_routeMode.value == _SshRouteMode.tailcat &&
+            _tailcatAddressCtrl.text.trim().isNotEmpty)
+          '${_usernameController.text.selfNotEmptyOrNull ?? 'root'}'
+              '@${SshCredential.tailcatPlaceholderHost}'
+              ':${_portController.text.selfNotEmptyOrNull ?? '22'}'
+        else if (_ipController.text.trim().isNotEmpty)
           '${_usernameController.text.selfNotEmptyOrNull ?? 'root'}'
               '@${_ipController.text.trim()}'
               ':${_portController.text.selfNotEmptyOrNull ?? '22'}',
@@ -983,6 +988,7 @@ extension _Widgets on _ServerEditPageState {
         _jumpServers,
         _proxyId,
         _proxyCommandCtrl,
+        _tailcatAddressCtrl,
       ]),
       builder: (_, _) {
         if (!_useSsh.value) return UIs.placeholder;
@@ -991,6 +997,7 @@ extension _Widgets on _ServerEditPageState {
           _SshRouteMode.jump => _jumpServers.value.isNotEmpty,
           _SshRouteMode.proxy => _proxyId.value != null,
           _SshRouteMode.command => _proxyCommandCtrl.text.trim().isNotEmpty,
+          _SshRouteMode.tailcat => _tailcatAddressCtrl.text.trim().isNotEmpty,
         };
         final enabled = _moshEnabled.value && !blockedByProxy;
         final prediction = _moshPrediction.value;
@@ -1089,7 +1096,12 @@ extension _Widgets on _ServerEditPageState {
     // A password login is the SSH user's; with no SSH host there is none, and
     // saving refuses it (`_pveConfigToSave`).
     return ListenableBuilder(
-      listenable: Listenable.merge([_pveUseToken, _ipController]),
+      listenable: Listenable.merge([
+        _pveUseToken,
+        _ipController,
+        _routeMode,
+        _tailcatAddressCtrl,
+      ]),
       builder: (_, _) => _buildPveAuthModeTile(_pveUseToken.value),
     );
   }
@@ -1220,40 +1232,43 @@ extension _Widgets on _ServerEditPageState {
   /// for. What survives of the exclusivity is the order, which only has to be
   /// asked when there are two things to order.
   Widget _buildSshConnFields() {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Input(
-          controller: _ipController,
-          type: TextInputType.url,
-          onSubmitted: (_) => _focusScope.requestFocus(_portFocus),
-          node: _ipFocus,
-          label: libL10n.host,
-          icon: BoxIcons.bx_server,
-          hint: 'example.com',
-          suggestion: false,
-        ),
-        Input(
-          controller: _portController,
-          type: TextInputType.number,
-          node: _portFocus,
-          onSubmitted: (_) => _focusScope.requestFocus(_usernameFocus),
-          label: libL10n.port,
-          icon: Bootstrap.number_123,
-          hint: '22',
-          suggestion: false,
-        ),
-        Input(
-          controller: _usernameController,
-          type: TextInputType.text,
-          node: _usernameFocus,
-          label: libL10n.user,
-          icon: Icons.account_box,
-          hint: 'root',
-          suggestion: false,
-        ),
-      ],
-    );
+    return _routeMode.listenVal((mode) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (mode != _SshRouteMode.tailcat)
+            Input(
+              controller: _ipController,
+              type: TextInputType.url,
+              onSubmitted: (_) => _focusScope.requestFocus(_portFocus),
+              node: _ipFocus,
+              label: libL10n.host,
+              icon: BoxIcons.bx_server,
+              hint: 'example.com',
+              suggestion: false,
+            ),
+          Input(
+            controller: _portController,
+            type: TextInputType.number,
+            node: _portFocus,
+            onSubmitted: (_) => _focusScope.requestFocus(_usernameFocus),
+            label: libL10n.port,
+            icon: Bootstrap.number_123,
+            hint: '22',
+            suggestion: false,
+          ),
+          Input(
+            controller: _usernameController,
+            type: TextInputType.text,
+            node: _usernameFocus,
+            label: libL10n.user,
+            icon: Icons.account_box,
+            hint: 'root',
+            suggestion: false,
+          ),
+        ],
+      );
+    });
   }
 
   /// The agent's own fields.
@@ -1714,6 +1729,7 @@ extension _Widgets on _ServerEditPageState {
         _jumpServers,
         _proxyId,
         _proxyCommandCtrl,
+        _tailcatAddressCtrl,
       ]),
       builder: (context, _) {
         final mode = _routeMode.value;
@@ -1779,6 +1795,7 @@ extension _Widgets on _ServerEditPageState {
                   _SshRouteMode.jump => _buildJumpChoices(servers),
                   _SshRouteMode.proxy => _buildProxyChoices(context, proxies),
                   _SshRouteMode.command => _buildProxyCommand(),
+                  _SshRouteMode.tailcat => _buildTailcatFields(),
                 },
               ],
             ],
@@ -1810,7 +1827,35 @@ extension _Widgets on _ServerEditPageState {
             : '${proxy.name} · ${proxy.type.label}';
       case _SshRouteMode.command:
         return l10n.sshRouteCommand;
+      case _SshRouteMode.tailcat:
+        return l10n.sshRouteTailcat;
     }
+  }
+
+  Widget _buildTailcatFields() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Input(
+          controller: _tailcatAddressCtrl,
+          type: TextInputType.visiblePassword,
+          obscureText: true,
+          onReveal: _revealStored(_tailcatAddressCtrl),
+          label: l10n.tailcatAddress,
+          icon: MingCute.link_line,
+          hint: 'tc...',
+          suggestion: false,
+        ),
+        Input(
+          controller: _tailcatDerpMapCtrl,
+          type: TextInputType.url,
+          label: l10n.tailcatDerpMapUrl,
+          icon: Icons.public,
+          hint: 'https://tailcat.dev/derpmap.json',
+          suggestion: false,
+        ),
+      ],
+    );
   }
 
   Widget _buildSshRouteSegments(BuildContext context, _SshRouteMode current) {
@@ -1820,6 +1865,7 @@ extension _Widgets on _ServerEditPageState {
       (_SshRouteMode.jump, l10n.sshRouteJump),
       (_SshRouteMode.proxy, l10n.sshProxy),
       (_SshRouteMode.command, l10n.sshRouteCommand),
+      (_SshRouteMode.tailcat, l10n.sshRouteTailcat),
     ];
     return Container(
       padding: const EdgeInsets.all(4),

@@ -7289,6 +7289,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sshRouteCommand => '命令';
 
   @override
+  String get sshRouteTailcat => 'Tailcat';
+
+  @override
+  String get tailcatAddress => 'Tailcat address';
+
+  @override
+  String get tailcatDerpMapUrl => 'Custom DERP map URL';
+
+  @override
+  String get tailcatAddressInvalid =>
+      'Invalid Tailcat address (expected tc...)';
+
+  @override
+  String get tailcatDerpMapUrlInvalid =>
+      'Invalid DERP map URL (expected http:// or https://)';
+
+  @override
+  String get tailcatConflict =>
+      'Tailcat cannot be used together with jump server, proxy, or ProxyCommand.';
+
+  @override
   String get sshProxyConflict => '代理不能与跳板服务器或 ProxyCommand 同时使用。';
 
   @override

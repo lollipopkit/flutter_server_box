@@ -22,6 +22,10 @@ enum SpiValidationError {
   /// [SshCredential.proxyCommand].
   sshProxyConflict,
 
+  /// [SshCredential.tailcatAddress] cannot be combined with jump servers,
+  /// [SshCredential.proxyId], or [SshCredential.proxyCommand].
+  tailcatConflict,
+
   /// Neither [Spi.ssh] nor [Spi.monitorHttp] is configured, and the server
   /// is not [Spi.local].
   ///
@@ -243,6 +247,10 @@ extension Spix on Spi {
     final proxy = s.proxyCommand;
     final hasProxyCommand = proxy != null && proxy.trim().isNotEmpty;
     final hasProxy = s.proxyId != null && s.proxyId!.trim().isNotEmpty;
+    final hasTailcat = s.hasTailcat;
+    if (hasTailcat && (hasJumpServer || hasProxy || hasProxyCommand)) {
+      return SpiValidationError.tailcatConflict;
+    }
     if (hasJumpServer && hasProxyCommand) {
       return SpiValidationError.jumpServerAndProxyCommandConflict;
     }
@@ -265,8 +273,12 @@ extension Spix on Spi {
     if (local) return 'localhost';
     final s = ssh;
     // A tunneled server has no address of its own — showing `user@:22` would
-    // be noise, and showing `127.0.0.1` would be wrong on every such server
-    if (s != null) return '${s.user}@${s.ip}:${s.port}';
+    // be noise, and showing `127.0.0.1` would be wrong on every such server.
+    // Tailcat addresses are secret capability tokens and are never shown here.
+    if (s != null) {
+      final host = s.hasTailcat ? SshCredential.tailcatPlaceholderHost : s.ip;
+      return '${s.user}@$host:${s.port}';
+    }
     return monitorHttp?.addr ?? id;
   }
 

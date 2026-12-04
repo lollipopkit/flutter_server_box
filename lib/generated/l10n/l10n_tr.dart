@@ -7685,6 +7685,27 @@ class AppLocalizationsTr extends AppLocalizations {
   String get sshRouteCommand => 'Komut';
 
   @override
+  String get sshRouteTailcat => 'Tailcat';
+
+  @override
+  String get tailcatAddress => 'Tailcat address';
+
+  @override
+  String get tailcatDerpMapUrl => 'Custom DERP map URL';
+
+  @override
+  String get tailcatAddressInvalid =>
+      'Invalid Tailcat address (expected tc...)';
+
+  @override
+  String get tailcatDerpMapUrlInvalid =>
+      'Invalid DERP map URL (expected http:// or https://)';
+
+  @override
+  String get tailcatConflict =>
+      'Tailcat cannot be used together with jump server, proxy, or ProxyCommand.';
+
+  @override
   String get sshProxyConflict =>
       'Vekil sunucu, atlama sunucusu veya ProxyCommand ile birlikte kullanılamaz.';
 

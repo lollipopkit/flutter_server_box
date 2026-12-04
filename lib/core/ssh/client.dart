@@ -17,6 +17,7 @@ import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/ssh/owning_socket.dart';
 import 'package:server_box/core/ssh/proxy_command_socket.dart';
 import 'package:server_box/core/ssh/proxy_socket.dart';
+import 'package:server_box/core/ssh/tailcat_socket.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -75,11 +76,15 @@ Future<SSHClient> genClient(
     );
   }
   // Also detect address-level cycles for cloned servers.
-  final addrKey = 'addr:${ssh.ip}:${ssh.port}';
+  final addrKey = ssh.hasTailcat
+      ? 'tailcat:${Redact.host(ssh.tailcatAddress!.trim())}:${ssh.port}'
+      : 'addr:${ssh.ip}:${ssh.port}';
   if (!chainVisitedServerIds.add(addrKey)) {
     throw SSHErr(
       type: SSHErrType.connect,
-      message: 'Invalid jump chain: address cycle at ${ssh.ip}:${ssh.port}',
+      message: ssh.hasTailcat
+          ? 'Invalid jump chain: Tailcat cycle at ${spi.name}:${ssh.port}'
+          : 'Invalid jump chain: address cycle at ${ssh.ip}:${ssh.port}',
     );
   }
 
@@ -96,6 +101,7 @@ Future<SSHClient> genClient(
     _ when spi.resolvedJumpIds.isNotEmpty => 'jump',
     _ when ssh.proxyId != null && ssh.proxyId!.trim().isNotEmpty => 'ssh_proxy',
     _ when ssh.proxyCommand != null => 'proxy',
+    _ when ssh.hasTailcat => 'tailcat',
     _ => 'direct',
   };
   if (Diag.enabled) {
@@ -104,7 +110,9 @@ Future<SSHClient> genClient(
       'ssh connect',
       data: {
         'server': Redact.id(spi.id),
-        'host': Redact.host(ssh.ip),
+        'host': ssh.hasTailcat
+            ? SshCredential.tailcatPlaceholderHost
+            : Redact.host(ssh.ip),
         'via': via,
       },
     );
@@ -147,7 +155,9 @@ Future<SSHClient> genClient(
   String? alterUser;
   // Where the socket goes: the configured host, or `alterUrl`'s when the
   // first did not answer. The authorities are scoped to the host dialled.
-  var dialHost = ssh.ip;
+  var dialHost = ssh.hasTailcat
+      ? SshCredential.tailcatPlaceholderHost
+      : ssh.ip;
   var dialPort = ssh.port;
 
   final socket =
@@ -292,6 +302,15 @@ Future<SSHClient> genClient(
             user: ssh.user,
             originalHost: spi.name,
             jump: ssh.resolvedJumpIds.join(','),
+            timeout: timeout,
+          );
+        }
+
+        if (ssh.hasTailcat) {
+          return await TailcatSocket.connect(
+            address: ssh.tailcatAddress!.trim(),
+            port: ssh.port,
+            derpMapUrl: ssh.tailcatDerpMapUrl?.trim(),
             timeout: timeout,
           );
         }
