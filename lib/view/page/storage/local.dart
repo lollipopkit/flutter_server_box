@@ -174,8 +174,8 @@ class _LocalFilePageState extends ConsumerState<LocalFilePage> {
     FileEntry entry,
     String fullPath,
   ) async {
-    final size = entry.size ?? (await _backend.stat(fullPath))?.size ?? 0;
-    if (!fitsEditor(entry.name, size) || !mounted) return;
+    final resolved = await resolveEditableFile(_backend, entry, fullPath);
+    if (resolved == null || !mounted) return;
 
     await EditorPage.route.go(
       context,
@@ -184,6 +184,7 @@ class _LocalFilePageState extends ConsumerState<LocalFilePage> {
         onSave: (_) {
           Toast.show(libL10n.saved);
           handle.refresh();
+          return true;
         },
       ),
     );

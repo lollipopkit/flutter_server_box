@@ -732,6 +732,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SessionMarker dco_decode_box_autoadd_session_marker(dynamic raw);
 
   @protected
+  ShellFileRecord dco_decode_box_autoadd_shell_file_record(dynamic raw);
+
+  @protected
   SnapshotNameIssue dco_decode_box_autoadd_snapshot_name_issue(dynamic raw);
 
   @protected
@@ -1818,6 +1821,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SessionMarker? dco_decode_opt_box_autoadd_session_marker(dynamic raw);
+
+  @protected
+  ShellFileRecord? dco_decode_opt_box_autoadd_shell_file_record(dynamic raw);
 
   @protected
   SnapshotNameIssue? dco_decode_opt_box_autoadd_snapshot_name_issue(
@@ -3224,6 +3230,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ShellFileRecord sse_decode_box_autoadd_shell_file_record(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   SnapshotNameIssue sse_decode_box_autoadd_snapshot_name_issue(
     SseDeserializer deserializer,
   );
@@ -4538,6 +4549,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SessionMarker? sse_decode_opt_box_autoadd_session_marker(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ShellFileRecord? sse_decode_opt_box_autoadd_shell_file_record(
     SseDeserializer deserializer,
   );
 
@@ -6210,6 +6226,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_session_marker(
     SessionMarker self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_shell_file_record(
+    ShellFileRecord self,
     SseSerializer serializer,
   );
 
@@ -7908,6 +7930,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_session_marker(
     SessionMarker? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_shell_file_record(
+    ShellFileRecord? self,
     SseSerializer serializer,
   );
 

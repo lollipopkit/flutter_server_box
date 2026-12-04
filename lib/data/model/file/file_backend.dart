@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math';
 
 import 'package:fl_lib/fl_lib.dart';
@@ -61,6 +62,17 @@ class FileEntry {
   }
 }
 
+/// An opaque token for [entry]'s contents (`mtime` and `size`), or null when
+/// the backend reported no modification time.
+String? fileEntryVersion(FileEntry? entry) {
+  final modified = entry?.modified;
+  if (modified == null) return null;
+  final size = entry?.size;
+  return size == null
+      ? '${modified.millisecondsSinceEpoch}'
+      : '${modified.millisecondsSinceEpoch}-$size';
+}
+
 /// What a half-written [FileBackend.write] is parked under, before the rename
 /// that puts it in place.
 ///
@@ -88,6 +100,75 @@ final _stagingToken = Random.secure()
     .nextInt(1 << 32)
     .toRadixString(36)
     .padLeft(7, '0');
+
+/// Thrown by [stageStreamToLocalFile] or an escalated read when a file grows
+/// past `maxBytes` while being downloaded.
+final class FileTooLargeException implements Exception {
+  const FileTooLargeException(this.size);
+
+  final int size;
+}
+
+/// Streams [source] into a staging file beside [localPath] and renames it over
+/// [localPath] only once complete, leaving any prior copy untouched on failure.
+///
+/// When [maxBytes] is set, stops reading as soon as cumulative bytes exceed
+/// [maxBytes] (cancelling the source stream), discards the staging file, and
+/// throws [FileTooLargeException].
+Future<void> stageStreamToLocalFile(
+  Stream<List<int>> source,
+  String localPath, {
+  int? maxBytes,
+}) async {
+  final target = File(localPath);
+  await target.parent.create(recursive: true);
+  final staging = File(stagingNameFor(localPath));
+  try {
+    final sink = staging.openWrite();
+    try {
+      await sink.addStream(
+        maxBytes == null ? source : _capBytes(source, maxBytes),
+      );
+      await sink.close();
+    } catch (_) {
+      try {
+        await sink.close();
+      } catch (_) {}
+      rethrow;
+    }
+    await staging.rename(localPath);
+  } catch (_) {
+    if (await staging.exists()) {
+      try {
+        await staging.delete();
+      } catch (_) {}
+    }
+    rethrow;
+  }
+}
+
+Stream<List<int>> _capBytes(Stream<List<int>> source, int maxBytes) async* {
+  var total = 0;
+  await for (final chunk in source) {
+    total += chunk.length;
+    if (total > maxBytes) throw FileTooLargeException(total);
+    yield chunk;
+  }
+}
+
+/// Best-effort unescalated `stat` on an exclusive [staging] file right before
+/// it is renamed into place: what a [FileBackend.write] reports to
+/// `onWrittenEntry`, so an edit session baselines on its own upload rather than
+/// on a post-rename `stat` another writer may already have changed. Null when
+/// it cannot tell, which callers treat as an unknown baseline.
+Future<FileEntry?> statStagedFile(FileBackend backend, String staging) async {
+  try {
+    return await backend.withoutEscalation().stat(staging);
+  } catch (e, s) {
+    Loggers.app.warning('Stat staged file $staging', e, s);
+    return null;
+  }
+}
 
 /// Gives [staging] the permission bits [destination] already has, before a
 /// [FileBackend.write] renames the one onto the other.
@@ -192,7 +273,19 @@ abstract interface class FileBackend {
   /// Null when there is nothing there. Anything else — no permission, a broken
   /// link — throws, because "absent" and "unreadable" are different answers and
   /// a caller that conflates them deletes the wrong thing.
-  Future<FileEntry?> stat(String path);
+  ///
+  /// When [followLinks] is true, a symlink answers with its target's kind,
+  /// size, mode and modification time, and a dangling link answers null.
+  Future<FileEntry?> stat(String path, {bool followLinks = false});
+
+  /// Resolves symlinks along [path] to the canonical target path, so an edit
+  /// opened through a symlink stages and replaces the target rather than
+  /// overwriting the link itself.
+  Future<String> resolvePath(String path);
+
+  /// A view over the same underlying connection without interactive privilege
+  /// escalation, for callers that coordinate `sudo` prompts themselves.
+  FileBackend withoutEscalation();
 
   Future<void> mkdir(String path);
 
@@ -242,11 +335,18 @@ abstract interface class FileBackend {
   /// resend after an HTTP 401. SFTP must not retry a timed-out rename: its
   /// outcome is unknown, so another write could replace a destination that
   /// the first attempt already committed.
+  ///
+  /// [onWrittenEntry] gets the staged file's metadata, measured just before the
+  /// rename (which keeps `mtime` and `size`), once the replacement succeeded:
+  /// an edit session's baseline is its own upload, never a post-rename `stat`
+  /// another writer may have changed. Not called when that `stat` failed or the
+  /// backend stages out of sight (the monitor): the baseline is then unknown.
   Future<void> write(
     String path,
     Stream<List<int>> Function() open, {
     int? size,
     void Function(String staging)? onStaging,
+    void Function(FileEntry entry)? onWrittenEntry,
   });
 
   /// Releases whatever this holds. A backend may be used again afterwards only

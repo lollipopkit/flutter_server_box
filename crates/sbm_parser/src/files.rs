@@ -49,6 +49,17 @@ pub fn framed_stat_command(path: &str) -> String {
     format!("printf \"%s\" {OUT_MARK}; {}", stat_command(path))
 }
 
+/// [`resolved_stat_command`] with only the opening mark.
+pub fn framed_resolved_stat_command(path: &str) -> String {
+    format!("printf \"%s\" {OUT_MARK}; {}", resolved_stat_command(path))
+}
+
+/// [`resolve_path_command`] with only the opening mark, for unprivileged SCP
+/// callers that inspect its exit code and [`STAT_DENIED_MARK`].
+pub fn framed_resolve_path_command(path: &str) -> String {
+    format!("printf \"%s\" {OUT_MARK}; {}", resolve_path_inner(path))
+}
+
 /// What came after [`OUT_MARK`], or the whole of `output` without one.
 pub fn after_out_mark(output: &str) -> &str {
     output.find(OUT_MARK).map_or(output, |i| &output[i + OUT_MARK.len()..])
@@ -82,6 +93,45 @@ pub const STAT_DENIED_MARK: &str = "__sb_denied__";
 pub const STAT_ABSENT_EXIT: i32 = 44;
 pub const STAT_DENIED_EXIT: i32 = 13;
 
+/// Walks from `${variable%/*}` up to the deepest reachable ancestor directory,
+/// following symlinked ancestors (bounded to 40 hops, preserving trailing
+/// newlines) so a symlink into an unsearchable directory resolves there and
+/// reports denial rather than absence. Leaves the directory in `$dir`.
+fn walk_reachable_ancestor(variable: &str) -> String {
+    format!(
+        "dir=${{{variable}%/*}}; [ \"$dir\" = \"${variable}\" ] && dir=.; [ -z \"$dir\" ] && dir=/; ahops=0; \
+         while :; do \
+         while [ -L \"$dir\" ] && [ \"$ahops\" -lt 40 ]; do \
+         araw=$(readlink -n \"$dir\" 2>/dev/null && printf x) || break; \
+         atarget=${{araw%x}}; \
+         case \"$atarget\" in /*) dir=\"$atarget\" ;; \
+         *) adir=${{dir%/*}}; [ \"$adir\" = \"$dir\" ] && adir=.; [ -z \"$adir\" ] && adir=/; dir=\"$adir/$atarget\" ;; esac; \
+         ahops=$((ahops + 1)); \
+         done; \
+         if [ -L \"$dir\" ] && [ \"$ahops\" -ge 40 ]; then exit 1; fi; \
+         if [ \"$dir\" = / ] || [ \"$dir\" = . ] || [ -e \"$dir\" ] || [ -L \"$dir\" ]; then break; fi; \
+         next=${{dir%/*}}; [ \"$next\" = \"$dir\" ] && next=.; [ -z \"$next\" ] && next=/; dir=\"$next\"; \
+         done; "
+    )
+}
+
+/// Chases leaf symlinks on `$variable` up to 40 hops while preserving trailing
+/// newlines in symlink targets. Exits 1 on a symlink loop (`hops >= 40` while
+/// still a symlink).
+fn chase_leaf_symlinks(variable: &str) -> String {
+    format!(
+        "hops=0; \
+         while [ -L \"${variable}\" ] && [ \"$hops\" -lt 40 ]; do \
+         raw=$(readlink -n \"${variable}\" 2>/dev/null && printf x) || break; \
+         target=${{raw%x}}; \
+         case \"$target\" in /*) {variable}=\"$target\" ;; \
+         *) cdir=${{{variable}%/*}}; [ \"$cdir\" = \"${variable}\" ] && cdir=.; [ -z \"$cdir\" ] && cdir=/; {variable}=\"$cdir/$target\" ;; esac; \
+         hops=$((hops + 1)); \
+         done; \
+         if [ -L \"${variable}\" ] && [ \"$hops\" -ge 40 ]; then exit 1; fi; "
+    )
+}
+
 /// One path, or a marker saying why not.
 ///
 /// "Nothing there" invites creating something and "you may not look" does
@@ -94,13 +144,67 @@ pub fn stat_command(path: &str) -> String {
     let vanished = format!("printf \"%s\" {STAT_ABSENT_MARK}; exit {STAT_ABSENT_EXIT}");
     posix(&format!(
         "path={quoted}; \
-         dir=${{path%/*}}; [ -z \"$dir\" ] && dir=/; \
          if [ -e \"$path\" ] || [ -L \"$path\" ]; then {}\
-         elif [ ! -d \"$dir\" ] || [ -x \"$dir\" ]; then \
+         else {}\
+         if [ ! -L \"$dir\" ] && {{ [ ! -d \"$dir\" ] || [ -x \"$dir\" ]; }}; then \
          printf \"%s\" {STAT_ABSENT_MARK}; exit {STAT_ABSENT_EXIT}; \
-         else printf \"%s\" {STAT_DENIED_MARK}; exit {STAT_DENIED_EXIT}; fi",
-        emit_record("path", &vanished)
+         else printf \"%s\" {STAT_DENIED_MARK}; exit {STAT_DENIED_EXIT}; fi; fi",
+        emit_record("path", &vanished),
+        walk_reachable_ancestor("path"),
     ))
+}
+
+/// [`stat_command`] following symlinks, so a link answers with its target's
+/// kind, mode, size and modification time, and a dangling link answers absent.
+pub fn resolved_stat_command(path: &str) -> String {
+    let quoted = quote(&operand(without_trailing_slash(path)));
+    let vanished = format!("printf \"%s\" {STAT_ABSENT_MARK}; exit {STAT_ABSENT_EXIT}");
+    posix(&format!(
+        "path={quoted}; \
+         if [ -e \"$path\" ]; then {}\
+         else \
+         cur=\"$path\"; {}{}\
+         if [ ! -L \"$cur\" ] && [ ! -L \"$dir\" ] && {{ [ ! -d \"$dir\" ] || [ -x \"$dir\" ]; }}; then \
+         printf \"%s\" {STAT_ABSENT_MARK}; exit {STAT_ABSENT_EXIT}; \
+         else printf \"%s\" {STAT_DENIED_MARK}; exit {STAT_DENIED_EXIT}; fi; fi",
+        emit_resolved_record("path", &vanished),
+        chase_leaf_symlinks("cur"),
+        walk_reachable_ancestor("cur"),
+    ))
+}
+
+/// [`stat_command`] or [`resolved_stat_command`] framed for `sudo`, where an
+/// absent path still exits 0 so the caller distinguishes absence from a failed
+/// command. Read back by [`parse_sudo_stat`].
+pub fn sudo_stat_command(path: &str, follow_links: bool) -> String {
+    let quoted = quote(&operand(without_trailing_slash(path)));
+    let absent = format!("printf \"%s\" {STAT_ABSENT_MARK}");
+    let body = if follow_links {
+        format!(
+            "path={quoted}; if [ -e \"$path\" ]; then {}else {absent}; fi",
+            emit_resolved_record("path", &absent)
+        )
+    } else {
+        format!(
+            "path={quoted}; if [ -e \"$path\" ] || [ -L \"$path\" ]; then {}else {absent}; fi",
+            emit_record_portable("path", &absent, false)
+        )
+    };
+    framed_command(&posix(&body))
+}
+
+/// Reads what [`sudo_stat_command`] printed: `Ok(None)` when the path is
+/// absent, `Ok(Some(record))` when present, `Err` when truncated or malformed.
+pub fn parse_sudo_stat(output: &str) -> Result<Option<FileRecord>, String> {
+    let inner = unframe(output).ok_or_else(|| "the stat output was not framed".to_owned())?;
+    if inner.trim() == STAT_ABSENT_MARK {
+        return Ok(None);
+    }
+    let mut records = parse_records(inner)?;
+    if records.len() != 1 {
+        return Err("expected one stat record".to_owned());
+    }
+    Ok(records.pop())
 }
 
 /// `${path##*/}` expands to nothing for `/dir/`, so a trailing separator
@@ -134,6 +238,36 @@ fn emit_record(variable: &str, on_vanished: &str) -> String {
          [ -L {r} ] && type=l; \
          printf \"%s\\0%s\\0%s\\0%s\\0%s\\0\" \"$name\" \"$perm\" \"$type\" \"$size\" \"$mtime\"; \
          elif [ -e {r} ] || [ -L {r} ]; then exit 1; \
+         else {on_vanished}; fi; "
+    )
+}
+
+fn emit_resolved_record(variable: &str, on_vanished: &str) -> String {
+    emit_record_portable(variable, on_vanished, true)
+}
+
+fn emit_record_portable(variable: &str, on_vanished: &str, follow_links: bool) -> String {
+    let r = format!("\"${variable}\"");
+    let deref = if follow_links { "-L " } else { "" };
+    let pre_exists = if follow_links { format!("[ -e {r} ] && ") } else { String::new() };
+    let post_exists = if follow_links { format!(" && [ -e {r} ]") } else { String::new() };
+    let link_type = if follow_links { "" } else { &format!("[ -L {r} ] && type=l; ") };
+    let still_there = if follow_links {
+        format!("[ -e {r} ]")
+    } else {
+        format!("[ -e {r} ] || [ -L {r} ]")
+    };
+    format!(
+        "name=${{{variable}##*/}}; [ -n \"$name\" ] || name=/; \
+         if {pre_exists}meta=$(stat {deref}-c \"%a %s %Y\" {r} 2>/dev/null || stat {deref}-f \"%Mp%Lp %z %m\" {r} 2>/dev/null){post_exists}; then \
+         perm=${{meta%% *}}; rest=${{meta#* }}; \
+         size=${{rest%% *}}; mtime=${{rest##* }}; \
+         type=u; \
+         [ -d {r} ] && type=d; \
+         [ -f {r} ] && type=f; \
+         {link_type}\
+         printf \"%s\\0%s\\0%s\\0%s\\0%s\\0\" \"$name\" \"$perm\" \"$type\" \"$size\" \"$mtime\"; \
+         elif {still_there}; then exit 1; \
          else {on_vanished}; fi; "
     )
 }
@@ -287,6 +421,179 @@ pub fn write_base64_command(data: &str, path: &str) -> String {
 pub fn sudo_command(inner: &str, password: &str) -> String {
     let sh = format!("-- sh -c {}", quote(&format!("({inner}) 2>&1")));
     format!("printf '%s\\n' {} | {}", quote(password), SudoEntry::SudoPassword.wrap(&sh))
+}
+
+const SUDO_HEREDOC_EOF: &str = "__SB_SUDO_B64_EOF__";
+
+/// Resolves symlinks on `path` when it is a link, framed for reading back by
+/// [`parse_resolved_path`].
+pub fn resolve_path_command(path: &str) -> String {
+    framed_command(&resolve_path_inner(path))
+}
+
+fn resolve_path_inner(path: &str) -> String {
+    let q = quote(&operand(without_trailing_slash(path)));
+    let body = format!(
+        "p={q}; cur=\"$p\"; {}{}\
+         if [ -L \"$cur\" ] || [ -L \"$dir\" ] || {{ [ -d \"$dir\" ] && [ ! -x \"$dir\" ]; }}; then \
+         printf \"%s\" {STAT_DENIED_MARK}; exit {STAT_DENIED_EXIT}; fi; \
+         rraw=$(readlink -nf \"$cur\" 2>/dev/null && printf x) && r=${{rraw%x}} && [ -n \"$r\" ] && cur=\"$r\"; \
+         printf '%s' \"$cur\"",
+        chase_leaf_symlinks("cur"),
+        walk_reachable_ancestor("cur"),
+    );
+    posix(&body)
+}
+
+/// Reads back the path [`resolve_path_command`] printed.
+pub fn parse_resolved_path(output: &str) -> Result<String, String> {
+    let inner = unframe(output).ok_or_else(|| "the resolved path output was not framed".to_owned())?;
+    if inner.is_empty() {
+        return Err("empty resolved path".to_owned());
+    }
+    Ok(inner.to_owned())
+}
+
+/// Binary-safe framed read of a regular file (following symlinks) bounded by
+/// `max_bytes`, decoded by [`parse_sudo_read`].
+///
+/// Prints the file's size on the first line and transmits base64 only when that
+/// size fits within `max_bytes` (capped at `max_bytes + 1` bytes so a file that
+/// grows past the limit mid-read is caught without streaming the whole file).
+pub fn sudo_read_command(path: &str, max_bytes: u64) -> String {
+    let q = quote(&operand(path));
+    let cap = max_bytes.saturating_add(1);
+    // POSIX `sh` lacks `pipefail`, so a vanished file or read `EIO` in `head`
+    // would otherwise be masked by `base64` exiting 0 and still printing
+    // `OK_MARK`. Routing `base64`'s stdout through fd 4 and capturing `head`'s
+    // success sentinel on fd 3 fails closed without temp files.
+    let body = format!(
+        "set -e; p={q}; \
+         if [ -d \"$p\" ]; then exit {READ_IS_DIR_EXIT}; fi; \
+         if [ ! -f \"$p\" ]; then exit {READ_MISSING_EXIT}; fi; \
+         size=$(stat -L -c %s \"$p\" 2>/dev/null || stat -L -f %z \"$p\" 2>/dev/null) || exit; \
+         printf '%s\\n' \"$size\"; \
+         if [ \"$size\" -le {max_bytes} ]; then \
+         exec 4>&1; \
+         ok=$({{ {{ head -c {cap} < \"$p\" 4>&- && printf ok >&3; }} | base64 >&4; }} 3>&1); \
+         exec 4>&-; \
+         [ \"$ok\" = ok ]; \
+         fi"
+    );
+    framed_command(&posix(&body))
+}
+
+/// Decodes [`sudo_read_command`]'s output into `(reported_size, bytes)`.
+///
+/// When `reported_size > max_bytes`, `bytes` is empty so callers can surface
+/// the size limit without materializing the payload; when the file grew past
+/// `max_bytes` during the read, `reported_size` reflects the `> max_bytes`
+/// byte count read before stopping. Truncation and read errors fail closed at
+/// the shell level (omitting [`OK_MARK`]), while Linux `sysfs` pseudo-files
+/// (whose `stat` reports `PAGE_SIZE` for a short payload) still decode cleanly.
+pub fn parse_sudo_read(output: &str, max_bytes: u64) -> Result<(u64, Vec<u8>), String> {
+    use base64::Engine;
+    let inner = unframe(output).ok_or_else(|| "the file read output was not framed".to_owned())?;
+    let (size_str, rest) = inner
+        .split_once('\n')
+        .filter(|(s, _)| !s.is_empty())
+        .ok_or_else(|| "malformed file read header".to_owned())?;
+    let size: u64 = size_str.trim().parse().map_err(|_| "an invalid file size".to_owned())?;
+    if size > max_bytes {
+        return Ok((size, Vec::new()));
+    }
+    let encoded: String = rest.chars().filter(|c| !c.is_whitespace()).collect();
+    let data = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|_| "malformed base64 file data".to_owned())?;
+    if data.len() as u64 > max_bytes {
+        return Ok((data.len() as u64, Vec::new()));
+    }
+    Ok((data.len() as u64, data))
+}
+
+/// Script fed on `stdin` to `cat | sh` (`SshExec.runSudo`), so the base64
+/// payload stays out of both the remote login shell's and `sudo`'s `argv`
+/// (`MAX_ARG_STRLEN`), stages into an exclusive `0600` file, resolves symlinks
+/// (failing when symlink resolution fails or the target's parent directory does
+/// not exist, and creating the target file while keeping the symlink when its
+/// parent directory exists), and atomically replaces `path` while restoring
+/// ownership before mode so set-ID bits survive `chown`.
+pub fn sudo_atomic_write_script(path: &str, data: &str, password: &str) -> String {
+    let clean_b64: String = data.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=')).collect();
+    let q = quote(&operand(path));
+    let install = r#"set -e
+p=__PATH__
+staged="$1"
+hops=0
+while [ -L "$p" ] && [ "$hops" -lt 40 ]; do
+  if ! raw=$(readlink -n "$p" && printf x); then
+    printf '%s: failed to resolve symbolic link\n' "$p" >&2
+    exit 1
+  fi
+  target=${raw%x}
+  if [ -z "$target" ]; then
+    printf '%s: empty symbolic link target\n' "$p" >&2
+    exit 1
+  fi
+  case "$target" in
+    /*) p="$target" ;;
+    *) pdir=${p%/*}; [ "$pdir" = "$p" ] && pdir=.; [ -z "$pdir" ] && pdir=/; p="$pdir/$target" ;;
+  esac
+  hops=$((hops + 1))
+done
+if [ -L "$p" ]; then
+  printf '%s: too many levels of symbolic links\n' "$p" >&2
+  exit 1
+fi
+pdir=${p%/*}; [ "$pdir" = "$p" ] && pdir=.; [ -z "$pdir" ] && pdir=/
+if [ ! -d "$pdir" ]; then
+  printf '%s: No such file or directory\n' "$pdir" >&2
+  exit 1
+fi
+if [ -d "$p" ]; then printf '%s: is a directory\n' "$p" >&2; exit 1; fi
+tmp=$(mktemp "$p.XXXXXX")
+trap 'rm -f -- "$tmp"' EXIT HUP INT TERM
+cp -- "$staged" "$tmp"
+owner=
+if [ -f "$p" ]; then
+  mode=$(stat -c %a "$p" 2>/dev/null || stat -f '%Mp%Lp' "$p" 2>/dev/null) || mode=
+  owner=$(stat -c %u:%g "$p" 2>/dev/null || stat -f %u:%g "$p" 2>/dev/null) || owner=
+else
+  mode=$(printf '%o' $(( 0666 & ~0$(umask) ))) || mode=
+fi
+if [ -n "$owner" ]; then chown "$owner" "$tmp" || :; fi
+if [ -n "$mode" ]; then chmod "$mode" "$tmp" || :; fi
+meta=$(stat -c '%a %s %Y' "$tmp" 2>/dev/null || stat -f '%Mp%Lp %z %m' "$tmp" 2>/dev/null) || meta=
+mv -f -- "$tmp" "$p"
+trap - EXIT HUP INT TERM
+if [ -n "$meta" ]; then
+  name=${p##*/}; [ -n "$name" ] || name=/
+  perm=${meta%% *}; rest=${meta#* }; size=${rest%% *}; mtime=${rest##* }
+  printf '%s%s\0%s\0f\0%s\0%s\0%s' '__OUT__' "$name" "$perm" "$size" "$mtime" '__OK__'
+fi"#
+        // Markers first: a destination named `__OUT__` must stay that name.
+        .replace("__OUT__", OUT_MARK)
+        .replace("__OK__", OK_MARK)
+        .replace("__PATH__", &q);
+    let root_cmd = format!(
+        "-- sh -c {} sh \"$staged\"",
+        quote(&format!("({install}) 2>&1"))
+    );
+    format!(
+        "staged=$(mktemp \"${{TMPDIR:-/tmp}}/sb-sudo.XXXXXX\") || exit 1\n\
+         chmod 600 \"$staged\" || {{ rm -f -- \"$staged\"; exit 1; }}\n\
+         if ! base64 -d <<'{SUDO_HEREDOC_EOF}' > \"$staged\"\n\
+         {clean_b64}\n\
+         {SUDO_HEREDOC_EOF}\n\
+         then rm -f -- \"$staged\"; exit 1; fi\n\
+         printf '%s\\n' {} | {}\n\
+         rc=$?\n\
+         rm -f -- \"$staged\"\n\
+         exit $rc",
+        quote(password),
+        SudoEntry::SudoPassword.wrap(&root_cmd)
+    )
 }
 
 /// The account's `passwd` line, read by [`parse_home`].

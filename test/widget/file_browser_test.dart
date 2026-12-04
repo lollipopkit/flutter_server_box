@@ -94,7 +94,14 @@ class _MapBackend implements FileBackend {
   Future<void> rename(String from, String to) async => renamed.add((from, to));
 
   @override
-  Future<FileEntry?> stat(String path) async => null;
+  Future<FileEntry?> stat(String path, {bool followLinks = false}) async =>
+      null;
+
+  @override
+  Future<String> resolvePath(String path) async => path;
+
+  @override
+  FileBackend withoutEscalation() => this;
 
   @override
   Future<void> write(
@@ -102,6 +109,7 @@ class _MapBackend implements FileBackend {
     Stream<List<int>> Function() open, {
     int? size,
     void Function(String staging)? onStaging,
+    void Function(FileEntry entry)? onWrittenEntry,
   }) async {}
 }
 

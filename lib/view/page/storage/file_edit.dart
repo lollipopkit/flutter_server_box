@@ -1,12 +1,17 @@
+import 'dart:async';
+
 import 'package:fl_lib/fl_lib.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/view/page/storage/file_browser.dart';
 
 /// The editor as a file page opens it, with the user's editor settings.
 EditorPageArgs fileEditorArgs({
   required String path,
-  required void Function(EditorPageRet) onSave,
+  required FutureOr<bool> Function(EditorPageRet) onSave,
 }) {
   final font = Stores.setting.editorFontFamily.fetch();
   return EditorPageArgs(
@@ -25,12 +30,97 @@ EditorPageArgs fileEditorArgs({
   );
 }
 
-/// Whether a file [size] bytes long fits the editor; says so when it does not.
-bool fitsEditor(String name, int size) {
-  if (size <= Miscs.editorMaxSize) return true;
+/// Asks whether to overwrite [name] when the remote copy changed since open.
+Future<bool> confirmOverwriteRemoteFile(
+  BuildContext context,
+  String name,
+) async {
+  if (!context.mounted) return false;
+  final overwrite = await context.showSheet<bool>(
+    title: libL10n.attention,
+    child: Text(l10n.fileChangedOverwrite(name)),
+    actions: Btnx.cancelRedOk,
+  );
+  return overwrite == true && context.mounted;
+}
+
+/// Opens [EditorPage] on a downloaded [localPath], serializing saves through
+/// [saveBack] and refreshing [handle] after each write that lands.
+Future<void> openRemoteFileEditor(
+  BuildContext context, {
+  required FileBrowserHandle handle,
+  required String remotePath,
+  required String localPath,
+  required Future<bool> Function() saveBack,
+}) async {
+  var saving = Future<bool>.value(false);
+  await EditorPage.route.go(
+    context,
+    args: fileEditorArgs(
+      path: localPath,
+      // Caught inside, so one failed save does not leave the chain failed
+      // and skip every save after it.
+      onSave: (_) => saving = saving.then((_) async {
+        try {
+          if (!await saveBack()) return false;
+          Toast.show(libL10n.saved);
+          await handle.refresh();
+          return true;
+        } catch (e, s) {
+          Loggers.app.warning('Failed to save $remotePath', e, s);
+          Toast.error(libL10n.fail, body: '$e');
+          return false;
+        }
+      }),
+    ),
+  );
+}
+
+/// Resolves symlinks and validates that [entry] at [path] is a regular file
+/// within [Miscs.editorMaxSize], showing the appropriate toast when not.
+///
+/// When [catchStatErrors] is true, exceptions from `stat` are logged and shown
+/// as a failure toast; when false (e.g. inside `showLoadingSheet`), they
+/// propagate to the caller's error handler.
+Future<FileEntry?> resolveEditableFile(
+  FileBackend backend,
+  FileEntry entry,
+  String path, {
+  bool catchStatErrors = true,
+}) async {
+  final FileEntry? resolved;
+  try {
+    resolved = entry.kind == FileKind.link || entry.size == null
+        ? await backend.stat(path, followLinks: true)
+        : entry;
+  } catch (e, s) {
+    if (!catchStatErrors) rethrow;
+    Loggers.app.warning('Failed to stat $path', e, s);
+    Toast.error('${libL10n.fail}: ${entry.name}', body: '$e');
+    return null;
+  }
+  if (resolved == null) {
+    Toast.error('${libL10n.fail}: ${entry.name}');
+    return null;
+  }
+  if (resolved.kind != FileKind.file) {
+    Toast.error('${libL10n.unsupported}: ${entry.name}');
+    return null;
+  }
+  return fitsEditor(entry.name, resolved.size ?? 0) ? resolved : null;
+}
+
+/// Shows the editor's file-too-large toast for [name] of [size] bytes.
+void showFileTooLargeToast(String name, int size) {
   Toast.show(
     l10n.fileTooLarge(name, size.bytes2Str, Miscs.editorMaxSize.bytes2Str),
   );
+}
+
+/// Whether a file [size] bytes long fits the editor; says so when it does not.
+bool fitsEditor(String name, int size) {
+  if (size <= Miscs.editorMaxSize) return true;
+  showFileTooLargeToast(name, size);
   return false;
 }
 

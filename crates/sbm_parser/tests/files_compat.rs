@@ -194,6 +194,161 @@ mod shell {
     }
 
     #[test]
+    fn resolved_and_sudo_stat_follow_links_and_report_dangling_as_absent() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target.conf");
+        std::fs::write(&target, b"hello world").unwrap();
+        let file_link = dir.path().join("linked.conf");
+        std::os::unix::fs::symlink(&target, &file_link).unwrap();
+        let broken_link = dir.path().join("broken.conf");
+        std::os::unix::fs::symlink(dir.path().join("gone"), &broken_link).unwrap();
+
+        let (code, out) = sh(&sudo_stat_command(file_link.to_str().unwrap(), true));
+        assert_eq!(code, Some(0));
+        let resolved = parse_sudo_stat(&format!("sudo lecture\n{out}"))
+            .unwrap()
+            .expect("present");
+        assert_eq!(resolved.name, "linked.conf");
+        assert_eq!(resolved.kind, FileKind::File);
+        assert_eq!(resolved.size, Some(11));
+        assert!(resolved.mtime.is_some());
+
+        let (code, out) = sh(&sudo_stat_command(file_link.to_str().unwrap(), false));
+        assert_eq!(code, Some(0));
+        let unfollowed = parse_sudo_stat(&out).unwrap().expect("link entry");
+        assert_eq!(unfollowed.kind, FileKind::Link);
+        assert_eq!(unfollowed.size, None);
+
+        let (code, out) = sh(&sudo_stat_command(broken_link.to_str().unwrap(), true));
+        assert_eq!(code, Some(0));
+        assert_eq!(parse_sudo_stat(&out).unwrap(), None);
+
+        let (code, out) = sh(&resolved_stat_command(broken_link.to_str().unwrap()));
+        assert_eq!((code, out.as_str()), (Some(STAT_ABSENT_EXIT), STAT_ABSENT_MARK));
+
+        let (code, out) = sh(&resolved_stat_command(file_link.to_str().unwrap()));
+        assert_eq!(code, Some(0));
+        let entry = &parse_records(&out).unwrap()[0];
+        assert_eq!(entry.kind, FileKind::File);
+        assert_eq!(entry.size, Some(11));
+
+        let (_, resolved_out) = sh(&resolve_path_command(file_link.to_str().unwrap()));
+        let resolved_target = parse_resolved_path(&resolved_out).unwrap();
+        assert_eq!(
+            std::fs::canonicalize(resolved_target).unwrap(),
+            std::fs::canonicalize(&target).unwrap()
+        );
+
+        let bin = dir.path().join("raw.bin");
+        let raw_bytes = vec![0xffu8, 0x00, 0xfe, 0x41, 0x0a];
+        std::fs::write(&bin, &raw_bytes).unwrap();
+        let (code, read_out) = sh(&sudo_read_command(bin.to_str().unwrap(), 64));
+        assert_eq!(code, Some(0));
+        assert_eq!(
+            parse_sudo_read(&format!("banner line\n{read_out}"), 64).unwrap(),
+            (5, raw_bytes)
+        );
+        let (code, over_out) = sh(&sudo_read_command(bin.to_str().unwrap(), 3));
+        assert_eq!(code, Some(0));
+        assert_eq!(parse_sudo_read(&over_out, 3).unwrap(), (5, Vec::new()));
+        // Linux sysfs pseudo-files report PAGE_SIZE (4096) in stat for a short payload.
+        assert_eq!(parse_sudo_read("__sb_out__4096\nMQo=\n__sb_ok__", 8192).unwrap(), (2, b"1\n".to_vec()));
+        // Interrupted/unframed output (missing OK_MARK when head fails) is refused.
+        assert!(parse_sudo_read("__sb_out__10\naGk=\n", 64).is_err());
+        // Verify the fd-3/fd-4 pipe guard fails closed when the left side fails.
+        let (fail_code, fail_out) = sh(&framed_command(
+            "exec 4>&1; ok=$({ { head -c 64 < '/nonexistent_sb_pipe_test' 4>&- && printf ok >&3; } | base64 >&4; } 3>&1); exec 4>&-; [ \"$ok\" = ok ]",
+        ));
+        assert_ne!(fail_code, Some(0));
+        assert!(parse_sudo_read(&fail_out, 64).is_err());
+        // A symlink chain of exactly 40 hops landing on a missing leaf resolves
+        // without hitting the loop bound, whereas 41 hops exits non-zero.
+        let hop_dir = dir.path().join("hops");
+        std::fs::create_dir(&hop_dir).unwrap();
+        let mut prev = hop_dir.join("missing_leaf");
+        for i in (1..=41).rev() {
+            let cur = hop_dir.join(format!("l{i}"));
+            std::os::unix::fs::symlink(&prev, &cur).unwrap();
+            prev = cur;
+        }
+        let exact_40 = hop_dir.join("l2");
+        let over_40 = hop_dir.join("l1");
+        assert_eq!(
+            sh(&resolved_stat_command(exact_40.to_str().unwrap())),
+            (Some(STAT_ABSENT_EXIT), STAT_ABSENT_MARK.to_owned())
+        );
+        assert_ne!(sh(&resolved_stat_command(over_40.to_str().unwrap())).0, Some(STAT_ABSENT_EXIT));
+
+        // Symlink target ending in a literal newline keeps that newline.
+        let nl_target = dir.path().join("target_nl\n");
+        std::fs::write(&nl_target, b"nl").unwrap();
+        let nl_link = dir.path().join("link_nl");
+        std::os::unix::fs::symlink("target_nl\n", &nl_link).unwrap();
+        let (_, nl_out) = sh(&resolve_path_command(nl_link.to_str().unwrap()));
+        let nl_resolved = parse_resolved_path(&nl_out).unwrap();
+        assert!(nl_resolved.ends_with("target_nl\n"), "lost trailing newline: {nl_resolved:?}");
+
+        // Multi-level unsearchable ancestor, chained leaf symlinks, and
+        // symlinked ancestor directories into an unsearchable parent all report
+        // STAT_DENIED rather than STAT_ABSENT (skipped when running as root).
+        if sh("id -u").1.trim() != "0" {
+            use std::os::unix::fs::PermissionsExt;
+            let locked = dir.path().join("locked");
+            std::fs::create_dir_all(locked.join("sub")).unwrap();
+            std::fs::write(locked.join("sub/secret.conf"), b"s").unwrap();
+            let ancestor_link = dir.path().join("ancestor_link");
+            std::os::unix::fs::symlink(locked.join("sub"), &ancestor_link).unwrap();
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+            let hop1 = dir.path().join("hop1");
+            let hop2 = dir.path().join("hop2");
+            std::os::unix::fs::symlink(locked.join("sub/secret.conf"), &hop2).unwrap();
+            std::os::unix::fs::symlink(&hop2, &hop1).unwrap();
+
+            let deep = locked.join("sub/secret.conf");
+            let via_ancestor_link = ancestor_link.join("secret.conf");
+            let s1 = sh(&stat_command(deep.to_str().unwrap()));
+            let s2 = sh(&resolved_stat_command(deep.to_str().unwrap()));
+            let s3 = sh(&resolved_stat_command(hop1.to_str().unwrap()));
+            let s4 = sh(&stat_command(via_ancestor_link.to_str().unwrap()));
+            let s5 = sh(&resolved_stat_command(via_ancestor_link.to_str().unwrap()));
+            let r_denied = sh(&framed_resolve_path_command(hop1.to_str().unwrap()));
+            let r_anc_denied = sh(&framed_resolve_path_command(via_ancestor_link.to_str().unwrap()));
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+            assert_eq!((s1.0, s1.1.as_str()), (Some(STAT_DENIED_EXIT), STAT_DENIED_MARK));
+            assert_eq!((s2.0, s2.1.as_str()), (Some(STAT_DENIED_EXIT), STAT_DENIED_MARK));
+            assert_eq!((s3.0, s3.1.as_str()), (Some(STAT_DENIED_EXIT), STAT_DENIED_MARK));
+            assert_eq!((s4.0, s4.1.as_str()), (Some(STAT_DENIED_EXIT), STAT_DENIED_MARK));
+            assert_eq!((s5.0, s5.1.as_str()), (Some(STAT_DENIED_EXIT), STAT_DENIED_MARK));
+            assert_eq!(
+                (r_denied.0, after_out_mark(&r_denied.1)),
+                (Some(STAT_DENIED_EXIT), STAT_DENIED_MARK)
+            );
+            assert_eq!(
+                (r_anc_denied.0, after_out_mark(&r_anc_denied.1)),
+                (Some(STAT_DENIED_EXIT), STAT_DENIED_MARK)
+            );
+        }
+
+        // Bare relative missing paths without `/` must terminate and answer absent.
+        let in_dir = |command: &str| {
+            let out = Command::new("/bin/sh")
+                .current_dir(dir.path())
+                .arg("-c")
+                .arg(command)
+                .output()
+                .unwrap();
+            (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned())
+        };
+        assert_eq!(in_dir(&stat_command("no_slash_missing")), (Some(STAT_ABSENT_EXIT), STAT_ABSENT_MARK.to_owned()));
+        assert_eq!(in_dir(&resolved_stat_command("no_slash_missing")), (Some(STAT_ABSENT_EXIT), STAT_ABSENT_MARK.to_owned()));
+        assert_eq!(in_dir(&resolved_stat_command("no_such_sub/deep")), (Some(STAT_ABSENT_EXIT), STAT_ABSENT_MARK.to_owned()));
+
+        assert!(parse_sudo_stat("unframed").is_err());
+    }
+
+    #[test]
     fn rename_refuses_a_directory_destination() {
         let dir = tempfile::tempdir().unwrap();
         let from = dir.path().join("f");
@@ -285,6 +440,106 @@ mod shell {
         assert_eq!(code, Some(0));
         assert_eq!(parse_records(&out).unwrap()[0].name, "x");
         assert_eq!(in_dir(&read_command("-n")), (Some(0), "hi".to_owned()));
+    }
+
+    #[test]
+    fn sudo_atomic_write_preserves_symlinks_newlines_and_mode_order() {
+        use std::io::Write;
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let fake_bin = dir.path().join("bin");
+        std::fs::create_dir(&fake_bin).unwrap();
+        let fake_sudo = fake_bin.join("sudo");
+        std::fs::write(
+            &fake_sudo,
+            "#!/bin/sh\nIFS= read -r _pw || true\nwhile [ \"$#\" -gt 0 ]; do\n  case \"$1\" in\n    --) shift; break ;;\n    -p) shift 2 ;;\n    -*) shift ;;\n    *) break ;;\n  esac\ndone\nexec \"$@\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake_sudo, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let path_env = format!("{}:{}", fake_bin.display(), std::env::var("PATH").unwrap_or_default());
+        let run_sudo_script = |script: &str| {
+            let mut child = Command::new("/bin/sh")
+                .env("PATH", &path_env)
+                .env("TMPDIR", dir.path())
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            child.stdin.take().unwrap().write_all(script.as_bytes()).unwrap();
+            child.wait_with_output().unwrap()
+        };
+
+        // 1. Symlink whose target has a missing parent fails closed and leaves
+        //    the symlink untouched instead of replacing it with a regular file.
+        let broken_link = dir.path().join("broken_link");
+        std::os::unix::fs::symlink(dir.path().join("gone_dir/conf"), &broken_link).unwrap();
+        let out = run_sudo_script(&sudo_atomic_write_script(
+            broken_link.to_str().unwrap(),
+            "aGVsbG8=",
+            "secret",
+        ));
+        assert!(!out.status.success(), "expected broken symlink write to fail");
+        assert!(broken_link.symlink_metadata().unwrap().file_type().is_symlink());
+
+        // 2. Symlink target ending in `\n` writes to the `\n` target, not a
+        //    sibling without the newline, and keeps the symlink intact.
+        let sibling = dir.path().join("cfg");
+        let nl_target = dir.path().join("cfg\n");
+        let nl_link = dir.path().join("cfg_link");
+        std::fs::write(&sibling, b"untouched").unwrap();
+        std::fs::write(&nl_target, b"old").unwrap();
+        std::fs::set_permissions(&nl_target, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::os::unix::fs::symlink("cfg\n", &nl_link).unwrap();
+        let out = run_sudo_script(&sudo_atomic_write_script(
+            nl_link.to_str().unwrap(),
+            "bmV3",
+            "secret",
+        ));
+        assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(std::fs::read(&sibling).unwrap(), b"untouched");
+        assert_eq!(std::fs::read(&nl_target).unwrap(), b"new");
+        assert!(nl_link.symlink_metadata().unwrap().file_type().is_symlink());
+        assert_eq!(
+            std::fs::metadata(&nl_target).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        // Script emits the staged inode's framed metadata measured before `mv`.
+        let written_stdout = String::from_utf8_lossy(&out.stdout);
+        let written_rec = parse_sudo_stat(&written_stdout).unwrap().expect("written stat");
+        assert_eq!(written_rec.name, "cfg\n");
+        assert_eq!(written_rec.kind, FileKind::File);
+        assert_eq!(written_rec.size, Some(3));
+        assert_eq!(written_rec.mode, Some(0o600));
+        assert!(written_rec.mtime.is_some());
+
+        // 3. Dangling symlink whose parent directory exists creates the target
+        //    file while keeping the symlink intact.
+        let creatable_target = dir.path().join("created.conf");
+        let creatable_link = dir.path().join("create_link");
+        std::os::unix::fs::symlink(&creatable_target, &creatable_link).unwrap();
+        let out = run_sudo_script(&sudo_atomic_write_script(
+            creatable_link.to_str().unwrap(),
+            "aGk=",
+            "secret",
+        ));
+        assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(creatable_link.symlink_metadata().unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read(&creatable_target).unwrap(), b"hi");
+
+        // 4. A destination spelling the script's own markers is written as named.
+        let marked = dir.path().join("__OUT____OK__.conf");
+        let out = run_sudo_script(&sudo_atomic_write_script(marked.to_str().unwrap(), "aGk=", "secret"));
+        assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(std::fs::read(&marked).unwrap(), b"hi");
+
+        // 4. `chown` runs before `chmod` so set-ID bits are not cleared by Linux chown.
+        let script = sudo_atomic_write_script("/etc/app", "YWJj", "pw");
+        let chown_pos = script.find("chown \"$owner\"").expect("chown");
+        let chmod_pos = script.rfind("chmod \"$mode\"").expect("chmod");
+        assert!(chown_pos < chmod_pos, "chown must precede chmod: {script}");
     }
 }
 

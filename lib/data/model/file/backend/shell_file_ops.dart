@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/src/rust/api/files.dart' as ffi;
 
@@ -38,17 +40,49 @@ List<FileEntry> parseShellFileRecords(String output) {
   } on String catch (e) {
     throw ShellFileRecordException(e);
   }
-  return [
-    for (final r in records)
-      FileEntry(
-        name: r.name,
-        kind: FileKind.values.byName(r.kind),
-        size: r.size,
-        modified: shellFileTime(r.mtime),
-        mode: r.mode,
-      ),
-  ];
+  return [for (final r in records) _entryFromRecord(r)];
 }
+
+/// What [ffi.filesSudoStatCommand] printed: null when absent, or its entry.
+FileEntry? parseShellSudoStat(String output) {
+  final ffi.ShellFileRecord? record;
+  try {
+    record = ffi.filesParseSudoStat(output: output);
+  } on String catch (e) {
+    throw ShellFileRecordException(e);
+  }
+  return record == null ? null : _entryFromRecord(record);
+}
+
+/// What [ffi.filesResolvePathCommand] printed.
+String parseShellResolvedPath(String output) {
+  try {
+    return ffi.filesParseResolvedPath(output: output);
+  } on String catch (e) {
+    throw ShellFileRecordException(e);
+  }
+}
+
+/// Size and raw bytes [ffi.filesSudoReadCommand] printed.
+({int size, Uint8List bytes}) parseShellSudoRead(
+  String output, {
+  required int maxBytes,
+}) {
+  try {
+    final read = ffi.filesParseSudoRead(output: output, maxBytes: maxBytes);
+    return (size: read.size, bytes: read.data);
+  } on String catch (e) {
+    throw ShellFileRecordException(e);
+  }
+}
+
+FileEntry _entryFromRecord(ffi.ShellFileRecord r) => FileEntry(
+  name: r.name,
+  kind: FileKind.values.byName(r.kind),
+  size: r.size,
+  modified: shellFileTime(r.mtime),
+  mode: r.mode,
+);
 
 /// The far side's output is not a listing this can read.
 ///

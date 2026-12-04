@@ -596,39 +596,33 @@ async fn the_transport_contract_is_answered_before_the_body() {
     let (status, _) = Mcp::new(&srv, token.clone()).post(b"{".to_vec()).await;
     assert_eq!(status, 400);
 
-    // Write the oversized request concurrently while reading the status line so
-    // an early 413 + socket close from the server cannot fail with WSAECONNRESET
-    // on Windows while the client is still pushing the 5 MiB body.
-    let stream = TcpStream::connect(srv.addr()).await.unwrap();
-    let (read_half, mut write_half) = stream.into_split();
-    let mut big = initialize();
-    big["params"]["padding"] = json!("x".repeat(5 * 1024 * 1024));
-    let body = serde_json::to_vec(&big).unwrap();
+    // Send only the headers declaring a 5 MiB Content-Length: `json::collect`
+    // rejects oversized requests from the header alone before reading the body,
+    // and withholding the body avoids unread bytes in the server's receive
+    // buffer triggering a TCP RST (`WSAECONNRESET`) on Windows when the server
+    // closes after answering 413.
+    let mut stream = TcpStream::connect(srv.addr()).await.unwrap();
+    let declared_len = 5 * 1024 * 1024usize;
     let headers = format!(
         "POST /api/v1/mcp HTTP/1.1\r\n\
          Host: {}\r\n\
          Authorization: Bearer {}\r\n\
          Accept: application/json, text/event-stream\r\n\
          Content-Type: application/json\r\n\
-         Content-Length: {}\r\n\
+         Content-Length: {declared_len}\r\n\
          Connection: close\r\n\r\n",
         srv.addr(),
         token.as_deref().unwrap(),
-        body.len(),
     );
-    let writer = tokio::spawn(async move {
-        let _ = write_half.write_all(headers.as_bytes()).await;
-        let _ = write_half.write_all(&body).await;
-    });
+    stream.write_all(headers.as_bytes()).await.unwrap();
     let mut status_line = String::new();
     tokio::time::timeout(
         std::time::Duration::from_secs(5),
-        BufReader::new(read_half).read_line(&mut status_line),
+        BufReader::new(&mut stream).read_line(&mut status_line),
     )
     .await
     .expect("server did not answer 413 within 5s")
     .unwrap();
-    writer.abort();
     assert!(
         status_line.starts_with("HTTP/1.1 413 "),
         "expected 413, got: {status_line}"

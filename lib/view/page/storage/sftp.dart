@@ -18,12 +18,14 @@ import 'package:server_box/data/model/file/backend/ssh.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_issue.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
+import 'package:server_box/data/model/file/ssh_file_edit.dart';
 import 'package:server_box/data/model/file/transfer.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/provider/server/single.dart';
+import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/src/rust/api/files.dart' as files;
@@ -33,7 +35,6 @@ import 'package:server_box/view/page/storage/args.dart';
 import 'package:server_box/view/page/storage/file_browser.dart';
 import 'package:server_box/view/page/storage/file_edit.dart';
 import 'package:server_box/view/page/storage/show_transfers.dart';
-import 'package:server_box/view/page/storage/transfer_announce.dart';
 
 export 'package:server_box/view/page/storage/args.dart' show SftpPageArgs;
 
@@ -636,14 +637,12 @@ extension _Edit on _SftpPageState {
     FileEntry entry,
     String remotePath,
   ) async {
-    final useSudo = _sudoMode.value && _sudoHelper.enabled;
-
     final editor = Stores.setting.sftpEditor.fetch();
     if (editor.isNotEmpty) {
       final cmd = files.filesEditorCommand(
         editor: editor,
         path: remotePath,
-        sudo: useSudo,
+        sudo: _sudoMode.value && _sudoHelper.enabled,
       );
       await AppRoutes.openSsh(
         context,
@@ -653,193 +652,71 @@ extension _Edit on _SftpPageState {
       return;
     }
 
-    String? sudoPassword;
-    if (useSudo) {
-      sudoPassword = await _sudoHelper.ensurePassword();
-      if (sudoPassword == null || !mounted) return;
-    }
-
-    final size = await _sizeFor(
-      entry,
-      remotePath,
-      useSudo: useSudo,
-      password: sudoPassword,
-      onPasswordAccepted: (pwd) => sudoPassword = pwd,
-    );
-    if (size == null || !mounted) return;
-    if (!fitsEditor(entry.name, size)) return;
-
-    // When the file was last touched, as the listing said it — the one fact
-    // the save-back can compare against what the server now says, so an edit
-    // opened on a file that somebody changed meanwhile is not overwritten
-    // silently. The monitor's editor path has had exactly this check since it
-    // was written; this path is the default one and had none.
-    final openedMtime = entry.modified;
-
     final localPath = serverLocalPath(_spi.id, remotePath);
-    if (!await _fetch(
-      remotePath,
-      localPath,
-      useSudo: useSudo,
-      password: sudoPassword,
-    )) {
-      return;
-    }
-    if (!mounted) return;
-
-    await EditorPage.route.go(
-      context,
-      args: fileEditorArgs(
-        path: localPath,
-        onSave: (_) =>
-            _saveBack(handle, localPath, remotePath, useSudo, openedMtime),
-      ),
-    );
-  }
-
-  /// The size, or null if it could not be found out or the user gave up on
-  /// the way to finding it out.
-  Future<int?> _sizeFor(
-    FileEntry entry,
-    String remotePath, {
-    required bool useSudo,
-    String? password,
-    void Function(String password)? onPasswordAccepted,
-  }) async {
-    if (!useSudo) {
-      // A link's listed size is the link's own, not its target's.
-      if (entry.size case final size? when entry.kind != FileKind.link) {
-        return size;
-      }
-      // A listing may leave the size out; never guess it is small enough.
-      final (size, err) = await context.showLoadingSheet(fn: () async {
+    final coordinator = SshFileEdit(
+      backend: handle.backend,
+      sudoHelper: _sudoHelper,
+      sudoMode: _sudoMode,
+      confirmSudoRetry: _escalation.confirmRetry,
+      fallbackSize: (path) async {
         final result = await SshExec(_client).run(
-          files.filesSizeCommand(path: remotePath),
+          files.filesSizeCommand(path: path),
         );
         if (result.exitCode != 0) return null;
         return files.filesParseSize(output: result.stdout);
-      });
-      if (err == null && size == null) {
-        Toast.error('${libL10n.fail}: ${entry.name}');
-      }
-      return err == null ? size : null;
-    }
-    final pwd = password ?? await _sudoHelper.ensurePassword();
-    if (pwd == null || !mounted) return null;
-    final (size, err) = await context.showLoadingSheet(
-      fn: () => _sudoHelper.getFileSize(
-        remotePath,
-        password: pwd,
-        onPasswordAccepted: onPasswordAccepted,
-      ),
+      },
     );
-    return err == null ? size : null;
-  }
 
-  Future<bool> _fetch(
-    String remotePath,
-    String localPath, {
-    required bool useSudo,
-    String? password,
-  }) async {
-    if (useSudo) {
-      final pwd = password ?? await _sudoHelper.ensurePassword();
-      if (pwd == null || !mounted) return false;
-      final (_, err) = await context.showLoadingSheet(
-        fn: () async {
-          await _sudoHelper.downloadTextFile(
-            remotePath,
-            localPath,
-            password: pwd,
-          );
-          return true;
-        },
-      );
-      return err == null;
-    }
-
-    final completer = Completer<bool>();
-    final id = ref
-        .read(fileTransferProvider.notifier)
-        .add(
-          FileTransfer(
-            from: _refOf(remotePath),
-            to: LocalFileRef(localPath),
-          ),
-          completer: completer,
-        );
     final (opened, err) = await context.showLoadingSheet(
       timeout: null,
-      fn: () async {
-        // The completer says "this transfer is over", not "it worked":
-        // `dispose()` answers it on failure and on cancellation too. Without
-        // both checks, a download that failed opened the editor on a file that
-        // was missing or left over from a previous session — and saving it
-        // uploaded that back. A cancelled one leaves no row to carry the
-        // error, which is what the completer's own answer is for.
-        final finished = await completer.future;
-        final status = ref.read(fileTransferProvider.notifier).get(id);
-        if (status?.error != null) throw status!.error!;
-        return finished;
-      },
+      fn: () => coordinator.open(
+        remotePath: remotePath,
+        localPath: localPath,
+        maxBytes: Miscs.editorMaxSize,
+      ),
     );
-    return opened == true && err == null;
+    if (err != null || opened == null || !mounted) return;
+
+    final SshFileEditSession session;
+    switch (opened) {
+      case SshFileEditOpened(session: final s):
+        session = s;
+      case SshFileEditCancelled():
+        return;
+      case SshFileEditMissing():
+        Toast.error('${libL10n.fail}: ${entry.name}');
+        return;
+      case SshFileEditUnsupported():
+        Toast.error('${libL10n.unsupported}: ${entry.name}');
+        return;
+      case SshFileEditTooLarge(:final size):
+        showFileTooLargeToast(entry.name, size);
+        return;
+    }
+
+    await openRemoteFileEditor(
+      context,
+      handle: handle,
+      remotePath: remotePath,
+      localPath: localPath,
+      saveBack: () => _saveBack(entry.name, localPath, session),
+    );
   }
 
-  Future<void> _saveBack(
-    FileBrowserHandle handle,
+  Future<bool> _saveBack(
+    String name,
     String localPath,
-    String remotePath,
-    bool useSudo, [
-    DateTime? openedMtime,
-  ]) async {
-    // What the server says now, against what it said when the edit opened: a
-    // different mtime is somebody else's write between the two moments, and
-    // the editor's buffer would replace it without this ever being said.
-    // Asked whether to go ahead rather than refused outright — the user may
-    // have seen the change and want their version anyway — and the answer is
-    // only as good as the server's own stat, so a stat that cannot be had
-    // writes as before rather than blocking an edit it knows nothing about.
-    if (openedMtime != null) {
-      DateTime? now;
-      try {
-        now = (await handle.backend.stat(remotePath))?.modified;
-      } catch (e, s) {
-        Loggers.app.warning('Stat before saving $remotePath', e, s);
-      }
-      if (now != null && now != openedMtime && mounted) {
-        final overwrite = await context.showSheet<bool>(
-          title: libL10n.attention,
-          child: Text(l10n.fileChangedOverwrite(remotePath.split('/').last)),
-          actions: Btnx.cancelRedOk,
-        );
-        if (overwrite != true || !mounted) return;
-      }
-    }
-    if (!useSudo) {
-      final id = ref
-          .read(fileTransferProvider.notifier)
-          .add(
-            FileTransfer(
-              from: LocalFileRef(localPath),
-              to: _refOf(remotePath),
-            ),
-          );
-      await announceQueued(context, ref, [id]);
-      return;
-    }
-
-    final pwd = await _sudoHelper.ensurePassword();
-    if (pwd == null || !mounted) return;
-    final (_, err) = await context.showLoadingSheet(
-      fn: () async {
-        await _sudoHelper.uploadTextFile(localPath, remotePath, password: pwd);
-        return true;
-      },
+    SshFileEditSession session,
+  ) async {
+    if (!mounted) return false;
+    final (saved, err) = await context.showLoadingSheet(
+      timeout: null,
+      fn: () => session.save(
+        localPath,
+        confirmOverwrite: () => confirmOverwriteRemoteFile(context, name),
+      ),
     );
-    if (err != null || !mounted) return;
-    Toast.success(libL10n.success);
-    await handle.refresh();
+    return err == null && saved == true && mounted;
   }
 }
 

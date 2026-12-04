@@ -38,27 +38,33 @@ class LocalFileBackend implements FileBackend {
   }
 
   @override
-  Future<FileEntry?> stat(String path) async {
+  Future<FileEntry?> stat(String path, {bool followLinks = false}) async {
     final native = _native(path);
-    // Asked without following. `FileStat.stat` follows a link and so answered
-    // for whatever it points at — reporting a symlink as its target's kind,
-    // and a link to nowhere as *absent*, which is what a caller reads as "free
-    // to create something here". [list] has always reported links as links;
-    // this is the same question and gives the same answer.
-    final type = await FileSystemEntity.type(native, followLinks: false);
-    if (type == FileSystemEntityType.notFound) return _absentAt(native);
-    // A link is reported as a link and nothing more. Its own size and time
-    // describe the link, the target's describe the target, and neither is an
-    // answer about this entry. The SFTP backend says the same.
-    if (type == FileSystemEntityType.link) {
-      return FileEntry(
-        name: p.basename(native),
-        kind: FileKind.link,
-        linkTarget: await _targetOf(Link(native)),
-      );
+    if (!followLinks) {
+      // Asked without following. `FileStat.stat` follows a link and so answered
+      // for whatever it points at — reporting a symlink as its target's kind,
+      // and a link to nowhere as *absent*, which is what a caller reads as "free
+      // to create something here". [list] has always reported links as links;
+      // this is the same question and gives the same answer.
+      final type = await FileSystemEntity.type(native, followLinks: false);
+      if (type == FileSystemEntityType.notFound) {
+        return _absentAt(native, followLinks: false);
+      }
+      // A link is reported as a link and nothing more. Its own size and time
+      // describe the link, the target's describe the target, and neither is an
+      // answer about this entry. The SFTP backend says the same.
+      if (type == FileSystemEntityType.link) {
+        return FileEntry(
+          name: p.basename(native),
+          kind: FileKind.link,
+          linkTarget: await _targetOf(Link(native)),
+        );
+      }
     }
     final stat = await FileStat.stat(native);
-    if (stat.type == FileSystemEntityType.notFound) return _absentAt(native);
+    if (stat.type == FileSystemEntityType.notFound) {
+      return _absentAt(native, followLinks: followLinks);
+    }
     return FileEntry(
       name: p.basename(native),
       kind: _kindOf(stat.type),
@@ -72,8 +78,21 @@ class LocalFileBackend implements FileBackend {
   /// `dart:io` answers `notFound` for any failed lstat, so a path whose parent
   /// cannot be traversed reads as absent. `readlink` fails with the errno that
   /// says which. Windows reports different codes; there it stays null.
-  Future<FileEntry?> _absentAt(String native) async {
+  Future<FileEntry?> _absentAt(
+    String native, {
+    required bool followLinks,
+  }) async {
     if (Platform.isWindows) return null;
+    if (followLinks) {
+      try {
+        await File(native).resolveSymbolicLinks();
+        return null;
+      } on FileSystemException catch (e) {
+        const enoent = 2, enotdir = 20;
+        if (e.osError?.errorCode case enoent || enotdir) return null;
+        rethrow;
+      }
+    }
     try {
       final target = await Link(native).target();
       // A link appeared in between.
@@ -88,6 +107,15 @@ class LocalFileBackend implements FileBackend {
       rethrow;
     }
   }
+
+  @override
+  Future<String> resolvePath(String path) async {
+    final resolved = await File(_native(path)).resolveSymbolicLinks();
+    return Platform.isWindows ? resolved.replaceAll(r'\', '/') : resolved;
+  }
+
+  @override
+  FileBackend withoutEscalation() => this;
 
   @override
   Future<void> mkdir(String path) =>
@@ -148,13 +176,15 @@ class LocalFileBackend implements FileBackend {
     Stream<List<int>> Function() open, {
     int? size,
     void Function(String staging)? onStaging,
+    void Function(FileEntry entry)? onWrittenEntry,
   }) async {
     final data = open();
     final native = _native(path);
     // Beside the destination, not in a temp directory: a rename across
     // filesystems is a copy, and this one has to be the cheap kind for the
     // atomicity to be worth anything.
-    final staging = File(stagingNameFor(native));
+    final stagingPosix = stagingNameFor(path);
+    final staging = File(_native(stagingPosix));
     onStaging?.call(staging.path);
     try {
       final sink = staging.openWrite();
@@ -169,7 +199,11 @@ class LocalFileBackend implements FileBackend {
         } catch (_) {}
         rethrow;
       }
+      final stagedEntry = onWrittenEntry == null
+          ? null
+          : await statStagedFile(this, stagingPosix);
       await staging.rename(native);
+      if (stagedEntry != null) onWrittenEntry?.call(stagedEntry);
     } catch (_) {
       // A failed write leaves nothing behind, including its own leftovers.
       if (await staging.exists()) {

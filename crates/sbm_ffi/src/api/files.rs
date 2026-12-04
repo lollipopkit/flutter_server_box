@@ -57,20 +57,24 @@ pub struct FilesStatMarkers {
 pub fn files_parse_records(output: String) -> Result<Vec<ShellFileRecord>, String> {
     Ok(files::parse_records(&output)?
         .into_iter()
-        .map(|r| ShellFileRecord {
-            name: r.name,
-            kind: match r.kind {
-                FileKind::Dir => "dir",
-                FileKind::Link => "link",
-                FileKind::File => "file",
-                FileKind::Other => "other",
-            }
-            .to_owned(),
-            size: r.size,
-            mtime: r.mtime,
-            mode: r.mode,
-        })
+        .map(record_from)
         .collect())
+}
+
+fn record_from(r: files::FileRecord) -> ShellFileRecord {
+    ShellFileRecord {
+        name: r.name,
+        kind: match r.kind {
+            FileKind::Dir => "dir",
+            FileKind::Link => "link",
+            FileKind::File => "file",
+            FileKind::Other => "other",
+        }
+        .to_owned(),
+        size: r.size,
+        mtime: r.mtime,
+        mode: r.mode,
+    }
 }
 
 #[flutter_rust_bridge::frb(sync)]
@@ -213,6 +217,55 @@ pub fn files_unframe(output: String) -> Option<String> {
 #[flutter_rust_bridge::frb(sync)]
 pub fn files_framed_stat_command(path: String) -> String {
     files::framed_stat_command(&path)
+}
+
+/// The symlink-following stat command, opened by the mark only.
+#[flutter_rust_bridge::frb(sync)]
+pub fn files_framed_resolved_stat_command(path: String) -> String {
+    files::framed_resolved_stat_command(&path)
+}
+
+/// The stat command framed for `sudo`, read by [`files_parse_sudo_stat`].
+#[flutter_rust_bridge::frb(sync)]
+pub fn files_sudo_stat_command(path: String, follow_links: bool) -> String {
+    files::sudo_stat_command(&path, follow_links)
+}
+
+/// `Ok(None)` when absent, `Ok(Some(_))` when present, `Err` when malformed.
+#[flutter_rust_bridge::frb(sync)]
+pub fn files_parse_sudo_stat(output: String) -> Result<Option<ShellFileRecord>, String> {
+    Ok(files::parse_sudo_stat(&output)?.map(record_from))
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn files_resolve_path_command(path: String) -> String {
+    files::resolve_path_command(&path)
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn files_framed_resolve_path_command(path: String) -> String {
+    files::framed_resolve_path_command(&path)
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn files_parse_resolved_path(output: String) -> Result<String, String> {
+    files::parse_resolved_path(&output)
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn files_sudo_read_command(path: String, max_bytes: u32) -> String {
+    files::sudo_read_command(&path, u64::from(max_bytes))
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn files_parse_sudo_read(output: String, max_bytes: u32) -> Result<CappedRead, String> {
+    let (size, data) = files::parse_sudo_read(&output, u64::from(max_bytes))?;
+    Ok(CappedRead { size: i64::try_from(size).map_err(|_| "an invalid file size")?, data })
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn files_sudo_atomic_write_script(path: String, data: String, password: String) -> String {
+    files::sudo_atomic_write_script(&path, &data, &password)
 }
 
 /// What came after the opening mark, or all of `output` without one.

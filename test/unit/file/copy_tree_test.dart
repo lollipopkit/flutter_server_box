@@ -173,7 +173,14 @@ abstract class _TestBackend implements FileBackend {
   Future<void> rename(String from, String to) async {}
 
   @override
-  Future<FileEntry?> stat(String path) async => null;
+  Future<FileEntry?> stat(String path, {bool followLinks = false}) async =>
+      null;
+
+  @override
+  Future<String> resolvePath(String path) async => path;
+
+  @override
+  FileBackend withoutEscalation() => this;
 }
 
 final class _ReplaySource extends _TestBackend {
@@ -193,6 +200,7 @@ final class _ReplaySource extends _TestBackend {
     Stream<List<int>> Function() open, {
     int? size,
     void Function(String staging)? onStaging,
+    void Function(FileEntry entry)? onWrittenEntry,
   }) => throw UnsupportedError('source only');
 }
 
@@ -209,6 +217,7 @@ final class _ReplayDestination extends _TestBackend {
     Stream<List<int>> Function() open, {
     int? size,
     void Function(String staging)? onStaging,
+    void Function(FileEntry entry)? onWrittenEntry,
   }) async {
     attempts.add(await open().expand((chunk) => chunk).toList());
     attempts.add(await open().expand((chunk) => chunk).toList());
