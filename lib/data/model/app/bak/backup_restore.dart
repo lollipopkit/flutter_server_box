@@ -70,6 +70,11 @@ extension BackupV2Restore on BackupV2 {
         force: force,
         notify: false,
       );
+      final tailscaleChanged = Stores.tailscaleAccount.merge(
+        tailscaleAccounts,
+        force: force,
+        notify: false,
+      );
       final appliedServerIds = <String>{};
       var serversChanged = Stores.server.merge(
         restored.servers,
@@ -83,6 +88,10 @@ extension BackupV2Restore on BackupV2 {
         extraAliases: restored.proxyIds,
         deletedProxyIds: deletedProxyIds,
       )) {
+        Stores.server.dropCache();
+        serversChanged = true;
+      }
+      if (EntityRecords.resolvePendingServerTailscales()) {
         Stores.server.dropCache();
         serversChanged = true;
       }
@@ -210,6 +219,7 @@ extension BackupV2Restore on BackupV2 {
       return (
         keys: keysChanged,
         proxies: proxiesChanged,
+        tailscale: tailscaleChanged,
         creds: credsChanged,
         servers: serversChanged,
         snippets: snippetsChanged,
@@ -233,6 +243,7 @@ extension BackupV2Restore on BackupV2 {
       KeyPassphrases.forgetGone(keysBefore, Stores.key.fetch().map((e) => e.key));
     }
     if (changed.proxies) Stores.sshProxy.invalidate();
+    if (changed.tailscale) Stores.tailscaleAccount.invalidate();
     if (changed.creds) Stores.bmcCredential.invalidate();
     if (changed.servers) {
       Stores.server.invalidate();
@@ -245,9 +256,10 @@ extension BackupV2Restore on BackupV2 {
       // without one, since `restoreOne` answers false for a server not here.
       Stores.pve.invalidate();
       Stores.bmcTarget.invalidate();
-    } else if (changed.keys || changed.proxies) {
-      // A deleted private key or proxy cascades/unlinks `server_key`,
-      // `server.ssh_key_id`, or `server.ssh_proxy_id`.
+    } else if (changed.keys || changed.proxies || changed.tailscale) {
+      // A deleted private key, proxy, or Tailscale account cascades/unlinks
+      // `server_key`, `server.ssh_key_id`, `server.ssh_proxy_id`, or
+      // `server.*_tailscale_account_id`.
       Stores.server.invalidate();
     }
     if (changed.bmcTargets || changed.creds) {
@@ -265,11 +277,15 @@ extension BackupV2Restore on BackupV2 {
     }
 
     StoreReload.after({
-      if (changed.servers || changed.keys || changed.proxies)
+      if (changed.servers ||
+          changed.keys ||
+          changed.proxies ||
+          changed.tailscale)
         ReloadedStore.servers,
       if (changed.snippets) ReloadedStore.snippets,
       if (changed.keys) ReloadedStore.keys,
       if (changed.proxies) ReloadedStore.sshProxies,
+      if (changed.tailscale) ReloadedStore.tailscaleAccounts,
       if (changed.creds) ReloadedStore.bmcCredentials,
       if (changed.bmcTargets || changed.servers || changed.creds)
         ReloadedStore.bmcTargets,
@@ -323,6 +339,18 @@ extension BackupV2Restore on BackupV2 {
       (cred, allowByName) => Stores.bmcCredential.fetchOneRaw(cred.id) != null
           ? cred.id
           : (allowByName ? Stores.bmcCredential.fetchByName(cred.name)?.id : null),
+      force: force,
+    );
+    final tailscaleIds = _restoredIds(
+      tailscaleAccounts,
+      TailscaleAccount.fromJson,
+      (account) => account.id,
+      (account, allowByName) =>
+          Stores.tailscaleAccount.fetchOneRaw(account.id) != null
+          ? account.id
+          : (allowByName
+                ? Stores.tailscaleAccount.fetchByName(account.name)?.id
+                : null),
       force: force,
     );
     final (:proxies, :proxyIds) = _restoredProxies(force: force);
@@ -399,6 +427,7 @@ extension BackupV2Restore on BackupV2 {
           entry.value,
           keyIds,
           proxyIds,
+          tailscaleIds,
           credIds,
           serverIds,
         ),
@@ -988,6 +1017,7 @@ Object? _serverWithRestoredIds(
   Object? value,
   Map<String, String> keyIds,
   Map<String, String> proxyIds,
+  Map<String, String> tailscaleIds,
   Map<String, String> credIds,
   Map<String, String> serverIds,
 ) {
@@ -995,12 +1025,27 @@ Object? _serverWithRestoredIds(
   final server = Map<String, Object?>.from(value);
   final ssh = server['ssh'];
   if (ssh is Map) {
-    server['ssh'] = _sshWithRestoredIds(ssh, keyIds, proxyIds, serverIds);
+    server['ssh'] = _sshWithRestoredIds(
+      ssh,
+      keyIds,
+      proxyIds,
+      tailscaleIds,
+      serverIds,
+    );
   } else {
     for (final key in const ['pubKeyId', 'keyId']) {
       final id = server[key];
       if (id is String && keyIds.containsKey(id)) server[key] = keyIds[id];
     }
+  }
+  final monitorHttp = server['monitorHttp'];
+  if (monitorHttp is Map) {
+    final restored = Map<String, Object?>.from(monitorHttp);
+    final id = restored['tailscaleAccountId'];
+    if (id is String && tailscaleIds.containsKey(id)) {
+      restored['tailscaleAccountId'] = tailscaleIds[id];
+    }
+    server['monitorHttp'] = restored;
   }
   final bmc = server['bmc'];
   if (bmc is Map) {
@@ -1036,11 +1081,17 @@ Map<String, Object?> _sshWithRestoredIds(
   Map<Object?, Object?> value,
   Map<String, String> keyIds,
   Map<String, String> proxyIds,
+  Map<String, String> tailscaleIds,
   Map<String, String> serverIds,
 ) {
   final ssh = _sshWithRestoredKeyId(value, keyIds);
   final proxyId = ssh['proxyId'];
   if (proxyId is String) ssh['proxyId'] = proxyIds[proxyId] ?? proxyId;
+  final tailscaleAccountId = ssh['tailscaleAccountId'];
+  if (tailscaleAccountId is String) {
+    ssh['tailscaleAccountId'] =
+        tailscaleIds[tailscaleAccountId] ?? tailscaleAccountId;
+  }
   final jumpId = ssh['jumpId'];
   if (jumpId is String) ssh['jumpId'] = serverIds[jumpId] ?? jumpId;
   final jumpIds = ssh['jumpIds'];

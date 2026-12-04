@@ -1,0 +1,251 @@
+import 'dart:io';
+
+import 'package:code_assets/code_assets.dart';
+import 'package:hooks/hooks.dart';
+
+/// Builds `native/tailscale` (`serverbox_tsnet`, backed by `tailscale.com/tsnet`)
+/// as a Dart native code asset.
+///
+/// The Go module is compiled with `-trimpath -buildvcs=false -ldflags="-s -w"`
+/// and the minimal feature-omission tags in `native/tailscale/build_tags.txt`
+/// so release binaries stay reproducible and compact across all five platforms.
+///
+/// Set `hooks: user_defines: server_box: tailscale: false` in `pubspec.yaml`
+/// (or `SBM_SKIP_TAILSCALE_NATIVE=1` in the environment) to skip compiling the
+/// Go native library in environments without a Go toolchain; the Dart runtime
+/// degrades cleanly (`TailscaleManager.shared.isAvailable == false`).
+Future<void> buildTailscaleAsset(BuildInput input, BuildOutputBuilder output) async {
+  if (!input.config.buildCodeAssets) return;
+  if (input.userDefines['tailscale'] == false ||
+      Platform.environment['SBM_SKIP_TAILSCALE_NATIVE'] == '1') {
+    return;
+  }
+
+  final root = input.packageRoot;
+  final goDir = root.resolve('native/tailscale/');
+  final goMod = File.fromUri(goDir.resolve('go.mod'));
+  if (!goMod.existsSync()) return;
+
+  final goBin = _findGoBinary();
+  if (goBin == null) {
+    // Allow developer machines without Go to run pure-Dart unit/widget tests
+    // when explicitly opted in; fail loudly otherwise so release builds never
+    // silently ship without userspace Tailscale.
+    if (Platform.environment['SBM_ALLOW_NO_TAILSCALE'] == '1') return;
+    throw StateError(
+      'Go toolchain not found on PATH while building native/tailscale. '
+      'Install Go or set SBM_SKIP_TAILSCALE_NATIVE=1 to build without it.',
+    );
+  }
+
+  final code = input.config.code;
+  final targetOS = code.targetOS;
+  final targetArch = code.targetArchitecture;
+  final goos = _goosOf(targetOS);
+  final goarch = _goarchOf(targetArch);
+  if (goos == null || goarch == null) return;
+
+  final tagsFile = File.fromUri(goDir.resolve('build_tags.txt'));
+  final baseTags = tagsFile.existsSync()
+      ? tagsFile
+            .readAsLinesSync()
+            .map((l) => l.trim())
+            .where((l) => l.isNotEmpty && !l.startsWith('#'))
+            .toList()
+      : const <String>[];
+  final tags = <String>[
+    ...baseTags,
+    if (targetOS == OS.iOS) 'ios',
+  ];
+
+  final isStatic = targetOS == OS.iOS;
+  final buildMode = isStatic ? 'c-archive' : 'c-shared';
+  final fileName = switch (targetOS) {
+    OS.iOS => 'libserverbox_tsnet.a',
+    OS.macOS => 'libserverbox_tsnet.dylib',
+    OS.linux || OS.android => 'libserverbox_tsnet.so',
+    OS.windows => 'serverbox_tsnet.dll',
+    _ => 'libserverbox_tsnet.so',
+  };
+
+  final outDir = Directory.fromUri(
+    input.outputDirectoryShared.resolve('tailscale/${goos}_$goarch/'),
+  )..createSync(recursive: true);
+  final outFile = File('${outDir.path}$fileName');
+
+  final env = <String, String>{
+    ...Platform.environment,
+    'CGO_ENABLED': '1',
+    'GOOS': goos,
+    'GOARCH': goarch,
+  };
+  if (targetArch == Architecture.arm) {
+    env['GOARM'] = '7';
+  }
+  final cc = code.cCompiler?.compiler.toFilePath();
+  if (cc != null && cc.isNotEmpty && !_isMsvcCompiler(cc)) {
+    env['CC'] = cc;
+  }
+  final cgoCFlags = <String>[
+    if (env['CGO_CFLAGS'] case final existing? when existing.isNotEmpty)
+      existing,
+  ];
+  final cgoLdFlags = <String>[
+    if (env['CGO_LDFLAGS'] case final existing? when existing.isNotEmpty)
+      existing,
+  ];
+
+  if (targetOS == OS.macOS || targetOS == OS.iOS) {
+    final sdk = targetOS == OS.macOS
+        ? 'macosx'
+        : (code.iOS.targetSdk == IOSSdk.iPhoneSimulator
+              ? 'iphonesimulator'
+              : 'iphoneos');
+    final sdkPath = _xcrunSdkPath(sdk);
+    if (sdkPath != null) {
+      env['SDKROOT'] = sdkPath;
+      cgoCFlags.addAll(['-isysroot', sdkPath]);
+      cgoLdFlags.addAll(['-isysroot', sdkPath]);
+    }
+    final darwinArch = switch (targetArch) {
+      Architecture.arm64 => 'arm64',
+      Architecture.x64 => 'x86_64',
+      _ => null,
+    };
+    if (darwinArch != null) {
+      cgoCFlags.addAll(['-arch', darwinArch]);
+      cgoLdFlags.addAll(['-arch', darwinArch]);
+    }
+    if (targetOS == OS.macOS) {
+      cgoLdFlags.add('-Wl,-headerpad_max_install_names');
+      if (code.macOS.deploymentVersion.major > 0) {
+        final minFlag =
+            '-mmacosx-version-min=${code.macOS.deploymentVersion.major}.0';
+        cgoCFlags.add(minFlag);
+        cgoLdFlags.add(minFlag);
+      }
+    } else if (targetOS == OS.iOS && code.iOS.deploymentVersion.major > 0) {
+      final flagName = code.iOS.targetSdk == IOSSdk.iPhoneSimulator
+          ? '-miphonesimulator-version-min'
+          : '-miphoneos-version-min';
+      final minFlag = '$flagName=${code.iOS.deploymentVersion.major}.0';
+      cgoCFlags.add(minFlag);
+      cgoLdFlags.add(minFlag);
+    }
+  } else if (targetOS == OS.android) {
+    final api = code.android.targetNdkApi;
+    final triple = switch (targetArch) {
+      Architecture.arm64 => 'aarch64-linux-android',
+      Architecture.arm => 'armv7a-linux-androideabi',
+      Architecture.x64 => 'x86_64-linux-android',
+      Architecture.ia32 => 'i686-linux-android',
+      _ => null,
+    };
+    if (triple != null) {
+      cgoCFlags.add('--target=$triple$api');
+      cgoLdFlags.add('--target=$triple$api');
+    }
+    cgoCFlags.add('-ffile-prefix-map=${root.toFilePath()}=.');
+    cgoLdFlags.addAll(['-Wl,-z,max-page-size=16384', '-Wl,--build-id=none']);
+  } else if (targetOS == OS.linux) {
+    cgoCFlags.add('-ffile-prefix-map=${root.toFilePath()}=.');
+    cgoLdFlags.add('-Wl,--build-id=none');
+  }
+
+  if (cgoCFlags.isNotEmpty) {
+    env['CGO_CFLAGS'] = cgoCFlags.join(' ');
+  }
+  if (cgoLdFlags.isNotEmpty) {
+    env['CGO_LDFLAGS'] = cgoLdFlags.join(' ');
+  }
+
+  final args = <String>[
+    'build',
+    '-mod=readonly',
+    '-buildmode=$buildMode',
+    '-trimpath',
+    '-buildvcs=false',
+    '-ldflags=-s -w -buildid=',
+    if (tags.isNotEmpty) '-tags=${tags.join(',')}',
+    '-o',
+    outFile.path,
+    '.',
+  ];
+
+  final result = await Process.run(
+    goBin,
+    args,
+    workingDirectory: goDir.toFilePath(),
+    environment: env,
+  );
+  if (result.exitCode != 0) {
+    throw ProcessException(
+      goBin,
+      args,
+      '${result.stdout}\n${result.stderr}',
+      result.exitCode,
+    );
+  }
+
+  output.assets.code.add(
+    CodeAsset(
+      package: input.packageName,
+      name: 'serverbox_tsnet',
+      linkMode: isStatic ? StaticLinking() : DynamicLoadingBundled(),
+      file: outFile.uri,
+    ),
+  );
+
+  for (final dep in const ['go.mod', 'go.sum', 'bridge.go', 'cabi.go', 'build_tags.txt']) {
+    final f = File.fromUri(goDir.resolve(dep));
+    if (f.existsSync()) output.dependencies.add(f.uri);
+  }
+}
+
+String? _goosOf(OS os) => switch (os) {
+  OS.android => 'android',
+  OS.iOS => 'ios',
+  OS.linux => 'linux',
+  OS.macOS => 'darwin',
+  OS.windows => 'windows',
+  _ => null,
+};
+
+String? _goarchOf(Architecture arch) => switch (arch) {
+  Architecture.arm64 => 'arm64',
+  Architecture.x64 => 'amd64',
+  Architecture.arm => 'arm',
+  Architecture.ia32 => '386',
+  _ => null,
+};
+
+String? _findGoBinary() {
+  final candidates = <String>[
+    if (Platform.isWindows) 'go.exe' else 'go',
+    if (Platform.isMacOS) ...['/opt/homebrew/bin/go', '/usr/local/go/bin/go'],
+    if (Platform.isLinux) ...['/usr/local/go/bin/go', '/usr/bin/go'],
+  ];
+  for (final c in candidates) {
+    try {
+      final res = Process.runSync(c, const ['version']);
+      if (res.exitCode == 0) return c;
+    } catch (_) {}
+  }
+  return null;
+}
+
+bool _isMsvcCompiler(String path) {
+  final lower = path.toLowerCase();
+  return lower.endsWith(r'\cl.exe') || lower.endsWith('/cl.exe') || lower == 'cl.exe';
+}
+
+String? _xcrunSdkPath(String sdk) {
+  try {
+    final res = Process.runSync('xcrun', ['--sdk', sdk, '--show-sdk-path']);
+    if (res.exitCode != 0) return null;
+    final path = (res.stdout as String).trim();
+    return path.isEmpty ? null : path;
+  } catch (_) {
+    return null;
+  }
+}

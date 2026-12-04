@@ -7,6 +7,7 @@ import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/ssh_proxy.dart';
@@ -17,6 +18,7 @@ import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/ssh/proxy/edit.dart';
@@ -31,6 +33,7 @@ void main() {
     getIt.registerSingleton<PveStore>(PveStore());
     getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     getIt.registerSingleton<SshProxyStore>(SshProxyStore());
+    getIt.registerSingleton<TailscaleAccountStore>(TailscaleAccountStore());
     getIt.registerSingleton<SudoPasswordStore>(SudoPasswordStore());
     await Stores.setting.init();
     FlutterSecureStorage.setMockInitialValues({});
@@ -180,6 +183,50 @@ void main() {
     expect(saved2.ssh!.proxyId, isNull);
     expect(saved2.ssh!.resolvedJumpIds, ['srv-jump']);
     expect(saved2.ssh!.proxyCommand, isNull);
+  });
+
+  testWidgets('switches to Tailscale route and persists tailscaleAccountId without conflict', (
+    tester,
+  ) async {
+    const account = TailscaleAccount(
+      id: 'ts-work',
+      name: 'work-tailnet',
+      authMode: TailscaleAuthMode.interactive,
+    );
+    Stores.tailscaleAccount.put(account);
+
+    const target = Spi(
+      id: 'srv-ts',
+      name: 'prod-ts',
+      ssh: SshCredential(ip: '100.64.0.42', pwd: 'pw'),
+    );
+
+    await openEditor(tester, target);
+
+    final tsSeg = find.text(app_locale.l10n.tailscaleAccounts).first;
+    await tester.scrollUntilVisible(
+      tsSeg,
+      200,
+      scrollable: verticalScrollable(),
+    );
+    await tester.tap(tsSeg);
+    await tester.pumpAndSettle();
+
+    final accountRow = find.text('work-tailnet');
+    expect(accountRow, findsOneWidget);
+    await tester.ensureVisible(accountRow);
+    await tester.tap(accountRow);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(FilledButton, libL10n.save));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('open')), findsOneWidget);
+
+    final saved = Stores.server.fetchOneRaw('srv-ts')!;
+    expect(saved.ssh!.tailscaleAccountId, 'ts-work');
+    expect(saved.ssh!.proxyId, isNull);
+    expect(saved.ssh!.resolvedJumpIds, isEmpty);
+    expect(saved.ssh!.proxyCommand, isNull);
   });
 
   testWidgets('deleting active proxy inline allows saving the server without concurrency error', (

@@ -7454,6 +7454,78 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tagAllHidden => '所有标签均已隐藏';
+
+  @override
+  String get tailscaleAccount => 'Tailscale 账号';
+
+  @override
+  String get tailscaleAccounts => 'Tailscale';
+
+  @override
+  String get tailscaleAuthMode => '认证方式';
+
+  @override
+  String get tailscaleAuthInteractive => '交互式登录';
+
+  @override
+  String get tailscaleAuthKey => 'Auth Key';
+
+  @override
+  String get tailscaleControlUrl => '控制服务器地址';
+
+  @override
+  String get tailscaleHostname => '节点主机名';
+
+  @override
+  String get tailscaleEphemeral => '临时节点';
+
+  @override
+  String get tailscaleSession => '连接状态';
+
+  @override
+  String get tailscaleSignIn => '登录';
+
+  @override
+  String get tailscaleConnect => '连接';
+
+  @override
+  String get tailscaleDisconnect => '断开';
+
+  @override
+  String get tailscaleLogout => '注销';
+
+  @override
+  String get tailscaleLogoutConfirm => '从该 Tailnet 注销此设备并清除本地 Tailscale 节点状态？';
+
+  @override
+  String get tailscaleStateConnected => '已连接';
+
+  @override
+  String get tailscaleStateConnecting => '连接中';
+
+  @override
+  String get tailscaleStateNeedsLogin => '需要登录';
+
+  @override
+  String get tailscaleStateNeedsApproval => '等待审批';
+
+  @override
+  String get tailscaleStateDisconnected => '未连接';
+
+  @override
+  String get tailscaleUnavailable => '当前构建未包含用户态 Tailscale 支持。';
+
+  @override
+  String get tailscaleAccountSharedTip => '修改此账号将影响所有绑定的服务器。';
+
+  @override
+  String tailscaleAccountInUse(int count) {
+    return '有 $count 台服务器正在使用此账号，删除后将清除其 Tailscale 绑定。';
+  }
+
+  @override
+  String get sshTailscaleConflict =>
+      'Tailscale 不能与跳板服务器、代理或 ProxyCommand 同时使用。';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).

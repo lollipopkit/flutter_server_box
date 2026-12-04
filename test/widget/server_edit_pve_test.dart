@@ -22,6 +22,7 @@ import 'package:server_box/data/store/secret.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 
@@ -38,6 +39,7 @@ void main() {
     getIt.registerSingleton<PveStore>(PveStore());
     getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     getIt.registerSingleton<SshProxyStore>(SshProxyStore());
+    getIt.registerSingleton<TailscaleAccountStore>(TailscaleAccountStore());
     getIt.registerSingleton<SudoPasswordStore>(SudoPasswordStore());
     FlutterSecureStorage.setMockInitialValues({});
   });

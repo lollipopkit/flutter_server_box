@@ -39,6 +39,7 @@ import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/snippet.dart';
 import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
@@ -95,6 +96,7 @@ import 'package:server_box/view/page/storage/server_file.dart';
 import 'package:server_box/view/page/storage/sftp.dart';
 import 'package:server_box/view/page/storage/transfer_list.dart';
 import 'package:server_box/view/page/storage_admin/page.dart';
+import 'package:server_box/view/page/tailscale/edit.dart';
 import 'package:server_box/view/page/uptimer/common.dart';
 import 'package:server_box/view/page/uptimer/detail.dart';
 import 'package:server_box/view/page/uptimer/edit.dart';
@@ -407,6 +409,7 @@ void main() {
       VirtResourceCreateArgs(serverId: stored().id, network: false),
     ),
     'SshProxyEditPage': (c) => SshProxyEditPage.route.go(c),
+    'TailscaleAccountEditPage': (c) => TailscaleAccountEditPage.route.go(c),
     'WebAppPage': (c) {
       stored();
       WebAppPage.route.go(
@@ -448,6 +451,7 @@ void main() {
     getIt.registerSingleton<ContainerStore>(ContainerStore());
     getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     getIt.registerSingleton<SshProxyStore>(SshProxyStore());
+    getIt.registerSingleton<TailscaleAccountStore>(TailscaleAccountStore());
     getIt.registerSingleton<SnippetStore>(SnippetStore());
     getIt.registerSingleton<BmcCredentialStore>(BmcCredentialStore());
     getIt.registerSingleton<BmcTargetStore>(BmcTargetStore());

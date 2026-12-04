@@ -24,6 +24,7 @@ import 'package:server_box/data/store/snippet.dart';
 import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_records.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 
 import '../../helpers/spi_fixture.dart';
 import '../../helpers/test_db.dart';
@@ -37,6 +38,7 @@ void main() {
     getIt.registerSingleton<HistoryStore>(HistoryStore('history_test'));
     getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     getIt.registerSingleton<SshProxyStore>(SshProxyStore());
+    getIt.registerSingleton<TailscaleAccountStore>(TailscaleAccountStore());
     getIt.registerSingleton<BmcCredentialStore>(BmcCredentialStore());
     getIt.registerSingleton<BmcTargetStore>(BmcTargetStore());
     getIt.registerSingleton<ServerStore>(

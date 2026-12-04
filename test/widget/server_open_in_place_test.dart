@@ -31,6 +31,7 @@ import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/card/card.dart';
 import 'package:server_box/view/page/server/card/density.dart';
@@ -73,6 +74,7 @@ void main() {
     getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore());
     getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     getIt.registerSingleton<SshProxyStore>(SshProxyStore());
+    getIt.registerSingleton<TailscaleAccountStore>(TailscaleAccountStore());
     getIt.registerSingleton<SudoPasswordStore>(SudoPasswordStore());
     // 0 is what `normalizeServerStatusRefreshSeconds` reads as off; its
     // periodic timer would otherwise outlive the tree and fail the run.

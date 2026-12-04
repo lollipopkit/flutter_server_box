@@ -36,12 +36,14 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/system.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/model/server/wol_cfg.dart';
 import 'package:server_box/data/provider/bmc/bmc_credential.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/ssh_proxy.dart';
+import 'package:server_box/data/provider/server/tailscale_account.dart';
 import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/res/url.dart';
 import 'package:server_box/data/store/bmc_target.dart';
@@ -52,6 +54,7 @@ import 'package:server_box/view/page/bmc/credential/edit.dart';
 import 'package:server_box/view/page/private_key/edit.dart';
 import 'package:server_box/view/page/server/custom_cmds.dart';
 import 'package:server_box/view/page/ssh/proxy/edit.dart';
+import 'package:server_box/view/page/tailscale/edit.dart';
 import 'package:server_box/view/widget/cert_sheet.dart';
 import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/ssh_discovery/view.dart';
@@ -68,7 +71,7 @@ enum ServerEditSection {
   pve,
 }
 
-enum _SshRouteMode { direct, jump, proxy, command }
+enum _SshRouteMode { direct, jump, proxy, tailscale, command }
 
 /// What a new server's form starts with, from outside the app. Nothing
 /// secret: see `AddServerLink`.
@@ -209,6 +212,8 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
   final _routeMode = ValueNotifier<_SshRouteMode>(_SshRouteMode.direct);
   final _jumpServers = <String>[].vn;
   final _proxyId = ValueNotifier<String?>(null);
+  final _sshTailscaleAccountId = ValueNotifier<String?>(null);
+  final _monitorTailscaleAccountId = ValueNotifier<String?>(null);
 
   /// Whether this device has a discovery source at all.
   late final _discoverable = availableSshDiscoveries().then(
@@ -347,6 +352,8 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
     _routeMode.dispose();
     _jumpServers.dispose();
     _proxyId.dispose();
+    _sshTailscaleAccountId.dispose();
+    _monitorTailscaleAccountId.dispose();
     _monitorCert.dispose();
     _monitorAllowInsecure.dispose();
     _useSsh.dispose();
@@ -424,6 +431,7 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
     ref.listen(tagRegistryProvider(TagScope.server), _onTagRegistryChanged);
     final tagRegistry = ref.watch(tagRegistryProvider(TagScope.server));
     final proxies = ref.watch(sshProxyProvider).proxies;
+    final tailscaleAccounts = ref.watch(tailscaleAccountProvider).accounts;
     final tagTile = TagTile(
       tags: _tags,
       allTags: tagRegistry.allNameSet,
@@ -488,6 +496,7 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
               _buildOptionalGroup(
                 servers: servers.servers,
                 proxies: proxies,
+                tailscaleAccounts: tailscaleAccounts,
               ),
             ],
           ),

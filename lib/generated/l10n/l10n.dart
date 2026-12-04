@@ -13492,6 +13492,144 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'All tags are hidden'**
   String get tagAllHidden;
+
+  /// No description provided for @tailscaleAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Tailscale Account'**
+  String get tailscaleAccount;
+
+  /// No description provided for @tailscaleAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Tailscale'**
+  String get tailscaleAccounts;
+
+  /// No description provided for @tailscaleAuthMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Authentication'**
+  String get tailscaleAuthMode;
+
+  /// No description provided for @tailscaleAuthInteractive.
+  ///
+  /// In en, this message translates to:
+  /// **'Interactive sign-in'**
+  String get tailscaleAuthInteractive;
+
+  /// No description provided for @tailscaleAuthKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Auth key'**
+  String get tailscaleAuthKey;
+
+  /// No description provided for @tailscaleControlUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Control server URL'**
+  String get tailscaleControlUrl;
+
+  /// No description provided for @tailscaleHostname.
+  ///
+  /// In en, this message translates to:
+  /// **'Node hostname'**
+  String get tailscaleHostname;
+
+  /// No description provided for @tailscaleEphemeral.
+  ///
+  /// In en, this message translates to:
+  /// **'Ephemeral node'**
+  String get tailscaleEphemeral;
+
+  /// No description provided for @tailscaleSession.
+  ///
+  /// In en, this message translates to:
+  /// **'Session'**
+  String get tailscaleSession;
+
+  /// No description provided for @tailscaleSignIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in'**
+  String get tailscaleSignIn;
+
+  /// No description provided for @tailscaleConnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect'**
+  String get tailscaleConnect;
+
+  /// No description provided for @tailscaleDisconnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnect'**
+  String get tailscaleDisconnect;
+
+  /// No description provided for @tailscaleLogout.
+  ///
+  /// In en, this message translates to:
+  /// **'Log out'**
+  String get tailscaleLogout;
+
+  /// No description provided for @tailscaleLogoutConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Log out this device from the tailnet and clear its local Tailscale node state?'**
+  String get tailscaleLogoutConfirm;
+
+  /// No description provided for @tailscaleStateConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected'**
+  String get tailscaleStateConnected;
+
+  /// No description provided for @tailscaleStateConnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting'**
+  String get tailscaleStateConnecting;
+
+  /// No description provided for @tailscaleStateNeedsLogin.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in required'**
+  String get tailscaleStateNeedsLogin;
+
+  /// No description provided for @tailscaleStateNeedsApproval.
+  ///
+  /// In en, this message translates to:
+  /// **'Approval required'**
+  String get tailscaleStateNeedsApproval;
+
+  /// No description provided for @tailscaleStateDisconnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnected'**
+  String get tailscaleStateDisconnected;
+
+  /// No description provided for @tailscaleUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Userspace Tailscale is not available in this build.'**
+  String get tailscaleUnavailable;
+
+  /// No description provided for @tailscaleAccountSharedTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Editing this account affects every server bound to it.'**
+  String get tailscaleAccountSharedTip;
+
+  /// No description provided for @tailscaleAccountInUse.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 server uses it. Its Tailscale binding will be cleared.} other{{count} servers use it. Their Tailscale bindings will be cleared.}}'**
+  String tailscaleAccountInUse(int count);
+
+  /// No description provided for @sshTailscaleConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'Tailscale cannot be combined with jump server, proxy, or ProxyCommand.'**
+  String get sshTailscaleConflict;
 }
 
 class _AppLocalizationsDelegate

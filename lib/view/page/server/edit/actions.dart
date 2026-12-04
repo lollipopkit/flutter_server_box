@@ -78,6 +78,12 @@ extension _Discovery on _ServerEditPageState {
         _routeMode.value = _SshRouteMode.command;
       }
     }
+    if (ssh.tailscaleAccountId case final tsId? when tsId.trim().isNotEmpty) {
+      _sshTailscaleAccountId.value = tsId.trim();
+      if (_jumpServers.value.isEmpty) {
+        _routeMode.value = _SshRouteMode.tailscale;
+      }
+    }
     if (ssh.controlPath case final path?) _controlPathCtrl.text = path;
     if (_nameController.text.isEmpty) _nameController.text = found.server.name;
   }
@@ -206,6 +212,77 @@ extension _Actions on _ServerEditPageState {
           spi = current;
         }
       }
+    }
+  }
+
+  Future<void> _onAddTailscaleAccount() async {
+    final created = await TailscaleAccountEditPage.route.go(context);
+    if (!mounted) return;
+    if (created is TailscaleAccount) {
+      _sshTailscaleAccountId.value = created.id;
+      _routeMode.value = _SshRouteMode.tailscale;
+    }
+  }
+
+  Future<void> _onEditTailscaleAccount(TailscaleAccount account) async {
+    await TailscaleAccountEditPage.route.go(
+      context,
+      args: TailscaleAccountEditPageArgs(account: account),
+    );
+    if (!mounted) return;
+    final live = ref.read(tailscaleAccountProvider).accounts;
+    if (!live.any((e) => e.id == account.id)) {
+      if (_sshTailscaleAccountId.value == account.id) {
+        _sshTailscaleAccountId.value = null;
+      }
+      if (_monitorTailscaleAccountId.value == account.id) {
+        _monitorTailscaleAccountId.value = null;
+      }
+      final baseline = spi;
+      if (baseline != null &&
+          (baseline.ssh?.tailscaleAccountId == account.id ||
+              baseline.monitorHttp?.tailscaleAccountId == account.id)) {
+        final expected = baseline.copyWith(
+          ssh: baseline.ssh?.tailscaleAccountId == account.id
+              ? baseline.ssh!.copyWith(tailscaleAccountId: () => null)
+              : baseline.ssh,
+          monitorHttp: baseline.monitorHttp?.tailscaleAccountId == account.id
+              ? baseline.monitorHttp!.withTailscaleAccountId(null)
+              : baseline.monitorHttp,
+        );
+        final current = ref.read(serversProvider).servers[baseline.id];
+        if (current == expected) {
+          spi = current;
+        }
+      }
+    }
+  }
+
+  Future<void> _onTapMonitorTailscaleAccount() async {
+    final accounts = ref.read(tailscaleAccountProvider).accounts;
+    final current = _monitorTailscaleAccountId.value;
+    final picked = await context.showPickSheet<String>(
+      title: l10n.tailscaleAccount,
+      items: [...accounts.map((e) => e.id), _kNewEntity],
+      display: (id) {
+        if (id == _kNewEntity) return '+ ${libL10n.add}';
+        final acc = accounts.firstWhereOrNull((e) => e.id == id);
+        return acc == null ? id : '${acc.name} (${acc.label})';
+      },
+      multi: false,
+      initial: current == null ? null : [current],
+      clearable: true,
+    );
+    if (picked == null || !mounted) return;
+    final choice = picked.firstOrNull;
+    if (choice != _kNewEntity) {
+      _monitorTailscaleAccountId.value = choice;
+      return;
+    }
+    final created = await TailscaleAccountEditPage.route.go(context);
+    if (!mounted) return;
+    if (created is TailscaleAccount) {
+      _monitorTailscaleAccountId.value = created.id;
     }
   }
 
@@ -360,8 +437,10 @@ extension _Actions on _ServerEditPageState {
       ssh?.port,
       ssh?.resolvedJumpIds.join(','),
       ssh?.proxyId?.trim(),
+      ssh?.tailscaleAccountId?.trim(),
       ssh?.proxyCommand?.trim(),
       s.monitorOn?.addr.trim(),
+      s.monitorOn?.tailscaleAccountId?.trim(),
     ].join('\u0000');
   }
 
@@ -497,6 +576,8 @@ extension _Actions on _ServerEditPageState {
         return l10n.jumpServerAndProxyCommandCannotBeUsedTogether;
       case SpiValidationError.sshProxyConflict:
         return l10n.sshProxyConflict;
+      case SpiValidationError.sshTailscaleConflict:
+        return l10n.sshTailscaleConflict;
       case SpiValidationError.noConnectionMethod:
         return l10n.noConnectionMethod;
     }
@@ -607,6 +688,22 @@ extension _Actions on _ServerEditPageState {
         Toast.show('${libL10n.invalid}: ${l10n.sshProxy}');
         return null;
       }
+      final selectedTailscaleId = _routeMode.value == _SshRouteMode.tailscale
+          ? _sshTailscaleAccountId.value
+          : null;
+      final isRetainedPendingTailscale =
+          selectedTailscaleId != null &&
+          spi != null &&
+          Stores.server.pendingSshTailscaleIdOf(spi!.id) == selectedTailscaleId;
+      if (selectedTailscaleId != null &&
+          !isRetainedPendingTailscale &&
+          !ref
+              .read(tailscaleAccountProvider)
+              .accounts
+              .any((e) => e.id == selectedTailscaleId)) {
+        Toast.show('${libL10n.invalid}: ${l10n.tailscaleAccount}');
+        return null;
+      }
       if (_ipController.text.isEmpty) {
         Toast.show('${libL10n.empty} ${libL10n.host}');
         return null;
@@ -664,6 +761,22 @@ extension _Actions on _ServerEditPageState {
       Toast.show('${libL10n.invalid}: Monitor URL');
       return null;
     }
+    if (useMonitorHttp) {
+      final monitorTsId = _monitorTailscaleAccountId.value;
+      final isRetainedMonitorTs =
+          monitorTsId != null &&
+          spi != null &&
+          Stores.server.pendingMonitorTailscaleIdOf(spi!.id) == monitorTsId;
+      if (monitorTsId != null &&
+          !isRetainedMonitorTs &&
+          !ref
+              .read(tailscaleAccountProvider)
+              .accounts
+              .any((e) => e.id == monitorTsId)) {
+        Toast.show('${libL10n.invalid}: ${l10n.tailscaleAccount}');
+        return null;
+      }
+    }
 
     final wol = _wolToSave();
     if (wol != null) {
@@ -713,6 +826,7 @@ extension _Actions on _ServerEditPageState {
     _SshRouteMode.direct => false,
     _SshRouteMode.jump => _jumpServers.value.isNotEmpty,
     _SshRouteMode.proxy => _proxyId.value != null,
+    _SshRouteMode.tailscale => _sshTailscaleAccountId.value != null,
     _SshRouteMode.command => _proxyCommandCtrl.text.trim().isNotEmpty,
   };
 
@@ -780,6 +894,16 @@ extension _Actions on _ServerEditPageState {
             // than reporting a changed certificate.
             certSha256: _monitorCertAddr?.trim() == _monitorTlsAddr ? _monitorCert.value : null,
             allowInsecure: _monitorAllowInsecure.value,
+            tailscaleAccountId: _monitorTailscaleAccountId.value != null &&
+                    (ref
+                            .read(tailscaleAccountProvider)
+                            .accounts
+                            .any((e) => e.id == _monitorTailscaleAccountId.value) ||
+                        (spi != null &&
+                            Stores.server.pendingMonitorTailscaleIdOf(spi!.id) ==
+                                _monitorTailscaleAccountId.value))
+                ? _monitorTailscaleAccountId.value
+                : null,
           );
 
     // Same rule as the agent above: kept when switched off, and absent only
@@ -833,6 +957,18 @@ extension _Actions on _ServerEditPageState {
                             Stores.server.pendingProxyIdOf(spi!.id) ==
                                 _proxyId.value))
                 ? _proxyId.value
+                : null,
+            tailscaleAccountId:
+                _routeMode.value == _SshRouteMode.tailscale &&
+                    _sshTailscaleAccountId.value != null &&
+                    (ref
+                            .read(tailscaleAccountProvider)
+                            .accounts
+                            .any((e) => e.id == _sshTailscaleAccountId.value) ||
+                        (spi != null &&
+                            Stores.server.pendingSshTailscaleIdOf(spi!.id) ==
+                                _sshTailscaleAccountId.value))
+                ? _sshTailscaleAccountId.value
                 : null,
             proxyCommand: _routeMode.value == _SshRouteMode.command
                 ? proxyCommandText.selfNotEmptyOrNull
@@ -1130,11 +1266,16 @@ extension _Utils on _ServerEditPageState {
       // or confirmed proxy deletion.
       _proxyId.value =
           savedProxyId != null && savedProxyId.isNotEmpty ? savedProxyId : null;
+      final savedTsId = ssh.tailscaleAccountId?.trim();
+      _sshTailscaleAccountId.value =
+          savedTsId != null && savedTsId.isNotEmpty ? savedTsId : null;
       _proxyCommandCtrl.text = ssh.proxyCommand ?? '';
       if (_jumpServers.value.isNotEmpty) {
         _routeMode.value = _SshRouteMode.jump;
       } else if (_proxyId.value != null) {
         _routeMode.value = _SshRouteMode.proxy;
+      } else if (_sshTailscaleAccountId.value != null) {
+        _routeMode.value = _SshRouteMode.tailscale;
       } else if (_proxyCommandCtrl.text.trim().isNotEmpty) {
         _routeMode.value = _SshRouteMode.command;
       } else {
@@ -1194,6 +1335,11 @@ extension _Utils on _ServerEditPageState {
       _monitorCert.value = monitorHttp.certSha256;
       _monitorCertAddr = monitorHttp.tlsAddr;
       _monitorAllowInsecure.value = monitorHttp.allowInsecure;
+      final savedMonitorTsId = monitorHttp.tailscaleAccountId?.trim();
+      _monitorTailscaleAccountId.value =
+          savedMonitorTsId != null && savedMonitorTsId.isNotEmpty
+          ? savedMonitorTsId
+          : null;
     }
 
     final bmc = ref.read(bmcTargetsProvider).forServer(spi.id);

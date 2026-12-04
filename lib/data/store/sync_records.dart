@@ -62,8 +62,10 @@ abstract final class ServerSyncRecords {
     final bmcCreds = written.contains(Stores.bmcCredential.table);
     final bmcTargets = written.contains(Stores.bmcTarget.table);
     final sshProxies = written.contains(Stores.sshProxy.table);
+    final tailscaleAccounts = written.contains(Stores.tailscaleAccount.table);
     if (bmcCreds) Stores.bmcCredential.invalidate();
     if (sshProxies) Stores.sshProxy.invalidate();
+    if (tailscaleAccounts) Stores.tailscaleAccount.invalidate();
     if (servers) {
       Stores.server.invalidate();
       // A server's delete cascades or unlinks these rows.
@@ -72,9 +74,10 @@ abstract final class ServerSyncRecords {
       Stores.snippet.invalidate();
       Stores.pve.invalidate();
       Stores.bmcTarget.invalidate();
-    } else if (keys || sshProxies) {
-      // A deleted private key or proxy cascades/unlinks `server_key`,
-      // `server.ssh_key_id`, or `server.ssh_proxy_id`.
+    } else if (keys || sshProxies || tailscaleAccounts) {
+      // A deleted private key, proxy, or Tailscale account cascades/unlinks
+      // `server_key`, `server.ssh_key_id`, `server.ssh_proxy_id`, or
+      // `server.*_tailscale_account_id`.
       Stores.server.invalidate();
     }
     if (bmcTargets || bmcCreds) Stores.bmcTarget.invalidate();
@@ -83,10 +86,11 @@ abstract final class ServerSyncRecords {
     if (written.contains(Stores.remoteDesktop.table)) Stores.remoteDesktop.invalidate();
     StoreReload.after({
       if (servers) ...{ReloadedStore.servers, ReloadedStore.containers},
-      if (!servers && (keys || sshProxies)) ReloadedStore.servers,
+      if (!servers && (keys || sshProxies || tailscaleAccounts)) ReloadedStore.servers,
       if (written.contains(Stores.snippet.table)) ReloadedStore.snippets,
       if (keys) ReloadedStore.keys,
       if (sshProxies) ReloadedStore.sshProxies,
+      if (tailscaleAccounts) ReloadedStore.tailscaleAccounts,
       if (bmcCreds) ReloadedStore.bmcCredentials,
       if (bmcTargets || servers || bmcCreds) ReloadedStore.bmcTargets,
     });
@@ -142,7 +146,9 @@ final class EntityRecords implements SyncTableRecords {
     final touched = <EntityStore>{};
     final linked = <(EntityStore, Object, String)>[];
     var proxiesChanged = false;
+    var tailscaleChanged = false;
     final deletedProxyIds = <String>{};
+    final deletedTailscaleIds = <String>{};
     final retainedProxyLinks = <String, String>{};
     final serversTouchedInBatch = <String>{};
     for (final op in ops) {
@@ -169,6 +175,15 @@ final class EntityRecords implements SyncTableRecords {
               () => canonicalId,
             );
           }
+        }
+      }
+      if (store == Stores.tailscaleAccount) {
+        if (op.d != null) {
+          tailscaleChanged = true;
+        } else {
+          final aliased = _aliasOf(op.c, op.id);
+          deletedTailscaleIds.add(op.id);
+          if (aliased != null) deletedTailscaleIds.add(aliased);
         }
       }
       SyncRecorder.receiving(op.h, () {
@@ -221,6 +236,12 @@ final class EntityRecords implements SyncTableRecords {
         _clearPendingServersForDeletedProxies(deletedProxyIds)) {
       serverLinksChanged = true;
     }
+    if ((tailscaleChanged || deletedTailscaleIds.isNotEmpty) &&
+        resolvePendingServerTailscales(
+          deletedAccountIds: deletedTailscaleIds,
+        )) {
+      serverLinksChanged = true;
+    }
     if (serverLinksChanged) {
       Stores.server.dropCache();
       touched.add(Stores.server);
@@ -236,7 +257,10 @@ final class EntityRecords implements SyncTableRecords {
     final id = _aliasOf(op.c, op.id) ?? op.id;
     if (d == null) {
       store.db.execute('DELETE FROM ${store.table} WHERE ${store.idColumn} = ?;', [id]);
-      if (isServer) _clearPendingServerProxy(id);
+      if (isServer) {
+        _clearPendingServerProxy(id);
+        _clearPendingServerTailscale(id);
+      }
       if (store == Stores.key) backfillServerPrimaryKeys(store.db);
       store.synced.tombstone(id);
       if (id != op.id) SyncRecorder.record(op.c, op.id);
@@ -284,6 +308,7 @@ final class EntityRecords implements SyncTableRecords {
   static const _uniqueNames = <String, ({String scope, String scopeJson})?>{
     'private_key': null,
     'ssh_proxy': null,
+    'tailscale_account': null,
     'bmc_credential': null,
     'snippet': null,
     'remote_desktop_profile': (scope: 'server_id', scopeJson: 'serverId'),
@@ -504,6 +529,107 @@ final class EntityRecords implements SyncTableRecords {
               (syncAlias != null && deletedProxyIds.contains(syncAlias)))) {
         _clearPendingServerProxy(serverId);
         changed = true;
+      }
+    }
+    return changed;
+  }
+
+  static void _clearPendingServerTailscale(String serverId) {
+    for (final prefix in const [
+      ServerStore.pendingSshTailscaleSyncPrefix,
+      ServerStore.pendingMonitorTailscaleSyncPrefix,
+    ]) {
+      try {
+        Stores.server.db.execute('DELETE FROM sync_state WHERE k = ?;', [
+          '$prefix$serverId',
+        ]);
+      } on SqliteException {
+        // Ignore on older migration fixtures without `sync_state`.
+      }
+    }
+  }
+
+  /// Resolves pending synced/restored `ssh.tailscaleAccountId` and
+  /// `monitorHttp.tailscaleAccountId` links once matching `tailscale_account`
+  /// rows arrive or are deleted.
+  static bool resolvePendingServerTailscales({
+    Map<String, String> extraAliases = const {},
+    Set<String> deletedAccountIds = const {},
+  }) {
+    var changed = false;
+    for (final (prefix, column) in const [
+      (ServerStore.pendingSshTailscaleSyncPrefix, 'ssh_tailscale_account_id'),
+      (
+        ServerStore.pendingMonitorTailscaleSyncPrefix,
+        'monitor_tailscale_account_id',
+      ),
+    ]) {
+      final ResultSet rows;
+      try {
+        rows = Stores.server.db.select(
+          'SELECT k, v FROM sync_state WHERE substr(k, 1, ?) = ?;',
+          [prefix.length, prefix],
+        );
+      } on SqliteException {
+        continue;
+      }
+      for (final row in rows) {
+        final key = row['k'] as String;
+        final serverId = key.substring(prefix.length);
+        void clearKey() {
+          Stores.server.db.execute('DELETE FROM sync_state WHERE k = ?;', [key]);
+        }
+
+        String? pendingId;
+        try {
+          final decoded = jsonDecode(row['v'] as String);
+          if (decoded is Map) {
+            pendingId = decoded['accountId'] as String?;
+          }
+        } catch (_) {}
+        if (pendingId == null || pendingId.isEmpty) {
+          clearKey();
+          continue;
+        }
+        final serverRows = Stores.server.db.select(
+          'SELECT $column FROM server WHERE id = ?;',
+          [serverId],
+        );
+        if (serverRows.isEmpty || serverRows.single[column] != null) {
+          clearKey();
+          continue;
+        }
+        final extraAlias = extraAliases[pendingId];
+        final syncAlias = _aliasOf(Stores.tailscaleAccount.table, pendingId);
+        String? resolvedId;
+        for (final candidate in <String?>[extraAlias, syncAlias, pendingId]) {
+          if (candidate == null || candidate.isEmpty) continue;
+          final exists = Stores.tailscaleAccount.db.select(
+            'SELECT 1 FROM tailscale_account WHERE id = ?;',
+            [candidate],
+          ).isNotEmpty;
+          if (exists) {
+            resolvedId = candidate;
+            break;
+          }
+        }
+        if (resolvedId != null) {
+          Stores.server.db.execute(
+            'UPDATE server SET $column = ? WHERE id = ?;',
+            [resolvedId, serverId],
+          );
+          clearKey();
+          changed = true;
+          continue;
+        }
+        if (deletedAccountIds.isNotEmpty &&
+            (deletedAccountIds.contains(pendingId) ||
+                (extraAlias != null &&
+                    deletedAccountIds.contains(extraAlias)) ||
+                (syncAlias != null && deletedAccountIds.contains(syncAlias)))) {
+          clearKey();
+          changed = true;
+        }
       }
     }
     return changed;

@@ -1,0 +1,683 @@
+// Copyright (c) ServerBox Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Package main implements a cross-platform userspace Tailscale C ABI backed by
+// tailscale.com/tsnet. Multiple Tailscale accounts can run side by side inside
+// the same process without occupying the OS VPN slot.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"tailscale.com/client/local"
+	"tailscale.com/hostinfo"
+	"tailscale.com/ipn"
+	"tailscale.com/tsnet"
+	"tailscale.com/types/logger"
+)
+
+// Typed status codes returned across the C ABI so Dart never branches on error
+// strings.
+const (
+	CodeOK             int32 = 0
+	CodeInvalidHandle  int32 = -1
+	CodeInvalidArg     int32 = -2
+	CodeAlreadyStarted int32 = -3
+	CodeNotStarted     int32 = -4
+	CodeAuthRequired   int32 = -5
+	CodeAuthFailed     int32 = -6
+	CodeTimeout        int32 = -7
+	CodeDialFailed     int32 = -8
+	CodeEOF            int32 = -9
+	CodeIO             int32 = -10
+	CodeInternal       int32 = -11
+)
+
+// NodeConfig holds the immutable configuration for one userspace Tailscale node.
+type NodeConfig struct {
+	AccountID  string
+	StateDir   string
+	Hostname   string
+	ControlURL string
+	AuthKey    string
+	Ephemeral  bool
+}
+
+// NodeStateSnapshot is the JSON payload returned by GetStateJSON.
+type NodeStateSnapshot struct {
+	State       string   `json:"state"`
+	AuthURL     string   `json:"authUrl,omitempty"`
+	Tailnet     string   `json:"tailnet,omitempty"`
+	SelfName    string   `json:"selfName,omitempty"`
+	SelfDNSName string   `json:"selfDnsName,omitempty"`
+	IPs         []string `json:"ips,omitempty"`
+	LastError   string   `json:"lastError,omitempty"`
+}
+
+type managedNode struct {
+	handle    int32
+	accountID string
+	cfg       NodeConfig
+	srv       *tsnet.Server
+
+	mu       sync.Mutex
+	started  bool
+	closed   bool
+	cancel   context.CancelFunc
+	watchEnd chan struct{}
+	state    NodeStateSnapshot
+	notify   chan struct{}
+	conns    map[int32]*managedConn
+}
+
+type managedConn struct {
+	id         int32
+	nodeHandle int32
+	conn       net.Conn
+}
+
+var (
+	hostinfoOnce sync.Once
+
+	regMu      sync.Mutex
+	nextHandle atomic.Int32
+	nodesByID  = map[int32]*managedNode{}
+	nodesByAcc = map[string]int32{}
+
+	connMu     sync.Mutex
+	nextConnID atomic.Int32
+	connsByID  = map[int32]*managedConn{}
+)
+
+func initHostinfo() {
+	hostinfoOnce.Do(func() {
+		// Disable Tailscale telemetry log uploads by default.
+		_ = os.Setenv("TS_NO_LOGS_NO_SUPPORT", "true")
+		hostinfo.SetApp("serverbox")
+	})
+}
+
+func validateNodeConfig(cfg NodeConfig) error {
+	if strings.TrimSpace(cfg.AccountID) == "" {
+		return errors.New("account id must not be empty")
+	}
+	if strings.TrimSpace(cfg.StateDir) == "" {
+		return errors.New("state dir must not be empty")
+	}
+	if raw := strings.TrimSpace(cfg.ControlURL); raw != "" {
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			return fmt.Errorf("invalid control url: %q", raw)
+		}
+	}
+	return nil
+}
+
+func openNode(cfg NodeConfig) (int32, int32, string) {
+	if err := validateNodeConfig(cfg); err != nil {
+		return 0, CodeInvalidArg, err.Error()
+	}
+	initHostinfo()
+
+	regMu.Lock()
+	defer regMu.Unlock()
+
+	if existingHandle, ok := nodesByAcc[cfg.AccountID]; ok {
+		return existingHandle, CodeOK, ""
+	}
+
+	hostname := strings.TrimSpace(cfg.Hostname)
+	if hostname == "" {
+		hostname = "serverbox"
+	}
+
+	srv := &tsnet.Server{
+		Dir:        strings.TrimSpace(cfg.StateDir),
+		Hostname:   hostname,
+		ControlURL: strings.TrimSpace(cfg.ControlURL),
+		AuthKey:    strings.TrimSpace(cfg.AuthKey),
+		Ephemeral:  cfg.Ephemeral,
+		Logf:       logger.Discard,
+		UserLogf:   logger.Discard,
+	}
+
+	handle := nextHandle.Add(1)
+	if handle <= 0 {
+		handle = 1
+		nextHandle.Store(1)
+	}
+
+	node := &managedNode{
+		handle:    handle,
+		accountID: cfg.AccountID,
+		cfg:       cfg,
+		srv:       srv,
+		state: NodeStateSnapshot{
+			State: "NoState",
+		},
+		notify: make(chan struct{}),
+		conns:  map[int32]*managedConn{},
+	}
+	nodesByID[handle] = node
+	nodesByAcc[cfg.AccountID] = handle
+	return handle, CodeOK, ""
+}
+
+func lookupNode(accountID string) int32 {
+	accountID = strings.TrimSpace(accountID)
+	if accountID == "" {
+		return 0
+	}
+	regMu.Lock()
+	defer regMu.Unlock()
+	return nodesByAcc[accountID]
+}
+
+func getNode(handle int32) *managedNode {
+	regMu.Lock()
+	defer regMu.Unlock()
+	return nodesByID[handle]
+}
+
+func (n *managedNode) broadcastLocked() {
+	close(n.notify)
+	n.notify = make(chan struct{})
+}
+
+func (n *managedNode) setError(err error) {
+	if err == nil {
+		return
+	}
+	n.mu.Lock()
+	n.state.LastError = err.Error()
+	n.broadcastLocked()
+	n.mu.Unlock()
+}
+
+func (n *managedNode) start() int32 {
+	n.mu.Lock()
+	if n.closed {
+		n.mu.Unlock()
+		return CodeInvalidHandle
+	}
+	if n.started {
+		n.mu.Unlock()
+		return CodeOK
+	}
+	if err := os.MkdirAll(n.cfg.StateDir, 0o700); err != nil {
+		n.state.LastError = err.Error()
+		n.mu.Unlock()
+		return CodeIO
+	}
+	if err := n.srv.Start(); err != nil {
+		n.state.LastError = err.Error()
+		n.mu.Unlock()
+		return CodeInternal
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	n.started = true
+	n.cancel = cancel
+	n.watchEnd = make(chan struct{})
+	n.state.State = "Starting"
+	n.state.LastError = ""
+	n.broadcastLocked()
+	n.mu.Unlock()
+
+	go n.watchBus(ctx)
+	return CodeOK
+}
+
+func (n *managedNode) watchBus(ctx context.Context) {
+	defer close(n.watchEnd)
+
+	lc, err := n.srv.LocalClient()
+	if err != nil {
+		n.setError(err)
+		return
+	}
+
+	watcher, err := lc.WatchIPNBus(ctx, ipn.NotifyInitialState)
+	if err != nil {
+		if ctx.Err() == nil {
+			n.setError(err)
+		}
+		return
+	}
+	defer watcher.Close()
+
+	for {
+		notif, err := watcher.Next()
+		if err != nil {
+			if ctx.Err() == nil {
+				n.setError(err)
+			}
+			return
+		}
+		n.applyNotify(notif)
+		if notif.State != nil && *notif.State == ipn.Running {
+			n.refreshSelfMetadata(ctx, lc)
+		}
+	}
+}
+
+func (n *managedNode) refreshSelfMetadata(ctx context.Context, lc *local.Client) {
+	stCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	st, err := lc.StatusWithoutPeers(stCtx)
+	if err != nil || st == nil {
+		return
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	changed := false
+	if st.CurrentTailnet != nil && st.CurrentTailnet.Name != "" && n.state.Tailnet != st.CurrentTailnet.Name {
+		n.state.Tailnet = st.CurrentTailnet.Name
+		changed = true
+	}
+	if st.Self != nil {
+		if st.Self.HostName != "" && n.state.SelfName != st.Self.HostName {
+			n.state.SelfName = st.Self.HostName
+			changed = true
+		}
+		if dns := strings.TrimSuffix(st.Self.DNSName, "."); dns != "" && n.state.SelfDNSName != dns {
+			n.state.SelfDNSName = dns
+			changed = true
+		}
+		ips := make([]string, 0, len(st.TailscaleIPs))
+		for _, ip := range st.TailscaleIPs {
+			ips = append(ips, ip.String())
+		}
+		if !equalStringSlices(n.state.IPs, ips) {
+			n.state.IPs = ips
+			changed = true
+		}
+	}
+	if changed {
+		n.broadcastLocked()
+	}
+}
+
+func (n *managedNode) applyNotify(notif ipn.Notify) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	changed := false
+	if notif.State != nil {
+		next := notif.State.String()
+		if next != n.state.State {
+			n.state.State = next
+			changed = true
+		}
+		if *notif.State == ipn.Running && n.state.AuthURL != "" {
+			n.state.AuthURL = ""
+			changed = true
+		}
+	}
+	if notif.BrowseToURL != nil && *notif.BrowseToURL != "" {
+		if n.state.AuthURL != *notif.BrowseToURL {
+			n.state.AuthURL = *notif.BrowseToURL
+			changed = true
+		}
+	}
+	if notif.ErrMessage != nil && *notif.ErrMessage != "" {
+		if n.state.LastError != *notif.ErrMessage {
+			n.state.LastError = *notif.ErrMessage
+			changed = true
+		}
+	}
+	if changed {
+		n.broadcastLocked()
+	}
+}
+
+func equalStringSlices(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func (n *managedNode) startLoginInteractive() int32 {
+	if code := n.start(); code != CodeOK {
+		return code
+	}
+	lc, err := n.srv.LocalClient()
+	if err != nil {
+		n.setError(err)
+		return CodeInternal
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := lc.StartLoginInteractive(ctx); err != nil {
+		n.setError(err)
+		return CodeAuthFailed
+	}
+	return CodeOK
+}
+
+func (n *managedNode) waitUp(timeout time.Duration) int32 {
+	if code := n.start(); code != CodeOK {
+		return code
+	}
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+
+	for {
+		n.mu.Lock()
+		if n.closed {
+			n.mu.Unlock()
+			return CodeInvalidHandle
+		}
+		st := n.state.State
+		ch := n.notify
+		n.mu.Unlock()
+
+		switch st {
+		case "Running":
+			return CodeOK
+		case "NeedsLogin":
+			return CodeAuthRequired
+		case "NeedsMachineAuth":
+			return CodeAuthFailed
+		}
+
+		select {
+		case <-ch:
+		case <-timer.C:
+			return CodeTimeout
+		}
+	}
+}
+
+func (n *managedNode) stateJSON() (string, int32) {
+	n.mu.Lock()
+	snap := n.state
+	if len(n.state.IPs) > 0 {
+		snap.IPs = append([]string(nil), n.state.IPs...)
+	}
+	n.mu.Unlock()
+
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		return "", CodeInternal
+	}
+	return string(raw), CodeOK
+}
+
+func (n *managedNode) statusJSON(timeout time.Duration) (string, int32) {
+	n.mu.Lock()
+	started := n.started && !n.closed
+	n.mu.Unlock()
+	if !started {
+		return "", CodeNotStarted
+	}
+	lc, err := n.srv.LocalClient()
+	if err != nil {
+		n.setError(err)
+		return "", CodeInternal
+	}
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	st, err := lc.Status(ctx)
+	if err != nil {
+		n.setError(err)
+		if errors.Is(err, context.DeadlineExceeded) {
+			return "", CodeTimeout
+		}
+		return "", CodeIO
+	}
+	raw, err := json.Marshal(st)
+	if err != nil {
+		n.setError(err)
+		return "", CodeInternal
+	}
+	return string(raw), CodeOK
+}
+
+func (n *managedNode) dialTCP(host string, port int32, timeout time.Duration) (int32, int32) {
+	host = strings.TrimSpace(host)
+	if host == "" || port < 1 || port > 65535 {
+		return 0, CodeInvalidArg
+	}
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	deadline := time.Now().Add(timeout)
+
+	if code := n.waitUp(time.Until(deadline)); code != CodeOK {
+		return 0, code
+	}
+
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return 0, CodeTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), remaining)
+	defer cancel()
+
+	addr := net.JoinHostPort(host, strconv.Itoa(int(port)))
+	c, err := n.srv.Dial(ctx, "tcp", addr)
+	if err != nil {
+		n.setError(err)
+		if errors.Is(err, context.DeadlineExceeded) {
+			return 0, CodeTimeout
+		}
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			return 0, CodeTimeout
+		}
+		return 0, CodeDialFailed
+	}
+
+	id := registerConn(n, c)
+	if id == 0 {
+		_ = c.Close()
+		return 0, CodeInvalidHandle
+	}
+	return id, CodeOK
+}
+
+func registerConn(n *managedNode, c net.Conn) int32 {
+	id := nextConnID.Add(1)
+	if id <= 0 {
+		id = 1
+		nextConnID.Store(1)
+	}
+	mc := &managedConn{id: id, nodeHandle: n.handle, conn: c}
+
+	n.mu.Lock()
+	if n.closed {
+		n.mu.Unlock()
+		return 0
+	}
+	n.conns[id] = mc
+	n.mu.Unlock()
+
+	connMu.Lock()
+	connsByID[id] = mc
+	connMu.Unlock()
+	return id
+}
+
+func connRead(connID int32, dst []byte, timeout time.Duration) (int32, int32) {
+	mc := getConn(connID)
+	if mc == nil {
+		return 0, CodeInvalidHandle
+	}
+	if len(dst) == 0 {
+		return 0, CodeOK
+	}
+	if timeout > 0 {
+		_ = mc.conn.SetReadDeadline(time.Now().Add(timeout))
+	} else {
+		_ = mc.conn.SetReadDeadline(time.Time{})
+	}
+	n, err := mc.conn.Read(dst)
+	if n > 0 {
+		return int32(n), CodeOK
+	}
+	if err != nil {
+		if errors.Is(err, io.EOF) {
+			return 0, CodeEOF
+		}
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			return 0, CodeTimeout
+		}
+		return 0, CodeIO
+	}
+	return 0, CodeOK
+}
+
+func connWrite(connID int32, src []byte, timeout time.Duration) (int32, int32) {
+	mc := getConn(connID)
+	if mc == nil {
+		return 0, CodeInvalidHandle
+	}
+	if len(src) == 0 {
+		return 0, CodeOK
+	}
+	if timeout > 0 {
+		_ = mc.conn.SetWriteDeadline(time.Now().Add(timeout))
+	} else {
+		_ = mc.conn.SetWriteDeadline(time.Time{})
+	}
+	n, err := mc.conn.Write(src)
+	if err != nil {
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			return int32(n), CodeTimeout
+		}
+		return int32(n), CodeIO
+	}
+	return int32(n), CodeOK
+}
+
+func connClose(connID int32) int32 {
+	connMu.Lock()
+	mc := connsByID[connID]
+	delete(connsByID, connID)
+	connMu.Unlock()
+
+	if mc == nil {
+		return CodeInvalidHandle
+	}
+	if node := getNode(mc.nodeHandle); node != nil {
+		node.mu.Lock()
+		delete(node.conns, connID)
+		node.mu.Unlock()
+	}
+	_ = mc.conn.Close()
+	return CodeOK
+}
+
+func getConn(connID int32) *managedConn {
+	connMu.Lock()
+	defer connMu.Unlock()
+	return connsByID[connID]
+}
+
+func (n *managedNode) logout(timeout time.Duration) int32 {
+	n.mu.Lock()
+	started := n.started && !n.closed
+	n.mu.Unlock()
+	if !started {
+		return closeNode(n.handle)
+	}
+	lc, err := n.srv.LocalClient()
+	if err == nil {
+		if timeout <= 0 {
+			timeout = 10 * time.Second
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		_ = lc.Logout(ctx)
+		cancel()
+	}
+	return closeNode(n.handle)
+}
+
+func closeNode(handle int32) int32 {
+	regMu.Lock()
+	n := nodesByID[handle]
+	if n != nil {
+		delete(nodesByID, handle)
+		if nodesByAcc[n.accountID] == handle {
+			delete(nodesByAcc, n.accountID)
+		}
+	}
+	regMu.Unlock()
+
+	if n == nil {
+		return CodeInvalidHandle
+	}
+
+	n.mu.Lock()
+	n.closed = true
+	cancel := n.cancel
+	watchEnd := n.watchEnd
+	started := n.started
+	activeConns := make([]*managedConn, 0, len(n.conns))
+	for id, mc := range n.conns {
+		activeConns = append(activeConns, mc)
+		delete(n.conns, id)
+	}
+	n.state.State = "Stopped"
+	n.broadcastLocked()
+	n.mu.Unlock()
+
+	if len(activeConns) > 0 {
+		connMu.Lock()
+		for _, mc := range activeConns {
+			delete(connsByID, mc.id)
+		}
+		connMu.Unlock()
+		for _, mc := range activeConns {
+			_ = mc.conn.Close()
+		}
+	}
+
+	if cancel != nil {
+		cancel()
+	}
+	if started {
+		_ = n.srv.Close()
+	}
+	if watchEnd != nil {
+		select {
+		case <-watchEnd:
+		case <-time.After(2 * time.Second):
+		}
+	}
+	return CodeOK
+}
+
+func (n *managedNode) lastError() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.state.LastError
+}
+
+func main() {}
