@@ -51,6 +51,13 @@ extension ServerStateUi on ServerState {
     return error is SSHErr && error.type == SSHErrType.interactiveAuth;
   }
 
+  /// Whether the server accepted SSH authentication only to refuse non-PTY
+  /// commands until the expired password is changed in an interactive terminal.
+  bool get needsPasswordChange {
+    final error = status.err;
+    return error is SSHErr && error.type == SSHErrType.passwordChangeRequired;
+  }
+
   /// The agent's certificate refusal this server failed on, when it did.
   ///
   /// A question to answer, as [needsInteractiveAuth] is: the same attempt

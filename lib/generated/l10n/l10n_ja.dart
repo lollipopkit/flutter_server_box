@@ -1269,6 +1269,10 @@ class AppLocalizationsJa extends AppLocalizations {
       'スクリプトの書き込みに失敗しました。権限がないかディレクトリが存在しない可能性があります。';
 
   @override
+  String get sshPasswordChangeRequiredTip =>
+      'パスワードの有効期限が切れています。ターミナルを開いて変更し、保存済みのパスワードを更新してください。';
+
+  @override
   String get writeScriptTip =>
       'サーバーへの接続後、システムステータスを監視するスクリプトが `~/.config/server_box` \n | `/tmp/server_box` に書き込まれます。スクリプトの内容を確認できます。';
 

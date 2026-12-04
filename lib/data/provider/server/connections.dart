@@ -59,7 +59,9 @@ final class ServerConnections {
       final serverState = _ref.read(serverProvider(serverId));
 
       final error = serverState.status.err;
-      if (error is SSHErr && error.type == SSHErrType.interactiveAuth) {
+      if (error is SSHErr &&
+          (error.type == SSHErrType.interactiveAuth ||
+              error.type == SSHErrType.passwordChangeRequired)) {
         continue;
       }
 

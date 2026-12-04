@@ -374,6 +374,7 @@
   "wolTip": "پس از پیکربندی WOL (Wake-on-LAN)، با هر بار اتصال به سرور یک درخواست WOL ارسال می‌شود.",
   "write": "نوشتن",
   "writeScriptFailTip": "نوشتن در اسکریپت ناموفق بود، احتمالاً به دلیل نداشتن مجوز یا عدم وجود دایرکتوری.",
+  "sshPasswordChangeRequiredTip": "گذرواژه منقضی شده است. برای تغییر آن ترمینال را باز کنید و سپس گذرواژه ذخیره‌شده را به‌روزرسانی کنید.",
   "writeScriptTip": "پس از اتصال به سرور، اسکریپتی در `~/.config/server_box` \n | `/tmp/server_box` برای پایش وضعیت سیستم نوشته خواهد شد. می‌توانید محتوای اسکریپت را بررسی کنید.",
   "menuGitHubRepository": "مخزن GitHub",
   "podmanDockerEmulationDetected": "شبیه‌سازی Podman Docker شناسایی شد. لطفاً در تنظیمات به Podman تغییر دهید.",

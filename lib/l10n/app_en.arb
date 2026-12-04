@@ -1682,6 +1682,10 @@
   "@writeScriptFailTip": {
     "description": "Help text for the write script fail setting or action."
   },
+  "sshPasswordChangeRequiredTip": "Password expired. Open the terminal to change it, then update the saved password.",
+  "@sshPasswordChangeRequiredTip": {
+    "description": "Guidance shown when the SSH server refuses non-PTY commands until the expired account password is changed in an interactive terminal."
+  },
   "writeScriptTip": "After connecting to the server, a script will be written to `~/.config/server_box` \n | `/tmp/server_box` to monitor the system status. You can review the script content.",
   "@writeScriptTip": {
     "description": "Help text for the write script setting or action."

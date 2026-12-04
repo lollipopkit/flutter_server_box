@@ -1242,6 +1242,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get writeScriptFailTip => '写入脚本失败，可能是没有权限/目录不存在等';
 
   @override
+  String get sshPasswordChangeRequiredTip => '密码已过期。请打开终端修改密码，然后更新保存的密码。';
+
+  @override
   String get writeScriptTip =>
       '在连接服务器后，会向 `~/.config/server_box` \n | `/tmp/server_box` 写入脚本来监测系统状态，你可以审查脚本内容。';
 
@@ -8689,6 +8692,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get writeScriptFailTip => '寫入腳本失敗，可能是沒有權限/目錄不存在等。';
+
+  @override
+  String get sshPasswordChangeRequiredTip => '密碼已過期。請開啟終端機修改密碼，然後更新儲存的密碼。';
 
   @override
   String get writeScriptTip =>

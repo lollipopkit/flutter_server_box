@@ -1340,6 +1340,10 @@ class AppLocalizationsUk extends AppLocalizations {
       'Запис у скрипт не вдався, можливо, через брак дозволів або каталог не існує.';
 
   @override
+  String get sshPasswordChangeRequiredTip =>
+      'Термін дії пароля минув. Відкрийте термінал, щоб змінити його, а потім оновіть збережений пароль.';
+
+  @override
   String get writeScriptTip =>
       'Після підключення до сервера скрипт буде записано у `~/.config/server_box` \n | `/tmp/server_box` для моніторингу стану системи. Ви можете переглянути вміст скрипта.';
 

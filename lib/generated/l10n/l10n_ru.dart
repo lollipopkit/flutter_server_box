@@ -1341,6 +1341,10 @@ class AppLocalizationsRu extends AppLocalizations {
       'Запись скрипта не удалась, возможно, из-за отсутствия прав или потому что, директории не существует.';
 
   @override
+  String get sshPasswordChangeRequiredTip =>
+      'Срок действия пароля истёк. Откройте терминал, чтобы сменить его, затем обновите сохранённый пароль.';
+
+  @override
   String get writeScriptTip =>
       'После подключения к серверу скрипт будет записан в `~/.config/server_box` \n | `/tmp/server_box` для мониторинга состояния системы. Вы можете проверить содержимое скрипта.';
 

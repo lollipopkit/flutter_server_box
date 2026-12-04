@@ -185,7 +185,19 @@ extension on _ServerDetailPageState {
         edit,
       ],
       ServerNoticeKind.failed => [
-        if (srv.certRefusal case final err?)
+        if (srv.needsPasswordChange) ...[
+          Btn.elevated(
+            text: libL10n.terminal,
+            icon: const Icon(Icons.terminal, size: 18),
+            mainAxisSize: MainAxisSize.min,
+            gap: 8,
+            onTap: () => _openTerminal(srv),
+          ),
+          Btn.text(
+            text: libL10n.retry,
+            onTap: () => _reconnect(srv),
+          ),
+        ] else if (srv.certRefusal case final err?)
           Btn.elevated(
             text: l10n.remoteDesktopTrustCertificate,
             icon: const Icon(Icons.verified_user, size: 18),
@@ -262,6 +274,11 @@ ${err.message ?? 'null'}
     ref.read(serverConnectionsProvider).refresh(spi: srv.spi);
   }
 
+  void _openTerminal(ServerState srv) {
+    ref.read(terminalRequestsProvider.notifier).add(srv.spi);
+    ref.read(homeTabRequestProvider.notifier).go(AppTab.ssh);
+  }
+
   /// That every figure on this page was taken a while ago, and the way to ask
   /// again.
   ///
@@ -326,6 +343,14 @@ ${err.message ?? 'null'}
       title: libL10n.error,
       child: SingleChildScrollView(child: SimpleMarkdown(data: md)),
       actions: [
+        if (srv.needsPasswordChange)
+          TextButton(
+            onPressed: () {
+              context.popSheet();
+              _openTerminal(srv);
+            },
+            child: Text(libL10n.terminal),
+          ),
         if (srv.certRefusal case final certErr?)
           TextButton(
             onPressed: () {

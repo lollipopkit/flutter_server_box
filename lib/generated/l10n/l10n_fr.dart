@@ -1349,6 +1349,10 @@ class AppLocalizationsFr extends AppLocalizations {
       'Échec de l\'écriture dans le script, probablement en raison d\'un manque de permissions ou que le répertoire n\'existe pas.';
 
   @override
+  String get sshPasswordChangeRequiredTip =>
+      'Le mot de passe a expiré. Ouvrez le terminal pour le modifier, puis mettez à jour le mot de passe enregistré.';
+
+  @override
   String get writeScriptTip =>
       'Après la connexion au serveur, un script sera écrit dans `~/.config/server_box` \n | `/tmp/server_box` pour surveiller l\'état du système. Vous pouvez examiner le contenu du script.';
 

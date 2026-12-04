@@ -9,6 +9,8 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/files.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
+import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/file/backend/sftp_escalation.dart';
 import 'package:server_box/data/model/file/backend/sftp_sudo.dart';
 import 'package:server_box/data/model/file/backend/sftp_timeout.dart';
@@ -19,6 +21,7 @@ import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/file/transfer.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -126,26 +129,53 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     });
   }
 
+  void _openTerminal() {
+    final spi = _current;
+    if (widget.args.actionsSink != null) {
+      ref.read(terminalRequestsProvider.notifier).add(spi);
+      ref.read(homeTabRequestProvider.notifier).go(AppTab.ssh);
+    } else {
+      unawaited(
+        AppRoutes.openSsh(context, SshPageArgs(source: ServerSource(spi))),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return FutureWidget(
       future: _start,
       loading: _buildPlaceholder(UIs.centerLoading),
-      error: (e, _) => _buildPlaceholder(
-        PageIssueView(
-          title: switch (classifyFileError(e)) {
-            FileIssue.timeout => libL10n.timeout,
-            FileIssue.denied => libL10n.permissionDenied,
-            _ => l10n.serverUnreachable,
-          },
-          // Only for the one failure it can do anything about. A host with no
-          // SFTP subsystem fails here on every visit and nothing else in the
-          // app mentions that there is another way — see `SftpUnavailable`.
-          explain: e is SftpUnavailable ? l10n.sftpUnavailableUseScp : null,
-          detail: '$e',
-          onRetry: _retry,
-        ),
-      ),
+      error: (e, _) {
+        final isPwChange =
+            e is SSHErr && e.type == SSHErrType.passwordChangeRequired;
+        return _buildPlaceholder(
+          PageIssueView(
+            title: isPwChange
+                ? libL10n.authRequired
+                : switch (classifyFileError(e)) {
+                    FileIssue.timeout => libL10n.timeout,
+                    FileIssue.denied => libL10n.permissionDenied,
+                    _ => l10n.serverUnreachable,
+                  },
+            // Only for the one failure it can do anything about. A host with no
+            // SFTP subsystem fails here on every visit and nothing else in the
+            // app mentions that there is another way — see `SftpUnavailable`.
+            explain: isPwChange
+                ? e.solution
+                : (e is SftpUnavailable ? l10n.sftpUnavailableUseScp : null),
+            detail: isPwChange ? e.message : '$e',
+            suggestion: isPwChange
+                ? FilledButton.icon(
+                    onPressed: _openTerminal,
+                    icon: const Icon(Icons.terminal),
+                    label: Text(libL10n.terminal),
+                  )
+                : null,
+            onRetry: _retry,
+          ),
+        );
+      },
       success: (start) {
         if (start == null) return _buildPlaceholder(UIs.placeholder);
         return FileBrowserPage(
@@ -272,13 +302,13 @@ extension _Open on _SftpPageState {
       contextProvider: () => mounted ? context : null,
     );
 
+    final home = await _homeDir(spi);
     final backend = await openSshFileBackend(
       _client,
       transport: spi.ssh?.fileTransport ?? SshFileTransport.sftp,
       escalation: _escalation,
       timeout: _opTimeout,
     );
-    final home = await _homeDir(spi);
     return _SftpStart(
       backend: backend,
       home: home,
@@ -324,7 +354,23 @@ extension _Open on _SftpPageState {
     final user = spi.ssh?.user ?? '';
     String? passwd;
     try {
-      passwd = (await _client.run(files.filesHomeCommand(user: user))).string;
+      final result = await _client.runWithResult(
+        files.filesHomeCommand(user: user),
+      );
+      final stderrText = result.stderr.string.trim();
+      final stdoutText = result.stdout.string;
+      final combined = stderrText.isEmpty
+          ? stdoutText
+          : '$stderrText\n$stdoutText';
+      if (result.exitCode != 0 && isPasswordChangeRequiredMessage(combined)) {
+        throw SSHErr(
+          type: SSHErrType.passwordChangeRequired,
+          message: stderrText.isNotEmpty ? stderrText : stdoutText.trim(),
+        );
+      }
+      passwd = stdoutText;
+    } on SSHErr {
+      rethrow;
     } catch (_) {
       // A server without `getent`, or one that refused to run anything. The
       // guess is still better than refusing to open.

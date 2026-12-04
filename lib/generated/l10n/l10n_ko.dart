@@ -1272,6 +1272,10 @@ class AppLocalizationsKo extends AppLocalizations {
       '스크립트 작성에 실패했습니다. 권한이 부족하거나 디렉토리가 존재하지 않을 수 있습니다.';
 
   @override
+  String get sshPasswordChangeRequiredTip =>
+      '비밀번호가 만료되었습니다. 터미널을 열어 비밀번호를 변경한 다음 저장된 비밀번호를 업데이트하세요.';
+
+  @override
   String get writeScriptTip =>
       '서버 연결 후 시스템 상태를 모니터링하기 위한 스크립트가 `~/.config/server_box` \n | `/tmp/server_box`에 작성됩니다. 스크립트 내용을 확인할 수 있습니다.';
 

@@ -51,11 +51,25 @@ final _authFailurePattern = RegExp(
 bool isAuthFailureMessage(String text) =>
     _authFailurePattern.hasMatch(text.toLowerCase());
 
+/// Hardcoded refusal written to stderr by OpenSSH `session.c` when an
+/// authenticated account has `force_pwchange = 1` and a non-PTY channel runs.
+const _openSshPasswordChangeRequired =
+    'Password change required but no TTY available.';
+
+/// Whether unstructured SSH exec output contains OpenSSH's exact
+/// `force_pwchange` non-PTY refusal.
+bool isPasswordChangeRequiredMessage(String text) =>
+    text.contains(_openSshPasswordChangeRequired);
+
 enum SSHErrType {
   unknown,
   connect,
   auth,
   interactiveAuth,
+
+  /// The account's password has expired and the SSH server requires an
+  /// interactive TTY password change before non-PTY commands can run.
+  passwordChangeRequired,
   noPrivateKey,
 
   /// The ssh-agent a server's keys come from could not be asked.
@@ -87,6 +101,7 @@ class SSHErr extends Err<SSHErrType> {
     SSHErrType.auth => l10n.authFailTip,
     SSHErrType.interactiveAuth =>
         '${libL10n.authRequired}. ${libL10n.tapToAuth}.',
+    SSHErrType.passwordChangeRequired => l10n.sshPasswordChangeRequiredTip,
     SSHErrType.writeScript => l10n.writeScriptFailTip,
     SSHErrType.noPrivateKey => l10n.noPrivateKeyTip,
     _ => null,
