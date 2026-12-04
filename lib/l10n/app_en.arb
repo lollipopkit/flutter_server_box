@@ -7082,7 +7082,7 @@
   "@termPaletteDark": {
     "description": "Setting: the color palette used by the SSH terminal in dark appearance."
   },
-  "termPaletteTip": "Terminal text, background, and 16 ANSI colors. Theme packages (.fsbt) do not change terminal colors.",
+  "termPaletteTip": "Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.",
   "@termPaletteTip": {
     "description": "Explains the terminal palette setting."
   },

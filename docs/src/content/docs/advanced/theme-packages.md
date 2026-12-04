@@ -9,6 +9,9 @@ from a theme file.
 Theme settings are under **Settings → Appearance**. The Monitor panel installs
 the same theme packages; see [In the Monitor panel](#in-the-monitor-panel).
 
+Theme packages do not change the SSH terminal's colors. Those have their own
+[terminal palettes](/docs/advanced/terminal-palettes/).
+
 ## Choose a theme
 
 Open **Theme preset** to choose a built-in theme, an installed theme, or

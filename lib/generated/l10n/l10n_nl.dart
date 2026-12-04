@@ -5522,7 +5522,7 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get termPaletteTip =>
-      'Terminal text, background, and 16 ANSI colors. Theme packages (.fsbt) do not change terminal colors.';
+      'Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.';
 
   @override
   String get termFollowAppBg => 'Follow app theme background';

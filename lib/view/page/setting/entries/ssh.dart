@@ -8,6 +8,7 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/terminal/palette.dart';
+import 'package:server_box/data/model/terminal/palette_codec.dart';
 import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/res/setting_range.dart';
 import 'package:server_box/data/res/terminal.dart';
@@ -342,9 +343,12 @@ extension SshSettingEntries on AppSettingsHost {
       () => ListTile(
         leading: Icon(icon),
         title: TipText(label, l10n.termPaletteTip),
-        trailing: ValBuilder(
-          listenable: idProp.listenable(),
-          builder: (_) {
+        trailing: ListenableBuilder(
+          listenable: Listenable.merge([
+            idProp.listenable(),
+            setting.termPaletteCustom.listenable(),
+          ]),
+          builder: (_, _) {
             final palette = TerminalPalettes.resolve(setting, isDark: isDark);
             return ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 130),
@@ -369,33 +373,66 @@ extension SshSettingEntries on AppSettingsHost {
     required bool isDark,
   }) async {
     final idProp = TerminalPalettes.idPropOf(setting, isDark: isDark);
-    final current = TerminalPalettes.resolve(setting, isDark: isDark).id;
     await context.showSheet(
       title: title,
       child: SizedBox(
         width: double.infinity,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final palette in TerminalPalettes.builtin)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: _termPaletteSwatches(palette, isDark: isDark),
-                title: Text(
-                  palette.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: current == palette.id ? const Icon(Icons.check) : null,
-                onTap: () {
-                  idProp.put(palette.id);
-                  _refreshApp(closeDialog: true);
-                },
-              ),
-          ],
+        child: ListenableBuilder(
+          listenable: Listenable.merge([
+            idProp.listenable(),
+            setting.termPaletteCustom.listenable(),
+          ]),
+          builder: (_, _) {
+            final palettes = TerminalPalettes.installedOf(setting);
+            final current = TerminalPalettes.resolve(
+              setting,
+              isDark: isDark,
+            ).id;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final palette in palettes)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: _termPaletteSwatches(palette, isDark: isDark),
+                    title: Text(
+                      palette.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (current == palette.id) const Icon(Icons.check),
+                        if (!palette.builtin)
+                          IconButton(
+                            tooltip: libL10n.delete,
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () => _deleteTermPalette(palette),
+                          ),
+                      ],
+                    ),
+                    onTap: () {
+                      idProp.put(palette.id);
+                      _refreshApp(closeDialog: true);
+                    },
+                  ),
+              ],
+            );
+          },
         ),
       ),
+      actions: [
+        Btn.text(
+          text: libL10n.import,
+          onTap: () => _importTermPalette(isDark: isDark),
+        ),
+        Btn.text(
+          text: libL10n.export,
+          onTap: () => _exportTermPalette(isDark: isDark),
+        ),
+      ],
     );
   }
 
@@ -447,6 +484,60 @@ extension SshSettingEntries on AppSettingsHost {
         ],
       ),
     );
+  }
+
+  Future<void> _importTermPalette({required bool isDark}) async {
+    final path = await Pfs.pickFilePath();
+    if (path == null) return;
+    try {
+      final file = File(path);
+      if (await file.length() > TerminalPalettes.maxImportBytes) {
+        throw const FormatException('Palette file is too large.');
+      }
+      final source = await file.readAsString();
+      final parsed = TerminalPaletteCodec.parse(
+        source,
+        fileName: path.getFileName(),
+      );
+      final installed = TerminalPalettes.installImported(
+        setting,
+        parsed,
+        targetIsDark: isDark,
+      );
+      final appliedToCurrent =
+          TerminalPalettes.idPropOf(setting, isDark: isDark).fetch() ==
+          installed.id;
+      _refreshApp(closeDialog: appliedToCurrent);
+      if (!appliedToCurrent) {
+        Toast.success(installed.name);
+      }
+    } catch (e, s) {
+      if (mounted) context.showErrSheet(e, s, l10n.termPalette);
+    }
+  }
+
+  Future<void> _exportTermPalette({required bool isDark}) async {
+    final palette = TerminalPalettes.resolve(setting, isDark: isDark);
+    try {
+      final dir = await Directory.systemTemp.createTemp('sbx-palette-');
+      final file = File(dir.path.joinPath('${palette.id}.json'));
+      await file.writeAsString(TerminalPaletteCodec.toJsonString(palette));
+      await Pfs.sharePaths(paths: [file.path], title: palette.name);
+    } catch (e, s) {
+      if (mounted) context.showErrSheet(e, s, l10n.termPalette);
+    }
+  }
+
+  Future<void> _deleteTermPalette(TerminalPalette palette) async {
+    if (palette.builtin) return;
+    final ok = await context.showSheet<bool>(
+      title: libL10n.attention,
+      child: Text(libL10n.askContinue('${libL10n.delete} ${palette.name}')),
+      actions: Btnx.cancelRedOk,
+    );
+    if (ok != true) return;
+    TerminalPalettes.removeCustom(setting, palette);
+    _refreshApp();
   }
 
   SettingsRow _buildSSHWakeLock() {

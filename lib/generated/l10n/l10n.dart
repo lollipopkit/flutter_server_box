@@ -9404,7 +9404,7 @@ abstract class AppLocalizations {
   /// Explains the terminal palette setting.
   ///
   /// In en, this message translates to:
-  /// **'Terminal text, background, and 16 ANSI colors. Theme packages (.fsbt) do not change terminal colors.'**
+  /// **'Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.'**
   String get termPaletteTip;
 
   /// Setting switch: use the app theme's background color instead of the terminal palette's background when brightness matches.
