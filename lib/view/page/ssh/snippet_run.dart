@@ -12,6 +12,8 @@ import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/terminal.dart';
+import 'package:server_box/data/res/terminal_palettes.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:xterm/ui.dart' hide TerminalThemes;
@@ -292,6 +294,8 @@ class _SnippetRunViewState extends State<_SnippetRunView> {
     widget.running.value = false;
   }
 
+  late final _paletteListenable = TerminalPalettes.listenableOf(Stores.setting);
+
   @override
   Widget build(BuildContext context) {
     final media = context.mediaQuery;
@@ -299,37 +303,44 @@ class _SnippetRunViewState extends State<_SnippetRunView> {
     // window it is floating over.
     final width = (media.size.width * .9).clamp(0.0, 520.0);
     final height = (media.size.height * .5).clamp(0.0, 380.0);
-    final isDark = TerminalLook.isDark(context);
-    final theme = TerminalLook.themeOf(context);
 
-    return SizedBox(
-      width: widget.expand ? null : width,
-      height: widget.expand ? null : height,
-      child: ClipRRect(
-        // Square on a page: the corners belong to the dialog it is inside, and
-        // rounding a surface that reaches the window's edges only shows the
-        // colour behind it.
-        borderRadius: BorderRadius.circular(widget.expand ? 0 : 7),
-        child: ColoredBox(
-          color: theme.background,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
-            child: TerminalView(
-              _sess.terminal,
-              controller: _controller,
-              focusNode: _focusNode,
-              textStyle: TerminalLook.styleOf(context),
-              theme: theme,
-              backgroundOpacity: 0,
-              keyboardType: TextInputType.text,
-              keyboardAppearance: isDark ? Brightness.dark : Brightness.light,
-              deleteDetection: isMobile,
-              autofocus: false,
-              hideScrollBar: false,
+    return ListenableBuilder(
+      listenable: _paletteListenable,
+      builder: (context, _) {
+        final isDark = TerminalLook.isDark(context);
+        final theme = TerminalLook.themeOf(context);
+
+        return SizedBox(
+          width: widget.expand ? null : width,
+          height: widget.expand ? null : height,
+          child: ClipRRect(
+            // Square on a page: the corners belong to the dialog it is inside, and
+            // rounding a surface that reaches the window's edges only shows the
+            // colour behind it.
+            borderRadius: BorderRadius.circular(widget.expand ? 0 : 7),
+            child: ColoredBox(
+              color: TerminalLook.backgroundOf(context, theme),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+                child: TerminalView(
+                  _sess.terminal,
+                  controller: _controller,
+                  focusNode: _focusNode,
+                  textStyle: TerminalLook.styleOf(context),
+                  theme: theme,
+                  backgroundOpacity: 0,
+                  keyboardType: TextInputType.text,
+                  keyboardAppearance:
+                      isDark ? Brightness.dark : Brightness.light,
+                  deleteDetection: isMobile,
+                  autofocus: false,
+                  hideScrollBar: false,
+                ),
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

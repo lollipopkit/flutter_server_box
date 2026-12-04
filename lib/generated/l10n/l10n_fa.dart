@@ -5502,6 +5502,26 @@ class AppLocalizationsFa extends AppLocalizations {
       'بدون فایل فونت، ترمینال از فونت monospace سیستم و سپس برای موارد ناموجود از فونت‌های دارای نویسه‌های CJK و ایموجی استفاده می‌کند.';
 
   @override
+  String get termPalette => 'Palette';
+
+  @override
+  String get termPaletteLight => 'Light palette';
+
+  @override
+  String get termPaletteDark => 'Dark palette';
+
+  @override
+  String get termPaletteTip =>
+      'Terminal text, background, and 16 ANSI colors. Theme packages (.fsbt) do not change terminal colors.';
+
+  @override
+  String get termFollowAppBg => 'Follow app theme background';
+
+  @override
+  String get termFollowAppBgTip =>
+      'Use the app theme\'s background color instead of the palette\'s when both use the same light or dark mode.';
+
+  @override
   String get netSpeed => 'سرعت شبکه';
 
   @override

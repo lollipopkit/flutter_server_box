@@ -5550,6 +5550,26 @@ class AppLocalizationsFr extends AppLocalizations {
       'Si aucun fichier de police n’est sélectionné, le terminal utilise la police à chasse fixe du système, puis des polices contenant les glyphes CJK et emoji manquants.';
 
   @override
+  String get termPalette => 'Palette';
+
+  @override
+  String get termPaletteLight => 'Light palette';
+
+  @override
+  String get termPaletteDark => 'Dark palette';
+
+  @override
+  String get termPaletteTip =>
+      'Terminal text, background, and 16 ANSI colors. Theme packages (.fsbt) do not change terminal colors.';
+
+  @override
+  String get termFollowAppBg => 'Follow app theme background';
+
+  @override
+  String get termFollowAppBgTip =>
+      'Use the app theme\'s background color instead of the palette\'s when both use the same light or dark mode.';
+
+  @override
   String get netSpeed => 'Débit réseau';
 
   @override
