@@ -321,9 +321,10 @@ final class SshFileEditSession {
       }
     }
 
+    FileEntry? written;
     try {
       if (useSudo) {
-        await sudoHelper.uploadFile(
+        written = await sudoHelper.uploadFile(
           localPath,
           remotePath,
           password: sudoPassword,
@@ -348,6 +349,7 @@ final class SshFileEditSession {
             writeTarget,
             () => Stream<List<int>>.value(bytes),
             size: bytes.length,
+            onWrittenEntry: (entry) => written = entry,
           );
         } on SudoCancelled {
           return false;
@@ -386,7 +388,7 @@ final class SshFileEditSession {
               if (!await confirmOverwrite()) return false;
             }
           }
-          await sudoHelper.uploadFile(
+          written = await sudoHelper.uploadFile(
             localPath,
             remotePath,
             password: sudoPassword,
@@ -398,24 +400,15 @@ final class SshFileEditSession {
       return false;
     }
 
-    try {
-      final after = useSudo
-          ? await sudoHelper.statFile(
-              remotePath,
-              followLinks: true,
-              password: sudoPassword,
-            )
-          : await rawBackend.stat(remotePath, followLinks: true);
-      if (after == null) {
-        _version = null;
-        _versionUnverified = true;
-      } else {
-        _version = fileEntryVersion(after);
-        _versionUnverified = false;
-      }
-    } catch (e, s) {
-      Loggers.app.warning('Stat after saving $remotePath', e, s);
+    // Baseline strictly from the exclusive staged file measured before rename;
+    // a post-rename `stat(remotePath)` could adopt another writer's concurrent
+    // change as our own baseline and silently overwrite it on the next save.
+    if (written == null) {
+      _version = null;
       _versionUnverified = true;
+    } else {
+      _version = fileEntryVersion(written);
+      _versionUnverified = false;
     }
     return true;
   }

@@ -58,6 +58,7 @@ final class _FakeBackend implements FileBackend {
     Stream<List<int>> Function() open, {
     int? size,
     void Function(String staging)? onStaging,
+    void Function(FileEntry entry)? onWrittenEntry,
   }) async {}
   @override
   Future<void> close() async {}

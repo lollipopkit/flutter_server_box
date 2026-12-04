@@ -156,6 +156,20 @@ Stream<List<int>> _capBytes(Stream<List<int>> source, int maxBytes) async* {
   }
 }
 
+/// Best-effort unescalated `stat` on an exclusive [staging] file right before
+/// it is renamed into place: what a [FileBackend.write] reports to
+/// `onWrittenEntry`, so an edit session baselines on its own upload rather than
+/// on a post-rename `stat` another writer may already have changed. Null when
+/// it cannot tell, which callers treat as an unknown baseline.
+Future<FileEntry?> statStagedFile(FileBackend backend, String staging) async {
+  try {
+    return await backend.withoutEscalation().stat(staging);
+  } catch (e, s) {
+    Loggers.app.warning('Stat staged file $staging', e, s);
+    return null;
+  }
+}
+
 /// Gives [staging] the permission bits [destination] already has, before a
 /// [FileBackend.write] renames the one onto the other.
 ///
@@ -321,11 +335,18 @@ abstract interface class FileBackend {
   /// resend after an HTTP 401. SFTP must not retry a timed-out rename: its
   /// outcome is unknown, so another write could replace a destination that
   /// the first attempt already committed.
+  ///
+  /// [onWrittenEntry] gets the staged file's metadata, measured just before the
+  /// rename (which keeps `mtime` and `size`), once the replacement succeeded:
+  /// an edit session's baseline is its own upload, never a post-rename `stat`
+  /// another writer may have changed. Not called when that `stat` failed or the
+  /// backend stages out of sight (the monitor): the baseline is then unknown.
   Future<void> write(
     String path,
     Stream<List<int>> Function() open, {
     int? size,
     void Function(String staging)? onStaging,
+    void Function(FileEntry entry)? onWrittenEntry,
   });
 
   /// Releases whatever this holds. A backend may be used again afterwards only

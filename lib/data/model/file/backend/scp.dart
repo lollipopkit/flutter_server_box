@@ -277,6 +277,7 @@ class ScpFileBackend implements FileBackend {
     Stream<List<int>> Function() open, {
     int? size,
     void Function(String staging)? onStaging,
+    void Function(FileEntry entry)? onWrittenEntry,
   }) async {
     // Opened once: replaying would mean a second `scp -t` for a staging file
     // whose first writer may still be holding it.
@@ -302,6 +303,9 @@ class ScpFileBackend implements FileBackend {
         await _writeUnsized(staging, data);
       }
       await carryModeToStaging(this, staging, path);
+      final stagedEntry = onWrittenEntry == null
+          ? null
+          : await statStagedFile(this, staging);
       // Plain `mv`, where SFTP needs a dance: `SSH_FXP_RENAME` is specified to
       // fail when the destination exists and only some servers replace it,
       // while `rename(2)` — which is what `mv` does within one directory —
@@ -319,6 +323,7 @@ class ScpFileBackend implements FileBackend {
         normal: () => _run('rename', command),
         sudoCommand: () => command,
       );
+      if (stagedEntry != null) onWrittenEntry?.call(stagedEntry);
     } catch (_) {
       try {
         // `-f`, because the failure may well be that the staged copy was never

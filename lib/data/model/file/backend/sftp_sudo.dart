@@ -143,7 +143,11 @@ final class SftpSudoHelper {
   /// parent directory does not exist; creating the target file and keeping the
   /// symlink when its parent directory exists), and preserving ownership and
   /// mode.
-  Future<void> uploadFile(
+  ///
+  /// Returns metadata measured on the exclusive staged file immediately before
+  /// `mv` (or null when the host could not stat it), so callers can baseline
+  /// against their own upload rather than racing a post-rename `stat`.
+  Future<FileEntry?> uploadFile(
     String localPath,
     String remotePath, {
     String? password,
@@ -151,7 +155,7 @@ final class SftpSudoHelper {
   }) async {
     final bytes = await File(localPath).readAsBytes();
     final data = base64Encode(bytes);
-    await _runScript(
+    final output = await _runScript(
       (pwd) => files.filesSudoAtomicWriteScript(
         path: remotePath,
         data: data,
@@ -160,6 +164,12 @@ final class SftpSudoHelper {
       password: password,
       onPasswordAccepted: onPasswordAccepted,
     );
+    try {
+      return parseShellSudoStat(output);
+    } catch (e, s) {
+      Loggers.app.warning('Sudo upload stat parse failed for $remotePath', e, s);
+      return null;
+    }
   }
 
   Future<void> rename(

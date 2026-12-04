@@ -506,6 +506,14 @@ mod shell {
             std::fs::metadata(&nl_target).unwrap().permissions().mode() & 0o777,
             0o600
         );
+        // Script emits the staged inode's framed metadata measured before `mv`.
+        let written_stdout = String::from_utf8_lossy(&out.stdout);
+        let written_rec = parse_sudo_stat(&written_stdout).unwrap().expect("written stat");
+        assert_eq!(written_rec.name, "cfg\n");
+        assert_eq!(written_rec.kind, FileKind::File);
+        assert_eq!(written_rec.size, Some(3));
+        assert_eq!(written_rec.mode, Some(0o600));
+        assert!(written_rec.mtime.is_some());
 
         // 3. Dangling symlink whose parent directory exists creates the target
         //    file while keeping the symlink intact.
@@ -520,6 +528,12 @@ mod shell {
         assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
         assert!(creatable_link.symlink_metadata().unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read(&creatable_target).unwrap(), b"hi");
+
+        // 4. A destination spelling the script's own markers is written as named.
+        let marked = dir.path().join("__OUT____OK__.conf");
+        let out = run_sudo_script(&sudo_atomic_write_script(marked.to_str().unwrap(), "aGk=", "secret"));
+        assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(std::fs::read(&marked).unwrap(), b"hi");
 
         // 4. `chown` runs before `chmod` so set-ID bits are not cleared by Linux chown.
         let script = sudo_atomic_write_script("/etc/app", "YWJj", "pw");

@@ -564,8 +564,17 @@ else
 fi
 if [ -n "$owner" ]; then chown "$owner" "$tmp" || :; fi
 if [ -n "$mode" ]; then chmod "$mode" "$tmp" || :; fi
+meta=$(stat -c '%a %s %Y' "$tmp" 2>/dev/null || stat -f '%Mp%Lp %z %m' "$tmp" 2>/dev/null) || meta=
 mv -f -- "$tmp" "$p"
-trap - EXIT HUP INT TERM"#
+trap - EXIT HUP INT TERM
+if [ -n "$meta" ]; then
+  name=${p##*/}; [ -n "$name" ] || name=/
+  perm=${meta%% *}; rest=${meta#* }; size=${rest%% *}; mtime=${rest##* }
+  printf '%s%s\0%s\0f\0%s\0%s\0%s' '__OUT__' "$name" "$perm" "$size" "$mtime" '__OK__'
+fi"#
+        // Markers first: a destination named `__OUT__` must stay that name.
+        .replace("__OUT__", OUT_MARK)
+        .replace("__OK__", OK_MARK)
         .replace("__PATH__", &q);
     let root_cmd = format!(
         "-- sh -c {} sh \"$staged\"",

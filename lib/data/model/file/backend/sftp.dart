@@ -255,6 +255,7 @@ class SftpFileBackend implements FileBackend {
     Stream<List<int>> Function() open, {
     int? size,
     void Function(String staging)? onStaging,
+    void Function(FileEntry entry)? onWrittenEntry,
   }) async {
     // Opened once: a timed-out rename has an unknown outcome, so an SFTP write
     // is never replayed.
@@ -316,12 +317,16 @@ class SftpFileBackend implements FileBackend {
       // the staged copy was created with the far side's umask, so replacing a
       // 0755 script left it 0644 and a 0600 file world-readable.
       await carryModeToStaging(this, staging, path);
+      final stagedEntry = onWrittenEntry == null
+          ? null
+          : await statStagedFile(this, staging);
       try {
         await _replace(staging, path);
       } on TimeoutException {
         replacementOutcomeUnknown = true;
         rethrow;
       }
+      if (stagedEntry != null) onWrittenEntry?.call(stagedEntry);
     } catch (_) {
       if (wrote && !replacementOutcomeUnknown) {
         try {

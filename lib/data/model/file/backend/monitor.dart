@@ -109,6 +109,9 @@ class MonitorFileBackend implements FileBackend {
     // Never called: the staging happens inside the agent, under a name this
     // side is not told and could not delete anyway.
     void Function(String staging)? onStaging,
+    // Never called either: the agent answers a version, not the staged file's
+    // metadata; [writeIfUnchanged] is how an edit keeps its baseline here.
+    void Function(FileEntry entry)? onWrittenEntry,
   }) =>
       // Atomic on the agent's side: it stages beside the destination and
       // renames, which is the same contract the other two backends keep and

@@ -200,6 +200,7 @@ final class _ReplaySource extends _TestBackend {
     Stream<List<int>> Function() open, {
     int? size,
     void Function(String staging)? onStaging,
+    void Function(FileEntry entry)? onWrittenEntry,
   }) => throw UnsupportedError('source only');
 }
 
@@ -216,6 +217,7 @@ final class _ReplayDestination extends _TestBackend {
     Stream<List<int>> Function() open, {
     int? size,
     void Function(String staging)? onStaging,
+    void Function(FileEntry entry)? onWrittenEntry,
   }) async {
     attempts.add(await open().expand((chunk) => chunk).toList());
     attempts.add(await open().expand((chunk) => chunk).toList());

@@ -152,6 +152,7 @@ final class _FakeRemoteBackend implements FileBackend {
     Stream<List<int>> Function() open, {
     int? size,
     void Function(String staging)? onStaging,
+    void Function(FileEntry entry)? onWrittenEntry,
   }) async {
     final existing = nodes[path];
     if (existing != null && !existing.writableWithoutSudo) {
@@ -170,7 +171,17 @@ final class _FakeRemoteBackend implements FileBackend {
     );
     await carryModeToStaging(this, staging, path);
     final stagedNode = nodes.remove(staging)!;
+    final stagedEntry = FileEntry(
+      name: path.split('/').last,
+      kind: FileKind.file,
+      size: stagedNode.size,
+      mode: stagedNode.mode,
+      modified: DateTime.fromMillisecondsSinceEpoch(
+        stagedNode.mtimeSecs * 1000,
+      ),
+    );
     nodes[path] = stagedNode;
+    onWrittenEntry?.call(stagedEntry);
   }
 
   @override
@@ -253,18 +264,25 @@ void main() {
             backend._resolveTarget(rawPath, requireAuth: false) ?? rawPath;
         final decoded = utf8.decode(base64Decode(b64Match!.group(1)!));
         final existing = backend.nodes[targetPath];
+        final _RemoteNode writtenNode;
         if (existing != null) {
           existing
             ..content = decoded
             ..mtimeSecs += backend.writeTick;
+          writtenNode = existing;
         } else {
-          backend.nodes[targetPath] = _RemoteNode.file(
-            decoded,
-            mtimeSecs: 3000,
-          );
+          writtenNode = _RemoteNode.file(decoded, mtimeSecs: 3000);
+          backend.nodes[targetPath] = writtenNode;
         }
+        final modeOct = writtenNode.mode.toRadixString(8);
+        final record =
+            'f\x00$modeOct\x00f\x00${writtenNode.size}\x00${writtenNode.mtimeSecs}\x00';
         return SudoExecResult(
-          const ExecResult(exitCode: 0, stdout: '', stderr: ''),
+          ExecResult(
+            exitCode: 0,
+            stdout: '__sb_out__${record}__sb_ok__',
+            stderr: '',
+          ),
           rejected: false,
         );
       }

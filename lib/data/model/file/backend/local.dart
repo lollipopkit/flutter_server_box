@@ -176,13 +176,15 @@ class LocalFileBackend implements FileBackend {
     Stream<List<int>> Function() open, {
     int? size,
     void Function(String staging)? onStaging,
+    void Function(FileEntry entry)? onWrittenEntry,
   }) async {
     final data = open();
     final native = _native(path);
     // Beside the destination, not in a temp directory: a rename across
     // filesystems is a copy, and this one has to be the cheap kind for the
     // atomicity to be worth anything.
-    final staging = File(stagingNameFor(native));
+    final stagingPosix = stagingNameFor(path);
+    final staging = File(_native(stagingPosix));
     onStaging?.call(staging.path);
     try {
       final sink = staging.openWrite();
@@ -197,7 +199,11 @@ class LocalFileBackend implements FileBackend {
         } catch (_) {}
         rethrow;
       }
+      final stagedEntry = onWrittenEntry == null
+          ? null
+          : await statStagedFile(this, stagingPosix);
       await staging.rename(native);
+      if (stagedEntry != null) onWrittenEntry?.call(stagedEntry);
     } catch (_) {
       // A failed write leaves nothing behind, including its own leftovers.
       if (await staging.exists()) {

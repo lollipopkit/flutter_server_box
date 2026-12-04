@@ -19,10 +19,9 @@ final class _ResilienceBackend implements FileBackend {
   int? mtimeSecs = 1000;
   int nextPreSaveStatFailures = 0;
   bool nextPreSaveStatNull = false;
-  int nextPostSaveStatFailures = 0;
-  bool nextPostSaveStatNull = false;
+  bool nextWriteOmitsEntry = false;
+  void Function()? afterWriteRename;
   bool writeThrowsDenied = false;
-  bool _inSaveWrite = false;
 
   @override
   FileBackendTraits get traits => const FileBackendTraits(
@@ -36,17 +35,7 @@ final class _ResilienceBackend implements FileBackend {
 
   @override
   Future<FileEntry?> stat(String path, {bool followLinks = false}) async {
-    if (_inSaveWrite) {
-      _inSaveWrite = false;
-      if (nextPostSaveStatFailures > 0) {
-        nextPostSaveStatFailures--;
-        throw SocketException('post-save stat failed');
-      }
-      if (nextPostSaveStatNull) {
-        nextPostSaveStatNull = false;
-        return null;
-      }
-    } else if (nextPreSaveStatFailures > 0) {
+    if (nextPreSaveStatFailures > 0) {
       nextPreSaveStatFailures--;
       throw SocketException('pre-save stat failed');
     } else if (nextPreSaveStatNull) {
@@ -81,6 +70,7 @@ final class _ResilienceBackend implements FileBackend {
     Stream<List<int>> Function() open, {
     int? size,
     void Function(String staging)? onStaging,
+    void Function(FileEntry entry)? onWrittenEntry,
   }) async {
     if (writeThrowsDenied) {
       throw SftpStatusError(SftpStatusCode.permissionDenied, 'denied');
@@ -92,7 +82,22 @@ final class _ResilienceBackend implements FileBackend {
     content = utf8.decode(chunks);
     reportedStatSize = chunks.length;
     if (mtimeSecs != null) mtimeSecs = mtimeSecs! + 10;
-    _inSaveWrite = true;
+    final stagedEntry = FileEntry(
+      name: path.split('/').last,
+      kind: FileKind.file,
+      size: reportedStatSize,
+      modified: mtimeSecs == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(mtimeSecs! * 1000),
+    );
+    final hook = afterWriteRename;
+    afterWriteRename = null;
+    hook?.call();
+    if (nextWriteOmitsEntry) {
+      nextWriteOmitsEntry = false;
+    } else {
+      onWrittenEntry?.call(stagedEntry);
+    }
   }
 
   @override
@@ -191,7 +196,7 @@ void main() {
   });
 
   test(
-    'keeps conflict protection active across session when post-save stat fails',
+    'keeps conflict protection active across session when upload omits staged metadata',
     () async {
       final local = localAt('app.conf');
       final opened = await makeCoordinator().open(
@@ -201,16 +206,17 @@ void main() {
       );
       final session = (opened as SshFileEditOpened).session;
 
-      // First save succeeds, but post-save stat fails transiently.
+      // First save succeeds, but backend could not stat its staged copy.
       await File(local).writeAsString('v2');
-      backend.nextPostSaveStatFailures = 1;
+      backend.nextWriteOmitsEntry = true;
       expect(
         await session.save(local, confirmOverwrite: () async => true),
         isTrue,
       );
+      expect(session.version, isNull);
       expect(session.versionUnverified, isTrue);
 
-      // Next save must prompt because previous post-save baseline was unverified.
+      // Next save must prompt because previous upload baseline was uncertain.
       await File(local).writeAsString('v3');
       var prompts = 0;
       expect(
@@ -243,7 +249,51 @@ void main() {
   );
 
   test(
-    'marks baseline unverified when post-save stat returns null, but not when file has no mtime',
+    'baselines on uploaded staged inode so a concurrent writer after rename is still detected',
+    () async {
+      final local = localAt('app.conf');
+      final opened = await makeCoordinator().open(
+        remotePath: '/etc/app.conf',
+        localPath: local,
+        maxBytes: 1024,
+      );
+      final session = (opened as SshFileEditOpened).session;
+
+      // Another writer replaces the remote file immediately after our rename.
+      await File(local).writeAsString('mine');
+      backend.afterWriteRename = () {
+        backend
+          ..content = 'concurrent-writer'
+          ..reportedStatSize = 17
+          ..mtimeSecs = 9999;
+      };
+      expect(
+        await session.save(local, confirmOverwrite: () async => true),
+        isTrue,
+      );
+      // Baseline must represent OUR staged upload, not the concurrent writer's!
+      expect(session.version, '${1010 * 1000}-4');
+
+      // Next save compares against remote (mtime 9999) and prompts before overwriting.
+      await File(local).writeAsString('mine-2');
+      var prompts = 0;
+      expect(
+        await session.save(
+          local,
+          confirmOverwrite: () async {
+            prompts++;
+            return false;
+          },
+        ),
+        isFalse,
+      );
+      expect(prompts, 1);
+      expect(backend.content, 'concurrent-writer');
+    },
+  );
+
+  test(
+    'clears unverified when uploaded file has no mtime without spamming prompts',
     () async {
       final local = localAt('app.conf');
       final opened = await makeCoordinator().open(
@@ -254,7 +304,7 @@ void main() {
       final session = (opened as SshFileEditOpened).session;
 
       await File(local).writeAsString('v2');
-      backend.nextPostSaveStatNull = true;
+      backend.nextWriteOmitsEntry = true;
       expect(
         await session.save(local, confirmOverwrite: () async => true),
         isTrue,
@@ -276,7 +326,7 @@ void main() {
         isTrue,
       );
       expect(prompts, 1);
-      // Post-save stat returned a non-null entry without mtime: clear unverified.
+      // Staged upload entry was present without mtime: clear unverified.
       expect(session.version, isNull);
       expect(session.versionUnverified, isFalse);
 
@@ -314,8 +364,14 @@ void main() {
             ).firstMatch(script)!.group(1)!;
             backend.content = utf8.decode(base64Decode(b64));
             backend.mtimeSecs = (backend.mtimeSecs ?? 1000) + 10;
+            final record =
+                'f\x00644\x00f\x00${backend.content.length}\x00${backend.mtimeSecs}\x00';
             return SudoExecResult(
-              const ExecResult(exitCode: 0, stdout: '', stderr: ''),
+              ExecResult(
+                exitCode: 0,
+                stdout: '__sb_out__${record}__sb_ok__',
+                stderr: '',
+              ),
               rejected: false,
             );
           }
@@ -399,7 +455,11 @@ void main() {
           if (script.contains('__SB_SUDO_B64_EOF__')) {
             sudoSeesAbsent = false;
             return SudoExecResult(
-              const ExecResult(exitCode: 0, stdout: '', stderr: ''),
+              const ExecResult(
+                exitCode: 0,
+                stdout: '__sb_out__f\x00644\x00f\x004\x003000\x00__sb_ok__',
+                stderr: '',
+              ),
               rejected: false,
             );
           }
