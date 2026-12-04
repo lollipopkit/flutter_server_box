@@ -72,7 +72,7 @@ pub(super) fn monitor_script_disabled(system: SystemType) -> Vec<String> {
 /// monitoring cycle does: the temp directory can have been cleaned since.
 pub fn local_script_command(func: sbm_parser::script::ShellFunc) -> std::io::Result<String> {
     let system = system_type();
-    let path = script_path(system);
+    let path = script_path(system)?;
     ensure_script(&path, &build_status_script(system))?;
     Ok(sbm_parser::script::exec_command(
         system,
@@ -82,17 +82,67 @@ pub fn local_script_command(func: sbm_parser::script::ShellFunc) -> std::io::Res
 }
 
 /// Script location in the temp dir. `.ps1` is mandatory for `powershell -File`
-pub(super) fn script_path(system: SystemType) -> std::path::PathBuf {
+pub(super) fn script_path(system: SystemType) -> std::io::Result<std::path::PathBuf> {
     let name = match system {
         SystemType::Windows => "status.ps1",
         _ => "status.sh",
     };
-    std::env::temp_dir().join("server_box_monitor").join(name)
+    Ok(script_dir()?.join(name))
+}
+
+/// The agent's own directory under the temp dir, which on Linux is everyone's
+/// (`/tmp`): whoever could create it first, or write into it, would choose
+/// the script the agent (often root) runs. So it is named by the account,
+/// created private, and refused when it is anything else.
+#[cfg(unix)]
+fn script_dir() -> std::io::Result<std::path::PathBuf> {
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    private_dir(std::env::temp_dir().join(format!("server_box_monitor-{uid}")))
+}
+
+/// [dir], created 0700 if missing; an existing one only when it is a
+/// directory of this account that no one else can enter.
+#[cfg(unix)]
+pub(super) fn private_dir(dir: std::path::PathBuf) -> std::io::Result<std::path::PathBuf> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+        Ok(()) => return Ok(dir),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
+    }
+    let meta = std::fs::symlink_metadata(&dir)?;
+    if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o077 != 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!("{} is not a private directory of this account", dir.display()),
+        ));
+    }
+    Ok(dir)
+}
+
+/// Windows' temp dir is the account's own.
+#[cfg(not(unix))]
+fn script_dir() -> std::io::Result<std::path::PathBuf> {
+    let dir = std::env::temp_dir().join("server_box_monitor");
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir)
 }
 
 /// Write the script if missing or outdated (tmp reapers / version upgrades);
-/// checked every cycle before exec
+/// checked every cycle before exec.
+///
+/// Written aside under a name no other writer uses and renamed into place:
+/// the monitoring cycle and an API call can write it at once, and a process
+/// running the script while it is written would otherwise read it half
+/// written.
 pub(crate) fn ensure_script(path: &std::path::Path, content: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
     let up_to_date = std::fs::read_to_string(path).is_ok_and(|existing| existing == content);
     if up_to_date {
         return Ok(());
@@ -100,13 +150,31 @@ pub(crate) fn ensure_script(path: &std::path::Path, content: &str) -> std::io::R
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(path, content)?;
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".{}.{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let tmp = Aside(std::path::PathBuf::from(tmp));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o755);
+    options.open(&tmp.0)?.write_all(content.as_bytes())?;
+    if let Err(e) = std::fs::rename(&tmp.0, path) {
+        // Windows refuses to replace a script that is open; one that another
+        // writer has just put there with the same content is the same script.
+        if !std::fs::read_to_string(path).is_ok_and(|existing| existing == content) {
+            return Err(e);
+        }
     }
     Ok(())
+}
+
+/// A file written aside, removed unless it was renamed into place.
+struct Aside(std::path::PathBuf);
+
+impl Drop for Aside {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 /// Shell functions the extended cycle runs. Both halves are needed because
@@ -149,11 +217,9 @@ impl ScriptExecution {
 /// stderr is not observable in this mode.
 pub(super) async fn execute_commands(system: SystemType, include_extended: bool) -> Result<ScriptExecution> {
     let content = build_status_script(system);
-    let path = script_path(system);
-
-    ensure_script(&path, &content).map_err(|e| {
-        crate::utils::error::MonitorError::Monitoring(format!("Status script error: {e}"))
-    })?;
+    let path = script_path(system)
+        .and_then(|path| ensure_script(&path, &content).map(|()| path))
+        .map_err(|e| crate::utils::error::MonitorError::Monitoring(format!("Status script error: {e}")))?;
     let mut execution = ScriptExecution::default();
     let funcs = if include_extended {
         &EXTENDED_FUNCS[..]

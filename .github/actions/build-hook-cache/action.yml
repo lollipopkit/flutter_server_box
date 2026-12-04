@@ -54,6 +54,52 @@ runs:
         key: hooks-${{ runner.os }}-${{ runner.arch }}${{ inputs.key-suffix }}-${{ steps.fl-tty.outputs.sha }}-${{ hashFiles('pubspec.lock', 'Cargo.lock', 'crates/**', 'hook/**') }}
         restore-keys: hooks-${{ runner.os }}-${{ runner.arch }}${{ inputs.key-suffix }}-
 
+    # What the build reads after this point is what it used; see the prune
+    # before saving.
+    - name: Mark the start of the build
+      if: inputs.step == 'restore' && runner.os == 'Linux'
+      shell: bash
+      run: touch "$RUNNER_TEMP/hooks-build-start"
+
+    # hooks_runner keeps each build configuration's outputs in a directory
+    # named by its hash (`<package>/<hash>/`, `shared/<package>/build/<hash>/`),
+    # and a partial restore carries every older configuration's along: a
+    # Flutter bump or a changed input left its predecessor in the cache, saved
+    # again each time. A configuration this build used had
+    # its hash file read, skipped or not, which updates its access time (the
+    # runner mounts with relatime, and an extracted file's atime is its
+    # mtime). Nothing read means nothing is known: then nothing is removed.
+    # Linux only: macOS and Windows do not promise those access times, and
+    # their builds here are the manual ones.
+    - name: Remove build configurations this build did not use
+      if: inputs.step == 'save' && github.ref == 'refs/heads/main' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        root=.dart_tool/hooks_runner
+        # Access time of the file against the marker's modification time.
+        read_since="$(find "$root" -mindepth 3 -maxdepth 3 \
+          -name dependencies.dependencies_hash_file.json \
+          -neweram "$RUNNER_TEMP/hooks-build-start" -printf '%h\n')"
+        mapfile -t used < <(xargs -rn1 basename <<< "$read_since" | sort -u)
+        if [[ ${#used[@]} -eq 0 ]]; then
+          echo "::warning::no build configuration read since the restore; keeping all"
+          exit 0
+        fi
+        echo "used: ${used[*]}"
+        prune() {
+          [[ " ${used[*]} " == *" $(basename "$1") "* ]] && return
+          echo "removing $1"
+          rm -rf "$1"
+        }
+        for dir in "$root"/*/*/; do
+          [[ "$dir" == "$root"/shared/* ]] || prune "$dir"
+        done
+        for dir in "$root"/shared/*/build/*/; do
+          prune "$dir"
+        done
+        du -sh "$root" "$root"/shared/*/build/* 2>/dev/null | sort -h | tail -n 12
+
     # A key that already exists is a warning, not a failure, so an exact hit
     # needs no check here.
     - name: Save build hook outputs

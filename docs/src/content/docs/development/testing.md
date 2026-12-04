@@ -33,6 +33,8 @@ cargo build -p sbm_ffi
 flutter test test/unit/app/frb_parser_test.dart
 ```
 
+CI runs them with [cargo-nextest](https://nexte.st) (`cargo nextest run --workspace`, then `cargo test --workspace --doc`), which gives every test a process of its own. A lock held in a `static` therefore serializes nothing between tests; when it guards something outside the process, such as a port or a fixed path, put the tests in a test group in `.config/nextest.toml`.
+
 `crates/sbm_parser/tests/dart_compat.rs` uses the same fixtures as the Dart tests to lock parser behavior on both sides.
 
 ### Opt-in tests
