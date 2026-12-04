@@ -2412,6 +2412,12 @@ abstract class AppLocalizations {
   /// **'Writing to the script failed, possibly due to lack of permissions or the directory does not exist.'**
   String get writeScriptFailTip;
 
+  /// Guidance shown when the SSH server refuses non-PTY commands until the expired account password is changed in an interactive terminal.
+  ///
+  /// In en, this message translates to:
+  /// **'Password expired. Open the terminal to change it, then update the saved password.'**
+  String get sshPasswordChangeRequiredTip;
+
   /// Help text for the write script setting or action.
   ///
   /// In en, this message translates to:

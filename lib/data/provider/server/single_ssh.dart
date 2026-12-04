@@ -260,6 +260,22 @@ mixin _SshStatus on _ScriptStatus {
         }
 
         if (!writeScriptResult.succeeded) {
+          final serverMsg = _passwordChangeOutput(
+            writeScriptResult.stderr,
+            writeScriptResult.stdout,
+          );
+          if (serverMsg != null) {
+            _failSsh(
+              SSHErrType.passwordChangeRequired,
+              CommandFailed('script installation', writeScriptResult),
+              operation: operation,
+              spi: spi,
+              closeClient: true,
+              countAttempt: false,
+              message: serverMsg,
+            );
+            return false;
+          }
           if (spi.custom?.scriptDir == null) {
             ShellFuncManager.switchScriptDir(
               spi.id,
@@ -322,6 +338,19 @@ mixin _SshStatus on _ScriptStatus {
       // A host with every status command disabled legitimately returns nothing.
       final hasSegment = ffi.containsScriptSegment(raw: raw);
       if (!hasSegment && _hasEnabledStatusCommands(spi, state.status.system)) {
+        final serverMsg = _passwordChangeOutput(raw, '');
+        if (serverMsg != null) {
+          _failSsh(
+            SSHErrType.passwordChangeRequired,
+            null,
+            operation: operation,
+            spi: spi,
+            closeClient: true,
+            countAttempt: false,
+            message: serverMsg,
+          );
+          return null;
+        }
         if (Stores.setting.keepStatusWhenErr.fetch()) {
           // Keep previous server status when error occurs.
           //
@@ -546,4 +575,18 @@ mixin _SshStatus on _ScriptStatus {
     _persistentShell = null;
     await shell?.close();
   }
+}
+
+String? _passwordChangeOutput(String primary, String secondary) {
+  final first = primary.trim();
+  final second = secondary.trim();
+  final combined = first.isEmpty
+      ? second
+      : second.isEmpty
+      ? first
+      : '$first\n$second';
+  if (combined.isEmpty || !isPasswordChangeRequiredMessage(combined)) {
+    return null;
+  }
+  return combined;
 }

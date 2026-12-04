@@ -51,11 +51,27 @@ final _authFailurePattern = RegExp(
 bool isAuthFailureMessage(String text) =>
     _authFailurePattern.hasMatch(text.toLowerCase());
 
+final _passwordChangeRequiredPattern = RegExp(
+  r'password change required(?:\s+but\s+no\s+tty\s+available)?'
+  r'|you are required to change your password immediately'
+  r'|your password has expired\b[\s\S]*\bchange\b',
+);
+
+/// Whether unstructured SSH exec output reports that the account's password
+/// has expired and must be changed interactively on a TTY (for example,
+/// OpenSSH's `force_pwchange` refusal on non-PTY exec channels).
+bool isPasswordChangeRequiredMessage(String text) =>
+    _passwordChangeRequiredPattern.hasMatch(text.toLowerCase());
+
 enum SSHErrType {
   unknown,
   connect,
   auth,
   interactiveAuth,
+
+  /// The account's password has expired and the SSH server requires an
+  /// interactive TTY password change before non-PTY commands can run.
+  passwordChangeRequired,
   noPrivateKey,
 
   /// The ssh-agent a server's keys come from could not be asked.
@@ -87,6 +103,7 @@ class SSHErr extends Err<SSHErrType> {
     SSHErrType.auth => l10n.authFailTip,
     SSHErrType.interactiveAuth =>
         '${libL10n.authRequired}. ${libL10n.tapToAuth}.',
+    SSHErrType.passwordChangeRequired => l10n.sshPasswordChangeRequiredTip,
     SSHErrType.writeScript => l10n.writeScriptFailTip,
     SSHErrType.noPrivateKey => l10n.noPrivateKeyTip,
     _ => null,

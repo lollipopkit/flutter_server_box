@@ -1331,6 +1331,10 @@ class AppLocalizationsFa extends AppLocalizations {
       'نوشتن در اسکریپت ناموفق بود، احتمالاً به دلیل نداشتن مجوز یا عدم وجود دایرکتوری.';
 
   @override
+  String get sshPasswordChangeRequiredTip =>
+      'گذرواژه منقضی شده است. برای تغییر آن ترمینال را باز کنید و سپس گذرواژه ذخیره‌شده را به‌روزرسانی کنید.';
+
+  @override
   String get writeScriptTip =>
       'پس از اتصال به سرور، اسکریپتی در `~/.config/server_box` \n | `/tmp/server_box` برای پایش وضعیت سیستم نوشته خواهد شد. می‌توانید محتوای اسکریپت را بررسی کنید.';
 

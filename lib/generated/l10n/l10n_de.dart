@@ -1349,6 +1349,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Das Schreiben des Skripts ist fehlgeschlagen, möglicherweise aufgrund fehlender Berechtigungen oder das Verzeichnis existiert nicht.';
 
   @override
+  String get sshPasswordChangeRequiredTip =>
+      'Das Passwort ist abgelaufen. Öffne das Terminal, um es zu ändern, und aktualisiere anschließend das gespeicherte Passwort.';
+
+  @override
   String get writeScriptTip =>
       'Nach der Verbindung mit dem Server wird ein Skript in `~/.config/server_box` \n | `/tmp/server_box` geschrieben, um den Systemstatus zu überwachen. Sie können den Skriptinhalt überprüfen.';
 

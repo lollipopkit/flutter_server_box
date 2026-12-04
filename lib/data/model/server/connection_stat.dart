@@ -86,6 +86,7 @@ enum ConnectionResult {
         return switch (type) {
           SSHErrType.auth ||
           SSHErrType.interactiveAuth ||
+          SSHErrType.passwordChangeRequired ||
           SSHErrType.noPrivateKey => authFailed,
           SSHErrType.connect => switch (cause != null
               ? fromError(cause)

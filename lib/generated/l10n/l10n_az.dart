@@ -1335,6 +1335,10 @@ class AppLocalizationsAz extends AppLocalizations {
       'Skriptə yazmaq mümkün olmadı. Səbəb icazələrin çatışmaması və ya qovluğun mövcud olmaması ola bilər.';
 
   @override
+  String get sshPasswordChangeRequiredTip =>
+      'Şifrənin müddəti bitib. Onu dəyişmək üçün terminalı açın, sonra saxlanılmış şifrəni yeniləyin.';
+
+  @override
   String get writeScriptTip =>
       'Serverlə əlaqə qurulduqdan sonra sistemin vəziyyətini izləmək üçün `~/.config/server_box` \n | `/tmp/server_box` yoluna skript yazılacaq. Skriptin məzmununa baxa bilərsən.';
 

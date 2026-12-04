@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/try_limiter.dart';
+import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/server/connections.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/server/single.dart';
@@ -82,6 +84,7 @@ class ServerCardTitle extends StatelessWidget {
         line,
         srv.conn,
         srv.needsInteractiveAuth,
+        srv.needsPasswordChange,
         selected,
         Stores.setting.showDistMark.fetch(),
         heroName,
@@ -217,6 +220,16 @@ class ServerCardConnAction extends ConsumerWidget {
         const Icon(Icons.verified_user_outlined, size: 19, color: StatePalette.warn),
         () => unawaited(trustMonitorCert(context, ref, srv, srv.certRefusal!)),
         l10n.bmcCert,
+      ),
+      // An expired SSH password cannot be changed over non-PTY exec: let the
+      // user explicitly open an interactive terminal to change it.
+      ServerConn.failed when srv.needsPasswordChange => (
+        const Icon(Icons.terminal, size: 19, color: StatePalette.warn),
+        () {
+          ref.read(terminalRequestsProvider.notifier).add(srv.spi);
+          ref.read(homeTabRequestProvider.notifier).go(AppTab.ssh);
+        },
+        libL10n.terminal,
       ),
       ServerConn.failed => (
         Icon(

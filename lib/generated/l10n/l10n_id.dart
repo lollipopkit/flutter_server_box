@@ -1338,6 +1338,10 @@ class AppLocalizationsId extends AppLocalizations {
       'Penulisan ke skrip gagal, mungkin karena tidak ada izin atau direktori tidak ada.';
 
   @override
+  String get sshPasswordChangeRequiredTip =>
+      'Kata sandi telah kedaluwarsa. Buka terminal untuk mengubahnya, lalu perbarui kata sandi yang tersimpan.';
+
+  @override
   String get writeScriptTip =>
       'Setelah terhubung ke server, sebuah skrip akan ditulis ke `~/.config/server_box` \n | `/tmp/server_box` untuk memantau status sistem. Anda dapat meninjau konten skrip tersebut.';
 

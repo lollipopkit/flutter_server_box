@@ -1336,6 +1336,10 @@ class AppLocalizationsTr extends AppLocalizations {
       'Betik yazma başarısız oldu, muhtemelen izin eksikliği veya dizin mevcut değil.';
 
   @override
+  String get sshPasswordChangeRequiredTip =>
+      'Parolanın süresi doldu. Değiştirmek için terminali açın, ardından kayıtlı parolayı güncelleyin.';
+
+  @override
   String get writeScriptTip =>
       'Sunucuya bağlandıktan sonra, sistem durumunu izlemek için `~/.config/server_box` \n | `/tmp/server_box` dizinine bir betik yazılacak. Betik içeriğini inceleyebilirsiniz.';
 

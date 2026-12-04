@@ -1341,6 +1341,10 @@ class AppLocalizationsNl extends AppLocalizations {
       'Het schrijven naar het script is mislukt, mogelijk door gebrek aan rechten of omdat de map niet bestaat.';
 
   @override
+  String get sshPasswordChangeRequiredTip =>
+      'Het wachtwoord is verlopen. Open de terminal om het te wijzigen en werk daarna het opgeslagen wachtwoord bij.';
+
+  @override
   String get writeScriptTip =>
       'Na het verbinden met de server wordt een script geschreven naar `~/.config/server_box` \n | `/tmp/server_box` om de systeemstatus te monitoren. U kunt de inhoud van het script controleren.';
 
