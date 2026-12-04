@@ -1,12 +1,16 @@
+import 'dart:async';
+
 import 'package:fl_lib/fl_lib.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/view/page/storage/file_browser.dart';
 
 /// The editor as a file page opens it, with the user's editor settings.
 EditorPageArgs fileEditorArgs({
   required String path,
-  required void Function(EditorPageRet) onSave,
+  required FutureOr<bool> Function(EditorPageRet) onSave,
 }) {
   final font = Stores.setting.editorFontFamily.fetch();
   return EditorPageArgs(
@@ -22,6 +26,52 @@ EditorPageArgs fileEditorArgs({
       Stores.setting.editorDarkTheme.fetch(),
     ),
     fontFamily: font.isEmpty ? null : font,
+  );
+}
+
+/// Asks whether to overwrite [name] when the remote copy changed since open.
+Future<bool> confirmOverwriteRemoteFile(
+  BuildContext context,
+  String name,
+) async {
+  if (!context.mounted) return false;
+  final overwrite = await context.showSheet<bool>(
+    title: libL10n.attention,
+    child: Text(l10n.fileChangedOverwrite(name)),
+    actions: Btnx.cancelRedOk,
+  );
+  return overwrite == true && context.mounted;
+}
+
+/// Opens [EditorPage] on a downloaded [localPath], serializing saves through
+/// [saveBack] and refreshing [handle] after each write that lands.
+Future<void> openRemoteFileEditor(
+  BuildContext context, {
+  required FileBrowserHandle handle,
+  required String remotePath,
+  required String localPath,
+  required Future<bool> Function() saveBack,
+}) async {
+  var saving = Future<bool>.value(false);
+  await EditorPage.route.go(
+    context,
+    args: fileEditorArgs(
+      path: localPath,
+      // Caught inside, so one failed save does not leave the chain failed
+      // and skip every save after it.
+      onSave: (_) => saving = saving.then((_) async {
+        try {
+          if (!await saveBack()) return false;
+          Toast.show(libL10n.saved);
+          await handle.refresh();
+          return true;
+        } catch (e, s) {
+          Loggers.app.warning('Failed to save $remotePath', e, s);
+          Toast.error(libL10n.fail, body: '$e');
+          return false;
+        }
+      }),
+    ),
   );
 }
 

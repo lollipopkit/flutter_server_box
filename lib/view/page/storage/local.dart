@@ -174,8 +174,25 @@ class _LocalFilePageState extends ConsumerState<LocalFilePage> {
     FileEntry entry,
     String fullPath,
   ) async {
-    final size = entry.size ?? (await _backend.stat(fullPath))?.size ?? 0;
-    if (!fitsEditor(entry.name, size) || !mounted) return;
+    final FileEntry? resolved;
+    try {
+      resolved = entry.kind == FileKind.link || entry.size == null
+          ? await _backend.stat(fullPath, followLinks: true)
+          : entry;
+    } catch (e, s) {
+      Loggers.app.warning('Failed to stat $fullPath', e, s);
+      Toast.error('${libL10n.fail}: ${entry.name}', body: '$e');
+      return;
+    }
+    if (resolved == null) {
+      Toast.error('${libL10n.fail}: ${entry.name}');
+      return;
+    }
+    if (resolved.kind != FileKind.file) {
+      Toast.error('${libL10n.unsupported}: ${entry.name}');
+      return;
+    }
+    if (!fitsEditor(entry.name, resolved.size ?? 0) || !mounted) return;
 
     await EditorPage.route.go(
       context,
@@ -184,6 +201,7 @@ class _LocalFilePageState extends ConsumerState<LocalFilePage> {
         onSave: (_) {
           Toast.show(libL10n.saved);
           handle.refresh();
+          return true;
         },
       ),
     );

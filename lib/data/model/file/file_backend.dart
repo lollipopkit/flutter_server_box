@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math';
 
 import 'package:fl_lib/fl_lib.dart';
@@ -61,6 +62,17 @@ class FileEntry {
   }
 }
 
+/// An opaque token for [entry]'s contents (`mtime` and `size`), or null when
+/// the backend reported no modification time.
+String? fileEntryVersion(FileEntry? entry) {
+  final modified = entry?.modified;
+  if (modified == null) return null;
+  final size = entry?.size;
+  return size == null
+      ? '${modified.millisecondsSinceEpoch}'
+      : '${modified.millisecondsSinceEpoch}-$size';
+}
+
 /// What a half-written [FileBackend.write] is parked under, before the rename
 /// that puts it in place.
 ///
@@ -88,6 +100,37 @@ final _stagingToken = Random.secure()
     .nextInt(1 << 32)
     .toRadixString(36)
     .padLeft(7, '0');
+
+/// Streams [source] into a staging file beside [localPath] and renames it over
+/// [localPath] only once complete, leaving any prior copy untouched on failure.
+Future<void> stageStreamToLocalFile(
+  Stream<List<int>> source,
+  String localPath,
+) async {
+  final target = File(localPath);
+  await target.parent.create(recursive: true);
+  final staging = File(stagingNameFor(localPath));
+  try {
+    final sink = staging.openWrite();
+    try {
+      await sink.addStream(source);
+      await sink.close();
+    } catch (_) {
+      try {
+        await sink.close();
+      } catch (_) {}
+      rethrow;
+    }
+    await staging.rename(localPath);
+  } catch (_) {
+    if (await staging.exists()) {
+      try {
+        await staging.delete();
+      } catch (_) {}
+    }
+    rethrow;
+  }
+}
 
 /// Gives [staging] the permission bits [destination] already has, before a
 /// [FileBackend.write] renames the one onto the other.
@@ -192,7 +235,19 @@ abstract interface class FileBackend {
   /// Null when there is nothing there. Anything else — no permission, a broken
   /// link — throws, because "absent" and "unreadable" are different answers and
   /// a caller that conflates them deletes the wrong thing.
-  Future<FileEntry?> stat(String path);
+  ///
+  /// When [followLinks] is true, a symlink answers with its target's kind,
+  /// size, mode and modification time, and a dangling link answers null.
+  Future<FileEntry?> stat(String path, {bool followLinks = false});
+
+  /// Resolves symlinks along [path] to the canonical target path, so an edit
+  /// opened through a symlink stages and replaces the target rather than
+  /// overwriting the link itself.
+  Future<String> resolvePath(String path);
+
+  /// A view over the same underlying connection without interactive privilege
+  /// escalation, for callers that coordinate `sudo` prompts themselves.
+  FileBackend withoutEscalation();
 
   Future<void> mkdir(String path);
 

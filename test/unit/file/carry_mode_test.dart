@@ -23,10 +23,16 @@ final class _FakeBackend implements FileBackend {
   FileBackendTraits get traits => FileBackendTraits(permissions: permissions);
 
   @override
-  Future<FileEntry?> stat(String path) async {
+  Future<FileEntry?> stat(String path, {bool followLinks = false}) async {
     if (statThrows) throw StateError('cannot stat $path');
     return entries[path];
   }
+
+  @override
+  Future<String> resolvePath(String path) async => path;
+
+  @override
+  FileBackend withoutEscalation() => this;
 
   @override
   Future<void> chmod(String path, int mode) async {

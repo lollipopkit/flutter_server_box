@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/file/backend/sftp.dart';
+import 'package:server_box/data/model/file/file_backend.dart';
 
 void main() {
   test('only a missing path is reported as absent', () async {
@@ -19,6 +20,28 @@ void main() {
     expect(client.followedLink, isFalse);
     await backend.close();
     expect(client.closed, 1);
+  });
+
+  test('stat follows links when asked and returns target metadata', () async {
+    final client = _Client()
+      ..statReply = SftpFileAttrs(
+        size: 42,
+        modifyTime: 1700000000,
+        mode: SftpFileMode.value(0x81A4), // regular file 0644
+      );
+    final backend = SftpFileBackend(client);
+
+    final entry = await backend.stat('/etc/linked.conf', followLinks: true);
+
+    expect(client.followedLink, isTrue);
+    expect(entry, isNotNull);
+    expect(entry!.kind, FileKind.file);
+    expect(entry.size, 42);
+    expect(
+      entry.modified,
+      DateTime.fromMillisecondsSinceEpoch(1700000000 * 1000),
+    );
+    await backend.close();
   });
 
   test(
@@ -75,6 +98,7 @@ void main() {
 class _Client implements SftpClient {
   final opened = Completer<SftpFile>();
   Object? statError;
+  SftpFileAttrs? statReply;
   bool? followedLink;
   int closed = 0;
   @override
@@ -85,6 +109,7 @@ class _Client implements SftpClient {
   @override
   Future<SftpFileAttrs> stat(String path, {bool followLink = true}) async {
     followedLink = followLink;
+    if (statReply case final reply?) return reply;
     throw statError!;
   }
 

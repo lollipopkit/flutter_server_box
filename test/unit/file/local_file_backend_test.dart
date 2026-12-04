@@ -123,6 +123,35 @@ void main() {
       expect(entry.linkTarget, at('missing').replaceAll(r'\', '/'));
       expect(entry.size, isNull);
     });
+
+    test('following links reports the target or null when dangling', () async {
+      await File(at('target.txt')).writeAsString('hello!');
+      await Link(at('live')).create(at('target.txt'));
+      await Link(at('broken')).create(at('missing'));
+
+      final live = await backend.stat(at('live'), followLinks: true);
+      final broken = await backend.stat(at('broken'), followLinks: true);
+
+      expect(live, isNotNull);
+      expect(live!.kind, FileKind.file);
+      expect(live.size, 6);
+      expect(live.modified, isNotNull);
+      expect(broken, isNull);
+    });
+
+    test(
+      'following links throws on a symlink loop or unsearchable target',
+      () async {
+        await Link(at('loop_a')).create(at('loop_b'));
+        await Link(at('loop_b')).create(at('loop_a'));
+
+        await expectLater(
+          backend.stat(at('loop_a'), followLinks: true),
+          throwsA(isA<FileSystemException>()),
+        );
+      },
+      skip: Platform.isWindows,
+    );
   });
 
   group('remove', () {

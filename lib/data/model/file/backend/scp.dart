@@ -149,37 +149,62 @@ class ScpFileBackend implements FileBackend {
   );
 
   @override
-  Future<FileEntry?> stat(String path) async {
-    // Marked like [_run]'s, and read the same way: a login banner arrives
-    // ahead of the command's own output and would otherwise be compared
-    // against the two answers below, matching neither. This cannot go through
-    // `_run` — the whole point of this command is the exit code it carries,
-    // which `_run` treats as failure.
-    final result = await _exec('stat', files.filesFramedStatCommand(path: path));
-    final printed = files.filesAfterOutMark(output: result.stdout);
-    final said = printed.trim();
+  Future<FileEntry?> stat(String path, {bool followLinks = false}) => escalate(
+    escalation: escalation,
+    normal: () async {
+      // Marked like [_run]'s, and read the same way: a login banner arrives
+      // ahead of the command's own output and would otherwise be compared
+      // against the two answers below, matching neither. This cannot go through
+      // `_run` — the whole point of this command is the exit code it carries,
+      // which `_run` treats as failure.
+      final command = followLinks
+          ? files.filesFramedResolvedStatCommand(path: path)
+          : files.filesFramedStatCommand(path: path);
+      final result = await _exec('stat', command);
+      final printed = files.filesAfterOutMark(output: result.stdout);
+      final said = printed.trim();
 
-    // What the command said, before what the channel said: a host that reports
-    // no exit status at all still printed its answer, and reading only the
-    // exit code would leave every such host unable to say "nothing there" —
-    // which is the answer a copy into a directory that does not exist yet
-    // depends on.
-    //
-    // Asked before the records are parsed, because parsing fails closed: these
-    // two answers are one word rather than a record, and reaching the parser
-    // with either would raise "the listing ended mid-record" over an answer
-    // that is perfectly well formed.
-    if (said == kShellStatAbsentMark || result.code == kShellStatAbsent) {
-      return null;
-    }
-    if (said == kShellStatDeniedMark || result.code == kShellStatDenied) {
-      throw ScpShellException('Permission denied: $path');
-    }
+      if (said == kShellStatAbsentMark || result.code == kShellStatAbsent) {
+        return null;
+      }
+      if (said == kShellStatDeniedMark || result.code == kShellStatDenied) {
+        throw ScpShellException('Permission denied: $path');
+      }
 
-    final entries = parseShellFileRecords(printed);
-    if (entries.isNotEmpty) return entries.first;
-    throw ScpShellException(result.describe('stat'));
-  }
+      final entries = parseShellFileRecords(printed);
+      if (entries.isNotEmpty) return entries.first;
+      throw ScpShellException(result.describe('stat'));
+    },
+    sudoCommand: () =>
+        files.filesSudoStatCommand(path: path, followLinks: followLinks),
+    fromOutput: parseShellSudoStat,
+  );
+
+  @override
+  Future<String> resolvePath(String path) => escalate(
+    escalation: escalation,
+    normal: () async {
+      final result = await _exec(
+        'resolve path',
+        files.filesFramedResolvePathCommand(path: path),
+      );
+      final printed = files.filesAfterOutMark(output: result.stdout);
+      final said = printed.trim();
+      if (said == kShellStatDeniedMark || result.code == kShellStatDenied) {
+        throw ScpShellException('Permission denied: $path');
+      }
+      if (result.code != null && result.code != 0 || printed.isEmpty) {
+        throw ScpShellException(result.describe('resolve path'));
+      }
+      return printed;
+    },
+    sudoCommand: () => files.filesResolvePathCommand(path: path),
+    fromOutput: parseShellResolvedPath,
+  );
+
+  @override
+  FileBackend withoutEscalation() =>
+      escalation == null ? this : ScpFileBackend(_client, timeout: timeout);
 
   @override
   Future<void> mkdir(String path) => runWithEscalation(

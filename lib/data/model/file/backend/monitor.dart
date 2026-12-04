@@ -64,11 +64,19 @@ class MonitorFileBackend implements FileBackend {
     return [for (final e in entries) e.entry];
   }
 
+  /// Note: the agent's `/api/v1/fs/stat` always canonicalizes paths through
+  /// `FsRoots` to enforce root confinement, so symlinks are always resolved.
   @override
-  Future<FileEntry?> stat(String path) async {
+  Future<FileEntry?> stat(String path, {bool followLinks = false}) async {
     final entry = await _client.fsStat(path);
     return entry?.entry;
   }
+
+  @override
+  Future<String> resolvePath(String path) async => path;
+
+  @override
+  FileBackend withoutEscalation() => this;
 
   @override
   Future<void> mkdir(String path) => _client.fsMkdir(path);

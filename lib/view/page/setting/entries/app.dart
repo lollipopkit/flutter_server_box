@@ -369,10 +369,10 @@ extension AppSettingEntries on AppSettingsHost {
     final map = Map<String, Object?>.from(rawMap);
     final initialKeys = Set<String>.from(map.keys);
 
-    void onSave(EditorPageRet ret) {
+    bool onSave(EditorPageRet ret) {
       if (ret.typ != EditorPageRetType.text) {
         _showInvalidDialog();
-        return;
+        return false;
       }
       try {
         final newSettings = json.decode(ret.val) as Map<String, dynamic>;
@@ -414,12 +414,14 @@ extension AppSettingEntries on AppSettingsHost {
             Stores.setting.remove(key, updateLastUpdateTsOnRemove: false);
           }
         });
+        return true;
       } catch (e, trace) {
         context.showSheet(
           title: libL10n.error,
           child: Text('${libL10n.save}:\n$e'),
         );
         Loggers.app.warning('Update json settings failed', e, trace);
+        return false;
       }
     }
 

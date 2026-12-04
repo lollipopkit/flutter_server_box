@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/data/model/file/backend/shell_file_ops.dart';
+import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/sudo_error.dart';
@@ -82,31 +84,70 @@ final class SftpSudoHelper {
     return size;
   }
 
-  Future<void> downloadTextFile(
+  Future<FileEntry?> statFile(
+    String remotePath, {
+    bool followLinks = false,
+    String? password,
+    void Function(String password)? onPasswordAccepted,
+  }) async {
+    final output = await _runAndRead(
+      files.filesSudoStatCommand(path: remotePath, followLinks: followLinks),
+      password: password,
+      onPasswordAccepted: onPasswordAccepted,
+    );
+    return parseShellSudoStat(output);
+  }
+
+  Future<String> resolvePath(
+    String remotePath, {
+    String? password,
+    void Function(String password)? onPasswordAccepted,
+  }) async {
+    final output = await _runAndRead(
+      files.filesResolvePathCommand(path: remotePath),
+      password: password,
+      onPasswordAccepted: onPasswordAccepted,
+    );
+    return parseShellResolvedPath(output);
+  }
+
+  /// Framed binary-safe read as root, staged onto [localPath] without decoding
+  /// through UTF-8 so non-text files are caught by the editor rather than
+  /// corrupted with replacement characters.
+  Future<void> downloadFile(
     String remotePath,
     String localPath, {
     String? password,
+    void Function(String password)? onPasswordAccepted,
   }) async {
-    final text = await _runAndRead(
-      files.filesReadCommand(path: remotePath),
+    final output = await _runAndRead(
+      files.filesSudoReadCommand(path: remotePath),
       password: password,
+      onPasswordAccepted: onPasswordAccepted,
     );
-    final file = File(localPath);
-    await file.parent.create(recursive: true);
-    await file.writeAsString(text);
+    final bytes = parseShellSudoRead(output);
+    await stageStreamToLocalFile(Stream<List<int>>.value(bytes), localPath);
   }
 
-  Future<void> uploadTextFile(
+  /// Atomic staged write as root that streams base64 outside `sudo`'s `argv`
+  /// (avoiding `MAX_ARG_STRLEN`), resolves symlinks, and preserves mode and
+  /// ownership.
+  Future<void> uploadFile(
     String localPath,
     String remotePath, {
     String? password,
+    void Function(String password)? onPasswordAccepted,
   }) async {
-    final file = File(localPath);
-    final bytes = await file.readAsBytes();
+    final bytes = await File(localPath).readAsBytes();
     final data = base64Encode(bytes);
-    await _runAndRead(
-      files.filesWriteBase64Command(data: data, path: remotePath),
+    await _runScript(
+      (pwd) => files.filesSudoAtomicWriteScript(
+        path: remotePath,
+        data: data,
+        password: pwd,
+      ),
       password: password,
+      onPasswordAccepted: onPasswordAccepted,
     );
   }
 
@@ -187,18 +228,28 @@ final class SftpSudoHelper {
     String innerCommand, {
     String? password,
     void Function(String password)? onPasswordAccepted,
+  }) => _runScript(
+    (pwd) => _buildSudoCommand(innerCommand, pwd),
+    password: password,
+    onPasswordAccepted: onPasswordAccepted,
+  );
+
+  Future<String> _runScript(
+    String Function(String password) scriptFor, {
+    String? password,
+    void Function(String password)? onPasswordAccepted,
   }) async {
     final pwd = password ?? await ensurePassword();
     if (pwd == null) throw const SudoCancelled();
 
     var acceptedPassword = pwd;
-    var result = await exec(_buildSudoCommand(innerCommand, pwd));
+    var result = await exec(scriptFor(pwd));
     if (result.rejected) {
       forgetPassword?.call();
       final retryPwd = await ensurePassword(force: true);
       if (retryPwd == null) throw const SudoCancelled();
       acceptedPassword = retryPwd;
-      result = await exec(_buildSudoCommand(innerCommand, retryPwd));
+      result = await exec(scriptFor(retryPwd));
       if (result.rejected) {
         forgetPassword?.call();
         throw const SudoRejected();

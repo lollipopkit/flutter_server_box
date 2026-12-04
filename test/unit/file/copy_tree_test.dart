@@ -173,7 +173,14 @@ abstract class _TestBackend implements FileBackend {
   Future<void> rename(String from, String to) async {}
 
   @override
-  Future<FileEntry?> stat(String path) async => null;
+  Future<FileEntry?> stat(String path, {bool followLinks = false}) async =>
+      null;
+
+  @override
+  Future<String> resolvePath(String path) async => path;
+
+  @override
+  FileBackend withoutEscalation() => this;
 }
 
 final class _ReplaySource extends _TestBackend {

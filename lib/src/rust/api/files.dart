@@ -4,7 +4,10 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+
+// These functions are ignored because they are not marked as `pub`: `record_from`
 
 /// What the terminal's file key runs on a channel of its own when the shell
 /// has said nothing of its directory (no OSC 7).
@@ -149,6 +152,50 @@ String? filesUnframe({required String output}) =>
 /// The stat command, opened by the mark only: its answer is its exit code too.
 String filesFramedStatCommand({required String path}) =>
     RustLib.instance.api.crateApiFilesFilesFramedStatCommand(path: path);
+
+/// The symlink-following stat command, opened by the mark only.
+String filesFramedResolvedStatCommand({required String path}) => RustLib
+    .instance
+    .api
+    .crateApiFilesFilesFramedResolvedStatCommand(path: path);
+
+/// The stat command framed for `sudo`, read by [`files_parse_sudo_stat`].
+String filesSudoStatCommand({
+  required String path,
+  required bool followLinks,
+}) => RustLib.instance.api.crateApiFilesFilesSudoStatCommand(
+  path: path,
+  followLinks: followLinks,
+);
+
+/// `Ok(None)` when absent, `Ok(Some(_))` when present, `Err` when malformed.
+ShellFileRecord? filesParseSudoStat({required String output}) =>
+    RustLib.instance.api.crateApiFilesFilesParseSudoStat(output: output);
+
+String filesResolvePathCommand({required String path}) =>
+    RustLib.instance.api.crateApiFilesFilesResolvePathCommand(path: path);
+
+String filesFramedResolvePathCommand({required String path}) =>
+    RustLib.instance.api.crateApiFilesFilesFramedResolvePathCommand(path: path);
+
+String filesParseResolvedPath({required String output}) =>
+    RustLib.instance.api.crateApiFilesFilesParseResolvedPath(output: output);
+
+String filesSudoReadCommand({required String path}) =>
+    RustLib.instance.api.crateApiFilesFilesSudoReadCommand(path: path);
+
+Uint8List filesParseSudoRead({required String output}) =>
+    RustLib.instance.api.crateApiFilesFilesParseSudoRead(output: output);
+
+String filesSudoAtomicWriteScript({
+  required String path,
+  required String data,
+  required String password,
+}) => RustLib.instance.api.crateApiFilesFilesSudoAtomicWriteScript(
+  path: path,
+  data: data,
+  password: password,
+);
 
 /// What came after the opening mark, or all of `output` without one.
 String filesAfterOutMark({required String output}) =>

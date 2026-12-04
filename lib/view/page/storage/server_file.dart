@@ -165,9 +165,25 @@ class _LocalServerFilePage extends StatelessWidget {
     FileEntry entry,
     String path,
   ) async {
-    final size =
-        entry.size ?? (await const LocalFileBackend().stat(path))?.size ?? 0;
-    if (!fitsEditor(entry.name, size) || !context.mounted) return;
+    final FileEntry? resolved;
+    try {
+      resolved = entry.kind == FileKind.link || entry.size == null
+          ? await const LocalFileBackend().stat(path, followLinks: true)
+          : entry;
+    } catch (e, s) {
+      Loggers.app.warning('Failed to stat $path', e, s);
+      Toast.error('${libL10n.fail}: ${entry.name}', body: '$e');
+      return;
+    }
+    if (resolved == null) {
+      Toast.error('${libL10n.fail}: ${entry.name}');
+      return;
+    }
+    if (resolved.kind != FileKind.file) {
+      Toast.error('${libL10n.unsupported}: ${entry.name}');
+      return;
+    }
+    if (!fitsEditor(entry.name, resolved.size ?? 0) || !context.mounted) return;
     await EditorPage.route.go(
       context,
       args: fileEditorArgs(
@@ -175,6 +191,7 @@ class _LocalServerFilePage extends StatelessWidget {
         onSave: (_) {
           Toast.show(libL10n.saved);
           handle.refresh();
+          return true;
         },
       ),
     );
@@ -306,46 +323,39 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
       // A download, which takes as long as the link makes it.
       timeout: null,
       fn: () async {
-        // A link lists without a size: what it points at decides.
-        final size = entry.size ?? (await _backend.stat(path))?.size ?? 0;
-        if (!fitsEditor(entry.name, size)) return null;
+        // A link lists without a size or target kind: what it points at decides.
+        final resolved = entry.kind == FileKind.link || entry.size == null
+            ? await _backend.stat(path, followLinks: true)
+            : entry;
+        if (resolved == null) {
+          Toast.error('${libL10n.fail}: ${entry.name}');
+          return null;
+        }
+        if (resolved.kind != FileKind.file) {
+          Toast.error('${libL10n.unsupported}: ${entry.name}');
+          return null;
+        }
+        if (!fitsEditor(entry.name, resolved.size ?? 0)) return null;
         // Before the bytes: a change in between then reads as a change at
         // save, never as one silently overwritten.
         final version = await _backend.versionOf(path);
-        final file = File(localPath);
-        await file.parent.create(recursive: true);
-        final sink = file.openWrite();
-        try {
-          await sink.addStream(_backend.read(path));
-        } finally {
-          await sink.close();
-        }
+        await stageStreamToLocalFile(_backend.read(path), localPath);
         return (version: version,);
       },
     );
     if (err != null || opened == null || !mounted) return;
     var version = opened.version;
-    // The editor does not wait for a save, so two in a row would both name
-    // the version the first one replaces: each waits for the one before.
-    var saving = Future<void>.value();
-    await EditorPage.route.go(
+    await openRemoteFileEditor(
       context,
-      args: fileEditorArgs(
-        path: localPath,
-        // Caught inside, so one failed save does not leave the chain failed
-        // and skip every save after it.
-        onSave: (_) => saving = saving.then((_) async {
-          try {
-            final saved = await _saveBack(entry.name, path, localPath, version);
-            if (saved == null) return;
-            version = saved.version;
-            await handle.refresh();
-          } catch (e, s) {
-            Loggers.app.warning('Failed to save $path', e, s);
-            Toast.error(libL10n.fail, body: '$e');
-          }
-        }),
-      ),
+      handle: handle,
+      remotePath: path,
+      localPath: localPath,
+      saveBack: () async {
+        final saved = await _saveBack(entry.name, path, localPath, version);
+        if (saved == null) return false;
+        version = saved.version;
+        return true;
+      },
     );
   }
 
@@ -379,17 +389,10 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
 
     var result = await write(version);
     if (result.modified) {
-      if (!mounted) return null;
-      final overwrite = await context.showSheet<bool>(
-        title: libL10n.attention,
-        child: Text(l10n.fileChangedOverwrite(name)),
-        actions: Btnx.cancelRedOk,
-      );
-      if (overwrite != true || !mounted) return null;
+      if (!await confirmOverwriteRemoteFile(context, name)) return null;
       result = await write(null);
     }
     if (!result.written) return null;
-    Toast.show(libL10n.saved);
     return (version: result.version);
   }
 }

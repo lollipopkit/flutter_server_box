@@ -89,37 +89,52 @@ class SftpFileBackend implements FileBackend {
   );
 
   @override
-  Future<FileEntry?> stat(String path) async {
-    // Asked without following, first. Following answered for whatever the link
-    // points at — reporting a symlink as its target's kind, and a link to
-    // nowhere as *absent*, which is what a caller reads as "free to create
-    // something here" before it writes over the link. [list] has always
-    // reported links as links, and so do the local and SCP backends; this is
-    // the same question and now gives the same answer.
-    final SftpFileAttrs linkless;
-    try {
-      linkless = await _bounded('stat', _sftp.stat(path, followLink: false));
-    } on SftpStatusError catch (e) {
-      // Only "no such file" is absence. A refusal is a refusal, and turning it
-      // into null would tell a caller it is free to create something there.
-      if (e.code == _sftpStatusNoSuchFile) return null;
-      rethrow;
-    }
-    if (!linkless.isSymbolicLink) {
+  Future<FileEntry?> stat(String path, {bool followLinks = false}) => escalate(
+    escalation: escalation,
+    normal: () async {
+      // Without following by default: a symlink is a link, and a link to
+      // nowhere is still an entry rather than free space. With [followLinks],
+      // the target's attributes (or absence, for a dangling link) are what the
+      // caller asked for.
+      final SftpFileAttrs attrs;
+      try {
+        attrs = await _bounded(
+          'stat',
+          _sftp.stat(path, followLink: followLinks),
+        );
+      } on SftpStatusError catch (e) {
+        // Only "no such file" is absence. A refusal is a refusal, and turning
+        // it into null would tell a caller it is free to create something there.
+        if (e.code == _sftpStatusNoSuchFile) return null;
+        rethrow;
+      }
+      if (!followLinks && attrs.isSymbolicLink) {
+        return FileEntry(name: _basename(path), kind: FileKind.link);
+      }
       return FileEntry(
         name: _basename(path),
-        kind: _kindOf(linkless),
-        size: linkless.size,
-        modified: _timeOf(linkless.modifyTime),
-        mode: _permOf(linkless),
+        kind: _kindOf(attrs),
+        size: attrs.size,
+        modified: _timeOf(attrs.modifyTime),
+        mode: _permOf(attrs),
       );
-    }
-    // A link is reported as a link and nothing more, which is what the local
-    // backend answers: its own size and time describe the link, the target's
-    // describe the target, and neither is an answer about this entry. It also
-    // saves the second round trip a followed stat would cost.
-    return FileEntry(name: _basename(path), kind: FileKind.link);
-  }
+    },
+    sudoCommand: () =>
+        files.filesSudoStatCommand(path: path, followLinks: followLinks),
+    fromOutput: parseShellSudoStat,
+  );
+
+  @override
+  Future<String> resolvePath(String path) => escalate(
+    escalation: escalation,
+    normal: () => _bounded('realpath', _sftp.absolute(path)),
+    sudoCommand: () => files.filesResolvePathCommand(path: path),
+    fromOutput: parseShellResolvedPath,
+  );
+
+  @override
+  FileBackend withoutEscalation() =>
+      escalation == null ? this : SftpFileBackend(_sftp, timeout: timeout);
 
   @override
   Future<void> mkdir(String path) => runWithEscalation(
