@@ -63,10 +63,14 @@ String parseShellResolvedPath(String output) {
   }
 }
 
-/// Raw bytes [ffi.filesSudoReadCommand] printed.
-Uint8List parseShellSudoRead(String output) {
+/// Size and raw bytes [ffi.filesSudoReadCommand] printed.
+({int size, Uint8List bytes}) parseShellSudoRead(
+  String output, {
+  required int maxBytes,
+}) {
   try {
-    return ffi.filesParseSudoRead(output: output);
+    final read = ffi.filesParseSudoRead(output: output, maxBytes: maxBytes);
+    return (size: read.size, bytes: read.data);
   } on String catch (e) {
     throw ShellFileRecordException(e);
   }

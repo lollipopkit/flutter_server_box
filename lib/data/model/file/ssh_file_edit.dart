@@ -142,12 +142,17 @@ final class SshFileEdit {
         await sudoHelper.downloadFile(
           remotePath,
           localPath,
+          maxBytes: maxBytes,
           password: sudoPassword,
           onPasswordAccepted: (pwd) => sudoPassword = pwd,
         );
       } else {
         try {
-          await stageStreamToLocalFile(rawBackend.read(remotePath), localPath);
+          await stageStreamToLocalFile(
+            rawBackend.read(remotePath),
+            localPath,
+            maxBytes: maxBytes,
+          );
         } catch (e) {
           if (!sudoHelper.enabled || !isPermissionDenied(e)) rethrow;
           if (!await confirmSudoRetry()) return const SshFileEditCancelled();
@@ -169,12 +174,15 @@ final class SshFileEdit {
           await sudoHelper.downloadFile(
             remotePath,
             localPath,
+            maxBytes: maxBytes,
             password: sudoPassword,
             onPasswordAccepted: (pwd) => sudoPassword = pwd,
           );
           sudoMode.value = true;
         }
       }
+    } on FileTooLargeException catch (e) {
+      return SshFileEditTooLarge(e.size);
     } on SudoCancelled {
       return const SshFileEditCancelled();
     }
@@ -210,10 +218,14 @@ final class SshFileEditSession {
   final Future<bool> Function() confirmSudoRetry;
 
   String? _version;
+  bool _versionUnverified = false;
   Future<void> _serial = Future<void>.value();
 
   @visibleForTesting
   String? get version => _version;
+
+  @visibleForTesting
+  bool get versionUnverified => _versionUnverified;
 
   /// Writes [localPath] back to [remotePath]; answers false when the user
   /// declined to overwrite or cancelled privilege escalation.
@@ -255,9 +267,9 @@ final class SshFileEditSession {
       return true;
     }
 
-    var confirmedOverwrite = false;
+    ({bool absent, String? version})? confirmedState;
     final expected = _version;
-    if (expected != null) {
+    if (_versionUnverified || expected != null) {
       FileEntry? current;
       var statSucceeded = false;
       try {
@@ -293,9 +305,19 @@ final class SshFileEditSession {
         Loggers.app.warning('Stat before saving $remotePath', e, s);
       }
 
-      if (statSucceeded && _hasRemoteChanged(expected, current)) {
+      if (_needsOverwriteConfirmation(
+        statSucceeded: statSucceeded,
+        current: current,
+        expected: expected,
+        unverified: _versionUnverified,
+      )) {
         if (!await confirmOverwrite()) return false;
-        confirmedOverwrite = true;
+        if (statSucceeded) {
+          confirmedState = (
+            absent: current == null,
+            version: fileEntryVersion(current),
+          );
+        }
       }
     }
 
@@ -332,7 +354,7 @@ final class SshFileEditSession {
         } catch (e) {
           if (!sudoHelper.enabled || !isPermissionDenied(e)) rethrow;
           if (!await escalateForSave()) return false;
-          if (expected != null && !confirmedOverwrite) {
+          if (_versionUnverified || expected != null) {
             FileEntry? current;
             var statSucceeded = false;
             try {
@@ -354,7 +376,13 @@ final class SshFileEditSession {
                 st,
               );
             }
-            if (statSucceeded && _hasRemoteChanged(expected, current)) {
+            if (_needsOverwriteConfirmation(
+              statSucceeded: statSucceeded,
+              current: current,
+              expected: expected,
+              unverified: _versionUnverified,
+              confirmedState: confirmedState,
+            )) {
               if (!await confirmOverwrite()) return false;
             }
           }
@@ -378,12 +406,37 @@ final class SshFileEditSession {
               password: sudoPassword,
             )
           : await rawBackend.stat(remotePath, followLinks: true);
-      _version = fileEntryVersion(after);
+      if (after == null) {
+        _version = null;
+        _versionUnverified = true;
+      } else {
+        _version = fileEntryVersion(after);
+        _versionUnverified = false;
+      }
     } catch (e, s) {
       Loggers.app.warning('Stat after saving $remotePath', e, s);
-      _version = null;
+      _versionUnverified = true;
     }
     return true;
+  }
+
+  static bool _needsOverwriteConfirmation({
+    required bool statSucceeded,
+    required FileEntry? current,
+    required String? expected,
+    required bool unverified,
+    ({bool absent, String? version})? confirmedState,
+  }) {
+    if (!statSucceeded) return true;
+    final now = fileEntryVersion(current);
+    if (confirmedState != null &&
+        (current == null) == confirmedState.absent &&
+        now == confirmedState.version) {
+      return false;
+    }
+    if (unverified) return true;
+    if (expected == null) return false;
+    return _hasRemoteChanged(expected, current);
   }
 
   static bool _hasRemoteChanged(String expected, FileEntry? current) {

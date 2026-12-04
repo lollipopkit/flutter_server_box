@@ -140,13 +140,32 @@ void main() {
     });
 
     test(
-      'following links throws on a symlink loop or unsearchable target',
+      'following links throws on a symlink loop',
       () async {
         await Link(at('loop_a')).create(at('loop_b'));
         await Link(at('loop_b')).create(at('loop_a'));
 
         await expectLater(
           backend.stat(at('loop_a'), followLinks: true),
+          throwsA(isA<FileSystemException>()),
+        );
+      },
+      skip: Platform.isWindows,
+    );
+
+    test(
+      'following links throws beneath a directory it cannot traverse',
+      () async {
+        final uid = (await Process.run('id', ['-u'])).stdout.toString().trim();
+        if (uid == '0') return;
+        await Directory(at('locked_link')).create();
+        await File(at('locked_link/a.txt')).writeAsString('hello');
+        await Link(at('into_locked')).create(at('locked_link/a.txt'));
+        await Process.run('chmod', ['000', at('locked_link')]);
+        addTearDown(() => Process.run('chmod', ['755', at('locked_link')]));
+
+        await expectLater(
+          backend.stat(at('into_locked'), followLinks: true),
           throwsA(isA<FileSystemException>()),
         );
       },

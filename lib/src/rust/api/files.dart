@@ -181,11 +181,19 @@ String filesFramedResolvePathCommand({required String path}) =>
 String filesParseResolvedPath({required String output}) =>
     RustLib.instance.api.crateApiFilesFilesParseResolvedPath(output: output);
 
-String filesSudoReadCommand({required String path}) =>
-    RustLib.instance.api.crateApiFilesFilesSudoReadCommand(path: path);
+String filesSudoReadCommand({required String path, required int maxBytes}) =>
+    RustLib.instance.api.crateApiFilesFilesSudoReadCommand(
+      path: path,
+      maxBytes: maxBytes,
+    );
 
-Uint8List filesParseSudoRead({required String output}) =>
-    RustLib.instance.api.crateApiFilesFilesParseSudoRead(output: output);
+CappedRead filesParseSudoRead({
+  required String output,
+  required int maxBytes,
+}) => RustLib.instance.api.crateApiFilesFilesParseSudoRead(
+  output: output,
+  maxBytes: maxBytes,
+);
 
 String filesSudoAtomicWriteScript({
   required String path,

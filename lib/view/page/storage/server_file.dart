@@ -15,6 +15,7 @@ import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/server/single.dart';
+import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/storage/file_browser.dart';
 import 'package:server_box/view/page/storage/file_edit.dart';
@@ -165,25 +166,12 @@ class _LocalServerFilePage extends StatelessWidget {
     FileEntry entry,
     String path,
   ) async {
-    final FileEntry? resolved;
-    try {
-      resolved = entry.kind == FileKind.link || entry.size == null
-          ? await const LocalFileBackend().stat(path, followLinks: true)
-          : entry;
-    } catch (e, s) {
-      Loggers.app.warning('Failed to stat $path', e, s);
-      Toast.error('${libL10n.fail}: ${entry.name}', body: '$e');
-      return;
-    }
-    if (resolved == null) {
-      Toast.error('${libL10n.fail}: ${entry.name}');
-      return;
-    }
-    if (resolved.kind != FileKind.file) {
-      Toast.error('${libL10n.unsupported}: ${entry.name}');
-      return;
-    }
-    if (!fitsEditor(entry.name, resolved.size ?? 0) || !context.mounted) return;
+    final resolved = await resolveEditableFile(
+      const LocalFileBackend(),
+      entry,
+      path,
+    );
+    if (resolved == null || !context.mounted) return;
     await EditorPage.route.go(
       context,
       args: fileEditorArgs(
@@ -324,22 +312,26 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
       timeout: null,
       fn: () async {
         // A link lists without a size or target kind: what it points at decides.
-        final resolved = entry.kind == FileKind.link || entry.size == null
-            ? await _backend.stat(path, followLinks: true)
-            : entry;
-        if (resolved == null) {
-          Toast.error('${libL10n.fail}: ${entry.name}');
-          return null;
-        }
-        if (resolved.kind != FileKind.file) {
-          Toast.error('${libL10n.unsupported}: ${entry.name}');
-          return null;
-        }
-        if (!fitsEditor(entry.name, resolved.size ?? 0)) return null;
+        final resolved = await resolveEditableFile(
+          _backend,
+          entry,
+          path,
+          catchStatErrors: false,
+        );
+        if (resolved == null) return null;
         // Before the bytes: a change in between then reads as a change at
         // save, never as one silently overwritten.
         final version = await _backend.versionOf(path);
-        await stageStreamToLocalFile(_backend.read(path), localPath);
+        try {
+          await stageStreamToLocalFile(
+            _backend.read(path),
+            localPath,
+            maxBytes: Miscs.editorMaxSize,
+          );
+        } on FileTooLargeException catch (e) {
+          showFileTooLargeToast(entry.name, e.size);
+          return null;
+        }
         return (version: version,);
       },
     );

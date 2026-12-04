@@ -1,0 +1,442 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dartssh2/dartssh2.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/data/model/file/backend/sftp_sudo.dart';
+import 'package:server_box/data/model/file/file_backend.dart';
+import 'package:server_box/data/model/file/ssh_file_edit.dart';
+import 'package:server_box/data/model/server/server_exec.dart';
+
+import '../../helpers/rust_lib_helper.dart';
+import '../../helpers/spi_fixture.dart';
+
+final class _ResilienceBackend implements FileBackend {
+  String content = 'initial';
+  int reportedStatSize = 7;
+  int? mtimeSecs = 1000;
+  int nextPreSaveStatFailures = 0;
+  bool nextPreSaveStatNull = false;
+  int nextPostSaveStatFailures = 0;
+  bool nextPostSaveStatNull = false;
+  bool writeThrowsDenied = false;
+  bool _inSaveWrite = false;
+
+  @override
+  FileBackendTraits get traits => const FileBackendTraits(
+    permissions: true,
+    symlinks: true,
+    sudoFallback: true,
+  );
+
+  @override
+  FileBackend withoutEscalation() => this;
+
+  @override
+  Future<FileEntry?> stat(String path, {bool followLinks = false}) async {
+    if (_inSaveWrite) {
+      _inSaveWrite = false;
+      if (nextPostSaveStatFailures > 0) {
+        nextPostSaveStatFailures--;
+        throw SocketException('post-save stat failed');
+      }
+      if (nextPostSaveStatNull) {
+        nextPostSaveStatNull = false;
+        return null;
+      }
+    } else if (nextPreSaveStatFailures > 0) {
+      nextPreSaveStatFailures--;
+      throw SocketException('pre-save stat failed');
+    } else if (nextPreSaveStatNull) {
+      nextPreSaveStatNull = false;
+      return null;
+    }
+    return FileEntry(
+      name: path.split('/').last,
+      kind: FileKind.file,
+      size: reportedStatSize,
+      modified: mtimeSecs == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(mtimeSecs! * 1000),
+    );
+  }
+
+  @override
+  Future<String> resolvePath(String path) async => path;
+
+  @override
+  Stream<List<int>> read(String path, {int offset = 0}) async* {
+    final bytes = utf8.encode(content);
+    for (var i = offset; i < bytes.length; i += 8) {
+      final end = (i + 8 < bytes.length) ? i + 8 : bytes.length;
+      yield bytes.sublist(i, end);
+    }
+  }
+
+  @override
+  Future<void> write(
+    String path,
+    Stream<List<int>> Function() open, {
+    int? size,
+    void Function(String staging)? onStaging,
+  }) async {
+    if (writeThrowsDenied) {
+      throw SftpStatusError(SftpStatusCode.permissionDenied, 'denied');
+    }
+    final chunks = <int>[];
+    await for (final chunk in open()) {
+      chunks.addAll(chunk);
+    }
+    content = utf8.decode(chunks);
+    reportedStatSize = chunks.length;
+    if (mtimeSecs != null) mtimeSecs = mtimeSecs! + 10;
+    _inSaveWrite = true;
+  }
+
+  @override
+  Future<List<String>> reachableRoots() async => const [];
+  @override
+  Future<List<FileEntry>> list(String path) async => const [];
+  @override
+  Future<void> mkdir(String path) async {}
+  @override
+  Future<void> remove(String path, {bool recursive = false}) async {}
+  @override
+  Future<void> rename(String from, String to) async {}
+  @override
+  Future<void> chmod(String path, int mode) async {}
+  @override
+  Future<void> close() async {}
+}
+
+void main() {
+  setUpAll(initRustLibForTest);
+
+  late Directory localDir;
+  late _ResilienceBackend backend;
+  late ValueNotifier<bool> sudoMode;
+
+  String localAt(String name) => '${localDir.path}/$name';
+
+  SshFileEdit makeCoordinator() => SshFileEdit(
+    backend: backend,
+    sudoHelper: SftpSudoHelper(
+      spi: spiFixture(name: 'box', id: 'box', ip: '10.0.0.1', user: 'alice'),
+      askPassword: () async => null,
+      exec: (_) async => SudoExecResult(
+        const ExecResult(exitCode: 1, stdout: '', stderr: ''),
+        rejected: false,
+      ),
+    ),
+    sudoMode: sudoMode,
+    confirmSudoRetry: () async => false,
+  );
+
+  setUp(() async {
+    localDir = await Directory.systemTemp.createTemp('sb-ssh-resilience-');
+    backend = _ResilienceBackend();
+    sudoMode = ValueNotifier<bool>(false);
+  });
+
+  tearDown(() async {
+    sudoMode.dispose();
+    if (await localDir.exists()) {
+      await localDir.delete(recursive: true);
+    }
+  });
+
+  test('enforces maxBytes while streaming when file grew after stat', () async {
+    backend
+      ..reportedStatSize = 5
+      ..content = 'x' * 64;
+    final local = localAt('grown.log');
+    await File(local).writeAsString('previous');
+
+    final res = await makeCoordinator().open(
+      remotePath: '/var/log/grown.log',
+      localPath: local,
+      maxBytes: 16,
+    );
+    expect(res, isA<SshFileEditTooLarge>());
+    expect((res as SshFileEditTooLarge).size, greaterThan(16));
+    expect(await File(local).readAsString(), 'previous');
+  });
+
+  test('prompts confirmOverwrite when pre-save stat fails transiently', () async {
+    final local = localAt('app.conf');
+    final opened = await makeCoordinator().open(
+      remotePath: '/etc/app.conf',
+      localPath: local,
+      maxBytes: 1024,
+    );
+    final session = (opened as SshFileEditOpened).session;
+
+    await File(local).writeAsString('updated');
+    backend.nextPreSaveStatFailures = 1;
+    var prompts = 0;
+    expect(
+      await session.save(
+        local,
+        confirmOverwrite: () async {
+          prompts++;
+          return false;
+        },
+      ),
+      isFalse,
+    );
+    expect(prompts, 1);
+    expect(backend.content, 'initial');
+  });
+
+  test(
+    'keeps conflict protection active across session when post-save stat fails',
+    () async {
+      final local = localAt('app.conf');
+      final opened = await makeCoordinator().open(
+        remotePath: '/etc/app.conf',
+        localPath: local,
+        maxBytes: 1024,
+      );
+      final session = (opened as SshFileEditOpened).session;
+
+      // First save succeeds, but post-save stat fails transiently.
+      await File(local).writeAsString('v2');
+      backend.nextPostSaveStatFailures = 1;
+      expect(
+        await session.save(local, confirmOverwrite: () async => true),
+        isTrue,
+      );
+      expect(session.versionUnverified, isTrue);
+
+      // Next save must prompt because previous post-save baseline was unverified.
+      await File(local).writeAsString('v3');
+      var prompts = 0;
+      expect(
+        await session.save(
+          local,
+          confirmOverwrite: () async {
+            prompts++;
+            return true;
+          },
+        ),
+        isTrue,
+      );
+      expect(prompts, 1);
+      expect(session.versionUnverified, isFalse);
+
+      // Third save without remote modifications proceeds without false prompt.
+      await File(local).writeAsString('v4');
+      expect(
+        await session.save(
+          local,
+          confirmOverwrite: () async {
+            prompts++;
+            return true;
+          },
+        ),
+        isTrue,
+      );
+      expect(prompts, 1);
+    },
+  );
+
+  test(
+    'marks baseline unverified when post-save stat returns null, but not when file has no mtime',
+    () async {
+      final local = localAt('app.conf');
+      final opened = await makeCoordinator().open(
+        remotePath: '/etc/app.conf',
+        localPath: local,
+        maxBytes: 1024,
+      );
+      final session = (opened as SshFileEditOpened).session;
+
+      await File(local).writeAsString('v2');
+      backend.nextPostSaveStatNull = true;
+      expect(
+        await session.save(local, confirmOverwrite: () async => true),
+        isTrue,
+      );
+      expect(session.version, isNull);
+      expect(session.versionUnverified, isTrue);
+
+      var prompts = 0;
+      await File(local).writeAsString('v3');
+      backend.mtimeSecs = null;
+      expect(
+        await session.save(
+          local,
+          confirmOverwrite: () async {
+            prompts++;
+            return true;
+          },
+        ),
+        isTrue,
+      );
+      expect(prompts, 1);
+      // Post-save stat returned a non-null entry without mtime: clear unverified.
+      expect(session.version, isNull);
+      expect(session.versionUnverified, isFalse);
+
+      // Next save on an mtime-less file does not spam overwrite prompts.
+      await File(local).writeAsString('v4');
+      expect(
+        await session.save(
+          local,
+          confirmOverwrite: () async {
+            prompts++;
+            return true;
+          },
+        ),
+        isTrue,
+      );
+      expect(prompts, 1);
+    },
+  );
+
+  test(
+    're-stats under sudo after blind confirm or version change during password prompt',
+    () async {
+      var sudoStatCalls = 0;
+      var onAskPassword = () {};
+      final sudoHelper = SftpSudoHelper(
+        spi: spiFixture(name: 'box', id: 'box', ip: '10.0.0.1', user: 'alice'),
+        askPassword: () async {
+          onAskPassword();
+          return 'secret-pwd';
+        },
+        exec: (script) async {
+          if (script.contains('__SB_SUDO_B64_EOF__')) {
+            final b64 = RegExp(
+              r"<<'__SB_SUDO_B64_EOF__' > [^\n]+\n([A-Za-z0-9+/=]*)\n__SB_SUDO_B64_EOF__",
+            ).firstMatch(script)!.group(1)!;
+            backend.content = utf8.decode(base64Decode(b64));
+            backend.mtimeSecs = (backend.mtimeSecs ?? 1000) + 10;
+            return SudoExecResult(
+              const ExecResult(exitCode: 0, stdout: '', stderr: ''),
+              rejected: false,
+            );
+          }
+          sudoStatCalls++;
+          final record =
+              'app.conf\x00644\x00f\x00${backend.content.length}\x00${backend.mtimeSecs}\x00';
+          return SudoExecResult(
+            ExecResult(
+              exitCode: 0,
+              stdout: '__sb_out__${record}__sb_ok__',
+              stderr: '',
+            ),
+            rejected: false,
+          );
+        },
+      );
+      final coord = SshFileEdit(
+        backend: backend,
+        sudoHelper: sudoHelper,
+        sudoMode: sudoMode,
+        confirmSudoRetry: () async => true,
+      );
+      final local = localAt('app.conf');
+      final opened = await coord.open(
+        remotePath: '/etc/app.conf',
+        localPath: local,
+        maxBytes: 1024,
+      );
+      final session = (opened as SshFileEditOpened).session;
+
+      // Case 1: Pre-save stat fails (blind confirm), write triggers sudo, and
+      // file changed during password entry -> sudo re-stat prompts again.
+      backend
+        ..nextPreSaveStatFailures = 1
+        ..writeThrowsDenied = true;
+      onAskPassword = () {
+        backend.mtimeSecs = 2000;
+      };
+      await File(local).writeAsString('mine');
+      var prompts = 0;
+      expect(
+        await session.save(
+          local,
+          confirmOverwrite: () async {
+            prompts++;
+            return prompts == 1; // Confirm first blind prompt, decline second.
+          },
+        ),
+        isFalse,
+      );
+      expect(sudoStatCalls, 1);
+      expect(prompts, 2);
+      expect(backend.content, 'initial');
+
+      // Case 2: Pre-save stat sees v2000, user confirms v2000; if remote stays
+      // v2000 across sudo password entry, no duplicate prompt is shown.
+      sudoMode.value = false;
+      onAskPassword = () {};
+      prompts = 0;
+      expect(
+        await session.save(
+          local,
+          confirmOverwrite: () async {
+            prompts++;
+            return true;
+          },
+        ),
+        isTrue,
+      );
+      expect(prompts, 1);
+      expect(backend.content, 'mine');
+
+      // Case 3: Remote file was deleted before save; user confirms once, sudo
+      // re-stat still sees it absent -> no duplicate prompt.
+      sudoMode.value = false;
+      var sudoSeesAbsent = true;
+      final deletedHelper = SftpSudoHelper(
+        spi: spiFixture(name: 'box', id: 'box', ip: '10.0.0.1', user: 'alice'),
+        askPassword: () async => 'secret-pwd',
+        exec: (script) async {
+          if (script.contains('__SB_SUDO_B64_EOF__')) {
+            sudoSeesAbsent = false;
+            return SudoExecResult(
+              const ExecResult(exitCode: 0, stdout: '', stderr: ''),
+              rejected: false,
+            );
+          }
+          final out = sudoSeesAbsent
+              ? '__sb_out____sb_absent____sb_ok__'
+              : '__sb_out__app.conf\x00644\x00f\x004\x003000\x00__sb_ok__';
+          return SudoExecResult(
+            ExecResult(exitCode: 0, stdout: out, stderr: ''),
+            rejected: false,
+          );
+        },
+      );
+      final deletedCoord = SshFileEdit(
+        backend: backend,
+        sudoHelper: deletedHelper,
+        sudoMode: sudoMode,
+        confirmSudoRetry: () async => true,
+      );
+      final opened3 = await deletedCoord.open(
+        remotePath: '/etc/app.conf',
+        localPath: local,
+        maxBytes: 1024,
+      );
+      final session3 = (opened3 as SshFileEditOpened).session;
+      backend.nextPreSaveStatNull = true;
+      prompts = 0;
+      expect(
+        await session3.save(
+          local,
+          confirmOverwrite: () async {
+            prompts++;
+            return true;
+          },
+        ),
+        isTrue,
+      );
+      expect(prompts, 1);
+    },
+  );
+}

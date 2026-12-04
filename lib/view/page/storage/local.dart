@@ -174,25 +174,8 @@ class _LocalFilePageState extends ConsumerState<LocalFilePage> {
     FileEntry entry,
     String fullPath,
   ) async {
-    final FileEntry? resolved;
-    try {
-      resolved = entry.kind == FileKind.link || entry.size == null
-          ? await _backend.stat(fullPath, followLinks: true)
-          : entry;
-    } catch (e, s) {
-      Loggers.app.warning('Failed to stat $fullPath', e, s);
-      Toast.error('${libL10n.fail}: ${entry.name}', body: '$e');
-      return;
-    }
-    if (resolved == null) {
-      Toast.error('${libL10n.fail}: ${entry.name}');
-      return;
-    }
-    if (resolved.kind != FileKind.file) {
-      Toast.error('${libL10n.unsupported}: ${entry.name}');
-      return;
-    }
-    if (!fitsEditor(entry.name, resolved.size ?? 0) || !mounted) return;
+    final resolved = await resolveEditableFile(_backend, entry, fullPath);
+    if (resolved == null || !mounted) return;
 
     await EditorPage.route.go(
       context,

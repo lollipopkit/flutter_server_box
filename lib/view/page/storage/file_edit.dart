@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/storage/file_browser.dart';
@@ -75,12 +76,51 @@ Future<void> openRemoteFileEditor(
   );
 }
 
-/// Whether a file [size] bytes long fits the editor; says so when it does not.
-bool fitsEditor(String name, int size) {
-  if (size <= Miscs.editorMaxSize) return true;
+/// Resolves symlinks and validates that [entry] at [path] is a regular file
+/// within [Miscs.editorMaxSize], showing the appropriate toast when not.
+///
+/// When [catchStatErrors] is true, exceptions from `stat` are logged and shown
+/// as a failure toast; when false (e.g. inside `showLoadingSheet`), they
+/// propagate to the caller's error handler.
+Future<FileEntry?> resolveEditableFile(
+  FileBackend backend,
+  FileEntry entry,
+  String path, {
+  bool catchStatErrors = true,
+}) async {
+  final FileEntry? resolved;
+  try {
+    resolved = entry.kind == FileKind.link || entry.size == null
+        ? await backend.stat(path, followLinks: true)
+        : entry;
+  } catch (e, s) {
+    if (!catchStatErrors) rethrow;
+    Loggers.app.warning('Failed to stat $path', e, s);
+    Toast.error('${libL10n.fail}: ${entry.name}', body: '$e');
+    return null;
+  }
+  if (resolved == null) {
+    Toast.error('${libL10n.fail}: ${entry.name}');
+    return null;
+  }
+  if (resolved.kind != FileKind.file) {
+    Toast.error('${libL10n.unsupported}: ${entry.name}');
+    return null;
+  }
+  return fitsEditor(entry.name, resolved.size ?? 0) ? resolved : null;
+}
+
+/// Shows the editor's file-too-large toast for [name] of [size] bytes.
+void showFileTooLargeToast(String name, int size) {
   Toast.show(
     l10n.fileTooLarge(name, size.bytes2Str, Miscs.editorMaxSize.bytes2Str),
   );
+}
+
+/// Whether a file [size] bytes long fits the editor; says so when it does not.
+bool fitsEditor(String name, int size) {
+  if (size <= Miscs.editorMaxSize) return true;
+  showFileTooLargeToast(name, size);
   return false;
 }
 

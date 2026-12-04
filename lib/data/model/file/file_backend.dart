@@ -101,19 +101,34 @@ final _stagingToken = Random.secure()
     .toRadixString(36)
     .padLeft(7, '0');
 
+/// Thrown by [stageStreamToLocalFile] or an escalated read when a file grows
+/// past `maxBytes` while being downloaded.
+final class FileTooLargeException implements Exception {
+  const FileTooLargeException(this.size);
+
+  final int size;
+}
+
 /// Streams [source] into a staging file beside [localPath] and renames it over
 /// [localPath] only once complete, leaving any prior copy untouched on failure.
+///
+/// When [maxBytes] is set, stops reading as soon as cumulative bytes exceed
+/// [maxBytes] (cancelling the source stream), discards the staging file, and
+/// throws [FileTooLargeException].
 Future<void> stageStreamToLocalFile(
   Stream<List<int>> source,
-  String localPath,
-) async {
+  String localPath, {
+  int? maxBytes,
+}) async {
   final target = File(localPath);
   await target.parent.create(recursive: true);
   final staging = File(stagingNameFor(localPath));
   try {
     final sink = staging.openWrite();
     try {
-      await sink.addStream(source);
+      await sink.addStream(
+        maxBytes == null ? source : _capBytes(source, maxBytes),
+      );
       await sink.close();
     } catch (_) {
       try {
@@ -129,6 +144,15 @@ Future<void> stageStreamToLocalFile(
       } catch (_) {}
     }
     rethrow;
+  }
+}
+
+Stream<List<int>> _capBytes(Stream<List<int>> source, int maxBytes) async* {
+  var total = 0;
+  await for (final chunk in source) {
+    total += chunk.length;
+    if (total > maxBytes) throw FileTooLargeException(total);
+    yield chunk;
   }
 }
 

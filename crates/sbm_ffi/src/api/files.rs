@@ -253,13 +253,14 @@ pub fn files_parse_resolved_path(output: String) -> Result<String, String> {
 }
 
 #[flutter_rust_bridge::frb(sync)]
-pub fn files_sudo_read_command(path: String) -> String {
-    files::sudo_read_command(&path)
+pub fn files_sudo_read_command(path: String, max_bytes: u32) -> String {
+    files::sudo_read_command(&path, u64::from(max_bytes))
 }
 
 #[flutter_rust_bridge::frb(sync)]
-pub fn files_parse_sudo_read(output: String) -> Result<Vec<u8>, String> {
-    files::parse_sudo_read(&output)
+pub fn files_parse_sudo_read(output: String, max_bytes: u32) -> Result<CappedRead, String> {
+    let (size, data) = files::parse_sudo_read(&output, u64::from(max_bytes))?;
+    Ok(CappedRead { size: i64::try_from(size).map_err(|_| "an invalid file size")?, data })
 }
 
 #[flutter_rust_bridge::frb(sync)]

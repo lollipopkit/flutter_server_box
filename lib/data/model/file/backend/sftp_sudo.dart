@@ -111,27 +111,38 @@ final class SftpSudoHelper {
     return parseShellResolvedPath(output);
   }
 
-  /// Framed binary-safe read as root, staged onto [localPath] without decoding
-  /// through UTF-8 so non-text files are caught by the editor rather than
-  /// corrupted with replacement characters.
+  /// Framed binary-safe read as root bounded by [maxBytes], staged onto
+  /// [localPath] without decoding through UTF-8 so non-text files are caught by
+  /// the editor rather than corrupted with replacement characters.
   Future<void> downloadFile(
     String remotePath,
     String localPath, {
+    required int maxBytes,
     String? password,
     void Function(String password)? onPasswordAccepted,
   }) async {
     final output = await _runAndRead(
-      files.filesSudoReadCommand(path: remotePath),
+      files.filesSudoReadCommand(path: remotePath, maxBytes: maxBytes),
       password: password,
       onPasswordAccepted: onPasswordAccepted,
     );
-    final bytes = parseShellSudoRead(output);
-    await stageStreamToLocalFile(Stream<List<int>>.value(bytes), localPath);
+    final read = parseShellSudoRead(output, maxBytes: maxBytes);
+    if (read.size > maxBytes) {
+      throw FileTooLargeException(read.size);
+    }
+    await stageStreamToLocalFile(
+      Stream<List<int>>.value(read.bytes),
+      localPath,
+    );
   }
 
-  /// Atomic staged write as root that streams base64 outside `sudo`'s `argv`
-  /// (avoiding `MAX_ARG_STRLEN`), resolves symlinks, and preserves mode and
-  /// ownership.
+  /// Atomic staged write as root. [exec] (`SshExec.runSudo`) sends the whole
+  /// script over SSH `stdin` to `cat | sh`, keeping the base64 payload out of
+  /// both the remote login shell's and `sudo`'s `argv` (`MAX_ARG_STRLEN`),
+  /// resolving symlinks (failing when symlink resolution fails or the target's
+  /// parent directory does not exist; creating the target file and keeping the
+  /// symlink when its parent directory exists), and preserving ownership and
+  /// mode.
   Future<void> uploadFile(
     String localPath,
     String remotePath, {

@@ -303,17 +303,22 @@ void main() {
           rejected: false,
         );
       }
-      // Binary-safe framed sudo read (`base64 < "$p"`).
-      if (unquoted.contains('base64 < ')) {
+      // Binary-safe framed sudo read (`head -c ... < "$p" | base64`).
+      if (unquoted.contains('| base64')) {
         final pathMatch = RegExp(r"p='([^']+)'").firstMatch(unquoted);
+        final maxMatch = RegExp(r'-le (\d+)').firstMatch(unquoted);
         final rawPath = pathMatch!.group(1)!;
+        final maxBytes = int.parse(maxMatch!.group(1)!);
         final targetPath = backend._resolveTarget(rawPath, requireAuth: false)!;
         final f = backend.nodes[targetPath]!;
-        final b64 = base64Encode(utf8.encode(f.content));
+        final raw = utf8.encode(f.content);
+        final payload = raw.length <= maxBytes
+            ? '${raw.length}\n${base64Encode(raw)}\n'
+            : '${raw.length}\n';
         return SudoExecResult(
           ExecResult(
             exitCode: 0,
-            stdout: 'sudo lecture\n__sb_out__$b64\n__sb_ok__',
+            stdout: 'sudo lecture\n__sb_out__${payload}__sb_ok__',
             stderr: '',
           ),
           rejected: false,

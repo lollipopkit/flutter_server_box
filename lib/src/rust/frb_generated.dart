@@ -1102,7 +1102,10 @@ abstract class RustLibApi extends BaseApi {
 
   PlatformInt64? crateApiFilesFilesParseSize({required String output});
 
-  Uint8List crateApiFilesFilesParseSudoRead({required String output});
+  CappedRead crateApiFilesFilesParseSudoRead({
+    required String output,
+    required int maxBytes,
+  });
 
   ShellFileRecord? crateApiFilesFilesParseSudoStat({required String output});
 
@@ -1141,7 +1144,10 @@ abstract class RustLibApi extends BaseApi {
     required String password,
   });
 
-  String crateApiFilesFilesSudoReadCommand({required String path});
+  String crateApiFilesFilesSudoReadCommand({
+    required String path,
+    required int maxBytes,
+  });
 
   String crateApiFilesFilesSudoStatCommand({
     required String path,
@@ -9870,12 +9876,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "files_parse_size", argNames: ["output"]);
 
   @override
-  Uint8List crateApiFilesFilesParseSudoRead({required String output}) {
+  CappedRead crateApiFilesFilesParseSudoRead({
+    required String output,
+    required int maxBytes,
+  }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(output, serializer);
+          sse_encode_u_32(maxBytes, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -9883,11 +9893,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           )!;
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_prim_u_8_strict,
+          decodeSuccessData: sse_decode_capped_read,
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiFilesFilesParseSudoReadConstMeta,
-        argValues: [output],
+        argValues: [output, maxBytes],
         apiImpl: this,
       ),
     );
@@ -9896,7 +9906,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiFilesFilesParseSudoReadConstMeta =>
       const TaskConstMeta(
         debugName: "files_parse_sudo_read",
-        argNames: ["output"],
+        argNames: ["output", "maxBytes"],
       );
 
   @override
@@ -10242,12 +10252,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  String crateApiFilesFilesSudoReadCommand({required String path}) {
+  String crateApiFilesFilesSudoReadCommand({
+    required String path,
+    required int maxBytes,
+  }) {
     return handler.executeSync(
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(path, serializer);
+          sse_encode_u_32(maxBytes, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -10259,7 +10273,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiFilesFilesSudoReadCommandConstMeta,
-        argValues: [path],
+        argValues: [path, maxBytes],
         apiImpl: this,
       ),
     );
@@ -10268,7 +10282,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiFilesFilesSudoReadCommandConstMeta =>
       const TaskConstMeta(
         debugName: "files_sudo_read_command",
-        argNames: ["path"],
+        argNames: ["path", "maxBytes"],
       );
 
   @override

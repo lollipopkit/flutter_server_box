@@ -690,7 +690,7 @@ extension _Edit on _SftpPageState {
         Toast.error('${libL10n.unsupported}: ${entry.name}');
         return;
       case SshFileEditTooLarge(:final size):
-        fitsEditor(entry.name, size);
+        showFileTooLargeToast(entry.name, size);
         return;
     }
 
