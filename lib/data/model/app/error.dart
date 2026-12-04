@@ -51,17 +51,15 @@ final _authFailurePattern = RegExp(
 bool isAuthFailureMessage(String text) =>
     _authFailurePattern.hasMatch(text.toLowerCase());
 
-final _passwordChangeRequiredPattern = RegExp(
-  r'password change required(?:\s+but\s+no\s+tty\s+available)?'
-  r'|you are required to change your password immediately'
-  r'|your password has expired\b[\s\S]*\bchange\b',
-);
+/// Hardcoded refusal written to stderr by OpenSSH `session.c` when an
+/// authenticated account has `force_pwchange = 1` and a non-PTY channel runs.
+const _openSshPasswordChangeRequired =
+    'Password change required but no TTY available.';
 
-/// Whether unstructured SSH exec output reports that the account's password
-/// has expired and must be changed interactively on a TTY (for example,
-/// OpenSSH's `force_pwchange` refusal on non-PTY exec channels).
+/// Whether unstructured SSH exec output contains OpenSSH's exact
+/// `force_pwchange` non-PTY refusal.
 bool isPasswordChangeRequiredMessage(String text) =>
-    _passwordChangeRequiredPattern.hasMatch(text.toLowerCase());
+    text.contains(_openSshPasswordChangeRequired);
 
 enum SSHErrType {
   unknown,

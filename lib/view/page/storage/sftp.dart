@@ -362,7 +362,7 @@ extension _Open on _SftpPageState {
       final combined = stderrText.isEmpty
           ? stdoutText
           : '$stderrText\n$stdoutText';
-      if (isPasswordChangeRequiredMessage(combined)) {
+      if (result.exitCode != 0 && isPasswordChangeRequiredMessage(combined)) {
         throw SSHErr(
           type: SSHErrType.passwordChangeRequired,
           message: stderrText.isNotEmpty ? stderrText : stdoutText.trim(),

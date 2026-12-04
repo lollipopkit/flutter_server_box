@@ -11,17 +11,33 @@ void main() {
       expect(isPasswordChangeRequiredMessage(output), isTrue);
     });
 
-    test('matches PAM immediate password change notice', () {
-      const output =
-          'You are required to change your password immediately '
-          '(administrator enforced).';
-      expect(isPasswordChangeRequiredMessage(output), isTrue);
+    test('matches exact OpenSSH no-TTY refusal alone', () {
+      expect(
+        isPasswordChangeRequiredMessage(
+          'Password change required but no TTY available.',
+        ),
+        isTrue,
+      );
     });
 
-    test('matches expired password message asking for a change', () {
-      const output =
-          'Your password has expired. Please change your password now.';
-      expect(isPasswordChangeRequiredMessage(output), isTrue);
+    test('ignores partial, lowercased, or generic password-change messages', () {
+      expect(
+        isPasswordChangeRequiredMessage(
+          'You are required to change your password immediately '
+          '(administrator enforced).',
+        ),
+        isFalse,
+      );
+      expect(
+        isPasswordChangeRequiredMessage(
+          'Your password has expired. Please change your password now.',
+        ),
+        isFalse,
+      );
+      expect(
+        isPasswordChangeRequiredMessage('password change required'),
+        isFalse,
+      );
     });
 
     test('ignores unrelated SSH or script failures', () {
