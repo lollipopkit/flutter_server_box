@@ -680,28 +680,45 @@ pub struct Lines {
     done: bool,
 }
 
-/// The client for [url]: loopback directly, anything else through the
-/// agent's proxy settings (`utils::http`). Redirects are followed only by a
-/// [download], whose digest is checked whatever served it (release assets
-/// live behind one).
-fn http_client(url: &reqwest::Url, download: bool) -> Result<reqwest::Client, AppError> {
-    static CLIENTS: [OnceLock<Clients>; 2] = [OnceLock::new(), OnceLock::new()];
-    let slot = &CLIENTS[usize::from(download)];
-    let clients = match slot.get() {
-        Some(c) => c,
-        None => {
-            let redirects = || if download { reqwest::redirect::Policy::limited(5) } else { reqwest::redirect::Policy::none() };
-            let c = Clients::build(|| {
-                reqwest::Client::builder()
-                    .redirect(redirects())
-                    .connect_timeout(Duration::from_secs(10))
-                    .user_agent(concat!("ServerBox-Monitor/", env!("CARGO_PKG_VERSION")))
-            })
-            .map_err(|e| AppError::Internal(e.to_string()))?;
-            slot.get_or_init(|| c)
+/// The clients a backend's requests go out on (`utils::http`: loopback
+/// directly). No redirect is followed for it: [`download`] follows them by
+/// hand, each hop on the client its own address picks.
+fn http_clients() -> Result<&'static Clients, AppError> {
+    static CLIENTS: OnceLock<Clients> = OnceLock::new();
+    if let Some(c) = CLIENTS.get() {
+        return Ok(c);
+    }
+    let c = Clients::build(|| {
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(10))
+            .user_agent(concat!("ServerBox-Monitor/", env!("CARGO_PKG_VERSION")))
+    })
+    .map_err(|e| AppError::Internal(e.to_string()))?;
+    Ok(CLIENTS.get_or_init(|| c))
+}
+
+/// A GET of [url], following up to five redirects, within [limit]: release
+/// assets live behind one, and the digest the caller checks covers whatever
+/// served it.
+async fn download(mut url: reqwest::Url, limit: Duration) -> Result<reqwest::Response, AppError> {
+    let deadline = Instant::now() + limit;
+    for _ in 0..=5 {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let response = http_clients()?.for_url(&url).get(url.clone()).timeout(left).send().await.map_err(send_error)?;
+        let next = response.headers().get(reqwest::header::LOCATION).and_then(|l| l.to_str().ok());
+        match next {
+            Some(location) if response.status().is_redirection() => {
+                url = url.join(location).ok().and_then(|u| http_url(u.as_str()).ok()).ok_or_else(|| AppError::Unavailable("redirect".into()))?;
+            }
+            _ => return Ok(response),
         }
-    };
-    Ok(clients.for_url(url.as_str()).clone())
+    }
+    Err(AppError::Unavailable("redirects".into()))
+}
+
+fn send_error(e: reqwest::Error) -> AppError {
+    if e.is_timeout() { AppError::DeadlineExceeded } else { AppError::Unavailable(e.without_url().to_string()) }
 }
 
 fn http_url(url: &str) -> Result<reqwest::Url, AppError> {
@@ -713,10 +730,10 @@ fn http_url(url: &str) -> Result<reqwest::Url, AppError> {
 }
 
 /// [r] sent, unless it is not one a backend may send.
-async fn send(r: sbm::app::http::Request, default_timeout: Option<Duration>, download: bool) -> Result<reqwest::Response, AppError> {
+async fn send(r: sbm::app::http::Request, default_timeout: Option<Duration>) -> Result<reqwest::Response, AppError> {
     let url = http_url(&r.url)?;
     let method = reqwest::Method::from_bytes(r.method.to_ascii_uppercase().as_bytes()).map_err(|_| AppError::InvalidArgument("method".into()))?;
-    let mut req = http_client(&url, download)?.request(method, url);
+    let mut req = http_clients()?.for_url(&url).request(method, url);
     for (k, v) in &r.headers {
         let name = reqwest::header::HeaderName::from_bytes(k.as_bytes()).map_err(|_| AppError::InvalidArgument("header".into()))?;
         let value = reqwest::header::HeaderValue::from_str(v).map_err(|_| AppError::InvalidArgument("header".into()))?;
@@ -730,7 +747,7 @@ async fn send(r: sbm::app::http::Request, default_timeout: Option<Duration>, dow
         (0, None) => {}
         (n, _) => req = req.timeout(Duration::from_secs(n.into())),
     }
-    req.send().await.map_err(|e| if e.is_timeout() { AppError::DeadlineExceeded } else { AppError::Unavailable(e.without_url().to_string()) })
+    req.send().await.map_err(send_error)
 }
 
 /// [response]'s body, at most [max] bytes.
@@ -748,14 +765,14 @@ async fn body(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, Ap
 impl sbm::app::http::Host for Ctx {
     async fn fetch(&mut self, request: sbm::app::http::Request) -> Result<sbm::app::http::Response, AppError> {
         self.grant.may("network")?;
-        let response = send(request, Some(FETCH_TIMEOUT), false).await?;
+        let response = send(request, Some(FETCH_TIMEOUT)).await?;
         let status = response.status().as_u16();
         Ok(sbm::app::http::Response { status, body: body(response, MAX_FETCH).await? })
     }
 
     async fn fetch_lines(&mut self, request: sbm::app::http::Request) -> Result<(u16, Resource<Lines>), AppError> {
         self.grant.may("network")?;
-        let response = send(request, None, false).await?;
+        let response = send(request, None).await?;
         let status = response.status().as_u16();
         let lines = self.table.push(Lines { response, buf: Vec::new(), done: false }).map_err(|e| AppError::Internal(e.to_string()))?;
         Ok((status, lines))
@@ -771,8 +788,7 @@ impl sbm::app::http::Host for Ctx {
         if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
             return Err(AppError::InvalidArgument("sha256".into()));
         }
-        let request = sbm::app::http::Request { method: "GET".into(), url, headers: Vec::new(), body: None, timeout_secs: 0 };
-        let response = send(request, Some(Duration::from_secs(600)), true).await?;
+        let response = download(http_url(&url)?, Duration::from_secs(600)).await?;
         if !response.status().is_success() {
             return Err(AppError::Unavailable(format!("HTTP {}", response.status().as_u16())));
         }

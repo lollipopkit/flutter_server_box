@@ -190,7 +190,7 @@ impl Dav {
     }
 
     fn request(&self, method: Method, url: Url) -> reqwest::RequestBuilder {
-        self.authorized(self.client.request(method, url))
+        self.authorized(self.client.for_url(&url).request(method, url))
     }
 
     fn authorized(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
@@ -284,7 +284,10 @@ impl Dav {
     async fn put(&self, name: &str, body: reqwest::Body, len: u64) -> Result<(), DavError> {
         let part = format!("{name}.part");
         let req = self
-            .authorized(self.uploads.request(Method::PUT, self.file(&part)?))
+            .authorized({
+                let url = self.file(&part)?;
+                self.uploads.for_url(&url).request(Method::PUT, url)
+            })
             .timeout(upload_timeout(len))
             .header("Content-Length", len)
             .body(body);

@@ -5,15 +5,28 @@
 //! 127.0.0.1 went to the proxy, which answered for the service itself — a 503
 //! once it was busy. A service on this machine is never one to reach through
 //! a proxy, so each client is built twice and the address picks.
+//!
+//! TODO: remove the cause once hyper-util reads macOS's bypass list
+//! (`kSCPropNetProxiesExceptionsList`, as it reads Windows' `ProxyOverride`);
+//! until then the rest of that list (LAN addresses, `*.local`) still goes to
+//! the proxy.
 
 use reqwest::{Client, ClientBuilder, Method, RequestBuilder};
 
-/// Whether [url] names this machine: `localhost` or a loopback address.
+/// reqwest is built without a crypto provider; the agent's is ring, made the
+/// process default before any client is built (two rustls providers cannot
+/// both be). An error says it is installed already.
+pub fn install_crypto() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
+/// Whether [url] names this machine: `localhost`, a loopback address, or the
+/// unspecified one (`0.0.0.0`, `::`), which a connection takes for this host.
 pub fn is_loopback(url: &url::Url) -> bool {
     match url.host() {
         Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
-        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
-        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_unspecified(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback() || ip.is_unspecified(),
         None => false,
     }
 }
@@ -27,21 +40,30 @@ pub struct Clients {
 
 impl Clients {
     pub fn build(recipe: impl Fn() -> ClientBuilder) -> reqwest::Result<Self> {
-        // reqwest is built without a crypto provider; the agent's is ring.
-        // An error says one is installed already.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        install_crypto();
         Ok(Self { local: recipe().no_proxy().build()?, remote: recipe().build()? })
     }
 
-    /// The client for [url]; one that does not parse fails when sent, on
-    /// either.
-    pub fn for_url(&self, url: &str) -> &Client {
-        if url::Url::parse(url).is_ok_and(|u| is_loopback(&u)) { &self.local } else { &self.remote }
+    pub fn local(&self) -> &Client {
+        &self.local
     }
 
+    pub fn remote(&self) -> &Client {
+        &self.remote
+    }
+
+    pub fn for_url(&self, url: &url::Url) -> &Client {
+        if is_loopback(url) { &self.local } else { &self.remote }
+    }
+
+    /// A request to [url]; one that does not parse fails when sent.
     pub fn request(&self, method: Method, url: impl AsRef<str>) -> RequestBuilder {
         let url = url.as_ref();
-        self.for_url(url).request(method, url)
+        let client = match url::Url::parse(url) {
+            Ok(u) => self.for_url(&u),
+            Err(_) => &self.remote,
+        };
+        client.request(method, url)
     }
 
     pub fn get(&self, url: impl AsRef<str>) -> RequestBuilder {
@@ -68,7 +90,7 @@ mod tests {
     #[test]
     fn this_machine_is_named_by_localhost_or_a_loopback_address() {
         let loopback = |s: &str| is_loopback(&url::Url::parse(s).unwrap());
-        for url in ["http://localhost:1/", "http://LOCALHOST/", "http://127.0.0.1:8080/", "http://127.9.9.9/", "http://[::1]:3/"] {
+        for url in ["http://localhost:1/", "http://LOCALHOST/", "http://127.0.0.1:8080/", "http://127.9.9.9/", "http://[::1]:3/", "http://0.0.0.0:8080/"] {
             assert!(loopback(url), "{url}");
         }
         for url in ["http://localhost.example/", "http://10.0.0.1/", "https://example.com/", "http://[::2]/"] {

@@ -375,10 +375,9 @@ pub struct AgentMode {
     pub app_refresh_asked: std::sync::atomic::AtomicBool,
 }
 
-/// Agent mode's network: [`ReqwestFetch`], kept to this machine when asked
+/// Agent mode's network: [`ReqwestFetch`] on `utils::http`'s clients (this
+/// machine without a proxy), kept to this machine when asked
 /// ([`AgentMode::reach_this_machine_only`]).
-/// The agent's requests: to this machine without a proxy, the rest through
-/// the agent's proxy settings (`utils::http`).
 struct AgentFetch {
     local: ReqwestFetch,
     remote: ReqwestFetch,
@@ -418,9 +417,7 @@ impl AgentMode {
                 (std::env::temp_dir().join(format!("sbm-agent-{}-{n}", std::process::id())), true)
             }
         };
-        // reqwest is built without a crypto provider; the agent's is ring.
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let builder = || reqwest::Client::builder()
+        let clients = crate::utils::http::Clients::build(|| reqwest::Client::builder()
             // Not followed: the address a request was allowed to was judged,
             // not wherever it is sent on to with the key.
             .redirect(reqwest::redirect::Policy::none())
@@ -431,16 +428,16 @@ impl AgentMode {
             .tcp_keepalive(Duration::from_secs(30))
             .tcp_keepalive_interval(Duration::from_secs(10))
             .tcp_keepalive_retries(3)
-            .read_timeout(Duration::from_secs(300));
-        let client = |b: reqwest::ClientBuilder| ReqwestFetch::new(b.build().expect("a valid HTTP client"));
+            .read_timeout(Duration::from_secs(300)))
+        .expect("a valid HTTP client");
         Self {
             db,
             sealer,
             files: files::Files::new(&dir),
             owned,
             fetch: Arc::new(AgentFetch {
-                local: client(builder().no_proxy()),
-                remote: client(builder()),
+                local: ReqwestFetch::new(clients.local().clone()),
+                remote: ReqwestFetch::new(clients.remote().clone()),
                 this_machine_only: AtomicBool::new(false),
             }),
             runtime: tokio::sync::Mutex::new(None),
