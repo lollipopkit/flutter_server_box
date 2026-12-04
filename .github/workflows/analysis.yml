@@ -282,8 +282,10 @@ jobs:
 
       # cargo test runs the test binaries one after another; nextest runs
       # them side by side (`.config/nextest.toml` for what must not be). It
-      # runs no doctests, so those are their own step.
-      - if: matrix.part != 'clippy'
+      # runs no doctests, so those are their own step. Not on Windows: a
+      # process per test costs more there than running side by side saves
+      # (225 s against cargo test's 209 s for the same tests).
+      - if: matrix.os == 'ubuntu-latest' && matrix.part != 'clippy'
         uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         with:
           tool: cargo-nextest
@@ -312,9 +314,7 @@ jobs:
       # for Windows is the manual `Windows build` job's to show.
       - name: Test Windows-specific crates
         if: matrix.part == 'tests (Windows)'
-        run: |
-          cargo nextest run -p sbm_parser -p sbm_native -p server_box_monitor --no-fail-fast
-          cargo test -p sbm_parser -p sbm_native -p server_box_monitor --doc --no-fail-fast
+        run: cargo test -p sbm_parser -p sbm_native -p server_box_monitor --no-fail-fast
 
       - name: Clippy
         if: matrix.part == 'clippy'
