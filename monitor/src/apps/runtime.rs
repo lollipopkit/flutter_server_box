@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
+use crate::utils::http::Clients;
 use serde_json::Value;
 use tokio::sync::mpsc;
 use wasmtime::component::types::ComponentItem;
@@ -679,30 +680,28 @@ pub struct Lines {
     done: bool,
 }
 
-/// The client for [url]: loopback directly (a proxy in the environment never
-/// reaches it), anything else through the agent's proxy settings. Redirects
-/// are followed only by a [download], whose digest is checked whatever served
-/// it (release assets live behind one).
+/// The client for [url]: loopback directly, anything else through the
+/// agent's proxy settings (`utils::http`). Redirects are followed only by a
+/// [download], whose digest is checked whatever served it (release assets
+/// live behind one).
 fn http_client(url: &reqwest::Url, download: bool) -> Result<reqwest::Client, AppError> {
-    static CLIENTS: [OnceLock<reqwest::Client>; 4] = [OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new()];
-    let loopback = match url.host() {
-        Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
-        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
-        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
-        None => false,
+    static CLIENTS: [OnceLock<Clients>; 2] = [OnceLock::new(), OnceLock::new()];
+    let slot = &CLIENTS[usize::from(download)];
+    let clients = match slot.get() {
+        Some(c) => c,
+        None => {
+            let redirects = || if download { reqwest::redirect::Policy::limited(5) } else { reqwest::redirect::Policy::none() };
+            let c = Clients::build(|| {
+                reqwest::Client::builder()
+                    .redirect(redirects())
+                    .connect_timeout(Duration::from_secs(10))
+                    .user_agent(concat!("ServerBox-Monitor/", env!("CARGO_PKG_VERSION")))
+            })
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+            slot.get_or_init(|| c)
+        }
     };
-    let slot = &CLIENTS[usize::from(loopback) * 2 + usize::from(download)];
-    if let Some(c) = slot.get() {
-        return Ok(c.clone());
-    }
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let redirects = if download { reqwest::redirect::Policy::limited(5) } else { reqwest::redirect::Policy::none() };
-    let b = reqwest::Client::builder().redirect(redirects).connect_timeout(Duration::from_secs(10));
-    let c = (if loopback { b.no_proxy() } else { b })
-        .user_agent(concat!("ServerBox-Monitor/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|e| AppError::Internal(e.to_string()))?;
-    Ok(slot.get_or_init(|| c).clone())
+    Ok(clients.for_url(url.as_str()).clone())
 }
 
 fn http_url(url: &str) -> Result<reqwest::Url, AppError> {
