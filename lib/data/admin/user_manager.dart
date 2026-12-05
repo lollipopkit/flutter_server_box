@@ -1,5 +1,5 @@
+import 'package:server_box/data/model/admin/system_user.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
-import 'package:server_box/data/model/server/system_user.dart';
 import 'package:server_box/src/rust/api/users.dart' as ffi;
 
 final class UserManagerException implements Exception {

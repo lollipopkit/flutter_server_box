@@ -12,9 +12,9 @@ import 'package:server_box/data/model/app/scripts/shell_func.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/try_limiter.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
+import 'package:server_box/data/provider/server/try_limiter.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/script.dart' as ffi;
 

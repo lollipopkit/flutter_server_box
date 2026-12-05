@@ -11,7 +11,7 @@ use flutter_rust_bridge::frb;
 use sbm_parser::types;
 use serde_json::Value;
 pub use sbm_parser::types::{
-    AmdSmiItem, Battery, BatteryStatus, Conn, CpuCore, Disk, DiskIoPiece, GpuItem, GpuMem, GpuMemProcess, Memory, NetIface, NvidiaSmiItem,
+    Battery, BatteryStatus, Conn, CpuCore, Disk, DiskIoPiece, GpuItem, GpuMem, GpuMemProcess, Memory, NetIface,
     SensorItem, SmartAttributeFlags, Swap, SwapArea, TopProcess, ProcSample, ProcTicks,
 };
 
@@ -62,8 +62,6 @@ pub struct StatusReport {
     pub diskio: Vec<DiskIoPiece>,
     pub batteries: Vec<Battery>,
     pub sensors: Vec<SensorItem>,
-    pub nvidia: Vec<NvidiaSmiItem>,
-    pub amd: Vec<AmdSmiItem>,
     pub gpus: Vec<GpuItem>,
     pub disk_smart: Vec<SmartReport>,
     pub load_avg: Option<Vec<f64>>,
@@ -206,8 +204,6 @@ pub fn parse_status(system: SystemType, raw: HashMap<String, String>, temp_divis
         diskio: status.diskio,
         batteries: status.batteries,
         sensors: status.sensors,
-        nvidia: status.nvidia,
-        amd: status.amd,
         gpus: status.gpus,
         load_avg: status.load_avg.map(|a| a.to_vec()),
         cpu_freq_mhz: status.cpu_freq_mhz,
@@ -355,27 +351,6 @@ pub struct _GpuMem {
     pub used: i64,
     pub unit: String,
     pub processes: Vec<GpuMemProcess>,
-}
-
-#[frb(mirror(NvidiaSmiItem))]
-pub struct _NvidiaSmiItem {
-    pub name: String,
-    pub temp: Option<i64>,
-    pub power: Option<String>,
-    pub memory: Option<GpuMem>,
-    pub percent: Option<i64>,
-    pub fan_speed: Option<i64>,
-}
-
-#[frb(mirror(AmdSmiItem))]
-pub struct _AmdSmiItem {
-    pub name: String,
-    pub temp: Option<i64>,
-    pub power: Option<String>,
-    pub memory: Option<GpuMem>,
-    pub utilization: Option<i64>,
-    pub fan_speed: Option<i64>,
-    pub clock_speed: Option<i64>,
 }
 
 #[frb(mirror(GpuItem))]

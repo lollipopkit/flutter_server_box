@@ -1,4 +1,4 @@
-import 'package:server_box/data/model/server/storage.dart';
+import 'package:server_box/data/model/admin/storage.dart';
 
 List<BlockDevice> storageDisks(StorageView view) => [
   for (final disk in view.disks)

@@ -8,6 +8,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
+import 'package:server_box/data/model/app/scripts/script_consts.dart';
+import 'package:server_box/data/model/app/scripts/shell_func.dart';
+import 'package:server_box/data/model/server/system.dart' as app_sys;
 import 'package:server_box/src/rust/api/parser.dart';
 import 'package:server_box/src/rust/api/script.dart' as script;
 
@@ -155,7 +158,6 @@ void main() {
     expect(status.batteries[0].percent, 73);
     expect(status.sensors.length, 4);
     expect(status.sensors[0].device, 'coretemp-isa-0000');
-    expect(status.nvidia.length, 4);
     expect(status.gpus.length, 4);
     expect(status.gpus[0].vendor, 'nvidia');
     final smartList = status.diskSmart;
@@ -348,5 +350,45 @@ __SBM_GPU_END__
         reason: '$system manifest and enum should have the same entries',
       );
     }
+  });
+
+  test('script paths come from Rust and getScriptDir does not mutate cache', () {
+    ScriptPaths.clearForTest();
+    final ver = script.scriptVersion();
+    expect(script.scriptFileName(system: SystemType.linux), 'srvboxm_v$ver.sh');
+    expect(script.scriptFileName(system: SystemType.windows), 'srvboxm_v$ver.ps1');
+
+    final unixDirs = script.scriptDefaultDirs(system: SystemType.linux);
+    expect(ScriptPaths.getScriptDir('srv-1'), unixDirs.tmp);
+    expect(ScriptPaths.hasEntryForTest('srv-1'), isFalse);
+
+    expect(
+      ScriptPaths.getScriptPath('srv-1'),
+      '${unixDirs.tmp}/srvboxm_v$ver.sh',
+    );
+    expect(ScriptPaths.hasEntryForTest('srv-1'), isFalse);
+
+    expect(ScriptPaths.switchScriptDir('srv-1'), unixDirs.home);
+    expect(ScriptPaths.hasEntryForTest('srv-1'), isTrue);
+    expect(ScriptPaths.getScriptDir('srv-1'), unixDirs.home);
+    expect(ScriptPaths.switchScriptDir('srv-1'), unixDirs.tmp);
+
+    expect(
+      ShellFuncManager.getScriptPath(
+        'srv-1',
+        systemType: app_sys.SystemType.linux,
+        customDir: '/opt/sb///',
+      ),
+      '/opt/sb/srvboxm_v$ver.sh',
+    );
+    expect(
+      ShellFuncManager.getScriptPath(
+        'srv-1',
+        systemType: app_sys.SystemType.windows,
+        customDir: r'C:\sb\\',
+      ),
+      'C:\\sb\\srvboxm_v$ver.ps1',
+    );
+    ScriptPaths.clearForTest();
   });
 }

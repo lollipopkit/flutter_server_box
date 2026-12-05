@@ -19,7 +19,7 @@ import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/shell_backend.dart';
+import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/terminal/redrawing_shell.dart';
 import 'package:server_box/data/terminal/terminal_output_buffer.dart';
 import 'package:server_box/data/terminal/terminal_platform.dart';

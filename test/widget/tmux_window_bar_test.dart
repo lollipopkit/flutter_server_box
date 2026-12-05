@@ -6,7 +6,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_lib/generated/l10n/lib_l10n_en.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:server_box/data/model/server/shell_backend.dart';
+import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/terminal/tmux/tmux_control_client.dart';
 import 'package:server_box/data/terminal/tmux/tmux_control_models.dart';
 import 'package:server_box/data/terminal/tmux/tmux_ids.dart';

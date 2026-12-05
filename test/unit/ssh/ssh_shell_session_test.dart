@@ -1,6 +1,6 @@
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/server/shell_backend.dart';
+import 'package:server_box/data/model/terminal/shell_backend.dart';
 
 void main() {
   test('resizing a session whose transport closed does not throw', () {

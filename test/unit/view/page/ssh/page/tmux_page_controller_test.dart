@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/shell_backend.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/terminal/persistent_shell.dart';
 import 'package:server_box/data/terminal/terminal_reconnect_coordinator.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';

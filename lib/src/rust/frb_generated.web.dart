@@ -370,9 +370,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
-  AmdSmiItem dco_decode_amd_smi_item(dynamic raw);
-
-  @protected
   AppMcpAuth dco_decode_app_mcp_auth(dynamic raw);
 
   @protected
@@ -1178,9 +1175,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
-  List<AmdSmiItem> dco_decode_list_amd_smi_item(dynamic raw);
-
-  @protected
   List<AppMcpHost> dco_decode_list_app_mcp_host(dynamic raw);
 
   @protected
@@ -1335,9 +1329,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Node> dco_decode_list_node(dynamic raw);
-
-  @protected
-  List<NvidiaSmiItem> dco_decode_list_nvidia_smi_item(dynamic raw);
 
   @protected
   List<PendingField> dco_decode_list_pending_field(dynamic raw);
@@ -1660,9 +1651,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Node dco_decode_node(dynamic raw);
-
-  @protected
-  NvidiaSmiItem dco_decode_nvidia_smi_item(dynamic raw);
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
@@ -2147,6 +2135,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ScheduleCheck dco_decode_schedule_check(dynamic raw);
+
+  @protected
+  ScriptDefaultDirs dco_decode_script_default_dirs(dynamic raw);
 
   @protected
   ScriptSegment dco_decode_script_segment(dynamic raw);
@@ -2823,9 +2814,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String sse_decode_String(SseDeserializer deserializer);
-
-  @protected
-  AmdSmiItem sse_decode_amd_smi_item(SseDeserializer deserializer);
 
   @protected
   AppMcpAuth sse_decode_app_mcp_auth(SseDeserializer deserializer);
@@ -3787,9 +3775,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
-  List<AmdSmiItem> sse_decode_list_amd_smi_item(SseDeserializer deserializer);
-
-  @protected
   List<AppMcpHost> sse_decode_list_app_mcp_host(SseDeserializer deserializer);
 
   @protected
@@ -3970,11 +3955,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Node> sse_decode_list_node(SseDeserializer deserializer);
-
-  @protected
-  List<NvidiaSmiItem> sse_decode_list_nvidia_smi_item(
-    SseDeserializer deserializer,
-  );
 
   @protected
   List<PendingField> sse_decode_list_pending_field(
@@ -4377,9 +4357,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Node sse_decode_node(SseDeserializer deserializer);
-
-  @protected
-  NvidiaSmiItem sse_decode_nvidia_smi_item(SseDeserializer deserializer);
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
@@ -4982,6 +4959,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ScheduleCheck sse_decode_schedule_check(SseDeserializer deserializer);
+
+  @protected
+  ScriptDefaultDirs sse_decode_script_default_dirs(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ScriptSegment sse_decode_script_segment(SseDeserializer deserializer);
@@ -5747,9 +5729,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_amd_smi_item(AmdSmiItem self, SseSerializer serializer);
 
   @protected
   void sse_encode_app_mcp_auth(AppMcpAuth self, SseSerializer serializer);
@@ -6958,12 +6937,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
-  void sse_encode_list_amd_smi_item(
-    List<AmdSmiItem> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_app_mcp_host(
     List<AppMcpHost> self,
     SseSerializer serializer,
@@ -7211,12 +7184,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_node(List<Node> self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_list_nvidia_smi_item(
-    List<NvidiaSmiItem> self,
-    SseSerializer serializer,
-  );
 
   @protected
   void sse_encode_list_pending_field(
@@ -7742,9 +7709,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_node(Node self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_nvidia_smi_item(NvidiaSmiItem self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
@@ -8525,6 +8489,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_schedule_check(ScheduleCheck self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_script_default_dirs(
+    ScriptDefaultDirs self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_script_segment(ScriptSegment self, SseSerializer serializer);

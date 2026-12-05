@@ -2,9 +2,9 @@ import 'dart:collection';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/admin/shares_manager.dart';
+import 'package:server_box/data/model/admin/shares.dart';
+import 'package:server_box/data/model/admin/sudo_error.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
-import 'package:server_box/data/model/server/shares.dart';
-import 'package:server_box/data/model/server/sudo_error.dart';
 import 'package:server_box/src/rust/api/shares.dart' as ffi;
 
 import '../../helpers/rust_lib_helper.dart';

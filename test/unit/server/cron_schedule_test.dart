@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/data/model/server/cron_schedule.dart';
+import 'package:server_box/data/model/admin/cron_schedule.dart';
 
 import '../../helpers/rust_lib_helper.dart';
 

@@ -4,11 +4,35 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+
 import 'parser.dart';
 
 // These functions are ignored because they are not marked as `pub`: `wrap_for_default_shell`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
+
+/// The remote script version number (`sbm_parser::script::SCRIPT_VERSION`).
+int scriptVersion() => RustLib.instance.api.crateApiScriptScriptVersion();
+
+/// Versioned filename of the remote status script for `system`.
+String scriptFileName({required SystemType system}) =>
+    RustLib.instance.api.crateApiScriptScriptFileName(system: system);
+
+/// Default `(tmp, home)` remote script directories for `system`.
+ScriptDefaultDirs scriptDefaultDirs({required SystemType system}) =>
+    RustLib.instance.api.crateApiScriptScriptDefaultDirs(system: system);
+
+/// Strip trailing platform path separators from `dir`.
+String normalizeScriptDir({required SystemType system, required String dir}) =>
+    RustLib.instance.api.crateApiScriptNormalizeScriptDir(
+      system: system,
+      dir: dir,
+    );
+
+/// Full remote path to the status script inside `dir`.
+String scriptPath({required SystemType system, required String dir}) =>
+    RustLib.instance.api.crateApiScriptScriptPath(system: system, dir: dir);
 
 /// Build the full script for a system ("linux" | "bsd" | "windows").
 /// `disabled` uses the app's stored displayName format ("Linux.net", ...).
@@ -200,6 +224,25 @@ class MonitorReleasePage {
           runtimeType == other.runtimeType &&
           newest == other.newest &&
           readOn == other.readOn;
+}
+
+/// Default `(tmp, home)` remote script directories for a platform.
+class ScriptDefaultDirs {
+  final String tmp;
+  final String home;
+
+  const ScriptDefaultDirs({required this.tmp, required this.home});
+
+  @override
+  int get hashCode => tmp.hashCode ^ home.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ScriptDefaultDirs &&
+          runtimeType == other.runtimeType &&
+          tmp == other.tmp &&
+          home == other.home;
 }
 
 /// One section of the script's output.

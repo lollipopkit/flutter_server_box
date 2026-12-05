@@ -1,5 +1,5 @@
+import 'package:server_box/data/model/admin/service.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
-import 'package:server_box/data/model/server/service.dart';
 import 'package:server_box/src/rust/api/service.dart' as ffi;
 
 /// Which manager a machine runs, from `sbm_parser::service`'s detector.

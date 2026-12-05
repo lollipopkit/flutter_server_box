@@ -5,8 +5,8 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:server_box/core/ssh/direct_socket.dart';
-import 'package:server_box/data/model/server/shell_backend.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/src/rust/api/mosh.dart' as mosh_ffi;
 import 'package:xterm/ui.dart';
 

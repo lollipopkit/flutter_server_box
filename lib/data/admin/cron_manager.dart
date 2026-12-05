@@ -1,5 +1,5 @@
-import 'package:server_box/data/model/server/cron.dart';
-import 'package:server_box/data/model/server/cron_schedule.dart';
+import 'package:server_box/data/model/admin/cron.dart';
+import 'package:server_box/data/model/admin/cron_schedule.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/src/rust/api/cron.dart' as ffi;
 

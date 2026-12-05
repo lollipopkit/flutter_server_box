@@ -3,11 +3,11 @@ import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
+import 'package:server_box/data/model/admin/sudo_error.dart';
 import 'package:server_box/data/model/file/backend/sftp_escalation.dart';
 import 'package:server_box/data/model/file/backend/sftp_sudo.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_issue.dart';
-import 'package:server_box/data/model/server/sudo_error.dart';
 
 /// What opening a remote file for editing produced.
 sealed class SshFileEditOpenResult {

@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:server_box/data/model/server/proc.dart';
+import 'package:server_box/data/model/admin/proc.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:test/test.dart';
 

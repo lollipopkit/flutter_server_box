@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/data/model/admin/sudo_error.dart';
 import 'package:server_box/data/model/file/backend/sftp_sudo.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
-import 'package:server_box/data/model/server/sudo_error.dart';
 
 import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/spi_fixture.dart';

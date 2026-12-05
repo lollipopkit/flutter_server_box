@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:server_box/data/model/server/shell_backend.dart';
+import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/terminal/tmux/tmux_command_executor.dart';
 import 'package:server_box/data/terminal/tmux/tmux_control_models.dart';
 import 'package:server_box/data/terminal/tmux/tmux_control_protocol.dart';

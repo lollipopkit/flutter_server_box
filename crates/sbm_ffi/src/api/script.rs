@@ -1,8 +1,9 @@
 //! Script generation FFI (shared with the monitor via sbm_parser::script)
 //!
-//! The app resolves script paths/dirs and upload timing on the Dart side; the
-//! script content, install/exec command strings, and output segment splitting
-//! all come from here so app and monitor share one implementation.
+//! Script naming, default directories, path assembly, script content,
+//! install/exec command strings, and output segment splitting all come from
+//! here so app and monitor share one implementation; Dart keeps only the
+//! per-server directory choice and upload timing.
 
 use super::parser::SystemType;
 
@@ -35,6 +36,43 @@ impl From<ShellFuncKind> for sbm_parser::script::ShellFunc {
             ShellFuncKind::Suspend => F::Suspend,
         }
     }
+}
+
+/// Default `(tmp, home)` remote script directories for a platform.
+pub struct ScriptDefaultDirs {
+    pub tmp: String,
+    pub home: String,
+}
+
+/// The remote script version number (`sbm_parser::script::SCRIPT_VERSION`).
+#[flutter_rust_bridge::frb(sync)]
+pub fn script_version() -> u32 {
+    sbm_parser::script::SCRIPT_VERSION
+}
+
+/// Versioned filename of the remote status script for `system`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn script_file_name(system: SystemType) -> String {
+    sbm_parser::script::script_file_name(system)
+}
+
+/// Default `(tmp, home)` remote script directories for `system`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn script_default_dirs(system: SystemType) -> ScriptDefaultDirs {
+    let (tmp, home) = sbm_parser::script::default_dirs(system);
+    ScriptDefaultDirs { tmp: tmp.to_owned(), home: home.to_owned() }
+}
+
+/// Strip trailing platform path separators from `dir`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn normalize_script_dir(system: SystemType, dir: String) -> String {
+    sbm_parser::script::normalize_script_dir(system, &dir)
+}
+
+/// Full remote path to the status script inside `dir`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn script_path(system: SystemType, dir: String) -> String {
+    sbm_parser::script::script_path(system, &dir)
 }
 
 /// Build the full script for a system ("linux" | "bsd" | "windows").

@@ -1,5 +1,5 @@
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/data/model/server/cron_schedule.dart';
+import 'package:server_box/data/model/admin/cron_schedule.dart';
 import 'package:server_box/src/rust/api/cron.dart' as ffi;
 
 /// Why a line was refused, in the words the editor shows.
