@@ -34,6 +34,11 @@ class IdentityFilesMigration extends SchemaMigration {
       'PRIMARY KEY (server_id, ord)'
       ') WITHOUT ROWID;',
     );
+    final columns = db
+        .select('PRAGMA table_info(server);')
+        .map((row) => row['name'] as String)
+        .toSet();
+    if (!columns.contains('ssh_key_path')) return;
     final rows = db.select(
       'SELECT id, ssh_key_path FROM server WHERE ssh_key_path IS NOT NULL;',
     );

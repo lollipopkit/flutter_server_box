@@ -40,6 +40,16 @@ CREATE TABLE IF NOT EXISTS bmc_credential (
   rev INTEGER NOT NULL DEFAULT 0
 ) WITHOUT ROWID;''');
 
+    // A fresh v44+ schema created by `createTables` before a Hive import
+    // already has `bmc_target` instead of `server.bmc_*`; adding the retired
+    // columns here would trigger an unnecessary v43 table rebuild.
+    final hasBmcTarget = db
+        .select(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'bmc_target';",
+        )
+        .isNotEmpty;
+    if (hasBmcTarget) return;
+
     final columns = db
         .select('PRAGMA table_info(server);')
         .map((row) => row['name'] as String)

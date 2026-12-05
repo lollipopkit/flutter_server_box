@@ -1,0 +1,79 @@
+import 'dart:io';
+
+import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/data/store/migrations/all.dart';
+import 'package:server_box/data/store/migrations/m047_drop_ssh_key_path.dart';
+import 'package:server_box/data/store/schema.dart';
+import 'package:server_box/data/store/server.dart';
+import 'package:server_box/data/store/tables.dart';
+
+import '../helpers/server_ddl.dart';
+
+Map<String, (String, bool, Object?)> _serverColumns() => {
+  for (final row in SqliteDb.instance.select('PRAGMA table_info(server);'))
+    row['name'] as String: (
+      row['type'] as String,
+      (row['notnull'] as int) == 1,
+      row['dflt_value'],
+    ),
+};
+
+Future<void> _createV47Server() async {
+  await createTables(SqliteDb.instance);
+  replaceServerTable(
+    File('test/fixtures/schema/server_v47.sql').readAsStringSync(),
+  );
+}
+
+void main() {
+  setUp(() => SqliteDb.openInMemory());
+
+  tearDown(() async {
+    await closeTables();
+    await SqliteDb.close();
+  });
+
+  test('is registered once at v47 and olderBuildsRead is false', () {
+    expect(const DropSshKeyPathMigration().from, 47);
+    expect(const DropSshKeyPathMigration().olderBuildsRead, isFalse);
+    expect(kSchemaMigrations.whereType<DropSshKeyPathMigration>(), hasLength(1));
+    expect(kSchemaMigrations.last.from, SchemaVersion.current - 1);
+  });
+
+  test('drops ssh_key_path and matches the fresh table shape', () async {
+    await createTables(SqliteDb.instance);
+    final fresh = _serverColumns();
+    expect(fresh.containsKey('ssh_key_path'), isFalse);
+
+    await closeTables();
+    await SqliteDb.close();
+    SqliteDb.openInMemory();
+    await _createV47Server();
+    expect(_serverColumns().containsKey('ssh_key_path'), isTrue);
+
+    await const DropSshKeyPathMigration().apply();
+    // Idempotent re-run.
+    await const DropSshKeyPathMigration().apply();
+
+    expect(_serverColumns(), fresh);
+  });
+
+  test('preserves existing server rows and identity files', () async {
+    await _createV47Server();
+    SqliteDb.instance.execute(
+      'INSERT INTO server (id, name, ssh_ip, ssh_port, ssh_user, ssh_key_path) '
+      "VALUES ('s1', 'host', '10.0.0.1', 22, 'root', NULL);",
+    );
+    SqliteDb.instance.execute(
+      "INSERT INTO server_identity_file VALUES ('s1', 0, '~/.ssh/id_ed25519');",
+    );
+
+    await const DropSshKeyPathMigration().apply();
+
+    final loaded = ServerStore().fetchOneRaw('s1')!;
+    expect(loaded.name, 'host');
+    expect(loaded.ssh!.ip, '10.0.0.1');
+    expect(loaded.ssh!.identityFiles, ['~/.ssh/id_ed25519']);
+  });
+}

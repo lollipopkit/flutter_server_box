@@ -371,7 +371,6 @@ class ServerStore extends EntityStore<Spi> {
       'ssh_user',
       'ssh_pwd',
       'ssh_key_id',
-      'ssh_key_path',
       'ssh_alter_url',
       'ssh_proxy_command',
       'ssh_identity_agent',
@@ -416,9 +415,6 @@ class ServerStore extends EntityStore<Spi> {
       ssh?.user,
       ssh?.pwd,
       // Populated in [writeLinks] once every referenced key exists.
-      null,
-      // TODO(migration): unused since `server_identity_file` (v35); dropped
-      // with the next rebuild of `server`.
       null,
       ssh?.alterUrl,
       ssh?.proxyCommand,
