@@ -35,6 +35,12 @@ List<String> parseContainerRunArgs(String raw) {
 
 enum ContainerRefreshTarget { containers, images }
 
+final class _RefreshAborted implements Exception {
+  const _RefreshAborted({this.restart = false});
+
+  final bool restart;
+}
+
 @freezed
 abstract class ContainerState with _$ContainerState {
   const factory ContainerState({
@@ -327,6 +333,11 @@ class ContainerNotifier extends _$ContainerNotifier {
     return null;
   }
 
+  void _ensureRefreshCurrent(int generation, {bool serverChanged = false}) {
+    if (_isStaleRefresh(generation)) throw const _RefreshAborted();
+    if (serverChanged) throw const _RefreshAborted(restart: true);
+  }
+
   Future<ContainerErr?> refresh(
     ContainerRefreshTarget target, {
     bool isAuto = false,
@@ -340,7 +351,6 @@ class ContainerNotifier extends _$ContainerNotifier {
     _refreshing = true;
     final refreshGeneration = generation ?? _refreshGeneration;
     var shouldFinish = true;
-    ContainerErr? refreshErr;
     try {
       final serverNotifier = ref.read(serverProvider(serverId).notifier);
       final spi = ref.read(serverProvider(serverId)).spi;
@@ -363,14 +373,7 @@ class ContainerNotifier extends _$ContainerNotifier {
       }
 
       final needSudo = await sudo.future;
-      if (_isStaleRefresh(refreshGeneration)) {
-        shouldFinish = false;
-        return null;
-      }
-      if (serverChanged()) {
-        shouldFinish = false;
-        return await _restartAfterServerChange(target, isAuto);
-      }
+      _ensureRefreshCurrent(refreshGeneration, serverChanged: serverChanged());
 
       /// If sudo is required and auto refresh is enabled, skip the refresh
       /// unless a password was typed this session: it would ask again and
@@ -387,12 +390,12 @@ class ContainerNotifier extends _$ContainerNotifier {
           ? (password ?? SudoPassword.known(serverId))
           : null;
       if (needSudo && sudoPassword == null) {
-        refreshErr = ContainerErr(
+        final err = ContainerErr(
           type: ContainerErrType.sudoPasswordRequired,
           message: l10n.containerSudoPasswordRequired,
         );
-        _setRefreshError(target, refreshErr);
-        return refreshErr;
+        _setRefreshError(target, err);
+        return err;
       }
 
       final includeStats = Stores.setting.containerParseStat.fetch();
@@ -429,50 +432,29 @@ class ContainerNotifier extends _$ContainerNotifier {
         // has no connection sitting there until something needs one, and a
         // failure to open one is reported below like any other.
         final exec = await serverNotifier.ensureExec();
-        if (_isStaleRefresh(refreshGeneration)) {
-          shouldFinish = false;
-          return null;
-        }
-        if (serverChanged() || !serverNotifier.isExecCurrent(exec, spi)) {
-          shouldFinish = false;
-          return await _restartAfterServerChange(target, isAuto);
-        }
+        _ensureRefreshCurrent(
+          refreshGeneration,
+          serverChanged: serverChanged() || !serverNotifier.isExecCurrent(exec, spi),
+        );
         result = await exec.runWithSudo(cmd, password: sudoPassword);
-        if (_isStaleRefresh(refreshGeneration)) {
-          shouldFinish = false;
-          return null;
-        }
-        if (serverChanged() || !serverNotifier.isExecCurrent(exec, spi)) {
-          shouldFinish = false;
-          return await _restartAfterServerChange(target, isAuto);
-        }
+        _ensureRefreshCurrent(
+          refreshGeneration,
+          serverChanged: serverChanged() || !serverNotifier.isExecCurrent(exec, spi),
+        );
+      } on _RefreshAborted {
+        rethrow;
       } catch (e, trace) {
-        if (_isStaleRefresh(refreshGeneration)) {
-          shouldFinish = false;
-          return null;
-        }
-        if (serverChanged()) {
-          shouldFinish = false;
-          return await _restartAfterServerChange(target, isAuto);
-        }
+        _ensureRefreshCurrent(refreshGeneration, serverChanged: serverChanged());
         Loggers.app.warning('Container refresh execution failed', e, trace);
-        refreshErr = ContainerErr(
+        final err = ContainerErr(
           type: ContainerErrType.noClient,
           message: '$e',
         );
-        _setRefreshError(
-          target,
-          // Nothing ran at all — a connection that could not be opened, an agent
-          // that refused. Told apart from a command that ran and failed, which
-          // is what `unknown` is for.
-          refreshErr,
-        );
-        return refreshErr;
-      }
-
-      if (_isStaleRefresh(refreshGeneration)) {
-        shouldFinish = false;
-        return null;
+        // Nothing ran at all — a connection that could not be opened, an agent
+        // that refused. Told apart from a command that ran and failed, which
+        // is what `unknown` is for.
+        _setRefreshError(target, err);
+        return err;
       }
 
       if (_classifyExecError(
@@ -482,129 +464,140 @@ class ContainerNotifier extends _$ContainerNotifier {
             isRefresh: true,
           )
           case final err?) {
-        refreshErr = err;
         _setRefreshError(target, err);
         return err;
       }
 
-      final raw = result.stdout;
-      final errOut = result.stderr;
-
-      // Before parsing: a `podman` answering as `docker` answers every command
-      // successfully, so nothing downstream would notice.
-      if (ffi.containerIsPodmanEmulation(stderr: errOut)) {
-        refreshErr = ContainerErr(
-          type: ContainerErrType.podmanDetected,
-          message: l10n.podmanDockerEmulationDetected,
-        );
-        _setRefreshError(target, refreshErr);
-        return refreshErr;
-      }
-
-      // Every command must contribute one segment; otherwise results cannot be
-      // matched safely to command types.
-      final segments = raw.split(separator);
-      if (segments.length != commands.length) {
-        refreshErr = ContainerErr(
-          type: ContainerErrType.segmentsNotMatch,
-          message: l10n.containerSegmentsMismatch(segments.length),
-        );
-        _setRefreshError(target, refreshErr);
-        Loggers.app.warning('Container segments: ${segments.length}\n$raw');
-        return refreshErr;
-      }
-      final output = <String, String>{
-        for (var index = 0; index < commands.length; index++)
-          commands[index]: segments[index],
-      };
-
-      // The runtime answered in full, so whatever was wrong last time is over.
-      // Cleared here rather than at the start of a refresh, which is what kept a
-      // failure on screen through a retry that only reproduced it — and here
-      // rather than in the version branch below, which is skipped once the
-      // version is cached, so a recovered server kept showing a dead daemon.
-      _clearRefreshError(target);
-
-      // Parse version only until it has been cached for the selected runtime.
-      final verRaw = output['version'];
-      if (verRaw != null) {
-        final version = ffi.containerParseVersion(raw: verRaw);
-        if (version != null) {
-          state = state.copyWith(version: version);
-        } else {
-          if (_refreshError(target) == null) {
-            refreshErr = ContainerErr(
-              type: ContainerErrType.invalidVersion,
-              message: verRaw.trim().isEmpty ? libL10n.empty : verRaw.trim(),
-            );
-            _setRefreshError(target, refreshErr, clearData: false);
-          }
-          Loggers.app.warning('Container version unreadable: $verRaw');
-        }
-      }
-
-      if (target == ContainerRefreshTarget.containers) {
-        // ps, with each container's stats row when they were asked for. Rows
-        // either cannot read are skipped rather than emptying the list.
-        try {
-          final items = await ffi.containerParsePs(
-            runtimeName: type.name,
-            ps: output['ps']!,
-            stats: output['stats'],
-            version: state.version,
-          );
-          if (_isStaleRefresh(refreshGeneration)) {
-            shouldFinish = false;
-            return null;
-          }
-          state = state.copyWith(items: items.map(ContainerPs.fromFfi).toList());
-        } catch (e, trace) {
-          if (_isStaleRefresh(refreshGeneration)) {
-            shouldFinish = false;
-            return null;
-          }
-          if (_refreshError(target) == null) {
-            refreshErr = ContainerErr(
-              type: ContainerErrType.parsePs,
-              message: '$e',
-            );
-            _setRefreshError(target, refreshErr);
-          }
-          Loggers.app.warning('Container ps failed', e, trace);
-        }
-      } else {
-        // Parse images
-        try {
-          final images = await ffi.containerParseImages(
-            runtimeName: type.name,
-            raw: output['images']!,
-          );
-          if (_isStaleRefresh(refreshGeneration)) {
-            shouldFinish = false;
-            return null;
-          }
-          state = state.copyWith(
-            images: images.map(ContainerImg.fromFfi).toList(),
-          );
-        } catch (e, trace) {
-          if (_isStaleRefresh(refreshGeneration)) {
-            shouldFinish = false;
-            return null;
-          }
-          if (_refreshError(target) == null) {
-            refreshErr = ContainerErr(
-              type: ContainerErrType.parseImages,
-              message: '$e',
-            );
-            _setRefreshError(target, refreshErr);
-          }
-          Loggers.app.warning('Container images failed', e, trace);
-        }
-      }
-      return refreshErr;
+      return await _parseRefreshOutput(
+        target,
+        type: type,
+        commands: commands,
+        separator: separator,
+        raw: result.stdout,
+        errOut: result.stderr,
+        refreshGeneration: refreshGeneration,
+      );
+    } on _RefreshAborted catch (aborted) {
+      shouldFinish = false;
+      return aborted.restart
+          ? await _restartAfterServerChange(target, isAuto)
+          : null;
     } finally {
       if (shouldFinish) await _finishRefresh(refreshGeneration);
     }
+  }
+
+  Future<ContainerErr?> _parseRefreshOutput(
+    ContainerRefreshTarget target, {
+    required ContainerType type,
+    required List<String> commands,
+    required String separator,
+    required String raw,
+    required String errOut,
+    required int refreshGeneration,
+  }) async {
+    // Before parsing: a `podman` answering as `docker` answers every command
+    // successfully, so nothing downstream would notice.
+    if (ffi.containerIsPodmanEmulation(stderr: errOut)) {
+      final err = ContainerErr(
+        type: ContainerErrType.podmanDetected,
+        message: l10n.podmanDockerEmulationDetected,
+      );
+      _setRefreshError(target, err);
+      return err;
+    }
+
+    // Every command must contribute one segment; otherwise results cannot be
+    // matched safely to command types.
+    final segments = raw.split(separator);
+    if (segments.length != commands.length) {
+      final err = ContainerErr(
+        type: ContainerErrType.segmentsNotMatch,
+        message: l10n.containerSegmentsMismatch(segments.length),
+      );
+      _setRefreshError(target, err);
+      Loggers.app.warning('Container segments: ${segments.length}\n$raw');
+      return err;
+    }
+    final output = <String, String>{
+      for (var index = 0; index < commands.length; index++)
+        commands[index]: segments[index],
+    };
+
+    // The runtime answered in full, so whatever was wrong last time is over.
+    // Cleared here rather than at the start of a refresh, which is what kept a
+    // failure on screen through a retry that only reproduced it — and here
+    // rather than in the version branch below, which is skipped once the
+    // version is cached, so a recovered server kept showing a dead daemon.
+    _clearRefreshError(target);
+
+    ContainerErr? refreshErr;
+    // Parse version only until it has been cached for the selected runtime.
+    final verRaw = output['version'];
+    if (verRaw != null) {
+      final version = ffi.containerParseVersion(raw: verRaw);
+      if (version != null) {
+        state = state.copyWith(version: version);
+      } else {
+        refreshErr = ContainerErr(
+          type: ContainerErrType.invalidVersion,
+          message: verRaw.trim().isEmpty ? libL10n.empty : verRaw.trim(),
+        );
+        _setRefreshError(target, refreshErr, clearData: false);
+        Loggers.app.warning('Container version unreadable: $verRaw');
+      }
+    }
+
+    if (target == ContainerRefreshTarget.containers) {
+      // ps, with each container's stats row when they were asked for. Rows
+      // either cannot read are skipped rather than emptying the list.
+      try {
+        final items = await ffi.containerParsePs(
+          runtimeName: type.name,
+          ps: output['ps']!,
+          stats: output['stats'],
+          version: state.version,
+        );
+        _ensureRefreshCurrent(refreshGeneration);
+        state = state.copyWith(items: items.map(ContainerPs.fromFfi).toList());
+      } on _RefreshAborted {
+        rethrow;
+      } catch (e, trace) {
+        _ensureRefreshCurrent(refreshGeneration);
+        if (_refreshError(target) == null) {
+          refreshErr = ContainerErr(
+            type: ContainerErrType.parsePs,
+            message: '$e',
+          );
+          _setRefreshError(target, refreshErr);
+        }
+        Loggers.app.warning('Container ps failed', e, trace);
+      }
+    } else {
+      try {
+        final images = await ffi.containerParseImages(
+          runtimeName: type.name,
+          raw: output['images']!,
+        );
+        _ensureRefreshCurrent(refreshGeneration);
+        state = state.copyWith(
+          images: images.map(ContainerImg.fromFfi).toList(),
+        );
+      } on _RefreshAborted {
+        rethrow;
+      } catch (e, trace) {
+        _ensureRefreshCurrent(refreshGeneration);
+        if (_refreshError(target) == null) {
+          refreshErr = ContainerErr(
+            type: ContainerErrType.parseImages,
+            message: '$e',
+          );
+          _setRefreshError(target, refreshErr);
+        }
+        Loggers.app.warning('Container images failed', e, trace);
+      }
+    }
+    return refreshErr;
   }
 
   Future<void> _finishRefresh(int generation) async {
