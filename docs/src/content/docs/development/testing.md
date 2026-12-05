@@ -35,6 +35,8 @@ flutter test test/unit/app/frb_parser_test.dart
 
 CI runs them with [cargo-nextest](https://nexte.st) (`cargo nextest run --workspace`, then `cargo test --workspace --doc`), which gives every test a process of its own. A lock held in a `static` therefore serializes nothing between tests; when it guards something outside the process, such as a port or a fixed path, put the tests in a test group in `.config/nextest.toml`.
 
+A pull request runs only the tests its change can reach; main runs all of them. `scripts/ci/plan_tests.py` decides: for Dart, the test files whose own imports reach a changed file (`test/flutter_test_config.dart` imports the whole app and is not followed), the files that load `sbm_ffi` when Rust changes, and the files that name a changed non-Dart path, such as a fixture or a schema, in a string literal; for Rust, the workspace packages holding a change and everything depending on them. A test that reads a file should therefore name its path, or one of its directories, as a string literal.
+
 `crates/sbm_parser/tests/dart_compat.rs` uses the same fixtures as the Dart tests to lock parser behavior on both sides.
 
 ### Opt-in tests
