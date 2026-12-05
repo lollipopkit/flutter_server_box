@@ -137,25 +137,8 @@ extension GlobalAgentShellTools on GlobalAgentToolService {
   }) async {
     final watch = Stopwatch()..start();
     try {
-      final handle = await _shellFor(proposal);
-      final exec = handle.exec;
-      final serverId = handle.serverId;
-      final command = proposal.argumentString('command');
-      if (command == null) throw const LlmException('command is required');
-
-      final stdoutCapture = _BoundedTextAccumulator(
-        GlobalAgentToolService._maxShellOutputCharacters,
-      );
-      final stderrCapture = _BoundedTextAccumulator(
-        GlobalAgentToolService._maxShellOutputCharacters,
-      );
-
-      // The signal the stop button and the timeout both pull. It replaces
-      // holding the session and killing it from outside: a command no longer
-      // has to be an SSH channel for this to work, which is the whole point of
-      // going through [CommandExec]. A stop asked for before the command started
-      // still pulls it: there is nothing to stop until it is sent, and the
-      // implementation stops it as soon as it can.
+      // Register the stop listener before connecting so a stop given while
+      // `_shellFor` opens the session prevents `exec.run` from ever starting.
       final stopSignal = Completer<void>();
       var timedOut = false;
       var cancelled = false;
@@ -166,6 +149,38 @@ extension GlobalAgentShellTools on GlobalAgentToolService {
           stopSignal.complete();
         }),
       );
+
+      final handle = await _shellFor(proposal);
+      final exec = handle.exec;
+      final serverId = handle.serverId;
+      final command = proposal.argumentString('command');
+      if (command == null) throw const LlmException('command is required');
+
+      if (cancelled) {
+        return AgentToolExecutionResult(
+          toolName: proposal.toolName,
+          serverId: serverId,
+          summary: 'Command cancelled.',
+          succeeded: false,
+          duration: watch.elapsed,
+          cancelled: true,
+          data: {
+            'command': command,
+            'exit_code': null,
+            'stdout': '',
+            'stderr': '',
+            'timed_out': false,
+          },
+        );
+      }
+
+      final stdoutCapture = _BoundedTextAccumulator(
+        GlobalAgentToolService._maxShellOutputCharacters,
+      );
+      final stderrCapture = _BoundedTextAccumulator(
+        GlobalAgentToolService._maxShellOutputCharacters,
+      );
+
       final timer = Timer(GlobalAgentToolService._operationTimeout, () {
         if (stopSignal.isCompleted) return;
         timedOut = true;
@@ -184,10 +199,11 @@ extension GlobalAgentShellTools on GlobalAgentToolService {
       } finally {
         timer.cancel();
       }
-      _requireCurrent(handle);
-      // Told to the user as well: a stop ends the reply before this result
-      // exists, so the model may never read it.
+      // Told to the user before the staleness check: a stop ends the reply
+      // before this result exists, and rejecting a stale config must not hide
+      // that the command may still be running on the server.
       if (result.mayStillRun) Toast.show(l10n.agentCommandMayStillRun);
+      _requireCurrent(handle);
 
       final limited = limitGlobalAgentShellOutput(
         stdoutCapture.text,

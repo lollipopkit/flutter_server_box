@@ -287,7 +287,7 @@ class GlobalAgentToolService {
     AgentToolKind.readFile => readFile(proposal),
     AgentToolKind.writeFile => writeFile(proposal),
     AgentToolKind.sshConnect => sshConnect(proposal),
-    AgentToolKind.sshDisconnect => Future.value(sshDisconnect(proposal)),
+    AgentToolKind.sshDisconnect => Future.sync(() => sshDisconnect(proposal)),
     AgentToolKind.serverbox => runServerBox(proposal),
     null => Future.error(
       UnsupportedError('Unsupported Agent tool: ${proposal.toolName}'),

@@ -45,10 +45,11 @@ extension GlobalAgentFileTools on GlobalAgentToolService {
         }
         _requireCurrent(handle);
         final data = bytes.takeBytes();
+        final exceeded = data.length > GlobalAgentToolService.maxReadBytes;
         final truncated =
-            data.length > GlobalAgentToolService.maxReadBytes ||
+            exceeded ||
             (size != null && size > GlobalAgentToolService.maxReadBytes);
-        final visible = truncated
+        final visible = exceeded
             ? data.sublist(0, GlobalAgentToolService.maxReadBytes)
             : data;
         return AgentToolExecutionResult(
@@ -118,21 +119,25 @@ extension GlobalAgentFileTools on GlobalAgentToolService {
     }
     final file = File(await _localPath(path, exec));
     final int size;
+    final Uint8List raw;
     try {
       // Asked by doing it, not by `exists()` first. That probe answers false
       // both for a file that is not there and for one under a directory this
       // process may not traverse, so a refusal was reported to the model as an
       // absence — and a model told a file does not exist goes and creates it.
       size = await file.length();
+      // Always use a bounded read so a file growing after `length()` cannot
+      // pull unbounded bytes into memory. One byte past the cap detects
+      // truncation regardless of what `length()` saw.
+      raw = await _firstBytes(file, GlobalAgentToolService.maxReadBytes + 1);
     } on PathNotFoundException {
       throw LlmException('No such file on this device: $path');
     }
-    final truncated = size > GlobalAgentToolService.maxReadBytes;
-    // Only what is going to be shown. A log the size of memory is a plausible
-    // thing to point this at.
-    final data = truncated
-        ? await _firstBytes(file, GlobalAgentToolService.maxReadBytes)
-        : await file.readAsBytes();
+    final exceeded = raw.length > GlobalAgentToolService.maxReadBytes;
+    final truncated = exceeded || size > GlobalAgentToolService.maxReadBytes;
+    final data = exceeded
+        ? raw.sublist(0, GlobalAgentToolService.maxReadBytes)
+        : raw;
     return AgentToolExecutionResult(
       toolName: proposal.toolName,
       serverId: null,
@@ -239,12 +244,20 @@ extension GlobalAgentFileTools on GlobalAgentToolService {
       return _writeGuestFile(proposal, watch, path, bytes, exec);
     }
     final host = await _localPath(path, exec, forWrite: true);
+    final existingMode = await _existingPosixMode(host);
     // Written beside the target and moved onto it, the way the remote one is:
     // a write that fails halfway leaves the original file rather than half of
     // a new one.
     final temporary = File('$host.${ShortId.generate()}.tmp');
     try {
+      await temporary.create(exclusive: true);
+      if (Platform.isLinux || Platform.isMacOS) {
+        await _setPosixMode(temporary.path, 0x180); // 0600
+      }
       await temporary.writeAsBytes(bytes, flush: true);
+      if (existingMode != null && (Platform.isLinux || Platform.isMacOS)) {
+        await _setPosixMode(temporary.path, existingMode);
+      }
       await temporary.rename(host);
     } catch (_) {
       if (await temporary.exists()) {
@@ -352,6 +365,24 @@ extension GlobalAgentFileTools on GlobalAgentToolService {
       }
     } finally {
       watch.stop();
+    }
+  }
+
+  Future<int?> _existingPosixMode(String host) async {
+    if (!Platform.isLinux && !Platform.isMacOS) return null;
+    final stat = await FileStat.stat(host);
+    if (stat.type == FileSystemEntityType.notFound) return null;
+    return stat.mode & 0xfff;
+  }
+
+  Future<void> _setPosixMode(String path, int mode) async {
+    final octal = (mode & 0xfff).toRadixString(8).padLeft(4, '0');
+    final result = await Process.run('chmod', ['--', octal, path]);
+    if (result.exitCode != 0) {
+      throw FileSystemException(
+        'chmod $octal failed: ${result.stderr}'.trim(),
+        path,
+      );
     }
   }
 }

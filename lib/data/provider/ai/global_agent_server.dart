@@ -193,13 +193,24 @@ extension GlobalAgentServerTools on GlobalAgentToolService {
           : MonitorHttpCredential(addr: monitorAddr, pwd: saved.monitorPwd),
     );
 
+    // Re-check connection equivalence inside the serialized commit so a
+    // concurrent save while the prompt was open cannot add a duplicate.
+    final duplicate = await _ref
+        .read(serversProvider.notifier)
+        .addServerIfUnique(spi);
+    if (duplicate != null) {
+      throw LlmException(
+        '${session.label} is already configured as "${duplicate.name}" '
+        '(id ${duplicate.id}). Use that server instead of adding it again.',
+      );
+    }
+
     // The host key the user accepted stays: the saved server carries the same
     // `Spi.id`, and asking about the same machine twice is the one thing this
     // whole id arrangement exists to avoid.
     _ref
         .read(adHocSshSessionsProvider.notifier)
         .close(sessionId, keepHostKey: true);
-    await _ref.read(serversProvider.notifier).addServer(spi);
 
     return AgentToolExecutionResult(
       toolName: proposal.toolName,
