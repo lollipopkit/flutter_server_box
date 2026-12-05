@@ -2779,7 +2779,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get densityGrid => 'Сетка';
 
   @override
-  String get statusLayoutStyle => 'Layout style';
+  String get statusLayoutStyle => 'Стиль макета';
 
   @override
   String get layoutStyleBento => 'Bento';
@@ -5506,66 +5506,80 @@ class AppLocalizationsRu extends AppLocalizations {
       'Если файл шрифта не выбран, терминал использует системный моноширинный шрифт, а для отсутствующих глифов — шрифты с глифами CJK и emoji.';
 
   @override
-  String get termPalette => 'Palette';
+  String get termPalette => 'Палитра';
 
   @override
-  String get termPaletteLight => 'Light palette';
+  String get termPaletteLight => 'Светлая палитра';
 
   @override
-  String get termPaletteDark => 'Dark palette';
+  String get termPaletteDark => 'Тёмная палитра';
 
   @override
   String get termPaletteTip =>
-      'Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.';
+      'Импорт палитр Windows Terminal, iTerm2 или ServerBox JSON. Пакеты тем (.fsbt) не меняют цвета терминала.';
 
   @override
-  String get termPaletteFileTooLarge => 'Palette file is too large.';
+  String get termPaletteApplyBoth => 'Применить к светлой и тёмной';
 
   @override
-  String termPaletteLimitReached(int max) {
-    return 'Maximum number of imported palettes ($max) reached. Delete an existing custom palette first.';
+  String termPaletteShowAll(int count) {
+    return 'Показать все ($count)';
   }
 
   @override
-  String get termPaletteEmptyFile => 'The palette file is empty.';
+  String get termPaletteCollapse => 'Свернуть';
+
+  @override
+  String get termPaletteDragHere => 'Перетащите сюда';
+
+  @override
+  String get termPaletteFileTooLarge => 'Файл палитры слишком большой.';
+
+  @override
+  String termPaletteLimitReached(int max) {
+    return 'Достигнут лимит импортированных палитр ($max). Сначала удалите существующую пользовательскую палитру.';
+  }
+
+  @override
+  String get termPaletteEmptyFile => 'Файл палитры пуст.';
 
   @override
   String get termPaletteBinaryUnsupported =>
-      'This file is not UTF-8 text. Binary .itermcolors files are not supported; export as XML .itermcolors or JSON.';
+      'Файл не является текстом UTF-8. Бинарные файлы .itermcolors не поддерживаются; экспортируйте в XML .itermcolors или JSON.';
 
   @override
   String get termPaletteUnsupportedFormat =>
-      'Not a ServerBox terminal palette, Windows Terminal scheme, or iTerm2 color file.';
+      'Файл не является палитрой терминала ServerBox, схемой Windows Terminal или файлом цветов iTerm2.';
 
   @override
   String termPaletteUnsupportedVersion(String version) {
-    return 'Unsupported palette version ($version).';
+    return 'Неподдерживаемая версия палитры ($version).';
   }
 
   @override
   String get termPaletteMissingLightDark =>
-      'A ServerBox palette must have dark and light color maps.';
+      'Палитра ServerBox должна содержать карты цветов для тёмной и светлой тем.';
 
   @override
   String get termPaletteNoWtSchemes =>
-      'No valid Windows Terminal schemes found in this file.';
+      'В этом файле не найдено корректных схем Windows Terminal.';
 
   @override
   String termPaletteInvalidColor(String key) {
-    return 'Missing or invalid color \"$key\".';
+    return 'Отсутствует или некорректен цвет «$key».';
   }
 
   @override
   String termPaletteUnsupportedColorSpace(String space) {
-    return 'Unsupported iTerm2 color space \"$space\". Only sRGB and Calibrated are supported.';
+    return 'Неподдерживаемое цветовое пространство iTerm2 «$space». Поддерживаются только sRGB и Calibrated.';
   }
 
   @override
-  String get termFollowAppBg => 'Follow app theme background';
+  String get termFollowAppBg => 'Использовать фон темы приложения';
 
   @override
   String get termFollowAppBgTip =>
-      'Use the app theme\'s background color instead of the palette\'s when both use the same light or dark mode.';
+      'Использовать цвет фона темы приложения вместо фона палитры, когда оба используют один и тот же светлый или тёмный режим.';
 
   @override
   String get netSpeed => 'Скорость сети';

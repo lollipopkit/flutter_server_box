@@ -5483,6 +5483,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.';
 
   @override
+  String get termPaletteApplyBoth => 'Apply to light & dark';
+
+  @override
+  String termPaletteShowAll(int count) {
+    return 'Show all ($count)';
+  }
+
+  @override
+  String get termPaletteCollapse => 'Show less';
+
+  @override
+  String get termPaletteDragHere => 'Drag here';
+
+  @override
   String get termPaletteFileTooLarge => 'Palette file is too large.';
 
   @override

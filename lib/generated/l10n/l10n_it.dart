@@ -2796,7 +2796,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get densityGrid => 'Griglia';
 
   @override
-  String get statusLayoutStyle => 'Layout style';
+  String get statusLayoutStyle => 'Stile di layout';
 
   @override
   String get layoutStyleBento => 'Bento';
@@ -5530,66 +5530,81 @@ class AppLocalizationsIt extends AppLocalizations {
       'Se non è selezionato alcun file di font, il terminale usa il font monospaziato del sistema e poi font con glifi CJK ed emoji per quelli mancanti.';
 
   @override
-  String get termPalette => 'Palette';
+  String get termPalette => 'Tavolozza';
 
   @override
-  String get termPaletteLight => 'Light palette';
+  String get termPaletteLight => 'Tavolozza chiara';
 
   @override
-  String get termPaletteDark => 'Dark palette';
+  String get termPaletteDark => 'Tavolozza scura';
 
   @override
   String get termPaletteTip =>
-      'Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.';
+      'Importa tavolozze di Windows Terminal, iTerm2 o JSON di ServerBox. I pacchetti tema (.fsbt) non modificano i colori del terminale.';
 
   @override
-  String get termPaletteFileTooLarge => 'Palette file is too large.';
+  String get termPaletteApplyBoth => 'Applica a chiaro e scuro';
 
   @override
-  String termPaletteLimitReached(int max) {
-    return 'Maximum number of imported palettes ($max) reached. Delete an existing custom palette first.';
+  String termPaletteShowAll(int count) {
+    return 'Mostra tutto ($count)';
   }
 
   @override
-  String get termPaletteEmptyFile => 'The palette file is empty.';
+  String get termPaletteCollapse => 'Mostra meno';
+
+  @override
+  String get termPaletteDragHere => 'Trascina qui';
+
+  @override
+  String get termPaletteFileTooLarge =>
+      'Il file della tavolozza è troppo grande.';
+
+  @override
+  String termPaletteLimitReached(int max) {
+    return 'Numero massimo di tavolozze importate ($max) raggiunto. Elimina prima una tavolozza personalizzata.';
+  }
+
+  @override
+  String get termPaletteEmptyFile => 'Il file della tavolozza è vuoto.';
 
   @override
   String get termPaletteBinaryUnsupported =>
-      'This file is not UTF-8 text. Binary .itermcolors files are not supported; export as XML .itermcolors or JSON.';
+      'Questo file non è testo UTF-8. I file .itermcolors binari non sono supportati; esporta come XML .itermcolors o JSON.';
 
   @override
   String get termPaletteUnsupportedFormat =>
-      'Not a ServerBox terminal palette, Windows Terminal scheme, or iTerm2 color file.';
+      'Non è una tavolozza terminale ServerBox, uno schema Windows Terminal o un file colori iTerm2.';
 
   @override
   String termPaletteUnsupportedVersion(String version) {
-    return 'Unsupported palette version ($version).';
+    return 'Versione tavolozza non supportata ($version).';
   }
 
   @override
   String get termPaletteMissingLightDark =>
-      'A ServerBox palette must have dark and light color maps.';
+      'Una tavolozza ServerBox deve contenere le mappe colori scura e chiara.';
 
   @override
   String get termPaletteNoWtSchemes =>
-      'No valid Windows Terminal schemes found in this file.';
+      'Nessuno schema Windows Terminal valido trovato in questo file.';
 
   @override
   String termPaletteInvalidColor(String key) {
-    return 'Missing or invalid color \"$key\".';
+    return 'Colore \"$key\" mancante o non valido.';
   }
 
   @override
   String termPaletteUnsupportedColorSpace(String space) {
-    return 'Unsupported iTerm2 color space \"$space\". Only sRGB and Calibrated are supported.';
+    return 'Spazio colore iTerm2 non supportato \"$space\". Sono supportati solo sRGB e Calibrated.';
   }
 
   @override
-  String get termFollowAppBg => 'Follow app theme background';
+  String get termFollowAppBg => 'Segui lo sfondo del tema dell’app';
 
   @override
   String get termFollowAppBgTip =>
-      'Use the app theme\'s background color instead of the palette\'s when both use the same light or dark mode.';
+      'Usa il colore di sfondo del tema dell’app invece di quello della tavolozza quando entrambi usano la stessa modalità chiara o scura.';
 
   @override
   String get netSpeed => 'Velocità di rete';

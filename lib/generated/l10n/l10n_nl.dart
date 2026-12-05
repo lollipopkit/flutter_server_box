@@ -2789,7 +2789,7 @@ class AppLocalizationsNl extends AppLocalizations {
   String get densityGrid => 'Raster';
 
   @override
-  String get statusLayoutStyle => 'Layout style';
+  String get statusLayoutStyle => 'Lay-outstijl';
 
   @override
   String get layoutStyleBento => 'Bento';
@@ -5521,66 +5521,80 @@ class AppLocalizationsNl extends AppLocalizations {
       'Zonder geselecteerd lettertypebestand gebruikt de terminal het monospace-lettertype van het systeem en daarna lettertypen met CJK- en emoji-glyphs voor wat daarin ontbreekt.';
 
   @override
-  String get termPalette => 'Palette';
+  String get termPalette => 'Kleurenpalet';
 
   @override
-  String get termPaletteLight => 'Light palette';
+  String get termPaletteLight => 'Licht palet';
 
   @override
-  String get termPaletteDark => 'Dark palette';
+  String get termPaletteDark => 'Donker palet';
 
   @override
   String get termPaletteTip =>
-      'Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.';
+      'Importeer Windows Terminal-, iTerm2- of ServerBox JSON-paletten. Themapakketten (.fsbt) wijzigen de terminalkleuren niet.';
 
   @override
-  String get termPaletteFileTooLarge => 'Palette file is too large.';
+  String get termPaletteApplyBoth => 'Toepassen op licht & donker';
 
   @override
-  String termPaletteLimitReached(int max) {
-    return 'Maximum number of imported palettes ($max) reached. Delete an existing custom palette first.';
+  String termPaletteShowAll(int count) {
+    return 'Alles tonen ($count)';
   }
 
   @override
-  String get termPaletteEmptyFile => 'The palette file is empty.';
+  String get termPaletteCollapse => 'Minder tonen';
+
+  @override
+  String get termPaletteDragHere => 'Hierheen slepen';
+
+  @override
+  String get termPaletteFileTooLarge => 'Paletbestand is te groot.';
+
+  @override
+  String termPaletteLimitReached(int max) {
+    return 'Maximumaantal geïmporteerde paletten ($max) bereikt. Verwijder eerst een bestaand aangepast palet.';
+  }
+
+  @override
+  String get termPaletteEmptyFile => 'Het paletbestand is leeg.';
 
   @override
   String get termPaletteBinaryUnsupported =>
-      'This file is not UTF-8 text. Binary .itermcolors files are not supported; export as XML .itermcolors or JSON.';
+      'Dit bestand is geen UTF-8-tekst. Binaire .itermcolors-bestanden worden niet ondersteund; exporteer als XML .itermcolors of JSON.';
 
   @override
   String get termPaletteUnsupportedFormat =>
-      'Not a ServerBox terminal palette, Windows Terminal scheme, or iTerm2 color file.';
+      'Geen geldig ServerBox-terminalpalet, Windows Terminal-schema of iTerm2-kleurenbestand.';
 
   @override
   String termPaletteUnsupportedVersion(String version) {
-    return 'Unsupported palette version ($version).';
+    return 'Niet-ondersteunde paletversie ($version).';
   }
 
   @override
   String get termPaletteMissingLightDark =>
-      'A ServerBox palette must have dark and light color maps.';
+      'Een ServerBox-palet moet zowel een donkere als een lichte kleurenkaart bevatten.';
 
   @override
   String get termPaletteNoWtSchemes =>
-      'No valid Windows Terminal schemes found in this file.';
+      'Geen geldige Windows Terminal-schema’s gevonden in dit bestand.';
 
   @override
   String termPaletteInvalidColor(String key) {
-    return 'Missing or invalid color \"$key\".';
+    return 'Ontbrekende of ongeldige kleur \"$key\".';
   }
 
   @override
   String termPaletteUnsupportedColorSpace(String space) {
-    return 'Unsupported iTerm2 color space \"$space\". Only sRGB and Calibrated are supported.';
+    return 'Niet-ondersteunde iTerm2-kleurruimte \"$space\". Alleen sRGB en Calibrated worden ondersteund.';
   }
 
   @override
-  String get termFollowAppBg => 'Follow app theme background';
+  String get termFollowAppBg => 'Achtergrond van app-thema volgen';
 
   @override
   String get termFollowAppBgTip =>
-      'Use the app theme\'s background color instead of the palette\'s when both use the same light or dark mode.';
+      'Gebruik de achtergrondkleur van het app-thema in plaats van het palet wanneer beide dezelfde lichte of donkere modus gebruiken.';
 
   @override
   String get netSpeed => 'Netwerksnelheid';

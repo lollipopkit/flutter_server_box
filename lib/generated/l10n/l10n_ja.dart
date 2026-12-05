@@ -2632,7 +2632,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get densityGrid => 'グリッド';
 
   @override
-  String get statusLayoutStyle => 'Layout style';
+  String get statusLayoutStyle => 'レイアウトスタイル';
 
   @override
   String get layoutStyleBento => 'Bento';
@@ -5217,66 +5217,80 @@ class AppLocalizationsJa extends AppLocalizations {
       'フォントファイルを選択していない場合、端末はシステムの等幅フォントを使用し、不足する文字には CJK と emoji のグリフを含むフォントを使用します。';
 
   @override
-  String get termPalette => 'Palette';
+  String get termPalette => 'パレット';
 
   @override
-  String get termPaletteLight => 'Light palette';
+  String get termPaletteLight => 'ライトパレット';
 
   @override
-  String get termPaletteDark => 'Dark palette';
+  String get termPaletteDark => 'ダークパレット';
 
   @override
   String get termPaletteTip =>
-      'Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.';
+      'Windows Terminal、iTerm2、または ServerBox JSON パレットをインポートできます。テーマパッケージ（.fsbt）は端末の配色を変更しません。';
 
   @override
-  String get termPaletteFileTooLarge => 'Palette file is too large.';
+  String get termPaletteApplyBoth => 'ライトとダークに適用';
 
   @override
-  String termPaletteLimitReached(int max) {
-    return 'Maximum number of imported palettes ($max) reached. Delete an existing custom palette first.';
+  String termPaletteShowAll(int count) {
+    return 'すべて表示（$count）';
   }
 
   @override
-  String get termPaletteEmptyFile => 'The palette file is empty.';
+  String get termPaletteCollapse => '折りたたむ';
+
+  @override
+  String get termPaletteDragHere => 'ここにドラッグ';
+
+  @override
+  String get termPaletteFileTooLarge => 'パレットファイルが大きすぎます。';
+
+  @override
+  String termPaletteLimitReached(int max) {
+    return 'インポート可能なパレット数の上限（$max 件）に達しました。既存のカスタムパレットを削除してください。';
+  }
+
+  @override
+  String get termPaletteEmptyFile => 'パレットファイルが空です。';
 
   @override
   String get termPaletteBinaryUnsupported =>
-      'This file is not UTF-8 text. Binary .itermcolors files are not supported; export as XML .itermcolors or JSON.';
+      'UTF-8 テキストではありません。バイナリ形式の .itermcolors は非対応です。XML 形式の .itermcolors または JSON として書き出してください。';
 
   @override
   String get termPaletteUnsupportedFormat =>
-      'Not a ServerBox terminal palette, Windows Terminal scheme, or iTerm2 color file.';
+      '有効な ServerBox 端末パレット、Windows Terminal スキーム、または iTerm2 カラーファイルではありません。';
 
   @override
   String termPaletteUnsupportedVersion(String version) {
-    return 'Unsupported palette version ($version).';
+    return '非対応のパレットバージョンです（$version）。';
   }
 
   @override
   String get termPaletteMissingLightDark =>
-      'A ServerBox palette must have dark and light color maps.';
+      'ServerBox パレットにはダークとライトの両方のカラーマップが必要です。';
 
   @override
   String get termPaletteNoWtSchemes =>
-      'No valid Windows Terminal schemes found in this file.';
+      'このファイルに有効な Windows Terminal スキームが見つかりません。';
 
   @override
   String termPaletteInvalidColor(String key) {
-    return 'Missing or invalid color \"$key\".';
+    return '色「$key」が不足しているか無効です。';
   }
 
   @override
   String termPaletteUnsupportedColorSpace(String space) {
-    return 'Unsupported iTerm2 color space \"$space\". Only sRGB and Calibrated are supported.';
+    return '非対応の iTerm2 色空間「$space」です。sRGB と Calibrated のみ対応しています。';
   }
 
   @override
-  String get termFollowAppBg => 'Follow app theme background';
+  String get termFollowAppBg => 'アプリテーマの背景色に合わせる';
 
   @override
   String get termFollowAppBgTip =>
-      'Use the app theme\'s background color instead of the palette\'s when both use the same light or dark mode.';
+      'ライト／ダークモードが一致しているとき、パレットの背景色ではなくアプリテーマの背景色を使用します。';
 
   @override
   String get netSpeed => '通信速度';

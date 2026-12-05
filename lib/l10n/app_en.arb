@@ -7098,6 +7098,27 @@
   "@termPaletteTip": {
     "description": "Explains the terminal palette setting."
   },
+  "termPaletteApplyBoth": "Apply to light & dark",
+  "@termPaletteApplyBoth": {
+    "description": "Action in a terminal palette card menu that assigns the palette to both light and dark appearance slots."
+  },
+  "termPaletteShowAll": "Show all ({count})",
+  "@termPaletteShowAll": {
+    "description": "Button that expands a collapsed list of terminal palettes.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "termPaletteCollapse": "Show less",
+  "@termPaletteCollapse": {
+    "description": "Button that collapses an expanded list of terminal palettes."
+  },
+  "termPaletteDragHere": "Drag here",
+  "@termPaletteDragHere": {
+    "description": "Hover tooltip on the terminal palette Import button and label shown while dragging palette files over the studio."
+  },
   "termPaletteFileTooLarge": "Palette file is too large.",
   "@termPaletteFileTooLarge": {
     "description": "Error shown when an imported terminal palette file exceeds the size limit."

@@ -389,6 +389,14 @@ void main() {
       },
     );
 
+    test('selectBoth updates both light and dark slots atomically', () {
+      store.termPaletteLightId.put(TerminalPalettes.catppuccinId);
+      store.termPaletteDarkId.put(TerminalPalettes.serverBoxId);
+      TerminalPalettes.selectBoth(store, TerminalPalettes.solarizedId);
+      expect(store.termPaletteLightId.fetch(), TerminalPalettes.solarizedId);
+      expect(store.termPaletteDarkId.fetch(), TerminalPalettes.solarizedId);
+    });
+
     test('imports a paired custom palette and removes it back to default', () {
       final parsed = TerminalPaletteCodec.parse(
         TerminalPaletteCodec.toJsonString(TerminalPalettes.catppuccin),
@@ -573,6 +581,95 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test(
+      'installImportedBatch installs multiple schemes atomically with unique ids',
+      () {
+        final wtMulti = jsonEncode({
+          'schemes': [
+            {
+              'name': 'Nord',
+              'background': '#2E3440',
+              'foreground': '#D8DEE9',
+              'black': '#3B4252',
+              'red': '#BF616A',
+              'green': '#A3BE8C',
+              'yellow': '#EBCB8B',
+              'blue': '#81A1C1',
+              'purple': '#B48EAD',
+              'cyan': '#88C0D0',
+              'white': '#E5E9F0',
+              'brightBlack': '#4C566A',
+              'brightRed': '#BF616A',
+              'brightGreen': '#A3BE8C',
+              'brightYellow': '#EBCB8B',
+              'brightBlue': '#81A1C1',
+              'brightPurple': '#B48EAD',
+              'brightCyan': '#8FBCBB',
+              'brightWhite': '#ECEFF4',
+            },
+            {
+              'name': 'Nord',
+              'background': '#ECEFF4',
+              'foreground': '#2E3440',
+              'black': '#3B4252',
+              'red': '#BF616A',
+              'green': '#A3BE8C',
+              'yellow': '#EBCB8B',
+              'blue': '#5E81AC',
+              'purple': '#B48EAD',
+              'cyan': '#88C0D0',
+              'white': '#D8DEE9',
+              'brightBlack': '#4C566A',
+              'brightRed': '#BF616A',
+              'brightGreen': '#A3BE8C',
+              'brightYellow': '#EBCB8B',
+              'brightBlue': '#5E81AC',
+              'brightPurple': '#B48EAD',
+              'brightCyan': '#8FBCBB',
+              'brightWhite': '#ECEFF4',
+            },
+          ],
+        });
+        final candidates = TerminalPaletteCodec.parseCandidates(wtMulti);
+        expect(candidates, hasLength(2));
+
+        final installed = TerminalPalettes.installImportedBatch(
+          store,
+          candidates,
+          targetIsDark: true,
+        );
+        expect(installed, hasLength(2));
+        expect(installed[0].id, isNot(installed[1].id));
+        expect(TerminalPalettes.customCountOf(store), 2);
+        expect(store.termPaletteDarkId.fetch(), installed[0].id);
+        expect(store.termPaletteLightId.fetch(), installed[1].id);
+      },
+    );
+
+    test(
+      'installImportedBatch rejects batch past maxCustomPalettes without partial writes',
+      () {
+        final base = TerminalPaletteCodec.parse(
+          TerminalPaletteCodec.toJsonString(TerminalPalettes.catppuccin),
+        );
+        for (var i = 0; i < TerminalPalettes.maxCustomPalettes - 1; i++) {
+          TerminalPalettes.installImported(store, base, targetIsDark: true);
+        }
+        expect(
+          () => TerminalPalettes.installImportedBatch(
+            store,
+            [base, base],
+            targetIsDark: true,
+          ),
+          throwsFormatException,
+        );
+        expect(
+          TerminalPalettes.customCountOf(store),
+          TerminalPalettes.maxCustomPalettes - 1,
+        );
+      },
+    );
   });
 
   group('codec', () {

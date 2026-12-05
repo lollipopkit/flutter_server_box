@@ -2794,7 +2794,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get densityGrid => 'Grelha';
 
   @override
-  String get statusLayoutStyle => 'Layout style';
+  String get statusLayoutStyle => 'Estilo de layout';
 
   @override
   String get layoutStyleBento => 'Bento';
@@ -5522,66 +5522,80 @@ class AppLocalizationsPt extends AppLocalizations {
       'Sem um arquivo de fonte selecionado, o terminal usa a fonte monoespaçada do sistema e, para os glifos ausentes, fontes com glifos CJK e emoji.';
 
   @override
-  String get termPalette => 'Palette';
+  String get termPalette => 'Paleta';
 
   @override
-  String get termPaletteLight => 'Light palette';
+  String get termPaletteLight => 'Paleta clara';
 
   @override
-  String get termPaletteDark => 'Dark palette';
+  String get termPaletteDark => 'Paleta escura';
 
   @override
   String get termPaletteTip =>
-      'Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.';
+      'Importe paletas do Windows Terminal, iTerm2 ou JSON do ServerBox. Pacotes de tema (.fsbt) não alteram as cores do terminal.';
 
   @override
-  String get termPaletteFileTooLarge => 'Palette file is too large.';
+  String get termPaletteApplyBoth => 'Aplicar a claro e escuro';
 
   @override
-  String termPaletteLimitReached(int max) {
-    return 'Maximum number of imported palettes ($max) reached. Delete an existing custom palette first.';
+  String termPaletteShowAll(int count) {
+    return 'Mostrar tudo ($count)';
   }
 
   @override
-  String get termPaletteEmptyFile => 'The palette file is empty.';
+  String get termPaletteCollapse => 'Mostrar menos';
+
+  @override
+  String get termPaletteDragHere => 'Arraste aqui';
+
+  @override
+  String get termPaletteFileTooLarge => 'O arquivo de paleta é muito grande.';
+
+  @override
+  String termPaletteLimitReached(int max) {
+    return 'Número máximo de paletas importadas ($max) atingido. Exclua primeiro uma paleta personalizada.';
+  }
+
+  @override
+  String get termPaletteEmptyFile => 'O arquivo de paleta está vazio.';
 
   @override
   String get termPaletteBinaryUnsupported =>
-      'This file is not UTF-8 text. Binary .itermcolors files are not supported; export as XML .itermcolors or JSON.';
+      'Este arquivo não é texto UTF-8. Arquivos .itermcolors binários não são suportados; exporte como XML .itermcolors ou JSON.';
 
   @override
   String get termPaletteUnsupportedFormat =>
-      'Not a ServerBox terminal palette, Windows Terminal scheme, or iTerm2 color file.';
+      'Não é uma paleta de terminal ServerBox, esquema do Windows Terminal nem arquivo de cores do iTerm2.';
 
   @override
   String termPaletteUnsupportedVersion(String version) {
-    return 'Unsupported palette version ($version).';
+    return 'Versão de paleta não suportada ($version).';
   }
 
   @override
   String get termPaletteMissingLightDark =>
-      'A ServerBox palette must have dark and light color maps.';
+      'Uma paleta ServerBox deve conter mapas de cores escuro e claro.';
 
   @override
   String get termPaletteNoWtSchemes =>
-      'No valid Windows Terminal schemes found in this file.';
+      'Nenhum esquema válido do Windows Terminal encontrado neste arquivo.';
 
   @override
   String termPaletteInvalidColor(String key) {
-    return 'Missing or invalid color \"$key\".';
+    return 'Cor \"$key\" ausente ou inválida.';
   }
 
   @override
   String termPaletteUnsupportedColorSpace(String space) {
-    return 'Unsupported iTerm2 color space \"$space\". Only sRGB and Calibrated are supported.';
+    return 'Espaço de cor do iTerm2 não suportado \"$space\". Apenas sRGB e Calibrated são suportados.';
   }
 
   @override
-  String get termFollowAppBg => 'Follow app theme background';
+  String get termFollowAppBg => 'Seguir o fundo do tema do app';
 
   @override
   String get termFollowAppBgTip =>
-      'Use the app theme\'s background color instead of the palette\'s when both use the same light or dark mode.';
+      'Usa a cor de fundo do tema do app em vez da paleta quando ambos estão no mesmo modo claro ou escuro.';
 
   @override
   String get netSpeed => 'Velocidade de rede';
