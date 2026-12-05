@@ -219,15 +219,15 @@ pub fn system_mounted(dev: &BlockDevice) -> bool {
 
 /// Why [mountpoint] may not be unmounted: nothing listed is mounted there,
 /// or what is serves the system too ([`system_mounted`]).
-pub fn unmount_refusal(devices: &[BlockDevice], mountpoint: &str) -> Option<&'static str> {
+pub fn unmount_refusal(devices: &[BlockDevice], mountpoint: &str) -> Option<RefusalCode> {
     let mountpoint = match mountpoint.trim_end_matches('/') {
         "" => "/",
         m => m,
     };
     let Some(dev) = devices.iter().flat_map(BlockDevice::walk).find(|d| d.mountpoints.iter().any(|m| m == mountpoint)) else {
-        return Some("notMounted");
+        return Some(RefusalCode::NotMounted);
     };
-    system_mounted(dev).then_some("systemMount")
+    system_mounted(dev).then_some(RefusalCode::SystemMount)
 }
 
 /// Why [path] may not be partitioned, formatted or given to a new array or
@@ -1457,26 +1457,48 @@ pub fn growable_partition(disks: &[BlockDevice], path: &str) -> bool {
     })
 }
 
+/// Machine-state reason a validated storage action is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RefusalCode {
+    InUse,
+    SystemMount,
+    NotMounted,
+    Mounted,
+    NotFound,
+    NotRemovable,
+    NotGrowable,
+    Overlapping,
+}
+
 /// Why [action] is refused on the machine as [view] says it is: an HTTP
 /// status, a code, and for `inUse` the device and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Refusal {
     pub status: u16,
-    pub error: String,
+    pub error: RefusalCode,
     pub device: Option<String>,
     pub why: Option<String>,
 }
 
-fn refusal(status: u16, error: &str) -> Refusal {
-    Refusal { status, error: error.into(), device: None, why: None }
+/// Outcome of [`check`]: either the action is invalid on its own or the
+/// current machine state refuses it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CheckError {
+    Invalid(StorageError),
+    Refused(Refusal),
+}
+
+fn refusal(status: u16, error: RefusalCode) -> CheckError {
+    CheckError::Refused(Refusal { status, error, device: None, why: None })
 }
 
 /// The checks a change passes before it runs, decided on what the machine
 /// has now: nothing in use is consumed, the system's mounts stay, a filesystem
 /// grows only mounted, a container locks only unmounted, only spares and
 /// caches leave a pool, only RAID 1/5/6 grow.
-pub fn check(view: &StorageView, action: &StorageAction) -> Result<(), Refusal> {
-    action.validate().map_err(|e| refusal(400, e.code()))?;
+pub fn check(view: &StorageView, action: &StorageAction) -> Result<(), CheckError> {
+    action.validate().map_err(CheckError::Invalid)?;
     let disks = &view.disks;
     match action {
         StorageAction::Unmount { mountpoint } => {
@@ -1485,20 +1507,20 @@ pub fn check(view: &StorageView, action: &StorageAction) -> Result<(), Refusal> 
             }
         }
         StorageAction::ExpandFilesystem { device } => {
-            let d = find(disks, device).ok_or_else(|| refusal(409, "notFound"))?;
+            let d = find(disks, device).ok_or_else(|| refusal(409, RefusalCode::NotFound))?;
             if !growable(d) {
-                return Err(refusal(409, "notGrowable"));
+                return Err(refusal(409, RefusalCode::NotGrowable));
             }
         }
         StorageAction::Lock { device } => {
-            let d = find(disks, device).ok_or_else(|| refusal(409, "notFound"))?;
+            let d = find(disks, device).ok_or_else(|| refusal(409, RefusalCode::NotFound))?;
             if d.walk().iter().any(|c| !c.mountpoints.is_empty()) {
-                return Err(refusal(409, "mounted"));
+                return Err(refusal(409, RefusalCode::Mounted));
             }
         }
         StorageAction::GrowPartition { device } => {
             if !growable_partition(disks, device) {
-                return Err(refusal(409, "notGrowable"));
+                return Err(refusal(409, RefusalCode::NotGrowable));
             }
         }
         StorageAction::RemoveFromPool { name, device } => {
@@ -1506,25 +1528,30 @@ pub fn check(view: &StorageView, action: &StorageAction) -> Result<(), Refusal> 
                 p.vdevs.iter().enumerate().any(|(i, v)| &v.name == device && vdev_actions(&p.vdevs, i).remove)
             });
             if !removable {
-                return Err(refusal(409, "notRemovable"));
+                return Err(refusal(409, RefusalCode::NotRemovable));
             }
         }
         StorageAction::GrowRaid { array, .. } => {
             let level = view.arrays.iter().find(|a| &a.name == array).and_then(|a| a.level.as_deref());
             if !raid_growable(level) {
-                return Err(refusal(409, "notGrowable"));
+                return Err(refusal(409, RefusalCode::NotGrowable));
             }
         }
         _ => {}
     }
     let consumes = action.consumes();
     if overlapping(disks, &consumes) {
-        return Err(refusal(400, "overlapping"));
+        return Err(refusal(400, RefusalCode::Overlapping));
     }
     let held = view.held();
     for device in consumes {
         if let Some(why) = in_use(disks, device, &held) {
-            return Err(Refusal { status: 409, error: "inUse".into(), device: Some(device.into()), why: Some(why.into()) });
+            return Err(CheckError::Refused(Refusal {
+                status: 409,
+                error: RefusalCode::InUse,
+                device: Some(device.into()),
+                why: Some(why.into()),
+            }));
         }
     }
     Ok(())
@@ -1598,7 +1625,10 @@ mod tests {
         let v = parse_view(&format!("### lsblk\n{lsblk}\n### tools\n")).unwrap();
         assert!(find(&v.disks, "/dev/sdx1").unwrap().expandable);
         assert_eq!(v.growable_partitions, ["/dev/sdx1"]);
-        assert_eq!(check(&v, &StorageAction::GrowPartition { device: "/dev/sdy1".into() }).unwrap_err().error, "notGrowable");
+        assert_eq!(
+            check(&v, &StorageAction::GrowPartition { device: "/dev/sdy1".into() }),
+            Err(CheckError::Refused(Refusal { status: 409, error: RefusalCode::NotGrowable, device: None, why: None }))
+        );
         assert_eq!(v.free, ["/dev/sdy", "/dev/sdy1"]);
         assert_eq!(v.overlaps["/dev/sdy"], ["/dev/sdy1"]);
         assert_eq!(v.overlaps["/dev/sdy1"], ["/dev/sdy"]);
@@ -1678,13 +1708,13 @@ mod tests {
     #[test]
     fn the_systems_mounts_are_kept() {
         let d = parse_lsblk(LSBLK);
-        assert_eq!(unmount_refusal(&d, "/boot/efi"), Some("systemMount"));
-        assert_eq!(unmount_refusal(&d, "/"), Some("systemMount"));
+        assert_eq!(unmount_refusal(&d, "/boot/efi"), Some(RefusalCode::SystemMount));
+        assert_eq!(unmount_refusal(&d, "/"), Some(RefusalCode::SystemMount));
         assert_eq!(unmount_refusal(&d, "/srv/data/"), None);
-        assert_eq!(unmount_refusal(&d, "/mnt/nothing"), Some("notMounted"));
+        assert_eq!(unmount_refusal(&d, "/mnt/nothing"), Some(RefusalCode::NotMounted));
         // WSL: the root filesystem also at /var/lib/docker.
         let wsl = parse_lsblk(r#"{"blockdevices":[{"name":"sdd","path":"/dev/sdd","type":"disk","size":1,"fstype":"ext4","mountpoints":["/var/lib/docker","/mnt/wslg/distro","/"]}]}"#);
-        assert_eq!(unmount_refusal(&wsl, "/var/lib/docker"), Some("systemMount"));
+        assert_eq!(unmount_refusal(&wsl, "/var/lib/docker"), Some(RefusalCode::SystemMount));
         assert!(mountpoint_ok("/boot/efi").is_err() && mountpoint_ok("/run/media/x").is_err());
         assert!(mountpoint_ok("/mnt/backup").is_ok() && mountpoint_ok("/srv/data").is_ok());
     }
@@ -1902,12 +1932,16 @@ md127 : inactive sdg[0](S)\n      976630488 blocks super 1.2\n\nunused devices: 
 
         let format = |d: &str| StorageAction::Format { device: d.into(), fstype: "ext4".into(), label: None, encrypt: false };
         assert_eq!(check(&v, &format("/dev/sdc")), Ok(()));
-        let r = check(&v, &format("/dev/sdb")).unwrap_err();
-        assert_eq!((r.status, r.error.as_str(), r.why.as_deref()), (409, "inUse", Some("raidMember")));
+        let CheckError::Refused(r) = check(&v, &format("/dev/sdb")).unwrap_err() else { panic!("expected refusal") };
+        assert_eq!((r.status, r.error, r.why.as_deref()), (409, RefusalCode::InUse, Some("raidMember")));
+        assert_eq!(serde_json::to_value(r.error).unwrap(), serde_json::json!("inUse"));
         assert_eq!(check(&v, &StorageAction::Unmount { mountpoint: "/srv/data".into() }), Ok(()));
         assert_eq!(check(&v, &StorageAction::GrowRaid { array: "md0".into(), device: "/dev/sdc".into() }), Ok(()));
-        assert_eq!(check(&v, &StorageAction::GrowPartition { device: "/dev/sdc".into() }).unwrap_err().error, "notGrowable");
-        assert_eq!(check(&v, &format("/dev/sdb; id")).unwrap_err().error, "invalidDevice");
+        assert_eq!(
+            check(&v, &StorageAction::GrowPartition { device: "/dev/sdc".into() }),
+            Err(CheckError::Refused(Refusal { status: 409, error: RefusalCode::NotGrowable, device: None, why: None }))
+        );
+        assert_eq!(check(&v, &format("/dev/sdb; id")), Err(CheckError::Invalid(StorageError::InvalidDevice)));
 
         let luks = StorageAction::Unlock { device: "/dev/sdc".into() };
         let s = luks.script_with_passphrase("it's a secret").unwrap();

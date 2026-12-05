@@ -1,3 +1,4 @@
+export 'terminal_tmux_state.dart';
 export 'tmux_command_builder.dart';
 export 'tmux_control_client.dart';
 export 'tmux_control_models.dart';

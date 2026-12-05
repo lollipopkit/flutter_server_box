@@ -27,14 +27,14 @@
 
 // Section: imports
 
-use crate::api::virt::*;
+use crate::api::ssh_crypto::*;
+use crate::api::pve::*;
+use crate::api::bmc::*;
+use crate::api::control_master::*;
 use crate::api::mosh::*;
 use crate::api::agent_pipe::*;
-use crate::api::bmc::*;
-use crate::api::ssh_crypto::*;
-use crate::api::control_master::*;
 use crate::api::remote_desktop::*;
-use crate::api::pve::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::virt::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};
 
@@ -6202,7 +6202,7 @@ let _: Vec<crate::api::proc::ProcSignal> = PsView.signals;
 let _: u32 = RaidLevelChoice.minimum;
  } 
 { let Refusal = None::<crate::api::storage::Refusal>.unwrap(); let _: u16 = Refusal.status;
-let _: String = Refusal.error;
+let _: crate::api::storage::RefusalCode = Refusal.error;
 let _: Option<String> = Refusal.device;
 let _: Option<String> = Refusal.why;
  } 
@@ -11467,10 +11467,26 @@ return crate::api::bmc::RedfishTopology{root: var_root, system_path: var_systemP
                 impl SseDecode for crate::api::storage::Refusal {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_status = <u16>::sse_decode(deserializer);
-let mut var_error = <String>::sse_decode(deserializer);
+let mut var_error = <crate::api::storage::RefusalCode>::sse_decode(deserializer);
 let mut var_device = <Option<String>>::sse_decode(deserializer);
 let mut var_why = <Option<String>>::sse_decode(deserializer);
 return crate::api::storage::Refusal{status: var_status, error: var_error, device: var_device, why: var_why};}
+                }
+                
+                impl SseDecode for crate::api::storage::RefusalCode {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::storage::RefusalCode::InUse,
+1 => crate::api::storage::RefusalCode::SystemMount,
+2 => crate::api::storage::RefusalCode::NotMounted,
+3 => crate::api::storage::RefusalCode::Mounted,
+4 => crate::api::storage::RefusalCode::NotFound,
+5 => crate::api::storage::RefusalCode::NotRemovable,
+6 => crate::api::storage::RefusalCode::NotGrowable,
+7 => crate::api::storage::RefusalCode::Overlapping,
+            _ => unreachable!("Invalid variant for RefusalCode: {}", inner),
+        };}
                 }
                 
                 impl SseDecode for crate::api::remote_desktop::RemoteDesktopBridgeError {
@@ -17979,6 +17995,28 @@ self.0.why.into_into_dart().into_dart()
             impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for FrbWrapper<crate::api::storage::Refusal> {}
 impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::storage::Refusal>> for crate::api::storage::Refusal {
             fn into_into_dart(self) -> FrbWrapper<crate::api::storage::Refusal> {
+                self.into()
+            }
+        }
+// Codec=Dco (DartCObject based), see doc to use other codecs
+            impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::storage::RefusalCode> {
+                fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+                    match self.0 {
+                    crate::api::storage::RefusalCode::InUse => 0.into_dart(),
+crate::api::storage::RefusalCode::SystemMount => 1.into_dart(),
+crate::api::storage::RefusalCode::NotMounted => 2.into_dart(),
+crate::api::storage::RefusalCode::Mounted => 3.into_dart(),
+crate::api::storage::RefusalCode::NotFound => 4.into_dart(),
+crate::api::storage::RefusalCode::NotRemovable => 5.into_dart(),
+crate::api::storage::RefusalCode::NotGrowable => 6.into_dart(),
+crate::api::storage::RefusalCode::Overlapping => 7.into_dart(),
+                    _ => unreachable!(),
+                }
+                }
+            }
+            impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for FrbWrapper<crate::api::storage::RefusalCode> {}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::storage::RefusalCode>> for crate::api::storage::RefusalCode {
+            fn into_into_dart(self) -> FrbWrapper<crate::api::storage::RefusalCode> {
                 self.into()
             }
         }
@@ -24847,9 +24885,22 @@ crate::api::bmc::RedfishFailure::Closed => { 12 }
                 impl SseEncode for crate::api::storage::Refusal {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<u16>::sse_encode(self.status, serializer);
-<String>::sse_encode(self.error, serializer);
+<crate::api::storage::RefusalCode>::sse_encode(self.error, serializer);
 <Option<String>>::sse_encode(self.device, serializer);
 <Option<String>>::sse_encode(self.why, serializer);}
+                }
+                
+                impl SseEncode for crate::api::storage::RefusalCode {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(match self {crate::api::storage::RefusalCode::InUse => { 0 }
+crate::api::storage::RefusalCode::SystemMount => { 1 }
+crate::api::storage::RefusalCode::NotMounted => { 2 }
+crate::api::storage::RefusalCode::Mounted => { 3 }
+crate::api::storage::RefusalCode::NotFound => { 4 }
+crate::api::storage::RefusalCode::NotRemovable => { 5 }
+crate::api::storage::RefusalCode::NotGrowable => { 6 }
+crate::api::storage::RefusalCode::Overlapping => { 7 }
+ _ => { unimplemented!(""); }}, serializer);}
                 }
                 
                 impl SseEncode for crate::api::remote_desktop::RemoteDesktopBridgeError {
@@ -26673,14 +26724,14 @@ crate::api::virt_libvirt::VirtResourceOp::NetDelete{name} => { <i32>::sse_encode
 
 // Section: imports
 
-use crate::api::virt::*;
+use crate::api::ssh_crypto::*;
+use crate::api::pve::*;
+use crate::api::bmc::*;
+use crate::api::control_master::*;
 use crate::api::mosh::*;
 use crate::api::agent_pipe::*;
-use crate::api::bmc::*;
-use crate::api::ssh_crypto::*;
-use crate::api::control_master::*;
 use crate::api::remote_desktop::*;
-use crate::api::pve::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::virt::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
 
@@ -26847,14 +26898,14 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 
 // Section: imports
 
-use crate::api::virt::*;
+use crate::api::ssh_crypto::*;
+use crate::api::pve::*;
+use crate::api::bmc::*;
+use crate::api::control_master::*;
 use crate::api::mosh::*;
 use crate::api::agent_pipe::*;
-use crate::api::bmc::*;
-use crate::api::ssh_crypto::*;
-use crate::api::control_master::*;
 use crate::api::remote_desktop::*;
-use crate::api::pve::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::virt::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
                 use flutter_rust_bridge::for_generated::wasm_bindgen;

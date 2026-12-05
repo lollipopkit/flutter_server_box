@@ -916,7 +916,7 @@ class _FixedServerNotifier extends ServerNotifier {
   void dropSession() => state = state.copyWith(client: null);
 
   @override
-  Future<SSHClient> ensureShellClient({VoidCallback? onDial}) {
+  Future<SSHClient> ensureShellClient({VoidCallback? onSshDial}) {
     shellDials++;
     if (_serverState.client case final client?) return Future.value(client);
     return Future.error(const SocketException('sshd is down'));

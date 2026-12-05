@@ -12,15 +12,17 @@ const _extendedStatusInterval = Duration(minutes: 5);
 /// What the SSH and local paths share: the script installed on the machine,
 /// the extended output cached between polls, and turning both into a status.
 mixin _ScriptStatus on _ServerCore {
-  /// Whether the generated script has been written to this server since the
-  /// last time it was reachable.
+  /// The platform the generated script was last written to this server for,
+  /// since the last time it was reachable; null when it is not there.
   ///
   /// Not persisted: the script carries the app's build number, and a relaunch
   /// is exactly when it may need rewriting. Cleared whenever the server drops
   /// out, which is what covers a machine that rebooted and took `/tmp` with
   /// it — the script is gone and nothing else would notice, since a monitor
   /// server's status never reads it.
-  bool _scriptWritten = false;
+  SystemType? _scriptSystem;
+
+  bool get _scriptWritten => _scriptSystem != null;
 
   /// Last [ShellFunc.statusExt] output, appended to every status refresh's raw
   /// output so its segments don't blank out on the polls in between — see
@@ -41,7 +43,7 @@ mixin _ScriptStatus on _ServerCore {
   /// extended output, for when it may have come from another script or
   /// another machine.
   void _forgetInstalledScript({required bool extended}) {
-    _scriptWritten = false;
+    _scriptSystem = null;
     if (!extended) return;
     _extendedRaw = '';
     _extendedFetchedAt = null;

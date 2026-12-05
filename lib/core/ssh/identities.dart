@@ -291,6 +291,7 @@ Map<String, String> resolvePrivateKeys(
           : SSHErr(
               type: SSHErrType.noPrivateKey,
               message: l10n.privateKeyFileUnreadable(expanded, '$e'),
+              cause: e,
             );
       if (keyPaths.length == 1) {
         throw error;
@@ -340,6 +341,7 @@ Future<Map<String, String>> resolvePrivateKeysAsync(
           : SSHErr(
               type: SSHErrType.noPrivateKey,
               message: l10n.privateKeyFileUnreadable(expanded, '$e'),
+              cause: e,
             );
       if (keyPaths.length == 1) {
         throw error;

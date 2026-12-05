@@ -291,13 +291,18 @@ pub async fn act(req: HttpRequest, body: web::types::Json<ActBody>, state: Arc<A
     };
     // Decided on what the machine has now, not on what a page saw.
     let Some(v) = read_view(&state).await else { return Ok(super::respond::error_u16(502, "unreadable")) };
-    if let Err(r) = st::check(&v, &action) {
-        let status = ntex::http::StatusCode::from_u16(r.status).unwrap_or(ntex::http::StatusCode::BAD_REQUEST);
-        let body = match (&r.device, &r.why) {
-            (Some(device), Some(why)) => json!({ "error": r.error, "device": device, "why": why }),
-            _ => json!({ "error": r.error }),
+    if let Err(err) = st::check(&v, &action) {
+        return match err {
+            st::CheckError::Invalid(e) => Ok(super::respond::error_u16(400, e.code())),
+            st::CheckError::Refused(r) => {
+                let status = ntex::http::StatusCode::from_u16(r.status).unwrap_or(ntex::http::StatusCode::BAD_REQUEST);
+                let body = match (&r.device, &r.why) {
+                    (Some(device), Some(why)) => json!({ "error": r.error, "device": device, "why": why }),
+                    _ => json!({ "error": r.error }),
+                };
+                Ok(HttpResponse::builder(status).json(&body))
+            }
         };
-        return Ok(HttpResponse::builder(status).json(&body));
     }
     let password = sudo_password.unwrap_or_default();
     let tried = super::machine::as_root("true", Some(&password).filter(|p| !p.is_empty()).map(String::as_str), &state.remote_access.exec).await;

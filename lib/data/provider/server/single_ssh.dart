@@ -5,6 +5,11 @@ mixin _SshStatus on _ScriptStatus {
   PersistentShell? _persistentShell;
   bool _usePersistentShellForStatus = true;
 
+  /// Whether the platform was detected over the current client. Per client,
+  /// apart from [_scriptSystem]: `ensureScriptExec` may write the script
+  /// before any poll has detected what the machine runs.
+  bool _systemDetected = false;
+
   /// The failure ritual every SSH branch repeated: count the attempt against
   /// the retry limiter, record the error on the status, drop to `failed`, and
   /// mark the terminal session dead. Nine copies of it made the actual control
@@ -69,13 +74,24 @@ mixin _SshStatus on _ScriptStatus {
     final spi = state.spi;
     if (!_beginRefresh(spi)) return;
 
-    if (state.conn < ServerConn.connecting || (state.client?.isClosed ?? true)) {
+    if (state.client?.isClosed ?? true) {
       updateConnection(ServerConn.connecting);
       if (!await _connectSsh(spi, interactive: interactive, operation: operation)) return;
       updateConnection(ServerConn.connected);
       TermSessionManager.updateStatus(_statusSessionId, TermSessionStatus.connected);
-      if (!await _installScriptSsh(spi, operation: operation)) return;
+    } else if (!TermSessionManager.contains(_statusSessionId)) {
+      TermSessionManager.add(
+        id: _statusSessionId,
+        title: spi.name,
+        subtitle: spi.displayAddr,
+        serverId: spi.id,
+        startTimeMs: DateTime.now().millisecondsSinceEpoch,
+        disconnect: () => _disconnectStatusSession(spi.id),
+        status: TermSessionStatus.connected,
+        hasTerminal: false,
+      );
     }
+    if (!await _prepareScriptSsh(spi, operation: operation)) return;
 
     // Keep finished status to prevent UI from refreshing to loading state
     if (state.conn != ServerConn.finished) {
@@ -91,6 +107,12 @@ mixin _SshStatus on _ScriptStatus {
     if (!_isRefreshCurrent(operation, spi)) return;
     // A successful refresh leaves the connection ready for the next poll.
     updateConnection(ServerConn.finished);
+    TermSessionManager.updateStatus(
+      _statusSessionId,
+      TermSessionStatus.connected,
+      title: spi.name,
+      subtitle: spi.displayAddr,
+    );
     // Reset retries only after status preparation succeeds.
     TryLimiter.reset(spi.id);
   }
@@ -118,7 +140,7 @@ mixin _SshStatus on _ScriptStatus {
     final startedAt = DateTime.now();
     final elapsed = Stopwatch()..start();
     try {
-      final client = await genClient(
+      final client = await _sshClientFactory(
         spi,
         timeout: _timeout,
         onKeyboardInteractive: (server, request) {
@@ -176,7 +198,7 @@ mixin _SshStatus on _ScriptStatus {
       _setFailedState(
         _copyStatus(
           state.status,
-          err: SSHErr(type: errType, message: e.toString()),
+          err: SSHErr(type: errType, message: e.toString(), cause: e),
           setErr: true,
         ),
         closeClient: true,
@@ -211,18 +233,20 @@ mixin _SshStatus on _ScriptStatus {
     }
   }
 
-  /// Detects the system, writes the status script and the custom commands.
+  /// Detects the system once per client, then writes the status script and
+  /// the custom commands unless they are already there for that system.
   /// False when the refresh stops here.
-  Future<bool> _installScriptSsh(Spi spi, {required int operation}) async {
+  Future<bool> _prepareScriptSsh(Spi spi, {required int operation}) async {
     try {
-        // Detect system type
-        final detectedSystemType = await SystemDetector.detect(
-          state.client!,
-          spi,
-        );
-        if (!_isRefreshCurrent(operation, spi)) return false;
-        final newStatus = _copyStatus(state.status, system: detectedSystemType);
-        updateStatus(newStatus);
+        final client = state.client!;
+        if (!_systemDetected) {
+          final detected = await SystemDetector.detect(client, spi);
+          if (!_isRefreshCurrent(operation, spi) || !identical(state.client, client)) return false;
+          updateStatus(_copyStatus(state.status, system: detected));
+          _systemDetected = true;
+        }
+        final detectedSystemType = state.status.system;
+        if (_scriptSystem == detectedSystemType) return true;
 
         Loggers.app.info(
           'Writing script for ${spi.name} (${detectedSystemType.name})',
@@ -235,7 +259,7 @@ mixin _SshStatus on _ScriptStatus {
           ),
           systemType: detectedSystemType,
         );
-        final writeScriptResult = await SshExec(state.client!).run(
+        final writeScriptResult = await SshExec(client).run(
           ShellFuncManager.getInstallShellCmd(
             spi.id,
             systemType: detectedSystemType,
@@ -285,7 +309,7 @@ mixin _SshStatus on _ScriptStatus {
           throw CommandFailed('script installation', writeScriptResult);
         } else {
           Loggers.app.info('Script written successfully for ${spi.name}');
-          _scriptWritten = true;
+          _scriptSystem = detectedSystemType;
         }
       return true;
     } on SSHAuthAbortError catch (e) {
@@ -405,7 +429,7 @@ mixin _SshStatus on _ScriptStatus {
       updateStatus(
         _copyStatus(
           state.status,
-          err: SSHErr(type: SSHErrType.getStatus, message: e.toString()),
+          err: SSHErr(type: SSHErrType.getStatus, message: e.toString(), cause: e),
           setErr: true,
         ),
       );
