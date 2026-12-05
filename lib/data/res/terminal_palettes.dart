@@ -137,7 +137,9 @@ const _catppuccinLatte = TerminalTheme(
 const _solarizedDark = TerminalTheme(
   cursor: Color(0xFF839496),
   selectionCursor: TerminalPaletteDefaults.selectionCursor,
-  selection: Color(0xFF073642),
+  // Solarized Blue at 35% alpha: base02 (#073642) blended over base03 (#002B36)
+  // drops to ~1.07:1 contrast once xterm paints selection over glyphs.
+  selection: Color(0x59268BD2),
   foreground: Color(0xFF839496),
   background: Color(0xFF002B36),
   black: Color(0xFF073642),
@@ -165,7 +167,9 @@ const _solarizedDark = TerminalTheme(
 const _solarizedLight = TerminalTheme(
   cursor: Color(0xFF657B83),
   selectionCursor: TerminalPaletteDefaults.selectionCursor,
-  selection: Color(0xFFEEE8D5),
+  // Solarized Blue at 35% alpha: base2 (#EEE8D5) blended over base3 (#FDF6E3)
+  // drops to ~1.06:1 contrast once xterm paints selection over glyphs.
+  selection: Color(0x59268BD2),
   foreground: Color(0xFF657B83),
   background: Color(0xFFFDF6E3),
   black: Color(0xFF073642),

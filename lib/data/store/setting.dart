@@ -15,6 +15,8 @@ import 'package:server_box/data/model/server/server_sort.dart';
 import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/model/terminal/virtual_key.dart';
 import 'package:server_box/data/res/default.dart';
+import 'package:server_box/data/res/terminal_palettes.dart'
+    show TerminalPalettes;
 import 'package:server_box/data/store/field_prop.dart';
 
 /// The virtual-key lists, read as names and nothing else.
@@ -723,7 +725,7 @@ class SettingStore extends SqliteStore with ThemeSettings {
   /// Unknown ids fall back to the built-in ServerBox palette at use time.
   late final termPaletteLightId = propertyDefault(
     'termPaletteLightId',
-    'serverbox',
+    TerminalPalettes.serverBoxId,
   );
 
   /// The selected terminal palette id for dark terminal appearance.
@@ -731,7 +733,7 @@ class SettingStore extends SqliteStore with ThemeSettings {
   /// Unknown ids fall back to the built-in ServerBox palette at use time.
   late final termPaletteDarkId = propertyDefault(
     'termPaletteDarkId',
-    'serverbox',
+    TerminalPalettes.serverBoxId,
   );
 
   /// When true and the terminal's light/dark mode matches the app's, paint

@@ -11,7 +11,6 @@ import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/app/terminal_shell.dart';
 import 'package:server_box/data/provider/virtual_keyboard.dart';
 import 'package:server_box/data/res/terminal.dart';
-import 'package:server_box/data/res/terminal_palettes.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/virtual_key_support.dart';
@@ -19,6 +18,7 @@ import 'package:server_box/view/page/ssh/present_server.dart';
 import 'package:server_box/view/page/ssh/widget/mosh_status_banner.dart';
 import 'package:server_box/view/page/ssh/widget/virtual_key_semantics.dart';
 import 'package:server_box/view/widget/float_shell.dart';
+import 'package:server_box/view/widget/terminal_look_scope.dart';
 import 'package:xterm/core.dart';
 import 'package:xterm/ui.dart' hide TerminalThemes;
 
@@ -92,18 +92,12 @@ class _FloatTerminalState extends ConsumerState<_FloatTerminal> {
     super.dispose();
   }
 
-  late final _paletteListenable = TerminalPalettes.listenableOf(Stores.setting);
-
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: _paletteListenable,
-      builder: (context, _) {
-        final isDark = TerminalLook.isDark(context);
-        final theme = TerminalLook.themeOf(context);
-
+    return TerminalLookScope(
+      builder: (context, look) {
         return ColoredBox(
-          color: TerminalLook.backgroundOf(context, theme),
+          color: look.opaqueBackground,
           child: Column(
             children: [
               Expanded(
@@ -117,12 +111,10 @@ class _FloatTerminalState extends ConsumerState<_FloatTerminal> {
                         controller: _controller,
                         focusNode: _focusNode,
                         textStyle: TerminalLook.styleOf(context),
-                        theme: theme,
+                        theme: look.theme,
                         backgroundOpacity: 0,
                         keyboardType: TextInputType.text,
-                        keyboardAppearance: isDark
-                            ? Brightness.dark
-                            : Brightness.light,
+                        keyboardAppearance: look.brightness,
                         deleteDetection: isMobile,
                         // The same convention the tab keeps: copy what is selected,
                         // and paste when nothing is.
@@ -150,7 +142,7 @@ class _FloatTerminalState extends ConsumerState<_FloatTerminal> {
                   ],
                 ),
               ),
-              if (isMobile) _buildKeys(),
+              if (isMobile) _buildKeys(look.isDark),
             ],
           ),
         );
@@ -214,7 +206,7 @@ extension _Widgets on _FloatTerminalState {
   /// One row that scrolls sideways, rather than the tab's grid of seven per
   /// row: this window is as wide as it was dragged to, and a row that reflowed
   /// as it was resized would move every key under the thumb reaching for one.
-  Widget _buildKeys() {
+  Widget _buildKeys(bool isDark) {
     return Consumer(
       builder: (context, ref, _) {
         final state = ref.watch(virtualKeyboardProvider);
@@ -227,7 +219,6 @@ extension _Widgets on _FloatTerminalState {
         final keys = _keys;
         if (keys.isEmpty) return const SizedBox.shrink();
 
-        final isDark = TerminalLook.isDark(context);
         return SizedBox(
           height: _keyRowHeight,
           child: ListView.builder(

@@ -12,10 +12,9 @@ import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/terminal.dart';
-import 'package:server_box/data/res/terminal_palettes.dart';
-import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
+import 'package:server_box/view/widget/terminal_look_scope.dart';
 import 'package:xterm/ui.dart' hide TerminalThemes;
 
 /// Runs [snippet] on [spi] in a terminal, without leaving the page.
@@ -294,8 +293,6 @@ class _SnippetRunViewState extends State<_SnippetRunView> {
     widget.running.value = false;
   }
 
-  late final _paletteListenable = TerminalPalettes.listenableOf(Stores.setting);
-
   @override
   Widget build(BuildContext context) {
     final media = context.mediaQuery;
@@ -304,12 +301,8 @@ class _SnippetRunViewState extends State<_SnippetRunView> {
     final width = (media.size.width * .9).clamp(0.0, 520.0);
     final height = (media.size.height * .5).clamp(0.0, 380.0);
 
-    return ListenableBuilder(
-      listenable: _paletteListenable,
-      builder: (context, _) {
-        final isDark = TerminalLook.isDark(context);
-        final theme = TerminalLook.themeOf(context);
-
+    return TerminalLookScope(
+      builder: (context, look) {
         return SizedBox(
           width: widget.expand ? null : width,
           height: widget.expand ? null : height,
@@ -319,7 +312,7 @@ class _SnippetRunViewState extends State<_SnippetRunView> {
             // colour behind it.
             borderRadius: BorderRadius.circular(widget.expand ? 0 : 7),
             child: ColoredBox(
-              color: TerminalLook.backgroundOf(context, theme),
+              color: look.opaqueBackground,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
                 child: TerminalView(
@@ -327,11 +320,10 @@ class _SnippetRunViewState extends State<_SnippetRunView> {
                   controller: _controller,
                   focusNode: _focusNode,
                   textStyle: TerminalLook.styleOf(context),
-                  theme: theme,
+                  theme: look.theme,
                   backgroundOpacity: 0,
                   keyboardType: TextInputType.text,
-                  keyboardAppearance:
-                      isDark ? Brightness.dark : Brightness.light,
+                  keyboardAppearance: look.brightness,
                   deleteDetection: isMobile,
                   autofocus: false,
                   hideScrollBar: false,

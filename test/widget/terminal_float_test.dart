@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/data/model/app/float_shell.dart';
+import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/provider/ai/agent_shell.dart';
 import 'package:server_box/data/provider/app/terminal_shell.dart';
 import 'package:server_box/data/store/setting.dart';
@@ -14,6 +16,7 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/floating_panels.dart';
 import 'package:server_box/view/page/ssh/float.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
+import 'package:server_box/view/page/ssh/widget/mosh_status_banner.dart';
 import 'package:xterm/ui.dart';
 
 import '../helpers/fake_shell.dart';
@@ -265,5 +268,82 @@ void main() {
         FloatShellMode.expanded,
       );
     });
+
+    testWidgets(
+      'MoshStatusBanner follows terminal brightness and background stays '
+      'opaque when app scaffold is transparent',
+      (tester) async {
+        const darkSurface = Color(0xFF1A1C20);
+        tester.view.physicalSize = const Size(1200, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        Stores.setting.termTheme.put(TerminalThemeMode.light);
+
+        final session = TerminalSession(
+          source: const LocalSource(),
+          backend: FakeShellBackend(),
+        );
+        session.moshLinkStatus.value = const MoshLinkStatus(
+          connected: false,
+          lastContactMs: 10000,
+        );
+        final it = container();
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: it,
+            child: MaterialApp(
+              theme: ThemeData(
+                colorScheme: ColorScheme.fromSeed(
+                  seedColor: Colors.blue,
+                  brightness: Brightness.dark,
+                ).copyWith(surface: darkSurface),
+                scaffoldBackgroundColor: Colors.transparent,
+              ),
+              localizationsDelegates: app_locale.appLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              builder: ResponsivePoints.builder,
+              home: Builder(
+                builder: (context) {
+                  app_locale.l10n = AppLocalizations.of(context)!;
+                  return Scaffold(
+                    body: LayoutBuilder(
+                      builder: (_, cons) => Stack(
+                        fit: StackFit.expand,
+                        children: [TerminalFloatingShell(area: cons.biggest)],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        it.read(terminalShellProvider.notifier).float(session, title: 'shell');
+        await settle(tester);
+
+        // Banner inside a light-pinned terminal in a dark app must see light theme.
+        final bannerCtx = tester.element(find.byType(MoshStatusBanner));
+        expect(Theme.of(bannerCtx).brightness, Brightness.light);
+
+        // Switch to followApp + termFollowAppBg with transparent scaffold:
+        // float terminal background must fall back to opaque surface.
+        Stores.setting.termTheme.put(TerminalThemeMode.followApp);
+        Stores.setting.termFollowAppBg.put(true);
+        await tester.pump();
+
+        expect(Theme.of(bannerCtx).brightness, Brightness.dark);
+        final box = tester.widget<ColoredBox>(
+          find
+              .ancestor(
+                of: find.byType(TerminalView),
+                matching: find.byType(ColoredBox),
+              )
+              .first,
+        );
+        expect(box.color, darkSurface);
+      },
+    );
   });
 }

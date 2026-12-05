@@ -389,6 +389,9 @@ void main() {
     final prefs = (await call('app_settings'))['structuredContent'] as Map;
     expect(prefs['editorSoftWrap'], true);
     expect(prefs['termTheme'], 'followApp');
+    expect(prefs['termPaletteLightId'], 'serverbox');
+    expect(prefs['termPaletteDarkId'], 'serverbox');
+    expect(prefs['termFollowAppBg'], false);
     expect(
       (await call('app_setting_set', {
         'key': 'termTheme',
@@ -404,9 +407,46 @@ void main() {
       true,
     );
     expect(
-      ((await call('app_settings'))['structuredContent'] as Map)['termTheme'],
-      'dark',
+      (await call('app_setting_set', {
+        'key': 'termPaletteLightId',
+        'value': 'solarized',
+      }))['isError'],
+      false,
     );
+    expect(
+      (await call('app_setting_set', {
+        'key': 'termPaletteDarkId',
+        'value': 'catppuccin',
+      }))['isError'],
+      false,
+    );
+    expect(
+      (await call('app_setting_set', {
+        'key': 'termPaletteDarkId',
+        'value': 'nonexistent',
+      }))['isError'],
+      true,
+    );
+    expect(
+      (await call('app_setting_set', {
+        'key': 'termFollowAppBg',
+        'value': true,
+      }))['isError'],
+      false,
+    );
+    expect(
+      (await call('app_setting_set', {
+        'key': 'termFollowAppBg',
+        'value': 'yes',
+      }))['isError'],
+      true,
+    );
+    final updatedPrefs =
+        (await call('app_settings'))['structuredContent'] as Map;
+    expect(updatedPrefs['termTheme'], 'dark');
+    expect(updatedPrefs['termPaletteLightId'], 'solarized');
+    expect(updatedPrefs['termPaletteDarkId'], 'catppuccin');
+    expect(updatedPrefs['termFollowAppBg'], true);
     expect(
       (await call('app_setting_set', {
         'key': 'agentLocalExec',

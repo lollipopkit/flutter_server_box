@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/res/terminal.dart';
+import 'package:server_box/view/widget/terminal_look_scope.dart';
 import 'package:xterm/xterm.dart';
 
 /// A benchmark's output, rendered by a terminal.
@@ -91,18 +92,24 @@ class _BenchmarkLogViewState extends State<BenchmarkLogView> {
       height: widget.height,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(7),
-        child: TerminalView(
-          _terminal,
-          controller: _controller,
-          theme: TerminalLook.themeOf(context),
-          textStyle: TerminalLook.styleOf(context),
-          padding: const EdgeInsets.all(8),
-          // Nothing here types: this is a transcript of a run happening on
-          // another machine, and there is no channel to send a keystroke down.
-          readOnly: true,
-          cursorBlink: false,
-          autofocus: false,
-          autoResize: true,
+        child: TerminalLookScope(
+          builder: (context, look) => ColoredBox(
+            color: look.opaqueBackground,
+            child: TerminalView(
+              _terminal,
+              controller: _controller,
+              theme: look.theme,
+              backgroundOpacity: 0,
+              textStyle: TerminalLook.styleOf(context),
+              padding: const EdgeInsets.all(8),
+              // Nothing here types: this is a transcript of a run happening on
+              // another machine, and there is no channel to send a keystroke down.
+              readOnly: true,
+              cursorBlink: false,
+              autofocus: false,
+              autoResize: true,
+            ),
+          ),
         ),
       ),
     );

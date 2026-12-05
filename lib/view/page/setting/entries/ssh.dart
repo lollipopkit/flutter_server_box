@@ -290,7 +290,6 @@ extension SshSettingEntries on AppSettingsHost {
           if (selected != null) {
             setting.termTheme.put(selected);
             setStateSafe(() {});
-            _refreshApp();
           }
         },
       ),
@@ -304,10 +303,7 @@ extension SshSettingEntries on AppSettingsHost {
       () => ListTile(
         leading: const Icon(Icons.layers_outlined),
         title: TipText(label, l10n.termFollowAppBgTip),
-        trailing: StoreSwitch(
-          prop: setting.termFollowAppBg,
-          callback: (_) => _refreshApp(),
-        ),
+        trailing: StoreSwitch(prop: setting.termFollowAppBg),
       ),
       keywords: l10n.termFollowAppBgTip,
     );
@@ -390,7 +386,7 @@ extension SshSettingEntries on AppSettingsHost {
                 trailing: current == palette.id ? const Icon(Icons.check) : null,
                 onTap: () {
                   idProp.put(palette.id);
-                  _refreshApp(closeDialog: true);
+                  if (mounted) context.popSheet();
                 },
               ),
           ],
