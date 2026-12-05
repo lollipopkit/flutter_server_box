@@ -3,6 +3,7 @@ use crate::api::server::AppState;
 use crate::utils::lock::LockExt;
 use crate::{core::config::{Config, PushConfig}, utils::error::Result};
 use futures::StreamExt;
+use crate::utils::http::Clients;
 use reqwest::Client;
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
@@ -17,30 +18,16 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 const MAX_CONCURRENT_PUSHES: usize = 4;
 
-fn http_client() -> &'static Client {
-    static CLIENT: OnceLock<Client> = OnceLock::new();
+fn http_client() -> &'static Clients {
+    static CLIENT: OnceLock<Clients> = OnceLock::new();
     CLIENT.get_or_init(|| {
-        // reqwest is built without a crypto provider of its own, so the one
-        // the rest of the agent uses has to be the process default before it
-        // builds a TLS config — otherwise the first HTTPS push panics inside
-        // rustls rather than failing as a push error. `ring`, matching the
-        // server side (`api/server.rs`); the alternative is pulling
-        // aws-lc-rs in beside it for this one client.
-        //
-        // `install_default` answers Err only when one is already installed,
-        // which is the correct outcome here and is what a second call in a
-        // test process does.
-        let _ = rustls::crypto::ring::default_provider().install_default();
-
-        let builder = Client::builder()
-            .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(REQUEST_TIMEOUT)
-            .pool_idle_timeout(Duration::from_secs(60));
-        #[cfg(test)]
-        let builder = builder.no_proxy();
-        builder
-            .build()
-            .expect("valid push HTTP client configuration")
+        Clients::build(|| {
+            Client::builder()
+                .connect_timeout(CONNECT_TIMEOUT)
+                .timeout(REQUEST_TIMEOUT)
+                .pool_idle_timeout(Duration::from_secs(60))
+        })
+        .expect("valid push HTTP client configuration")
     })
 }
 

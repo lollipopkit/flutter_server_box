@@ -6,6 +6,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use crate::utils::http::Clients;
 use futures::StreamExt;
 use reqwest::{Method, StatusCode};
 use tokio::io::AsyncWriteExt;
@@ -129,10 +130,10 @@ pub fn same_origin(a: &Url, b: &Url) -> bool {
 }
 
 pub struct Dav {
-    client: reqwest::Client,
+    client: Clients,
     /// For a PUT: no read timeout, which would count the upload itself (the
     /// server answers once the body is in); [`upload_timeout`] bounds it.
-    uploads: reqwest::Client,
+    uploads: Clients,
     folder: Url,
     username: String,
     password: Option<Zeroizing<String>>,
@@ -140,19 +141,17 @@ pub struct Dav {
 
 /// One client for every folder: its connections are kept between a check's
 /// requests and the next check's.
-fn client() -> &'static reqwest::Client {
-    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    CLIENT.get_or_init(|| builder().read_timeout(Duration::from_secs(120)).build().expect("a valid HTTP client"))
+fn client() -> &'static Clients {
+    static CLIENT: std::sync::OnceLock<Clients> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| Clients::build(|| builder().read_timeout(Duration::from_secs(120))).expect("a valid HTTP client"))
 }
 
-fn upload_client() -> &'static reqwest::Client {
-    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    CLIENT.get_or_init(|| builder().build().expect("a valid HTTP client"))
+fn upload_client() -> &'static Clients {
+    static CLIENT: std::sync::OnceLock<Clients> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| Clients::build(builder).expect("a valid HTTP client"))
 }
 
 fn builder() -> reqwest::ClientBuilder {
-    // reqwest is built without a crypto provider; the monitor's is ring.
-    let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(Duration::from_secs(20))
 }
 
@@ -191,7 +190,7 @@ impl Dav {
     }
 
     fn request(&self, method: Method, url: Url) -> reqwest::RequestBuilder {
-        self.authorized(self.client.request(method, url))
+        self.authorized(self.client.for_url(&url).request(method, url))
     }
 
     fn authorized(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
@@ -285,7 +284,10 @@ impl Dav {
     async fn put(&self, name: &str, body: reqwest::Body, len: u64) -> Result<(), DavError> {
         let part = format!("{name}.part");
         let req = self
-            .authorized(self.uploads.request(Method::PUT, self.file(&part)?))
+            .authorized({
+                let url = self.file(&part)?;
+                self.uploads.for_url(&url).request(Method::PUT, url)
+            })
             .timeout(upload_timeout(len))
             .header("Content-Length", len)
             .body(body);

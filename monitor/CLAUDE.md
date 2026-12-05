@@ -79,5 +79,5 @@ cargo sqlx migrate run / cargo sqlx prepare # migrations; offline query cache in
 - Test machines: `--profile monitor-test` (no fat LTO, incremental). Shipped: `--profile release-monitor` (`lto = "fat"`, `codegen-units = 1`).
 - **`monitor/Dockerfile` builds outside the workspace** and passes profile settings as `CARGO_PROFILE_RELEASE_*`: anything added to a workspace profile must be repeated there. `nix/package.nix` builds inside it.
 - Agent mode depends on `packages/fl_pi_llm` by path: CI, the Dockerfile and the release check out that submodule.
-- **`ring` is the preferred crypto implementation** (2026-11-18: aws-lc-sys is allowed when a dependency brings it — musl static builds pay cmake for it); `monitoring::push::http_client` installs ring before reqwest, since two rustls providers cannot both be the process default.
+- **`ring` is the preferred crypto implementation** (2026-11-18: aws-lc-sys is allowed when a dependency brings it — musl static builds pay cmake for it); `utils::http::install_crypto` installs ring before reqwest, since two rustls providers cannot both be the process default. An HTTP client is a `utils::http::Clients`: the address picks between a loopback one without the proxy and the rest.
 - `install.sh install` (systemd user service; OpenRC with sudo; `--system` for root; `SBM_INSTALL_PKG=<path>` for an unreleased build).
