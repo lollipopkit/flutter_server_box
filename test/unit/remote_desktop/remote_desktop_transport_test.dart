@@ -105,11 +105,9 @@ void main() {
     // The session dials the loopback the Rust client connects to, so the
     // client has to be loaded before there is anything to observe.
     await initRustLibForTest();
-    await getIt.reset();
   });
 
   tearDownAll(() async {
-    await getIt.reset();
     await closeTestDb();
     await tempDir.delete(recursive: true);
   });
