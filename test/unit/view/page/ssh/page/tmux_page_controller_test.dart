@@ -12,7 +12,11 @@ import 'package:server_box/view/page/ssh/page/tmux_page_controller.dart';
 import 'package:server_box/view/page/ssh/widget/tmux_session_picker_sheet.dart';
 import 'package:test/test.dart';
 
+import '../../../../../helpers/rust_lib_helper.dart';
+
 void main() {
+  setUpAll(() => initRustLibForTest());
+
   final source = ServerSource(
     Spi(
       id: 'srv-1',
