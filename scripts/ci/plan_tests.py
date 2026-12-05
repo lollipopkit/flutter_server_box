@@ -140,7 +140,7 @@ def dart_packages(directory: str) -> set[str]:
 def plan_dart(changed: str | None, timings_file: str | None) -> dict:
     tests = [
         t for t in git_files("test/*_test.dart")
-        if not t.startswith("test/e2e/") and not t.endswith("_e2e_test.dart")
+        if not t.startswith("test/e2e/")
     ]
     selected, reason = select_dart(tests, changed_paths(changed))
     timings = {}
