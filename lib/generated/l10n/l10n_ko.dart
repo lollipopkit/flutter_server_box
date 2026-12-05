@@ -5223,6 +5223,26 @@ class AppLocalizationsKo extends AppLocalizations {
       '글꼴 파일을 선택하지 않으면 터미널은 시스템 고정폭 글꼴을 사용하고, 없는 글리프는 CJK 및 emoji 글리프가 포함된 글꼴로 표시합니다.';
 
   @override
+  String get termPalette => 'Palette';
+
+  @override
+  String get termPaletteLight => 'Light palette';
+
+  @override
+  String get termPaletteDark => 'Dark palette';
+
+  @override
+  String get termPaletteTip =>
+      'Terminal text, background, and 16 ANSI colors. Theme packages (.fsbt) do not change terminal colors.';
+
+  @override
+  String get termFollowAppBg => 'Follow app theme background';
+
+  @override
+  String get termFollowAppBgTip =>
+      'Use the app theme\'s background color instead of the palette\'s when both use the same light or dark mode.';
+
+  @override
   String get netSpeed => '네트워크 속도';
 
   @override

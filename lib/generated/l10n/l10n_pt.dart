@@ -5522,6 +5522,26 @@ class AppLocalizationsPt extends AppLocalizations {
       'Sem um arquivo de fonte selecionado, o terminal usa a fonte monoespaçada do sistema e, para os glifos ausentes, fontes com glifos CJK e emoji.';
 
   @override
+  String get termPalette => 'Palette';
+
+  @override
+  String get termPaletteLight => 'Light palette';
+
+  @override
+  String get termPaletteDark => 'Dark palette';
+
+  @override
+  String get termPaletteTip =>
+      'Terminal text, background, and 16 ANSI colors. Theme packages (.fsbt) do not change terminal colors.';
+
+  @override
+  String get termFollowAppBg => 'Follow app theme background';
+
+  @override
+  String get termFollowAppBgTip =>
+      'Use the app theme\'s background color instead of the palette\'s when both use the same light or dark mode.';
+
+  @override
   String get netSpeed => 'Velocidade de rede';
 
   @override

@@ -18,6 +18,7 @@ import 'package:server_box/view/page/ssh/present_server.dart';
 import 'package:server_box/view/page/ssh/widget/mosh_status_banner.dart';
 import 'package:server_box/view/page/ssh/widget/virtual_key_semantics.dart';
 import 'package:server_box/view/widget/float_shell.dart';
+import 'package:server_box/view/widget/terminal_look_scope.dart';
 import 'package:xterm/core.dart';
 import 'package:xterm/ui.dart' hide TerminalThemes;
 
@@ -93,59 +94,59 @@ class _FloatTerminalState extends ConsumerState<_FloatTerminal> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = TerminalLook.isDark(context);
-    final theme = TerminalLook.themeOf(context);
-
-    return ColoredBox(
-      color: theme.background,
-      child: Column(
-        children: [
-          Expanded(
-            child: Stack(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 7),
-                  child: TerminalView(
-                    _terminal,
-                    key: _termKey,
-                    controller: _controller,
-                    focusNode: _focusNode,
-                    textStyle: TerminalLook.styleOf(context),
-                    theme: theme,
-                    backgroundOpacity: 0,
-                    keyboardType: TextInputType.text,
-                    keyboardAppearance: isDark
-                        ? Brightness.dark
-                        : Brightness.light,
-                    deleteDetection: isMobile,
-                    // The same convention the tab keeps: copy what is selected,
-                    // and paste when nothing is.
-                    onSecondaryTapUp: (_, _) => unawaited(_clipboardAction()),
-                    onCopied: _onCopied,
-                    onCopyFailed: (e, s) =>
-                        context.showErrSheet(e, s, libL10n.copy),
-                    onSelectAll: () =>
-                        _termKey.currentState?.renderTerminal.selectAll(),
-                    autofocus: false,
-                    hideScrollBar: false,
-                    predictionOverlay: widget.session.predictionOverlay,
-                  ),
+    return TerminalLookScope(
+      builder: (context, look) {
+        return ColoredBox(
+          color: look.opaqueBackground,
+          child: Column(
+            children: [
+              Expanded(
+                child: Stack(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 7),
+                      child: TerminalView(
+                        _terminal,
+                        key: _termKey,
+                        controller: _controller,
+                        focusNode: _focusNode,
+                        textStyle: TerminalLook.styleOf(context),
+                        theme: look.theme,
+                        backgroundOpacity: 0,
+                        keyboardType: TextInputType.text,
+                        keyboardAppearance: look.brightness,
+                        deleteDetection: isMobile,
+                        // The same convention the tab keeps: copy what is selected,
+                        // and paste when nothing is.
+                        onSecondaryTapUp: (_, _) =>
+                            unawaited(_clipboardAction()),
+                        onCopied: _onCopied,
+                        onCopyFailed: (e, s) =>
+                            context.showErrSheet(e, s, libL10n.copy),
+                        onSelectAll: () =>
+                            _termKey.currentState?.renderTerminal.selectAll(),
+                        autofocus: false,
+                        hideScrollBar: false,
+                        predictionOverlay: widget.session.predictionOverlay,
+                      ),
+                    ),
+                    Positioned(
+                      top: 6,
+                      left: 8,
+                      right: 8,
+                      child: MoshStatusBanner(
+                        linkStatus: widget.session.moshLinkStatus,
+                        onRebind: () => widget.session.moshSession?.rebind(),
+                      ),
+                    ),
+                  ],
                 ),
-                Positioned(
-                  top: 6,
-                  left: 8,
-                  right: 8,
-                  child: MoshStatusBanner(
-                    linkStatus: widget.session.moshLinkStatus,
-                    onRebind: () => widget.session.moshSession?.rebind(),
-                  ),
-                ),
-              ],
-            ),
+              ),
+              if (isMobile) _buildKeys(look.isDark),
+            ],
           ),
-          if (isMobile) _buildKeys(),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -205,7 +206,7 @@ extension _Widgets on _FloatTerminalState {
   /// One row that scrolls sideways, rather than the tab's grid of seven per
   /// row: this window is as wide as it was dragged to, and a row that reflowed
   /// as it was resized would move every key under the thumb reaching for one.
-  Widget _buildKeys() {
+  Widget _buildKeys(bool isDark) {
     return Consumer(
       builder: (context, ref, _) {
         final state = ref.watch(virtualKeyboardProvider);
@@ -218,7 +219,6 @@ extension _Widgets on _FloatTerminalState {
         final keys = _keys;
         if (keys.isEmpty) return const SizedBox.shrink();
 
-        final isDark = TerminalLook.isDark(context);
         return SizedBox(
           height: _keyRowHeight,
           child: ListView.builder(

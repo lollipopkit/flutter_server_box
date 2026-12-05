@@ -15,6 +15,7 @@ import 'package:server_box/core/ssh_discovery/sources.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
 import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/data/res/chart_palette.dart';
+import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/res/url.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
@@ -166,6 +167,8 @@ class _MyAppState extends State<MyApp> {
   }) {
     final themeMode = ThemePackages.effectiveMode;
     ServerFullScreenTheme.dark = dark;
+    TerminalLook.appLightTheme = light;
+    TerminalLook.appDarkTheme = dark;
     final locale = Stores.setting.locale.fetch().toLocale;
 
     return MaterialApp(
