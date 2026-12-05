@@ -3,10 +3,63 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/uptimer/uptimer.dart';
 
-const kUptimerHttpMethods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const kUptimerIntervalPresets = [60, 180, 300, 900, 3600];
 const kUptimerMaxGraceSec = 86400;
 const kUptimerMaxGroupLen = 64;
+
+enum UptimerHttpMethod {
+  get('GET', hasBody: false),
+  head('HEAD', hasBody: false),
+  post('POST', hasBody: true),
+  put('PUT', hasBody: true),
+  patch('PATCH', hasBody: true),
+  delete('DELETE', hasBody: true);
+
+  const UptimerHttpMethod(this.wire, {required this.hasBody});
+
+  final String wire;
+  final bool hasBody;
+
+  static UptimerHttpMethod fromWire(String? raw) {
+    final upper = raw?.toUpperCase();
+    for (final v in values) {
+      if (v.wire == upper) return v;
+    }
+    return UptimerHttpMethod.get;
+  }
+}
+
+enum UptimerKeywordMode {
+  contains('contains'),
+  regex('regex');
+
+  const UptimerKeywordMode(this.wire);
+
+  final String wire;
+
+  static UptimerKeywordMode fromWire(String? raw) {
+    for (final v in values) {
+      if (v.wire == raw) return v;
+    }
+    return UptimerKeywordMode.contains;
+  }
+}
+
+sealed class UptimerPayloadResult {
+  const UptimerPayloadResult();
+}
+
+final class UptimerPayloadOk extends UptimerPayloadResult {
+  const UptimerPayloadOk(this.payload);
+
+  final Map<String, dynamic> payload;
+}
+
+final class UptimerPayloadInvalid extends UptimerPayloadResult {
+  const UptimerPayloadInvalid(this.message);
+
+  final String message;
+}
 
 /// Text controllers owned by [UptimerEditPage], grouped so hydration,
 /// validation, and disposal stay in one place.
@@ -110,10 +163,7 @@ String? _validateTarget(UptimerMonitorType type, String target) {
 }
 
 /// Validates edit-form values and builds the API mutation payload.
-///
-/// Returns either a non-null `payload` or a localized validation `error`.
-({Map<String, dynamic>? payload, String? error})
-validateAndBuildUptimerPayload({
+UptimerPayloadResult validateAndBuildUptimerPayload({
   required bool isEditing,
   required UptimerMonitorType type,
   required UptimerEditControllers ctrls,
@@ -123,28 +173,25 @@ validateAndBuildUptimerPayload({
   required bool submittedActive,
   required bool initialIsActive,
   required bool initialWasPaused,
-  required String httpMethod,
+  required UptimerHttpMethod httpMethod,
   required bool followRedirects,
   required Map<String, String> rawHeaders,
-  required String keywordMode,
-  required String forbiddenKeywordMode,
+  required UptimerKeywordMode keywordMode,
+  required UptimerKeywordMode forbiddenKeywordMode,
 }) {
   final name = ctrls.name.text.trim();
   if (name.isEmpty) {
-    return (payload: null, error: '${libL10n.name}: ${libL10n.empty}');
+    return UptimerPayloadInvalid('${libL10n.name}: ${libL10n.empty}');
   }
 
   final target = ctrls.target.text.trim();
   if (_validateTarget(type, target) case final err?) {
-    return (payload: null, error: err);
+    return UptimerPayloadInvalid(err);
   }
 
   final groupName = rawGroupName.trim();
   if (groupName.length > kUptimerMaxGroupLen) {
-    return (
-      payload: null,
-      error: '${l10n.uptimerGroup} <= $kUptimerMaxGroupLen',
-    );
+    return UptimerPayloadInvalid('${l10n.uptimerGroup} <= $kUptimerMaxGroupLen');
   }
 
   final displayUrl = ctrls.displayUrl.text.trim();
@@ -153,16 +200,14 @@ validateAndBuildUptimerPayload({
     if (uri == null ||
         (uri.scheme != 'http' && uri.scheme != 'https') ||
         uri.host.isEmpty) {
-      return (payload: null, error: '${l10n.uptimerDisplayUrl}: http(s)://...');
+      return UptimerPayloadInvalid('${l10n.uptimerDisplayUrl}: http(s)://...');
     }
   }
 
   final intervalSec = int.tryParse(ctrls.interval.text.trim());
   if (intervalSec == null || intervalSec < minInterval) {
-    return (
-      payload: null,
-      error:
-          '${l10n.uptimerInterval}: ${l10n.uptimerMinIntervalHint(minInterval)}',
+    return UptimerPayloadInvalid(
+      '${l10n.uptimerInterval}: ${l10n.uptimerMinIntervalHint(minInterval)}',
     );
   }
 
@@ -172,15 +217,14 @@ validateAndBuildUptimerPayload({
     final g = ctrls.grace.text.trim();
     graceSec = g.isEmpty ? 60 : int.tryParse(g);
     if (graceSec == null || graceSec < 0 || graceSec > kUptimerMaxGraceSec) {
-      return (
-        payload: null,
-        error: '${l10n.uptimerGracePeriod}: 0..$kUptimerMaxGraceSec',
+      return UptimerPayloadInvalid(
+        '${l10n.uptimerGracePeriod}: 0..$kUptimerMaxGraceSec',
       );
     }
   } else {
     timeoutMs = int.tryParse(ctrls.timeout.text.trim());
     if (timeoutMs == null || timeoutMs < 1000) {
-      return (payload: null, error: '${l10n.uptimerTimeout} >= 1000 ms');
+      return UptimerPayloadInvalid('${l10n.uptimerTimeout} >= 1000 ms');
     }
   }
 
@@ -201,12 +245,15 @@ validateAndBuildUptimerPayload({
       );
       final cleanHeaders = sanitizeUptimerHeaders(rawHeaders);
       headers = cleanHeaders.isEmpty ? null : cleanHeaders;
-      if (hasKeyword && keywordMode == 'regex') RegExp(rawKeyword);
-      if (hasForbiddenKeyword && forbiddenKeywordMode == 'regex') {
+      if (hasKeyword && keywordMode == UptimerKeywordMode.regex) {
+        RegExp(rawKeyword);
+      }
+      if (hasForbiddenKeyword &&
+          forbiddenKeywordMode == UptimerKeywordMode.regex) {
         RegExp(rawForbiddenKeyword);
       }
     } on FormatException catch (e) {
-      return (payload: null, error: e.message);
+      return UptimerPayloadInvalid(e.message);
     }
   }
 
@@ -227,7 +274,7 @@ validateAndBuildUptimerPayload({
         (submittedActive || initialWasPaused))
       'is_active': submittedActive,
     if (type == UptimerMonitorType.http) ...{
-      'http_method': httpMethod,
+      'http_method': httpMethod.wire,
       'follow_redirects': followRedirects,
       if (isEditing || expectedStatus != null)
         'expected_status_json': expectedStatus?.map((r) => r.toJson()).toList(),
@@ -236,20 +283,20 @@ validateAndBuildUptimerPayload({
             ?.map((r) => r.toJson())
             .toList(),
       if (isEditing || headers != null) 'http_headers_json': headers,
-      if (httpMethod != 'GET' && httpMethod != 'HEAD')
+      if (httpMethod.hasBody)
         'http_body': rawBody.isEmpty ? null : rawBody
       else if (isEditing)
         'http_body': null,
       if (isEditing || hasKeyword) ...{
         'response_keyword': hasKeyword ? rawKeyword : null,
-        'response_keyword_mode': hasKeyword ? keywordMode : null,
+        'response_keyword_mode': hasKeyword ? keywordMode.wire : null,
       },
       if (isEditing || hasForbiddenKeyword) ...{
         'response_forbidden_keyword': hasForbiddenKeyword
             ? rawForbiddenKeyword
             : null,
         'response_forbidden_keyword_mode': hasForbiddenKeyword
-            ? forbiddenKeywordMode
+            ? forbiddenKeywordMode.wire
             : null,
       },
     },
@@ -257,5 +304,5 @@ validateAndBuildUptimerPayload({
   if (!isEditing) {
     payload.removeWhere((_, v) => v == null);
   }
-  return (payload: payload, error: null);
+  return UptimerPayloadOk(payload);
 }

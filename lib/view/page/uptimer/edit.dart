@@ -44,11 +44,11 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
   String _groupName = '';
   bool _customInterval = false;
   bool _intervalTouched = false;
-  String _httpMethod = 'GET';
+  UptimerHttpMethod _httpMethod = UptimerHttpMethod.get;
   bool _followRedirects = true;
   Map<String, String> _headers = {};
-  String _keywordMode = 'contains';
-  String _forbiddenKeywordMode = 'contains';
+  UptimerKeywordMode _keywordMode = UptimerKeywordMode.contains;
+  UptimerKeywordMode _forbiddenKeywordMode = UptimerKeywordMode.contains;
   bool _showOnStatusPage = false;
   bool _isActive = true;
   bool _initialIsActive = true;
@@ -142,18 +142,20 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
     _customInterval =
         cfg.intervalSec < minInterval ||
         !kUptimerIntervalPresets.contains(cfg.intervalSec);
-    _httpMethod = cfg.httpMethod ?? 'GET';
+    _httpMethod = UptimerHttpMethod.fromWire(cfg.httpMethod);
     _followRedirects = cfg.followRedirects;
     _headers = cfg.httpHeaders == null
         ? {}
         : sanitizeUptimerHeaders(cfg.httpHeaders!);
-    _keywordMode = cfg.responseKeywordMode ?? 'contains';
-    _forbiddenKeywordMode = cfg.responseForbiddenKeywordMode ?? 'contains';
+    _keywordMode = UptimerKeywordMode.fromWire(cfg.responseKeywordMode);
+    _forbiddenKeywordMode = UptimerKeywordMode.fromWire(
+      cfg.responseForbiddenKeywordMode,
+    );
     _showOnStatusPage = cfg.showOnStatusPage;
     _reconcileActiveBaseline(cfg);
     _isActive = _initialIsActive && !_initialWasPaused;
     _expandHttpReq =
-        (cfg.httpMethod != null && cfg.httpMethod != 'GET') ||
+        _httpMethod != UptimerHttpMethod.get ||
         !cfg.followRedirects ||
         _headers.isNotEmpty ||
         (cfg.httpBody != null && cfg.httpBody!.isNotEmpty);
@@ -445,8 +447,8 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
       keywordMode: _keywordMode,
       forbiddenKeywordMode: _forbiddenKeywordMode,
     );
-    if (result.error case final err?) {
-      Toast.show(err);
+    if (result case UptimerPayloadInvalid(:final message)) {
+      Toast.show(message);
       return;
     }
 
@@ -489,11 +491,14 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
                 keywordMode: _keywordMode,
                 forbiddenKeywordMode: _forbiddenKeywordMode,
               );
-        if (rebuilt.error case final err?) {
-          Toast.show(err);
-          return;
-        }
-        final activePayload = rebuilt.payload!;
+        final activePayload = switch (rebuilt) {
+          UptimerPayloadInvalid(:final message) => () {
+            Toast.show(message);
+            return null;
+          }(),
+          UptimerPayloadOk(:final payload) => payload,
+        };
+        if (activePayload == null) return;
         final committedGroup = (activePayload['group_name'] as String?) ?? '';
         final notifier = ref.read(uptimerProvider.notifier);
         if (_editingId case final id?) {

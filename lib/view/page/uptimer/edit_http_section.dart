@@ -12,8 +12,8 @@ final class UptimerHttpOptionalSection extends StatelessWidget {
   final bool expandHttpRule;
   final ValueChanged<bool> onExpandHttpReqChanged;
   final ValueChanged<bool> onExpandHttpRuleChanged;
-  final String httpMethod;
-  final ValueChanged<String> onHttpMethodChanged;
+  final UptimerHttpMethod httpMethod;
+  final ValueChanged<UptimerHttpMethod> onHttpMethodChanged;
   final bool followRedirects;
   final ValueChanged<bool> onFollowRedirectsChanged;
   final VoidCallback onToggleFollowRedirects;
@@ -23,11 +23,11 @@ final class UptimerHttpOptionalSection extends StatelessWidget {
   final TextEditingController expectedStatusCtrl;
   final TextEditingController forbiddenStatusCtrl;
   final TextEditingController keywordCtrl;
-  final String keywordMode;
-  final ValueChanged<String> onKeywordModeChanged;
+  final UptimerKeywordMode keywordMode;
+  final ValueChanged<UptimerKeywordMode> onKeywordModeChanged;
   final TextEditingController forbiddenKeywordCtrl;
-  final String forbiddenKeywordMode;
-  final ValueChanged<String> onForbiddenKeywordModeChanged;
+  final UptimerKeywordMode forbiddenKeywordMode;
+  final ValueChanged<UptimerKeywordMode> onForbiddenKeywordModeChanged;
   final VoidCallback onValidationChanged;
 
   const UptimerHttpOptionalSection({
@@ -57,7 +57,7 @@ final class UptimerHttpOptionalSection extends StatelessWidget {
   });
 
   String _httpRequestSummary() {
-    final parts = <String>[httpMethod];
+    final parts = <String>[httpMethod.wire];
     if (followRedirects) parts.add(l10n.uptimerFollowRedirects);
     if (headers.isNotEmpty) parts.add('${headers.length}');
     return parts.join(' · ');
@@ -95,14 +95,14 @@ final class UptimerHttpOptionalSection extends StatelessWidget {
               title: Text(l10n.uptimerMethod),
               trailing: ContextMenuButton(
                 actions: () => [
-                  for (final m in kUptimerHttpMethods)
+                  for (final m in UptimerHttpMethod.values)
                     ContextMenuAction(
-                      text: m,
+                      text: m.wire,
                       checked: httpMethod == m,
                       onTap: () => onHttpMethodChanged(m),
                     ),
                 ],
-                child: ContextMenuButton.value(Text(httpMethod)),
+                child: ContextMenuButton.value(Text(httpMethod.wire)),
               ),
             ).cardx,
             ListTile(
@@ -126,7 +126,7 @@ final class UptimerHttpOptionalSection extends StatelessWidget {
               trailing: const Icon(Icons.keyboard_arrow_right),
               onTap: onEditHeaders,
             ).cardx,
-            if (httpMethod != 'GET' && httpMethod != 'HEAD')
+            if (httpMethod.hasBody)
               Input(
                 controller: bodyCtrl,
                 label: l10n.uptimerBody,
@@ -194,25 +194,26 @@ final class UptimerHttpOptionalSection extends StatelessWidget {
   }
 
   Widget _buildMatchModeButton({
-    required String value,
-    required ValueChanged<String> onChanged,
+    required UptimerKeywordMode value,
+    required ValueChanged<UptimerKeywordMode> onChanged,
   }) {
-    final label = value == 'regex'
-        ? l10n.uptimerMatchRegex
-        : l10n.uptimerMatchContains;
+    final label = switch (value) {
+      UptimerKeywordMode.regex => l10n.uptimerMatchRegex,
+      UptimerKeywordMode.contains => l10n.uptimerMatchContains,
+    };
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 112),
       child: ContextMenuButton(
         actions: () => [
           ContextMenuAction(
             text: l10n.uptimerMatchContains,
-            checked: value != 'regex',
-            onTap: () => onChanged('contains'),
+            checked: value == UptimerKeywordMode.contains,
+            onTap: () => onChanged(UptimerKeywordMode.contains),
           ),
           ContextMenuAction(
             text: l10n.uptimerMatchRegex,
-            checked: value == 'regex',
-            onTap: () => onChanged('regex'),
+            checked: value == UptimerKeywordMode.regex,
+            onTap: () => onChanged(UptimerKeywordMode.regex),
           ),
         ],
         child: ContextMenuButton.value(
