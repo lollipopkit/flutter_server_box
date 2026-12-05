@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/exec.dart';
@@ -237,9 +238,9 @@ void main() {
   });
 
   group('ServerNotifier _refreshStatusSsh', () {
-    testWidgets(
+    test(
       'interactive Retry after segments failure reuses open client and reinstalls script',
-      (tester) async {
+      () async {
         final spi = spiFixture(
           name: 'retry-box',
           id: 'retry-box',
@@ -289,7 +290,9 @@ void main() {
         // It must still reinstall the script and reach finished without wedging
         // or opening a second SSH client.
         final retryFuture = notifier.refresh(interactive: true);
-        await tester.pump();
+        // Pump a single frame so `SchedulerBinding.instance.endOfFrame` completes.
+        SchedulerBinding.instance.handleBeginFrame(Duration.zero);
+        SchedulerBinding.instance.handleDrawFrame();
         await retryFuture;
 
         final afterRetry = container.read(serverProvider(spi.id));
@@ -418,7 +421,10 @@ void main() {
       addTearDown(container.dispose);
       container.read(serversProvider);
 
-      // Seed per-server states.
+      // Seed per-server states (touch each family provider so overrides instantiate).
+      for (final id in [sInter.id, sPwChg.id, sFailed.id]) {
+        container.read(serverProvider(id));
+      }
       container.read(serversProvider.notifier).markManualDisconnected(sManual.id);
       notifiers[sInter.id]!.seed(
         conn: ServerConn.failed,
