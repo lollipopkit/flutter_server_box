@@ -29,12 +29,12 @@ import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/src/rust/api/files.dart' as files;
-import 'package:server_box/view/page/routes.dart';
-import 'package:server_box/view/page/ssh/page/args.dart';
 import 'package:server_box/view/page/file/args.dart';
 import 'package:server_box/view/page/file/file_browser.dart';
 import 'package:server_box/view/page/file/file_edit.dart';
 import 'package:server_box/view/page/file/show_transfers.dart';
+import 'package:server_box/view/page/routes.dart';
+import 'package:server_box/view/page/ssh/page/args.dart';
 
 export 'package:server_box/view/page/file/args.dart' show ServerFilePageArgs;
 

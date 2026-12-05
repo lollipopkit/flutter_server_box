@@ -5,8 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/incoming.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
-import 'package:server_box/view/page/snippet/edit.dart';
 import 'package:server_box/view/page/file/send_to.dart';
+import 'package:server_box/view/page/snippet/edit.dart';
 
 /// What another app handed over on Android: a share, or selected text.
 ///

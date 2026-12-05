@@ -11,8 +11,8 @@ import 'package:server_box/data/file/transfer_status.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/res/default.dart';
-import 'package:server_box/view/page/routes.dart';
 import 'package:server_box/view/page/file/args.dart';
+import 'package:server_box/view/page/routes.dart';
 
 /// Every transfer, running and finished.
 ///

@@ -2,12 +2,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/view/page/agent/agent.dart';
 import 'package:server_box/view/page/benchmark/tab.dart';
+import 'package:server_box/view/page/file/tab.dart';
 import 'package:server_box/view/page/monitor/tab.dart';
 import 'package:server_box/view/page/remote_desktop/tab.dart';
 import 'package:server_box/view/page/server/tab/tab.dart';
 import 'package:server_box/view/page/snippet/list.dart';
 import 'package:server_box/view/page/ssh/tab.dart';
-import 'package:server_box/view/page/file/tab.dart';
 import 'package:server_box/view/page/virt/tab.dart';
 import 'package:server_box/view/page/workspace/tab.dart';
 

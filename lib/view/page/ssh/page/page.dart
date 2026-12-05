@@ -47,7 +47,6 @@ import 'package:server_box/data/terminal/virtual_key_support.dart';
 import 'package:server_box/src/rust/api/files.dart';
 import 'package:server_box/view/page/agent/activity.dart';
 import 'package:server_box/view/page/agent/view.dart';
-import 'package:server_box/view/page/file/args.dart';
 import 'package:server_box/view/page/file/server_file.dart';
 import 'package:server_box/view/page/ssh/agent_panel_layout.dart';
 import 'package:server_box/view/page/ssh/metrics_bar.dart';
