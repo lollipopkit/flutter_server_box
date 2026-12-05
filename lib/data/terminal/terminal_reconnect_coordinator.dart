@@ -102,7 +102,13 @@ final class TerminalReconnectCoordinator {
   final TerminalSession session;
   final bool isAdopted;
   final Future<ShellBackend> Function() connectBackend;
-  final Future<TmuxReattachResult> Function(String sessionName) reattachTmux;
+  /// Reattaches [sessionName], binding the new shell only while [isCurrent]
+  /// says the attempt still stands.
+  final Future<TmuxReattachResult> Function(
+    String sessionName, {
+    required bool Function() isCurrent,
+  })
+  reattachTmux;
   final bool Function() canReconnect;
   final bool Function() isOpeningTerminal;
   final bool Function() isInitialConnectionReady;
@@ -259,6 +265,7 @@ final class TerminalReconnectCoordinator {
     if (_disposed || isBusy || _endRequested) return;
 
     _phase = ReconnectPhase.autoRecovering;
+    _reconnectCancelled = false;
     _discontinuityTimer?.cancel();
     _emit(const ReconnectTerminalNotice(ReconnectNotice.disconnected));
     _emit(const ReconnectStatusChanged(TermSessionStatus.disconnected));
@@ -316,12 +323,23 @@ final class TerminalReconnectCoordinator {
     }
 
     _phase = ReconnectPhase.userReconnecting;
+    _reconnectCancelled = false;
     _discontinuityTimer?.cancel();
     _missedKeepAliveCount = 0;
     _emit(const ReconnectTerminalNotice(ReconnectNotice.reconnecting));
 
     final alive = await answers(backend);
     if (_disposed) return;
+    // Ended or cancelled during the ping: nothing has been torn down yet, and
+    // a cancelled one goes back to watching the link it kept.
+    if (_reconnectAborted) {
+      _phase = ReconnectPhase.idle;
+      if (!_endRequested) {
+        _emit(const ReconnectStatusChanged(TermSessionStatus.connected));
+        startHealthTimer();
+      }
+      return;
+    }
     final restored = await _tryReconnect(
       tmuxSession: session.tmux.currentSessionName,
       keepLink: alive,
@@ -378,7 +396,6 @@ final class TerminalReconnectCoordinator {
     String? tmuxSession,
     bool keepLink = false,
   }) async {
-    _reconnectCancelled = false;
     _emit(const ReconnectProgressVisible(true));
     try {
       return await _reconnect(tmuxSession: tmuxSession, keepLink: keepLink);
@@ -435,11 +452,14 @@ final class TerminalReconnectCoordinator {
       }
 
       if (tmuxSession != null && tmuxSession.isNotEmpty) {
-        final outcome = await reattachTmux(tmuxSession);
-        if (_reconnectAborted) {
-          if (outcome == TmuxReattachResult.attached) session.tmux.detach();
-          return false;
-        }
+        final outcome = await reattachTmux(
+          tmuxSession,
+          isCurrent: () => !_reconnectAborted,
+        );
+        // A shell bound before the abort is the foreground, which
+        // [_failReconnect] closes, detaching its client only if the session
+        // still holds that one.
+        if (_reconnectAborted) return false;
         switch (outcome) {
           case TmuxReattachResult.attached:
             restored = true;

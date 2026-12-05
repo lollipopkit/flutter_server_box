@@ -146,9 +146,6 @@ void main() {
         if (req.uri.path == '/api/v1/login') {
           logins++;
           activeToken = 't$logins';
-          if (logins == 2 && !second401Gate.isCompleted) {
-            second401Gate.complete();
-          }
           req.response
             ..statusCode = 200
             ..headers.contentType = ContentType.json
@@ -164,11 +161,10 @@ void main() {
             if (hit == 2 && !bothHitExpired.isCompleted) {
               bothHitExpired.complete();
             }
-            // Delay the second 401 until after the first request has already
-            // completed its re-login and updated the shared token.
+            // Delay the second 401 until the first request has installed the
+            // refreshed token and retried with it.
             if (hit == 2) {
               await second401Gate.future;
-              await Future<void>.delayed(const Duration(milliseconds: 30));
             } else {
               await bothHitExpired.future;
             }
@@ -178,6 +174,9 @@ void main() {
               ..write(jsonEncode({'error': 'unauthorized'}));
             await req.response.close();
             return;
+          }
+          if (auth == 'Bearer t2' && !second401Gate.isCompleted) {
+            second401Gate.complete();
           }
           req.response
             ..statusCode = 200

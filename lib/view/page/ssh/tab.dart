@@ -517,9 +517,9 @@ extension _Sessions on _SSHTabPageState {
 
   /// Closes the tab and ends what runs in it.
   ///
-  /// The page only disposes its session when it goes, because a session may
-  /// have been handed on; a closed tab has nobody to hand it to. Left running,
-  /// its shell kept a Linux system busy until the app restarted.
+  /// The page leaves its session running when it goes, because the tab holds
+  /// it; a closed tab has nobody to hand it to. Left running, its shell kept a
+  /// Linux system busy until the app restarted.
   void _closeTab(String id) {
     // The page's own first: `session` is filled in after the first frame.
     final data = _sessions.byId(id)?.data;

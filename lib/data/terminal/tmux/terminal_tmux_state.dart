@@ -10,8 +10,7 @@ import 'package:server_box/data/terminal/tmux/tmux_restore_state.dart';
 ///
 /// Living on the session rather than on a page ensures workspace handoff,
 /// `onLeave`, and adoption preserve the live control client and restore state,
-/// and [TerminalSession.close] / [TerminalSession.dispose] is the sole place
-/// that tears down the client.
+/// and [TerminalSession.close] is the sole place that tears down the client.
 final class TerminalTmuxState extends ChangeNotifier {
   TmuxControlClient? _client;
   StreamSubscription<TmuxControlSnapshot>? _snapshotSubscription;
@@ -49,10 +48,13 @@ final class TerminalTmuxState extends ChangeNotifier {
       final handler = onClientClosed;
       if (handler != null) {
         handler(client, cleanExit);
+        // A clean exit leaves the client for the page's raw-shell fallback to
+        // recognise; a dropped one is never sent another command.
+        if (!cleanExit && identical(_client, client)) _drop(client);
       } else if (cleanExit) {
         clear();
       } else {
-        detach();
+        _drop(client);
       }
     };
     if (client.snapshot case final snapshot?) {
@@ -60,6 +62,13 @@ final class TerminalTmuxState extends ChangeNotifier {
     }
     _snapshotSubscription = client.snapshots.listen(_handleSnapshot);
     notifyListeners();
+  }
+
+  /// Detaches [client], which its link has dropped, and releases it: nothing
+  /// else holds it once it is off the session.
+  void _drop(TmuxControlClient client) {
+    detach();
+    unawaited(client.dispose());
   }
 
   /// Drops the client reference without clearing restore state or disposing it.
@@ -118,7 +127,7 @@ final class TerminalTmuxState extends ChangeNotifier {
   Future<void>? _disposeFuture;
 
   /// Disposes the owned client and cancels subscriptions. Only called when
-  /// the owning [TerminalSession] is disposed.
+  /// the owning [TerminalSession] ends.
   Future<void> disposeClient() {
     final existing = _disposeFuture;
     if (existing != null) return existing;

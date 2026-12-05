@@ -403,6 +403,7 @@ class ServerNotifier extends _$ServerNotifier
     if (!identical(state.client, client)) {
       unawaited(_disposePersistentShell());
       _usePersistentShellForStatus = true;
+      _systemDetected = false;
       // A different connection may be to a machine that has been rebooted
       // since, and a reboot takes `/tmp` — where the script lives — with it.
       // The next refresh re-runs the extended function against the new script.
@@ -787,7 +788,7 @@ class ServerNotifier extends _$ServerNotifier
       );
     }
     if (ref.mounted && _isRefreshCurrent(gen, origSpi)) {
-      _scriptWritten = true;
+      _scriptSystem = system;
     }
     return exec;
   }
@@ -876,8 +877,10 @@ class ServerNotifier extends _$ServerNotifier
       // the *corrected* server reconnecting. `_failSsh` skips it for the same
       // reason.
       if (!_isRefreshCurrent(gen, origSpi)) {
-        Loggers.app.info('Discarded superseded shell connect for ${spi.name}');
-        rethrow;
+        Loggers.app.info('Discarded superseded shell connect for ${spi.name}: $e');
+        // The person's own answer stays theirs; a failure is the old server's.
+        if (e is SSHAuthAbortError || e is SshInteractionRequired) rethrow;
+        throw const ServerChangedConcurrently();
       }
       // A question only the person can answer is not a failed attempt: the
       // limiter would otherwise lock them out of their own server.

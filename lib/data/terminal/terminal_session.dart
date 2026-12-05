@@ -168,6 +168,9 @@ class TerminalSession {
   /// install what it made into a session that has ended.
   int _closes = 0;
 
+  /// Whether [close] has ended this session.
+  bool get isClosed => _closes > 0;
+
   /// Whether closing this session should close [backend] with it.
   ///
   /// An adopted connection belongs to the status poller and is shared with the
@@ -775,8 +778,9 @@ class TerminalSession {
     dispose();
   }
 
-  /// Releases what this object holds without touching the connection — the
-  /// terminal is going away, but a shared client outlives it.
+  /// Releases what this object holds without touching the connection. Only
+  /// for the end of the session ([close]): a page showing a session its tab
+  /// holds leaves it running, output and tmux client included.
   void dispose() {
     _flushTimer?.cancel();
     _flushTimer = null;

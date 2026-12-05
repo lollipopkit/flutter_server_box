@@ -37,9 +37,9 @@ void main() {
     await closeTestDb();
   });
 
-  testWidgets(
-    'handing off a tmux session keeps the client alive after old page dispose',
-    (tester) async {
+  /// Mounts a page on a tab-held tmux session, removes it ([handOff] first
+  /// when asked) and mounts another on the same session.
+  Future<void> remount(WidgetTester tester, {required bool handOff}) async {
       final spi = spiFixture(id: 'srv-1', name: 'web', ip: '10.0.0.1', user: 'u');
       final rawShell = _FakeTmuxControlShell();
       final controlClient = TmuxControlClient(rawShell);
@@ -85,8 +85,8 @@ void main() {
       expect(find.byType(TmuxWindowBar), findsOneWidget);
       expect(find.text('main'), findsOneWidget);
 
-      // 2. Hand off the session and dispose the original page.
-      final handedOff = oldKey.currentState!.handOff();
+      // 2. Dispose the original page, handing the session off first if asked.
+      final handedOff = handOff ? oldKey.currentState!.handOff() : session;
       expect(handedOff, same(session));
 
       await tester.pumpWidget(wrap(const SizedBox.shrink()));
@@ -127,7 +127,16 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       session.close();
       rawShell.close();
-    },
+  }
+
+  testWidgets(
+    'handing off a tmux session keeps the client alive after old page dispose',
+    (tester) => remount(tester, handOff: true),
+  );
+
+  testWidgets(
+    'a page removed from its tab leaves the session running for the next one',
+    (tester) => remount(tester, handOff: false),
   );
 
   test('SshPageArgs.embeddedIn preserves onSession and onReveal', () {

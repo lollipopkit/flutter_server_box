@@ -100,14 +100,12 @@ enum _SessionOwnership {
   /// Created by a standalone route: close the session on dispose.
   owned,
 
-  /// Tab-managed or adopted without [SshPageArgs.onLeave]: dispose local state.
+  /// Held by a tab, or handed on via [SSHPageState.handOff]: the holder
+  /// closes it, and may show it again on a page built later.
   shared,
 
   /// Handed back to [SshPageArgs.onLeave] on dispose, staying live.
   leaveToHost,
-
-  /// Transferred via [SSHPageState.handOff] to another page, staying live.
-  handedOff,
 }
 
 class SSHPageState extends ConsumerState<SSHPage>
@@ -146,8 +144,8 @@ class SSHPageState extends ConsumerState<SSHPage>
         session: _sess,
         isAdopted: _adopted,
         connectBackend: _connectBackend,
-        reattachTmux: (name) =>
-            _tmuxPageController.reattach(sessionName: name),
+        reattachTmux: (name, {required isCurrent}) =>
+            _tmuxPageController.reattach(sessionName: name, isCurrent: isCurrent),
         canReconnect: () => widget.args.canReconnect,
         isOpeningTerminal: () => _openingTerminal,
         isInitialConnectionReady: () =>
@@ -158,8 +156,9 @@ class SSHPageState extends ConsumerState<SSHPage>
       );
 
   /// Whether the session arrived already running, and so must not be started
-  /// a second time.
-  bool get _adopted => widget.args.session != null;
+  /// a second time. Fixed at creation: a rebuild handing in the session this
+  /// page made is not an adoption.
+  late final bool _adopted = widget.args.session != null;
 
   /// The terminal and the shell behind it, for whoever is showing them.
   ///
@@ -178,7 +177,7 @@ class SSHPageState extends ConsumerState<SSHPage>
   /// page is removed, which then leaves the session alone instead of tearing
   /// down its output, which the next page goes on reading.
   TerminalSession handOff() {
-    _ownership = _SessionOwnership.handedOff;
+    _ownership = _SessionOwnership.shared;
     return _sess;
   }
 
@@ -402,9 +401,8 @@ class SSHPageState extends ConsumerState<SSHPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _unwatchProgramStatus();
-    // The floating window is a view onto this page's session, and once
-    // `_sess.dispose()` below has taken its output subscriptions away it is a
-    // terminal that has silently stopped answering. So it goes with the page.
+    // The floating window is a view onto this page's session, and draws it
+    // through this page. So it goes with the page.
     //
     // Scheduled rather than called: `dispose` runs inside the frame that is
     // unmounting this page, and Riverpod refuses a write from there — it
@@ -433,7 +431,7 @@ class SSHPageState extends ConsumerState<SSHPage>
     _dismissReconnectingDialog(deferred: true);
     if (session.onSwitched == _followBottom) session.onSwitched = null;
     switch (_ownership) {
-      case _SessionOwnership.handedOff:
+      case _SessionOwnership.shared:
         _detachSessionCallbacks(session);
       case _SessionOwnership.leaveToHost:
         _detachSessionCallbacks(session);
@@ -441,8 +439,6 @@ class SSHPageState extends ConsumerState<SSHPage>
         WidgetsBinding.instance.addPostFrameCallback((_) => onLeave(session));
       case _SessionOwnership.owned:
         _sess.close();
-      case _SessionOwnership.shared:
-        _sess.dispose();
     }
     _removeVisibilityListener();
     Stores.setting.virtualKeyRows.listenable().removeListener(

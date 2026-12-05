@@ -163,12 +163,15 @@ class WsTabHost extends ConsumerWidget {
     // gone, and a `WidgetRef` is unusable once it is (SERVERBOX-J). The
     // notifier is kept alive, so holding it is safe.
     final workspaces = ref.read(workspacesProvider.notifier);
+    // The tab's live session first: a page removed while its server is
+    // unavailable is built again on the session it left running.
+    final held = runtime.session.value ?? runtime.handoff;
     return switch (tab.view) {
       WorkspaceView.term => SSHPage(
         key: runtime.sshKey,
         args: SshPageArgs(
           source: ServerSource(spi),
-          session: runtime.handoff,
+          session: held != null && !held.isClosed ? held : null,
           onSession: (session) => runtime.session.value = session,
           notFromTab: false,
           onSessionEnd: () => workspaces.closeTab(paneId, tab.id),

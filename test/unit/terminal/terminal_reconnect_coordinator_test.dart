@@ -25,7 +25,7 @@ void main() {
     required TerminalSession session,
     required List<TerminalReconnectEvent> events,
     Future<ShellBackend> Function()? connectBackend,
-    Future<TmuxReattachResult> Function(String)? reattachTmux,
+    Future<TmuxReattachResult> Function(String, {required bool Function() isCurrent})? reattachTmux,
     bool isAdopted = false,
     bool canReconnect = true,
     bool openingTerminal = false,
@@ -37,7 +37,7 @@ void main() {
       session: session,
       isAdopted: isAdopted,
       connectBackend: connectBackend ?? () async => throw StateError('connect failed'),
-      reattachTmux: reattachTmux ?? (_) async => TmuxReattachResult.missing,
+      reattachTmux: reattachTmux ?? (_, {required isCurrent}) async => TmuxReattachResult.missing,
       canReconnect: () => canReconnect,
       isOpeningTerminal: () => openingTerminal,
       isInitialConnectionReady: () => initialReady,
@@ -172,7 +172,7 @@ void main() {
           session.installBackend(backend);
           return backend;
         },
-        reattachTmux: (_) async => TmuxReattachResult.missing,
+        reattachTmux: (_, {required isCurrent}) async => TmuxReattachResult.missing,
         canReconnect: () => true,
         isOpeningTerminal: () => false,
         isInitialConnectionReady: () => true,
@@ -218,7 +218,7 @@ void main() {
           session: session,
           isAdopted: false,
           connectBackend: () async => throw StateError('offline'),
-          reattachTmux: (name) async => TmuxReattachResult.failed,
+          reattachTmux: (name, {required isCurrent}) async => TmuxReattachResult.failed,
           canReconnect: () => true,
           isOpeningTerminal: () => false,
           isInitialConnectionReady: () => true,
@@ -253,7 +253,7 @@ void main() {
           session: session,
           isAdopted: false,
           connectBackend: () async => _FakeBackend(),
-          reattachTmux: (_) async => TmuxReattachResult.missing,
+          reattachTmux: (_, {required isCurrent}) async => TmuxReattachResult.missing,
           canReconnect: () => true,
           isOpeningTerminal: () => false,
           isInitialConnectionReady: () => true,
@@ -279,6 +279,115 @@ void main() {
         session.dispose();
       },
     );
+  });
+  _abortTests(source);
+}
+
+void _abortTests(ServerSource source) {
+  group('reconnect abort', () {
+    TerminalReconnectCoordinator coordinatorFor(
+      TerminalSession session, {
+      required Future<ShellBackend> Function() connectBackend,
+      Future<TmuxReattachResult> Function(String, {required bool Function() isCurrent})? reattachTmux,
+    }) => TerminalReconnectCoordinator(
+      session: session,
+      isAdopted: false,
+      connectBackend: connectBackend,
+      reattachTmux: reattachTmux ?? (_, {required isCurrent}) async => TmuxReattachResult.missing,
+      canReconnect: () => true,
+      isOpeningTerminal: () => false,
+      isInitialConnectionReady: () => true,
+      isMoshFallbackAvailable: () => false,
+      confirmUserReconnect: () async => true,
+      onEvent: (_) {},
+      maxReconnectAttempts: 1,
+      reconnectBaseInterval: const Duration(milliseconds: 1),
+    );
+
+    test('an end requested during the ping tears nothing down', () async {
+      final backend = _FakeBackend()..pingGate = Completer<void>();
+      final session = _TestTerminalSession(source: source, backend: backend);
+      final shell = _FakeShell();
+      session.bindForeground(shell);
+      var connects = 0;
+      final coordinator = coordinatorFor(
+        session,
+        connectBackend: () async {
+          connects++;
+          return backend;
+        },
+      );
+
+      final reconnect = coordinator.reconnectUser();
+      await Future<void>.delayed(Duration.zero);
+      expect(coordinator.isBusy, isTrue);
+      coordinator.requestEnd();
+      backend.pingGate!.complete();
+      await reconnect;
+
+      expect(coordinator.phase, ReconnectPhase.idle);
+      expect(coordinator.isBusy, isFalse);
+      expect(session.foreground, same(shell));
+      expect(backend.isClosed, isFalse);
+      expect(connects, 0);
+
+      coordinator.dispose();
+      session.dispose();
+    });
+
+    test('a reconnect cancelled during the ping watches the link again', () async {
+      final backend = _FakeBackend()..pingGate = Completer<void>();
+      final session = _TestTerminalSession(source: source, backend: backend);
+      session.bindForeground(_FakeShell());
+      final coordinator = coordinatorFor(session, connectBackend: () async => backend);
+      coordinator.startHealthTimer();
+
+      final reconnect = coordinator.reconnectUser();
+      await Future<void>.delayed(Duration.zero);
+      expect(coordinator.isHealthTimerActive, isFalse);
+      coordinator.cancelReconnect();
+      backend.pingGate!.complete();
+      await reconnect;
+
+      expect(coordinator.phase, ReconnectPhase.idle);
+      expect(coordinator.isHealthTimerActive, isTrue);
+
+      coordinator.dispose();
+      session.dispose();
+    });
+
+    test('an aborted reattach leaves a client the session took since', () async {
+      final backend = _FakeBackend();
+      final session = _TestTerminalSession(source: source, backend: backend);
+      session.tmux.saveState(sessionName: 'dev');
+      final otherShell = _FakeShell();
+      final other = TmuxControlClient(otherShell);
+      late final TerminalReconnectCoordinator coordinator;
+      coordinator = coordinatorFor(
+        session,
+        connectBackend: () async {
+          session.installBackend(backend);
+          return backend;
+        },
+        reattachTmux: (_, {required isCurrent}) async {
+          final rawShell = _FakeShell();
+          final mine = TmuxControlClient(rawShell);
+          session.tmux.attach(mine);
+          session.bindForeground(TmuxControlShellSession(mine, rawShell));
+          // Another page takes the session over before this one returns.
+          session.tmux.attach(other);
+          coordinator.cancelReconnect();
+          return TmuxReattachResult.attached;
+        },
+      );
+
+      await coordinator.reconnectUser();
+
+      expect(session.tmux.client, same(other));
+
+      coordinator.dispose();
+      session.dispose();
+    });
   });
 }
 
@@ -319,6 +428,9 @@ final class _FakeBackend implements ShellBackend {
 
   Object? openShellError;
 
+  /// Holds [ping] until completed.
+  Completer<void>? pingGate;
+
   @override
   bool get supportsExec => false;
 
@@ -345,6 +457,7 @@ final class _FakeBackend implements ShellBackend {
 
   @override
   Future<void> ping() async {
+    await pingGate?.future;
     if (isClosed) throw StateError('closed');
   }
 

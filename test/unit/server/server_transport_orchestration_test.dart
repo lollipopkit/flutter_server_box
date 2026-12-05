@@ -225,6 +225,7 @@ void main() {
       addTearDown(container.dispose);
       container.read(serversProvider);
 
+      Stores.setting.maxRetryCount.put(1);
       final notifier = container.read(serverProvider(spi.id).notifier);
       final pending = notifier.ensureShellClient();
       // Disconnect bumps _operationGeneration while the dial is in flight.
@@ -233,6 +234,41 @@ void main() {
 
       await expectLater(pending, throwsA(isA<ServerChangedConcurrently>()));
       expect(fakeClient.isClosed, isTrue);
+      expect(TryLimiter.canTry('${spi.id}#shell'), isTrue);
+    });
+
+    test('a superseded dial that fails throws ServerChangedConcurrently', () async {
+      final spi = spiFixture(name: 'edit-fail', id: 'edit-fail', ip: '10.0.0.4');
+      Stores.server.put(spi);
+
+      final gate = Completer<void>();
+      final container = ProviderContainer(
+        overrides: [
+          serverProvider(spi.id).overrideWith(
+            () => ServerNotifier(
+              sshClientFactory: (
+                spi, {
+                required timeout,
+                onKeyboardInteractive,
+                unattended,
+              }) async {
+                await gate.future;
+                throw const SocketException('unreachable');
+              },
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(serversProvider);
+
+      Stores.setting.maxRetryCount.put(1);
+      final notifier = container.read(serverProvider(spi.id).notifier);
+      final pending = notifier.ensureShellClient();
+      notifier.closeConnection();
+      gate.complete();
+
+      await expectLater(pending, throwsA(isA<ServerChangedConcurrently>()));
       expect(TryLimiter.canTry('${spi.id}#shell'), isTrue);
     });
   });
@@ -302,6 +338,46 @@ void main() {
         expect(afterRetry.status.err, isNull);
       },
     );
+
+    test('the first poll detects the platform even after the script was written', () async {
+      final spi = spiFixture(
+        name: 'bsd-box',
+        id: 'bsd-box',
+        ip: '10.0.0.12',
+      ).copyWith(customSystemType: SystemType.bsd);
+      Stores.server.put(spi);
+
+      final client = _FakeSshClient(statusOutputs: [_segment('time', '1710000000')]);
+      final container = ProviderContainer(
+        overrides: [
+          serverProvider(spi.id).overrideWith(
+            () => ServerNotifier(
+              sshClientFactory: (
+                spi, {
+                required timeout,
+                onKeyboardInteractive,
+                unattended,
+              }) async => client,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(serversProvider);
+
+      final notifier = container.read(serverProvider(spi.id).notifier);
+      // Written before any poll, for the platform not yet detected.
+      await notifier.ensureScriptExec();
+      expect(client.installCount, 1);
+      expect(container.read(serverProvider(spi.id)).status.system, isNot(SystemType.bsd));
+
+      await notifier.refresh();
+
+      expect(container.read(serverProvider(spi.id)).status.system, SystemType.bsd);
+      expect(client.installCount, 2, reason: 'rewritten for the detected platform');
+      await notifier.refresh();
+      expect(client.installCount, 2);
+    });
 
     test('non-interactive keyboard-interactive refusal preserves cause and skips TryLimiter', () async {
       Stores.setting.maxRetryCount.put(1);

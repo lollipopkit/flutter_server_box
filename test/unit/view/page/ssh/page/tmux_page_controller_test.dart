@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/shell_backend.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/terminal/persistent_shell.dart';
+import 'package:server_box/data/terminal/terminal_reconnect_coordinator.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/data/terminal/tmux/tmux_export.dart';
@@ -12,6 +14,7 @@ import 'package:server_box/view/page/ssh/page/tmux_page_controller.dart';
 import 'package:server_box/view/page/ssh/widget/tmux_session_picker_sheet.dart';
 import 'package:test/test.dart';
 
+import '../../../../../helpers/fake_persistent_shell.dart';
 import '../../../../../helpers/rust_lib_helper.dart';
 
 void main() {
@@ -63,6 +66,86 @@ void main() {
       expect(state.isAttached, isFalse);
 
       shell.close();
+    });
+
+    test('a dropped client is detached after the page handler runs', () async {
+      final shell = _FakeShellSession();
+      final client = TmuxControlClient(shell);
+      final state = TerminalTmuxState();
+      final seen = <bool>[];
+      state.onClientClosed = (_, cleanExit) => seen.add(cleanExit);
+      state.attach(client);
+      state.saveState(sessionName: 'main', windowIndex: 1);
+
+      shell.close();
+      await pumpEventQueue();
+
+      expect(seen, [false]);
+      expect(state.client, isNull);
+      expect(state.restoreState.sessionName, 'main');
+      expect(state.restoreState.windowIndex, 1);
+    });
+  });
+
+  group('TmuxPageController.reattach', () {
+    TmuxPageController controllerOf(
+      TerminalSession session,
+      List<String?> responses,
+      List<int> exitCodes,
+    ) => TmuxPageController(
+      session: session,
+      isMounted: () => true,
+      onRedraw: () {},
+      bindForeground: (_) => fail('nothing is bound'),
+      focusTerminal: () {},
+      onFallbackShellFailed: () {},
+      pickSession: ({
+        required sessions,
+        required defaultSessionName,
+        selectedSessionId,
+        showSkip = false,
+        showDetach = false,
+      }) async => null,
+      showUnavailableToast: () {},
+      showErrorToast: (_) {},
+      discoverySessionFactory: () async => TmuxSession(
+        PersistentShell(
+          null,
+          sessionFactory: () async => FakePersistentShellSession(
+            responses: responses,
+            exitCodes: exitCodes,
+          ),
+        ),
+      ),
+    );
+
+    test('a probe that fails keeps the saved target', () async {
+      final session = TerminalSession(source: source);
+      session.tmux.saveState(sessionName: 'dev', windowIndex: 2);
+      final controller = controllerOf(session, [null], [0]);
+
+      final result = await controller.reattach(sessionName: 'dev', isCurrent: () => true);
+
+      expect(result, TmuxReattachResult.failed);
+      controller.detachFromPage();
+      session.dispose();
+    });
+
+    test('a window listing that fails keeps the saved window', () async {
+      final session = TerminalSession(source: source);
+      session.tmux.saveState(sessionName: 'dev', windowIndex: 2);
+      final controller = controllerOf(
+        session,
+        ['/usr/bin/tmux', r'$1	dev	3	0	1717200000	1717200000	1717200000', ''],
+        [0, 0, 1],
+      );
+
+      final result = await controller.reattach(sessionName: 'dev', isCurrent: () => true);
+
+      expect(result, TmuxReattachResult.failed);
+      expect(session.tmux.restoreState.windowIndex, 2);
+      controller.detachFromPage();
+      session.dispose();
     });
   });
 
