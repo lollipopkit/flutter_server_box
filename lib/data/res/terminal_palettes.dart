@@ -5,6 +5,7 @@ import 'package:server_box/data/model/terminal/palette.dart';
 import 'package:server_box/data/model/terminal/palette_codec.dart';
 import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/store/setting.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:xterm/ui.dart' hide TerminalThemes;
 
 /// Built-in terminal palettes and resolution for the active light/dark slot.
@@ -68,12 +69,15 @@ abstract final class TerminalPalettes {
   /// [maxCustomPalettes]).
   static List<TerminalPalette> installedOf(SettingStore setting) => [
     ...builtin,
-    ...TerminalPaletteCodec.decodeStored(
-      setting.termPaletteCustom.fetch(),
-      reservedIds: builtinIds,
-      maxCount: maxCustomPalettes,
-    ),
+    ..._customOf(setting),
   ];
+
+  static List<TerminalPalette> _customOf(SettingStore setting) =>
+      TerminalPaletteCodec.decodeStored(
+        setting.termPaletteCustom.fetch(),
+        reservedIds: builtinIds,
+        maxCount: maxCustomPalettes,
+      );
 
   /// Fires whenever the active terminal theme mode, palette selection,
   /// background preference, or imported palette list changes.
@@ -98,7 +102,10 @@ abstract final class TerminalPalettes {
     required bool isDark,
   }) {
     final want = idPropOf(setting, isDark: isDark).fetch();
-    for (final palette in installedOf(setting)) {
+    for (final palette in builtin) {
+      if (palette.id == want) return palette;
+    }
+    for (final palette in _customOf(setting)) {
       if (palette.id == want) return palette;
     }
     return serverBox;
@@ -106,7 +113,10 @@ abstract final class TerminalPalettes {
 
   static TerminalTheme themeOf(SettingStore setting, {required bool isDark}) =>
       resolve(setting, isDark: isDark).half(isDark: isDark);
-  /// Saves an imported [parsed] palette with a unique id and selects it:
+
+  /// Saves an imported [parsed] palette with a unique id and selects it, in
+  /// one transaction: a failed write leaves the list and both slots as they
+  /// were and throws.
   /// - Throws a [FormatException] when [maxCustomPalettes] is already reached.
   /// - Single-scheme imports update only the half matching their background
   ///   luminance, leaving the other appearance mode unchanged.
@@ -117,18 +127,20 @@ abstract final class TerminalPalettes {
     TerminalPaletteParseResult parsed, {
     required bool targetIsDark,
   }) {
-    final existingCustom = TerminalPaletteCodec.decodeStored(
-      setting.termPaletteCustom.fetch(),
-      reservedIds: builtinIds,
-      maxCount: maxCustomPalettes,
-    );
+    final existingCustom = _customOf(setting);
     if (existingCustom.length >= maxCustomPalettes) {
       throw FormatException(l10n.termPaletteLimitReached(maxCustomPalettes));
     }
 
+    final lightId = setting.termPaletteLightId.fetch();
+    final darkId = setting.termPaletteDarkId.fetch();
+    // A selected id whose palette is missing (deleted, or not synced here yet)
+    // stays reserved: taking it would switch that slot to this import.
     final taken = {
       ...builtinIds,
       for (final p in existingCustom) p.id,
+      lightId,
+      darkId,
     };
     final preferredId = parsed.palette.id;
     final id = TerminalPaletteCodec.isValidId(preferredId) &&
@@ -139,46 +151,40 @@ abstract final class TerminalPalettes {
             taken,
           );
     final palette = parsed.palette.copyWith(id: id, builtin: false);
-    final custom = [
-      for (final p in existingCustom) TerminalPaletteCodec.toJson(p),
-      TerminalPaletteCodec.toJson(palette),
-    ];
-    setting.termPaletteCustom.put(custom);
 
-    if (parsed.filledOppositeHalf && parsed.filledHalfIsDark != null) {
-      idPropOf(setting, isDark: parsed.filledHalfIsDark!).put(id);
-    } else {
-      final wasLinked =
-          setting.termPaletteLightId.fetch() ==
-          setting.termPaletteDarkId.fetch();
-      idPropOf(setting, isDark: targetIsDark).put(id);
-      if (wasLinked) {
-        idPropOf(setting, isDark: !targetIsDark).put(id);
+    SqliteStore.transact(() {
+      setting.termPaletteCustom.putSync([
+        for (final p in existingCustom) TerminalPaletteCodec.toJson(p),
+        TerminalPaletteCodec.toJson(palette),
+      ]);
+      if (parsed.filledOppositeHalf && parsed.filledHalfIsDark != null) {
+        idPropOf(setting, isDark: parsed.filledHalfIsDark!).putSync(id);
+      } else {
+        idPropOf(setting, isDark: targetIsDark).putSync(id);
+        if (lightId == darkId) {
+          idPropOf(setting, isDark: !targetIsDark).putSync(id);
+        }
       }
-    }
+    });
     return palette;
   }
 
   /// Removes a custom [palette] and resets any light/dark slot using it back
-  /// to [serverBoxId].
+  /// to [serverBoxId], in one transaction: a failed write changes nothing and
+  /// throws.
   static void removeCustom(SettingStore setting, TerminalPalette palette) {
     if (palette.builtin) return;
-    final existingCustom = TerminalPaletteCodec.decodeStored(
-      setting.termPaletteCustom.fetch(),
-      reservedIds: builtinIds,
-      maxCount: maxCustomPalettes,
-    );
     final custom = [
-      for (final p in existingCustom)
+      for (final p in _customOf(setting))
         if (p.id != palette.id) TerminalPaletteCodec.toJson(p),
     ];
-    setting.termPaletteCustom.put(custom);
-    if (setting.termPaletteLightId.fetch() == palette.id) {
-      setting.termPaletteLightId.put(serverBoxId);
-    }
-    if (setting.termPaletteDarkId.fetch() == palette.id) {
-      setting.termPaletteDarkId.put(serverBoxId);
-    }
+    SqliteStore.transact(() {
+      setting.termPaletteCustom.putSync(custom);
+      for (final isDark in const [false, true]) {
+        final slot = idPropOf(setting, isDark: isDark);
+        if (slot.fetch() == palette.id) slot.putSync(serverBoxId);
+      }
+    });
   }
 }
 

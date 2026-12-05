@@ -55,6 +55,11 @@ Imported palettes can be deleted from the same sheet. The built-in palettes
 cannot. Up to 32 imported palettes are stored in settings, and imported files
 are limited to 512 KiB.
 
+Imported palettes are part of the settings, so backups and sync carry them as
+one list: when two devices import different palettes before they sync, the
+later list replaces the earlier one, and the palette missing from it has to be
+imported again. A light or dark slot that selected it falls back to ServerBox.
+
 ## ServerBox palette format
 
 The file is JSON. A JSON Schema lives at

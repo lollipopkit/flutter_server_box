@@ -568,7 +568,11 @@ extension SshSettingEntries on AppSettingsHost {
       actions: Btnx.cancelRedOk,
     );
     if (ok != true) return;
-    TerminalPalettes.removeCustom(setting, palette);
+    try {
+      TerminalPalettes.removeCustom(setting, palette);
+    } catch (e, s) {
+      if (mounted) context.showErrSheet(e, s, l10n.termPalette);
+    }
   }
 
   SettingsRow _buildSSHWakeLock() {

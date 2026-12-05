@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:fl_lib/fl_lib.dart' show UIs;
+import 'package:fl_lib/fl_lib.dart' show KvStore, UIs;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/color/oklch.dart';
@@ -133,6 +133,7 @@ void main() {
     });
 
     tearDown(() async {
+      KvStore.onEdit = null;
       await closeTestDb();
     });
 
@@ -494,6 +495,60 @@ void main() {
       expect(store.termPaletteLightId.fetch(), TerminalPalettes.serverBoxId);
     });
 
+    test('import does not take an id a slot selects while it is missing', () {
+      store.termPaletteDarkId.put('nord');
+      final raw = TerminalPaletteCodec.toJson(
+        TerminalPalettes.solarized.copyWith(id: 'nord', name: 'Nord'),
+      );
+      final installed = TerminalPalettes.installImported(
+        store,
+        TerminalPaletteCodec.parse(jsonEncode(raw)),
+        targetIsDark: false,
+      );
+      expect(installed.id, isNot('nord'));
+      expect(store.termPaletteLightId.fetch(), installed.id);
+      expect(store.termPaletteDarkId.fetch(), 'nord');
+    });
+
+    test('a failed import write changes neither the list nor the slots', () {
+      KvStore.onEdit = (_, key, _) {
+        if (key == store.termPaletteLightId.key) throw StateError('disk');
+      };
+      expect(
+        () => TerminalPalettes.installImported(
+          store,
+          TerminalPaletteCodec.parse(
+            TerminalPaletteCodec.toJsonString(TerminalPalettes.catppuccin),
+          ),
+          targetIsDark: true,
+        ),
+        throwsStateError,
+      );
+      expect(store.termPaletteCustom.fetch(), isEmpty);
+      expect(store.termPaletteDarkId.fetch(), TerminalPalettes.serverBoxId);
+      expect(store.termPaletteLightId.fetch(), TerminalPalettes.serverBoxId);
+    });
+
+    test('a failed remove write keeps the palette and its selection', () {
+      final installed = TerminalPalettes.installImported(
+        store,
+        TerminalPaletteCodec.parse(
+          TerminalPaletteCodec.toJsonString(TerminalPalettes.catppuccin),
+        ),
+        targetIsDark: true,
+      );
+      KvStore.onEdit = (_, key, _) {
+        if (key == store.termPaletteDarkId.key) throw StateError('disk');
+      };
+      expect(
+        () => TerminalPalettes.removeCustom(store, installed),
+        throwsStateError,
+      );
+      expect(store.termPaletteCustom.fetch(), hasLength(1));
+      expect(store.termPaletteDarkId.fetch(), installed.id);
+      expect(store.termPaletteLightId.fetch(), installed.id);
+    });
+
     test('rejects importing past maxCustomPalettes', () {
       final baseJson = TerminalPaletteCodec.toJsonString(
         TerminalPalettes.catppuccin,
@@ -848,6 +903,26 @@ void main() {
       expect(parsed.palette.name.characters.length, TerminalPaletteCodec.maxNameLength);
     });
 
+    test('truncates long names to the schema limit in code points', () {
+      // One grapheme of seven code points (a ZWJ family emoji).
+      const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}';
+      final raw = TerminalPaletteCodec.toJson(TerminalPalettes.solarized);
+      raw['name'] = '${'A' * 60}$family';
+      final parsed = TerminalPaletteCodec.parse(jsonEncode(raw));
+      expect(parsed.palette.name, 'A' * 60);
+
+      final ascii = 'B' * TerminalPaletteCodec.maxNameLength;
+      raw['name'] = ascii;
+      expect(TerminalPaletteCodec.parse(jsonEncode(raw)).palette.name, ascii);
+
+      // A first grapheme longer than the limit leaves nothing to keep.
+      raw['name'] = 'A${'\u0301' * TerminalPaletteCodec.maxNameLength}';
+      expect(
+        TerminalPaletteCodec.parse(jsonEncode(raw)).palette.name,
+        'Imported',
+      );
+    });
+
     test('single-scheme WT profile promotes its scheme without hiding others', () {
       final raw = jsonDecode(_wtUnpairedMultiJson) as Map<String, Object?>;
       raw['profiles'] = {
@@ -954,8 +1029,12 @@ void main() {
             ),
           ),
         );
-        expect(look.opaqueBackground.a, closeTo(1.0, 0.001));
-        expect(look.background.a, closeTo(1.0, 0.001));
+        final expected = Color.alphaBlend(
+          const Color(0x80002B36),
+          Colors.black,
+        );
+        expect(look.opaqueBackground, expected);
+        expect(look.background, expected);
       },
     );
 

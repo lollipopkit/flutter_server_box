@@ -729,11 +729,21 @@ abstract final class TerminalPaletteCodec {
   }
 
   static String _sanitizeName(String raw) {
-    final cleaned = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (cleaned.isEmpty) return 'Imported';
-    final chars = cleaned.characters;
-    if (chars.length <= maxNameLength) return cleaned;
-    return chars.take(maxNameLength).toString().trimRight();
+    final cleaned = _truncateName(raw.replaceAll(RegExp(r'\s+'), ' ').trim());
+    return cleaned.isEmpty ? 'Imported' : cleaned;
+  }
+
+  /// JSON Schema's maxLength counts code points; cut at a grapheme boundary.
+  static String _truncateName(String name) {
+    if (name.runes.length <= maxNameLength) return name;
+    final out = StringBuffer();
+    var runes = 0;
+    for (final char in name.characters) {
+      runes += char.runes.length;
+      if (runes > maxNameLength) break;
+      out.write(char);
+    }
+    return out.toString().trimRight();
   }
 
   static String? _nameFromFileName(String? fileName) {
