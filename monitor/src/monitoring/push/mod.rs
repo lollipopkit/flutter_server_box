@@ -512,8 +512,7 @@ fn serverchan_endpoint(sc_key: &str) -> std::result::Result<String, String> {
         let captures = re.captures(key).ok_or_else(|| {
             "Invalid ServerChan Max sendkey format (expected scx-<uid>-<secret>)".to_string()
         })?;
-        let uid = &captures[1];
-        return Ok(format!("https://{uid}.max.ft07.com/{key}.send"));
+        return Ok(serverchan_url(&format!("https://{}.max.ft07.com", &captures[1]), &[], key));
     }
     if key.starts_with("sctp") {
         static SC3_RE: OnceLock<regex::Regex> = OnceLock::new();
@@ -523,10 +522,21 @@ fn serverchan_endpoint(sc_key: &str) -> std::result::Result<String, String> {
         let captures = re.captures(key).ok_or_else(|| {
             "Invalid ServerChan3 sendkey format (expected sctp<uid>t<secret>)".to_string()
         })?;
-        let uid = &captures[1];
-        return Ok(format!("https://{uid}.push.ft07.com/send/{key}.send"));
+        return Ok(serverchan_url(&format!("https://{}.push.ft07.com", &captures[1]), &["send"], key));
     }
-    Ok(format!("https://sctapi.ftqq.com/{key}.send"))
+    Ok(serverchan_url("https://sctapi.ftqq.com", &[], key))
+}
+
+/// The key is one path segment, escaped: a `/`, `?` or `#` in it never
+/// reaches another path or the query.
+fn serverchan_url(origin: &str, dirs: &[&str], key: &str) -> String {
+    let mut url = url::Url::parse(origin).expect("valid ServerChan origin");
+    url.path_segments_mut()
+        .expect("http URL has a path")
+        .clear()
+        .extend(dirs)
+        .push(&format!("{key}.send"));
+    url.into()
 }
 
 async fn send_serverchan_notification(config: &Config, push: &PushConfig, message: &str) -> Result<()> {
@@ -1024,6 +1034,14 @@ mod tests {
         assert_eq!(
             serverchan_endpoint("SCT12345TAbCdEf").unwrap(),
             "https://sctapi.ftqq.com/SCT12345TAbCdEf.send"
+        );
+        assert_eq!(
+            serverchan_endpoint("scx-12345-a/b?c#d").unwrap(),
+            "https://12345.max.ft07.com/scx-12345-a%2Fb%3Fc%23d.send"
+        );
+        assert_eq!(
+            serverchan_endpoint("SCT1/../x?y").unwrap(),
+            "https://sctapi.ftqq.com/SCT1%2F..%2Fx%3Fy.send"
         );
         // Case-sensitive prefix check: uppercase SCX- is not treated as scx- Max key
         assert_eq!(
