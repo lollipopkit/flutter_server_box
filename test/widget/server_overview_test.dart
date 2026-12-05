@@ -18,10 +18,6 @@ import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/chart_palette.dart';
-import 'package:server_box/data/store/connection_stats.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/card/overview.dart';
@@ -40,10 +36,6 @@ void main() {
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('server-box-overview-');
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     Stores.setting.serverStatusUpdateInterval.put(0);
     Stores.server.put(
       spiFixture(id: id, name: 'web', ip: 'h', user: 'u', autoConnect: false),

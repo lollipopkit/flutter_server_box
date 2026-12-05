@@ -2,7 +2,6 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/service/diagnostics_upload.dart';
 import 'package:server_box/data/model/app/diagnostics_level.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/test_db.dart';
@@ -58,7 +57,6 @@ void main() {
 
     setUp(() async {
       await openTestDb();
-      getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
       Stores.setting.diagnosticsConsentVer.put(kDiagnosticsConsentVer);
     });
 

@@ -14,13 +14,6 @@ import 'package:server_box/data/model/bmc/bmc_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
-import 'package:server_box/data/store/bmc_credential.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/pve.dart';
-import 'package:server_box/data/store/secret.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
-import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/bmc/credential/edit.dart';
@@ -38,13 +31,6 @@ void main() {
   setUp(() async {
     FlutterSecureStorage.setMockInitialValues({});
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<PveStore>(PveStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
-    getIt.registerSingleton<BmcCredentialStore>(BmcCredentialStore());
-    getIt.registerSingleton<SshProxyStore>(SshProxyStore());
-    getIt.registerSingleton<SudoPasswordStore>(SudoPasswordStore());
     Stores.setting.useBioAuth.put(true);
     asked = 0;
     auth = AuthResult.success;

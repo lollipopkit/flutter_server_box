@@ -11,19 +11,8 @@ import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
-import 'package:server_box/data/store/bmc_credential.dart';
-import 'package:server_box/data/store/bmc_target.dart';
-import 'package:server_box/data/store/container.dart';
 import 'package:server_box/data/store/entity_store.dart';
-import 'package:server_box/data/store/history.dart';
-import 'package:server_box/data/store/port_forward.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/pve.dart';
-import 'package:server_box/data/store/remote_desktop.dart';
 import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
-import 'package:server_box/data/store/snippet.dart';
-import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_records.dart';
 
@@ -39,42 +28,6 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    if (!getIt.isRegistered<SettingStore>()) {
-      getIt.registerSingleton<SettingStore>(SettingStore());
-    }
-    if (!getIt.isRegistered<HistoryStore>()) {
-      getIt.registerSingleton<HistoryStore>(HistoryStore());
-    }
-    if (!getIt.isRegistered<ServerStore>()) {
-      getIt.registerSingleton<ServerStore>(ServerStore());
-    }
-    if (!getIt.isRegistered<PrivateKeyStore>()) {
-      getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
-    }
-    if (!getIt.isRegistered<SshProxyStore>()) {
-      getIt.registerSingleton<SshProxyStore>(SshProxyStore());
-    }
-    if (!getIt.isRegistered<BmcCredentialStore>()) {
-      getIt.registerSingleton<BmcCredentialStore>(BmcCredentialStore());
-    }
-    if (!getIt.isRegistered<BmcTargetStore>()) {
-      getIt.registerSingleton<BmcTargetStore>(BmcTargetStore());
-    }
-    if (!getIt.isRegistered<SnippetStore>()) {
-      getIt.registerSingleton<SnippetStore>(SnippetStore());
-    }
-    if (!getIt.isRegistered<PortForwardStore>()) {
-      getIt.registerSingleton<PortForwardStore>(PortForwardStore());
-    }
-    if (!getIt.isRegistered<RemoteDesktopStore>()) {
-      getIt.registerSingleton<RemoteDesktopStore>(RemoteDesktopStore());
-    }
-    if (!getIt.isRegistered<ContainerStore>()) {
-      getIt.registerSingleton<ContainerStore>(ContainerStore());
-    }
-    if (!getIt.isRegistered<PveStore>()) {
-      getIt.registerSingleton<PveStore>(PveStore());
-    }
     await Stores.setting.init();
     await Stores.history.init();
     Stores.server.dropCache();

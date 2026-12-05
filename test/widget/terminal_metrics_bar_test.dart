@@ -11,7 +11,6 @@ import 'package:server_box/data/model/server/status/net_speed.dart';
 import 'package:server_box/data/model/server/status/temp.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/server/single.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/ssh/metrics_bar.dart';
 
@@ -26,7 +25,6 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
   });
 
   tearDown(() async {

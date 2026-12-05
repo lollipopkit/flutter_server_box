@@ -5,10 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/workspace/tree.dart';
 import 'package:server_box/data/model/workspace/workspace.dart';
 import 'package:server_box/data/provider/workspace.dart';
-import 'package:server_box/data/store/history.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
@@ -21,10 +17,6 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
-    getIt.registerSingleton<HistoryStore>(HistoryStore('history_test'));
     Stores.server.put(spiFixture(id: 's1', name: 'web', ip: 'h', user: 'u'));
     container = ProviderContainer();
   });

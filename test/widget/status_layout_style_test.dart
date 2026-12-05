@@ -15,11 +15,6 @@ import 'package:server_box/data/model/server/status/temp.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/single.dart';
-import 'package:server_box/data/store/connection_stats.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/pve.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
@@ -37,18 +32,12 @@ import '../helpers/test_db.dart';
 void main() {
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<PveStore>(PveStore());
-    getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     Stores.setting.serverStatusUpdateInterval.put(0);
     Stores.setting.globeEnabled.put(false);
   });
 
   tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
+    await closeTestDb();
   });
 
   ServerState sampledServer() {

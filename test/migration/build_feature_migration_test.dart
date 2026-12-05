@@ -12,8 +12,7 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    setting = SettingStore('setting_test');
-    getIt.registerSingleton<SettingStore>(setting);
+    setting = Stores.setting;
   });
 
   tearDown(() async {
@@ -38,9 +37,9 @@ void main() {
       setting.serverFuncBtns.put([ServerFuncBtn.terminal.name]);
       // Finish the store's queued timestamp writes before replacing it.
       await setting.updateLastUpdateTs(key: null);
-      await getIt.unregister<SettingStore>();
-      setting = SettingStore('setting_test');
-      getIt.registerSingleton<SettingStore>(setting);
+      await getIt.reset();
+      Stores.register();
+      setting = Stores.setting;
 
       migrateBuildFeatures(1536);
 
@@ -62,7 +61,7 @@ void main() {
     SqliteDb.instance.execute('''
       CREATE TRIGGER fail_server_btn_migration
       BEFORE UPDATE OF value ON kv
-      WHEN OLD.store = 'setting_test' AND OLD.key = 'serverBtns'
+      WHEN OLD.store = 'setting' AND OLD.key = 'serverBtns'
       BEGIN
         SELECT RAISE(ABORT, 'forced migration failure');
       END;

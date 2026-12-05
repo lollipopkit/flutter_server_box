@@ -16,9 +16,6 @@ import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/service.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/services.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/service.dart' as ffi;
 
@@ -42,9 +39,6 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     Stores.server.put(spi);
   });
 

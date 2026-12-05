@@ -10,7 +10,6 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/spi_fixture.dart';
@@ -187,7 +186,6 @@ void main() {
   group('what a connection is given', () {
     setUp(() async {
       await openTestDb();
-      getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
     });
 
     tearDown(() async {
@@ -300,7 +298,6 @@ void main() {
   group('stored', () {
     setUp(() async {
       await openTestDb();
-      getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
     });
 
     tearDown(() async {

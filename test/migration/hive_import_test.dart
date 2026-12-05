@@ -8,11 +8,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/store/history.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m003_hive_to_sqlite.dart';
 import 'package:server_box/data/store/schema.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tables.dart';
 import 'package:server_box/hive/frozen_adapters.dart';
@@ -368,8 +366,7 @@ void main() {
       () async {
     // Build the SQLite side without running the import yet, so a trigger can
     // model a transient destination failure during the first import.
-    getIt.registerLazySingleton<SettingStore>(() => SettingStore());
-    getIt.registerLazySingleton<HistoryStore>(() => HistoryStore());
+    Stores.register();
     await Stores.setting.init();
     await Stores.history.init();
     await createTables(SqliteDb.instance);

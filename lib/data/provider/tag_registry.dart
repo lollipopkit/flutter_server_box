@@ -11,7 +11,6 @@ import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/snippet.dart';
 import 'package:server_box/data/provider/uptimer/uptimer.dart';
-import 'package:server_box/data/store/bmc_target.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/snippet.dart';
@@ -130,12 +129,11 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
 
   bool get _hasSettingStore => getIt.isRegistered<SettingStore>();
   bool get _hasServerStore => getIt.isRegistered<ServerStore>();
-  bool get _hasBmcTargetStore => getIt.isRegistered<BmcTargetStore>();
   bool get _hasSnippetStore => getIt.isRegistered<SnippetStore>();
   bool get _hasLocalDbStore =>
       _hasSettingStore ||
       switch (scope) {
-        TagScope.server => _hasServerStore || _hasBmcTargetStore,
+        TagScope.server => _hasServerStore,
         TagScope.snippet => _hasSnippetStore,
       };
 
@@ -194,7 +192,7 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
         final serverTags = _hasServerStore
             ? ref.watch(serversProvider.select((s) => s.tags))
             : const <String>{};
-        final bmcTags = _hasBmcTargetStore
+        final bmcTags = _hasServerStore
             ? ref.watch(bmcTargetsProvider.select((s) => s.tags))
             : const <String>{};
         final uptimerTags = ref.watch(uptimerProvider.select((s) => s.tags));
@@ -212,7 +210,7 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
         final serverTags = _hasServerStore
             ? ref.read(serversProvider).tags
             : const <String>{};
-        final bmcTags = _hasBmcTargetStore
+        final bmcTags = _hasServerStore
             ? ref.read(bmcTargetsProvider).tags
             : const <String>{};
         final uptimerTags = ref.read(uptimerProvider).tags;
@@ -404,8 +402,6 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
           case TagScope.server:
             if (_hasServerStore) {
               Stores.server.renameTag(from, to);
-            }
-            if (_hasBmcTargetStore) {
               Stores.bmcTarget.renameTag(from, to);
             }
           case TagScope.snippet:
@@ -439,8 +435,6 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
                   .read(serversProvider.notifier)
                   .reload(refreshConnections: false),
             );
-          }
-          if (_hasBmcTargetStore) {
             ref.read(bmcTargetsProvider.notifier).reload();
           }
         case TagScope.snippet:
@@ -488,8 +482,6 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
           case TagScope.server:
             if (_hasServerStore) {
               Stores.server.removeTag(name);
-            }
-            if (_hasBmcTargetStore) {
               Stores.bmcTarget.removeTag(name);
             }
           case TagScope.snippet:
@@ -517,8 +509,6 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
                   .read(serversProvider.notifier)
                   .reload(refreshConnections: false),
             );
-          }
-          if (_hasBmcTargetStore) {
             ref.read(bmcTargetsProvider.notifier).reload();
           }
         case TagScope.snippet:
@@ -657,13 +647,14 @@ final tagUsageCountsProvider = Provider.family<TagUsageCounts, TagScope>((
 
   switch (scope) {
     case TagScope.server:
-      final servers = getIt.isRegistered<ServerStore>()
+      final hasServers = getIt.isRegistered<ServerStore>();
+      final servers = hasServers
           ? ref.watch(serversProvider).servers
           : const <String, Spi>{};
       for (final spi in servers.values) {
         countItem(spi.tags);
       }
-      if (getIt.isRegistered<BmcTargetStore>()) {
+      if (hasServers) {
         final serverIds = servers.keys.toSet();
         for (final target
             in ref.watch(bmcTargetsProvider).standalone(serverIds)) {
@@ -687,10 +678,11 @@ final tagUsageCountsProvider = Provider.family<TagUsageCounts, TagScope>((
 
 /// Live item counts per [StatusCardKind] on the Status tab.
 final statusKindCountsProvider = Provider<Map<StatusCardKind, int>>((ref) {
-  final servers = getIt.isRegistered<ServerStore>()
+  final hasServers = getIt.isRegistered<ServerStore>();
+  final servers = hasServers
       ? ref.watch(serversProvider).servers
       : const <String, Spi>{};
-  final bmcCount = getIt.isRegistered<BmcTargetStore>()
+  final bmcCount = hasServers
       ? ref.watch(bmcTargetsProvider).standalone(servers.keys.toSet()).length
       : 0;
   final uptimerCount = ref.watch(uptimerProvider).monitors.length;

@@ -11,10 +11,6 @@ import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/sensors.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/pve.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
@@ -44,10 +40,6 @@ void main() {
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('server-box-detail-');
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<PveStore>(PveStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     Stores.setting.serverStatusUpdateInterval.put(0);
     // Nothing here reaches for a socket: the page is fed its status directly.
     Stores.server.put(spi);

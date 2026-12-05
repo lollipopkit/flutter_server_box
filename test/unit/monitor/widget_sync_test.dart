@@ -15,7 +15,6 @@ import 'package:server_box/core/service/watch_sync.dart';
 import 'package:server_box/core/service/widget_sync.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/spi_fixture.dart';
@@ -59,7 +58,6 @@ void main() {
   test('deletion blocks stale snapshot mints and revokes an in-flight mint',
       () async {
     await openTestDb();
-    getIt.registerSingleton(ServerStore());
     addTearDown(() async {
       await getIt.reset();
       await closeTestDb();
@@ -108,7 +106,6 @@ void main() {
   test('an edit\'s revoke at the old address lands before the new mint',
       () async {
     await openTestDb();
-    getIt.registerSingleton(ServerStore());
     addTearDown(() async {
       await getIt.reset();
       await closeTestDb();
@@ -148,7 +145,6 @@ void main() {
   test('a token minted before an edit to its server is not published',
       () async {
     await openTestDb();
-    getIt.registerSingleton(ServerStore());
     addTearDown(() async {
       await getIt.reset();
       await closeTestDb();

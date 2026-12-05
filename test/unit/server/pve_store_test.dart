@@ -3,8 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
-import 'package:server_box/data/store/pve.dart';
-import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/test_db.dart';
@@ -28,12 +26,6 @@ const _token = PveConfig(
 void main() {
   setUp(() async {
     await openTestDb();
-    if (!getIt.isRegistered<PveStore>()) {
-      getIt.registerSingleton<PveStore>(PveStore());
-    }
-    if (!getIt.isRegistered<ServerStore>()) {
-      getIt.registerSingleton<ServerStore>(ServerStore(pve: Stores.pve));
-    }
     Stores.server.dropCache();
     Stores.server.put(_server);
   });
