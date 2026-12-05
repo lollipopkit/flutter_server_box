@@ -18,6 +18,7 @@ import 'dart:typed_data';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/core/sync/file_log.dart';
 import 'package:server_box/core/sync/remotes.dart';
 import 'package:server_box/core/sync/sync.dart';
@@ -242,7 +243,7 @@ void main() {
     ('v4', _password, (String path) async {
       Stores.setting.timeout.put(17);
       Stores.server.put(Spi(id: 'srv-fixture', name: 'fixture', ssh: SshCredential(ip: '10.0.0.9', user: 'root')));
-      await File(await BackupV2.backup(null, _password)).copy(path);
+      await File(await BackupArchive.backup(null, _password)).copy(path);
     }),
     ('v3', _fixturePassword, (String path) async {
       await File(path).writeAsString(await File('test/fixtures/backup/lkfl_enc_v02.txt').readAsString());

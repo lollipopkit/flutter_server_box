@@ -131,7 +131,9 @@ abstract final class SchemaVersion {
   /// v45: `server_key`, ordered stored private keys per server
   /// v46: `server.ssh_mosh_*` (Mosh toggle, UDP port, server binary path, prediction)
   /// v47: `ssh_proxy` table and `server.ssh_proxy_id`
-  static const current = 47;
+  /// v48: `server.ssh_key_path` dropped (moved to `server_identity_file` at v35)
+  /// v49: `sshPageSortBy` and `remoteDesktopSortBy` stored by enum name
+  static const current = 49;
 
   /// Internal key names in the `'setting'` SQLite KV store.
   static const versionKey = '${StoreDefaults.prefixKey}schemaVersion';

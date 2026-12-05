@@ -3,7 +3,6 @@ import 'package:fl_lib/fl_lib.dart';
 /// A store a restore or a sync rewrites, whose providers then read it again.
 enum ReloadedStore {
   servers,
-  snippets,
   keys,
   sshProxies,
   bmcCredentials,

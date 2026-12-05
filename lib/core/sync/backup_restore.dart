@@ -1,15 +1,295 @@
-part of 'backup2.dart';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:collection/collection.dart' show DeepCollectionEquality;
+import 'package:fl_lib/fl_lib.dart';
+import 'package:fl_lib/theme.dart'
+    show ThemeBackup, ThemeBlobStore, ThemeRestoreReport;
+import 'package:logging/logging.dart';
+import 'package:server_box/core/sync/category.dart';
+import 'package:server_box/core/sync/lkc.dart';
+import 'package:server_box/data/model/app/bak/backup.dart';
+import 'package:server_box/data/model/app/bak/backup2.dart';
+import 'package:server_box/data/model/bmc/bmc_credential.dart';
+import 'package:server_box/data/model/file/backend/local.dart';
+import 'package:server_box/data/model/server/private_key_info.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/res/misc.dart';
+import 'package:server_box/data/store/entity_store.dart';
+import 'package:server_box/data/store/migrations/all.dart';
+import 'package:server_box/data/store/migrations/m030_pve_virt.dart';
+import 'package:server_box/data/store/migrations/m043_bmc_target.dart';
+import 'package:server_box/data/store/store_invalidation.dart';
+import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/sync_recorder.dart';
+import 'package:server_box/data/store/sync_records.dart';
+
+final _loggerV1 = Logger('Backup');
+final _loggerV2 = Logger('BackupV2');
+
+/// Adapts a decoded [BackupV2] or [BackupV1] DTO to fl_lib's [Mergeable].
+final class MergeableBackup implements Mergeable {
+  const MergeableBackup(this.payload);
+
+  final Object payload;
+
+  @override
+  Future<void> merge({bool force = false}) => switch (payload) {
+    final BackupV2 v2 => v2.merge(force: force),
+    final BackupV1 v1 => v1.merge(force: force),
+    _ => throw UnsupportedError('Unsupported backup payload: ${payload.runtimeType}'),
+  };
+}
+
+/// Snapshot export and store-loading orchestration for [BackupV2].
+abstract final class BackupArchive {
+  /// [only]: the categories carried beside the records every backup holds;
+  /// all when null. [blobs]: where theme packages are kept apart, when the
+  /// backup goes where they can be (LK Cloud).
+  static Future<BackupV2> loadFromStore({
+    Set<SyncCategory>? only,
+    ThemeBlobStore? blobs,
+  }) async {
+    final categories = only ?? SyncCategory.values.toSet();
+    final includeSettings = categories.contains(SyncCategory.settings);
+    return BackupV2(
+      version: BackupV2.formatVer,
+      date: DateTimeX.timestamp,
+      spis: Stores.server.getAllMap(),
+      snippets: Stores.snippet.getAllMap(),
+      keys: Stores.key.getAllMap(),
+      sshProxies: Stores.sshProxy.getAllMap(),
+      bmcCredentials: Stores.bmcCredential.getAllMap(),
+      bmcTargets: Stores.bmcTarget.getAllMap(),
+      portForwards: Stores.portForward.getAllMap(),
+      remoteDesktopProfiles: Stores.remoteDesktop.getAllMap(),
+      container: Stores.container.getAllMap(),
+      pve: Stores.pve.getAllMap(),
+      history: _backupStore(Stores.history),
+      settings: includeSettings ? _backupStore(Stores.setting) : const {},
+      themes: includeSettings ? await _themes(blobs) : const {},
+      stores: {
+        for (final MapEntry(key: name, value: store) in _syncedStores.entries)
+          if (_covers(categories, name)) name: _backupStore(store),
+      },
+    );
+  }
+
+  /// [only] and [blobs] as [loadFromStore]; what [only] leaves out is
+  /// taken from [carry] when given ([BackupV2Restore.carrying]). Sealed to
+  /// [key] (the sync's, `Miscs.bakFileName`), else with [password] (an export
+  /// `age -d` opens, `Miscs.exportBakFileName`); with neither, the secrets are
+  /// left out: the file is readable by whoever holds it.
+  static Future<String> backup(
+    String? name,
+    String? password, {
+    SyncKeyHandle? key,
+    Set<SyncCategory>? only,
+    ThemeBlobStore? blobs,
+    BackupV2? carry,
+  }) async {
+    final encrypted = key != null || (password != null && password.isNotEmpty);
+    if (!encrypted) {
+      only = {...only ?? SyncCategory.values}
+        ..remove(SyncCategory.secrets)
+        ..remove(SyncCategory.passphrases);
+    }
+    var bak = await loadFromStore(only: only, blobs: blobs);
+    if (carry != null && only != null) bak = bak.carrying(carry, only);
+    if (!encrypted) bak = bak.withoutSecrets();
+    final json = utf8.encode(bak.toJsonString());
+    List<int> compressed() => BackupV2.compressBackups ? gzip.encode(json) : json;
+    final Uint8List bytes;
+    if (key != null) {
+      bytes = await key.seal(plain: Uint8List.fromList(compressed()));
+    } else if (encrypted) {
+      bytes = utf8.encode(await AgeCryptor.encrypt(compressed(), password!));
+    } else {
+      bytes = json;
+    }
+
+    final path = Paths.doc.joinPath(
+      name ??
+          (key != null
+              ? Miscs.bakFileName
+              : encrypted
+              ? Miscs.exportBakFileName
+              : Miscs.plainBakFileName),
+    );
+    await const LocalFileBackend().write(
+      path,
+      () => Stream.value(bytes),
+      size: bytes.length,
+    );
+    return path;
+  }
+}
+
+/// Restoring a legacy [BackupV1] into this device's stores.
+///
+/// TODO: remove with [BackupV1] once no supported install can still hold a v1
+/// backup.
+extension BackupV1Restore on BackupV1 {
+  Future<void> merge({bool force = false}) async {
+    final curTime = Stores.lastModTime;
+    final bakTime = lastModTime ?? 0;
+    final shouldRestore = force || curTime < bakTime;
+    if (!shouldRestore) {
+      _loggerV1.info('No need to restore, local is newer');
+      return;
+    }
+    final keysBefore = [for (final k in Stores.key.fetch()) k.key];
+
+    final settings_ = settings;
+    final restoredSpis = _withRestoredKeyIds(spis);
+
+    SqliteStore.transact(() {
+      Stores.key.replaceAll(keys, notify: false);
+      Stores.server.replaceAll(restoredSpis, notify: false);
+      Stores.snippet.replaceAll(snippets, notify: false);
+      Stores.container.restoreLegacyMap(container, notify: false);
+      for (final spi in restoredSpis) {
+        Stores.pve.restoreOne(
+          Stores.server.reconcile(spi).id,
+          null,
+          notify: false,
+        );
+      }
+      _restoreInto(Stores.history, history);
+
+      if (settings_ != null) {
+        _restoreInto(Stores.setting, settings_);
+        if (settings_.isNotEmpty) {
+          for (final step in kRestoreSettingsMigrations) {
+            step.applySync();
+          }
+          Stores.setting.migrateLegacyServerSort();
+        }
+      }
+    });
+
+    StoreInvalidation.after(
+      servers: true,
+      keys: true,
+      snippets: true,
+      containers: true,
+      keysBefore: keysBefore,
+      fromSync: !force,
+    );
+    await Provider.reload();
+    await RNodes.app.notify();
+
+    _loggerV1.info('Restore success');
+  }
+
+  List<Spi> _withRestoredKeyIds(List<Spi> spis) {
+    final restored = <String, String>{};
+    for (final key in keys) {
+      if (Stores.key.fetchOneRaw(key.id) != null) continue;
+      final local = Stores.key.fetchByName(key.name)?.id;
+      if (local != null && local != key.id) restored[key.id] = local;
+    }
+    if (restored.isEmpty) return spis;
+
+    return [
+      for (final spi in spis)
+        if (spi.ssh case final ssh?
+            when ssh.resolvedKeyIds.any(restored.containsKey))
+          spi.copyWith(
+            ssh: ssh.copyWith(
+              keyIds: () => [
+                for (final id in ssh.resolvedKeyIds) restored[id] ?? id,
+              ],
+            ),
+          )
+        else
+          spi,
+    ];
+  }
+}
 
 /// Restoring a [BackupV2] into this device's stores: one transaction for every
 /// store, then the migrations the file predates, then the providers told.
-///
-/// A part of `backup2.dart` rather than a library of its own, so the helpers
-/// it shares with encoding stay private and nothing imports back.
 extension BackupV2Restore on BackupV2 {
-  /// [BackupV2.merge], answering what became of [themes]: which came back,
+  Future<void> merge({bool force = false}) async {
+    await restoreStores(force: force);
+  }
+
+  /// Whether this file was written by a build with `server_pve`, and so has
+  /// a [pve] section that is the complete state.
+  bool get carriesPveSection => version > PveVirtMigration.appliedAt;
+
+  /// Whether this file was written by a build with standalone `bmc_target`.
+  bool get carriesBmcTargetsSection => version > BmcTargetMigration.appliedAt;
+
+  /// This backup holding only what [categories] cover beside the records
+  /// every backup holds: what a device that leaves the rest out takes.
+  BackupV2 only(Set<SyncCategory> categories) => _mix(categories, null);
+
+  /// This backup with what [categories] leave out taken from [from] as it
+  /// is: a device that leaves something out carries the others' on.
+  BackupV2 carrying(BackupV2 from, Set<SyncCategory> categories) =>
+      _mix(categories, from);
+
+  BackupV2 _mix(Set<SyncCategory> categories, BackupV2? from) {
+    final withSettings = categories.contains(SyncCategory.settings);
+    return copyWith(
+      settings: withSettings ? settings : from?.settings ?? const {},
+      themes: withSettings ? themes : from?.themes ?? const {},
+      stores: {
+        for (final e in stores.entries)
+          if (_covers(categories, e.key)) e.key: e.value,
+        if (from != null)
+          for (final e in from.stores.entries)
+            if (!_covers(categories, e.key)) e.key: e.value,
+      },
+    );
+  }
+
+  /// This backup without the stores of [SyncCategory.secrets] and
+  /// [SyncCategory.passphrases] or proxy credentials: what a file without a
+  /// password holds.
+  BackupV2 withoutSecrets() => copyWith(
+    sshProxies: _stripProxyCredentials(sshProxies),
+    stores: {
+      for (final e in stores.entries)
+        if (!const {SyncCategory.secrets, SyncCategory.passphrases}
+            .contains(SyncCategory.of('kv:${e.key}')))
+          e.key: e.value,
+    },
+  );
+
+  /// Whether this file lacks a record this device holds, or holds one older
+  /// than this device's, a delete included — see `SyncIface.lacks`.
+  bool lacksLocal({required Set<SyncCategory> categories}) => [
+    (Stores.server.getAllMap(), spis),
+    (Stores.snippet.getAllMap(), snippets),
+    (Stores.key.getAllMap(), keys),
+    (Stores.sshProxy.getAllMap(), sshProxies),
+    (Stores.bmcCredential.getAllMap(), bmcCredentials),
+    (Stores.bmcTarget.getAllMap(), bmcTargets),
+    (Stores.portForward.getAllMap(), portForwards),
+    (Stores.remoteDesktop.getAllMap(), remoteDesktopProfiles),
+    (_backupStore(Stores.history), history),
+    if (categories.contains(SyncCategory.settings))
+      (_backupStore(Stores.setting), settings),
+    for (final MapEntry(key: name, value: store) in _syncedStores.entries)
+      if (_covers(categories, name)) (_backupStore(store), _storeRows(name)),
+  ].any((pair) => _lacks(pair.$1, pair.$2));
+
+  Map<String, Object?> _storeRows(String name) => switch (stores[name]) {
+    final Map<String, Object?> rows => rows,
+    final Map<Object?, Object?> rows => rows.cast<String, Object?>(),
+    _ => const {},
+  };
+
+  /// [merge], answering what became of [themes]: which came back,
   /// and which could not — for a restore the user started to say so.
   Future<ThemeRestoreReport?> restoreStores({bool force = false}) async {
-    _validateRestorableTypedStores();
+    validateRestorableTypedStores();
     _loggerV2.info('Merging...');
 
     // Before the settings that select one: the network is not something to
@@ -17,7 +297,7 @@ extension BackupV2Restore on BackupV2 {
     // theme that is there.
     final themeReport = themes.isEmpty
         ? null
-        : await ThemeBackup.restore(themes, blobs: BackupThemeBlobs.available);
+        : await ThemeBackup.restore(themes, blobs: LkcThemeBlobs.available);
     if (themeReport != null && themeReport.failed.isNotEmpty) {
       _loggerV2.warning('Themes not restored: ${themeReport.failed}');
     }
@@ -184,8 +464,7 @@ extension BackupV2Restore on BackupV2 {
               force: force,
             );
       final storeNotifications = <SqliteStore, Set<String>>{
-        for (final MapEntry(key: name, value: store)
-            in BackupV2._syncedStores.entries)
+        for (final MapEntry(key: name, value: store) in _syncedStores.entries)
           // Not kept by a device that keeps none.
           if (stores.containsKey(name) &&
               (store != Stores.keyPassphrase ||
@@ -226,55 +505,24 @@ extension BackupV2Restore on BackupV2 {
     // Notifications and provider reloads happen only after the outer
     // transaction commits, so a failed restore leaves every store as it was.
     // The themes installed before it stay installed, selected by nothing.
-    if (changed.keys) {
-      Stores.key.invalidate();
-      PrivateKeyUnlock.forgetAll();
-      forgetParsedIdentities();
-      KeyPassphrases.forgetGone(keysBefore, Stores.key.fetch().map((e) => e.key));
-    }
-    if (changed.proxies) Stores.sshProxy.invalidate();
-    if (changed.creds) Stores.bmcCredential.invalidate();
-    if (changed.servers) {
-      Stores.server.invalidate();
-      // A server tombstone cascades or unlinks these rows even when their own
-      // merge pass has no later write to announce.
-      Stores.portForward.invalidate();
-      Stores.remoteDesktop.invalidate();
-      Stores.snippet.invalidate();
-      // A PVE write sets `servers`; a deleted server's row cascades
-      // without one, since `restoreOne` answers false for a server not here.
-      Stores.pve.invalidate();
-      Stores.bmcTarget.invalidate();
-    } else if (changed.keys || changed.proxies) {
-      // A deleted private key or proxy cascades/unlinks `server_key`,
-      // `server.ssh_key_id`, or `server.ssh_proxy_id`.
-      Stores.server.invalidate();
-    }
-    if (changed.bmcTargets || changed.creds) {
-      if (!changed.servers) Stores.bmcTarget.invalidate();
-    }
-    if (changed.snippets && !changed.servers) Stores.snippet.invalidate();
-    if (changed.forwards && !changed.servers) Stores.portForward.invalidate();
-    if (changed.remoteDesktops && !changed.servers) {
-      Stores.remoteDesktop.invalidate();
-    }
+    StoreInvalidation.after(
+      servers: changed.servers,
+      keys: changed.keys,
+      proxies: changed.proxies,
+      creds: changed.creds,
+      bmcTargets: changed.bmcTargets,
+      snippets: changed.snippets,
+      forwards: changed.forwards,
+      remoteDesktops: changed.remoteDesktops,
+      containers: changed.container,
+      keysBefore: keysBefore,
+      fromSync: !force,
+    );
     _notifySqliteStore(Stores.history, changed.history);
     _notifySqliteStore(Stores.setting, changed.settings);
     for (final MapEntry(key: store, value: keys) in changed.stores.entries) {
       _notifySqliteStore(store, keys);
     }
-
-    StoreReload.after({
-      if (changed.servers || changed.keys || changed.proxies)
-        ReloadedStore.servers,
-      if (changed.snippets) ReloadedStore.snippets,
-      if (changed.keys) ReloadedStore.keys,
-      if (changed.proxies) ReloadedStore.sshProxies,
-      if (changed.creds) ReloadedStore.bmcCredentials,
-      if (changed.bmcTargets || changed.servers || changed.creds)
-        ReloadedStore.bmcTargets,
-      if (changed.container) ReloadedStore.containers,
-    });
 
     // After the settings: it points what they restored at this device's
     // installations, and falls back where a theme did not come back.
@@ -1223,7 +1471,7 @@ Set<String> _mergeSqliteStore(
 /// Writes [key] as the merge decided; when it is a key that syncs, stamps it
 /// too ([at]: the backup's time for it), as `KvStore.onEdit` would.
 void _writeKv(SqliteStore store, String key, Object value, {int? at}) {
-  final encoded = json.encode(_toJsonValue(value));
+  final encoded = json.encode(BackupV2.toJsonValue(value));
   SqliteDb.instance.execute(
     'INSERT INTO kv (store, key, value, updated_at) VALUES (?, ?, ?, ?) '
     'ON CONFLICT (store, key) DO UPDATE SET '
@@ -1256,5 +1504,106 @@ void _notifySqliteStore(SqliteStore store, Iterable<String> keys) {
     if (!notified) {
       _loggerV2.warning('Failed to notify ${store.name}/$key after restore');
     }
+  }
+}
+
+/// [SyncedStores.byName] excluding settings, which have their own section.
+Map<String, SqliteStore> get _syncedStores => {
+  for (final MapEntry(:key, :value) in SyncedStores.byName.entries)
+    if (key != Stores.setting.name) key: value,
+};
+
+bool _covers(Set<SyncCategory> categories, String name) =>
+    switch (SyncCategory.of('kv:$name')) {
+      null => true,
+      final c => categories.contains(c),
+    };
+
+Map<String, Object?> _stripProxyCredentials(Map<String, Object?> proxies) => {
+  for (final e in proxies.entries)
+    if (_isInternalStoreKey(e.key))
+      e.key: e.value
+    else if (e.value is SshProxy)
+      e.key: (e.value as SshProxy).copyWith(user: () => null, pwd: () => null)
+    else if (e.value is Map)
+      e.key: {
+        for (final field in (e.value as Map).entries)
+          if (field.key != 'user' && field.key != 'pwd')
+            '${field.key}': field.value,
+      }
+    else
+      e.key: e.value,
+};
+
+bool _lacks(Map<String, Object?> local, Map<String, Object?> remote) {
+  const tsKey = StoreDefaults.defaultLastUpdateTsKey;
+  Map<String, int> stamps(Map<String, Object?> rows) => _kvTimestamps(
+    rows[tsKey],
+    rows.keys.where((key) => key != tsKey),
+  );
+  final remoteStamps = stamps(remote);
+  for (final MapEntry(:key, value: at) in stamps(local).entries) {
+    if (at > (remoteStamps[key] ?? 0)) return true;
+  }
+  return local.keys.any(
+    (key) => !_isInternalStoreKey(key) && !remote.containsKey(key),
+  );
+}
+
+Future<Map<String, Object?>> _themes(ThemeBlobStore? blobs) async {
+  final export = await ThemeBackup.export(blobs: blobs);
+  if (export.skipped.isNotEmpty) {
+    _loggerV2.warning('Themes without a package to carry: ${export.skipped}');
+  }
+  return export.entries;
+}
+
+Map<String, Object?> _backupStore(SqliteStore store) {
+  final rows = store.getAllMap(includeInternalKeys: true);
+  rows.removeWhere((key, _) => _isLocalOnly(store, key));
+  if (store.lastUpdateTs case final stamps?) rows[store.lastUpdateTsKey] = stamps;
+  return rows;
+}
+
+Map<String, int> _kvTimestamps(Object? raw, Iterable<String> recordKeys) {
+  Object? decoded = raw;
+  if (raw is String) {
+    try {
+      decoded = json.decode(raw);
+    } catch (_) {
+      decoded = int.tryParse(raw);
+    }
+  }
+  if (decoded is num) {
+    final timestamp = decoded.toInt();
+    return {for (final key in recordKeys) key: timestamp};
+  }
+  if (decoded is! Map) return const {};
+  return {
+    for (final entry in decoded.entries)
+      if (entry.key is String && entry.value is num)
+        entry.key as String: (entry.value as num).toInt(),
+  };
+}
+
+bool _isLocalOnly(SqliteStore store, String key) =>
+    (store.isInternalKey(key) && key != store.lastUpdateTsKey) ||
+    store.isDeviceLocalKey(key);
+
+bool _isInternalStoreKey(String key) => BackupV2.isInternalStoreKey(key);
+
+void _restoreInto(SqliteStore store, Map<String, Object?> incoming) {
+  for (final key in store.keys().difference(incoming.keys.toSet())) {
+    if (store.isDeviceLocalKey(key)) continue;
+    store.remove(key, updateLastUpdateTsOnRemove: false);
+  }
+  for (final entry in incoming.entries) {
+    if (store.isDeviceLocalKey(entry.key)) continue;
+    final value = entry.value;
+    if (value == null) {
+      store.remove(entry.key, updateLastUpdateTsOnRemove: false);
+      continue;
+    }
+    store.set(entry.key, value, updateLastUpdateTsOnSet: false);
   }
 }

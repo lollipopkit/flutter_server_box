@@ -42,7 +42,17 @@ void main() {
     expect(desc.apply(order, servers), ['3', '2', '1']);
   });
 
-  test('fromStored falls back to name for out-of-range indices', () {
+  test('fromStored decodes names and legacy indices and falls back to name', () {
+    expect(ServerPickerSortField.fromStored('name'), ServerPickerSortField.name);
+    expect(
+      ServerPickerSortField.fromStored('added'),
+      ServerPickerSortField.added,
+    );
+    expect(
+      ServerPickerSortField.fromStored('unknown'),
+      ServerPickerSortField.name,
+    );
+    expect(ServerPickerSortField.fromStored(null), ServerPickerSortField.name);
     expect(ServerPickerSortField.fromStored(-1), ServerPickerSortField.name);
     expect(ServerPickerSortField.fromStored(99), ServerPickerSortField.name);
     expect(ServerPickerSortField.fromStored(1), ServerPickerSortField.added);

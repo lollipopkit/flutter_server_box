@@ -34,7 +34,7 @@ mixin _$BackupV2 {
 /// of its own has no such section and restores without PVE; see
 /// `_pveToRestore`.
  Map<String, Object?> get pve;/// The installed theme packages, by installation id — see
-/// [ThemeBackup]. Only beside [settings]: they are what the theme
+/// `ThemeBackup`. Only beside [settings]: they are what the theme
 /// settings point at. Absent from files written before themes were
 /// carried (#1637), whose theme settings restore onto the default.
  Map<String, Object?> get themes;/// The synced kv stores beside [settings], by name
@@ -378,12 +378,12 @@ class _BackupV2 extends BackupV2 {
 }
 
 /// The installed theme packages, by installation id — see
-/// [ThemeBackup]. Only beside [settings]: they are what the theme
+/// `ThemeBackup`. Only beside [settings]: they are what the theme
 /// settings point at. Absent from files written before themes were
 /// carried (#1637), whose theme settings restore onto the default.
  final  Map<String, Object?> _themes;
 /// The installed theme packages, by installation id — see
-/// [ThemeBackup]. Only beside [settings]: they are what the theme
+/// `ThemeBackup`. Only beside [settings]: they are what the theme
 /// settings point at. Absent from files written before themes were
 /// carried (#1637), whose theme settings restore onto the default.
 @override@JsonKey() Map<String, Object?> get themes {

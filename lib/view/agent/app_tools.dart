@@ -159,7 +159,7 @@ final class SnippetTool extends ToolFunc {
         return LlmToolResult.text('Updated ${next.name} (${next.id}).');
       case 'delete':
         final old = _find(args);
-        _notifier.del(old);
+        _notifier.delete(old);
         return LlmToolResult.text('Deleted ${old.name} (${old.id}).');
       default:
         throw const LlmException('action is one of list, add, update, delete');

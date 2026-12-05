@@ -41,6 +41,8 @@ import 'package:server_box/data/store/migrations/m043_bmc_target.dart';
 import 'package:server_box/data/store/migrations/m044_server_keys.dart';
 import 'package:server_box/data/store/migrations/m045_ssh_mosh.dart';
 import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
+import 'package:server_box/data/store/migrations/m047_drop_ssh_key_path.dart';
+import 'package:server_box/data/store/migrations/m048_picker_sort_names.dart';
 import 'package:server_box/data/store/schema.dart';
 
 /// Every migration, ordered, in the one place that names them.
@@ -104,6 +106,8 @@ const kSchemaMigrations = <SchemaMigration>[
   ServerKeysMigration(),
   SshMoshMigration(),
   SshProxyMigration(),
+  DropSshKeyPathMigration(),
+  PickerSortNamesMigration(),
 ];
 
 /// The steps a restore runs on the settings it brought back, in schema order.
@@ -132,6 +136,8 @@ const kRestoreSettingsMigrations = <SettingsMigration>[
   // An `askAi.baseUrl` without its API version, which `LegacyAskAiMigration`
   // turns into a provider at the next launch that then answers 404.
   AiEndpointVersionMigration(),
+  // Picker sort keys stored as Enum.index integers.
+  PickerSortNamesMigration(),
 ];
 
 /// The [kRestoreSettingsMigrations] a file written at schema [fileVersion]

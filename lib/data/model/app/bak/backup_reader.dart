@@ -22,7 +22,7 @@ abstract final class BackupReader {
   /// A file from a *newer* build is not a fallback case: the v1 reader would
   /// happily decode part of it and drop the rest. That signal is rethrown so
   /// callers can report it instead of restoring a mangled copy.
-  static (Mergeable, String) fromBytes(List<int> plain) {
+  static (Object, String) fromBytes(List<int> plain) {
     try {
       final bak = BackupV2.fromPlainBytes(plain);
       return (bak, DateTime.fromMillisecondsSinceEpoch(bak.date).hms());
@@ -50,7 +50,7 @@ abstract final class BackupReader {
   }
 
   /// [fromBytes] for text that is not encrypted.
-  static (Mergeable, String) fromJsonString(String json) =>
+  static (Object, String) fromJsonString(String json) =>
       fromBytes(utf8.encode(json));
 
   static String? _text(List<int> bytes) {

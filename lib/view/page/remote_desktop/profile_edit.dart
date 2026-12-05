@@ -354,7 +354,7 @@ extension _Actions on _RemoteDesktopProfileEditPageState {
         .closeForProfile(profile.id);
     ref
         .read(remoteDesktopProfilesProvider(widget.args.serverId).notifier)
-        .remove(profile);
+        .delete(profile);
     if (!mounted) return;
     _leave();
   }

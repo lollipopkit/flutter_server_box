@@ -90,7 +90,7 @@ class DistIcon extends ConsumerWidget {
     // picks up the answer when it lands rather than staying blank until
     // something else happens to rebuild it.
     return StreamBuilder<void>(
-      stream: Stores.serverDist.changes,
+      stream: Stores.serverDist.watch(),
       builder: (_, _) =>
           DistIconOf(live ?? Stores.serverDist.get(serverId), size: size),
     );

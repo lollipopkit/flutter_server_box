@@ -139,7 +139,6 @@ class Servers extends Table with SyncMeta {
   TextColumn get sshKeyId => text()
       .nullable()
       .references(PrivateKeys, #id, onDelete: KeyAction.setNull)();
-  TextColumn get sshKeyPath => text().nullable()();
   TextColumn get sshAlterUrl => text().nullable()();
   TextColumn get sshProxyCommand => text().nullable()();
 

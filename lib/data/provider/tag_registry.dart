@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:fl_lib/fl_lib.dart' hide Provider;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:server_box/core/sync/sync.dart';
 import 'package:server_box/data/model/app/tag_entry.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/status/card_item.dart';
@@ -251,12 +250,10 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
   void _commitEntries(
     List<TagEntry> entries, {
     TagRenameEvent? lastRename,
-    bool sync = true,
   }) {
     if (lastRename != null) _lastRename = lastRename;
     _writeEntries(entries, markUserEdit: true);
     state = state.copyWith(entries: entries, lastRename: _lastRename);
-    if (sync) bakSync.syncSoon();
   }
 
   Future<T> _serialized<T>(Future<T> Function() action) {
@@ -318,7 +315,6 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
       }
     }
     state = state.copyWith(showUngrouped: show);
-    bakSync.syncSoon();
   }
 
   /// Moves the tag at [oldIndex] to [newIndex] (already adjusted for removal,
@@ -447,7 +443,6 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
       if (state != updated) {
         state = updated;
       }
-      bakSync.syncSoon();
       return true;
     } finally {
       _mutatingDepth--;
@@ -521,7 +516,6 @@ final class TagRegistryNotifier extends Notifier<TagRegistryState> {
       if (state != updated) {
         state = updated;
       }
-      bakSync.syncSoon();
     } finally {
       _mutatingDepth--;
     }

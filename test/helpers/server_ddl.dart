@@ -97,14 +97,27 @@ const bmcServerColumns =
     '"bmc_cert_sha256" TEXT NULL, '
     '"bmc_cred_id" TEXT NULL REFERENCES bmc_credential (id) ON DELETE SET NULL, ';
 
+/// The column m047 dropped, as Drift declared it from v4 to v47.
+const sshKeyPathColumn = '"ssh_key_path" TEXT NULL, ';
+
+/// `server` as it was before v48: today's table with `ssh_key_path` put back
+/// before `ssh_alter_url`, the anchor asserted to have been found.
+String serverDdlBeforeDropSshKeyPath(String fresh) {
+  const anchor = '"ssh_alter_url" TEXT NULL, ';
+  expect(fresh, contains(anchor));
+  expect(fresh, isNot(contains('"ssh_key_path"')));
+  return fresh.replaceFirst(anchor, '$sshKeyPathColumn$anchor');
+}
+
 /// The column m046 added: last, where `ADD COLUMN` puts it too.
 const sshProxyIdColumn =
     ', "ssh_proxy_id" TEXT NULL REFERENCES ssh_proxy (id) ON DELETE SET NULL';
 
 /// `server` as it was before v47, asserted to have been found.
 String serverDdlBeforeSshProxy(String fresh) {
-  expect(fresh, contains(sshProxyIdColumn));
-  return fresh.replaceFirst(sshProxyIdColumn, '');
+  final before = serverDdlBeforeDropSshKeyPath(fresh);
+  expect(before, contains(sshProxyIdColumn));
+  return before.replaceFirst(sshProxyIdColumn, '');
 }
 
 /// The four columns m045 added: last at v46, where `ADD COLUMN` puts them too.

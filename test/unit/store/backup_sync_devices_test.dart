@@ -5,8 +5,8 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/core/sync/sync.dart';
-import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/entity_store.dart';
@@ -229,7 +229,7 @@ void main() {
 
     // What a device that synced less leaves there (an older build, a
     // restore): no `s2`, and no delete of it either.
-    final full = await BackupV2.loadFromStore();
+    final full = await BackupArchive.loadFromStore();
     final spis = Map<String, Object?>.of(full.spis)..remove('s2');
     final stamps = Map<String, Object?>.from(
       spis[EntityStore.lastModKey] as Map,
@@ -298,7 +298,7 @@ void main() {
     writeStamps({...?Stores.setting.lastUpdateTs, for (final k in _deviceLocal) k: later});
     expect(Stores.lastModTime, before);
 
-    final backup = await BackupV2.loadFromStore();
+    final backup = await BackupArchive.loadFromStore();
     expect(
       _stampsOf(backup.settings).keys,
       isNot(anyOf([for (final key in _deviceLocal) contains(key)])),

@@ -6,7 +6,9 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/core/utils/app_auth.dart';
+import 'package:server_box/data/model/app/bak/backup.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/app/bak/backup_reader.dart';
 import 'package:server_box/view/page/backup/source.dart';
@@ -17,15 +19,7 @@ class BackupService {
   static Future<void> backup(BuildContext context, BackupSource source) async {
     if (!await AppAuth.confirm()) return;
     if (!context.mounted) return;
-    // The destination's kind, never its address or its credentials. Whether a
-    // backup is encrypted is the other half: an unencrypted one going to a
-    // third party is the case worth being able to count.
-    //
-    // Spelled out rather than taken from the object. `runtimeType` is a name a
-    // `--obfuscate` build is free to rewrite, and `displayName` is localized —
-    // it would file the same destination under as many values as the app has
-    // languages.
-    final kind = source is ClipboardBackupSource ? 'clipboard' : 'file';
+    final kind = source.diagKind;
     try {
       final saved = await SecureStoreProps.bakPwd.read();
       final password = saved?.isEmpty == true ? null : saved;
@@ -36,10 +30,10 @@ class BackupService {
         data: {'to': kind, 'encrypted': password == null ? 'no' : 'yes'},
       );
 
-      final path = await BackupV2.backup(null, password);
+      final path = await BackupArchive.backup(null, password);
       await source.saveContent(path);
 
-      if (source is ClipboardBackupSource) {
+      if (source.toastsOnSave) {
         Toast.success(libL10n.success);
       }
     } catch (e, s) {
@@ -59,7 +53,7 @@ class BackupService {
   static Future<void> restore(BuildContext context, BackupSource source) async {
     final data = await source.getContent();
     if (data == null) {
-      if (source is ClipboardBackupSource) {
+      if (source.toastsOnEmpty) {
         Toast.show(libL10n.empty);
       }
       return;
@@ -164,7 +158,7 @@ class BackupService {
   /// Confirm and execute restore operation
   static Future<void> _confirmAndRestore(
     BuildContext context,
-    (Mergeable, String) backup,
+    (Object, String) backup,
   ) async {
     if (!context.mounted) return;
     // Its own handle: the page may be gone when the restore ends, and only
@@ -184,12 +178,17 @@ class BackupService {
         Btn.ok(
           onTap: () async {
             try {
-              final mergeable = backup.$1;
+              final payload = backup.$1;
               ThemeRestoreReport? themes;
-              if (mergeable is BackupV2) {
-                themes = await mergeable.restoreStores(force: true);
-              } else {
-                await mergeable.merge(force: true);
+              switch (payload) {
+                case final BackupV2 v2:
+                  themes = await v2.restoreStores(force: true);
+                case final BackupV1 v1:
+                  await v1.merge(force: true);
+                default:
+                  throw UnsupportedError(
+                    'Unsupported backup payload: ${payload.runtimeType}',
+                  );
               }
               close?.call();
               // Said once the restore is done, not as a failure of it: the
@@ -214,7 +213,7 @@ class BackupService {
   }
 
   /// Decrypted in rage's isolate, decoded in a worker: neither on this one.
-  static Future<(Mergeable, String)?> _decode(
+  static Future<(Object, String)?> _decode(
     List<int> data,
     String? password,
   ) async {

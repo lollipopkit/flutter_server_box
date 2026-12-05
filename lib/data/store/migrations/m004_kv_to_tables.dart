@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/data/store/migrations/m034_identity_files.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -310,6 +311,18 @@ class KvToTablesMigration extends SchemaMigration {
       .select('PRAGMA table_info(server);')
       .any((row) => row['name'] == 'monitor_ignore_cert');
 
+  /// Whether `server` still has `ssh_key_path`, which m047 drops after m034
+  /// moved its values into `server_identity_file`.
+  bool get _serverHasSshKeyPath => _db
+      .select('PRAGMA table_info(server);')
+      .any((row) => row['name'] == 'ssh_key_path');
+
+  bool get _hasServerIdentityFileTable => _db
+      .select(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'server_identity_file';",
+      )
+      .isNotEmpty;
+
   ({String id, String? storedId, List<String> jumps})? _migrateServerRow(
     ({String key, Map<String, dynamic> value, int updatedAt}) row,
     Map<String, String> keyIds,
@@ -365,12 +378,15 @@ class KvToTablesMigration extends SchemaMigration {
     // columns, and m030 moves them out afterwards.
     final pveInServer = _serverHasPveColumns;
     final ignoreCertInServer = _serverHasMonitorIgnoreCert;
+    final keyPathInServer = _serverHasSshKeyPath;
+    final identityTableReady = _hasServerIdentityFileTable;
     final pveAddr = custom['pveAddr'] as String?;
     final pvePwd = custom['pvePwd'] as String?;
     _db.execute(
       'INSERT INTO server ('
       'id, name, auto_connect, system_type, '
-      'ssh_ip, ssh_port, ssh_user, ssh_pwd, ssh_key_id, ssh_key_path, '
+      'ssh_ip, ssh_port, ssh_user, ssh_pwd, ssh_key_id, '
+      '${keyPathInServer ? 'ssh_key_path, ' : ''}'
       'ssh_alter_url, ssh_proxy_command, '
       'monitor_addr, monitor_user, monitor_pwd, '
       '${ignoreCertInServer ? 'monitor_ignore_cert, ' : ''}'
@@ -379,7 +395,8 @@ class KvToTablesMigration extends SchemaMigration {
       '${pveInServer ? 'pve_addr, pve_ignore_cert, pve_pwd, ' : ''}'
       'prefer_temp_dev, '
       'temp_is_celsius, logo_url, net_dev, script_dir, updated_at'
-      ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
+      ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '
+      '${keyPathInServer ? '?, ' : ''}?, ?, ?, ?, ?, '
       '${ignoreCertInServer ? '?, ' : ''}?, ?, ?, '
       '?, ${pveInServer ? '?, ?, ?, ' : ''}?, ?, ?, ?, ?, ?);',
       [
@@ -392,7 +409,7 @@ class KvToTablesMigration extends SchemaMigration {
         hasSsh ? ((ssh?['user'] as String?) ?? 'root') : null,
         ssh?['pwd'] as String?,
         newKeyId,
-        keyPath,
+        if (keyPathInServer) identityTableReady ? null : keyPath,
         ssh?['alterUrl'] as String?,
         ssh?['proxyCommand'] as String?,
         hasMonitor ? monitorAddr : null,
@@ -416,6 +433,14 @@ class KvToTablesMigration extends SchemaMigration {
         row.updatedAt,
       ],
     );
+    if (identityTableReady && keyPath != null && keyPath.isNotEmpty) {
+      for (final (ord, path) in IdentityFilesMigration.decode(keyPath).indexed) {
+        _db.execute(
+          'INSERT OR IGNORE INTO server_identity_file VALUES (?, ?, ?);',
+          [id, ord, path],
+        );
+      }
+    }
     // m030's copy, for the shape that has no columns to copy from: a password
     // login, no pin whatever `pveIgnoreCert` said, and the PVE password only
     // where the SSH login uses a stored key — m030's rule, for its reason.

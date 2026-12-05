@@ -1,0 +1,68 @@
+import 'package:server_box/core/ssh/identities.dart';
+import 'package:server_box/core/ssh/key_passphrase.dart';
+import 'package:server_box/core/ssh/key_unlock.dart';
+import 'package:server_box/data/store/store_reload.dart';
+import 'package:server_box/data/store/stores.dart';
+
+/// Post-commit store cache invalidation, SSH key cache clearing, and provider
+/// reload shared by backup restore and incoming log sync.
+abstract final class StoreInvalidation {
+  static void after({
+    bool servers = false,
+    bool keys = false,
+    bool proxies = false,
+    bool creds = false,
+    bool bmcTargets = false,
+    bool snippets = false,
+    bool forwards = false,
+    bool remoteDesktops = false,
+    bool containers = false,
+    Iterable<String>? keysBefore,
+    bool fromSync = false,
+  }) {
+    if (keys) {
+      Stores.key.invalidate(fromSync: fromSync);
+      PrivateKeyUnlock.forgetAll();
+      forgetParsedIdentities();
+      if (keysBefore != null) {
+        KeyPassphrases.forgetGone(
+          keysBefore,
+          Stores.key.fetch().map((e) => e.key),
+        );
+      }
+    }
+    if (proxies) Stores.sshProxy.invalidate(fromSync: fromSync);
+    if (creds) Stores.bmcCredential.invalidate(fromSync: fromSync);
+    if (servers) {
+      Stores.server.invalidate(fromSync: fromSync);
+      // A server delete cascades or unlinks these rows even when their own
+      // pass had no separate write.
+      Stores.portForward.invalidate(fromSync: fromSync);
+      Stores.remoteDesktop.invalidate(fromSync: fromSync);
+      Stores.snippet.invalidate(fromSync: fromSync);
+      Stores.pve.invalidate();
+      Stores.bmcTarget.invalidate(fromSync: fromSync);
+    } else if (keys || proxies) {
+      // A deleted private key or proxy cascades/unlinks `server_key`,
+      // `server.ssh_key_id`, or `server.ssh_proxy_id`.
+      Stores.server.invalidate(fromSync: fromSync);
+    }
+    if ((bmcTargets || creds) && !servers) {
+      Stores.bmcTarget.invalidate(fromSync: fromSync);
+    }
+    if (snippets && !servers) Stores.snippet.invalidate(fromSync: fromSync);
+    if (forwards && !servers) Stores.portForward.invalidate(fromSync: fromSync);
+    if (remoteDesktops && !servers) {
+      Stores.remoteDesktop.invalidate(fromSync: fromSync);
+    }
+
+    StoreReload.after({
+      if (servers || keys || proxies) ReloadedStore.servers,
+      if (keys) ReloadedStore.keys,
+      if (proxies) ReloadedStore.sshProxies,
+      if (creds) ReloadedStore.bmcCredentials,
+      if (bmcTargets || servers || creds) ReloadedStore.bmcTargets,
+      if (containers) ReloadedStore.containers,
+    });
+  }
+}
