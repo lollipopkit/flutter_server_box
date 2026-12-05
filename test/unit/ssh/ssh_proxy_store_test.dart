@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh/client.dart';
+import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/core/utils/server_share.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/app/error.dart';
@@ -1409,7 +1410,7 @@ void main() {
         ),
       );
 
-      final loaded = await BackupV2.loadFromStore(only: const {});
+      final loaded = await BackupArchive.loadFromStore(only: const {});
       // Plaintext export strips proxy credentials via withoutSecrets() while
       // preserving the proxy host/port and server proxyId route.
       final plainBak = BackupV2.fromJsonString(

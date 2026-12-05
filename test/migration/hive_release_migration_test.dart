@@ -330,7 +330,7 @@ void main() {
             'unix:///run/podman.sock',
           );
 
-          final forwards = Stores.portForward.fetchForServer('srv-pwd');
+          final forwards = Stores.portForward.forServer('srv-pwd');
           expect(forwards.length, 1);
           expect(forwards.single.name, 'postgres');
           expect(forwards.single.type, PortForwardType.local);
@@ -339,7 +339,7 @@ void main() {
           expect(forwards.single.remotePort, 5432);
 
           expect(
-            Stores.portForward.fetchForServer('srv-key').single.type,
+            Stores.portForward.forServer('srv-key').single.type,
             PortForwardType.remote,
           );
         });

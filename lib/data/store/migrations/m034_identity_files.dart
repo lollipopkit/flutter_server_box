@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/store/schema.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 /// Moves a server's `IdentityFile` paths out of `server.ssh_key_path` into the
 /// `server_identity_file` child table.
@@ -34,6 +35,17 @@ class IdentityFilesMigration extends SchemaMigration {
       'PRIMARY KEY (server_id, ord)'
       ') WITHOUT ROWID;',
     );
+    migrateFromServerColumn(db);
+  }
+
+  /// Decodes any non-null `server.ssh_key_path` values into
+  /// `server_identity_file` and nulls the legacy column.
+  static void migrateFromServerColumn(Database db) {
+    final columns = db
+        .select('PRAGMA table_info(server);')
+        .map((row) => row['name'] as String)
+        .toSet();
+    if (!columns.contains('ssh_key_path')) return;
     final rows = db.select(
       'SELECT id, ssh_key_path FROM server WHERE ssh_key_path IS NOT NULL;',
     );

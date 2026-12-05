@@ -1,25 +1,17 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/data/model/server/server_picker_sort.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 
-/// How a server picker orders its list.
-///
-/// Persisted as `(field.index, ascending)` across two store keys so existing
-/// user preferences stay intact.
-enum ServerPickerSortField {
-  name,
-  added;
-
-  static ServerPickerSortField fromStored(int index) =>
-      index >= 0 && index < values.length ? values[index] : name;
-}
+export 'package:server_box/data/model/server/server_picker_sort.dart'
+    show ServerPickerSortField;
 
 /// Pair of store properties holding a picker's [ServerPickerSortOrder].
 final class ServerPickerSortPref {
   const ServerPickerSortPref({required this.sortBy, required this.sortAsc});
 
-  final SqlitePropDefault<int> sortBy;
+  final SqlitePropDefault<String> sortBy;
   final SqlitePropDefault<bool> sortAsc;
 
   ServerPickerSortOrder read() => ServerPickerSortOrder(
@@ -28,7 +20,7 @@ final class ServerPickerSortPref {
   );
 
   void write(ServerPickerSortOrder order) {
-    sortBy.put(order.field.index);
+    sortBy.put(order.field.name);
     sortAsc.put(order.ascending);
   }
 }

@@ -1,4 +1,3 @@
-import 'package:server_box/core/sync/sync.dart';
 import 'package:server_box/data/store/entity_store.dart';
 
 /// Shared helpers for the three named-entity providers (BMC, private keys,
@@ -30,18 +29,14 @@ extension EntityListOps<T extends Object> on List<T> {
       where((e) => idOf(e) != id).toList();
 }
 
-/// Writes [item] to [store] and returns the new list, then schedules backup
-/// sync. Centralizes the `put` + `copyWith` + `bakSync` triplet that was
-/// copied across four notifiers.
+/// Writes [item] to [store] and returns the new list.
 List<T> entityAdd<T extends Object>(
   EntityStore<T> store,
   List<T> current,
   T item,
 ) {
   store.put(item);
-  final next = [...current, item];
-  bakSync.syncSoon();
-  return next;
+  return [...current, item];
 }
 
 List<T> entityUpdate<T extends Object>(
@@ -53,7 +48,6 @@ List<T> entityUpdate<T extends Object>(
 ) {
   final next = current.withUpdated(oldItem, fresh, idOf);
   store.put(fresh);
-  bakSync.syncSoon();
   return next;
 }
 
@@ -64,7 +58,5 @@ List<T> entityDelete<T extends Object>(
   String Function(T) idOf,
 ) {
   store.delete(item);
-  final next = current.withoutId(idOf(item), idOf);
-  bakSync.syncSoon();
-  return next;
+  return current.withoutId(idOf(item), idOf);
 }

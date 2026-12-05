@@ -106,7 +106,7 @@ class ContainerNotifier extends _$ContainerNotifier {
       version: null,
       isBusy: false,
     );
-    Stores.container.setType(type, serverId);
+    Stores.container.setType(serverId, type);
     return true;
   }
 

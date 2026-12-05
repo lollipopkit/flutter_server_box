@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/app/bak/backup2.dart';
+import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_recorder.dart';
@@ -85,7 +85,7 @@ void main() {
   });
 
   test("a merged setting is stamped as no device's, a restored one as ours", () async {
-    final bak = await BackupV2.loadFromStore();
+    final bak = await BackupArchive.loadFromStore();
     final later = SyncClock.now() + 60000;
     final settings = {
       ...bak.settings,

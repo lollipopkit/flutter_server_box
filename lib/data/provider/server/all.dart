@@ -8,7 +8,6 @@ import 'package:server_box/core/service/scoped_token.dart';
 import 'package:server_box/core/service/watch_sync.dart';
 import 'package:server_box/core/service/widget_sync.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
-import 'package:server_box/core/sync/sync.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/try_limiter.dart';
@@ -199,7 +198,6 @@ class ServersNotifier extends _$ServersNotifier {
       manualDisconnectedIds: newManualDisconnected,
     );
     unawaited(ref.read(serverLifecycleProvider).requestRefresh(spi: spi));
-    bakSync.syncSoon();
   }
 
   Future<void> delServer(String id) => _mutate(() => _delServer(id));
@@ -260,8 +258,6 @@ class ServersNotifier extends _$ServersNotifier {
     await forgetHostKeyFingerprints(id);
 
     TermSessionManager.remove(TermSessionManager.statusSessionId(id));
-
-    bakSync.syncSoon();
   }
 
   Future<void> _clearServerData(String id) async {
@@ -300,7 +296,6 @@ class ServersNotifier extends _$ServersNotifier {
 
     Stores.setting.serverOrder.put(newOrder);
     state = state.copyWith(serverOrder: newOrder);
-    bakSync.syncSoon();
   }
 
   bool _isSameOrder(List<String> a, List<String> b) {
@@ -400,6 +395,5 @@ class ServersNotifier extends _$ServersNotifier {
         );
       }
     }
-    bakSync.syncSoon();
   }
 }

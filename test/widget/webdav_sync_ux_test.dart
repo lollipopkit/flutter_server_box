@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/service/report_filter.dart';
+import 'package:server_box/core/sync/coordinator.dart';
 import 'package:server_box/core/sync/failure.dart';
 import 'package:server_box/core/sync/file_log.dart';
 import 'package:server_box/core/sync/remotes.dart';
@@ -298,7 +299,8 @@ void main() {
     expect(find.textContaining('Sync host:'), findsNothing);
     expect(find.textContaining('<html>'), findsNothing);
     expect(find.text(libL10n.edit), findsOneWidget);
-    expect(ReportFilter.isDefect(bakSync.lastFailure.value!), isFalse);
+    expect(SyncCoordinator.lastEnableFailure, isNotNull);
+    expect(ReportFilter.isDefect(SyncCoordinator.lastEnableFailure!), isFalse);
 
     // Tapping Edit opens the pre-filled WebDAV editor with inline error.
     await tester.tap(find.text(libL10n.edit));

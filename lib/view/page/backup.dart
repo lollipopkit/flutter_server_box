@@ -10,7 +10,9 @@ import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/lkc.dart';
+import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/core/sync/category.dart';
+import 'package:server_box/core/sync/coordinator.dart';
 import 'package:server_box/core/sync/failure.dart';
 import 'package:server_box/core/sync/file_log.dart';
 import 'package:server_box/core/sync/lkc_log.dart';
@@ -19,9 +21,7 @@ import 'package:server_box/core/sync/remotes.dart';
 import 'package:server_box/core/sync/sync.dart';
 import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/core/utils/pending_ops.dart';
-import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/app/bak/backup_reader.dart';
-import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
@@ -81,23 +81,16 @@ final class _BackupPageState extends ConsumerState<BackupPage>
   late Future<String?> _bakPwd = SecureStoreProps.bakPwd.read();
 
   /// Built once: a new one each build would subscribe again each time.
-  late final _destChanges = Listenable.merge([_SyncDest.changes, _webdavEdited]);
+  late final _destChanges = Listenable.merge([
+    SyncDestination.changes,
+    _webdavEdited,
+  ]);
   late final _manualChanges = Listenable.merge([
     _destChanges,
     remoteLoading,
     lkcLoading,
   ]);
-  late final _statusChanges = Listenable.merge([
-    _syncing,
-    bakSync.running,
-    bakSync.lastFailure,
-    lkcLog.lastFailure,
-    fileLog.lastFailure,
-    SyncKeyring.passwordMismatch,
-    BakSyncer.remoteTooNew,
-    lkcLog.tooNew,
-    fileLog.tooNew,
-  ]);
+  late final _syncStatus = SyncStatusListenable(extraRunning: _syncing);
 
   /// Anchor for the sync-channel context menu so every tap opens in one place.
   final _destAnchorKey = GlobalKey();
@@ -116,6 +109,7 @@ final class _BackupPageState extends ConsumerState<BackupPage>
 
   @override
   void dispose() {
+    _syncStatus.dispose();
     remoteLoading.dispose();
     lkcOps.dispose();
     _syncing.dispose();
@@ -209,34 +203,35 @@ final class _BackupPageState extends ConsumerState<BackupPage>
     }
   }
 
-  bool get _hasEnabledRemoteSync => _SyncDest.current != _SyncDest.off;
+  bool get _hasEnabledRemoteSync => SyncDestination.current != SyncDestination.off;
 
-  /// Says why the sync just run stopped, when one did ([SyncIface.lastFailure]);
-  /// false then, so the switch stays off. When [onResetRemote] is given and the
-  /// failure is a password mismatch, offers a destructive reset action.
-  Future<bool> _syncWent({Future<bool> Function()? onResetRemote}) async {
-    final e = bakSync.lastFailure.value;
-    if (e == null) return true;
-    if (mounted) {
-      final canReset = (e is SyncPasswordMismatch || e is SyncKeyNotHere) && onResetRemote != null;
-      final wantReset = await context.showSheet<bool>(
-        title: libL10n.fail,
-        child: Text(syncFailureText(e) ?? '$e'),
-        actions: [
-          if (canReset)
-            TextButton(
-              onPressed: () => context.popSheet(true),
-              style: TextButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.error,
-              ),
-              child: Text(l10n.syncResetRemote),
+  /// Shows why an initial sync failed, optionally offering a destructive
+  /// remote reset when [onResetRemote] is provided and [error] is a key error.
+  Future<bool> _showEnableFailure(
+    Object error, {
+    Future<bool> Function()? onResetRemote,
+  }) async {
+    if (!mounted) return false;
+    final canReset =
+        (error is SyncPasswordMismatch || error is SyncKeyNotHere) &&
+        onResetRemote != null;
+    final wantReset = await context.showSheet<bool>(
+      title: libL10n.fail,
+      child: Text(syncFailureText(error) ?? '$error'),
+      actions: [
+        if (canReset)
+          TextButton(
+            onPressed: () => context.popSheet(true),
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.error,
             ),
-          Btn.ok(onTap: () => context.popSheet(false)),
-        ],
-      );
-      if (wantReset == true && mounted) {
-        return await onResetRemote!();
-      }
+            child: Text(l10n.syncResetRemote),
+          ),
+        Btn.ok(onTap: () => context.popSheet(false)),
+      ],
+    );
+    if (wantReset == true && mounted) {
+      return await onResetRemote!();
     }
     return false;
   }
@@ -295,10 +290,7 @@ final class _BackupPageState extends ConsumerState<BackupPage>
       return false;
     }
     final previous = currentPwd;
-    final hadMismatch = SyncKeyring.passwordMismatch.value.isNotEmpty ||
-        bakSync.lastFailure.value is SyncPasswordMismatch ||
-        lkcLog.lastFailure.value is SyncPasswordMismatch ||
-        fileLog.lastFailure.value is SyncPasswordMismatch;
+    final hadMismatch = SyncCoordinator.hasPasswordMismatch;
     if (previous != pwd) {
       // First: the remotes' keys are still sealed with it, and a restart
       // before they are sealed again must still open them.
@@ -570,7 +562,7 @@ extension on _BackupPageState {
     try {
       final ok = await _ensureBakPwd(context);
       if (!ok || !context.mounted) return;
-      await BackupV2.backup(bakName, await SecureStoreProps.bakPwd.read());
+      await BackupArchive.backup(bakName, await SecureStoreProps.bakPwd.read());
       await SyncRemotes.webdav.upload(relativePath: bakName);
       Loggers.app.info('Upload webdav backup success');
     } catch (e, s) {
@@ -957,7 +949,6 @@ extension on _BackupPageState {
         );
         if (err != null || suc != true) return;
         StoreReload.after(const {ReloadedStore.servers});
-        bakSync.syncSoon();
         Toast.success(libL10n.success);
       }
     } catch (e, s) {

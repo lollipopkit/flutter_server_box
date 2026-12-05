@@ -5,6 +5,8 @@ import 'package:server_box/data/store/migrations/m034_identity_files.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
 
+import '../helpers/server_ddl.dart';
+
 /// The table as SQLite describes it, columns and foreign keys.
 String _shape() => '${(
   [
@@ -20,6 +22,7 @@ String _shape() => '${(
 /// What a v34 database looks like: no child table, the paths in the column.
 Future<void> _v34() async {
   await createTables(SqliteDb.instance);
+  replaceServerTable(serverDdlBeforeDropSshKeyPath(freshServerDdl()));
   SqliteDb.instance.execute('DROP TABLE server_identity_file;');
 }
 

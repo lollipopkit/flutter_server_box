@@ -45,7 +45,7 @@ final class BmcTargetsNotifierProvider
 }
 
 String _$bmcTargetsNotifierHash() =>
-    r'f02f8d48dbb45159e56c0bd846e317a566d5c520';
+    r'e1972eea0600526c189173ad706c2d9e4049b5ae';
 
 /// Manages all [BmcTarget] records (both standalone and server-linked).
 
