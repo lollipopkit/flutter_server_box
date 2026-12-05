@@ -419,13 +419,17 @@ final class _AppSettingsPageState extends AppSettingsHost<AppSettingsPage> {
       ],
     );
 
-    // See [LinuxSettingEntries.buildLinuxSettings]: its rows are about
-    // whichever profile is selected, and nothing else here notifies when that
-    // changes.
-    if (widget.section != SettingsSection.linux) return grid();
-    return ValBuilder(
-      listenable: setting.linuxProfile.listenable(),
-      builder: (_) => grid(),
+    // Sections whose row list depends on a stored preference subscribe to it
+    // here so external updates (e.g. App MCP) rebuild the visible rows too.
+    final sectionListenable = switch (widget.section) {
+      SettingsSection.linux => setting.linuxProfile.listenable(),
+      SettingsSection.ssh => setting.termTheme.listenable(),
+      _ => null,
+    };
+    if (sectionListenable == null) return grid();
+    return ListenableBuilder(
+      listenable: sectionListenable,
+      builder: (_, _) => grid(),
     );
   }
 

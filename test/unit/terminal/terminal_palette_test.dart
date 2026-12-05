@@ -83,6 +83,40 @@ void main() {
         }
       }
     });
+
+    test('no built-in palette ANSI color collides with its background', () {
+      for (final palette in TerminalPalettes.builtin) {
+        for (final isDark in const [true, false]) {
+          final half = palette.half(isDark: isDark);
+          final label = '${palette.id}/${isDark ? 'dark' : 'light'}';
+          final ansi = <String, Color>{
+            if (!isDark) 'black': half.black,
+            'red': half.red,
+            'green': half.green,
+            'yellow': half.yellow,
+            'blue': half.blue,
+            'magenta': half.magenta,
+            'cyan': half.cyan,
+            'white': half.white,
+            'brightBlack': half.brightBlack,
+            'brightRed': half.brightRed,
+            'brightGreen': half.brightGreen,
+            'brightYellow': half.brightYellow,
+            'brightBlue': half.brightBlue,
+            'brightMagenta': half.brightMagenta,
+            'brightCyan': half.brightCyan,
+            'brightWhite': half.brightWhite,
+          };
+          for (final entry in ansi.entries) {
+            expect(
+              entry.value,
+              isNot(half.background),
+              reason: '$label ${entry.key} matches background',
+            );
+          }
+        }
+      }
+    });
   });
 
   group('selection from settings', () {
@@ -204,14 +238,17 @@ void main() {
         late Color opaqueBg;
         late Color rawBg;
 
-        Future<void> pumpScaffold(Color scaffoldBg) async {
+        Future<void> pumpScaffold(
+          Color scaffoldBg, {
+          Color surface = darkSurface,
+        }) async {
           await tester.pumpWidget(
             MaterialApp(
               theme: ThemeData(
                 colorScheme: ColorScheme.fromSeed(
                   seedColor: Colors.blue,
                   brightness: Brightness.dark,
-                ).copyWith(surface: darkSurface),
+                ).copyWith(surface: surface),
                 scaffoldBackgroundColor: scaffoldBg,
               ),
               home: Builder(
@@ -235,6 +272,17 @@ void main() {
         // when opaque is true, and stays transparent when opaque is false.
         await pumpScaffold(Colors.transparent);
         expect(opaqueBg, darkSurface);
+        expect(rawBg, Colors.transparent);
+
+        // Translucent `.fsbt` surface + transparent scaffold: composite onto
+        // the opaque palette background so solid surfaces stay opaque.
+        const translucentSurface = Color(0x801A1C20);
+        await pumpScaffold(Colors.transparent, surface: translucentSurface);
+        expect(
+          opaqueBg,
+          Color.alphaBlend(translucentSurface, TerminalThemes.dark.background),
+        );
+        expect(opaqueBg.a, closeTo(1.0, 0.001));
         expect(rawBg, Colors.transparent);
 
         // Translucent `.fsbt` scaffold: alpha-blended onto surface for opaque.

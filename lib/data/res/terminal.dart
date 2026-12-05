@@ -210,9 +210,21 @@ abstract final class TerminalLook {
     );
   }
 
-  static Color _opaqueFrom(ThemeData appTheme, Color scaffoldBg) {
+  static Color _opaqueFrom(
+    ThemeData appTheme,
+    Color scaffoldBg,
+    Color fallbackBg,
+  ) {
     if (scaffoldBg.a >= 0.999) return scaffoldBg;
-    final surface = appTheme.colorScheme.surface;
+    final rawSurface = appTheme.colorScheme.surface;
+    final opaqueBase = fallbackBg.a >= 0.999
+        ? fallbackBg
+        : (appTheme.brightness == Brightness.dark
+              ? Colors.black
+              : Colors.white);
+    final surface = rawSurface.a >= 0.999
+        ? rawSurface
+        : Color.alphaBlend(rawSurface, opaqueBase);
     return scaffoldBg.a == 0 ? surface : Color.alphaBlend(scaffoldBg, surface);
   }
 
@@ -233,7 +245,9 @@ abstract final class TerminalLook {
       final appIsDark = appTheme.brightness == Brightness.dark;
       if (appIsDark == isDark(context)) {
         final scaffoldBg = appTheme.scaffoldBackgroundColor;
-        return opaque ? _opaqueFrom(appTheme, scaffoldBg) : scaffoldBg;
+        return opaque
+            ? _opaqueFrom(appTheme, scaffoldBg, theme.background)
+            : scaffoldBg;
       }
     }
     return theme.background;
@@ -279,7 +293,7 @@ abstract final class TerminalLook {
       if (appIsDark == dark) {
         final scaffoldBg = appTheme.scaffoldBackgroundColor;
         background = scaffoldBg;
-        opaqueBackground = _opaqueFrom(appTheme, scaffoldBg);
+        opaqueBackground = _opaqueFrom(appTheme, scaffoldBg, theme.background);
       }
     }
 

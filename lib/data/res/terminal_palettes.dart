@@ -150,7 +150,9 @@ const _solarizedDark = TerminalTheme(
   magenta: Color(0xFFD33682),
   cyan: Color(0xFF2AA198),
   white: Color(0xFFEEE8D5),
-  brightBlack: Color(0xFF002B36),
+  // Solarized base01 instead of base03 (#002B36 == background) so ANSI 90
+  // dim text / autosuggestions stay visible on the default dark background.
+  brightBlack: Color(0xFF586E75),
   brightRed: Color(0xFFCB4B16),
   brightGreen: Color(0xFF586E75),
   brightYellow: Color(0xFF657B83),
@@ -187,7 +189,9 @@ const _solarizedLight = TerminalTheme(
   brightBlue: Color(0xFF839496),
   brightMagenta: Color(0xFF6C71C4),
   brightCyan: Color(0xFF93A1A1),
-  brightWhite: Color(0xFFFDF6E3),
+  // Solarized base01 instead of base3 (#FDF6E3 == background) so ANSI 97
+  // bright white text stays readable on the default light background.
+  brightWhite: Color(0xFF586E75),
   searchHitBackground: TerminalPaletteDefaults.searchHitBackground,
   searchHitBackgroundCurrent:
       TerminalPaletteDefaults.searchHitBackgroundCurrent,
