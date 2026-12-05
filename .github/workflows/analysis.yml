@@ -221,7 +221,12 @@ jobs:
         include:
           - part: tests
             os: ubuntu-latest
-            workspaces: .
+            # The probe `tests/apps_api.rs` builds, a workspace of its own:
+            # unlisted, its dependencies were cleaned out of the cache and
+            # built again each run (2m 40s on Windows).
+            workspaces: |
+              .
+              monitor/tests/apps/probe -> ../../../../target/app-guests
           - part: package tests
             os: ubuntu-latest
             workspaces: |
@@ -234,7 +239,9 @@ jobs:
               packages/fl_lib/rust
           - part: tests (Windows)
             os: windows-latest
-            workspaces: .
+            workspaces: |
+              .
+              monitor/tests/apps/probe -> ../../../../target/app-guests
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -259,14 +266,6 @@ jobs:
         if: matrix.part == 'tests' || matrix.part == 'tests (Windows)'
         shell: bash
         run: rustup target add wasm32-wasip2
-
-      # LLVM's linker, which rustup ships with the toolchain, in place of
-      # MSVC's `link.exe`: linking the monitor's test binaries is most of
-      # what the Windows part spends compiling.
-      - name: Link with rust-lld
-        if: matrix.os == 'windows-latest'
-        shell: bash
-        run: echo 'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld' >> "$GITHUB_ENV"
 
       # This job's own `cargo` builds into `target/`, so rust-cache applies
       # here, unlike to the build hook (see `build-hook-cache`). After the
