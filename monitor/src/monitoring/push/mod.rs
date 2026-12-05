@@ -359,6 +359,7 @@ pub fn validate(push: &PushConfig) -> std::result::Result<(), String> {
         }
     }
     let checked = match push.push_type.as_str() {
+        "serverchan" | "server_chan" => validate_serverchan(push),
         "bark" => bark::validate(push),
         "smtp" => smtp::validate(push),
         "telegram" => telegram::validate(push),
@@ -481,14 +482,75 @@ async fn send_webhook_notification(config: &Config, push: &PushConfig, message: 
     Ok(())
 }
 
+fn validate_serverchan(push: &PushConfig) -> std::result::Result<(), String> {
+    if let Some(sc_key) = text(push, "sc_key").or_else(|| text(push, "sckey")) {
+        serverchan_endpoint(sc_key)?;
+    }
+    Ok(())
+}
+
+/// Resolves a ServerChan SendKey to its API endpoint URL:
+/// - `scx-<uid>-<secret>` (ServerChan Max, strictly case-sensitive):
+///   `https://<uid>.max.ft07.com/<sendkey>.send`
+/// - `sctp<uid>t<secret>` (ServerChan3):
+///   `https://<uid>.push.ft07.com/send/<sendkey>.send`
+/// - Otherwise (ServerChan Turbo `SCT...` etc.):
+///   `https://sctapi.ftqq.com/<sendkey>.send`
+///
+/// Invalid `scx-` or `sctp` keys return an explicit error rather than
+/// falling back to `sctapi.ftqq.com`, and never include the raw key.
+fn serverchan_endpoint(sc_key: &str) -> std::result::Result<String, String> {
+    let key = sc_key.trim();
+    if key.is_empty() {
+        return Err("Missing ServerChan SCKey".to_string());
+    }
+    if key.starts_with("scx-") {
+        static MAX_RE: OnceLock<regex::Regex> = OnceLock::new();
+        let re = MAX_RE.get_or_init(|| {
+            regex::Regex::new(r"^scx-([1-9][0-9]{0,19})-(.+)$").expect("valid ServerChan Max regex")
+        });
+        let captures = re.captures(key).ok_or_else(|| {
+            "Invalid ServerChan Max sendkey format (expected scx-<uid>-<secret>)".to_string()
+        })?;
+        return Ok(serverchan_url(&format!("https://{}.max.ft07.com", &captures[1]), &[], key));
+    }
+    if key.starts_with("sctp") {
+        static SC3_RE: OnceLock<regex::Regex> = OnceLock::new();
+        let re = SC3_RE.get_or_init(|| {
+            regex::Regex::new(r"^sctp([0-9]+)t(.+)$").expect("valid ServerChan3 regex")
+        });
+        let captures = re.captures(key).ok_or_else(|| {
+            "Invalid ServerChan3 sendkey format (expected sctp<uid>t<secret>)".to_string()
+        })?;
+        return Ok(serverchan_url(&format!("https://{}.push.ft07.com", &captures[1]), &["send"], key));
+    }
+    Ok(serverchan_url("https://sctapi.ftqq.com", &[], key))
+}
+
+/// The key is one path segment, escaped: a `/`, `?` or `#` in it never
+/// reaches another path or the query.
+fn serverchan_url(origin: &str, dirs: &[&str], key: &str) -> String {
+    let mut url = url::Url::parse(origin).expect("valid ServerChan origin");
+    url.path_segments_mut()
+        .expect("http URL has a path")
+        .clear()
+        .extend(dirs)
+        .push(&format!("{key}.send"));
+    url.into()
+}
+
 async fn send_serverchan_notification(config: &Config, push: &PushConfig, message: &str) -> Result<()> {
-    let client = http_client();
-    
     // Extract ServerChan configuration
     // A blank key is none: nothing is sent to ServerChan without one.
     let sc_key = text(push, "sc_key")
         .or_else(|| text(push, "sckey"))
         .ok_or_else(|| crate::utils::error::MonitorError::Push("Missing ServerChan SCKey".to_string()))?;
+    let url = serverchan_endpoint(sc_key).map_err(push_error)?;
+    send_serverchan_to_url(config, push, message, &url).await
+}
+
+async fn send_serverchan_to_url(config: &Config, push: &PushConfig, message: &str, url: &str) -> Result<()> {
+    let client = http_client();
     
     let title = push.config.get("title")
         .and_then(|v| v.as_str())
@@ -499,7 +561,6 @@ async fn send_serverchan_notification(config: &Config, push: &PushConfig, messag
     
     let title = replace_template_string(title, message, &config.get_server_name());
     let desp = replace_template_string(desp, message, &config.get_server_name());
-    let url = format!("https://sctapi.ftqq.com/{}.send", sc_key);
     let legacy = is_legacy_go_push(push);
     let response = if legacy {
         let url = format!(
@@ -513,7 +574,7 @@ async fn send_serverchan_notification(config: &Config, push: &PushConfig, messag
             .await?
     } else {
         client
-            .post(&url)
+            .post(url)
             .json(&serde_json::json!({ "title": title, "desp": desp }))
             .send()
             .await?
@@ -936,5 +997,172 @@ mod tests {
         let request = String::from_utf8(request.await.unwrap()).unwrap();
         assert!(request.starts_with("POST / HTTP/1.1"));
         assert!(request.contains("\"message\":\"legacy-host CPU: 91%\""), "request was {request}");
+    }
+
+    fn serverchan(sc_key: &str, extra: &str) -> PushConfig {
+        let mut table: toml::Table = toml::from_str(extra).unwrap();
+        table.insert("sc_key".to_string(), TomlValue::String(sc_key.to_string()));
+        PushConfig {
+            name: "sc".to_string(),
+            push_type: "serverchan".to_string(),
+            config: table,
+        }
+    }
+
+    #[test]
+    fn serverchan_routes_max_sc3_and_turbo_sendkeys() {
+        assert_eq!(
+            serverchan_endpoint("scx-12345-AbCdEfGhIjKlMnOpQrStUvWx").unwrap(),
+            "https://12345.max.ft07.com/scx-12345-AbCdEfGhIjKlMnOpQrStUvWx.send"
+        );
+        assert_eq!(
+            serverchan_endpoint("  scx-12345-AbCdEfGhIjKlMnOpQrStUvWx \n").unwrap(),
+            "https://12345.max.ft07.com/scx-12345-AbCdEfGhIjKlMnOpQrStUvWx.send"
+        );
+        assert_eq!(
+            serverchan_endpoint("scx-12345678901234567890-KeepCase_1-2").unwrap(),
+            "https://12345678901234567890.max.ft07.com/scx-12345678901234567890-KeepCase_1-2.send"
+        );
+        assert_eq!(
+            serverchan_endpoint("sctp12345tAbCdEf").unwrap(),
+            "https://12345.push.ft07.com/send/sctp12345tAbCdEf.send"
+        );
+        assert_eq!(
+            serverchan_endpoint("  sctp12345tAbCdEf  ").unwrap(),
+            "https://12345.push.ft07.com/send/sctp12345tAbCdEf.send"
+        );
+        assert_eq!(
+            serverchan_endpoint("SCT12345TAbCdEf").unwrap(),
+            "https://sctapi.ftqq.com/SCT12345TAbCdEf.send"
+        );
+        assert_eq!(
+            serverchan_endpoint("scx-12345-a/b?c#d").unwrap(),
+            "https://12345.max.ft07.com/scx-12345-a%2Fb%3Fc%23d.send"
+        );
+        assert_eq!(
+            serverchan_endpoint("SCT1/../x?y").unwrap(),
+            "https://sctapi.ftqq.com/SCT1%2F..%2Fx%3Fy.send"
+        );
+        // Case-sensitive prefix check: uppercase SCX- is not treated as scx- Max key
+        assert_eq!(
+            serverchan_endpoint("SCX-12345-AbCdEf").unwrap(),
+            "https://sctapi.ftqq.com/SCX-12345-AbCdEf.send"
+        );
+    }
+
+    #[test]
+    fn serverchan_refuses_invalid_max_and_sc3_sendkeys_without_leaking_key() {
+        for bad_key in [
+            "scx-0-abc",
+            "scx-abc-def",
+            "scx-1-",
+            "scx-1",
+            "scx-123456789012345678901-abc",
+            "sctpabc",
+            "sctptabc",
+            "sctp12345",
+            "sctp12345t",
+        ] {
+            let err = serverchan_endpoint(bad_key).expect_err(bad_key);
+            assert!(!err.contains(bad_key), "error leaked sendkey for {bad_key}: {err}");
+            assert!(!err.contains("sctapi.ftqq.com"), "unexpected fallback for {bad_key}: {err}");
+
+            let push = serverchan(bad_key, "");
+            let validate_err = validate(&push).expect_err(bad_key);
+            assert!(!validate_err.contains(bad_key), "validate leaked sendkey for {bad_key}: {validate_err}");
+        }
+    }
+
+    #[tokio::test]
+    async fn serverchan_send_refuses_invalid_max_and_sc3_sendkeys_before_network() {
+        for (bad_key, expected_fragment) in [
+            ("scx-0-abc", "Invalid ServerChan Max"),
+            ("scx-abc-def", "Invalid ServerChan Max"),
+            ("scx-1-", "Invalid ServerChan Max"),
+            ("scx-1", "Invalid ServerChan Max"),
+            ("sctpabc", "Invalid ServerChan3"),
+            ("sctp12345", "Invalid ServerChan3"),
+            ("sctp12345t", "Invalid ServerChan3"),
+        ] {
+            let push = serverchan(bad_key, "");
+            let err = send_notification(&config("host-a"), &push, "CPU 95%")
+                .await
+                .expect_err(bad_key);
+            let msg = err.to_string();
+            assert!(!msg.contains(bad_key), "error leaked sendkey: {msg}");
+            assert!(msg.contains(expected_fragment), "unexpected error: {msg}");
+        }
+
+        // Legacy Go spelling (`server_chan` + `sckey`) is also validated on save
+        let legacy_bad = PushConfig {
+            name: "legacy-sc".to_string(),
+            push_type: "server_chan".to_string(),
+            config: toml::toml! { sckey = "scx-0-abc" },
+        };
+        let err = validate(&legacy_bad).expect_err("invalid scx- in legacy server_chan");
+        assert!(!err.contains("scx-0-abc"), "validate leaked sendkey: {err}");
+        assert!(err.contains("Invalid ServerChan Max"), "unexpected error: {err}");
+    }
+
+    #[tokio::test]
+    async fn serverchan_posts_json_payload_preserving_max_sc3_and_turbo_paths() {
+        let cases = [
+            (
+                "scx-12345-AbCdEfGhIjKlMnOpQrStUvWx",
+                "https://12345.max.ft07.com",
+                "/scx-12345-AbCdEfGhIjKlMnOpQrStUvWx.send",
+            ),
+            (
+                "sctp12345tAbCdEf",
+                "https://12345.push.ft07.com",
+                "/send/sctp12345tAbCdEf.send",
+            ),
+            (
+                "SCT12345TAbCdEf",
+                "https://sctapi.ftqq.com",
+                "/SCT12345TAbCdEf.send",
+            ),
+        ];
+
+        for (key, expected_origin, expected_path) in cases {
+            let endpoint = serverchan_endpoint(key).unwrap();
+            assert_eq!(endpoint, format!("{expected_origin}{expected_path}"));
+
+            let (mock_base, request) =
+                local_server(200, br#"{"code":0,"message":"ok","data":{}}"#.to_vec()).await;
+            let mock_url = format!("{mock_base}{expected_path}");
+            let push = serverchan(key, "title = \"Alert on {{name}}\"\ndesp = \"{{message}}\"");
+            send_serverchan_to_url(&config("prod-1"), &push, "Disk 95%", &mock_url)
+                .await
+                .unwrap();
+
+            let (head, body) = request_json(request.await.unwrap());
+            assert!(
+                head.starts_with(&format!("POST {expected_path} HTTP/1.1")),
+                "unexpected request line: {head}"
+            );
+            assert!(
+                head.to_ascii_lowercase().contains("content-type: application/json"),
+                "missing json content-type header: {head}"
+            );
+            assert_eq!(body["title"], "Alert on prod-1");
+            assert_eq!(body["desp"], "Disk 95%");
+        }
+    }
+
+    #[tokio::test]
+    async fn serverchan_reports_nonzero_api_code_as_error() {
+        let (mock_base, _) =
+            local_server(200, br#"{"code":40001,"message":"invalid sendkey"}"#.to_vec()).await;
+        let push = serverchan("scx-12345-AbCdEfGhIjKlMnOpQrStUvWx", "");
+        let err = send_serverchan_to_url(
+            &config("prod-1"),
+            &push,
+            "Disk 95%",
+            &format!("{mock_base}/scx-12345-AbCdEfGhIjKlMnOpQrStUvWx.send"),
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("40001"), "{err}");
     }
 }
