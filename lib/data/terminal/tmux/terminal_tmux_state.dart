@@ -46,7 +46,14 @@ final class TerminalTmuxState extends ChangeNotifier {
     _client = client;
     client.onClosed = (cleanExit) {
       if (_disposed || !identical(_client, client)) return;
-      onClientClosed?.call(client, cleanExit);
+      final handler = onClientClosed;
+      if (handler != null) {
+        handler(client, cleanExit);
+      } else if (cleanExit) {
+        clear();
+      } else {
+        detach();
+      }
     };
     if (client.snapshot case final snapshot?) {
       _recordSnapshot(snapshot);
@@ -115,6 +122,13 @@ final class TerminalTmuxState extends ChangeNotifier {
   Future<void> disposeClient() {
     final existing = _disposeFuture;
     if (existing != null) return existing;
+    dispose();
+    return _disposeFuture!;
+  }
+
+  @override
+  void dispose() {
+    if (_disposeFuture != null) return;
     _disposed = true;
     onClientClosed = null;
     final sub = _snapshotSubscription;
@@ -123,17 +137,10 @@ final class TerminalTmuxState extends ChangeNotifier {
     _client = null;
     client?.onClosed = null;
     super.dispose();
-    final future = () async {
+    _disposeFuture = () async {
       await sub?.cancel();
       await client?.dispose();
     }();
-    _disposeFuture = future;
-    return future;
-  }
-
-  @override
-  void dispose() {
-    unawaited(disposeClient());
   }
 
   void _cancelSnapshotSubscription() {

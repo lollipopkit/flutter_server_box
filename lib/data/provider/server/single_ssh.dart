@@ -74,6 +74,17 @@ mixin _SshStatus on _ScriptStatus {
       if (!await _connectSsh(spi, interactive: interactive, operation: operation)) return;
       updateConnection(ServerConn.connected);
       TermSessionManager.updateStatus(_statusSessionId, TermSessionStatus.connected);
+    } else if (!TermSessionManager.contains(_statusSessionId)) {
+      TermSessionManager.add(
+        id: _statusSessionId,
+        title: spi.name,
+        subtitle: spi.displayAddr,
+        serverId: spi.id,
+        startTimeMs: DateTime.now().millisecondsSinceEpoch,
+        disconnect: () => _disconnectStatusSession(spi.id),
+        status: TermSessionStatus.connected,
+        hasTerminal: false,
+      );
     }
     if (!_scriptWritten) {
       if (!await _installScriptSsh(spi, operation: operation)) return;

@@ -4,6 +4,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/model/server/shell_backend.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/persistent_shell.dart';
+import 'package:server_box/data/terminal/terminal_reconnect_coordinator.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/tmux/tmux_export.dart';
 import 'package:server_box/data/terminal/tmux/tmux_ids.dart';
@@ -140,7 +141,7 @@ final class TmuxPageController {
     );
 
     if (plan.shouldLaunchTmux) {
-      ShellSession? shell;
+      TmuxControlShellSession? shell;
       try {
         shell = await openControlSession(plan.command!);
       } catch (e, st) {
@@ -149,6 +150,11 @@ final class TmuxPageController {
         rethrow;
       }
       if (shell != null) {
+        if (_disposed || !isMounted()) {
+          discardControlSession(shell);
+          return null;
+        }
+        session.tmux.attach(shell.client);
         session.tmux.saveState(
           sessionName: plan.sessionName!,
           windowIndex: plan.windowIndex,
@@ -182,7 +188,6 @@ final class TmuxPageController {
       Loggers.app.warning('tmux control state refresh failed', error);
     };
     final tmuxShell = TmuxControlShellSession(controlClient, sshSession);
-    session.tmux.attach(controlClient);
     try {
       await controlClient.initialize(captureActivePane: false);
       // Size this CC client's active window before capture so wide desktop
@@ -238,6 +243,7 @@ final class TmuxPageController {
       Loggers.app.warning('Failed to close old foreground session', e, st);
     }
 
+    session.tmux.attach(tmuxShell.client);
     session.tmux.saveState(
       sessionName: plan.sessionName!,
       windowIndex: plan.windowIndex,
@@ -290,8 +296,14 @@ final class TmuxPageController {
   }
 
   /// Re-attaches the previous tmux [sessionName] (+ window) after reconnecting.
-  Future<bool> reattach({required String sessionName}) async {
-    final control = await _createDiscoverySession();
+  Future<TmuxReattachResult> reattach({required String sessionName}) async {
+    final TmuxSession control;
+    try {
+      control = await _createDiscoverySession();
+    } catch (e, st) {
+      Loggers.app.warning('tmux discovery session on reconnect failed', e, st);
+      return TmuxReattachResult.failed;
+    }
     try {
       bool available;
       try {
@@ -302,9 +314,9 @@ final class TmuxPageController {
           e,
           st,
         );
-        return false;
+        return TmuxReattachResult.failed;
       }
-      if (!available) return false;
+      if (!available) return TmuxReattachResult.missing;
 
       final tmuxBin = control.scanner.tmuxBin ?? 'tmux';
       final List<TmuxSessionInfo>? sessions;
@@ -312,11 +324,11 @@ final class TmuxPageController {
         sessions = await control.tryListSessions();
       } catch (e, st) {
         Loggers.app.warning('tmux list sessions on reconnect failed', e, st);
-        return false;
+        return TmuxReattachResult.failed;
       }
       if (sessions == null) {
         Loggers.app.warning('tmux list sessions on reconnect failed');
-        return false;
+        return TmuxReattachResult.failed;
       }
       TmuxSessionInfo? restoredSession;
       for (final info in sessions) {
@@ -325,7 +337,7 @@ final class TmuxPageController {
           break;
         }
       }
-      if (restoredSession == null) return false;
+      if (restoredSession == null) return TmuxReattachResult.missing;
 
       final restoredWindowIndex = currentWindowIndex;
       final windows = restoredWindowIndex == null
@@ -342,13 +354,20 @@ final class TmuxPageController {
         tmuxBin: tmuxBin,
       );
 
-      final tmuxShell = await openControlSession(command);
-      if (tmuxShell == null) return false;
+      final TmuxControlShellSession? tmuxShell;
+      try {
+        tmuxShell = await openControlSession(command);
+      } catch (e, st) {
+        Loggers.app.warning('tmux control reattach failed', e, st);
+        return TmuxReattachResult.failed;
+      }
+      if (tmuxShell == null) return TmuxReattachResult.failed;
       if (_disposed || !isMounted()) {
         discardControlSession(tmuxShell);
-        return false;
+        return TmuxReattachResult.failed;
       }
 
+      session.tmux.attach(tmuxShell.client);
       session.tmux.saveState(
         sessionName: sessionName,
         windowIndex: windowIndex,
@@ -358,7 +377,7 @@ final class TmuxPageController {
         'Reconnected and re-attached tmux session "$sessionName"'
         '${windowIndex != null ? ' window $windowIndex' : ''}',
       );
-      return true;
+      return TmuxReattachResult.attached;
     } finally {
       await control.dispose();
     }
@@ -400,11 +419,22 @@ final class TmuxPageController {
     }
 
     final TmuxSession tmuxSession;
+    var timedOut = false;
+    final discoveryFuture = _createDiscoverySession();
+    unawaited(
+      discoveryFuture.then(
+        (lateSession) {
+          if (timedOut) unawaited(lateSession.dispose());
+        },
+        onError: (_) {},
+      ),
+    );
     try {
-      tmuxSession = await _createDiscoverySession().timeout(
+      tmuxSession = await discoveryFuture.timeout(
         const Duration(seconds: 5),
       );
     } on TimeoutException catch (e, st) {
+      timedOut = true;
       Loggers.app.warning('tmux control session creation timed out', e, st);
       return const TmuxLaunchPlan.none();
     } catch (e, st) {
@@ -592,7 +622,12 @@ final class TmuxPageController {
       selectedSessionId: snapshot?.session.id,
       showDetach: true,
     );
-    if (picked == null || _disposed || !isMounted()) return;
+    if (picked == null ||
+        _disposed ||
+        !isMounted() ||
+        !identical(session.tmux.client, control)) {
+      return;
+    }
 
     try {
       switch (picked) {

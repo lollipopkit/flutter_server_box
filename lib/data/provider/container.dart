@@ -333,9 +333,11 @@ class ContainerNotifier extends _$ContainerNotifier {
     return null;
   }
 
-  void _ensureRefreshCurrent(int generation, {bool serverChanged = false}) {
+  void _ensureRefreshCurrent(int generation, {bool Function()? serverChanged}) {
     if (_isStaleRefresh(generation)) throw const _RefreshAborted();
-    if (serverChanged) throw const _RefreshAborted(restart: true);
+    if (serverChanged?.call() ?? false) {
+      throw const _RefreshAborted(restart: true);
+    }
   }
 
   Future<ContainerErr?> refresh(
@@ -373,7 +375,7 @@ class ContainerNotifier extends _$ContainerNotifier {
       }
 
       final needSudo = await sudo.future;
-      _ensureRefreshCurrent(refreshGeneration, serverChanged: serverChanged());
+      _ensureRefreshCurrent(refreshGeneration, serverChanged: serverChanged);
 
       /// If sudo is required and auto refresh is enabled, skip the refresh
       /// unless a password was typed this session: it would ask again and
@@ -434,17 +436,17 @@ class ContainerNotifier extends _$ContainerNotifier {
         final exec = await serverNotifier.ensureExec();
         _ensureRefreshCurrent(
           refreshGeneration,
-          serverChanged: serverChanged() || !serverNotifier.isExecCurrent(exec, spi),
+          serverChanged: () => serverChanged() || !serverNotifier.isExecCurrent(exec, spi),
         );
         result = await exec.runWithSudo(cmd, password: sudoPassword);
         _ensureRefreshCurrent(
           refreshGeneration,
-          serverChanged: serverChanged() || !serverNotifier.isExecCurrent(exec, spi),
+          serverChanged: () => serverChanged() || !serverNotifier.isExecCurrent(exec, spi),
         );
       } on _RefreshAborted {
         rethrow;
       } catch (e, trace) {
-        _ensureRefreshCurrent(refreshGeneration, serverChanged: serverChanged());
+        _ensureRefreshCurrent(refreshGeneration, serverChanged: serverChanged);
         Loggers.app.warning('Container refresh execution failed', e, trace);
         final err = ContainerErr(
           type: ContainerErrType.noClient,
@@ -476,6 +478,7 @@ class ContainerNotifier extends _$ContainerNotifier {
         raw: result.stdout,
         errOut: result.stderr,
         refreshGeneration: refreshGeneration,
+        serverChanged: serverChanged,
       );
     } on _RefreshAborted catch (aborted) {
       shouldFinish = false;
@@ -495,6 +498,7 @@ class ContainerNotifier extends _$ContainerNotifier {
     required String raw,
     required String errOut,
     required int refreshGeneration,
+    required bool Function() serverChanged,
   }) async {
     // Before parsing: a `podman` answering as `docker` answers every command
     // successfully, so nothing downstream would notice.
@@ -558,12 +562,12 @@ class ContainerNotifier extends _$ContainerNotifier {
           stats: output['stats'],
           version: state.version,
         );
-        _ensureRefreshCurrent(refreshGeneration);
+        _ensureRefreshCurrent(refreshGeneration, serverChanged: serverChanged);
         state = state.copyWith(items: items.map(ContainerPs.fromFfi).toList());
       } on _RefreshAborted {
         rethrow;
       } catch (e, trace) {
-        _ensureRefreshCurrent(refreshGeneration);
+        _ensureRefreshCurrent(refreshGeneration, serverChanged: serverChanged);
         if (_refreshError(target) == null) {
           refreshErr = ContainerErr(
             type: ContainerErrType.parsePs,
@@ -579,14 +583,14 @@ class ContainerNotifier extends _$ContainerNotifier {
           runtimeName: type.name,
           raw: output['images']!,
         );
-        _ensureRefreshCurrent(refreshGeneration);
+        _ensureRefreshCurrent(refreshGeneration, serverChanged: serverChanged);
         state = state.copyWith(
           images: images.map(ContainerImg.fromFfi).toList(),
         );
       } on _RefreshAborted {
         rethrow;
       } catch (e, trace) {
-        _ensureRefreshCurrent(refreshGeneration);
+        _ensureRefreshCurrent(refreshGeneration, serverChanged: serverChanged);
         if (_refreshError(target) == null) {
           refreshErr = ContainerErr(
             type: ContainerErrType.parseImages,

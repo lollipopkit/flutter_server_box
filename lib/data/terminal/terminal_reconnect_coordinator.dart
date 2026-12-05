@@ -15,6 +15,11 @@ enum ReconnectPhase {
   disconnected,
 }
 
+/// Outcome of attempting to reattach a previously active tmux session during
+/// reconnect. Distinguishes a confirmed missing session (safe to fall back to
+/// a raw shell) from a transient check/open failure (keep the saved target).
+enum TmuxReattachResult { attached, missing, failed }
+
 /// User choice in the disconnect prompt after an automatic reconnect fails.
 enum DisconnectAction { stay, leave, useSsh }
 
@@ -97,7 +102,7 @@ final class TerminalReconnectCoordinator {
   final TerminalSession session;
   final bool isAdopted;
   final Future<ShellBackend> Function() connectBackend;
-  final Future<bool> Function(String sessionName) reattachTmux;
+  final Future<TmuxReattachResult> Function(String sessionName) reattachTmux;
   final bool Function() canReconnect;
   final bool Function() isOpeningTerminal;
   final bool Function() isInitialConnectionReady;
@@ -137,10 +142,11 @@ final class TerminalReconnectCoordinator {
 
   bool get endRequested => _endRequested;
 
-  bool get _reconnectAborted => _disposed || _reconnectCancelled;
+  bool get _reconnectAborted => _disposed || _reconnectCancelled || _endRequested;
 
   void requestEnd() {
     _endRequested = true;
+    _reconnectCancelled = true;
   }
 
   void clearEndRequested() {
@@ -429,23 +435,27 @@ final class TerminalReconnectCoordinator {
       }
 
       if (tmuxSession != null && tmuxSession.isNotEmpty) {
-        if (await reattachTmux(tmuxSession)) {
-          if (_reconnectAborted) {
-            session.tmux.detach();
-            return false;
-          }
-          restored = true;
-          startHealthTimer();
-          _emit(const ReconnectRestored());
-          return true;
+        final outcome = await reattachTmux(tmuxSession);
+        if (_reconnectAborted) {
+          if (outcome == TmuxReattachResult.attached) session.tmux.detach();
+          return false;
         }
-        if (_reconnectAborted) return false;
-
-        Loggers.app.info(
-          '[TMUX] Previous tmux session "$tmuxSession" no longer available, '
-          'falling back to a raw shell',
-        );
-        session.tmux.clear();
+        switch (outcome) {
+          case TmuxReattachResult.attached:
+            restored = true;
+            startHealthTimer();
+            _emit(const ReconnectRestored());
+            return true;
+          case TmuxReattachResult.failed:
+            // Keep saved tmux target intact so a later attempt can reattach.
+            return false;
+          case TmuxReattachResult.missing:
+            Loggers.app.info(
+              '[TMUX] Previous tmux session "$tmuxSession" no longer available, '
+              'falling back to a raw shell',
+            );
+            session.tmux.clear();
+        }
       }
 
       final ShellSession? shell;

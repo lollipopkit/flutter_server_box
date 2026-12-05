@@ -154,15 +154,21 @@ void main() {
   });
 
   test('cancel returns mayStillRun and suppresses late request errors', () async {
+    final arrived = Completer<void>();
     final gate = Completer<void>();
+    final settled = Completer<void>();
     onExec = (_) async {
+      if (!arrived.isCompleted) arrived.complete();
       await gate.future;
+      scheduleMicrotask(() {
+        if (!settled.isCompleted) settled.complete();
+      });
       return (500, {'error': 'late failure'});
     };
 
     final cancel = Completer<void>();
     final pending = exec.run('long-cmd', cancel: cancel.future);
-    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await arrived.future.timeout(const Duration(seconds: 2));
     cancel.complete();
 
     final res = await pending;
@@ -174,6 +180,7 @@ void main() {
     // Complete the abandoned server response with an error and ensure no
     // unhandled async error escapes.
     gate.complete();
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await settled.future.timeout(const Duration(seconds: 2));
+    await Future<void>.delayed(Duration.zero);
   });
 }
