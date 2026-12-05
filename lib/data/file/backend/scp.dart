@@ -30,7 +30,8 @@ import 'package:server_box/src/rust/api/files.dart' as files;
 /// same reason: who owns the SSH connection is not a question this answers.
 /// Every operation opens its own channel or shell session and closes it when
 /// done; [close] ends any tracked channels, sessions and active spools, and
-/// rejects subsequent calls.
+/// rejects subsequent file I/O calls ([list], [stat], [read], [write], [mkdir],
+/// [delete], [rename], [chmod]).
 class ScpFileBackend implements FileBackend {
   ScpFileBackend(this._client, {this.escalation, this.timeout});
 

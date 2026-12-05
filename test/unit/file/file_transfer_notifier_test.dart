@@ -119,16 +119,18 @@ void main() {
     await done.future.timeout(const Duration(seconds: 5));
 
     final status = notifier.get(id)!;
-    // Simulate an active loading state with two progress samples.
+    // Simulate an active loading state with a deterministic sample delta
+    // independent of the real copy's final progress timestamp.
     status.status = FileTransferStage.loading;
+    final baseline = DateTime.now().add(const Duration(seconds: 1));
     status.transferredBytes = 0;
-    status.refreshSpeed(DateTime(2026, 1, 1, 0, 0, 0));
+    status.refreshSpeed(baseline);
     status.transferredBytes = 1024;
     final revBefore = container.read(fileTransferProvider).revision;
 
-    notifier.refreshTransferSpeeds();
+    notifier.refreshTransferSpeeds(baseline.add(const Duration(seconds: 1)));
 
-    expect(status.speedBytesPerSecond, isNotNull);
+    expect(status.speedBytesPerSecond, 1024);
     expect(container.read(fileTransferProvider).revision, greaterThan(revBefore));
   });
 }

@@ -154,10 +154,7 @@ final class FullScreenController {
       final ctrl = _pageController;
       if (ctrl != null && ctrl.hasClients) {
         final current = ctrl.page?.round();
-        if (current != null &&
-            current != targetIdx &&
-            current >= 0 &&
-            current < order.length) {
+        if (current != null && current != targetIdx && current >= 0) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (isMounted() && _pageController == ctrl && ctrl.hasClients) {
               ctrl.jumpToPage(targetIdx);
@@ -186,11 +183,13 @@ final class FullScreenController {
     if (_pageController!.hasClients) {
       final page = _pageController!.page;
       if (page != null && page.round() >= itemCount) {
+        final seenIdx = seen == null ? -1 : order.indexOf(seen);
+        final target = seenIdx >= 0 ? seenIdx : itemCount - 1;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (isMounted() &&
               _pageController != null &&
               _pageController!.hasClients) {
-            _pageController!.jumpToPage(itemCount - 1);
+            _pageController!.jumpToPage(target);
           }
         });
       }

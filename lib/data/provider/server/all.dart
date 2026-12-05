@@ -245,6 +245,9 @@ class ServersNotifier extends _$ServersNotifier {
         }
         Stores.pve.put(spi.id, pve);
         _writeLinkedBmcInTx(spi, bmc);
+        if (updateSudoPassword) {
+          SudoPassword.save(spi.id, sudoPassword ?? '');
+        }
       });
     } catch (_) {
       Stores.server.dropCache();
@@ -267,7 +270,6 @@ class ServersNotifier extends _$ServersNotifier {
 
     if (updateSudoPassword) {
       SudoPassword.forget(spi.id);
-      SudoPassword.save(spi.id, sudoPassword ?? '');
     }
   }
 

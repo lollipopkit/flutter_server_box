@@ -65,11 +65,11 @@ class FileTransferNotifier extends _$FileTransferNotifier {
     _setTransfers(next);
   }
 
-  void refreshTransferSpeeds() {
-    final now = DateTime.now();
+  void refreshTransferSpeeds([DateTime? now]) {
+    final sampleTime = now ?? DateTime.now();
     var changed = false;
     for (final item in state.transfers) {
-      changed = item.refreshSpeed(now) || changed;
+      changed = item.refreshSpeed(sampleTime) || changed;
     }
     if (changed) _notifyUpdated();
   }
