@@ -1,6 +1,5 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
-import 'package:server_box/data/model/app/scripts/script_consts.dart';
 import 'package:server_box/data/model/server/block_device.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/battery.dart';
@@ -496,7 +495,7 @@ void _applyMore(ServerStatus ss, ffi.StatusReport status) {
   }
 
   final host = status.host;
-  if (host != null && !host.contains(ScriptConstants.scriptFile)) {
+  if (host != null && !host.contains(script_ffi.scriptFileName(system: ss.system.ffi))) {
     ss.more[StatusCmdType.host] = host;
   }
   final uptime = status.uptime;

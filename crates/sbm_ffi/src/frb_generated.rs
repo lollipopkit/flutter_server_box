@@ -29,12 +29,12 @@
 
 use crate::api::remote_desktop::*;
 use crate::api::agent_pipe::*;
-use crate::api::mosh::*;
 use crate::api::ssh_crypto::*;
 use crate::api::virt::*;
+use crate::api::mosh::*;
+use crate::api::pve::*;
 use crate::api::bmc::*;
-use crate::api::control_master::*;
-use crate::api::pve::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::control_master::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};
 
@@ -46,7 +46,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
                     default_rust_auto_opaque = RustAutoOpaqueMoi,
                 );
                 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-                pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 791321419;
+                pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1165123148;
             
 
 // Section: executor
@@ -3625,6 +3625,15 @@ let api_locale = <Option<String>>::sse_decode(&mut deserializer);deserializer.en
                 transform_result_sse::<_, crate::api::mosh::MoshBridgeError>((move || {
                      let output_ok = crate::api::mosh::mosh_parse_connect(api_output)?;   std::result::Result::Ok(output_ok)
                 })()) })
+            }fn wire__crate__api__script__normalize_script_dir_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "normalize_script_dir", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_system = <crate::api::parser::SystemType>::sse_decode(&mut deserializer);
+let api_dir = <String>::sse_decode(&mut deserializer);deserializer.end();
+                transform_result_sse::<_, ()>((move || {
+                     let output_ok = Ok::<_, ()>(crate::api::script::normalize_script_dir(api_system, api_dir))?;   std::result::Result::Ok(output_ok)
+                })()) })
             }fn wire__crate__api__script__parse_custom_cmds_listing_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "parse_custom_cmds_listing", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
@@ -3809,6 +3818,31 @@ let api_sampled_at_millis = <i64>::sse_decode(&mut deserializer);deserializer.en
                 transform_result_sse::<_, ()>((move || {
                      let output_ok = Ok::<_, ()>(crate::api::script::read_custom_cmds_command(api_system))?;   std::result::Result::Ok(output_ok)
                 })()) })
+            }fn wire__crate__api__script__script_default_dirs_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "script_default_dirs", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_system = <crate::api::parser::SystemType>::sse_decode(&mut deserializer);deserializer.end();
+                transform_result_sse::<_, ()>((move || {
+                     let output_ok = Ok::<_, ()>(crate::api::script::script_default_dirs(api_system))?;   std::result::Result::Ok(output_ok)
+                })()) })
+            }fn wire__crate__api__script__script_file_name_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "script_file_name", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_system = <crate::api::parser::SystemType>::sse_decode(&mut deserializer);deserializer.end();
+                transform_result_sse::<_, ()>((move || {
+                     let output_ok = Ok::<_, ()>(crate::api::script::script_file_name(api_system))?;   std::result::Result::Ok(output_ok)
+                })()) })
+            }fn wire__crate__api__script__script_path_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "script_path", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_system = <crate::api::parser::SystemType>::sse_decode(&mut deserializer);
+let api_dir = <String>::sse_decode(&mut deserializer);deserializer.end();
+                transform_result_sse::<_, ()>((move || {
+                     let output_ok = Ok::<_, ()>(crate::api::script::script_path(api_system, api_dir))?;   std::result::Result::Ok(output_ok)
+                })()) })
             }fn wire__crate__api__script__script_segment_marker_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "script_segment_marker", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
@@ -3817,6 +3851,14 @@ let api_sampled_at_millis = <i64>::sse_decode(&mut deserializer);deserializer.en
 let api_custom = <bool>::sse_decode(&mut deserializer);deserializer.end();
                 transform_result_sse::<_, ()>((move || {
                      let output_ok = Ok::<_, ()>(crate::api::script::script_segment_marker(api_key, api_custom))?;   std::result::Result::Ok(output_ok)
+                })()) })
+            }fn wire__crate__api__script__script_version_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+                FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "script_version", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
+            let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
+            let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+                transform_result_sse::<_, ()>((move || {
+                     let output_ok = Ok::<_, ()>(crate::api::script::script_version())?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__service__service_actions_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "service_actions", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
@@ -5488,14 +5530,6 @@ let api_peer_public_key = <Vec<u8>>::sse_decode(&mut deserializer);deserializer.
 
 #[allow(clippy::unnecessary_literal_unwrap)]
 const _: fn() = || {
-{ let AmdSmiItem = None::<crate::api::parser::AmdSmiItem>.unwrap(); let _: String = AmdSmiItem.name;
-let _: Option<i64> = AmdSmiItem.temp;
-let _: Option<String> = AmdSmiItem.power;
-let _: Option<crate::api::parser::GpuMem> = AmdSmiItem.memory;
-let _: Option<i64> = AmdSmiItem.utilization;
-let _: Option<i64> = AmdSmiItem.fan_speed;
-let _: Option<i64> = AmdSmiItem.clock_speed;
- } 
 { let Backup = None::<crate::api::virt_model::Backup>.unwrap(); let _: String = Backup.id;
 let _: String = Backup.storage;
 let _: String = Backup.node;
@@ -6126,13 +6160,6 @@ let _: Option<u32> = Node.max_cpu;
 let _: Option<u64> = Node.mem_used;
 let _: Option<u64> = Node.mem_total;
 let _: Option<u64> = Node.uptime;
- } 
-{ let NvidiaSmiItem = None::<crate::api::parser::NvidiaSmiItem>.unwrap(); let _: String = NvidiaSmiItem.name;
-let _: Option<i64> = NvidiaSmiItem.temp;
-let _: Option<String> = NvidiaSmiItem.power;
-let _: Option<crate::api::parser::GpuMem> = NvidiaSmiItem.memory;
-let _: Option<i64> = NvidiaSmiItem.percent;
-let _: Option<i64> = NvidiaSmiItem.fan_speed;
  } 
 { let Outcome = None::<crate::api::virt_model::Outcome>.unwrap(); let _: Option<String> = Outcome.live_error;
 let _: bool = Outcome.volume_kept;
@@ -7270,18 +7297,6 @@ flutter_rust_bridge::frb_generated_moi_arc_impl_value!(flutter_rust_bridge::for_
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut inner = <Vec<u8>>::sse_decode(deserializer);
         return String::from_utf8(inner).unwrap();}
-                }
-                
-                impl SseDecode for crate::api::parser::AmdSmiItem {
-                    // Codec=Sse (Serialization based), see doc to use other codecs
-                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_name = <String>::sse_decode(deserializer);
-let mut var_temp = <Option<i64>>::sse_decode(deserializer);
-let mut var_power = <Option<String>>::sse_decode(deserializer);
-let mut var_memory = <Option<crate::api::parser::GpuMem>>::sse_decode(deserializer);
-let mut var_utilization = <Option<i64>>::sse_decode(deserializer);
-let mut var_fanSpeed = <Option<i64>>::sse_decode(deserializer);
-let mut var_clockSpeed = <Option<i64>>::sse_decode(deserializer);
-return crate::api::parser::AmdSmiItem{name: var_name, temp: var_temp, power: var_power, memory: var_memory, utilization: var_utilization, fan_speed: var_fanSpeed, clock_speed: var_clockSpeed};}
                 }
                 
                 impl SseDecode for crate::api::app_mcp::AppMcpAuth {
@@ -8877,14 +8892,6 @@ return crate::api::virt_model::Limits{host_cpus: var_hostCpus, host_memory_bytes
         return ans_;}
                 }
                 
-                impl SseDecode for Vec<crate::api::parser::AmdSmiItem> {
-                    // Codec=Sse (Serialization based), see doc to use other codecs
-                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut len_ = <i32>::sse_decode(deserializer);
-        let mut ans_ = Vec::with_capacity(len_ as usize);
-        for idx_ in 0..len_ { ans_.push(<crate::api::parser::AmdSmiItem>::sse_decode(deserializer)); }
-        return ans_;}
-                }
-                
                 impl SseDecode for Vec<crate::api::app_mcp::AppMcpHost> {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut len_ = <i32>::sse_decode(deserializer);
@@ -9298,14 +9305,6 @@ return crate::api::virt_model::Limits{host_cpus: var_hostCpus, host_memory_bytes
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut len_ = <i32>::sse_decode(deserializer);
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ { ans_.push(<crate::api::virt_view::Node>::sse_decode(deserializer)); }
-        return ans_;}
-                }
-                
-                impl SseDecode for Vec<crate::api::parser::NvidiaSmiItem> {
-                    // Codec=Sse (Serialization based), see doc to use other codecs
-                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut len_ = <i32>::sse_decode(deserializer);
-        let mut ans_ = Vec::with_capacity(len_ as usize);
-        for idx_ in 0..len_ { ans_.push(<crate::api::parser::NvidiaSmiItem>::sse_decode(deserializer)); }
         return ans_;}
                 }
                 
@@ -10200,17 +10199,6 @@ let mut var_memUsed = <Option<u64>>::sse_decode(deserializer);
 let mut var_memTotal = <Option<u64>>::sse_decode(deserializer);
 let mut var_uptime = <Option<u64>>::sse_decode(deserializer);
 return crate::api::virt_view::Node{name: var_name, online: var_online, cpu: var_cpu, max_cpu: var_maxCpu, mem_used: var_memUsed, mem_total: var_memTotal, uptime: var_uptime};}
-                }
-                
-                impl SseDecode for crate::api::parser::NvidiaSmiItem {
-                    // Codec=Sse (Serialization based), see doc to use other codecs
-                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_name = <String>::sse_decode(deserializer);
-let mut var_temp = <Option<i64>>::sse_decode(deserializer);
-let mut var_power = <Option<String>>::sse_decode(deserializer);
-let mut var_memory = <Option<crate::api::parser::GpuMem>>::sse_decode(deserializer);
-let mut var_percent = <Option<i64>>::sse_decode(deserializer);
-let mut var_fanSpeed = <Option<i64>>::sse_decode(deserializer);
-return crate::api::parser::NvidiaSmiItem{name: var_name, temp: var_temp, power: var_power, memory: var_memory, percent: var_percent, fan_speed: var_fanSpeed};}
                 }
                 
                 impl SseDecode for Option<String> {
@@ -11873,6 +11861,13 @@ let mut var_next = <Vec<i64>>::sse_decode(deserializer);
 return crate::api::virt_model::ScheduleCheck{error: var_error, next: var_next};}
                 }
                 
+                impl SseDecode for crate::api::script::ScriptDefaultDirs {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_tmp = <String>::sse_decode(deserializer);
+let mut var_home = <String>::sse_decode(deserializer);
+return crate::api::script::ScriptDefaultDirs{tmp: var_tmp, home: var_home};}
+                }
+                
                 impl SseDecode for crate::api::script::ScriptSegment {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_key = <String>::sse_decode(deserializer);
@@ -12287,8 +12282,6 @@ let mut var_ips = <Vec<String>>::sse_decode(deserializer);
 let mut var_diskio = <Vec<crate::api::parser::DiskIoPiece>>::sse_decode(deserializer);
 let mut var_batteries = <Vec<crate::api::parser::Battery>>::sse_decode(deserializer);
 let mut var_sensors = <Vec<crate::api::parser::SensorItem>>::sse_decode(deserializer);
-let mut var_nvidia = <Vec<crate::api::parser::NvidiaSmiItem>>::sse_decode(deserializer);
-let mut var_amd = <Vec<crate::api::parser::AmdSmiItem>>::sse_decode(deserializer);
 let mut var_gpus = <Vec<crate::api::parser::GpuItem>>::sse_decode(deserializer);
 let mut var_diskSmart = <Vec<crate::api::parser::SmartReport>>::sse_decode(deserializer);
 let mut var_loadAvg = <Option<Vec<f64>>>::sse_decode(deserializer);
@@ -12300,7 +12293,7 @@ let mut var_procSample = <Option<crate::api::parser::ProcSample>>::sse_decode(de
 let mut var_tcpStates = <Vec<(String,u64,)>>::sse_decode(deserializer);
 let mut var_ifaceAddrs = <Vec<(String,String,)>>::sse_decode(deserializer);
 let mut var_ifaceSpeeds = <Option<Vec<(String,u64,)>>>::sse_decode(deserializer);
-return crate::api::parser::StatusReport{cpu: var_cpu, cpu_brand: var_cpuBrand, mem: var_mem, swap: var_swap, swap_areas: var_swapAreas, disks: var_disks, disk_used: var_diskUsed, disk_size: var_diskSize, block_devices: var_blockDevices, net: var_net, temps: var_temps, conn: var_conn, uptime: var_uptime, sys: var_sys, os_id: var_osId, os_id_like: var_osIdLike, host: var_host, ips: var_ips, diskio: var_diskio, batteries: var_batteries, sensors: var_sensors, nvidia: var_nvidia, amd: var_amd, gpus: var_gpus, disk_smart: var_diskSmart, load_avg: var_loadAvg, cpu_freq_mhz: var_cpuFreqMhz, kernel: var_kernel, arch: var_arch, top_procs: var_topProcs, proc_sample: var_procSample, tcp_states: var_tcpStates, iface_addrs: var_ifaceAddrs, iface_speeds: var_ifaceSpeeds};}
+return crate::api::parser::StatusReport{cpu: var_cpu, cpu_brand: var_cpuBrand, mem: var_mem, swap: var_swap, swap_areas: var_swapAreas, disks: var_disks, disk_used: var_diskUsed, disk_size: var_diskSize, block_devices: var_blockDevices, net: var_net, temps: var_temps, conn: var_conn, uptime: var_uptime, sys: var_sys, os_id: var_osId, os_id_like: var_osIdLike, host: var_host, ips: var_ips, diskio: var_diskio, batteries: var_batteries, sensors: var_sensors, gpus: var_gpus, disk_smart: var_diskSmart, load_avg: var_loadAvg, cpu_freq_mhz: var_cpuFreqMhz, kernel: var_kernel, arch: var_arch, top_procs: var_topProcs, proc_sample: var_procSample, tcp_states: var_tcpStates, iface_addrs: var_ifaceAddrs, iface_speeds: var_ifaceSpeeds};}
                 }
                 
                 impl SseDecode for crate::api::snippet::Step {
@@ -13732,38 +13725,38 @@ return crate::api::ssh_asym::X25519KeyPair{private_key: var_privateKey, public_k
 162 => wire__crate__api__container__container_parse_ps_impl(port, ptr, rust_vec_len, data_len),
 173 => wire__crate__api__file__copy_file_exclusive_impl(port, ptr, rust_vec_len, data_len),
 262 => wire__crate__api__parser__init_app_impl(port, ptr, rust_vec_len, data_len),
-291 => wire__crate__api__script__parse_script_segments_impl(port, ptr, rust_vec_len, data_len),
-292 => wire__crate__api__parser__parse_status_impl(port, ptr, rust_vec_len, data_len),
-294 => wire__crate__api__virt__parse_virt_clone_volumes_impl(port, ptr, rust_vec_len, data_len),
-295 => wire__crate__api__virt__parse_virt_net_change_impl(port, ptr, rust_vec_len, data_len),
-299 => wire__crate__api__virt__parse_virt_snap_delete_leftovers_impl(port, ptr, rust_vec_len, data_len),
-300 => wire__crate__api__virt__parse_virt_snap_delete_refusal_impl(port, ptr, rust_vec_len, data_len),
-301 => wire__crate__api__virt__parse_virt_snap_revert_refusal_impl(port, ptr, rust_vec_len, data_len),
-302 => wire__crate__api__virt__parse_virt_snapshot_delete_impl(port, ptr, rust_vec_len, data_len),
-307 => wire__crate__api__proc__proc_sorted_impl(port, ptr, rust_vec_len, data_len),
-308 => wire__crate__api__proc__proc_view_impl(port, ptr, rust_vec_len, data_len),
-319 => wire__crate__api__service__service_parse_listing_impl(port, ptr, rust_vec_len, data_len),
-330 => wire__crate__api__shares__shares_parse_impl(port, ptr, rust_vec_len, data_len),
-331 => wire__crate__api__shares__shares_parse_connections_impl(port, ptr, rust_vec_len, data_len),
-347 => wire__crate__api__storage__storage_parse_health_impl(port, ptr, rust_vec_len, data_len),
-348 => wire__crate__api__storage__storage_parse_view_impl(port, ptr, rust_vec_len, data_len),
-381 => wire__crate__api__users__users_parse_detail_impl(port, ptr, rust_vec_len, data_len),
-382 => wire__crate__api__users__users_parse_list_impl(port, ptr, rust_vec_len, data_len),
-419 => wire__crate__api__virt__virt_libvirt_create_host_impl(port, ptr, rust_vec_len, data_len),
-422 => wire__crate__api__virt__virt_libvirt_create_volumes_impl(port, ptr, rust_vec_len, data_len),
-424 => wire__crate__api__virt__virt_libvirt_define_result_impl(port, ptr, rust_vec_len, data_len),
-428 => wire__crate__api__virt__virt_libvirt_domain_detail_impl(port, ptr, rust_vec_len, data_len),
-430 => wire__crate__api__virt__virt_libvirt_firmware_impl(port, ptr, rust_vec_len, data_len),
-433 => wire__crate__api__virt__virt_libvirt_hardware_outcome_impl(port, ptr, rust_vec_len, data_len),
-434 => wire__crate__api__virt__virt_libvirt_hardware_read_impl(port, ptr, rust_vec_len, data_len),
-436 => wire__crate__api__virt__virt_libvirt_host_devices_read_impl(port, ptr, rust_vec_len, data_len),
-444 => wire__crate__api__virt__virt_libvirt_probe_impl(port, ptr, rust_vec_len, data_len),
-446 => wire__crate__api__virt__virt_libvirt_seed_read_impl(port, ptr, rust_vec_len, data_len),
-447 => wire__crate__api__virt__virt_libvirt_snap_diff_impl(port, ptr, rust_vec_len, data_len),
-449 => wire__crate__api__virt__virt_libvirt_storage_impl(port, ptr, rust_vec_len, data_len),
-450 => wire__crate__api__virt__virt_libvirt_vnc_console_impl(port, ptr, rust_vec_len, data_len),
-458 => wire__crate__api__virt__virt_overview_check_impl(port, ptr, rust_vec_len, data_len),
-470 => wire__crate__api__virt__virt_snap_chain_check_impl(port, ptr, rust_vec_len, data_len),
+292 => wire__crate__api__script__parse_script_segments_impl(port, ptr, rust_vec_len, data_len),
+293 => wire__crate__api__parser__parse_status_impl(port, ptr, rust_vec_len, data_len),
+295 => wire__crate__api__virt__parse_virt_clone_volumes_impl(port, ptr, rust_vec_len, data_len),
+296 => wire__crate__api__virt__parse_virt_net_change_impl(port, ptr, rust_vec_len, data_len),
+300 => wire__crate__api__virt__parse_virt_snap_delete_leftovers_impl(port, ptr, rust_vec_len, data_len),
+301 => wire__crate__api__virt__parse_virt_snap_delete_refusal_impl(port, ptr, rust_vec_len, data_len),
+302 => wire__crate__api__virt__parse_virt_snap_revert_refusal_impl(port, ptr, rust_vec_len, data_len),
+303 => wire__crate__api__virt__parse_virt_snapshot_delete_impl(port, ptr, rust_vec_len, data_len),
+308 => wire__crate__api__proc__proc_sorted_impl(port, ptr, rust_vec_len, data_len),
+309 => wire__crate__api__proc__proc_view_impl(port, ptr, rust_vec_len, data_len),
+324 => wire__crate__api__service__service_parse_listing_impl(port, ptr, rust_vec_len, data_len),
+335 => wire__crate__api__shares__shares_parse_impl(port, ptr, rust_vec_len, data_len),
+336 => wire__crate__api__shares__shares_parse_connections_impl(port, ptr, rust_vec_len, data_len),
+352 => wire__crate__api__storage__storage_parse_health_impl(port, ptr, rust_vec_len, data_len),
+353 => wire__crate__api__storage__storage_parse_view_impl(port, ptr, rust_vec_len, data_len),
+386 => wire__crate__api__users__users_parse_detail_impl(port, ptr, rust_vec_len, data_len),
+387 => wire__crate__api__users__users_parse_list_impl(port, ptr, rust_vec_len, data_len),
+424 => wire__crate__api__virt__virt_libvirt_create_host_impl(port, ptr, rust_vec_len, data_len),
+427 => wire__crate__api__virt__virt_libvirt_create_volumes_impl(port, ptr, rust_vec_len, data_len),
+429 => wire__crate__api__virt__virt_libvirt_define_result_impl(port, ptr, rust_vec_len, data_len),
+433 => wire__crate__api__virt__virt_libvirt_domain_detail_impl(port, ptr, rust_vec_len, data_len),
+435 => wire__crate__api__virt__virt_libvirt_firmware_impl(port, ptr, rust_vec_len, data_len),
+438 => wire__crate__api__virt__virt_libvirt_hardware_outcome_impl(port, ptr, rust_vec_len, data_len),
+439 => wire__crate__api__virt__virt_libvirt_hardware_read_impl(port, ptr, rust_vec_len, data_len),
+441 => wire__crate__api__virt__virt_libvirt_host_devices_read_impl(port, ptr, rust_vec_len, data_len),
+449 => wire__crate__api__virt__virt_libvirt_probe_impl(port, ptr, rust_vec_len, data_len),
+451 => wire__crate__api__virt__virt_libvirt_seed_read_impl(port, ptr, rust_vec_len, data_len),
+452 => wire__crate__api__virt__virt_libvirt_snap_diff_impl(port, ptr, rust_vec_len, data_len),
+454 => wire__crate__api__virt__virt_libvirt_storage_impl(port, ptr, rust_vec_len, data_len),
+455 => wire__crate__api__virt__virt_libvirt_vnc_console_impl(port, ptr, rust_vec_len, data_len),
+463 => wire__crate__api__virt__virt_overview_check_impl(port, ptr, rust_vec_len, data_len),
+475 => wire__crate__api__virt__virt_snap_chain_check_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
                 }
@@ -13987,179 +13980,184 @@ return crate::api::ssh_asym::X25519KeyPair{private_key: var_privateKey, public_k
 287 => wire__crate__api__script__monitor_upgrade_command_impl(ptr, rust_vec_len, data_len),
 288 => wire__crate__api__mosh__mosh_build_server_command_impl(ptr, rust_vec_len, data_len),
 289 => wire__crate__api__mosh__mosh_parse_connect_impl(ptr, rust_vec_len, data_len),
-290 => wire__crate__api__script__parse_custom_cmds_listing_impl(ptr, rust_vec_len, data_len),
-293 => wire__crate__api__virt__parse_virt_action_impl(ptr, rust_vec_len, data_len),
-296 => wire__crate__api__virt__parse_virt_pool_types_impl(ptr, rust_vec_len, data_len),
-297 => wire__crate__api__virt__parse_virt_resource_impl(ptr, rust_vec_len, data_len),
-298 => wire__crate__api__virt__parse_virt_seed_update_impl(ptr, rust_vec_len, data_len),
-303 => wire__crate__api__virt__parse_virt_undefine_impl(ptr, rust_vec_len, data_len),
-304 => wire__crate__api__virt__parse_virt_vol_upload_impl(ptr, rust_vec_len, data_len),
-305 => wire__crate__api__proc__proc_kill_command_impl(ptr, rust_vec_len, data_len),
-306 => wire__crate__api__proc__proc_kill_outcome_impl(ptr, rust_vec_len, data_len),
-309 => wire__crate__api__script__read_custom_cmds_command_impl(ptr, rust_vec_len, data_len),
-310 => wire__crate__api__script__script_segment_marker_impl(ptr, rust_vec_len, data_len),
-311 => wire__crate__api__service__service_actions_impl(ptr, rust_vec_len, data_len),
-312 => wire__crate__api__service__service_command_impl(ptr, rust_vec_len, data_len),
-313 => wire__crate__api__service__service_definition_command_impl(ptr, rust_vec_len, data_len),
-314 => wire__crate__api__service__service_detect_script_impl(ptr, rust_vec_len, data_len),
-315 => wire__crate__api__service__service_listing_commands_impl(ptr, rust_vec_len, data_len),
-316 => wire__crate__api__service__service_log_command_impl(ptr, rust_vec_len, data_len),
-317 => wire__crate__api__service__service_needs_attention_impl(ptr, rust_vec_len, data_len),
-318 => wire__crate__api__service__service_needs_root_impl(ptr, rust_vec_len, data_len),
-320 => wire__crate__api__service__service_parse_probe_impl(ptr, rust_vec_len, data_len),
-321 => wire__crate__api__service__service_parse_recent_log_impl(ptr, rust_vec_len, data_len),
-322 => wire__crate__api__service__service_recent_log_command_impl(ptr, rust_vec_len, data_len),
-323 => wire__crate__api__service__service_terminal_command_impl(ptr, rust_vec_len, data_len),
-324 => wire__crate__api__service__service_unit_status_command_impl(ptr, rust_vec_len, data_len),
-325 => wire__crate__api__shares__shares_connections_script_impl(ptr, rust_vec_len, data_len),
-326 => wire__crate__api__shares__shares_exit_not_a_folder_impl(ptr, rust_vec_len, data_len),
-327 => wire__crate__api__shares__shares_exit_refused_impl(ptr, rust_vec_len, data_len),
-328 => wire__crate__api__shares__shares_install_script_impl(ptr, rust_vec_len, data_len),
-329 => wire__crate__api__shares__shares_nfs_script_impl(ptr, rust_vec_len, data_len),
-332 => wire__crate__api__shares__shares_read_script_impl(ptr, rust_vec_len, data_len),
-333 => wire__crate__api__shares__shares_smb_password_script_impl(ptr, rust_vec_len, data_len),
-334 => wire__crate__api__shares__shares_smb_script_impl(ptr, rust_vec_len, data_len),
-335 => wire__crate__api__script__shell_func_flag_impl(ptr, rust_vec_len, data_len),
-336 => wire__crate__api__snippet__snippet_expand_impl(ptr, rust_vec_len, data_len),
-337 => wire__crate__api__snippet__snippet_plan_impl(ptr, rust_vec_len, data_len),
-338 => wire__crate__api__snippet__snippet_server_keys_impl(ptr, rust_vec_len, data_len),
-339 => wire__crate__api__snippet__snippet_uses_server_context_impl(ptr, rust_vec_len, data_len),
-340 => wire__crate__api__ssh_asym__sntrup761_decapsulate_impl(ptr, rust_vec_len, data_len),
-341 => wire__crate__api__ssh_asym__sntrup761_encapsulate_impl(ptr, rust_vec_len, data_len),
-342 => wire__crate__api__ssh_asym__sntrup761_keypair_impl(ptr, rust_vec_len, data_len),
-343 => wire__crate__api__storage__storage_action_needs_key_impl(ptr, rust_vec_len, data_len),
-344 => wire__crate__api__storage__storage_action_script_impl(ptr, rust_vec_len, data_len),
-345 => wire__crate__api__storage__storage_check_impl(ptr, rust_vec_len, data_len),
-346 => wire__crate__api__storage__storage_health_script_impl(ptr, rust_vec_len, data_len),
-349 => wire__crate__api__storage__storage_view_script_impl(ptr, rust_vec_len, data_len),
-350 => wire__crate__api__exec_session__sudo_entry_impl(ptr, rust_vec_len, data_len),
-351 => wire__crate__api__script__sudo_password_rejected_impl(ptr, rust_vec_len, data_len),
-352 => wire__crate__api__parser__system_from_uname_impl(ptr, rust_vec_len, data_len),
-353 => wire__crate__api__parser__system_from_ver_impl(ptr, rust_vec_len, data_len),
-354 => wire__crate__api__parser__system_probe_uname_impl(ptr, rust_vec_len, data_len),
-355 => wire__crate__api__parser__system_probe_ver_impl(ptr, rust_vec_len, data_len),
-356 => wire__crate__api__tailscale__tailscale_parse_status_impl(ptr, rust_vec_len, data_len),
-357 => wire__crate__api__tmux__tmux_attach_session_command_impl(ptr, rust_vec_len, data_len),
-358 => wire__crate__api__tmux__tmux_attach_window_command_impl(ptr, rust_vec_len, data_len),
-359 => wire__crate__api__tmux__tmux_find_command_impl(ptr, rust_vec_len, data_len),
-360 => wire__crate__api__tmux__tmux_list_sessions_command_impl(ptr, rust_vec_len, data_len),
-361 => wire__crate__api__tmux__tmux_list_windows_command_impl(ptr, rust_vec_len, data_len),
-362 => wire__crate__api__tmux__tmux_new_session_or_attach_command_impl(ptr, rust_vec_len, data_len),
-363 => wire__crate__api__tmux__tmux_parse_find_impl(ptr, rust_vec_len, data_len),
-364 => wire__crate__api__tmux__tmux_parse_windows_impl(ptr, rust_vec_len, data_len),
-365 => wire__crate__api__tmux__tmux_read_sessions_impl(ptr, rust_vec_len, data_len),
-366 => wire__crate__api__parser__top_procs_between_impl(ptr, rust_vec_len, data_len),
-367 => wire__crate__api__firewall__ufw_direction_token_impl(ptr, rust_vec_len, data_len),
-368 => wire__crate__api__firewall__ufw_log_token_impl(ptr, rust_vec_len, data_len),
-369 => wire__crate__api__firewall__ufw_parse_impl(ptr, rust_vec_len, data_len),
-370 => wire__crate__api__firewall__ufw_plan_impl(ptr, rust_vec_len, data_len),
-371 => wire__crate__api__firewall__ufw_read_script_impl(ptr, rust_vec_len, data_len),
-372 => wire__crate__api__firewall__ufw_validate_draft_impl(ptr, rust_vec_len, data_len),
-373 => wire__crate__api__parser__uptime_seconds_impl(ptr, rust_vec_len, data_len),
-374 => wire__crate__api__users__users_create_command_impl(ptr, rust_vec_len, data_len),
-375 => wire__crate__api__users__users_delete_command_impl(ptr, rust_vec_len, data_len),
-376 => wire__crate__api__users__users_delete_refusal_impl(ptr, rust_vec_len, data_len),
-377 => wire__crate__api__users__users_detail_script_impl(ptr, rust_vec_len, data_len),
-378 => wire__crate__api__users__users_edit_command_impl(ptr, rust_vec_len, data_len),
-379 => wire__crate__api__users__users_list_script_impl(ptr, rust_vec_len, data_len),
-380 => wire__crate__api__users__users_login_shell_command_impl(ptr, rust_vec_len, data_len),
-383 => wire__crate__api__users__users_valid_name_impl(ptr, rust_vec_len, data_len),
-384 => wire__crate__api__users__users_validate_draft_impl(ptr, rust_vec_len, data_len),
-385 => wire__crate__api__virt__virt_action_script_impl(ptr, rust_vec_len, data_len),
-386 => wire__crate__api__backup__virt_backup_job_takes_only_impl(ptr, rust_vec_len, data_len),
-387 => wire__crate__api__virt__virt_clone_define_script_impl(ptr, rust_vec_len, data_len),
-388 => wire__crate__api__create__virt_clone_node_issue_impl(ptr, rust_vec_len, data_len),
-389 => wire__crate__api__create__virt_clone_storage_issue_impl(ptr, rust_vec_len, data_len),
-390 => wire__crate__api__virt__virt_clone_volumes_script_impl(ptr, rust_vec_len, data_len),
-391 => wire__crate__api__create__virt_cloud_init_issue_impl(ptr, rust_vec_len, data_len),
-392 => wire__crate__api__virt__virt_console_command_impl(ptr, rust_vec_len, data_len),
-393 => wire__crate__api__virt__virt_create_host_script_impl(ptr, rust_vec_len, data_len),
-394 => wire__crate__api__create__virt_create_issue_impl(ptr, rust_vec_len, data_len),
-395 => wire__crate__api__create__virt_create_networks_impl(ptr, rust_vec_len, data_len),
-396 => wire__crate__api__virt__virt_create_volume_script_impl(ptr, rust_vec_len, data_len),
-397 => wire__crate__api__resource__virt_default_dhcp_range_impl(ptr, rust_vec_len, data_len),
-398 => wire__crate__api__virt__virt_define_script_impl(ptr, rust_vec_len, data_len),
-399 => wire__crate__api__create__virt_disk_storages_impl(ptr, rust_vec_len, data_len),
-400 => wire__crate__api__virt__virt_domain_detail_script_impl(ptr, rust_vec_len, data_len),
-401 => wire__crate__api__virt__virt_firmware_script_impl(ptr, rust_vec_len, data_len),
-402 => wire__crate__api__create__virt_guest_name_ok_impl(ptr, rust_vec_len, data_len),
-403 => wire__crate__api__virt__virt_hardware_change_script_impl(ptr, rust_vec_len, data_len),
-404 => wire__crate__api__virt__virt_hardware_script_impl(ptr, rust_vec_len, data_len),
-405 => wire__crate__api__virt__virt_hash_password_impl(ptr, rust_vec_len, data_len),
-406 => wire__crate__api__virt__virt_host_devices_script_impl(ptr, rust_vec_len, data_len),
-407 => wire__crate__api__hardware__virt_hw_disk_growable_impl(ptr, rust_vec_len, data_len),
-408 => wire__crate__api__hardware__virt_hw_issue_impl(ptr, rust_vec_len, data_len),
-409 => wire__crate__api__create__virt_image_storages_impl(ptr, rust_vec_len, data_len),
-410 => wire__crate__api__create__virt_is_cloud_image_impl(ptr, rust_vec_len, data_len),
-411 => wire__crate__api__create__virt_is_media_impl(ptr, rust_vec_len, data_len),
-412 => wire__crate__api__hardware__virt_is_unicast_mac_impl(ptr, rust_vec_len, data_len),
-413 => wire__crate__api__virt__virt_libvirt_chain_impl(ptr, rust_vec_len, data_len),
-414 => wire__crate__api__create__virt_libvirt_clone_disks_impl(ptr, rust_vec_len, data_len),
-415 => wire__crate__api__create__virt_libvirt_clone_spec_impl(ptr, rust_vec_len, data_len),
-416 => wire__crate__api__create__virt_libvirt_cloud_init_impl(ptr, rust_vec_len, data_len),
-417 => wire__crate__api__hardware__virt_libvirt_cloud_init_state_impl(ptr, rust_vec_len, data_len),
-418 => wire__crate__api__hardware__virt_libvirt_cloud_init_update_impl(ptr, rust_vec_len, data_len),
-420 => wire__crate__api__create__virt_libvirt_create_options_impl(ptr, rust_vec_len, data_len),
-421 => wire__crate__api__create__virt_libvirt_create_spec_impl(ptr, rust_vec_len, data_len),
-423 => wire__crate__api__create__virt_libvirt_created_impl(ptr, rust_vec_len, data_len),
-425 => wire__crate__api__create__virt_libvirt_delete_needs_chain_impl(ptr, rust_vec_len, data_len),
-426 => wire__crate__api__create__virt_libvirt_delete_plan_impl(ptr, rust_vec_len, data_len),
-427 => wire__crate__api__create__virt_libvirt_disk_format_impl(ptr, rust_vec_len, data_len),
-429 => wire__crate__api__virt__virt_libvirt_external_snapshot_impl(ptr, rust_vec_len, data_len),
-431 => wire__crate__api__virt__virt_libvirt_guest_detail_impl(ptr, rust_vec_len, data_len),
-432 => wire__crate__api__hardware__virt_libvirt_hardware_impl(ptr, rust_vec_len, data_len),
-435 => wire__crate__api__hardware__virt_libvirt_host_devices_impl(ptr, rust_vec_len, data_len),
-437 => wire__crate__api__hardware__virt_libvirt_hw_change_impl(ptr, rust_vec_len, data_len),
-438 => wire__crate__api__hardware__virt_libvirt_hw_revert_impl(ptr, rust_vec_len, data_len),
-439 => wire__crate__api__resource__virt_libvirt_networks_impl(ptr, rust_vec_len, data_len),
-440 => wire__crate__api__virt__virt_libvirt_pool_holds_files_impl(ptr, rust_vec_len, data_len),
-441 => wire__crate__api__virt__virt_libvirt_pool_of_file_impl(ptr, rust_vec_len, data_len),
-442 => wire__crate__api__resource__virt_libvirt_pools_impl(ptr, rust_vec_len, data_len),
-443 => wire__crate__api__virt__virt_libvirt_power_plan_impl(ptr, rust_vec_len, data_len),
-445 => wire__crate__api__resource__virt_libvirt_resource_script_impl(ptr, rust_vec_len, data_len),
-448 => wire__crate__api__virt__virt_libvirt_snapshots_impl(ptr, rust_vec_len, data_len),
-451 => wire__crate__api__resource__virt_libvirt_volumes_impl(ptr, rust_vec_len, data_len),
-452 => wire__crate__api__resource__virt_libvirt_with_backs_impl(ptr, rust_vec_len, data_len),
-453 => wire__crate__api__create__virt_libvirt_with_volumes_impl(ptr, rust_vec_len, data_len),
-454 => wire__crate__api__create__virt_media_storages_impl(ptr, rust_vec_len, data_len),
-455 => wire__crate__api__hardware__virt_mount_point_ok_impl(ptr, rust_vec_len, data_len),
-456 => wire__crate__api__virt__virt_networks_script_impl(ptr, rust_vec_len, data_len),
-457 => wire__crate__api__create__virt_new_mac_impl(ptr, rust_vec_len, data_len),
-459 => wire__crate__api__virt__virt_overview_script_impl(ptr, rust_vec_len, data_len),
-460 => wire__crate__api__resource__virt_pool_takes_media_impl(ptr, rust_vec_len, data_len),
-461 => wire__crate__api__virt__virt_pool_types_script_impl(ptr, rust_vec_len, data_len),
-462 => wire__crate__api__virt__virt_probe_script_impl(ptr, rust_vec_len, data_len),
-463 => wire__crate__api__resource__virt_pve_live_net_script_impl(ptr, rust_vec_len, data_len),
-464 => wire__crate__api__resource__virt_pve_volume_vmid_impl(ptr, rust_vec_len, data_len),
-465 => wire__crate__api__resource__virt_resource_issue_impl(ptr, rust_vec_len, data_len),
-466 => wire__crate__api__virt__virt_resource_script_impl(ptr, rust_vec_len, data_len),
-467 => wire__crate__api__backup__virt_schedule_issue_impl(ptr, rust_vec_len, data_len),
-468 => wire__crate__api__virt__virt_seed_read_script_impl(ptr, rust_vec_len, data_len),
-469 => wire__crate__api__virt__virt_seed_update_script_impl(ptr, rust_vec_len, data_len),
-471 => wire__crate__api__virt__virt_snap_chain_script_impl(ptr, rust_vec_len, data_len),
-472 => wire__crate__api__virt__virt_snap_check_script_impl(ptr, rust_vec_len, data_len),
-473 => wire__crate__api__virt__virt_snap_diff_script_impl(ptr, rust_vec_len, data_len),
-474 => wire__crate__api__virt__virt_snapshot_create_script_impl(ptr, rust_vec_len, data_len),
-475 => wire__crate__api__virt__virt_snapshot_delete_script_impl(ptr, rust_vec_len, data_len),
-476 => wire__crate__api__virt__virt_snapshot_external_script_impl(ptr, rust_vec_len, data_len),
-477 => wire__crate__api__virt__virt_snapshot_memory_impl(ptr, rust_vec_len, data_len),
-478 => wire__crate__api__virt__virt_snapshot_name_issue_impl(ptr, rust_vec_len, data_len),
-479 => wire__crate__api__virt__virt_snapshot_revert_script_impl(ptr, rust_vec_len, data_len),
-480 => wire__crate__api__virt__virt_snapshots_script_impl(ptr, rust_vec_len, data_len),
-481 => wire__crate__api__virt__virt_storage_script_impl(ptr, rust_vec_len, data_len),
-482 => wire__crate__api__virt__virt_undefine_script_impl(ptr, rust_vec_len, data_len),
-483 => wire__crate__api__virt__virt_upload_go_line_impl(ptr, rust_vec_len, data_len),
-484 => wire__crate__api__resource__virt_upload_issue_impl(ptr, rust_vec_len, data_len),
-485 => wire__crate__api__virt__virt_upload_ready_marker_impl(ptr, rust_vec_len, data_len),
-486 => wire__crate__api__hardware__virt_usb_address_impl(ptr, rust_vec_len, data_len),
-487 => wire__crate__api__virt__virt_vnc_console_script_impl(ptr, rust_vec_len, data_len),
-488 => wire__crate__api__virt__virt_vol_upload_command_impl(ptr, rust_vec_len, data_len),
-489 => wire__crate__api__resource__virt_volume_file_name_impl(ptr, rust_vec_len, data_len),
-490 => wire__crate__api__resource__virt_volume_formats_impl(ptr, rust_vec_len, data_len),
-491 => wire__crate__api__resource__virt_volume_resizable_impl(ptr, rust_vec_len, data_len),
-492 => wire__crate__api__virt__virt_volumes_script_impl(ptr, rust_vec_len, data_len),
-493 => wire__crate__api__ssh_asym__x25519_keypair_impl(ptr, rust_vec_len, data_len),
-494 => wire__crate__api__ssh_asym__x25519_shared_secret_impl(ptr, rust_vec_len, data_len),
+290 => wire__crate__api__script__normalize_script_dir_impl(ptr, rust_vec_len, data_len),
+291 => wire__crate__api__script__parse_custom_cmds_listing_impl(ptr, rust_vec_len, data_len),
+294 => wire__crate__api__virt__parse_virt_action_impl(ptr, rust_vec_len, data_len),
+297 => wire__crate__api__virt__parse_virt_pool_types_impl(ptr, rust_vec_len, data_len),
+298 => wire__crate__api__virt__parse_virt_resource_impl(ptr, rust_vec_len, data_len),
+299 => wire__crate__api__virt__parse_virt_seed_update_impl(ptr, rust_vec_len, data_len),
+304 => wire__crate__api__virt__parse_virt_undefine_impl(ptr, rust_vec_len, data_len),
+305 => wire__crate__api__virt__parse_virt_vol_upload_impl(ptr, rust_vec_len, data_len),
+306 => wire__crate__api__proc__proc_kill_command_impl(ptr, rust_vec_len, data_len),
+307 => wire__crate__api__proc__proc_kill_outcome_impl(ptr, rust_vec_len, data_len),
+310 => wire__crate__api__script__read_custom_cmds_command_impl(ptr, rust_vec_len, data_len),
+311 => wire__crate__api__script__script_default_dirs_impl(ptr, rust_vec_len, data_len),
+312 => wire__crate__api__script__script_file_name_impl(ptr, rust_vec_len, data_len),
+313 => wire__crate__api__script__script_path_impl(ptr, rust_vec_len, data_len),
+314 => wire__crate__api__script__script_segment_marker_impl(ptr, rust_vec_len, data_len),
+315 => wire__crate__api__script__script_version_impl(ptr, rust_vec_len, data_len),
+316 => wire__crate__api__service__service_actions_impl(ptr, rust_vec_len, data_len),
+317 => wire__crate__api__service__service_command_impl(ptr, rust_vec_len, data_len),
+318 => wire__crate__api__service__service_definition_command_impl(ptr, rust_vec_len, data_len),
+319 => wire__crate__api__service__service_detect_script_impl(ptr, rust_vec_len, data_len),
+320 => wire__crate__api__service__service_listing_commands_impl(ptr, rust_vec_len, data_len),
+321 => wire__crate__api__service__service_log_command_impl(ptr, rust_vec_len, data_len),
+322 => wire__crate__api__service__service_needs_attention_impl(ptr, rust_vec_len, data_len),
+323 => wire__crate__api__service__service_needs_root_impl(ptr, rust_vec_len, data_len),
+325 => wire__crate__api__service__service_parse_probe_impl(ptr, rust_vec_len, data_len),
+326 => wire__crate__api__service__service_parse_recent_log_impl(ptr, rust_vec_len, data_len),
+327 => wire__crate__api__service__service_recent_log_command_impl(ptr, rust_vec_len, data_len),
+328 => wire__crate__api__service__service_terminal_command_impl(ptr, rust_vec_len, data_len),
+329 => wire__crate__api__service__service_unit_status_command_impl(ptr, rust_vec_len, data_len),
+330 => wire__crate__api__shares__shares_connections_script_impl(ptr, rust_vec_len, data_len),
+331 => wire__crate__api__shares__shares_exit_not_a_folder_impl(ptr, rust_vec_len, data_len),
+332 => wire__crate__api__shares__shares_exit_refused_impl(ptr, rust_vec_len, data_len),
+333 => wire__crate__api__shares__shares_install_script_impl(ptr, rust_vec_len, data_len),
+334 => wire__crate__api__shares__shares_nfs_script_impl(ptr, rust_vec_len, data_len),
+337 => wire__crate__api__shares__shares_read_script_impl(ptr, rust_vec_len, data_len),
+338 => wire__crate__api__shares__shares_smb_password_script_impl(ptr, rust_vec_len, data_len),
+339 => wire__crate__api__shares__shares_smb_script_impl(ptr, rust_vec_len, data_len),
+340 => wire__crate__api__script__shell_func_flag_impl(ptr, rust_vec_len, data_len),
+341 => wire__crate__api__snippet__snippet_expand_impl(ptr, rust_vec_len, data_len),
+342 => wire__crate__api__snippet__snippet_plan_impl(ptr, rust_vec_len, data_len),
+343 => wire__crate__api__snippet__snippet_server_keys_impl(ptr, rust_vec_len, data_len),
+344 => wire__crate__api__snippet__snippet_uses_server_context_impl(ptr, rust_vec_len, data_len),
+345 => wire__crate__api__ssh_asym__sntrup761_decapsulate_impl(ptr, rust_vec_len, data_len),
+346 => wire__crate__api__ssh_asym__sntrup761_encapsulate_impl(ptr, rust_vec_len, data_len),
+347 => wire__crate__api__ssh_asym__sntrup761_keypair_impl(ptr, rust_vec_len, data_len),
+348 => wire__crate__api__storage__storage_action_needs_key_impl(ptr, rust_vec_len, data_len),
+349 => wire__crate__api__storage__storage_action_script_impl(ptr, rust_vec_len, data_len),
+350 => wire__crate__api__storage__storage_check_impl(ptr, rust_vec_len, data_len),
+351 => wire__crate__api__storage__storage_health_script_impl(ptr, rust_vec_len, data_len),
+354 => wire__crate__api__storage__storage_view_script_impl(ptr, rust_vec_len, data_len),
+355 => wire__crate__api__exec_session__sudo_entry_impl(ptr, rust_vec_len, data_len),
+356 => wire__crate__api__script__sudo_password_rejected_impl(ptr, rust_vec_len, data_len),
+357 => wire__crate__api__parser__system_from_uname_impl(ptr, rust_vec_len, data_len),
+358 => wire__crate__api__parser__system_from_ver_impl(ptr, rust_vec_len, data_len),
+359 => wire__crate__api__parser__system_probe_uname_impl(ptr, rust_vec_len, data_len),
+360 => wire__crate__api__parser__system_probe_ver_impl(ptr, rust_vec_len, data_len),
+361 => wire__crate__api__tailscale__tailscale_parse_status_impl(ptr, rust_vec_len, data_len),
+362 => wire__crate__api__tmux__tmux_attach_session_command_impl(ptr, rust_vec_len, data_len),
+363 => wire__crate__api__tmux__tmux_attach_window_command_impl(ptr, rust_vec_len, data_len),
+364 => wire__crate__api__tmux__tmux_find_command_impl(ptr, rust_vec_len, data_len),
+365 => wire__crate__api__tmux__tmux_list_sessions_command_impl(ptr, rust_vec_len, data_len),
+366 => wire__crate__api__tmux__tmux_list_windows_command_impl(ptr, rust_vec_len, data_len),
+367 => wire__crate__api__tmux__tmux_new_session_or_attach_command_impl(ptr, rust_vec_len, data_len),
+368 => wire__crate__api__tmux__tmux_parse_find_impl(ptr, rust_vec_len, data_len),
+369 => wire__crate__api__tmux__tmux_parse_windows_impl(ptr, rust_vec_len, data_len),
+370 => wire__crate__api__tmux__tmux_read_sessions_impl(ptr, rust_vec_len, data_len),
+371 => wire__crate__api__parser__top_procs_between_impl(ptr, rust_vec_len, data_len),
+372 => wire__crate__api__firewall__ufw_direction_token_impl(ptr, rust_vec_len, data_len),
+373 => wire__crate__api__firewall__ufw_log_token_impl(ptr, rust_vec_len, data_len),
+374 => wire__crate__api__firewall__ufw_parse_impl(ptr, rust_vec_len, data_len),
+375 => wire__crate__api__firewall__ufw_plan_impl(ptr, rust_vec_len, data_len),
+376 => wire__crate__api__firewall__ufw_read_script_impl(ptr, rust_vec_len, data_len),
+377 => wire__crate__api__firewall__ufw_validate_draft_impl(ptr, rust_vec_len, data_len),
+378 => wire__crate__api__parser__uptime_seconds_impl(ptr, rust_vec_len, data_len),
+379 => wire__crate__api__users__users_create_command_impl(ptr, rust_vec_len, data_len),
+380 => wire__crate__api__users__users_delete_command_impl(ptr, rust_vec_len, data_len),
+381 => wire__crate__api__users__users_delete_refusal_impl(ptr, rust_vec_len, data_len),
+382 => wire__crate__api__users__users_detail_script_impl(ptr, rust_vec_len, data_len),
+383 => wire__crate__api__users__users_edit_command_impl(ptr, rust_vec_len, data_len),
+384 => wire__crate__api__users__users_list_script_impl(ptr, rust_vec_len, data_len),
+385 => wire__crate__api__users__users_login_shell_command_impl(ptr, rust_vec_len, data_len),
+388 => wire__crate__api__users__users_valid_name_impl(ptr, rust_vec_len, data_len),
+389 => wire__crate__api__users__users_validate_draft_impl(ptr, rust_vec_len, data_len),
+390 => wire__crate__api__virt__virt_action_script_impl(ptr, rust_vec_len, data_len),
+391 => wire__crate__api__backup__virt_backup_job_takes_only_impl(ptr, rust_vec_len, data_len),
+392 => wire__crate__api__virt__virt_clone_define_script_impl(ptr, rust_vec_len, data_len),
+393 => wire__crate__api__create__virt_clone_node_issue_impl(ptr, rust_vec_len, data_len),
+394 => wire__crate__api__create__virt_clone_storage_issue_impl(ptr, rust_vec_len, data_len),
+395 => wire__crate__api__virt__virt_clone_volumes_script_impl(ptr, rust_vec_len, data_len),
+396 => wire__crate__api__create__virt_cloud_init_issue_impl(ptr, rust_vec_len, data_len),
+397 => wire__crate__api__virt__virt_console_command_impl(ptr, rust_vec_len, data_len),
+398 => wire__crate__api__virt__virt_create_host_script_impl(ptr, rust_vec_len, data_len),
+399 => wire__crate__api__create__virt_create_issue_impl(ptr, rust_vec_len, data_len),
+400 => wire__crate__api__create__virt_create_networks_impl(ptr, rust_vec_len, data_len),
+401 => wire__crate__api__virt__virt_create_volume_script_impl(ptr, rust_vec_len, data_len),
+402 => wire__crate__api__resource__virt_default_dhcp_range_impl(ptr, rust_vec_len, data_len),
+403 => wire__crate__api__virt__virt_define_script_impl(ptr, rust_vec_len, data_len),
+404 => wire__crate__api__create__virt_disk_storages_impl(ptr, rust_vec_len, data_len),
+405 => wire__crate__api__virt__virt_domain_detail_script_impl(ptr, rust_vec_len, data_len),
+406 => wire__crate__api__virt__virt_firmware_script_impl(ptr, rust_vec_len, data_len),
+407 => wire__crate__api__create__virt_guest_name_ok_impl(ptr, rust_vec_len, data_len),
+408 => wire__crate__api__virt__virt_hardware_change_script_impl(ptr, rust_vec_len, data_len),
+409 => wire__crate__api__virt__virt_hardware_script_impl(ptr, rust_vec_len, data_len),
+410 => wire__crate__api__virt__virt_hash_password_impl(ptr, rust_vec_len, data_len),
+411 => wire__crate__api__virt__virt_host_devices_script_impl(ptr, rust_vec_len, data_len),
+412 => wire__crate__api__hardware__virt_hw_disk_growable_impl(ptr, rust_vec_len, data_len),
+413 => wire__crate__api__hardware__virt_hw_issue_impl(ptr, rust_vec_len, data_len),
+414 => wire__crate__api__create__virt_image_storages_impl(ptr, rust_vec_len, data_len),
+415 => wire__crate__api__create__virt_is_cloud_image_impl(ptr, rust_vec_len, data_len),
+416 => wire__crate__api__create__virt_is_media_impl(ptr, rust_vec_len, data_len),
+417 => wire__crate__api__hardware__virt_is_unicast_mac_impl(ptr, rust_vec_len, data_len),
+418 => wire__crate__api__virt__virt_libvirt_chain_impl(ptr, rust_vec_len, data_len),
+419 => wire__crate__api__create__virt_libvirt_clone_disks_impl(ptr, rust_vec_len, data_len),
+420 => wire__crate__api__create__virt_libvirt_clone_spec_impl(ptr, rust_vec_len, data_len),
+421 => wire__crate__api__create__virt_libvirt_cloud_init_impl(ptr, rust_vec_len, data_len),
+422 => wire__crate__api__hardware__virt_libvirt_cloud_init_state_impl(ptr, rust_vec_len, data_len),
+423 => wire__crate__api__hardware__virt_libvirt_cloud_init_update_impl(ptr, rust_vec_len, data_len),
+425 => wire__crate__api__create__virt_libvirt_create_options_impl(ptr, rust_vec_len, data_len),
+426 => wire__crate__api__create__virt_libvirt_create_spec_impl(ptr, rust_vec_len, data_len),
+428 => wire__crate__api__create__virt_libvirt_created_impl(ptr, rust_vec_len, data_len),
+430 => wire__crate__api__create__virt_libvirt_delete_needs_chain_impl(ptr, rust_vec_len, data_len),
+431 => wire__crate__api__create__virt_libvirt_delete_plan_impl(ptr, rust_vec_len, data_len),
+432 => wire__crate__api__create__virt_libvirt_disk_format_impl(ptr, rust_vec_len, data_len),
+434 => wire__crate__api__virt__virt_libvirt_external_snapshot_impl(ptr, rust_vec_len, data_len),
+436 => wire__crate__api__virt__virt_libvirt_guest_detail_impl(ptr, rust_vec_len, data_len),
+437 => wire__crate__api__hardware__virt_libvirt_hardware_impl(ptr, rust_vec_len, data_len),
+440 => wire__crate__api__hardware__virt_libvirt_host_devices_impl(ptr, rust_vec_len, data_len),
+442 => wire__crate__api__hardware__virt_libvirt_hw_change_impl(ptr, rust_vec_len, data_len),
+443 => wire__crate__api__hardware__virt_libvirt_hw_revert_impl(ptr, rust_vec_len, data_len),
+444 => wire__crate__api__resource__virt_libvirt_networks_impl(ptr, rust_vec_len, data_len),
+445 => wire__crate__api__virt__virt_libvirt_pool_holds_files_impl(ptr, rust_vec_len, data_len),
+446 => wire__crate__api__virt__virt_libvirt_pool_of_file_impl(ptr, rust_vec_len, data_len),
+447 => wire__crate__api__resource__virt_libvirt_pools_impl(ptr, rust_vec_len, data_len),
+448 => wire__crate__api__virt__virt_libvirt_power_plan_impl(ptr, rust_vec_len, data_len),
+450 => wire__crate__api__resource__virt_libvirt_resource_script_impl(ptr, rust_vec_len, data_len),
+453 => wire__crate__api__virt__virt_libvirt_snapshots_impl(ptr, rust_vec_len, data_len),
+456 => wire__crate__api__resource__virt_libvirt_volumes_impl(ptr, rust_vec_len, data_len),
+457 => wire__crate__api__resource__virt_libvirt_with_backs_impl(ptr, rust_vec_len, data_len),
+458 => wire__crate__api__create__virt_libvirt_with_volumes_impl(ptr, rust_vec_len, data_len),
+459 => wire__crate__api__create__virt_media_storages_impl(ptr, rust_vec_len, data_len),
+460 => wire__crate__api__hardware__virt_mount_point_ok_impl(ptr, rust_vec_len, data_len),
+461 => wire__crate__api__virt__virt_networks_script_impl(ptr, rust_vec_len, data_len),
+462 => wire__crate__api__create__virt_new_mac_impl(ptr, rust_vec_len, data_len),
+464 => wire__crate__api__virt__virt_overview_script_impl(ptr, rust_vec_len, data_len),
+465 => wire__crate__api__resource__virt_pool_takes_media_impl(ptr, rust_vec_len, data_len),
+466 => wire__crate__api__virt__virt_pool_types_script_impl(ptr, rust_vec_len, data_len),
+467 => wire__crate__api__virt__virt_probe_script_impl(ptr, rust_vec_len, data_len),
+468 => wire__crate__api__resource__virt_pve_live_net_script_impl(ptr, rust_vec_len, data_len),
+469 => wire__crate__api__resource__virt_pve_volume_vmid_impl(ptr, rust_vec_len, data_len),
+470 => wire__crate__api__resource__virt_resource_issue_impl(ptr, rust_vec_len, data_len),
+471 => wire__crate__api__virt__virt_resource_script_impl(ptr, rust_vec_len, data_len),
+472 => wire__crate__api__backup__virt_schedule_issue_impl(ptr, rust_vec_len, data_len),
+473 => wire__crate__api__virt__virt_seed_read_script_impl(ptr, rust_vec_len, data_len),
+474 => wire__crate__api__virt__virt_seed_update_script_impl(ptr, rust_vec_len, data_len),
+476 => wire__crate__api__virt__virt_snap_chain_script_impl(ptr, rust_vec_len, data_len),
+477 => wire__crate__api__virt__virt_snap_check_script_impl(ptr, rust_vec_len, data_len),
+478 => wire__crate__api__virt__virt_snap_diff_script_impl(ptr, rust_vec_len, data_len),
+479 => wire__crate__api__virt__virt_snapshot_create_script_impl(ptr, rust_vec_len, data_len),
+480 => wire__crate__api__virt__virt_snapshot_delete_script_impl(ptr, rust_vec_len, data_len),
+481 => wire__crate__api__virt__virt_snapshot_external_script_impl(ptr, rust_vec_len, data_len),
+482 => wire__crate__api__virt__virt_snapshot_memory_impl(ptr, rust_vec_len, data_len),
+483 => wire__crate__api__virt__virt_snapshot_name_issue_impl(ptr, rust_vec_len, data_len),
+484 => wire__crate__api__virt__virt_snapshot_revert_script_impl(ptr, rust_vec_len, data_len),
+485 => wire__crate__api__virt__virt_snapshots_script_impl(ptr, rust_vec_len, data_len),
+486 => wire__crate__api__virt__virt_storage_script_impl(ptr, rust_vec_len, data_len),
+487 => wire__crate__api__virt__virt_undefine_script_impl(ptr, rust_vec_len, data_len),
+488 => wire__crate__api__virt__virt_upload_go_line_impl(ptr, rust_vec_len, data_len),
+489 => wire__crate__api__resource__virt_upload_issue_impl(ptr, rust_vec_len, data_len),
+490 => wire__crate__api__virt__virt_upload_ready_marker_impl(ptr, rust_vec_len, data_len),
+491 => wire__crate__api__hardware__virt_usb_address_impl(ptr, rust_vec_len, data_len),
+492 => wire__crate__api__virt__virt_vnc_console_script_impl(ptr, rust_vec_len, data_len),
+493 => wire__crate__api__virt__virt_vol_upload_command_impl(ptr, rust_vec_len, data_len),
+494 => wire__crate__api__resource__virt_volume_file_name_impl(ptr, rust_vec_len, data_len),
+495 => wire__crate__api__resource__virt_volume_formats_impl(ptr, rust_vec_len, data_len),
+496 => wire__crate__api__resource__virt_volume_resizable_impl(ptr, rust_vec_len, data_len),
+497 => wire__crate__api__virt__virt_volumes_script_impl(ptr, rust_vec_len, data_len),
+498 => wire__crate__api__ssh_asym__x25519_keypair_impl(ptr, rust_vec_len, data_len),
+499 => wire__crate__api__ssh_asym__x25519_shared_secret_impl(ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
                 }
@@ -14348,26 +14346,6 @@ return crate::api::ssh_asym::X25519KeyPair{private_key: var_privateKey, public_k
         }
 
                 // Codec=Dco (DartCObject based), see doc to use other codecs
-            impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::parser::AmdSmiItem> {
-                fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-                    [
-                    self.0.name.into_into_dart().into_dart(),
-self.0.temp.into_into_dart().into_dart(),
-self.0.power.into_into_dart().into_dart(),
-self.0.memory.into_into_dart().into_dart(),
-self.0.utilization.into_into_dart().into_dart(),
-self.0.fan_speed.into_into_dart().into_dart(),
-self.0.clock_speed.into_into_dart().into_dart()
-                ].into_dart()
-                }
-            }
-            impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for FrbWrapper<crate::api::parser::AmdSmiItem> {}
-impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::parser::AmdSmiItem>> for crate::api::parser::AmdSmiItem {
-            fn into_into_dart(self) -> FrbWrapper<crate::api::parser::AmdSmiItem> {
-                self.into()
-            }
-        }
-// Codec=Dco (DartCObject based), see doc to use other codecs
             impl flutter_rust_bridge::IntoDart for crate::api::app_mcp::AppMcpAuth {
                 fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
                     match self {
@@ -17344,25 +17322,6 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::virt_view::Node>> 
             }
         }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-            impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::parser::NvidiaSmiItem> {
-                fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-                    [
-                    self.0.name.into_into_dart().into_dart(),
-self.0.temp.into_into_dart().into_dart(),
-self.0.power.into_into_dart().into_dart(),
-self.0.memory.into_into_dart().into_dart(),
-self.0.percent.into_into_dart().into_dart(),
-self.0.fan_speed.into_into_dart().into_dart()
-                ].into_dart()
-                }
-            }
-            impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for FrbWrapper<crate::api::parser::NvidiaSmiItem> {}
-impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::parser::NvidiaSmiItem>> for crate::api::parser::NvidiaSmiItem {
-            fn into_into_dart(self) -> FrbWrapper<crate::api::parser::NvidiaSmiItem> {
-                self.into()
-            }
-        }
-// Codec=Dco (DartCObject based), see doc to use other codecs
             impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::virt_model::Outcome> {
                 fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
                     [
@@ -18525,6 +18484,21 @@ impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::virt_model::Schedu
             }
         }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+            impl flutter_rust_bridge::IntoDart for crate::api::script::ScriptDefaultDirs {
+                fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+                    [
+                    self.tmp.into_into_dart().into_dart(),
+self.home.into_into_dart().into_dart()
+                ].into_dart()
+                }
+            }
+            impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::script::ScriptDefaultDirs {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::script::ScriptDefaultDirs> for crate::api::script::ScriptDefaultDirs {
+            fn into_into_dart(self) -> crate::api::script::ScriptDefaultDirs {
+                self
+            }
+        }
+// Codec=Dco (DartCObject based), see doc to use other codecs
             impl flutter_rust_bridge::IntoDart for crate::api::script::ScriptSegment {
                 fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
                     [
@@ -19208,8 +19182,6 @@ self.ips.into_into_dart().into_dart(),
 self.diskio.into_into_dart().into_dart(),
 self.batteries.into_into_dart().into_dart(),
 self.sensors.into_into_dart().into_dart(),
-self.nvidia.into_into_dart().into_dart(),
-self.amd.into_into_dart().into_dart(),
 self.gpus.into_into_dart().into_dart(),
 self.disk_smart.into_into_dart().into_dart(),
 self.load_avg.into_into_dart().into_dart(),
@@ -21466,17 +21438,6 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ssh_asym::X25519KeyPair> for 
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<Vec<u8>>::sse_encode(self.into_bytes(), serializer);}
                 }
                 
-                impl SseEncode for crate::api::parser::AmdSmiItem {
-                    // Codec=Sse (Serialization based), see doc to use other codecs
-                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<String>::sse_encode(self.name, serializer);
-<Option<i64>>::sse_encode(self.temp, serializer);
-<Option<String>>::sse_encode(self.power, serializer);
-<Option<crate::api::parser::GpuMem>>::sse_encode(self.memory, serializer);
-<Option<i64>>::sse_encode(self.utilization, serializer);
-<Option<i64>>::sse_encode(self.fan_speed, serializer);
-<Option<i64>>::sse_encode(self.clock_speed, serializer);}
-                }
-                
                 impl SseEncode for crate::api::app_mcp::AppMcpAuth {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(match self {crate::api::app_mcp::AppMcpAuth::Authorized => { 0 }
@@ -22905,12 +22866,6 @@ crate::api::virt_model::HwIssue::Unsupported => { 20 }
         for item in self { <String>::sse_encode(item, serializer); }}
                 }
                 
-                impl SseEncode for Vec<crate::api::parser::AmdSmiItem> {
-                    // Codec=Sse (Serialization based), see doc to use other codecs
-                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(self.len() as _, serializer);
-        for item in self { <crate::api::parser::AmdSmiItem>::sse_encode(item, serializer); }}
-                }
-                
                 impl SseEncode for Vec<crate::api::app_mcp::AppMcpHost> {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(self.len() as _, serializer);
@@ -23221,12 +23176,6 @@ crate::api::virt_model::HwIssue::Unsupported => { 20 }
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(self.len() as _, serializer);
         for item in self { <crate::api::virt_view::Node>::sse_encode(item, serializer); }}
-                }
-                
-                impl SseEncode for Vec<crate::api::parser::NvidiaSmiItem> {
-                    // Codec=Sse (Serialization based), see doc to use other codecs
-                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(self.len() as _, serializer);
-        for item in self { <crate::api::parser::NvidiaSmiItem>::sse_encode(item, serializer); }}
                 }
                 
                 impl SseEncode for Vec<crate::api::virt_model::PendingField> {
@@ -23938,16 +23887,6 @@ crate::api::mosh::MoshPredictionMode::Always => { 2 }
 <Option<u64>>::sse_encode(self.mem_used, serializer);
 <Option<u64>>::sse_encode(self.mem_total, serializer);
 <Option<u64>>::sse_encode(self.uptime, serializer);}
-                }
-                
-                impl SseEncode for crate::api::parser::NvidiaSmiItem {
-                    // Codec=Sse (Serialization based), see doc to use other codecs
-                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<String>::sse_encode(self.name, serializer);
-<Option<i64>>::sse_encode(self.temp, serializer);
-<Option<String>>::sse_encode(self.power, serializer);
-<Option<crate::api::parser::GpuMem>>::sse_encode(self.memory, serializer);
-<Option<i64>>::sse_encode(self.percent, serializer);
-<Option<i64>>::sse_encode(self.fan_speed, serializer);}
                 }
                 
                 impl SseEncode for Option<String> {
@@ -25418,6 +25357,12 @@ crate::api::virt_model::ResourceIssue::Unsupported => { 17 }
 <Vec<i64>>::sse_encode(self.next, serializer);}
                 }
                 
+                impl SseEncode for crate::api::script::ScriptDefaultDirs {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<String>::sse_encode(self.tmp, serializer);
+<String>::sse_encode(self.home, serializer);}
+                }
+                
                 impl SseEncode for crate::api::script::ScriptSegment {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<String>::sse_encode(self.key, serializer);
@@ -25776,8 +25721,6 @@ crate::api::virt::SnapshotNameIssue::Taken => { 2 }
 <Vec<crate::api::parser::DiskIoPiece>>::sse_encode(self.diskio, serializer);
 <Vec<crate::api::parser::Battery>>::sse_encode(self.batteries, serializer);
 <Vec<crate::api::parser::SensorItem>>::sse_encode(self.sensors, serializer);
-<Vec<crate::api::parser::NvidiaSmiItem>>::sse_encode(self.nvidia, serializer);
-<Vec<crate::api::parser::AmdSmiItem>>::sse_encode(self.amd, serializer);
 <Vec<crate::api::parser::GpuItem>>::sse_encode(self.gpus, serializer);
 <Vec<crate::api::parser::SmartReport>>::sse_encode(self.disk_smart, serializer);
 <Option<Vec<f64>>>::sse_encode(self.load_avg, serializer);
@@ -27017,12 +26960,12 @@ crate::api::virt_libvirt::VirtResourceOp::NetDelete{name} => { <i32>::sse_encode
 
 use crate::api::remote_desktop::*;
 use crate::api::agent_pipe::*;
-use crate::api::mosh::*;
 use crate::api::ssh_crypto::*;
 use crate::api::virt::*;
+use crate::api::mosh::*;
+use crate::api::pve::*;
 use crate::api::bmc::*;
-use crate::api::control_master::*;
-use crate::api::pve::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::control_master::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
 
@@ -27191,12 +27134,12 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 
 use crate::api::remote_desktop::*;
 use crate::api::agent_pipe::*;
-use crate::api::mosh::*;
 use crate::api::ssh_crypto::*;
 use crate::api::virt::*;
+use crate::api::mosh::*;
+use crate::api::pve::*;
 use crate::api::bmc::*;
-use crate::api::control_master::*;
-use crate::api::pve::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::control_master::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
                 use flutter_rust_bridge::for_generated::wasm_bindgen;

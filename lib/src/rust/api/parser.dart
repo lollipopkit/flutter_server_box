@@ -78,49 +78,6 @@ BigInt? uptimeSeconds({required String formatted}) =>
 List<CommandSpec> commandSpecs({required SystemType system}) =>
     RustLib.instance.api.crateApiParserCommandSpecs(system: system);
 
-class AmdSmiItem {
-  final String name;
-  final PlatformInt64? temp;
-  final String? power;
-  final GpuMem? memory;
-  final PlatformInt64? utilization;
-  final PlatformInt64? fanSpeed;
-  final PlatformInt64? clockSpeed;
-
-  const AmdSmiItem({
-    required this.name,
-    this.temp,
-    this.power,
-    this.memory,
-    this.utilization,
-    this.fanSpeed,
-    this.clockSpeed,
-  });
-
-  @override
-  int get hashCode =>
-      name.hashCode ^
-      temp.hashCode ^
-      power.hashCode ^
-      memory.hashCode ^
-      utilization.hashCode ^
-      fanSpeed.hashCode ^
-      clockSpeed.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is AmdSmiItem &&
-          runtimeType == other.runtimeType &&
-          name == other.name &&
-          temp == other.temp &&
-          power == other.power &&
-          memory == other.memory &&
-          utilization == other.utilization &&
-          fanSpeed == other.fanSpeed &&
-          clockSpeed == other.clockSpeed;
-}
-
 class Battery {
   final PlatformInt64? percent;
   final BatteryStatus status;
@@ -473,45 +430,6 @@ class NetIface {
           txBytes == other.txBytes;
 }
 
-class NvidiaSmiItem {
-  final String name;
-  final PlatformInt64? temp;
-  final String? power;
-  final GpuMem? memory;
-  final PlatformInt64? percent;
-  final PlatformInt64? fanSpeed;
-
-  const NvidiaSmiItem({
-    required this.name,
-    this.temp,
-    this.power,
-    this.memory,
-    this.percent,
-    this.fanSpeed,
-  });
-
-  @override
-  int get hashCode =>
-      name.hashCode ^
-      temp.hashCode ^
-      power.hashCode ^
-      memory.hashCode ^
-      percent.hashCode ^
-      fanSpeed.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is NvidiaSmiItem &&
-          runtimeType == other.runtimeType &&
-          name == other.name &&
-          temp == other.temp &&
-          power == other.power &&
-          memory == other.memory &&
-          percent == other.percent &&
-          fanSpeed == other.fanSpeed;
-}
-
 class ProcSample {
   final BigInt totalTicks;
   final int cores;
@@ -826,8 +744,6 @@ class StatusReport {
   final List<DiskIoPiece> diskio;
   final List<Battery> batteries;
   final List<SensorItem> sensors;
-  final List<NvidiaSmiItem> nvidia;
-  final List<AmdSmiItem> amd;
   final List<GpuItem> gpus;
   final List<SmartReport> diskSmart;
   final Float64List? loadAvg;
@@ -867,8 +783,6 @@ class StatusReport {
     required this.diskio,
     required this.batteries,
     required this.sensors,
-    required this.nvidia,
-    required this.amd,
     required this.gpus,
     required this.diskSmart,
     this.loadAvg,
@@ -905,8 +819,6 @@ class StatusReport {
       diskio.hashCode ^
       batteries.hashCode ^
       sensors.hashCode ^
-      nvidia.hashCode ^
-      amd.hashCode ^
       gpus.hashCode ^
       diskSmart.hashCode ^
       loadAvg.hashCode ^
@@ -945,8 +857,6 @@ class StatusReport {
           diskio == other.diskio &&
           batteries == other.batteries &&
           sensors == other.sensors &&
-          nvidia == other.nvidia &&
-          amd == other.amd &&
           gpus == other.gpus &&
           diskSmart == other.diskSmart &&
           loadAvg == other.loadAvg &&

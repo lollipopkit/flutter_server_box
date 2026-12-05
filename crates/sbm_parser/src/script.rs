@@ -14,6 +14,55 @@ use crate::SystemType;
 use crate::commands::{self, CommandSpec, SEPARATOR};
 use std::collections::HashMap;
 
+/// The number in the remote script's filename.
+///
+/// It must only increase, and it must increase whenever the generated script
+/// changes: the name is what decides whether a server reuses the copy it
+/// already has. Two builds writing different scripts under one name is the
+/// failure this exists to prevent.
+pub const SCRIPT_VERSION: u32 = 93;
+
+pub const SCRIPT_DIR_TMP_UNIX: &str = "/tmp/server_box";
+pub const SCRIPT_DIR_HOME_UNIX: &str = "~/.config/server_box";
+pub const SCRIPT_DIR_TMP_WINDOWS: &str = "$env:TEMP/server_box";
+pub const SCRIPT_DIR_HOME_WINDOWS: &str = "$env:USERPROFILE/.config/server_box";
+
+/// Default `(tmp, home)` remote script directories for `system`.
+pub fn default_dirs(system: SystemType) -> (&'static str, &'static str) {
+    match system {
+        SystemType::Windows => (SCRIPT_DIR_TMP_WINDOWS, SCRIPT_DIR_HOME_WINDOWS),
+        SystemType::Linux | SystemType::Bsd => (SCRIPT_DIR_TMP_UNIX, SCRIPT_DIR_HOME_UNIX),
+    }
+}
+
+/// Platform path separator used when joining remote script paths.
+pub fn script_path_separator(system: SystemType) -> char {
+    match system {
+        SystemType::Windows => '\\',
+        SystemType::Linux | SystemType::Bsd => '/',
+    }
+}
+
+/// Versioned filename of the remote status script (`srvboxm_v<N>.sh` / `.ps1`).
+pub fn script_file_name(system: SystemType) -> String {
+    match system {
+        SystemType::Windows => format!("srvboxm_v{SCRIPT_VERSION}.ps1"),
+        SystemType::Linux | SystemType::Bsd => format!("srvboxm_v{SCRIPT_VERSION}.sh"),
+    }
+}
+
+/// Strip trailing platform path separators from `dir`.
+pub fn normalize_script_dir(system: SystemType, dir: &str) -> String {
+    dir.trim_end_matches(script_path_separator(system)).to_owned()
+}
+
+/// Full remote path to the status script inside `dir`.
+pub fn script_path(system: SystemType, dir: &str) -> String {
+    let sep = script_path_separator(system);
+    let normalized = dir.trim_end_matches(sep);
+    format!("{normalized}{sep}{}", script_file_name(system))
+}
+
 /// Custom-command segment separator (`SrvBoxCusCmdSep.b64.<name>`)
 pub const CUSTOM_CMD_SEPARATOR: &str = "SrvBoxCusCmdSep";
 
@@ -1279,4 +1328,34 @@ pub fn replace_file_script(file: &str, content: &str, check: &str, tag: &str, re
          if ! {{ {check}; }}; then if [ -f \"$f.sbm-bak\" ]; then mv \"$f.sbm-bak\" \"$f\"; else rm -f \"$f\"; fi; echo 'the new configuration was refused; the previous one is back' >&2; exit {refused}; fi",
         f = shell_quote_unix(file)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn script_file_name_embeds_version() {
+        assert_eq!(script_file_name(SystemType::Linux), format!("srvboxm_v{SCRIPT_VERSION}.sh"));
+        assert_eq!(script_file_name(SystemType::Bsd), format!("srvboxm_v{SCRIPT_VERSION}.sh"));
+        assert_eq!(script_file_name(SystemType::Windows), format!("srvboxm_v{SCRIPT_VERSION}.ps1"));
+    }
+
+    #[test]
+    fn default_dirs_and_script_path_join_and_trim() {
+        assert_eq!(default_dirs(SystemType::Linux), (SCRIPT_DIR_TMP_UNIX, SCRIPT_DIR_HOME_UNIX));
+        assert_eq!(default_dirs(SystemType::Windows), (SCRIPT_DIR_TMP_WINDOWS, SCRIPT_DIR_HOME_WINDOWS));
+
+        assert_eq!(normalize_script_dir(SystemType::Linux, "/tmp/custom///"), "/tmp/custom");
+        assert_eq!(normalize_script_dir(SystemType::Windows, r"C:\Temp\\\"), r"C:\Temp");
+
+        assert_eq!(
+            script_path(SystemType::Linux, "/tmp/server_box/"),
+            format!("/tmp/server_box/srvboxm_v{SCRIPT_VERSION}.sh")
+        );
+        assert_eq!(
+            script_path(SystemType::Windows, r"$env:TEMP/server_box\\"),
+            format!(r"$env:TEMP/server_box\srvboxm_v{SCRIPT_VERSION}.ps1")
+        );
+    }
 }

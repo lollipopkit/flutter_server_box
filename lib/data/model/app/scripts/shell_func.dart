@@ -39,16 +39,6 @@ class ShellFuncManager {
   /// historical default.
   static rs.SystemType ffiSystem(SystemType? systemType) => (systemType ?? SystemType.linux).ffi;
 
-  /// Removes trailing path separators from [dir].
-  static String _normalizeDir(String dir, bool isWindows) {
-    final separator = isWindows
-        ? ScriptConstants.windowsPathSeparator
-        : ScriptConstants.unixPathSeparator;
-
-    final pattern = RegExp('${RegExp.escape(separator)}+\$');
-    return dir.replaceAll(pattern, '');
-  }
-
   /// Returns the script directory for [id].
   ///
   /// Uses [customDir] when provided; otherwise uses the stored default.
@@ -57,16 +47,15 @@ class ShellFuncManager {
     SystemType? systemType,
     required String? customDir,
   }) {
-    final isWindows = systemType == SystemType.windows;
-
-    if (customDir != null) return _normalizeDir(customDir, isWindows);
-    return ScriptPaths.getScriptDir(id, isWindows: isWindows);
+    if (customDir != null) {
+      return ffi.normalizeScriptDir(system: ffiSystem(systemType), dir: customDir);
+    }
+    return ScriptPaths.getScriptDir(id, isWindows: systemType == SystemType.windows);
   }
 
   /// Switches between the temporary and home script directories.
   static void switchScriptDir(String id, {SystemType? systemType}) {
-    final isWindows = systemType == SystemType.windows;
-    ScriptPaths.switchScriptDir(id, isWindows: isWindows);
+    ScriptPaths.switchScriptDir(id, isWindows: systemType == SystemType.windows);
   }
 
   /// Returns the full script path for [id].
@@ -75,19 +64,8 @@ class ShellFuncManager {
     SystemType? systemType,
     required String? customDir,
   }) {
-    final isWindows = systemType == SystemType.windows;
-    if (customDir != null) {
-      final normalizedDir = _normalizeDir(customDir, isWindows);
-      final fileName = isWindows
-          ? ScriptConstants.scriptFileWindows
-          : ScriptConstants.scriptFile;
-      final separator = isWindows
-          ? ScriptConstants.windowsPathSeparator
-          : ScriptConstants.unixPathSeparator;
-      return '$normalizedDir$separator$fileName';
-    }
-
-    return ScriptPaths.getScriptPath(id, isWindows: isWindows);
+    final dir = getScriptDir(id, systemType: systemType, customDir: customDir);
+    return ffi.scriptPath(system: ffiSystem(systemType), dir: dir);
   }
 
   /// Builds the command that installs the script.
@@ -96,24 +74,17 @@ class ShellFuncManager {
     SystemType? systemType,
     required String? customDir,
   }) {
+    final sys = ffiSystem(systemType);
     final scriptDir = getScriptDir(
       id,
       systemType: systemType,
       customDir: customDir,
     );
-    final isWindows = systemType == SystemType.windows;
-    final normalizedDir = _normalizeDir(scriptDir, isWindows);
-    final fileName = isWindows
-        ? ScriptConstants.scriptFileWindows
-        : ScriptConstants.scriptFile;
-    final separator = isWindows
-        ? ScriptConstants.windowsPathSeparator
-        : ScriptConstants.unixPathSeparator;
-    final scriptPath = '$normalizedDir$separator$fileName';
+    final scriptPath = ffi.scriptPath(system: sys, dir: scriptDir);
 
     return ffi.installCommand(
-      system: ffiSystem(systemType),
-      scriptDir: normalizedDir,
+      system: sys,
+      scriptDir: scriptDir,
       scriptPath: scriptPath,
     );
   }
