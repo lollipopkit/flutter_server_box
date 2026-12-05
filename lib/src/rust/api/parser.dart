@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `whole`
@@ -23,6 +24,24 @@ Future<StatusReport> parseStatus({
   tempDivisor: tempDivisor,
   countNetwork: countNetwork,
 );
+
+/// The busiest processes between two polls' [`StatusReport::proc_sample`]
+/// (`sbm_parser::top_procs::top_between`).
+List<TopProcess> topProcsBetween({
+  required ProcSample prev,
+  required ProcSample cur,
+  Memory? mem,
+}) => RustLib.instance.api.crateApiParserTopProcsBetween(
+  prev: prev,
+  cur: cur,
+  mem: mem,
+);
+
+/// The live draw in watts out of a GPU's `power` reading (`24.55 W / 350.00
+/// W`, `-- / 350.00 W`, `N/AW / 350W`), never its cap; `None` when the draw
+/// is not reported.
+double? gpuPowerDrawWatts({required String power}) =>
+    RustLib.instance.api.crateApiParserGpuPowerDrawWatts(power: power);
 
 /// The probe that tells a Unix server's system (`sbm_parser::system`).
 String systemProbeUname() =>
@@ -482,6 +501,58 @@ class NvidiaSmiItem {
           fanSpeed == other.fanSpeed;
 }
 
+class ProcSample {
+  final BigInt totalTicks;
+  final int cores;
+  final List<ProcTicks> procs;
+
+  const ProcSample({
+    required this.totalTicks,
+    required this.cores,
+    required this.procs,
+  });
+
+  @override
+  int get hashCode => totalTicks.hashCode ^ cores.hashCode ^ procs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ProcSample &&
+          runtimeType == other.runtimeType &&
+          totalTicks == other.totalTicks &&
+          cores == other.cores &&
+          procs == other.procs;
+}
+
+class ProcTicks {
+  final int pid;
+  final String command;
+  final BigInt ticks;
+  final BigInt rssBytes;
+
+  const ProcTicks({
+    required this.pid,
+    required this.command,
+    required this.ticks,
+    required this.rssBytes,
+  });
+
+  @override
+  int get hashCode =>
+      pid.hashCode ^ command.hashCode ^ ticks.hashCode ^ rssBytes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ProcTicks &&
+          runtimeType == other.runtimeType &&
+          pid == other.pid &&
+          command == other.command &&
+          ticks == other.ticks &&
+          rssBytes == other.rssBytes;
+}
+
 class SensorItem {
   final String device;
   final String adapter;
@@ -748,6 +819,20 @@ class StatusReport {
   final List<AmdSmiItem> amd;
   final List<GpuItem> gpus;
   final List<SmartReport> diskSmart;
+  final Float64List? loadAvg;
+  final double? cpuFreqMhz;
+  final String? kernel;
+  final String? arch;
+  final List<TopProcess> topProcs;
+
+  /// Linux: what [`top_procs_between`] takes, this poll's and the last.
+  final ProcSample? procSample;
+  final List<(String, BigInt)> tcpStates;
+  final List<(String, String)> ifaceAddrs;
+
+  /// `None` when the script ran no link-speed probe (one predating it), so
+  /// the caller keeps what it had rather than clearing it.
+  final List<(String, BigInt)>? ifaceSpeeds;
 
   const StatusReport({
     required this.cpu,
@@ -775,6 +860,15 @@ class StatusReport {
     required this.amd,
     required this.gpus,
     required this.diskSmart,
+    this.loadAvg,
+    this.cpuFreqMhz,
+    this.kernel,
+    this.arch,
+    required this.topProcs,
+    this.procSample,
+    required this.tcpStates,
+    required this.ifaceAddrs,
+    this.ifaceSpeeds,
   });
 
   @override
@@ -803,7 +897,16 @@ class StatusReport {
       nvidia.hashCode ^
       amd.hashCode ^
       gpus.hashCode ^
-      diskSmart.hashCode;
+      diskSmart.hashCode ^
+      loadAvg.hashCode ^
+      cpuFreqMhz.hashCode ^
+      kernel.hashCode ^
+      arch.hashCode ^
+      topProcs.hashCode ^
+      procSample.hashCode ^
+      tcpStates.hashCode ^
+      ifaceAddrs.hashCode ^
+      ifaceSpeeds.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -834,7 +937,16 @@ class StatusReport {
           nvidia == other.nvidia &&
           amd == other.amd &&
           gpus == other.gpus &&
-          diskSmart == other.diskSmart;
+          diskSmart == other.diskSmart &&
+          loadAvg == other.loadAvg &&
+          cpuFreqMhz == other.cpuFreqMhz &&
+          kernel == other.kernel &&
+          arch == other.arch &&
+          topProcs == other.topProcs &&
+          procSample == other.procSample &&
+          tcpStates == other.tcpStates &&
+          ifaceAddrs == other.ifaceAddrs &&
+          ifaceSpeeds == other.ifaceSpeeds;
 }
 
 class Swap {
@@ -899,4 +1011,35 @@ enum SystemType {
   /// BSD family, including macOS
   bsd,
   windows,
+}
+
+class TopProcess {
+  final int pid;
+  final String command;
+  final double cpuPercent;
+  final double memPercent;
+
+  const TopProcess({
+    required this.pid,
+    required this.command,
+    required this.cpuPercent,
+    required this.memPercent,
+  });
+
+  @override
+  int get hashCode =>
+      pid.hashCode ^
+      command.hashCode ^
+      cpuPercent.hashCode ^
+      memPercent.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TopProcess &&
+          runtimeType == other.runtimeType &&
+          pid == other.pid &&
+          command == other.command &&
+          cpuPercent == other.cpuPercent &&
+          memPercent == other.memPercent;
 }

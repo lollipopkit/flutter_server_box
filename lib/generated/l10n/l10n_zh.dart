@@ -2577,6 +2577,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get densityGrid => '方块';
 
   @override
+  String get statusLayoutStyle => '排版风格';
+
+  @override
+  String get layoutStyleBento => '分块仪表';
+
+  @override
+  String get layoutStyleCrisp => '极简留白';
+
+  @override
   String get connect => '连接';
 
   @override
@@ -10026,6 +10035,15 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get densityGrid => '網格';
+
+  @override
+  String get statusLayoutStyle => '排版風格';
+
+  @override
+  String get layoutStyleBento => '分塊儀表';
+
+  @override
+  String get layoutStyleCrisp => '極簡留白';
 
   @override
   String get connect => '連線';

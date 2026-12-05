@@ -9,62 +9,34 @@ import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/data/store/stores.dart';
-import 'package:server_box/view/page/server/card/pressure.dart';
+import 'package:server_box/view/page/server/card/style.dart';
 
 /// How long back the recent list looks.
 const _kRecentWindow = Duration(hours: 24);
 
-/// How many of them it draws. Three is what a strip is: a longer one is a log,
-/// and this is not the place to read one.
+/// How many of them it draws.
 const _kRecentCount = 3;
 
-/// The strip's own height, and the design's.
-const kServerStripHeight = 46.0;
+/// Width below which Bento and Crisp overviews wrap metrics onto a second row
+/// so CPU, Memory, and Disk remain visible on phones without crowding.
+const _kCompactOverviewWidth = 560.0;
 
-/// One fleet reading's bar: short enough that three of them and their numbers
-/// fit beside everything else on one line.
-const _kBarWidth = 52.0;
-const _kBarHeight = 4.0;
+/// Width from which the alert/event pill displays text alongside its dot.
+const _kShowEventTextWidth = 740.0;
 
-/// From here there is room for a bar each. Below it the three share one.
-const _kSeparateBars = 760.0;
-
-/// The one bar's share of its section: the least it is drawn at, the width of
-/// one reading's name and number after it, and the gap before each.
-///
-/// The same rule a line in the list shares its bar by: a third of what there
-/// is and never under 48, which is about what three stretches of colour can
-/// still be told apart in. The numbers get the rest and go from the right as
-/// the width does. 66 is "DIS 100.0%" at these sizes — at the size the text
-/// is drawn at, so it is scaled with it: see [ServerOverview._pressure].
-const _kPressureMin = 48.0;
-const _kValueWidth = 66.0;
-const _kValueGap = 11.0;
-
-/// What the cards do not answer, above the cards.
-///
-/// One line: how many machines are up, what the whole estate is using, and the
-/// last thing that happened. It is what decides whether to read further down,
-/// so it comes before the thing it is deciding about — as four cards and a
-/// table *under* the list it was answering a question nobody had got to yet.
-///
-/// The rest of what happened is not gone: the count at the right end opens the
-/// strip into the list it summarises.
+/// Summary strip pinned above the Status list: online ratio, fleet CPU/RAM/Disk
+/// meters, and the latest alert or connection event with an expandable drawer.
 class ServerOverview extends ConsumerStatefulWidget {
-  const ServerOverview({super.key, required this.ids, this.open = false});
+  const ServerOverview({
+    super.key,
+    required this.ids,
+    this.open = false,
+    this.style,
+  });
 
-  /// The servers the list is showing, which is what these are totals *of*: a
-  /// tag that narrows the list narrows the summary with it, or the two would
-  /// be answering about different sets of machines.
   final List<String> ids;
-
-  /// Whether one of those machines is open, which is what this strip folds
-  /// away to make room for.
-  ///
-  /// It closes when that happens, so what folds away is the one line and
-  /// not the list opened out under it: three rows taller, the strip would
-  /// push the page down while it is still folding.
   final bool open;
+  final StatusLayoutStyle? style;
 
   @override
   ConsumerState<ServerOverview> createState() => _ServerOverviewState();
@@ -83,17 +55,27 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
   Widget build(BuildContext context) {
     if (widget.ids.isEmpty) return const SizedBox.shrink();
 
+    final style = widget.style ?? StatusLayoutPref.current;
     final totals = _read(ref);
-    // Rebuilt with the rest of the strip, which is once per poll: the query is
-    // one indexed range over a table capped at a hundred rows per server.
     final events = Stores.connectionStats.recent(
       limit: _kRecentCount,
       within: _kRecentWindow,
     );
 
-    // No gap of its own above or below: the slot this sits in keeps it, for
-    // this and for the switcher that takes its place — see the server tab's
-    // `_kStripInset`.
+    return switch (style) {
+      StatusLayoutStyle.bento => _buildBento(context, totals, events),
+      StatusLayoutStyle.crisp => _buildCrisp(context, totals, events),
+    };
+  }
+
+  Widget _buildBento(
+    BuildContext context,
+    _Totals totals,
+    List<ConnectionStat> events,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    final said = _said(totals, events);
+
     return CardX(
       clipBehavior: Clip.antiAlias,
       margin: EdgeInsets.zero,
@@ -101,28 +83,93 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
         duration: context.motion(Durations.medium2),
         curve: Curves.fastEaseInToSlowEaseOut,
         alignment: Alignment.topCenter,
-        // Around the list as well as the line: what the list opens with
-        // depends on whether the line had room to say it — see [_strip].
         child: LayoutBuilder(
-          builder: (_, cons) {
-            final showLast = cons.maxWidth >= _kShowLast;
+          builder: (context, cons) {
+            final narrow = cons.maxWidth < _kCompactOverviewWidth;
+            final showEventText = cons.maxWidth >= _kShowEventTextWidth;
+            // The pill can cut the alert short at any width, so an active one
+            // is always in the drawer too, with room of its own.
+            final overInDrawer = totals.over != null;
+            final canExpand = events.isNotEmpty || overInDrawer;
+            final onlinePill = _bentoOnlinePill(
+              scheme,
+              totals,
+              compact: narrow,
+            );
+            final metricsRow = _bentoMetricsRow(totals, narrow: narrow);
+            final eventPill = said == null
+                ? null
+                : _bentoEventPill(
+                    context,
+                    scheme: scheme,
+                    said: said,
+                    hasEvents: canExpand,
+                    showText: showEventText || narrow,
+                    maxTextWidth: narrow
+                        ? (cons.maxWidth * 0.44).clamp(110.0, 220.0)
+                        : 240.0,
+                  );
+
             return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SizedBox(
-                  height: kServerStripHeight,
-                  child: _strip(context, totals, events, cons.maxWidth),
+                Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: narrow ? 11 : 13,
+                    vertical: 9,
+                  ),
+                  child: narrow
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                onlinePill,
+                                if (eventPill != null) ...[
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Align(
+                                      alignment: Alignment.centerRight,
+                                      child: eventPill,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 9),
+                            metricsRow,
+                          ],
+                        )
+                      : Row(
+                          children: [
+                            onlinePill,
+                            const SizedBox(width: 13),
+                            Expanded(flex: 3, child: metricsRow),
+                            if (eventPill != null) ...[
+                              const SizedBox(width: 11),
+                              Flexible(
+                                flex: 2,
+                                child: Align(
+                                  alignment: Alignment.centerRight,
+                                  child: eventPill,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
                 ),
-                if (_expanded) ...[
-                  // What the dot was the colour of, when the line was too
-                  // narrow to say: a dot that opens onto three connections
-                  // that went fine has not said why it is amber.
-                  if (!showLast)
-                    if (totals.over case final over?)
-                      _RecentRow(said: _saidOver(over)),
-                  for (final event in events) _RecentRow(said: _saidOf(event)),
-                ],
+                if (_expanded && canExpand)
+                  Container(
+                    color: scheme.surfaceContainer,
+                    child: _eventsList(
+                      context,
+                      totals: totals,
+                      events: events,
+                      includeOverRow: overInDrawer,
+                    ),
+                  ),
               ],
             );
           },
@@ -131,248 +178,339 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
     );
   }
 
-  /// The line itself: three sections with a hairline between them.
-  ///
-  /// What gives as the width goes is detail, never a section. The last thing
-  /// that happened loses its words first and keeps its colour — see [_more] —
-  /// and then the three bars become one, which is the three of them laid end
-  /// to end the way a tile in the list draws a machine. They used to be
-  /// dropped instead, memory and then the disk, so a phone was told about the
-  /// processors and nothing else: the one of the three that says least about
-  /// whether anything needs looking at.
-  Widget _strip(
-    BuildContext context,
-    _Totals totals,
-    List<ConnectionStat> events,
-    double width,
-  ) {
-    final scheme = Theme.of(context).colorScheme;
-    final separate = width >= _kSeparateBars;
-    final showLast = width >= _kShowLast;
-    // A phone gives up the word and half the room between sections.
-    final compact = width < 480;
-    final said = _said(totals, events);
+  Widget _bentoOnlinePill(
+    ColorScheme scheme,
+    _Totals totals, {
+    required bool compact,
+  }) {
+    final allUp = totals.up == totals.count;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 28),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 9 : 11,
+        vertical: 5,
+      ),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(30),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _Dot(allUp ? StatePalette.running : StatePalette.warn),
+          const SizedBox(width: 7),
+          Text(
+            '${totals.up}/${totals.count}',
+            style: const TextStyle(
+              fontSize: 13,
+              height: 1,
+              fontWeight: FontWeight.w600,
+              fontFeatures: kTabularFigures,
+            ),
+          ),
+          const SizedBox(width: 5),
+          Text(
+            l10n.online,
+            style: TextStyle(
+              fontSize: 11,
+              height: 1,
+              color: scheme.outline,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
+  Widget _bentoMetricsRow(_Totals totals, {required bool narrow}) {
+    final shares = totals.shares;
     return Row(
       children: [
-        _online(totals, compact: compact),
-        _divider(context),
-        if (separate)
-          _bars(totals, compact: compact)
-        else
-          Expanded(child: _pressure(totals, compact: compact)),
-        // A hairline opens a section. With a bar each and no room for the
-        // words, the dot alone is not one: it sits at the end of the bars'
-        // section, or the line read as a third section with nothing in it.
-        if (said != null && (showLast || !separate)) _divider(context),
-        if (showLast)
+        for (final (i, one) in shares.indexed) ...[
+          if (i > 0) SizedBox(width: narrow ? 9 : 13),
           Expanded(
-            child: said == null
-                ? const SizedBox.shrink()
-                : _last(context, said, events, scheme: scheme),
-          )
-        else ...[
-          if (separate) const Spacer(),
-          if (said != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 9),
-              child: _more(
-                scheme: scheme,
-                // The line had no room to say it, so the colour is all of it
-                // — and there is something behind it whenever there is one.
-                dot: said.color,
-                opens: true,
-              ),
-            ),
+            child: _BentoMeterItem(share: one, compact: narrow),
+          ),
         ],
       ],
     );
   }
 
-  Widget _divider(BuildContext context) => VerticalDivider(
-    width: Hairline.thickness,
-    thickness: Hairline.thickness,
-    color: Hairline.color(context),
-  );
+  Widget _bentoEventPill(
+    BuildContext context, {
+    required ColorScheme scheme,
+    required _Said said,
+    required bool hasEvents,
+    required bool showText,
+    required double maxTextWidth,
+  }) {
+    final isAlert = said.color == StatePalette.warn ||
+        said.color == StatePalette.failed;
+    final bg = isAlert
+        ? said.color.withValues(alpha: 0.13)
+        : scheme.surfaceContainer;
+    final fg = isAlert ? said.color : scheme.onSurface;
 
-  /// How many of them answered, which is the first thing a list of machines is
-  /// looked at for.
-  Widget _online(_Totals totals, {required bool compact}) {
-    final all = totals.up == totals.count;
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 13),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _Dot(all ? StatePalette.running : StatePalette.warn),
-          const SizedBox(width: 7),
-          Text(
-            '${totals.up} / ${totals.count}',
-            style: const TextStyle(
-              fontSize: 15,
-              height: 1,
-              fontWeight: FontWeight.w500,
-              fontFeatures: kTabularFigures,
-            ),
-          ),
-          if (!compact) ...[
-            const SizedBox(width: 7),
-            Text(
-              l10n.online,
-              style: const TextStyle(
-                fontSize: 11,
-                height: 1,
-                color: Colors.grey,
-              ),
-            ),
-          ],
-        ],
+    final inner = Container(
+      constraints: BoxConstraints(minHeight: 28, maxWidth: maxTextWidth + 56),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(30),
       ),
-    );
-  }
-
-  /// What the whole estate is using, as three bars.
-  ///
-  /// Memory and disk are summed — bytes are bytes, wherever they are — and the
-  /// processors are averaged, because a fleet has no single one to be a share
-  /// of.
-  Widget _bars(_Totals totals, {required bool compact}) {
-    // One colour for all three, and it is the theme's. These are not three
-    // readings being told apart — each is named at the head of its own bar —
-    // they are three lengths being read across one strip, and three hues
-    // there is the strip competing with the cards under it for the one thing
-    // colour is spent on. The one over its line is the exception, below.
-    final color = ChartPalette.accent;
-
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 13),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final (at, one) in totals.shares.indexed) ...[
-            if (at > 0) const SizedBox(width: 17),
-            Text(
-              one.short,
-              style: const TextStyle(
-                fontSize: 10,
-                height: 1,
-                color: Colors.grey,
-              ),
-            ),
+          _Dot(said.color),
+          if (showText) ...[
             const SizedBox(width: 7),
-            SizedBox(
-              width: _kBarWidth,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(_kBarHeight),
-                child: LinearProgressIndicator(
-                  value: (one.pct ?? 0) / 100,
-                  minHeight: _kBarHeight,
-                  backgroundColor: Theme.of(
-                    context,
-                  ).colorScheme.surfaceContainerHighest,
-                  valueColor: AlwaysStoppedAnimation(
-                    one.over ? StatePalette.warn : color,
-                  ),
+            Flexible(
+              child: Text(
+                '${said.name} · ${said.text}',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.1,
+                  fontWeight: isAlert ? FontWeight.w500 : FontWeight.w400,
+                  color: fg,
                 ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
-            const SizedBox(width: 7),
-            Text(
-              ReadingFmt.pct(one.pct),
-              style: TextStyle(
-                fontSize: 12,
-                height: 1,
-                fontWeight: FontWeight.w500,
-                fontFeatures: kTabularFigures,
-                color: one.over ? StatePalette.warn : color,
+          ],
+          if (hasEvents) ...[
+            const SizedBox(width: 3),
+            AnimatedRotation(
+              turns: _expanded ? 0.5 : 0,
+              duration: context.motion(Durations.short4),
+              child: Icon(
+                Icons.expand_more,
+                size: 16,
+                color: isAlert ? said.color : Colors.grey,
               ),
             ),
           ],
         ],
       ),
     );
+
+    if (!hasEvents) return inner;
+    return Semantics(
+      button: true,
+      expanded: _expanded,
+      label: libL10n.more,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(30),
+        onTap: () => setState(() => _expanded = !_expanded),
+        child: inner,
+      ),
+    );
   }
 
-  /// The same three as one bar, for a line with no room for a bar each.
-  ///
-  /// [PressureBar] is what a tile in the list draws one machine as, at the
-  /// same weights — so this is that reading for the whole list, and can be
-  /// read against the tiles under it. The names are in the colours of their
-  /// stretches, which is what makes three colours in one bar three readings
-  /// rather than a gradient. The numbers go from the right as the width does
-  /// and the bar stays, which is the order a line in the list gives them up
-  /// in.
-  Widget _pressure(_Totals totals, {required bool compact}) {
-    final shares = totals.shares;
-    final segments = pressureOf(
-      (kind) => switch (shares.firstWhereOrNull((s) => s.kind == kind)?.pct) {
-        final pct? => pct / 100,
-        null => null,
-      },
-    );
+  Widget _buildCrisp(
+    BuildContext context,
+    _Totals totals,
+    List<ConnectionStat> events,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    final said = _said(totals, events);
+    final allUp = totals.up == totals.count;
 
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 9 : 13),
+    return AnimatedSize(
+      duration: context.motion(Durations.medium2),
+      curve: Curves.fastEaseInToSlowEaseOut,
+      alignment: Alignment.topCenter,
       child: LayoutBuilder(
         builder: (context, cons) {
-          final bar = cons.maxWidth / 3 < _kPressureMin
-              ? _kPressureMin
-              : cons.maxWidth / 3;
-          // As wide as the longest of them at the size the text is drawn at.
-          // It was 66 whatever that was: a phone with its text turned down
-          // had a fifth of each as slack, and one with it turned up had its
-          // numbers cut short.
-          final slot = MediaQuery.textScalerOf(context).scale(_kValueWidth);
-          final room = ((cons.maxWidth - bar) / (slot + _kValueGap))
-              .floor()
-              .clamp(0, shares.length);
+          final narrow = cons.maxWidth < _kCompactOverviewWidth;
+          final showEventText = cons.maxWidth >= _kShowEventTextWidth;
+          final overInDrawer = totals.over != null;
+          final hasEvents = events.isNotEmpty || overInDrawer;
 
-          return Row(
+          final statRow = Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(child: PressureBar(segments: segments)),
-              for (final one in shares.take(room))
-                Padding(
-                  padding: const EdgeInsets.only(left: _kValueGap),
-                  child: SizedBox(
-                    width: slot,
-                    // The name against its number, and what the slot has left
-                    // over before the two of them. The name was at one end
-                    // and the number at the other, so the slack was between a
-                    // name and what it is the name of — "CPU      2.6%" — and
-                    // wider than the gap to the next reading, which is the
-                    // one that should say where one ends.
-                    //
-                    // The slot stays as wide as the longest, so the bar does
-                    // not change width as a number gains a digit, and ends
-                    // where it did: the number is still against the right.
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        Text(
-                          one.short,
-                          style: TextStyle(
-                            fontSize: 10,
-                            height: 1,
-                            color: pressureColor(one.kind, over: one.over),
-                          ),
-                          maxLines: 1,
-                        ),
-                        const SizedBox(width: 5),
-                        Flexible(
-                          child: Text(
-                            ReadingFmt.pct(one.pct),
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 1,
-                              fontWeight: FontWeight.w500,
-                              fontFeatures: kTabularFigures,
-                              color: one.over ? StatePalette.warn : null,
+              _Dot(allUp ? StatePalette.running : StatePalette.warn),
+              const SizedBox(width: 7),
+              Text(
+                '${totals.up}/${totals.count}',
+                style: const TextStyle(
+                  fontSize: 16,
+                  height: 1,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: kTabularFigures,
+                ),
+              ),
+              const SizedBox(width: 5),
+              Text(
+                l10n.online,
+                style: TextStyle(fontSize: 11, color: scheme.outline),
+              ),
+            ],
+          );
+
+          final sharesRow = Wrap(
+            spacing: narrow ? 13 : 17,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final one in totals.shares)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text(
+                      ReadingFmt.pct(one.pct),
+                      style: TextStyle(
+                        fontSize: 15,
+                        height: 1,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: kTabularFigures,
+                        color: one.over ? StatePalette.warn : null,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      one.short,
+                      style: TextStyle(
+                        fontSize: 10,
+                        height: 1,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.outline,
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          );
+
+          final eventControl = said == null
+              ? null
+              : Semantics(
+                  button: hasEvents,
+                  expanded: hasEvents ? _expanded : null,
+                  label: libL10n.more,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(7),
+                    onTap: hasEvents
+                        ? () => setState(() => _expanded = !_expanded)
+                        : null,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _Dot(said.color),
+                          if (showEventText || narrow) ...[
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: narrow ? 200 : 240,
+                                ),
+                                child: Text(
+                                  '${said.name} · ${said.text}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: said.color == StatePalette.running
+                                        ? scheme.onSurfaceVariant
+                                        : said.color,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          ],
+                          if (hasEvents) ...[
+                            const SizedBox(width: 3),
+                            AnimatedRotation(
+                              turns: _expanded ? 0.5 : 0,
+                              duration: context.motion(Durations.short4),
+                              child: const Icon(
+                                Icons.expand_more,
+                                size: 16,
+                                color: Colors.grey,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(3, 4, 3, 10),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(color: Hairline.color(context)),
+                  ),
+                ),
+                child: narrow
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            children: [
+                              statRow,
+                              if (eventControl != null) ...[
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Align(
+                                    alignment: Alignment.centerRight,
+                                    child: eventControl,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 8),
+                          sharesRow,
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          statRow,
+                          Container(
+                            width: Hairline.thickness,
+                            height: 15,
+                            margin: const EdgeInsets.symmetric(horizontal: 15),
+                            color: Hairline.color(context),
+                          ),
+                          sharesRow,
+                          if (eventControl != null) ...[
+                            const SizedBox(width: 11),
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: eventControl,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+              ),
+              if (_expanded && hasEvents)
+                Padding(
+                  padding: const EdgeInsets.only(top: 7),
+                  child: CardX(
+                    margin: EdgeInsets.zero,
+                    clipBehavior: Clip.antiAlias,
+                    child: _eventsList(
+                      context,
+                      totals: totals,
+                      events: events,
+                      includeOverRow: overInDrawer,
                     ),
                   ),
                 ),
@@ -383,12 +521,26 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
     );
   }
 
-  /// The one thing worth saying, or null when there is nothing.
-  ///
-  /// A reading over the line outranks anything that has merely happened, and
-  /// carries no time because nothing records when a reading crossed — what it
-  /// says is the state now. Otherwise this is the last connection attempt,
-  /// which is the one thing this app does record the time of.
+  Widget _eventsList(
+    BuildContext context, {
+    required _Totals totals,
+    required List<ConnectionStat> events,
+    required bool includeOverRow,
+  }) {
+    final rows = <_Said>[
+      if (includeOverRow && totals.over != null) _saidOver(totals.over!),
+      for (final event in events) _saidOf(event),
+    ];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, said) in rows.indexed)
+          _RecentRow(said: said, drawTopBorder: i > 0),
+      ],
+    );
+  }
+
   _Said? _said(_Totals totals, List<ConnectionStat> events) =>
       switch ((totals.over, events.firstOrNull)) {
         (final over?, _) => _saidOver(over),
@@ -396,113 +548,6 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
         _ => null,
       };
 
-  /// [said] in words, and the way to the rest.
-  Widget _last(
-    BuildContext context,
-    _Said said,
-    List<ConnectionStat> events, {
-    required ColorScheme scheme,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(13, 0, 9, 0),
-      child: Row(
-        children: [
-          _Dot(said.color),
-          const SizedBox(width: 9),
-          Text(
-            said.name,
-            style: TextStyle(
-              fontSize: 12,
-              height: 1,
-              fontWeight: FontWeight.w500,
-              color: said.color,
-            ),
-            maxLines: 1,
-          ),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Text(
-              said.text,
-              style: const TextStyle(fontSize: 12, height: 1),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          if (said.at case final at?) ...[
-            const SizedBox(width: 9),
-            Text(
-              at,
-              style: const TextStyle(
-                fontSize: 11,
-                height: 1,
-                color: Colors.grey,
-                fontFeatures: kTabularFigures,
-              ),
-            ),
-          ],
-          const SizedBox(width: 9),
-          // No dot of its own: the one at the head of these words is it.
-          _more(scheme: scheme, opens: events.isNotEmpty),
-        ],
-      ),
-    );
-  }
-
-  /// The way to the rest of what has happened, and what colour the last of it
-  /// was.
-  ///
-  /// A dot rather than a count. The count was of what the list holds, which is
-  /// capped at [_kRecentCount] — so it said "+3" on every install with a day's
-  /// use behind it, and what a line with no room for words most needs to say
-  /// is whether the last thing that happened went well. [dot] is null where
-  /// the words are on the line and carry their own.
-  ///
-  /// [opens] is whether there is anything to open onto; without it this is
-  /// the dot alone.
-  Widget _more({
-    required ColorScheme scheme,
-    required bool opens,
-    Color? dot,
-  }) {
-    if (!opens) {
-      return dot == null ? const SizedBox.shrink() : _Dot(dot);
-    }
-    final button = InkWell(
-      onTap: () => setState(() => _expanded = !_expanded),
-      borderRadius: BorderRadius.circular(13),
-      child: Container(
-        height: 26,
-        padding: EdgeInsets.fromLTRB(dot == null ? 5 : 9, 0, 5, 0),
-        decoration: BoxDecoration(
-          color: scheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(13),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (dot != null) ...[_Dot(dot), const SizedBox(width: 3)],
-            AnimatedRotation(
-              turns: _expanded ? 0.5 : 0,
-              duration: context.motion(Durations.short4),
-              child: const Icon(
-                Icons.expand_more,
-                size: 17,
-                color: Colors.grey,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    return Semantics(
-      button: true,
-      expanded: _expanded,
-      label: libL10n.more,
-      child: button,
-    );
-  }
-
-  /// Everything the line is a summary of, read once.
   _Totals _read(WidgetRef ref) {
     var up = 0;
     var memUsed = 0.0;
@@ -532,8 +577,6 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
         cpuCount++;
       }
 
-      // The first one found, which is the first machine in the list that has
-      // one: a line with room for one of them says which, not how many.
       if (over == null) {
         for (final m in serverCardReadings(srv).all) {
           if (m.over) {
@@ -555,23 +598,109 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
   }
 }
 
-/// From here the last thing that happened is said in words on the line.
-const _kShowLast = 820.0;
+class _BentoMeterItem extends StatelessWidget {
+  const _BentoMeterItem({required this.share, required this.compact});
 
-/// One thing worth saying: whose it is, what, how it went and when.
+  final _Share share;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final pct = (share.pct ?? 0) / 100;
+    final label = Text(
+      share.short,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 10,
+        height: 1,
+        fontWeight: FontWeight.w600,
+        color: scheme.outline,
+      ),
+    );
+    final valueStyle = TextStyle(
+      fontSize: compact ? 11.5 : 12,
+      height: 1,
+      fontWeight: FontWeight.w600,
+      fontFeatures: kTabularFigures,
+      color: share.over ? StatePalette.warn : null,
+    );
+    final value = Text(
+      ReadingFmt.pct(share.pct),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: valueStyle,
+    );
+
+    return LayoutBuilder(
+      builder: (context, cons) {
+        final scaler = MediaQuery.textScalerOf(context);
+        double widthOf(Text t) {
+          final painter = TextPainter(
+            text: TextSpan(text: t.data, style: t.style),
+            textScaler: scaler,
+            textDirection: TextDirection.ltr,
+            maxLines: 1,
+          )..layout();
+          final width = painter.width;
+          painter.dispose();
+          return width;
+        }
+        final words = widthOf(label) + widthOf(value);
+
+        // Label, bar and value on one line while the bar keeps some length.
+        if (!compact && words + 14 + 24 <= cons.maxWidth) {
+          return Row(
+            children: [
+              label,
+              const SizedBox(width: 7),
+              Expanded(
+                child: MiniProgressBar(value: pct, height: 4, over: share.over),
+              ),
+              const SizedBox(width: 7),
+              value,
+            ],
+          );
+        }
+        // Label and value over the bar, or one over the other when the two
+        // do not fit side by side.
+        final besides = words + 4 <= cons.maxWidth;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (besides)
+              Row(
+                children: [
+                  Expanded(child: label),
+                  const SizedBox(width: 4),
+                  value,
+                ],
+              )
+            else ...[
+              label,
+              const SizedBox(height: 3),
+              value,
+            ],
+            const SizedBox(height: 4),
+            MiniProgressBar(value: pct, height: 3.5, over: share.over),
+          ],
+        );
+      },
+    );
+  }
+}
+
 typedef _Said = ({Color color, String name, String text, String? at});
 
-/// A reading past its line, which is a state and so has no time.
 _Said _saidOver((String, ServerMetric) over) => (
   color: StatePalette.warn,
   name: over.$1,
-  text: '${over.$2.label} ${over.$2.value} · ${over.$2.note}',
+  text: '${over.$2.label} ${over.$2.value}',
   at: null,
 );
 
-/// A connection attempt, in the machine's own words when it failed: the result
-/// name alone says which of five kinds it was, and the message is the part
-/// anyone can act on.
 _Said _saidOf(ConnectionStat e) {
   final ok = e.result == ConnectionResult.success;
   return (
@@ -584,10 +713,8 @@ _Said _saidOf(ConnectionStat e) {
   );
 }
 
-/// One of the three things a list is using, as a share of what it has.
 typedef _Share = ({ServerMetricKind kind, String short, double? pct, bool over});
 
-/// What the line says, worked out once.
 class _Totals {
   const _Totals({
     required this.count,
@@ -603,15 +730,8 @@ class _Totals {
   final double? cpu;
   final double? mem;
   final double? disk;
-
-  /// The first reading past the line, and whose it is.
   final (String, ServerMetric)? over;
 
-  /// The three as the line draws them, in the order [PressureBar] lays them
-  /// end to end — which is the order they were dropped in when they were.
-  ///
-  /// Three letters each, because what is being read is the bar beside the
-  /// name and a full word would take the width the bar needs.
   List<_Share> get shares => [
     for (final (kind, name, pct) in [
       (ServerMetricKind.cpu, 'CPU', cpu),
@@ -627,8 +747,6 @@ class _Totals {
   ];
 }
 
-/// What a machine's state looks like at seven pixels across, which is the
-/// same seven pixels the cards use.
 class _Dot extends StatelessWidget {
   const _Dot(this.color);
 
@@ -642,24 +760,26 @@ class _Dot extends StatelessWidget {
   );
 }
 
-/// One of the things worth saying, once the strip is opened out.
 class _RecentRow extends StatelessWidget {
-  const _RecentRow({required this.said});
+  const _RecentRow({required this.said, required this.drawTopBorder});
 
   final _Said said;
+  final bool drawTopBorder;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 36,
+      height: 35,
       padding: const EdgeInsets.symmetric(horizontal: 13),
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: Hairline.color(context))),
-      ),
+      decoration: drawTopBorder
+          ? BoxDecoration(
+              border: Border(top: BorderSide(color: Hairline.color(context))),
+            )
+          : null,
       child: Row(
         children: [
           _Dot(said.color),
-          const SizedBox(width: 11),
+          const SizedBox(width: 9),
           SizedBox(
             width: 96,
             child: Text(
@@ -673,7 +793,7 @@ class _RecentRow extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          const SizedBox(width: 11),
+          const SizedBox(width: 9),
           Expanded(
             child: Text(
               said.text,
@@ -683,7 +803,7 @@ class _RecentRow extends StatelessWidget {
             ),
           ),
           if (said.at case final at?) ...[
-            const SizedBox(width: 11),
+            const SizedBox(width: 9),
             Text(
               at,
               style: const TextStyle(

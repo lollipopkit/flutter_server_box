@@ -6,6 +6,7 @@ import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/provider/server/single.dart';
+import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/widget/built_from.dart';
 
 /// One line of an info card: what it is, what it is at, and whether it stays
@@ -23,11 +24,15 @@ class ServerDetailInfoCard extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.rows,
+    this.meta,
+    this.style = StatusLayoutStyle.bento,
   });
 
   final IconData icon;
   final String title;
   final List<ServerInfoRow> rows;
+  final String? meta;
+  final StatusLayoutStyle style;
 
   /// The About card's rows: how the app reaches the machine, what the machine
   /// says of itself, and its public address.
@@ -50,6 +55,10 @@ class ServerDetailInfoCard extends StatelessWidget {
         secret: false,
       ),
       for (final e in ss.more.entries) (k: e.key.i18n, v: e.value, secret: false),
+      if (ss.kernel case final k? when k.isNotEmpty)
+        (k: 'Kernel', v: k, secret: false),
+      if (ss.arch case final a? when a.isNotEmpty)
+        (k: 'Arch', v: a, secret: false),
       if (publicIp != null)
         (k: l10n.publicIp, v: publicIp.address, secret: true),
     ];
@@ -77,60 +86,242 @@ class ServerDetailInfoCard extends StatelessWidget {
     ];
   }
 
+  /// Interleaved About + Hardware rows ordered cleanly for 2-column scanning:
+  /// `(OS, Kernel)`, `(Hostname, Arch)`, `(CPU, Memory)`, `(Uptime, Transport)`,
+  /// followed by remaining hardware/address entries.
+  static List<ServerInfoRow> combinedRows(
+    ServerState srv, {
+    required bool includeAbout,
+  }) {
+    if (!includeAbout) return hardwareRows(srv);
+    final ss = srv.status;
+
+    final out = <ServerInfoRow>[];
+    final usedMore = <StatusCmdType>{};
+    void addMore(StatusCmdType key) {
+      final v = ss.more[key]?.trim();
+      if (v != null && v.isNotEmpty) {
+        out.add((k: key.i18n, v: v, secret: false));
+        usedMore.add(key);
+      }
+    }
+
+    final connection = [
+      _transportName(srv),
+      if (srv.agentVersion case final version?) 'v$version',
+    ].join(' ');
+    final transportRow = (
+      k: libL10n.conn,
+      v: srv.latencyMs == null
+          ? connection
+          : '$connection · ${srv.latencyMs}ms',
+      secret: false,
+    );
+    final cores = ss.cpu.coresCount;
+    final brand = ss.cpu.brandLabel;
+    final brandHasCores =
+        brand != null &&
+        RegExp(
+          r'(?:^|\s)×\d+\b|\(\s*[x×]\s*\d+\s*\)|\(\d+t\)',
+          caseSensitive: false,
+        ).hasMatch(brand);
+    final cpuValue = [
+      ?brand,
+      if (cores > 0 && !brandHasCores) '(${cores}t)',
+    ].join(' ');
+    final memValue = ss.mem.total > 0
+        ? (ss.mem.total * 1024).bytes2Str
+        : null;
+
+    addMore(StatusCmdType.sys);
+    if (ss.kernel case final k? when k.isNotEmpty) {
+      out.add((k: 'Kernel', v: k, secret: false));
+    }
+    addMore(StatusCmdType.host);
+    if (ss.arch case final a? when a.isNotEmpty) {
+      out.add((k: 'Arch', v: a, secret: false));
+    }
+    if (cpuValue.isNotEmpty) out.add((k: 'CPU', v: cpuValue, secret: false));
+    if (memValue != null) {
+      out.add((k: libL10n.memory, v: memValue, secret: false));
+    }
+    addMore(StatusCmdType.uptime);
+    out.add(transportRow);
+
+    for (final e in ss.more.entries) {
+      if (!usedMore.contains(e.key) && e.value.trim().isNotEmpty) {
+        out.add((k: e.key.i18n, v: e.value, secret: false));
+      }
+    }
+    if (ss.swap.total > 0) {
+      out.add((k: 'Swap', v: (ss.swap.total * 1024).bytes2Str, secret: false));
+    }
+    if (ss.diskUsage case final usage?) {
+      out.add((k: libL10n.disk, v: usage.size.kb2Str, secret: false));
+    }
+    if (ss.gpus.isNotEmpty) {
+      out.add((k: 'GPU', v: _modelsOf(ss.gpus), secret: false));
+    }
+    final publicIp = SelfAddr.pick(ss.ips);
+    if (publicIp != null) {
+      out.add((k: l10n.publicIp, v: publicIp.address, secret: true));
+    }
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
-      child: BuiltFrom([icon, title, ...rows], builder: _card),
+      child: BuiltFrom([icon, title, meta, style, ...rows], builder: _card),
     );
   }
 
   Widget _card(BuildContext context) {
-    return CardX(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(17, 13, 17, 13),
-        child: Column(
+    final scheme = Theme.of(context).colorScheme;
+    final isCrisp = style == StatusLayoutStyle.crisp;
+    final hairline = scheme.outlineVariant.withValues(
+      alpha: isCrisp ? 0.48 : 0.22,
+    );
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+
+    Widget rowWidget(ServerInfoRow row) => Padding(
+      key: ValueKey('info-${row.k}'),
+      padding: EdgeInsets.symmetric(vertical: isCrisp ? 6 : 6),
+      child: Row(
+        children: [
+          Flexible(
+            flex: 0,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 112),
+              child: Text(
+                row.k,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: UIs.text12Grey,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: row.secret
+                ? Align(
+                    alignment: Alignment.centerRight,
+                    child: SecretText(row.v),
+                  )
+                : Text(
+                    row.v,
+                    textAlign: TextAlign.right,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurface,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+
+    final inner = LayoutBuilder(
+      builder: (_, cons) {
+        final minTwoColWidth = 460.0 * scale.clamp(1.0, 1.45);
+        final twoCols = cons.maxWidth >= minTwoColWidth && rows.length >= 4;
+        return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
-                Icon(icon, size: 18, color: Theme.of(context).colorScheme.primary),
-                const SizedBox(width: 9),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
+                Expanded(
+                  child: Text(
+                    isCrisp ? title.toUpperCase() : title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: isCrisp
+                        ? TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.7,
+                            color: scheme.onSurface,
+                          )
+                        : const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                   ),
                 ),
+                if (meta case final metaText? when metaText.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      metaText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: UIs.text11Grey.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
-            UIs.height7,
-            for (final row in rows)
-              Padding(
-                key: ValueKey('info-${row.k}'),
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(
+            const SizedBox(height: 8),
+            if (twoCols)
+              for (var i = 0; i < rows.length; i += 2) ...[
+                if (i > 0)
+                  Divider(height: 1, thickness: 0.6, color: hairline),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Text(row.k, style: UIs.text12Grey),
-                    UIs.width13,
+                    Expanded(child: rowWidget(rows[i])),
+                    const SizedBox(width: 20),
                     Expanded(
-                      child: row.secret
-                          ? Align(
-                              alignment: Alignment.centerRight,
-                              child: SecretText(row.v),
-                            )
-                          : Text(
-                              row.v,
-                              textAlign: TextAlign.right,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: UIs.text13,
-                            ),
+                      child: i + 1 < rows.length
+                          ? rowWidget(rows[i + 1])
+                          : const SizedBox.shrink(),
                     ),
                   ],
                 ),
-              ),
+              ]
+            else
+              for (final (i, row) in rows.indexed) ...[
+                if (i > 0)
+                  Divider(height: 1, thickness: 0.6, color: hairline),
+                rowWidget(row),
+              ],
           ],
+        );
+      },
+    );
+
+    if (isCrisp) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.fromLTRB(4, 11, 4, 4),
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: hairline, width: 1)),
+        ),
+        child: inner,
+      );
+    }
+
+    return CardX(
+      radius: BorderRadius.circular(14),
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: scheme.outlineVariant.withValues(alpha: 0.28),
+            width: 0.9,
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          child: inner,
         ),
       ),
     );

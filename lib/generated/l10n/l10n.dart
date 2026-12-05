@@ -4800,6 +4800,24 @@ abstract class AppLocalizations {
   /// **'Grid'**
   String get densityGrid;
 
+  /// Setting label for choosing the Status tab layout style.
+  ///
+  /// In en, this message translates to:
+  /// **'Layout style'**
+  String get statusLayoutStyle;
+
+  /// Name of the Telemetry Bento Status layout style.
+  ///
+  /// In en, this message translates to:
+  /// **'Bento'**
+  String get layoutStyleBento;
+
+  /// Name of the Swiss Crisp Status layout style.
+  ///
+  /// In en, this message translates to:
+  /// **'Crisp'**
+  String get layoutStyleCrisp;
+
   /// Action label for connect.
   ///
   /// In en, this message translates to:

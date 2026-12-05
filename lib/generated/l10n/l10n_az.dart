@@ -2771,6 +2771,15 @@ class AppLocalizationsAz extends AppLocalizations {
   String get densityGrid => 'Tor';
 
   @override
+  String get statusLayoutStyle => 'Layout style';
+
+  @override
+  String get layoutStyleBento => 'Bento';
+
+  @override
+  String get layoutStyleCrisp => 'Crisp';
+
+  @override
   String get connect => 'Qoşul';
 
   @override

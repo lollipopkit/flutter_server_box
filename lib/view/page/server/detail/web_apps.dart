@@ -28,6 +28,7 @@ extension on _ServerDetailPageState {
               v: status,
               sub: app.failing.isEmpty ? null : app.failing.join(', '),
               dot: tone.color(scheme),
+              style: _layoutStyle,
               onTap: app.proxy ? () => openWebApp(ref, srv.spi.id, app.id) : null,
             ),
       ],

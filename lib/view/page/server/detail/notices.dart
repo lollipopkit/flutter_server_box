@@ -30,6 +30,9 @@ extension on _ServerDetailPageState {
     final notice = ServerNotice.of(srv, bmcPower: bmcPower);
     final bmcCard = _buildBmc(srv);
 
+    final showTopStrip =
+        widget.bare && serverDetailFuncBtns(srv).entries.isNotEmpty;
+    final topStripH = showTopStrip ? topFuncStripHeightOf(context) : 0.0;
     return _hosted(
       srv,
       Stack(
@@ -40,9 +43,11 @@ extension on _ServerDetailPageState {
             // is on the block — see [ServerCardSizes.noticeInset].
             padding: EdgeInsets.fromLTRB(
               13,
-              4,
+              topStripH + 4,
               13,
-              _kFuncBarInset + 26 + MediaQuery.paddingOf(context).bottom,
+              (widget.bare ? 0 : _kFuncBarInset) +
+                  26 +
+                  MediaQuery.paddingOf(context).bottom,
             ),
             children: [
               _handed(

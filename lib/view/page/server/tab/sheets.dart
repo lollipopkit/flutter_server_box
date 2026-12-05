@@ -10,8 +10,6 @@ extension _Sheets on _ServerPageState {
           SheetChoiceTile(
             icon: density.icon,
             title: density.label,
-            // What `auto` means right now, said where the choice is made: the
-            // control otherwise gives no clue which of the three it picked.
             selected: density == stored,
             onTap: () {
               Navigator.of(ctx).pop();
@@ -19,7 +17,7 @@ extension _Sheets on _ServerPageState {
             },
           ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(17, 7, 17, 27),
+          padding: const EdgeInsets.fromLTRB(17, 7, 17, 9),
           child: Text(
             '${libL10n.auto} · ${items.length} → '
             '${_resolvedDensity(ServerListDensity.auto, items).label}',

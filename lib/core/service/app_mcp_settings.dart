@@ -118,6 +118,8 @@ Map<String, McpPreference> mcpPreferences(ProviderContainer container) {
     '',
     ...AppLocalizations.supportedLocales.map((l) => l.code),
   ]);
+  string(s.statusLayoutStyle, const ['bento', 'crisp']);
+  string(s.serverGridMetric, const ['cpu', 'mem', 'disk', 'temp']);
   const timeout = SettingRange.timeout;
   add(s.timeout, {
     'type': 'integer',

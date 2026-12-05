@@ -39,7 +39,7 @@ final class BmcPowerActions extends ConsumerWidget {
   };
 
   static bool isDestructive(PowerIntent intent) =>
-      intent == PowerIntent.forceOff || intent == PowerIntent.powerCycle;
+      bmcIntentIsDestructive(intent);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

@@ -3614,6 +3614,18 @@
   "@densityGrid": {
     "description": "User-facing label or message for density grid."
   },
+  "statusLayoutStyle": "Layout style",
+  "@statusLayoutStyle": {
+    "description": "Setting label for choosing the Status tab layout style."
+  },
+  "layoutStyleBento": "Bento",
+  "@layoutStyleBento": {
+    "description": "Name of the Telemetry Bento Status layout style."
+  },
+  "layoutStyleCrisp": "Crisp",
+  "@layoutStyleCrisp": {
+    "description": "Name of the Swiss Crisp Status layout style."
+  },
   "connect": "Connect",
   "@connect": {
     "description": "Action label for connect."
