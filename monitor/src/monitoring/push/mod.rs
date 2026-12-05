@@ -517,7 +517,7 @@ fn serverchan_endpoint(sc_key: &str) -> std::result::Result<String, String> {
     if key.starts_with("sctp") {
         static SC3_RE: OnceLock<regex::Regex> = OnceLock::new();
         let re = SC3_RE.get_or_init(|| {
-            regex::Regex::new(r"^sctp([0-9]+)t").expect("valid ServerChan3 regex")
+            regex::Regex::new(r"^sctp([0-9]+)t(.+)$").expect("valid ServerChan3 regex")
         });
         let captures = re.captures(key).ok_or_else(|| {
             "Invalid ServerChan3 sendkey format (expected sctp<uid>t<secret>)".to_string()
@@ -1061,6 +1061,7 @@ mod tests {
             "sctpabc",
             "sctptabc",
             "sctp12345",
+            "sctp12345t",
         ] {
             let err = serverchan_endpoint(bad_key).expect_err(bad_key);
             assert!(!err.contains(bad_key), "error leaked sendkey for {bad_key}: {err}");
@@ -1081,6 +1082,7 @@ mod tests {
             ("scx-1", "Invalid ServerChan Max"),
             ("sctpabc", "Invalid ServerChan3"),
             ("sctp12345", "Invalid ServerChan3"),
+            ("sctp12345t", "Invalid ServerChan3"),
         ] {
             let push = serverchan(bad_key, "");
             let err = send_notification(&config("host-a"), &push, "CPU 95%")
