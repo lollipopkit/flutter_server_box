@@ -88,7 +88,7 @@ class PortForwardNotifier extends _$PortForwardNotifier {
     final storeSub = Stores.portForward.watch().listen((_) {
       if (_disposed || _clearing || !ref.mounted) return;
       state = state.copyWith(
-        configs: Stores.portForward.fetchForServer(serverId),
+        configs: Stores.portForward.forServer(serverId),
       );
     });
     ref.onDispose(() {
@@ -134,7 +134,7 @@ class PortForwardNotifier extends _$PortForwardNotifier {
         state = state.copyWith(activeForwards: active);
       }
     });
-    final configs = Stores.portForward.fetchForServer(serverId);
+    final configs = Stores.portForward.forServer(serverId);
     return PortForwardState(serverId: serverId, configs: configs);
   }
 

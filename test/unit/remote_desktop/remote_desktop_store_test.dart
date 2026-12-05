@@ -46,7 +46,7 @@ void main() {
       ),
     );
 
-    final profiles = store.fetchForServer('srv-1');
+    final profiles = store.forServer('srv-1');
     expect(profiles, hasLength(2));
     expect(profiles.first.name, 'Console');
     expect(profiles.last, rdp);
@@ -61,7 +61,7 @@ void main() {
     );
     store.put(profile);
 
-    final read = store.fetchForServer('srv-1').single;
+    final read = store.forServer('srv-1').single;
     expect(read.host, '127.0.0.1');
     expect(read.port, 5900);
     expect(read.password, isNull);
@@ -83,12 +83,12 @@ void main() {
   test('changing the trusted endpoint clears its certificate pin', () {
     store.put(rdp);
     store.put(rdp.copyWith(host: 'windows.internal'));
-    expect(store.fetchForServer('srv-1').single.trustedCertSha256, isNull);
+    expect(store.forServer('srv-1').single.trustedCertSha256, isNull);
 
     store.put(rdp.copyWith(trustedCertSha256: 'CC:DD'));
     store.put(rdp.copyWith(trustedCertSha256: 'EE:FF'));
     expect(
-      store.fetchForServer('srv-1').single.trustedCertSha256,
+      store.forServer('srv-1').single.trustedCertSha256,
       'EE:FF',
       reason: 'trust can be explicitly replaced for the same endpoint',
     );
@@ -107,6 +107,6 @@ void main() {
     store.put(rdp);
     SqliteDb.instance.execute("DELETE FROM server WHERE id = 'srv-1';");
     store.dropCache();
-    expect(store.fetchForServer('srv-1'), isEmpty);
+    expect(store.forServer('srv-1'), isEmpty);
   });
 }

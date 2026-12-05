@@ -193,6 +193,8 @@ abstract class EntityStore<T extends Object> {
   /// tables except through here.
   List<T> fetch() => List<T>.from(_cache ??= readAll());
 
+  T? fetchOne(String? id) => id == null ? null : fetchOneRaw(id);
+
   T? fetchOneRaw(String id) {
     for (final item in _cache ??= readAll()) {
       if (idOf(item) == id) return item;

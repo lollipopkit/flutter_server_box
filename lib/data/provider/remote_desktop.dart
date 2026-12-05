@@ -278,15 +278,15 @@ class RemoteDesktopProfiles extends _$RemoteDesktopProfiles {
   List<RemoteDesktopProfile> build(String serverId) {
     final sub = Stores.remoteDesktop.watch().listen((_) {
       if (!ref.mounted) return;
-      final next = Stores.remoteDesktop.fetchForServer(serverId);
+      final next = Stores.remoteDesktop.forServer(serverId);
       if (!listEquals(state, next)) state = next;
     });
     ref.onDispose(() => unawaited(sub.cancel()));
-    return Stores.remoteDesktop.fetchForServer(serverId);
+    return Stores.remoteDesktop.forServer(serverId);
   }
 
   void reload() {
-    state = Stores.remoteDesktop.fetchForServer(serverId);
+    state = Stores.remoteDesktop.forServer(serverId);
   }
 
   void add(RemoteDesktopProfile profile) {
@@ -302,7 +302,7 @@ class RemoteDesktopProfiles extends _$RemoteDesktopProfiles {
     reload();
   }
 
-  void remove(RemoteDesktopProfile profile) {
+  void delete(RemoteDesktopProfile profile) {
     Stores.remoteDesktop.delete(profile);
     reload();
   }

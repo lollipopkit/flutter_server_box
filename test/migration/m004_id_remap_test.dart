@@ -155,7 +155,7 @@ void main() {
 
     final id = await migrate();
 
-    expect(PortForwardStore().fetchForServer(id).single.id, 'pf-1');
+    expect(PortForwardStore().forServer(id).single.id, 'pf-1');
   });
 
   test('a late port forward still resolves a generated server id', () async {
@@ -171,7 +171,7 @@ void main() {
     });
     await const KvToTablesMigration().apply();
 
-    expect(PortForwardStore().fetchForServer(id).single.id, 'pf-late');
+    expect(PortForwardStore().forServer(id).single.id, 'pf-late');
   });
 
   test('a container host follows it', () async {
@@ -257,7 +257,7 @@ void main() {
     final beta = migrated.where((server) => server.name == 'beta').single;
     expect(beta.id, isNot('duplicate-id'));
     expect(
-      PortForwardStore().fetchForServer(beta.id).single.id,
+      PortForwardStore().forServer(beta.id).single.id,
       'pf-b',
       reason: 'the exact legacy kv key still resolves to its reassigned row',
     );
@@ -337,7 +337,7 @@ void main() {
     final id = await migrate();
 
     expect(SnippetStore().fetch().single.name, 'healthy');
-    expect(PortForwardStore().fetchForServer(id).single.id, 'healthy-forward');
+    expect(PortForwardStore().forServer(id).single.id, 'healthy-forward');
     expect(
       SqliteDb.instance
           .select('SELECT count(*) AS n FROM conn_stat;')

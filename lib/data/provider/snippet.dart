@@ -71,7 +71,7 @@ class SnippetNotifier extends _$SnippetNotifier {
     state = state.copyWith(snippets: next, tags: _computeTags(next));
   }
 
-  void del(Snippet snippet) {
+  void delete(Snippet snippet) {
     final next = entityDelete(
       Stores.snippet,
       state.snippets,

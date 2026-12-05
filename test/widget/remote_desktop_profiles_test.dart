@@ -172,7 +172,7 @@ void main() {
     final previous = app_locale.l10n;
     app_locale.l10n = zh;
     addTearDown(() => app_locale.l10n = previous);
-    for (final profile in Stores.remoteDesktop.fetchForServer(sid)) {
+    for (final profile in Stores.remoteDesktop.forServer(sid)) {
       Stores.remoteDesktop.delete(profile);
     }
     await pumpPage(tester, width: 620, locale: const Locale('zh'));
@@ -236,7 +236,7 @@ void main() {
   });
 
   testWidgets('the rail puts open sessions in a running group', (tester) async {
-    final profile = Stores.remoteDesktop.fetchForServer(sid).single;
+    final profile = Stores.remoteDesktop.forServer(sid).single;
     final session = RemoteDesktopSessionView(profile: profile);
     await pumpPage(
       tester,
@@ -257,7 +257,7 @@ void main() {
   testWidgets('closing the active session keeps the server editor open', (
     tester,
   ) async {
-    final profile = Stores.remoteDesktop.fetchForServer(sid).single;
+    final profile = Stores.remoteDesktop.forServer(sid).single;
     final other = profile.copyWith(id: 'rdp-2', name: 'Other');
     final sessions = RemoteDesktopSessionsState(
       sessions: {

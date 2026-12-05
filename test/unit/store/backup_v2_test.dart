@@ -363,7 +363,7 @@ void main() {
       Stores.remoteDesktop.delete(profile);
       await backup.merge(force: true);
 
-      expect(Stores.remoteDesktop.fetchForServer(server.id), [profile]);
+      expect(Stores.remoteDesktop.forServer(server.id), [profile]);
     });
 
     /// A file from a build that kept `custom.cmds`: the commands are dropped,
@@ -1011,11 +1011,11 @@ void main() {
         expect(Stores.server.fetch().single.ssh?.ip, '10.0.0.2');
         expect(Stores.snippet.fetch().single.autoRunOn, [local.id]);
         expect(
-          Stores.portForward.fetchForServer(local.id).single.id,
+          Stores.portForward.forServer(local.id).single.id,
           forward.id,
         );
         expect(
-          Stores.remoteDesktop.fetchForServer(local.id).single.id,
+          Stores.remoteDesktop.forServer(local.id).single.id,
           remoteDesktop.id,
         );
         expect(
@@ -1198,7 +1198,7 @@ void main() {
           ContainerType.podman,
           'tcp://old-podman:2375',
         );
-        Stores.container.setType(ContainerType.podman, server.id);
+        Stores.container.setType(server.id, ContainerType.podman);
         final stored = json.decode(
           json.encode(
             server.toJson(),

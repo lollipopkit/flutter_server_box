@@ -68,7 +68,7 @@ class ContainerStore {
   /// Records [type] for [id], or drops the row when it matches the default —
   /// so a later change to the global setting still reaches servers the user
   /// never chose one for.
-  void setType(ContainerType type, String id) {
+  void setType(String id, ContainerType type) {
     SqliteStore.transact(() {
       if (type == defaultType) {
         _db.execute('DELETE FROM container_runtime WHERE server_id = ?;', [id]);
@@ -131,7 +131,7 @@ class ContainerStore {
           (e) => value.endsWith(e.name),
         );
         if (type == null || !_known(serverId)) return;
-        setType(type, serverId);
+        setType(serverId, type);
         return;
       }
       _restoreHost(key, ContainerType.docker, value);

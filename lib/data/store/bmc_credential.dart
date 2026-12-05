@@ -59,8 +59,6 @@ class BmcCredentialStore extends EntityStore<BmcCredential> {
     return existing == null ? incoming : incoming.copyWith(id: existing.id);
   }
 
-  BmcCredential? fetchOne(String? id) => id == null ? null : fetchOneRaw(id);
-
   /// How many BMC targets point at [id], for a delete that would orphan them.
   ///
   /// The foreign key is `ON DELETE SET NULL`, so deleting an account in use

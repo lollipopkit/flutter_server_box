@@ -242,7 +242,7 @@ void main() {
     // says nothing changed is a redraw of every row for nothing.
     test('forgetting a reading nothing has is silent', () async {
       var events = 0;
-      final sub = store.changes.listen((_) => events++);
+      final sub = store.watch().listen((_) => events++);
       addTearDown(sub.cancel);
 
       store.remove('never-seen');

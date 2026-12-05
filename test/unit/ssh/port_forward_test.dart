@@ -233,7 +233,7 @@ void main() {
     await Future.wait([start, ?stop]).timeout(timeout);
     expect(notifier.state.configs, isEmpty);
     expect(notifier.state.activeForwards, isEmpty);
-    expect(store.fetchForServer(serverId), isEmpty);
+    expect(store.forServer(serverId), isEmpty);
   }
 
   Future<
@@ -530,7 +530,7 @@ void main() {
 
         expect(notifier.state.configs, isEmpty);
         expect(notifier.state.activeForwards, isEmpty);
-        expect(store.fetchForServer(serverId), isEmpty);
+        expect(store.forServer(serverId), isEmpty);
         expect(acceptRequests, 0);
       } finally {
         HttpOverrides.global = savedHttpOverrides;

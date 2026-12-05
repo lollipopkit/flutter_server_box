@@ -73,13 +73,13 @@ class PortForwardStore extends EntityStore<PortForwardConfig> {
   /// The server's foreign key would cascade the row deletion, but it cannot
   /// record a change for this sync root after the child row has disappeared.
   void clearServer(String serverId) {
-    for (final config in fetchForServer(serverId)) {
+    for (final config in forServer(serverId)) {
       delete(config);
     }
   }
 
   /// One server's forwards, as an indexed query.
-  List<PortForwardConfig> fetchForServer(String serverId) => db
+  List<PortForwardConfig> forServer(String serverId) => db
       .select('SELECT * FROM port_forward WHERE server_id = ?;', [serverId])
       .map(_fromRow)
       .toList();

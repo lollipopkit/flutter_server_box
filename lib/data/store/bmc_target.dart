@@ -124,8 +124,6 @@ class BmcTargetStore extends EntityStore<BmcTarget> {
   @override
   BmcTarget decodeJson(Map<String, dynamic> json) => BmcTarget.fromJson(json);
 
-  BmcTarget? fetchOne(String? id) => id == null ? null : fetchOneRaw(id);
-
   /// The BMC linked to [serverId], if any.
   BmcTarget? forServer(String serverId) {
     for (final target in fetch()) {
