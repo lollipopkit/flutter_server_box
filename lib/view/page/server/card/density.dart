@@ -37,14 +37,15 @@ enum ServerListDensity {
   /// against rendered widgets in `test/widget/server_card_test.dart`,
   /// `test/widget/uptimer_widget_test.dart`, and
   /// `test/widget/status_bmc_card_test.dart`.
-  static const cardFolded = 168.0;
-  static const cardUnfolded = 350.0;
-  static const cardCompact = 58.0;
-  static const cardServerFailed = 128.0;
-  static const cardUptimer = 101.0;
-  static const cardUptimerAlert = 135.0;
-  static const cardBmc = 85.0;
-  static const cardBmcFailed = 116.0;
+  static const cardFolded = 184.0;
+  static const cardFoldedCrisp = 148.0;
+  static const cardUnfolded = 332.0;
+  static const cardCompact = 64.0;
+  static const cardServerFailed = 136.0;
+  static const cardUptimer = 132.0;
+  static const cardUptimerAlert = 166.0;
+  static const cardBmc = 144.0;
+  static const cardBmcFailed = 128.0;
 
   /// Minimum fraction of items that must fit completely inside the viewport
   /// (`bottom <= viewportHeight`) for [auto] to keep [cards] or [rows].
@@ -108,9 +109,9 @@ enum ServerListDensity {
     );
     final columns = columnsFor(width);
     final extraScale = math.max(0.0, textScale - 1.0);
-    // Row cards have fixed SizedBox heights (`ServerCardSizes.row` / `rowTouch`)
-    // plus 2pt vertical margin regardless of `textScale`.
-    final line = isMobile ? _kLineTouch : _kLine;
+    final line = width < ServerCardSizes.rowNarrowBreakpoint
+        ? ServerCardSizes.rowNarrow
+        : ServerCardSizes.row;
 
     var yCards = 0.0;
     var yRows = 0.0;
@@ -243,7 +244,7 @@ enum ServerListDensity {
     required Size viewport,
     required bool folded,
   }) {
-    final allowGrid = textScale <= 1.0;
+    final allowGrid = textScale <= 1.25;
     if (this == auto) {
       final cardTextFactor = 1.0 + math.max(0.0, textScale - 1.0) * 0.35;
       final h = (folded ? cardFolded : cardUnfolded) * cardTextFactor;
@@ -274,7 +275,7 @@ enum ServerListDensity {
     bool Function(int monitorId)? uptimerHasBanner,
     double? Function(StatusCardItem item)? heightOf,
   }) {
-    final allowGrid = textScale <= 1.0;
+    final allowGrid = textScale <= 1.25;
     if (this == auto) {
       final cardTextFactor = 1.0 + math.max(0.0, textScale - 1.0) * 0.35;
       double resolveHeight(StatusCardItem item) {
@@ -309,10 +310,6 @@ enum ServerListDensity {
     return this;
   }
 }
-
-/// A line in the list, with the 1pt vertical margin above and below.
-const _kLine = ServerCardSizes.row + 2.0;
-const _kLineTouch = ServerCardSizes.rowTouch + 2.0;
 
 /// Approximate height of [ServerGroupHeading] for first and subsequent groups.
 const _kFirstGroupHeading = 24.0;

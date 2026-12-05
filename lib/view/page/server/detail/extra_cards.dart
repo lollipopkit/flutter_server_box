@@ -10,9 +10,11 @@ extension on _ServerDetailPageState {
     required String cardKey,
     required IconData icon,
     required String title,
+    String? meta,
     Widget? mark,
     ({String text, ReadoutVerdict tone})? verdict,
     ({String value, String note})? headline,
+    Widget? header,
     List<Widget> rows = const [],
     List<Widget> extra = const [],
     String footer = '',
@@ -22,9 +24,12 @@ extension on _ServerDetailPageState {
     return ServerDetailReadoutCard(
       icon: icon,
       title: title,
+      meta: meta,
+      style: _layoutStyle,
       mark: mark,
       verdict: verdict,
       headline: headline,
+      header: header,
       rows: rows,
       extra: extra,
       footer: footer,
@@ -32,6 +37,7 @@ extension on _ServerDetailPageState {
       expanded:
           ServerDetailReadoutCard.expandable(
             onTap: onTap,
+            header: header,
             rows: rows,
             extra: extra,
           ) &&
@@ -71,7 +77,12 @@ extension on _ServerDetailPageState {
       headline: (value: l10n.unavailable, note: err.split('\n').first),
       extra: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(17, 0, 17, 7),
+          padding: EdgeInsets.fromLTRB(
+            _layoutStyle == StatusLayoutStyle.crisp ? 4 : 17,
+            0,
+            _layoutStyle == StatusLayoutStyle.crisp ? 4 : 17,
+            7,
+          ),
           child: SelectableText(
             err,
             style: UIs.text12Grey.copyWith(fontFamily: 'monospace'),
@@ -102,57 +113,313 @@ extension on _ServerDetailPageState {
     );
   }
 
-  /// The cards, not the load: what a GPU is doing is the row above, and what
-  /// is left is a table — the memory each card has left, its clock and fans,
-  /// and the processes holding that memory.
+  static List<({Disk disk, int depth})> _flattenDisks(
+    List<Disk> disks, [
+    int depth = 0,
+  ]) {
+    final sorted = [...disks]
+      ..sort((a, b) => b.usedPercent.compareTo(a.usedPercent));
+    return [
+      for (final d in sorted) ...[
+        (disk: d, depth: depth),
+        if (d.children.isNotEmpty) ..._flattenDisks(d.children, depth + 1),
+      ],
+    ];
+  }
+
+  /// Unified Storage & S.M.A.R.T. card combining per-mount usage/IO bars with
+  /// the 5-column drive health table (mirroring the Bento/Crisp redesign).
+  Widget? _buildStorageAndSmart(ServerState srv) {
+    final ss = srv.status;
+    final flat = ss.disk.isEmpty ? const <({Disk disk, int depth})>[] : _flattenDisks(ss.disk);
+    final smartEnabled = !_cardsOff.contains(ServerDetailCards.smart.name);
+    final smarts = smartEnabled ? ss.diskSmart : const <DiskSmart>[];
+    final smartErr = smartEnabled && smarts.isEmpty ? ss.sectionErrs['smart'] : null;
+    final blocks = ss.blockDevices;
+
+    if (flat.isEmpty && smarts.isEmpty && blocks.isEmpty) {
+      if (smartErr != null) {
+        return _buildFailedCard(
+          cardKey: 'smart',
+          icon: ServerDetailCards.smart.icon,
+          title: l10n.diskHealth,
+          err: smartErr,
+        );
+      }
+      return null;
+    }
+
+    // Only SMART present (e.g. hosts without df output or SMART-only fixtures):
+    // keep the dedicated Disk Health card with its verdict & sorted rows.
+    if (flat.isEmpty && smarts.isNotEmpty) {
+      return _buildDiskSmart(srv);
+    }
+
+    final sortedSmarts = smarts.isEmpty
+        ? const <DiskSmart>[]
+        : ([...smarts]..sort((a, b) => _smartRank(a).compareTo(_smartRank(b))));
+    final hasSmart = sortedSmarts.isNotEmpty;
+    final title = hasSmart || (smartEnabled && blocks.isNotEmpty)
+        ? 'Storage & S.M.A.R.T.'
+        : l10n.filesystems;
+    final meta = [
+      if (flat.isNotEmpty) '${flat.length} mounts',
+      if (hasSmart)
+        '${sortedSmarts.length} drives'
+      else if (blocks.isNotEmpty)
+        '${blocks.length} drives',
+    ].join(' · ');
+    final smartVerdict = hasSmart ? _smartVerdict(sortedSmarts) : null;
+    final showSmartVerdict =
+        smartVerdict != null && smartVerdict.tone != ReadoutVerdict.ok;
+
+    void openBlockDevicesSheet() => _showClosableDetailDialog(
+      title: l10n.blockDevices,
+      child: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final device in blocks)
+                ServerDetailBlockDeviceItem(device: device),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    return _buildReadoutCard(
+      cardKey: 'storage',
+      icon: Icons.storage_outlined,
+      title: title,
+      meta: meta,
+      verdict: showSmartVerdict ? smartVerdict : null,
+      rows: [
+        for (final entry in flat)
+          DetailMountRow(
+            disk: entry.disk,
+            status: ss,
+            style: _layoutStyle,
+            depth: entry.depth,
+          ),
+      ],
+      extra: [
+        if (hasSmart)
+          DetailSmartTable(
+            smarts: sortedSmarts,
+            style: _layoutStyle,
+            onTapSmart: _onTapDiskSmartItem,
+          )
+        else if (blocks.isNotEmpty)
+          DetailBlockDevicesTable(
+            devices: blocks,
+            style: _layoutStyle,
+            onTap: openBlockDevicesSheet,
+          ),
+        if (smartErr != null)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              _layoutStyle == StatusLayoutStyle.crisp ? 4 : 16,
+              4,
+              _layoutStyle == StatusLayoutStyle.crisp ? 4 : 16,
+              6,
+            ),
+            child: Text(
+              '${l10n.diskHealth}: ${smartErr.split('\n').first}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: UIs.text11Grey,
+            ),
+          ),
+        if (hasSmart && blocks.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              _layoutStyle == StatusLayoutStyle.crisp ? 4 : 16,
+              2,
+              _layoutStyle == StatusLayoutStyle.crisp ? 4 : 16,
+              4,
+            ),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: openBlockDevicesSheet,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 3,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.account_tree_outlined,
+                        size: 13.5,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        '${l10n.blockDevices} (${blocks.length})',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+      initiallyExpanded: _getInitExpand(flat.length, 6),
+    );
+  }
+
+  static bool _isEphemeralIface(String name) =>
+      name.startsWith('tap') ||
+      name.startsWith('veth') ||
+      name.startsWith('fwbr') ||
+      name.startsWith('fwpr') ||
+      name.startsWith('fwln');
+
+  static String _fmtLinkSpeed(int mbps) {
+    if (mbps >= 1000) {
+      final gbps = mbps / 1000;
+      return gbps == gbps.roundToDouble()
+          ? '${gbps.round()}GbE'
+          : '${gbps.toStringAsFixed(1)}GbE';
+    }
+    return '${mbps}M';
+  }
+
+  static final _numberedBridgeRe = RegExp(r'^br\d+$');
+
+  static String _ifaceLinkBadge(String name, bool isReal, int? speedMbps) {
+    if (name.startsWith('tailscale') || name.startsWith('wg')) return 'WG';
+    if (name.startsWith('tap') ||
+        name.startsWith('veth') ||
+        name.startsWith('fwpr') ||
+        name.startsWith('fwln') ||
+        name.startsWith('vnet') ||
+        name.startsWith('vif')) {
+      return 'VM';
+    }
+    if (name.startsWith('vmbr') ||
+        name.startsWith('docker') ||
+        name.startsWith('br-') ||
+        _numberedBridgeRe.hasMatch(name) ||
+        name.startsWith('virbr') ||
+        name.startsWith('fwbr') ||
+        name.startsWith('cni') ||
+        name.startsWith('podman')) {
+      return 'Bridge';
+    }
+    if (speedMbps != null && speedMbps > 0) return _fmtLinkSpeed(speedMbps);
+    if (name.startsWith('bond')) return 'Bond';
+    if (name.startsWith('wl')) return 'Wi-Fi';
+    if (name.startsWith('nic') || name.startsWith('en') || name.startsWith('eth')) {
+      return 'NIC';
+    }
+    return isReal ? 'NIC' : 'Virt';
+  }
+
+  /// Per-interface network rates, cumulative traffic, and TCP status pills.
+  Widget? _buildNetInterfaces(ServerState srv) {
+    final ss = srv.status;
+    final ns = ss.netSpeed;
+    if (ns.ifaces.isEmpty) return null;
+    final realSet = ns.realIfaces.toSet();
+    final ifaces = [...ns.ifaces]
+      ..sort((a, b) {
+        final sa =
+            (ns.speedInBytesOf(device: a) ?? 0) +
+            (ns.speedOutBytesOf(device: a) ?? 0);
+        final sb =
+            (ns.speedInBytesOf(device: b) ?? 0) +
+            (ns.speedOutBytesOf(device: b) ?? 0);
+        final ta =
+            (ns.sizeInBytesOf(device: a) ?? BigInt.zero) +
+            (ns.sizeOutBytesOf(device: a) ?? BigInt.zero);
+        final tb =
+            (ns.sizeInBytesOf(device: b) ?? BigInt.zero) +
+            (ns.sizeOutBytesOf(device: b) ?? BigInt.zero);
+        // Active interfaces (with traffic or live rate) always rank ahead of
+        // unused 0 B interfaces (e.g. disconnected Wi-Fi adapters).
+        final activeA = (sa > 0 || ta > BigInt.zero) ? 0 : 1;
+        final activeB = (sb > 0 || tb > BigInt.zero) ? 0 : 1;
+        if (activeA != activeB) return activeA.compareTo(activeB);
+        // Keep physical/primary/bridge/VPN interfaces ahead of ephemeral VM
+        // tap/veth/firewall ports so the first rows are always the host NICs.
+        final ea = _isEphemeralIface(a) ? 1 : 0;
+        final eb = _isEphemeralIface(b) ? 1 : 0;
+        if (ea != eb) return ea.compareTo(eb);
+        final ra = realSet.contains(a) ? 0 : 1;
+        final rb = realSet.contains(b) ? 0 : 1;
+        if (ra != rb) return ra.compareTo(rb);
+        final bySpeed = sb.compareTo(sa);
+        if (bySpeed != 0) return bySpeed;
+        return tb.compareTo(ta);
+      });
+
+    return _buildReadoutCard(
+      cardKey: 'net_ifaces',
+      icon: Icons.lan_outlined,
+      title: 'Network Interfaces & TCP',
+      meta: '${ifaces.length} interfaces',
+      header: DetailNetTableHeader(style: _layoutStyle),
+      rows: [
+        for (final (i, dev) in ifaces.indexed)
+          DetailIfaceRow(
+            name: dev,
+            subtitle: ss.ifaceAddrs[dev],
+            linkType: _ifaceLinkBadge(
+              dev,
+              realSet.contains(dev),
+              ss.ifaceSpeeds[dev],
+            ),
+            speedIn: ns.speedIn(device: dev),
+            speedOut: ns.speedOut(device: dev),
+            sizeIn: ns.sizeIn(device: dev),
+            sizeOut: ns.sizeOut(device: dev),
+            showDivider: i > 0,
+            style: _layoutStyle,
+          ),
+      ],
+      extra: [
+        if (ss.tcpStates.isNotEmpty || ss.tcp.maxConn > 0)
+          DetailTcpPillBar(
+            tcp: ss.tcp,
+            tcpStates: ss.tcpStates,
+            style: _layoutStyle,
+          ),
+      ],
+      initiallyExpanded: _getInitExpand(ifaces.length, 6),
+    );
+  }
+
+  /// GPU accelerators card with rich hardware stats, VRAM bars, and inline
+  /// process lists.
   Widget? _buildGpuView(ServerState srv) {
     final gpus = srv.status.gpus;
     if (gpus.isEmpty) return null;
-    final mem = busiestGpu(srv.status)?.memory;
-    final processes = [for (final gpu in gpus) ...?gpu.memory?.processes];
 
     return _buildReadoutCard(
       cardKey: 'gpu',
       icon: ServerDetailCards.gpu.icon,
       title: 'GPU',
-      headline: mem == null
-          ? null
-          : (
-              value: '${mem.used} ${mem.unit}',
-              note: [
-                l10n.ofFmt('${mem.total} ${mem.unit}'),
-                if (processes.isNotEmpty) l10n.processesFmt(processes.length),
-              ].join(' · '),
-            ),
+      verdict: (text: '${gpus.length} active', tone: ReadoutVerdict.ok),
       rows: gpus.map(_buildGpuItem).toList(),
-      footer: readoutCountNote(
-        gpus.length,
-        l10n.unitGpus,
-        full: _cardsFull.contains('gpu'),
-      ),
-      initiallyExpanded: _getInitExpand(gpus.length, 3),
+      initiallyExpanded: _getInitExpand(gpus.length, 4),
     );
   }
 
   Widget _buildGpuItem(GpuItem item) {
-    final mem = item.memory;
-    final details = [
-      ?item.power,
-      if (item.fanSpeed != null)
-        '${l10n.fan} ${item.fanSpeed}${item.vendor == 'nvidia' ? '%' : ' RPM'}',
-      if (item.clockSpeed != null) '${item.clockSpeed} MHz',
-      if (mem != null) '${mem.used} / ${mem.total} ${mem.unit}',
-    ];
-    return ServerDetailReadoutRow(
-      k: '${item.name} · ${item.id}',
-      sub: details.isEmpty ? null : details.join(' · '),
-      v: [
-        if (item.utilization case final util?) ReadingFmt.pct(util),
-        if (item.temperature case final t?) ReadingFmt.temp(t.toDouble()),
-      ].join(' · '),
-      // Every card, not only the ones holding a process: the row is one line
-      // of a card that has a dozen readings, and which of them fit there is
-      // not a reason to make some cards openable and others dead.
+    return DetailGpuRichRow(
+      item: item,
+      style: _layoutStyle,
       onTap: () => _onTapGpuItem(item),
     );
   }
@@ -345,6 +612,7 @@ extension on _ServerDetailPageState {
         if (smart.temperature case final t?) ReadingFmt.temp(t),
       ].join(' · '),
       dot: _smartTone(smart).color(Theme.of(context).colorScheme),
+      style: _layoutStyle,
       // Nothing to open for a device with no attributes, and a chevron that
       // opens an empty sheet is worse than no chevron.
       onTap: applicable ? () => _onTapDiskSmartItem(smart) : null,
@@ -478,45 +746,144 @@ extension on _ServerDetailPageState {
         if (battery.cycle case final cycle?) '${l10n.cycle} $cycle',
       ].join(' · '),
       v: ReadingFmt.pct(battery.percent?.toDouble()),
+      style: _layoutStyle,
     );
   }
 
-  /// What `sensors` reports, which is a table and stays one: a summary line
-  /// per chip, and the readings behind it on tap.
-  Widget? _buildSensors(ServerState srv) {
+  /// What `sensors` (and thermal probes) report, rendered as a multi-column
+  /// thermal & fan grid in both Bento and Crisp styles.
+  ({Widget card, bool inlinedWebApps})? _buildSensorsWithServices(
+    ServerState srv,
+  ) {
     final ss = srv.status;
-    if (ss.sensors.isEmpty) {
+    final hasSensors = ss.sensors.isNotEmpty;
+    final hasTemps = ss.temps.devices.isNotEmpty;
+    if (!hasSensors && !hasTemps) {
       if (ss.sectionErrs['sensors'] case final err?) {
-        return _buildFailedCard(
-          cardKey: 'sensor',
-          icon: Icons.thermostat,
-          title: libL10n.sensors,
-          err: err,
+        return (
+          card: _buildFailedCard(
+            cardKey: 'sensor',
+            icon: Icons.thermostat,
+            title: libL10n.sensors,
+            err: err,
+          ),
+          inlinedWebApps: false,
         );
       }
       return null;
     }
 
-    return _buildReadoutCard(
-      cardKey: 'sensor',
-      icon: Icons.thermostat,
-      title: libL10n.sensors,
-      rows: ss.sensors.map(_buildSensorItem).toList(),
-      footer: readoutCountNote(
-        ss.sensors.length,
-        l10n.unitSensors,
-        full: _cardsFull.contains('sensor'),
-      ),
-      initiallyExpanded: _getInitExpand(ss.sensors.length, 2),
-    );
-  }
+    final count = hasSensors ? ss.sensors.length : ss.temps.devices.length;
+    final webAppState = !_cardsOff.contains(ServerDetailCards.webApps.name)
+        ? ref.watch(webAppsProvider(srv.spi.id))
+        : null;
+    final apps = webAppState?.error == null ? webAppState?.apps : null;
+    final inlineApps = apps != null && apps.isNotEmpty;
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final scheme = Theme.of(context).colorScheme;
+    final isCrisp = _layoutStyle == StatusLayoutStyle.crisp;
 
-  Widget _buildSensorItem(SensorItem srv) {
-    return ServerDetailReadoutRow(
-      k: srv.device,
-      sub: srv.summary,
-      v: srv.adapter.raw,
-      onTap: srv.summary == null ? null : () => _onTapSensorItem(srv),
+    return (
+      card: _buildReadoutCard(
+        cardKey: 'sensor',
+        icon: Icons.thermostat,
+        title: 'Thermal & Fan Sensors',
+        meta: '$count probes',
+        extra: [
+          DetailSensorsGrid(
+            temps: {
+              for (final d in ss.temps.devices) d: ?ss.temps.get(d),
+            },
+            sensors: ss.sensors,
+            style: _layoutStyle,
+            onTapSensor: _onTapSensorItem,
+          ),
+          if (inlineApps)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                isCrisp ? 4 : 16,
+                4,
+                isCrisp ? 4 : 16,
+                8,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(l10n.webApps, style: UIs.text11Grey),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final app in apps)
+                        () {
+                          final status = webAppStatus(app);
+                          final dotColor = status.$2.color(scheme);
+                          final tip = [
+                            status.$1,
+                            if (app.failing.isNotEmpty) app.failing.join(', '),
+                          ].join(' · ');
+                          final chip = InkWell(
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: app.proxy
+                                ? () => openWebApp(ref, srv.spi.id, app.id)
+                                : null,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: scheme.onSurface.withValues(
+                                  alpha: app.proxy ? 0.05 : 0.025,
+                                ),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: scheme.outlineVariant.withValues(
+                                    alpha: 0.3,
+                                  ),
+                                  width: 0.7,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: dotColor,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    app.titleIn(locale),
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                      color: scheme.onSurface.withValues(
+                                        alpha: app.proxy ? 0.88 : 0.55,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                          return tip.isEmpty
+                              ? chip
+                              : Tooltip(message: tip, child: chip);
+                        }(),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
+        initiallyExpanded: inlineApps ? true : _getInitExpand(count, 6),
+      ),
+      inlinedWebApps: inlineApps,
     );
   }
 
@@ -538,18 +905,71 @@ extension on _ServerDetailPageState {
   Widget? _buildPve(ServerState srv) {
     // One primary-key lookup; the row is not part of `Spi`.
     if (Stores.pve.fetch(srv.spi.id) == null) return null;
-    // Nothing is read here: the guests are the Virtualization tab's, and this
-    // card is the way to them rather than a summary of what they will say.
-    // The host is asked for before the tab, so a tab built by the switch finds
-    // the request already waiting.
+    void openVirt() {
+      ref.read(virtHostRequestProvider.notifier).go(srv.spi.id);
+      ref.read(homeTabRequestProvider.notifier).go(AppTab.virt);
+    }
+
+    final canQueryVirt =
+        srv.client != null ||
+        srv.spi.monitorOn != null ||
+        srv.spi.local ||
+        _virtSubscribed.contains(srv.spi.id);
+    if (!canQueryVirt) {
+      return _buildReadoutCard(
+        cardKey: 'pve',
+        icon: FontAwesome.server_solid,
+        title: 'PVE',
+        onTap: openVirt,
+      );
+    }
+    _virtSubscribed.add(srv.spi.id);
+
+    final virt = ref.watch(virtHostProvider(srv.spi.id));
+    final guests = [
+      for (final g in virt.guests)
+        if (!g.template) g,
+    ]..sort((a, b) {
+        final ra = a.state == VirtGuestState.running ? 0 : 1;
+        final rb = b.state == VirtGuestState.running ? 0 : 1;
+        if (ra != rb) return ra.compareTo(rb);
+        return (a.vmid ?? 0).compareTo(b.vmid ?? 0);
+      });
+
+    if (guests.isEmpty) {
+      return _buildReadoutCard(
+        cardKey: 'pve',
+        icon: FontAwesome.server_solid,
+        title: 'PVE',
+        onTap: openVirt,
+      );
+    }
+
+    final running = guests
+        .where((g) => g.state == VirtGuestState.running)
+        .length;
     return _buildReadoutCard(
       cardKey: 'pve',
       icon: FontAwesome.server_solid,
       title: 'PVE',
-      onTap: () {
-        ref.read(virtHostRequestProvider.notifier).go(srv.spi.id);
-        ref.read(homeTabRequestProvider.notifier).go(AppTab.virt);
-      },
+      meta: '${guests.length} guests',
+      verdict: (
+        text: '$running running',
+        tone: running > 0 ? ReadoutVerdict.ok : ReadoutVerdict.idle,
+      ),
+      extra: [
+        DetailPveGuestsTable(
+          guests: guests,
+          statsOf: virt.statsOf,
+          style: _layoutStyle,
+          onTapGuest: (_) => openVirt(),
+        ),
+      ],
+      footer: guests.length > 8
+          ? l10n.shownOfFmt(8, guests.length, 'guests')
+          : '',
+      onTap: openVirt,
+      initiallyExpanded: true,
     );
   }
 
@@ -579,6 +999,7 @@ extension on _ServerDetailPageState {
     return ServerDetailReadoutRow(
       k: cmd.key,
       v: lines.first,
+      style: _layoutStyle,
       onTap: lines.length > 1 ? () => _onTapCustomItem(cmd) : null,
     );
   }

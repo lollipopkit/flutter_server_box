@@ -105,6 +105,20 @@ void _applyCpu(ServerStatus ss, MonitorMetrics m) {
     ss.cpu.brand.clear();
     ss.cpu.brand[brand] = percents.length;
   }
+  if (m.cpuFreqMhz case final mhz? when mhz.isFinite && mhz > 0) {
+    ss.cpuFreqMhz = mhz;
+  }
+  if (m.topProcs case final procs?) {
+    ss.topProcs = [
+      for (final p in procs)
+        TopProcessEntry(
+          pid: p.pid,
+          command: p.command,
+          cpuPercent: p.cpuPercent,
+          memPercent: p.memPercent,
+        ),
+    ];
+  }
 }
 
 /// One reading per core, or null when this sample says nothing usable.
@@ -281,8 +295,22 @@ void _applyGpus(ServerStatus ss, MonitorMetrics m) {
 
 void _applyConn(ServerStatus ss, MonitorMetrics m) {
   final conn = m.conn;
-  if (conn == null) return;
-  ss.tcp = Conn(maxConn: conn.maxConn, fail: conn.fail);
+  if (conn != null) {
+    ss.tcp = Conn(maxConn: conn.maxConn, fail: conn.fail);
+  }
+  if (m.tcpStates case final states?) {
+    final parsed = <({String state, int count})>[];
+    for (final pair in states) {
+      if (pair.length < 2) continue;
+      final state = pair[0]?.toString();
+      final raw = pair[1];
+      final count = raw is num ? raw.toInt() : int.tryParse('$raw');
+      if (state != null && state.isNotEmpty && count != null && count > 0) {
+        parsed.add((state: state, count: count));
+      }
+    }
+    ss.tcpStates = parsed;
+  }
 }
 
 void _applyMore(ServerStatus ss, MonitorMetrics m) {
@@ -307,6 +335,35 @@ void _applyMore(ServerStatus ss, MonitorMetrics m) {
   // no addresses look exactly alike here, and one of them is a reason to keep
   // what the last extended cycle reported.
   if (m.ips.isNotEmpty) ss.ips = m.ips;
+  if (m.ifaceAddrs.isNotEmpty) {
+    ss.ifaceAddrs = {
+      for (final pair in m.ifaceAddrs)
+        if (pair.length >= 2 && pair[0].isNotEmpty && pair[1].isNotEmpty)
+          pair[0]: pair[1],
+    };
+  }
+  if (m.ifaceSpeeds case final rawSpeeds?) {
+    final speeds = <String, int>{};
+    for (final pair in rawSpeeds) {
+      if (pair.length < 2) continue;
+      final iface = pair[0]?.toString();
+      final raw = pair[1];
+      final mbps = raw is num ? raw.toInt() : int.tryParse('$raw');
+      if (iface != null && iface.isNotEmpty && mbps != null && mbps > 0) {
+        speeds[iface] = mbps;
+      }
+    }
+    ss.ifaceSpeeds = speeds;
+  }
+  if (m.loadAvg case final load? when load.length == 3) {
+    ss.loadAvg = load.toList(growable: false);
+  }
+  if (m.kernel case final k? when k.isNotEmpty) {
+    ss.kernel = k;
+  }
+  if (m.arch case final a? when a.isNotEmpty) {
+    ss.arch = a;
+  }
   if (m.serverName.isNotEmpty) {
     ss.more[StatusCmdType.host] = m.serverName;
   }

@@ -51,6 +51,9 @@ String bmcErrorText(Object e) => switch (e) {
   _ => '$e',
 };
 
+bool bmcIntentIsDestructive(PowerIntent intent) =>
+    intent == PowerIntent.forceOff || intent == PowerIntent.powerCycle;
+
 String bmcIntentText(PowerIntent intent) => switch (intent) {
   PowerIntent.on_ => l10n.bmcPowerOnAction,
   PowerIntent.gracefulShutdown => l10n.bmcShutdown,
@@ -166,34 +169,57 @@ bool toastBmcPowerResult(BmcPowerResult result, {String? confirmedText}) {
   }
 }
 
-/// Asks for confirmation before sending Power On to [target], runs [run], and
+/// Asks for confirmation before sending [intent] to [target], runs [run], and
 /// surfaces the outcome via toast.
 ///
 /// Captures [target]'s address and certificate pin before opening the sheet and
 /// aborts without sending if either changed while the confirmation was open.
-Future<void> confirmAndRunBmcPowerOn({
+Future<void> confirmAndRunBmcPower({
   required BuildContext context,
   required WidgetRef ref,
   required BmcTarget target,
+  required PowerIntent intent,
+  required String resetType,
+  bool Function()? verifyLive,
   required Future<BmcPowerResult> Function() run,
 }) async {
   final expectedAddr = target.addr.trim();
   final expectedCert = target.certSha256;
+  final destructive = bmcIntentIsDestructive(intent);
   final ok = await context.showSheet<bool>(
-    title: l10n.bmcPowerOnAction,
-    child: Text(l10n.bmcPowerConfirm(target.name, 'On')),
-    actions: Btnx.cancelOk,
+    title: bmcIntentText(intent),
+    child: Text(l10n.bmcPowerConfirm(target.name, resetType)),
+    actions: destructive ? Btnx.cancelRedOk : Btnx.cancelOk,
   );
   if (ok != true || !context.mounted) return;
   final current = ref.read(bmcTargetsProvider).targets[target.id];
   if (current == null ||
       current.addr.trim() != expectedAddr ||
-      current.certSha256 != expectedCert) {
+      current.certSha256 != expectedCert ||
+      (verifyLive != null && !verifyLive())) {
     Toast.error(libL10n.fail, body: l10n.bmcStaleWrite);
     return;
   }
   toastBmcPowerResult(await run());
 }
+
+/// Convenience wrapper for quick Power On confirmation.
+Future<void> confirmAndRunBmcPowerOn({
+  required BuildContext context,
+  required WidgetRef ref,
+  required BmcTarget target,
+  String resetType = 'On',
+  bool Function()? verifyLive,
+  required Future<BmcPowerResult> Function() run,
+}) => confirmAndRunBmcPower(
+  context: context,
+  ref: ref,
+  target: target,
+  intent: PowerIntent.on_,
+  resetType: resetType,
+  verifyLive: verifyLive,
+  run: run,
+);
 
 extension BmcRun on BuildContext {
   /// Runs one change behind a loading sheet and says how it went. Bounded by

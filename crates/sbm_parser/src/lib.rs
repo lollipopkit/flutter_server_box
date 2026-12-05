@@ -139,6 +139,30 @@ pub struct ServerStatus {
     pub amd: Vec<AmdSmiItem>,
     pub gpus: Vec<GpuItem>,
     pub disk_smart: Vec<DiskSmart>,
+    /// 1m / 5m / 15m load averages.
+    #[serde(default)]
+    pub load_avg: Option<[f64; 3]>,
+    /// Average CPU clock frequency in MHz.
+    #[serde(default)]
+    pub cpu_freq_mhz: Option<f64>,
+    /// Kernel release string (e.g. `6.8.0-51-generic`).
+    #[serde(default)]
+    pub kernel: Option<String>,
+    /// Machine hardware architecture (e.g. `x86_64`, `aarch64`).
+    #[serde(default)]
+    pub arch: Option<String>,
+    /// Top CPU-consuming processes (up to 5).
+    #[serde(default)]
+    pub top_procs: Vec<TopProcess>,
+    /// TCP socket counts by state (`ESTAB`, `LISTEN`, `TIME_WAIT`, `CLOSE_WAIT`, ...).
+    #[serde(default)]
+    pub tcp_states: Vec<(String, u64)>,
+    /// Interface name → primary IP/CIDR address.
+    #[serde(default)]
+    pub iface_addrs: Vec<(String, String)>,
+    /// Interface name → physical link speed in Mbps (Linux sysfs).
+    #[serde(default)]
+    pub iface_speeds: Vec<(String, u64)>,
 }
 
 /// Options that affect status parsing.
@@ -171,12 +195,17 @@ pub fn parse_status_opts(
     let mut gpus = gpu::linux_drm_from_output(get(commands::GPU));
     gpus.extend(gpu::nvidia_as_gpu(&nvidia));
     gpus.extend(gpu::amd_as_gpu(&amd));
+    let (kernel, arch) = common::parse_kernel_arch(get(commands::SYS));
     let mut status = ServerStatus {
         uptime: common::parse_uptime(get(commands::UPTIME)),
+        load_avg: common::parse_load_avg(get(commands::UPTIME)),
         host: common::parse_hostname(get(commands::HOST)),
         // Cross-platform, like `host`: three different commands produce it,
         // and one tolerant parser reads all three.
         ips: common::parse_ips(get(commands::IP)),
+        iface_addrs: common::parse_iface_addrs(get(commands::IP)),
+        kernel,
+        arch,
         nvidia,
         amd,
         gpus,
@@ -186,19 +215,23 @@ pub fn parse_status_opts(
     match system {
         SystemType::Linux => {
             status.cpu = linux::parse_cpu(get(commands::CPU));
+            status.top_procs = common::parse_top_procs(get(commands::CPU));
             status.cpu_brand = linux::parse_cpu_brand(get(commands::CPU_BRAND));
+            status.cpu_freq_mhz = linux::parse_cpu_freq_mhz(get(commands::CPU_BRAND));
             status.mem = linux::parse_mem(get(commands::MEM));
             status.swap = linux::parse_swap(get(commands::MEM));
             status.swap_areas = linux::parse_swap_areas(get(commands::MEM));
             status.disks = linux::parse_disk(get(commands::DISK));
             status.block_devices = linux::parse_block_devices(get(commands::DISK));
             status.net = linux::parse_net(get(commands::NET));
+            status.iface_speeds = common::parse_iface_speeds(get(commands::NET));
             status.temps = linux::parse_temps(
                 get(commands::TEMP_TYPE),
                 get(commands::TEMP_VAL),
                 opts.temp_divisor,
             );
             status.conn = linux::parse_conn(get(commands::CONN));
+            status.tcp_states = common::parse_tcp_states(get(commands::CONN));
             status.sys = common::parse_sys_version(get(commands::SYS));
             status.os_id = common::parse_os_id(get(commands::SYS));
             status.os_id_like = common::parse_os_id_like(get(commands::SYS));
@@ -210,7 +243,9 @@ pub fn parse_status_opts(
         }
         SystemType::Bsd => {
             status.cpu = bsd::parse_cpu(get(commands::CPU));
+            status.top_procs = common::parse_top_procs(get(commands::CPU));
             status.cpu_brand = bsd::parse_cpu_brand(get(commands::CPU_BRAND));
+            status.cpu_freq_mhz = bsd::parse_cpu_freq_mhz(get(commands::CPU_BRAND));
             status.mem = bsd::parse_mem(get(commands::MEM));
             status.disks = bsd::parse_disk(get(commands::DISK));
             status.net = bsd::parse_net(get(commands::NET));

@@ -66,7 +66,16 @@ Future<ServerStatus> getStatus(ServerStatusUpdateReq req) async {
   _apply(ss, 'net', () => _applyNet(ss, status, time));
   _apply(ss, 'temps', () => _applyTemps(ss, status));
   _apply(ss, 'conn', () => _applyConn(ss, status));
-  _apply(ss, 'more', () => _applyMore(ss, status));
+  _apply(
+    ss,
+    'more',
+    () => _applyMore(
+      ss,
+      status,
+      hasLinkSpeeds:
+          req.parsedOutput['net']?.contains('__SBM_LINK_SPEED__') ?? false,
+    ),
+  );
   _apply(ss, 'diskio', () => _applyDiskIO(ss, status, req.system, time));
   _apply(ss, 'battery', () => _applyBatteries(ss, status));
   _apply(ss, 'sensors', () => _applySensors(ss, status));
@@ -246,11 +255,12 @@ ServerStatus _createWorkingStatus(ServerStatus source, SystemType system) {
   // read.
   ..osId = source.osId
   ..osIdLike = source.osIdLike
-  // Same reason, and it was missing: `_applyMore` writes `ips` only when the
-  // response carried some, so without this a poll whose extended output did
-  // not arrive cleared the addresses — and the server dropped off the globe
-  // back into the unplaced strip until another extended cycle came round.
-  ..ips = source.ips;
+  ..ips = source.ips
+  ..kernel = source.kernel
+  ..arch = source.arch
+  ..cpuFreqMhz = source.cpuFreqMhz
+  ..ifaceAddrs = source.ifaceAddrs
+  ..ifaceSpeeds = source.ifaceSpeeds;
 }
 
 SingleCpuCore _core(ffi.CpuCore c) => SingleCpuCore(
@@ -291,6 +301,20 @@ void _applyCpu(ServerStatus ss, ffi.StatusReport status, SystemType system) {
     for (final (name, count) in status.cpuBrand) {
       ss.cpu.brand[name] = count;
     }
+  }
+  if (status.cpuFreqMhz case final mhz? when mhz.isFinite && mhz > 0) {
+    ss.cpuFreqMhz = mhz;
+  }
+  if (status.topProcs.isNotEmpty) {
+    ss.topProcs = [
+      for (final p in status.topProcs)
+        TopProcessEntry(
+          pid: p.pid,
+          command: p.command,
+          cpuPercent: p.cpuPercent,
+          memPercent: p.memPercent,
+        ),
+    ];
   }
 }
 
@@ -402,7 +426,11 @@ void _applyConn(ServerStatus ss, ffi.StatusReport status) {
   ss.tcp = Conn(maxConn: conn.maxConn, fail: conn.fail);
 }
 
-void _applyMore(ServerStatus ss, ffi.StatusReport status) {
+void _applyMore(
+  ServerStatus ss,
+  ffi.StatusReport status, {
+  bool hasLinkSpeeds = false,
+}) {
   final sys = status.sys;
   if (sys != null && sys.isNotEmpty) {
     ss.more[StatusCmdType.sys] = sys;
@@ -427,6 +455,31 @@ void _applyMore(ServerStatus ss, ffi.StatusReport status) {
   // on the extended cadence, so most polls carry no `ips` at all and clearing
   // would blank the globe's answer between two extended runs.
   if (status.ips.isNotEmpty) ss.ips = status.ips;
+  if (status.ifaceAddrs.isNotEmpty) {
+    ss.ifaceAddrs = {
+      for (final (iface, addr) in status.ifaceAddrs) iface: addr,
+    };
+  }
+  if (hasLinkSpeeds || status.ifaceSpeeds.isNotEmpty) {
+    ss.ifaceSpeeds = {
+      for (final (iface, mbps) in status.ifaceSpeeds) iface: mbps.toInt(),
+    };
+  }
+  if (status.loadAvg case final load? when load.length == 3) {
+    ss.loadAvg = load.toList(growable: false);
+  }
+  if (status.kernel case final k? when k.isNotEmpty) {
+    ss.kernel = k;
+  }
+  if (status.arch case final a? when a.isNotEmpty) {
+    ss.arch = a;
+  }
+  if (status.tcpStates.isNotEmpty) {
+    ss.tcpStates = [
+      for (final (state, count) in status.tcpStates)
+        (state: state, count: count.toInt()),
+    ];
+  }
 
   final host = status.host;
   if (host != null && !host.contains(ScriptConstants.scriptFile)) {

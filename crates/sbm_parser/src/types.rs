@@ -693,6 +693,16 @@ pub fn disk_total(disks: &[Disk], count_network: bool) -> DiskTotal {
     }
 }
 
+/// One high-CPU process snapshot (from `ps` or `sysinfo`), shown under the
+/// CPU Cores heatmap on the detail page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TopProcess {
+    pub pid: u32,
+    pub command: String,
+    pub cpu_percent: f64,
+    pub mem_percent: f64,
+}
+
 /// Temperature table in Celsius (Dart `Temperatures`)
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Temperatures(pub BTreeMap<String, f64>);

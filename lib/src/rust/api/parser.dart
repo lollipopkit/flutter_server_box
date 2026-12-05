@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `whole`
@@ -748,6 +749,14 @@ class StatusReport {
   final List<AmdSmiItem> amd;
   final List<GpuItem> gpus;
   final List<SmartReport> diskSmart;
+  final Float64List? loadAvg;
+  final double? cpuFreqMhz;
+  final String? kernel;
+  final String? arch;
+  final List<TopProcess> topProcs;
+  final List<(String, BigInt)> tcpStates;
+  final List<(String, String)> ifaceAddrs;
+  final List<(String, BigInt)> ifaceSpeeds;
 
   const StatusReport({
     required this.cpu,
@@ -775,6 +784,14 @@ class StatusReport {
     required this.amd,
     required this.gpus,
     required this.diskSmart,
+    this.loadAvg,
+    this.cpuFreqMhz,
+    this.kernel,
+    this.arch,
+    required this.topProcs,
+    required this.tcpStates,
+    required this.ifaceAddrs,
+    required this.ifaceSpeeds,
   });
 
   @override
@@ -803,7 +820,15 @@ class StatusReport {
       nvidia.hashCode ^
       amd.hashCode ^
       gpus.hashCode ^
-      diskSmart.hashCode;
+      diskSmart.hashCode ^
+      loadAvg.hashCode ^
+      cpuFreqMhz.hashCode ^
+      kernel.hashCode ^
+      arch.hashCode ^
+      topProcs.hashCode ^
+      tcpStates.hashCode ^
+      ifaceAddrs.hashCode ^
+      ifaceSpeeds.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -834,7 +859,15 @@ class StatusReport {
           nvidia == other.nvidia &&
           amd == other.amd &&
           gpus == other.gpus &&
-          diskSmart == other.diskSmart;
+          diskSmart == other.diskSmart &&
+          loadAvg == other.loadAvg &&
+          cpuFreqMhz == other.cpuFreqMhz &&
+          kernel == other.kernel &&
+          arch == other.arch &&
+          topProcs == other.topProcs &&
+          tcpStates == other.tcpStates &&
+          ifaceAddrs == other.ifaceAddrs &&
+          ifaceSpeeds == other.ifaceSpeeds;
 }
 
 class Swap {
@@ -899,4 +932,35 @@ enum SystemType {
   /// BSD family, including macOS
   bsd,
   windows,
+}
+
+class TopProcess {
+  final int pid;
+  final String command;
+  final double cpuPercent;
+  final double memPercent;
+
+  const TopProcess({
+    required this.pid,
+    required this.command,
+    required this.cpuPercent,
+    required this.memPercent,
+  });
+
+  @override
+  int get hashCode =>
+      pid.hashCode ^
+      command.hashCode ^
+      cpuPercent.hashCode ^
+      memPercent.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TopProcess &&
+          runtimeType == other.runtimeType &&
+          pid == other.pid &&
+          command == other.command &&
+          cpuPercent == other.cpuPercent &&
+          memPercent == other.memPercent;
 }

@@ -79,10 +79,44 @@ class MonitorMetrics {
   /// [sensors] and [diskSmart].
   final List<String> ips;
 
+  /// 1m / 5m / 15m load averages. Absent on agents predating this field.
+  final List<double>? loadAvg;
+
+  /// Average CPU clock frequency in MHz. Absent on agents predating this field.
+  final double? cpuFreqMhz;
+
+  /// Kernel release string (e.g. `6.8.0-51-generic`).
+  final String? kernel;
+
+  /// Hardware architecture (e.g. `x86_64`, `aarch64`).
+  final String? arch;
+
+  /// Top CPU-consuming processes (up to 5). Null on agents predating this field.
+  final List<MonitorTopProcess>? topProcs;
+
+  /// TCP socket counts grouped by state: `[["ESTAB", 248], ...]`. Null on
+  /// agents predating this field.
+  final List<List<dynamic>>? tcpStates;
+
+  /// Interface name → primary IP/CIDR pairs: `[["eth0", "10.0.0.2/24"], ...]`.
+  final List<List<String>> ifaceAddrs;
+
+  /// Interface name → physical link speed in Mbps: `[["eth0", 2500], ...]`.
+  /// Null on agents predating this field.
+  final List<List<dynamic>>? ifaceSpeeds;
+
   const MonitorMetrics({
     required this.timestamp,
     this.extendedUpdatedAt,
     this.ips = const [],
+    this.loadAvg,
+    this.cpuFreqMhz,
+    this.kernel,
+    this.arch,
+    this.topProcs,
+    this.tcpStates,
+    this.ifaceAddrs = const [],
+    this.ifaceSpeeds,
     required this.serverName,
     required this.cpuUsage,
     this.cpuCores = const [],
@@ -591,4 +625,24 @@ class MonitorHistoryTemp {
       _$MonitorHistoryTempFromJson(json);
 
   Map<String, dynamic> toJson() => _$MonitorHistoryTempToJson(this);
+}
+
+@JsonSerializable(fieldRename: FieldRename.snake)
+class MonitorTopProcess {
+  final int pid;
+  final String command;
+  final double cpuPercent;
+  final double memPercent;
+
+  const MonitorTopProcess({
+    required this.pid,
+    required this.command,
+    required this.cpuPercent,
+    required this.memPercent,
+  });
+
+  factory MonitorTopProcess.fromJson(Map<String, dynamic> json) =>
+      _$MonitorTopProcessFromJson(json);
+
+  Map<String, dynamic> toJson() => _$MonitorTopProcessToJson(this);
 }

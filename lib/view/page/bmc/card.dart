@@ -7,6 +7,7 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/provider/bmc/bmc.dart';
 import 'package:server_box/data/provider/bmc/summary.dart';
+import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/src/rust/api/bmc.dart';
@@ -16,14 +17,17 @@ import 'package:server_box/view/page/server/card/density.dart';
 import 'package:server_box/view/page/server/card/shared_hero.dart';
 import 'package:server_box/view/page/server/card/sizes.dart';
 import 'package:server_box/view/page/server/card/status_shell.dart';
+import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/metric_row.dart';
 import 'package:server_box/view/page/server/tab/element_flight.dart';
 
 /// Status-tab card for a standalone [BmcTarget], matching [ServerCard]'s three
-/// density modes (`cards`, `rows`, `grid`) and design tokens.
+/// density modes (`cards`, `rows`, `grid`) across Bento and Crisp styles.
 final class BmcCard extends ConsumerWidget {
   final BmcTarget target;
   final ServerListDensity density;
+  final StatusLayoutStyle? style;
+  final RowCardPosition rowPosition;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final bool? selected;
@@ -36,6 +40,8 @@ final class BmcCard extends ConsumerWidget {
     super.key,
     required this.target,
     required this.density,
+    this.style,
+    this.rowPosition = RowCardPosition.single,
     required this.onTap,
     this.onLongPress,
     this.selected,
@@ -47,16 +53,35 @@ final class BmcCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final layoutStyle = style ?? StatusLayoutPref.current;
     final summary = ref.watch(bmcSummaryProvider(target.id));
     final body = switch (density) {
-      ServerListDensity.rows => _buildRow(context, ref, summary),
-      ServerListDensity.grid => _buildGridTile(context, summary),
-      ServerListDensity.cards ||
-      ServerListDensity.auto => _buildCard(context, ref, summary),
+      ServerListDensity.rows => _buildRow(context, ref, summary, layoutStyle),
+      ServerListDensity.grid => _buildGridTile(
+        context,
+        ref,
+        summary,
+        layoutStyle,
+      ),
+      ServerListDensity.cards || ServerListDensity.auto => _buildCard(
+        context,
+        ref,
+        summary,
+        layoutStyle,
+      ),
     };
+    final accent = summary.failure != null
+        ? (summary.needsCertReview ? StatePalette.warn : StatePalette.failed)
+        : BmcCardBody.hasHealthAlert(summary)
+        ? (bmcHealthColor(summary.topology?.system?.health) ??
+              StatePalette.warn)
+        : null;
     return StatusDensityCard(
       density: density,
+      style: layoutStyle,
+      rowPosition: rowPosition,
       highlighted: highlighted,
+      leftAccentColor: accent,
       onTap: onTap,
       onLongPress: onLongPress,
       child: body,
@@ -117,14 +142,29 @@ final class BmcCard extends ConsumerWidget {
     if (s.failure != null) return null;
     if (!s.hasData && s.isBusy) return libL10n.loadingEllipsis;
     if (!s.hasData) return null;
-    if (s.powerState == PowerState.on_ && s.watts != null) {
-      final model = s.topology?.system?.model;
+    if (s.watts != null) {
+      final model = s.topology?.system?.model?.trim();
       if (model != null && model.isNotEmpty) return model;
+      return null;
     }
     return bmcPowerText(s.powerState);
   }
 
-  Widget _buildAction(BuildContext context, WidgetRef ref, BmcSummaryState s) {
+  String? _bentoSubtitle(BmcSummaryState s) {
+    if (s.failure != null) return null;
+    if (!s.hasData && s.isBusy) return libL10n.loadingEllipsis;
+    final model = s.topology?.system?.model?.trim();
+    if (model != null && model.isNotEmpty) return model;
+    if (s.hasData) return bmcPowerText(s.powerState);
+    return null;
+  }
+
+  Widget _buildAction(
+    BuildContext context,
+    WidgetRef ref,
+    BmcSummaryState s, {
+    bool allowPowerOn = true,
+  }) {
     final (Widget child, VoidCallback? onPressed, String? label) = switch (s) {
       BmcSummaryState(isBusy: true) || BmcSummaryState(isPowering: true) => (
         const SizedBox.square(dimension: 19, child: SizedLoading(19, padding: 2)),
@@ -140,7 +180,7 @@ final class BmcCard extends ConsumerWidget {
         () => unawaited(trustBmcTargetCert(context, ref, target)),
         l10n.bmcCert,
       ),
-      _ when _canQuickPowerOn(s) => (
+      _ when allowPowerOn && _canQuickPowerOn(s) => (
         const Icon(
           Icons.power_settings_new,
           size: 19,
@@ -165,8 +205,6 @@ final class BmcCard extends ConsumerWidget {
     );
   }
 
-  /// Renders the board mark icon with its status dot cutout, reused by both
-  /// [BmcCard] and the in-place overlay flight proxy.
   static Widget buildMarkBadge(
     BuildContext context, {
     required Color dotColor,
@@ -177,13 +215,26 @@ final class BmcCard extends ConsumerWidget {
     cutoutBg: cutoutBg,
   );
 
-  Widget _buildMark(BuildContext context, BmcSummaryState s) {
+  Widget _buildMark(
+    BuildContext context,
+    BmcSummaryState s,
+    StatusLayoutStyle layoutStyle,
+  ) {
     final scheme = Theme.of(context).colorScheme;
-    final mark = buildMarkBadge(
-      context,
-      dotColor: statusDotColor(s),
-      cutoutBg: highlighted ? scheme.secondaryContainer : cardColorOf(context),
-    );
+    final dotColor = statusDotColor(s);
+    final mark = layoutStyle == StatusLayoutStyle.bento
+        ? StatusBentoMark(
+            icon: const Icon(Icons.developer_board, size: 16),
+            dotColor: dotColor,
+            highlighted: highlighted,
+          )
+        : buildMarkBadge(
+            context,
+            dotColor: dotColor,
+            cutoutBg: highlighted
+                ? scheme.secondaryContainer
+                : cardColorOf(context),
+          );
     return IgnorePointer(
       ignoring: hideMark,
       child: Opacity(
@@ -201,29 +252,48 @@ final class BmcCard extends ConsumerWidget {
     );
   }
 
-  Widget _buildCard(BuildContext context, WidgetRef ref, BmcSummaryState s) {
+  Widget _buildCard(
+    BuildContext context,
+    WidgetRef ref,
+    BmcSummaryState s,
+    StatusLayoutStyle layoutStyle,
+  ) {
     final scheme = Theme.of(context).colorScheme;
     return StatusCardShell(
       name: target.name,
-      mark: _buildMark(context, s),
+      subtitle: _bentoSubtitle(s),
+      mark: _buildMark(context, s, layoutStyle),
+      dotColor: statusDotColor(s),
+      style: layoutStyle,
       selected: selected,
       rightText: _headerRightText(s),
       rightStyle: TextStyle(
-        fontSize: 12,
+        fontSize: 11,
         height: 1.2,
         color: s.hasData && s.powerState == PowerState.off
             ? Colors.grey
             : scheme.onSurfaceVariant,
         fontFeatures: kTabularFigures,
       ),
-      action: _buildAction(context, ref, s),
-      body: BmcCardBody.hasContent(s)
-          ? BmcCardBody(target: target, summary: s, selected: selected)
+      action: _buildAction(context, ref, s, allowPowerOn: false),
+      body: BmcCardBody.hasContent(s, style: layoutStyle)
+          ? BmcCardBody(
+              target: target,
+              summary: s,
+              style: layoutStyle,
+              highlighted: highlighted,
+              selected: selected,
+            )
           : null,
     );
   }
 
-  Widget _buildRow(BuildContext context, WidgetRef ref, BmcSummaryState s) {
+  Widget _buildRow(
+    BuildContext context,
+    WidgetRef ref,
+    BmcSummaryState s,
+    StatusLayoutStyle layoutStyle,
+  ) {
     final scheme = Theme.of(context).colorScheme;
     final (rightWord, rightColor) = switch (s) {
       _ when s.needsCertReview => (l10n.bmcCert, StatePalette.warn),
@@ -234,14 +304,48 @@ final class BmcCard extends ConsumerWidget {
       ),
       _ => (bmcPowerText(s.powerState), Colors.grey),
     };
+    final model = s.topology?.system?.model?.trim();
 
     return StatusRowShell(
       name: target.name,
+      subtitle: model,
+      leadingIcon: Icon(
+        Icons.developer_board,
+        size: 15,
+        color: scheme.onSurfaceVariant,
+      ),
       dotColor: statusDotColor(s),
+      style: layoutStyle,
+      rowPosition: rowPosition,
       selected: selected,
       rightWord: rightWord,
       rightColor: rightColor,
       middleBuilder: (_) => _buildRowMiddle(scheme, s),
+      extraWideColumnsBuilder: (wide) {
+        final cols = ServerCardSizes.rowLayout(
+          wide,
+          isCrisp: layoutStyle == StatusLayoutStyle.crisp,
+        );
+        return [
+          if (cols.showNet) ...[
+            const SizedBox(width: 11),
+            SizedBox(
+              width: cols.netWidth,
+              child: Text(
+                model ?? '',
+                textAlign: TextAlign.end,
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1,
+                  color: scheme.onSurfaceVariant,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ];
+      },
       action: !s.hasData && s.isBusy
           ? const SizedBox(width: ServerCardSizes.action)
           : _buildAction(context, ref, s),
@@ -262,7 +366,7 @@ final class BmcCard extends ConsumerWidget {
       return Text(
         bmcFailureText(failure, s.failureDetail),
         style: TextStyle(
-          fontSize: 11,
+          fontSize: 11.5,
           height: 1.2,
           color: s.needsCertReview ? StatePalette.warn : StatePalette.failed,
         ),
@@ -270,129 +374,233 @@ final class BmcCard extends ConsumerWidget {
         overflow: TextOverflow.ellipsis,
       );
     }
-    final model = s.topology?.system?.model?.trim();
+    final isOn = s.powerState == PowerState.on_;
     final health = s.topology?.system?.health;
-    final spans = <InlineSpan>[];
-    void sep() {
-      if (spans.isNotEmpty) spans.add(const TextSpan(text: '   '));
-    }
+    final healthAlert = BmcCardBody.hasHealthAlert(s);
 
     if (s.watts case final watts?) {
-      spans.addAll([
-        TextSpan(
-          text: 'PWR ',
-          style: TextStyle(fontSize: 10, height: 1, color: scheme.primary),
-        ),
-        TextSpan(
-          text: '${watts.toStringAsFixed(0)} W',
-          style: const TextStyle(
-            fontSize: 11,
-            height: 1,
-            fontFeatures: kTabularFigures,
+      final fill = isOn ? (watts / 400.0).clamp(0.08, 1.0) : 0.0;
+      return Row(
+        children: [
+          Text(
+            shortMetricName(l10n.power),
+            style: TextStyle(
+              fontSize: 10,
+              height: 1,
+              fontWeight: FontWeight.w600,
+              color: scheme.outline,
+            ),
+            maxLines: 1,
           ),
-        ),
-      ]);
-    }
-    if (BmcCardBody.hasHealthAlert(s)) {
-      sep();
-      spans.add(
-        TextSpan(
-          text: health!,
-          style: TextStyle(
-            fontSize: 11,
-            height: 1,
-            color: bmcHealthColor(health) ?? StatePalette.warn,
+          const SizedBox(width: 7),
+          Expanded(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 140),
+              child: MiniProgressBar(
+                value: fill,
+                height: 4,
+                color: isOn ? StatePalette.running : StatePalette.idle,
+                over: healthAlert,
+              ),
+            ),
           ),
-        ),
+          const SizedBox(width: 7),
+          Flexible(
+            flex: 0,
+            child: Text(
+              '${watts.toStringAsFixed(0)} W',
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1,
+                fontWeight: FontWeight.w600,
+                fontFeatures: kTabularFigures,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (healthAlert && health != null) ...[
+            const SizedBox(width: 7),
+            Flexible(
+              child: Text(
+                health,
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1,
+                  fontWeight: FontWeight.w500,
+                  color: bmcHealthColor(health) ?? StatePalette.warn,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ],
       );
     }
-    if (model != null && model.isNotEmpty) {
-      sep();
-      spans.add(
-        TextSpan(
-          text: model,
-          style: const TextStyle(
-            fontSize: 11,
-            height: 1.2,
-            color: Colors.grey,
+
+    final model = s.topology?.system?.model?.trim();
+    final trimmedHealth = health?.trim();
+    if (trimmedHealth != null && trimmedHealth.isNotEmpty) {
+      final healthColor = trimmedHealth == 'OK'
+          ? StatePalette.running
+          : (bmcHealthColor(trimmedHealth) ?? StatePalette.warn);
+      return Row(
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: healthColor,
+              shape: BoxShape.circle,
+            ),
           ),
-        ),
-      );
-    } else if (spans.isEmpty) {
-      spans.add(
-        const TextSpan(
-          text: 'BMC',
-          style: TextStyle(fontSize: 11, height: 1.2, color: Colors.grey),
-        ),
+          const SizedBox(width: 6),
+          Text(
+            trimmedHealth,
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.1,
+              fontWeight: FontWeight.w600,
+              color: healthColor,
+            ),
+            maxLines: 1,
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text(
+              model != null && model.isNotEmpty ? model : 'BMC',
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.2,
+                color: scheme.outline,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
       );
     }
-    return Text.rich(
-      TextSpan(children: spans),
+    return Text(
+      model != null && model.isNotEmpty ? model : 'BMC',
+      style: TextStyle(
+        fontSize: 11.5,
+        height: 1.2,
+        color: Colors.grey,
+      ),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
   }
 
-  Widget _buildGridTile(BuildContext context, BmcSummaryState s) {
-    final scheme = Theme.of(context).colorScheme;
-    final (shortVal, valColor) = switch (s) {
-      _ when s.needsCertReview => (l10n.bmcCert, StatePalette.warn),
-      BmcSummaryState(failure: != null) => (libL10n.fail, StatePalette.failed),
-      BmcSummaryState(watts: final watts?) => (
-        '${watts.toStringAsFixed(0)}W',
+  Widget _buildGridTile(
+    BuildContext context,
+    WidgetRef ref,
+    BmcSummaryState s,
+    StatusLayoutStyle layoutStyle,
+  ) {
+    final healthAlert = BmcCardBody.hasHealthAlert(s);
+    final healthColor =
+        bmcHealthColor(s.topology?.system?.health) ?? StatePalette.warn;
+    final (shortVal, valColor, compact) = switch (s) {
+      _ when s.needsCertReview => (l10n.bmcCert, StatePalette.warn, true),
+      BmcSummaryState(failure: != null) => (
+        libL10n.fail,
+        StatePalette.failed,
+        true,
+      ),
+      BmcSummaryState(hasData: false, isBusy: true) => (
+        libL10n.loadingEllipsis,
         Colors.grey,
+        true,
+      ),
+      BmcSummaryState(hasData: true) when s.powerState == PowerState.off => (
+        bmcPowerText(PowerState.off),
+        healthAlert ? healthColor : Colors.grey,
+        true,
+      ),
+      BmcSummaryState(hasData: true, watts: final watts?) => (
+        '${watts.toStringAsFixed(0)} W',
+        null,
+        false,
       ),
       BmcSummaryState(hasData: true) => (
         bmcPowerText(s.powerState),
-        Colors.grey,
+        healthAlert ? healthColor : Colors.grey,
+        true,
       ),
-      _ => ('—', Colors.grey),
+      _ => (libL10n.disconnected, Colors.grey, true),
     };
 
-    final isOn = s.failure == null && s.hasData && s.powerState == PowerState.on_;
+    final isOn =
+        s.failure == null && s.hasData && s.powerState == PowerState.on_;
     final fillFactor = !isOn
         ? 0.0
-        : (s.watts != null ? (s.watts! / 300.0).clamp(0.14, 1.0) : 1.0);
-    final fillColor = BmcCardBody.hasHealthAlert(s)
-        ? (bmcHealthColor(s.topology?.system?.health) ?? StatePalette.warn)
-        : StatePalette.running;
+        : (s.watts != null ? (s.watts! / 400.0).clamp(0.12, 1.0) : 1.0);
+    final fillColor = healthAlert ? healthColor : StatePalette.running;
+    final hasFail = s.failure != null;
+    final borderColor = hasFail
+        ? (s.needsCertReview ? StatePalette.warn : StatePalette.failed)
+              .withValues(alpha: 0.45)
+        : healthAlert
+        ? healthColor.withValues(alpha: 0.45)
+        : null;
 
+    final showPowerSub = s.hasData && s.watts != null && isOn;
     return StatusGridTileShell(
+      style: layoutStyle,
       selected: selected,
+      compact: compact,
+      action: compact ? _buildAction(context, ref, s) : null,
       dotColor: statusDotColor(s),
+      borderColor: borderColor,
       title: StatusGridTileShell.defaultTitle(target.name),
+      tagText: 'BMC',
       valueText: shortVal,
       valueColor: valColor,
-      bottom: ClipRRect(
-        borderRadius: const BorderRadius.all(
-          Radius.circular(ServerCardSizes.bar),
-        ),
-        child: Container(
-          height: ServerCardSizes.bar,
-          color: scheme.surfaceContainerHighest,
-          alignment: Alignment.centerLeft,
-          child: fillFactor > 0
-              ? FractionallySizedBox(
-                  widthFactor: fillFactor,
-                  child: Container(
-                    color: fillColor.withValues(
-                      alpha: s.watts != null ? 0.9 : 0.45,
-                    ),
-                  ),
-                )
-              : null,
-        ),
+      valueCompact: compact,
+      rightNote: showPowerSub ? bmcPowerText(s.powerState) : null,
+      bentoBottom: MiniProgressBar(
+        value: fillFactor,
+        height: 3.5,
+        color: fillColor,
+        stale: !isOn,
       ),
+      crispSubLeft: 'BMC',
+      crispSubRight: showPowerSub ? bmcPowerText(s.powerState) : '',
+      crispEdgeValue: hasFail ? 1.0 : fillFactor,
+      crispEdgeColor: hasFail ? StatePalette.failed : fillColor,
     );
   }
 
-  Future<void> _onQuickPowerOn(BuildContext context, WidgetRef ref) =>
-      confirmAndRunBmcPowerOn(
-        context: context,
-        ref: ref,
-        target: target,
-        run: () => ref
-            .read(bmcSummaryProvider(target.id).notifier)
-            .power(PowerIntent.on_),
-      );
+  Future<void> _onQuickPowerOn(BuildContext context, WidgetRef ref) {
+    final system = ref.read(bmcSummaryProvider(target.id)).topology?.system;
+    final plan = system == null
+        ? null
+        : bmcPlan(system: system, intent: PowerIntent.on_);
+    return confirmAndRunBmcPowerOn(
+      context: context,
+      ref: ref,
+      target: target,
+      resetType: plan?.resetType ?? 'On',
+      verifyLive: plan == null
+          ? null
+          : () {
+              final afterSys = ref
+                  .read(bmcSummaryProvider(target.id))
+                  .topology
+                  ?.system;
+              final afterPlan = afterSys == null
+                  ? null
+                  : bmcPlan(system: afterSys, intent: PowerIntent.on_);
+              return afterPlan != null &&
+                  afterPlan.target == plan.target &&
+                  afterPlan.resetType == plan.resetType;
+            },
+      run: () => ref
+          .read(bmcSummaryProvider(target.id).notifier)
+          .power(PowerIntent.on_),
+    );
+  }
 }

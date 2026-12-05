@@ -317,6 +317,9 @@ pub(super) async fn collect_metrics(
             status.batteries = scripted.batteries;
             status.disk_smart = scripted.disk_smart;
             status.ips = scripted.ips;
+            if status.iface_addrs.is_empty() {
+                status.iface_addrs = scripted.iface_addrs;
+            }
             if status.conn.is_none() {
                 status.conn = scripted.conn;
             }

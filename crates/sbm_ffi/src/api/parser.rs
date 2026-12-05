@@ -12,7 +12,7 @@ use sbm_parser::types;
 use serde_json::Value;
 pub use sbm_parser::types::{
     AmdSmiItem, Battery, BatteryStatus, Conn, CpuCore, Disk, DiskIoPiece, GpuItem, GpuMem, GpuMemProcess, Memory, NetIface, NvidiaSmiItem,
-    SensorItem, SmartAttributeFlags, Swap, SwapArea,
+    SensorItem, SmartAttributeFlags, Swap, SwapArea, TopProcess,
 };
 
 /// Collection command, single source of truth shared with the app's script generation
@@ -66,6 +66,14 @@ pub struct StatusReport {
     pub amd: Vec<AmdSmiItem>,
     pub gpus: Vec<GpuItem>,
     pub disk_smart: Vec<SmartReport>,
+    pub load_avg: Option<Vec<f64>>,
+    pub cpu_freq_mhz: Option<f64>,
+    pub kernel: Option<String>,
+    pub arch: Option<String>,
+    pub top_procs: Vec<TopProcess>,
+    pub tcp_states: Vec<(String, u64)>,
+    pub iface_addrs: Vec<(String, String)>,
+    pub iface_speeds: Vec<(String, u64)>,
 }
 
 /// `sbm_parser::types::BlockDevice`.
@@ -197,10 +205,26 @@ pub fn parse_status(system: SystemType, raw: HashMap<String, String>, temp_divis
         nvidia: status.nvidia,
         amd: status.amd,
         gpus: status.gpus,
+        load_avg: status.load_avg.map(|a| a.to_vec()),
+        cpu_freq_mhz: status.cpu_freq_mhz,
+        kernel: status.kernel,
+        arch: status.arch,
+        top_procs: status.top_procs,
+        tcp_states: status.tcp_states,
+        iface_addrs: status.iface_addrs,
+        iface_speeds: status.iface_speeds,
     }
 }
 
 // --- Mirrors -----------------------------------------------------------------
+
+#[frb(mirror(TopProcess))]
+pub struct _TopProcess {
+    pub pid: u32,
+    pub command: String,
+    pub cpu_percent: f64,
+    pub mem_percent: f64,
+}
 
 #[frb(mirror(CpuCore))]
 pub struct _CpuCore {

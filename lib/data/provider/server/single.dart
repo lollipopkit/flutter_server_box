@@ -361,6 +361,14 @@ class ServerNotifier extends _$ServerNotifier
     // extended cadence, so most rebuilds of this object happen on a poll that
     // said nothing about addresses.
     status.ips = source.ips;
+    status.loadAvg = source.loadAvg;
+    status.cpuFreqMhz = source.cpuFreqMhz;
+    status.kernel = source.kernel;
+    status.arch = source.arch;
+    status.topProcs = source.topProcs;
+    status.tcpStates = source.tcpStates;
+    status.ifaceAddrs = source.ifaceAddrs;
+    status.ifaceSpeeds = source.ifaceSpeeds;
     status.batteries.addAll(source.batteries);
     status.more.addAll(source.more);
     // Carried like `more`: a section that failed stays failed until the pass
@@ -502,10 +510,18 @@ class ServerNotifier extends _$ServerNotifier
     if (_refreshingOperation == operation) return;
 
     _refreshingOperation = operation;
+    final spi = state.spi;
+    if (interactive) {
+      TryLimiter.reset(spi.id);
+    }
     // Alongside the first poll rather than after it: the card in the list
     // draws the same trend as the page, and built up from live samples alone
     // its first point waited for two agent cycles — rates need a pair.
-    unawaited(seedHistory());
+    // Guarded by the retry limiter so an exhausted host does not keep hitting
+    // `/metrics/history` while refusing to poll `/metrics`.
+    if (TryLimiter.canTry(spi.id)) {
+      unawaited(seedHistory());
+    }
     try {
       // Somebody pressed Retry, and the first thing they are owed is that it
       // registered. Both paths raise a connecting/loading state of their own,
@@ -516,7 +532,6 @@ class ServerNotifier extends _$ServerNotifier
       //
       // Only from a resting state: `finished` refreshing in place must not
       // blink a spinner over the readings it already has.
-      final spi = state.spi;
       if (interactive && state.conn < ServerConn.connecting) {
         updateConnection(ServerConn.connecting);
         // Waited on rather than assumed. Yielding to the microtask queue is
@@ -560,7 +575,9 @@ class ServerNotifier extends _$ServerNotifier
       }
       return false;
     }
-    updateStatus(_copyStatus(state.status, err: null, setErr: true));
+    if (state.status.err != null) {
+      updateStatus(_copyStatus(state.status, err: null, setErr: true));
+    }
     return true;
   }
 

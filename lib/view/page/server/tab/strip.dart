@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/view/page/server/card/overview.dart';
+import 'package:server_box/view/page/server/card/style.dart';
 
 /// The room that strip keeps above and below itself.
 ///
@@ -26,6 +27,7 @@ class ServerStrip extends StatelessWidget {
     required this.ids,
     required this.openId,
     required this.open,
+    this.style,
   });
 
   /// The list as it is drawn: what the overview adds up.
@@ -37,6 +39,8 @@ class ServerStrip extends StatelessWidget {
   /// How far the open card has grown into the page: 0 is the grid, 1 the
   /// detail. The strip folds up with it.
   final Animation<double> open;
+
+  final StatusLayoutStyle? style;
 
   @override
   Widget build(BuildContext context) {
@@ -55,7 +59,11 @@ class ServerStrip extends StatelessWidget {
               // Lined up with the cards: the grid's own inset plus a card's
               // margin.
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: ServerOverview(ids: ids, open: openId != null),
+              child: ServerOverview(
+                ids: ids,
+                open: openId != null,
+                style: style,
+              ),
             ),
           ),
         ),

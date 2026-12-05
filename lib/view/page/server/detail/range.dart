@@ -139,9 +139,15 @@ extension on _ServerDetailPageState {
   /// Three of them where there is room. On a narrow card only the chosen one,
   /// because three chips plus the picker is most of the header at 320pt — and
   /// in a language whose word for "live" is longer, more than all of it.
-  Widget _buildRangeChips(ServerState srv, {required bool wide}) {
+  Widget _buildRangeChips(
+    ServerState srv, {
+    required bool wide,
+    StatusLayoutStyle style = StatusLayoutStyle.bento,
+  }) {
     final stored = srv.capabilities.storedHistory;
     final scheme = Theme.of(context).colorScheme;
+    final isCrisp = style == StatusLayoutStyle.crisp;
+    final hairline = scheme.outlineVariant.withValues(alpha: 0.48);
     final custom = _custom;
     final selected = _range;
     final inline = custom != null
@@ -153,14 +159,22 @@ extension on _ServerDetailPageState {
           ]
         : [selected];
 
+    final shape = isCrisp
+        ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(6))
+        : const StadiumBorder();
+
     Widget chip(HistoryRange range) {
       final on = range == selected;
       final enabled = stored || range == HistoryRange.live;
       final body = Material(
-        color: on ? scheme.secondaryContainer : Colors.transparent,
-        shape: const StadiumBorder(),
+        color: on
+            ? (isCrisp
+                  ? scheme.primary.withValues(alpha: 0.14)
+                  : scheme.secondaryContainer)
+            : Colors.transparent,
+        shape: shape,
         child: InkWell(
-          customBorder: const StadiumBorder(),
+          customBorder: shape,
           onTap: enabled
               ? () => _selectRange(range)
               : () => Toast.show(l10n.historyNoStored),
@@ -170,8 +184,9 @@ extension on _ServerDetailPageState {
               range.label,
               style: TextStyle(
                 fontSize: 12,
+                fontWeight: on && isCrisp ? FontWeight.w600 : FontWeight.w400,
                 color: on
-                    ? scheme.onSecondaryContainer
+                    ? (isCrisp ? scheme.primary : scheme.onSecondaryContainer)
                     : enabled
                     ? UIs.textGrey.color
                     : scheme.outline,
@@ -193,8 +208,9 @@ extension on _ServerDetailPageState {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(30),
+        color: isCrisp ? Colors.transparent : scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(isCrisp ? 8 : 30),
+        border: isCrisp ? Border.all(color: hairline, width: 0.8) : null,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -205,10 +221,12 @@ extension on _ServerDetailPageState {
           // beside it would say the chart is showing that instead.
           if (custom != null)
             Material(
-              color: scheme.secondaryContainer,
-              shape: const StadiumBorder(),
+              color: isCrisp
+                  ? scheme.primary.withValues(alpha: 0.14)
+                  : scheme.secondaryContainer,
+              shape: shape,
               child: InkWell(
-                customBorder: const StadiumBorder(),
+                customBorder: shape,
                 onTap: () => _showRangePicker(srv),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
@@ -221,7 +239,9 @@ extension on _ServerDetailPageState {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12,
-                      color: scheme.onSecondaryContainer,
+                      color: isCrisp
+                          ? scheme.primary
+                          : scheme.onSecondaryContainer,
                     ),
                   ),
                 ),
@@ -231,17 +251,23 @@ extension on _ServerDetailPageState {
           Semantics(
             button: true,
             label: libL10n.custom,
-            child: InkWell(
-              customBorder: const StadiumBorder(),
-              onTap: () => _showRangePicker(srv),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                child: Icon(
-                  Icons.date_range,
-                  size: 16,
-                  color: custom != null
-                      ? scheme.onSecondaryContainer
-                      : UIs.textGrey.color,
+            child: Material(
+              type: MaterialType.transparency,
+              shape: shape,
+              child: InkWell(
+                customBorder: shape,
+                onTap: () => _showRangePicker(srv),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                  child: Icon(
+                    Icons.date_range,
+                    size: 16,
+                    color: custom != null
+                        ? (isCrisp
+                              ? scheme.primary
+                              : scheme.onSecondaryContainer)
+                        : UIs.textGrey.color,
+                  ),
                 ),
               ),
             ),
@@ -435,6 +461,12 @@ extension on _ServerDetailPageState {
   /// as the reader moves between them.
   Future<void> _selectCustom(DateTime from, DateTime to) async {
     if (!mounted) return;
+    final serverId = widget.args.spi.id;
+    // Clear active preset in the wide top bar so tapping any preset exits
+    // custom mode cleanly even when returning to the previously active preset.
+    if (ref.read(detailRangeProvider(serverId)) != null) {
+      ref.read(detailRangeProvider(serverId).notifier).select(null);
+    }
     // Which request this is. A window picked while another is still in flight
     // is the answer that counts, and without this the slower of the two
     // overwrites it on arrival and clears the busy flag the newer one set.
@@ -478,10 +510,17 @@ extension on _ServerDetailPageState {
   /// a chart nobody is watching change.
   Future<void> _selectRange(HistoryRange range) async {
     if (!mounted) return;
+    final serverId = widget.args.spi.id;
+    if (ref.read(detailRangeProvider(serverId)) != range) {
+      ref.read(detailRangeProvider(serverId).notifier).select(range);
+    }
+    final leavingCustom = _custom != null || _customBusy;
+    if (leavingCustom) _historyGeneration++;
     _rebuild(() {
       _range = range;
       _custom = null;
       _customAnswer = null;
+      _customBusy = false;
     });
     final minutes = range.minutes;
     if (minutes == null ||

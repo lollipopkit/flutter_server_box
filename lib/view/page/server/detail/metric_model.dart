@@ -172,25 +172,46 @@ class MetricWindow {
   });
 
   /// What this app has seen, which is every series it can measure.
+  ///
+  /// Snapshots mutable [StatusHistory] FIFOs into immutable lists so downstream
+  /// painters and `BuiltFrom` keys observe every new poll sample.
   factory MetricWindow.live(StatusHistory h) => MetricWindow(
-    times: h.time,
-    cpu: h.cpu,
-    mem: h.mem,
-    swap: h.swap,
-    disk: h.disk,
-    diskRead: h.diskRead,
-    diskWrite: h.diskWrite,
-    netRx: h.netRx,
-    netTx: h.netTx,
-    gpu: h.gpu,
-    temp: h.temp,
-    battery: h.battery,
-    tempsByDevice: h.tempsByDevice,
-    swapsByDevice: h.swapsByDevice,
-    diskReadsByDevice: h.diskReadsByDevice,
-    diskWritesByDevice: h.diskWritesByDevice,
-    netRxByDevice: h.netRxByDevice,
-    netTxByDevice: h.netTxByDevice,
+    times: h.time.toList(growable: false),
+    cpu: h.cpu.toList(growable: false),
+    mem: h.mem.toList(growable: false),
+    swap: h.swap.toList(growable: false),
+    disk: h.disk.toList(growable: false),
+    diskRead: h.diskRead.toList(growable: false),
+    diskWrite: h.diskWrite.toList(growable: false),
+    netRx: h.netRx.toList(growable: false),
+    netTx: h.netTx.toList(growable: false),
+    gpu: h.gpu.toList(growable: false),
+    temp: h.temp.toList(growable: false),
+    battery: h.battery.toList(growable: false),
+    tempsByDevice: {
+      for (final e in h.tempsByDevice.entries)
+        e.key: e.value.toList(growable: false),
+    },
+    swapsByDevice: {
+      for (final e in h.swapsByDevice.entries)
+        e.key: e.value.toList(growable: false),
+    },
+    diskReadsByDevice: {
+      for (final e in h.diskReadsByDevice.entries)
+        e.key: e.value.toList(growable: false),
+    },
+    diskWritesByDevice: {
+      for (final e in h.diskWritesByDevice.entries)
+        e.key: e.value.toList(growable: false),
+    },
+    netRxByDevice: {
+      for (final e in h.netRxByDevice.entries)
+        e.key: e.value.toList(growable: false),
+    },
+    netTxByDevice: {
+      for (final e in h.netTxByDevice.entries)
+        e.key: e.value.toList(growable: false),
+    },
   );
 
   /// What the agent stored. An agent or older retention window without detail
@@ -688,8 +709,9 @@ String? _busiest(Iterable<String> devices, double Function(String) of) {
   return name;
 }
 
-/// The newest value of a series that has one.
-double? _last(List<double?> values) => values.lastWhereOrNull((v) => v != null);
+/// The newest finite value of a series that has one.
+double? _last(List<double?> values) =>
+    values.lastWhereOrNull((v) => v != null && v.isFinite);
 
 /// How many devices a rate is the sum of, and which of them is carrying it.
 String _busiestNote(int count, String? busiest) {
@@ -708,7 +730,7 @@ String _busiestNote(int count, String? busiest) {
 List<MetricStat> _rateStats(List<double?> values, {String prefix = ''}) {
   double? peak;
   for (final v in values) {
-    if (v == null) continue;
+    if (v == null || !v.isFinite) continue;
     if (peak == null || v > peak) peak = v;
   }
   return [if (peak != null) (k: l10n.peak, v: '$prefix${ReadingFmt.rate(peak)}')];

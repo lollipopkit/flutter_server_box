@@ -14,6 +14,26 @@ MonitorMetrics _$MonitorMetricsFromJson(
   ips:
       (json['ips'] as List<dynamic>?)?.map((e) => e as String).toList() ??
       const [],
+  loadAvg: (json['load_avg'] as List<dynamic>?)
+      ?.map((e) => (e as num).toDouble())
+      .toList(),
+  cpuFreqMhz: (json['cpu_freq_mhz'] as num?)?.toDouble(),
+  kernel: json['kernel'] as String?,
+  arch: json['arch'] as String?,
+  topProcs: (json['top_procs'] as List<dynamic>?)
+      ?.map((e) => MonitorTopProcess.fromJson(e as Map<String, dynamic>))
+      .toList(),
+  tcpStates: (json['tcp_states'] as List<dynamic>?)
+      ?.map((e) => e as List<dynamic>)
+      .toList(),
+  ifaceAddrs:
+      (json['iface_addrs'] as List<dynamic>?)
+          ?.map((e) => (e as List<dynamic>).map((e) => e as String).toList())
+          .toList() ??
+      const [],
+  ifaceSpeeds: (json['iface_speeds'] as List<dynamic>?)
+      ?.map((e) => e as List<dynamic>)
+      .toList(),
   serverName: json['server_name'] as String,
   cpuUsage: (json['cpu_usage'] as num).toDouble(),
   cpuCores:
@@ -127,6 +147,14 @@ Map<String, dynamic> _$MonitorMetricsToJson(MonitorMetrics instance) =>
       'disk_smart': instance.diskSmart,
       'custom_cmds': instance.customCmds,
       'ips': instance.ips,
+      'load_avg': instance.loadAvg,
+      'cpu_freq_mhz': instance.cpuFreqMhz,
+      'kernel': instance.kernel,
+      'arch': instance.arch,
+      'top_procs': instance.topProcs,
+      'tcp_states': instance.tcpStates,
+      'iface_addrs': instance.ifaceAddrs,
+      'iface_speeds': instance.ifaceSpeeds,
     };
 
 MonitorCpuCoreTime _$MonitorCpuCoreTimeFromJson(Map<String, dynamic> json) =>
@@ -501,3 +529,19 @@ MonitorHistoryTemp _$MonitorHistoryTempFromJson(Map<String, dynamic> json) =>
 
 Map<String, dynamic> _$MonitorHistoryTempToJson(MonitorHistoryTemp instance) =>
     <String, dynamic>{'device': instance.device, 'celsius': instance.celsius};
+
+MonitorTopProcess _$MonitorTopProcessFromJson(Map<String, dynamic> json) =>
+    MonitorTopProcess(
+      pid: (json['pid'] as num).toInt(),
+      command: json['command'] as String,
+      cpuPercent: (json['cpu_percent'] as num).toDouble(),
+      memPercent: (json['mem_percent'] as num).toDouble(),
+    );
+
+Map<String, dynamic> _$MonitorTopProcessToJson(MonitorTopProcess instance) =>
+    <String, dynamic>{
+      'pid': instance.pid,
+      'command': instance.command,
+      'cpu_percent': instance.cpuPercent,
+      'mem_percent': instance.memPercent,
+    };

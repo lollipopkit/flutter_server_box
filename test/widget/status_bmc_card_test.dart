@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +29,7 @@ import 'package:server_box/view/page/bmc/detail.dart';
 import 'package:server_box/view/page/bmc/edit.dart';
 import 'package:server_box/view/page/server/card/card.dart';
 import 'package:server_box/view/page/server/card/density.dart';
+import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/tab/tab.dart';
 
 import '../helpers/rust_lib_helper.dart';
@@ -131,7 +134,7 @@ void main() {
     }
   });
 
-  testWidgets('BmcCard stays single-row without duplicate status when off with no telemetry', (
+  testWidgets('BmcCard shows health and quick power actions even without watts telemetry', (
     tester,
   ) async {
     final l10nEn = AppLocalizationsEn();
@@ -147,15 +150,20 @@ void main() {
         root: RedfishRoot(systems: '/redfish/v1/Systems'),
         systemPath: '/redfish/v1/Systems/1',
         system: RedfishSystem(
-          powerState: PowerState.off,
+          powerState: PowerState.on_,
           health: 'OK',
           resetTarget: '/redfish/v1/Systems/1/Actions/ComputerSystem.Reset',
-          resetTypes: ['On'],
+          resetTypes: ['On', 'GracefulRestart', 'GracefulShutdown', 'ForceOff'],
         ),
         hasMultipleSystems: false,
       ),
       watts: null,
     );
+    PowerIntent? sentIntent;
+    BmcSummaryNotifier.testPower = (_, _, intent) async {
+      sentIntent = intent;
+      return const BmcOutcome();
+    };
 
     await tester.pumpWidget(
       ProviderScope(
@@ -175,10 +183,20 @@ void main() {
     await settle(tester);
 
     expect(find.text('openbmc-e2e'), findsOneWidget);
-    expect(find.text(l10nEn.bmcPowerOff), findsOneWidget);
+    expect(find.text(l10nEn.bmcPowerOn), findsOneWidget);
     expect(find.text('10.0.0.51'), findsNothing);
-    expect(find.text('OK'), findsNothing);
-    expect(find.bySemanticsLabel(l10nEn.bmcPowerOnAction), findsOneWidget);
+    expect(find.text('OK'), findsOneWidget);
+    expect(find.bySemanticsLabel(l10nEn.restart), findsOneWidget);
+    expect(find.bySemanticsLabel(l10nEn.bmcShutdown), findsOneWidget);
+    expect(find.bySemanticsLabel(libL10n.more), findsOneWidget);
+
+    // Tapping Shutdown opens a confirmation sheet before dispatching power().
+    await tester.tap(find.bySemanticsLabel(l10nEn.bmcShutdown));
+    await settle(tester);
+    expect(sentIntent, isNull);
+    await tester.tap(find.text(libL10n.ok));
+    await settle(tester);
+    expect(sentIntent, PowerIntent.gracefulShutdown);
   });
 
   testWidgets('Status tab shows standalone BMCs, hides linked duplicate, and marks offline linked host Powered Off', (
@@ -523,6 +541,127 @@ void main() {
       saved?.certSha256,
       '2222222222222222222222222222222222222222222222222222222222222222',
     );
+  });
+
+  testWidgets('BmcCard cards density handles narrow width, large font, semantics, multi-select, and overflow power sheet', (
+    tester,
+  ) async {
+    final l10nEn = AppLocalizationsEn();
+    const target = BmcTarget(
+      id: 'b-narrow',
+      name: 'supermicro-rack-node-01',
+      addr: 'https://10.0.0.55',
+      credId: 'c1',
+    );
+    Stores.bmcTarget.put(target);
+    BmcSummaryNotifier.testReadSummary = (_, _) async => const BmcSummary(
+      topology: RedfishTopology(
+        root: RedfishRoot(systems: '/redfish/v1/Systems'),
+        systemPath: '/redfish/v1/Systems/1',
+        system: RedfishSystem(
+          model: 'Supermicro H13SSL-N',
+          powerState: PowerState.on_,
+          health: 'Degraded',
+          resetTarget: '/redfish/v1/Systems/1/Actions/ComputerSystem.Reset',
+          resetTypes: [
+            'On',
+            'GracefulRestart',
+            'GracefulShutdown',
+            'ForceOff',
+          ],
+        ),
+        hasMultipleSystems: false,
+      ),
+      watts: 214.0,
+    );
+    PowerIntent? sentIntent;
+    BmcSummaryNotifier.testPower = (_, _, intent) async {
+      sentIntent = intent;
+      return const BmcOutcome();
+    };
+
+    final semanticsHandle = tester.ensureSemantics();
+    try {
+      for (final style in StatusLayoutStyle.values) {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: const [...appLocalizationsDelegates],
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(320, 800),
+                textScaler: TextScaler.linear(1.5),
+              ),
+              child: Scaffold(
+                body: SizedBox(
+                  width: 320,
+                  child: BmcCard(
+                    target: target,
+                    density: ServerListDensity.cards,
+                    style: style,
+                    onTap: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await settle(tester);
+
+      expect(tester.takeException(), isNull, reason: style.name);
+      final restartNode = tester.getSemantics(
+        find.bySemanticsLabel(l10nEn.restart),
+      );
+      expect(
+        restartNode.getSemanticsData().hasAction(ui.SemanticsAction.tap),
+        isTrue,
+        reason: '${style.name} restart action must remain tappable via semantics',
+      );
+      // Destructive ForceOff stays tucked behind the overflow sheet, not inline.
+      expect(find.bySemanticsLabel(l10nEn.bmcForceOff), findsNothing);
+
+      if (style == StatusLayoutStyle.crisp) {
+        await tester.tap(find.bySemanticsLabel(libL10n.more));
+        await settle(tester);
+        await tester.tap(find.text(l10nEn.bmcForceOff));
+        await settle(tester);
+        expect(sentIntent, isNull);
+        await tester.tap(find.text(libL10n.ok));
+        await settle(tester);
+        expect(sentIntent, PowerIntent.forceOff);
+      }
+
+      // Multi-select hides interactive button semantics on card power controls.
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: const [...appLocalizationsDelegates],
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SizedBox(
+                width: 320,
+                child: BmcCard(
+                  target: target,
+                  density: ServerListDensity.cards,
+                  style: style,
+                  selected: true,
+                  onTap: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await settle(tester);
+      expect(find.bySemanticsLabel(l10nEn.restart), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+    } finally {
+      semanticsHandle.dispose();
+    }
   });
 }
 

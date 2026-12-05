@@ -136,6 +136,13 @@ pub(super) fn adapt_status(
     } else {
         prev_metrics.map(|p| p.ips.clone()).unwrap_or_default()
     };
+    let iface_addrs = if !status.iface_addrs.is_empty() {
+        status.iface_addrs.clone()
+    } else if extended_refreshed {
+        Vec::new()
+    } else {
+        prev_metrics.map(|p| p.iface_addrs.clone()).unwrap_or_default()
+    };
 
     let now = Utc::now();
     let diskio = status.diskio;
@@ -188,6 +195,20 @@ pub(super) fn adapt_status(
         },
         disk_smart,
         ips,
+        load_avg: status.load_avg,
+        cpu_freq_mhz: carry_forward_opt(
+            status.cpu_freq_mhz,
+            prev_metrics.and_then(|p| p.cpu_freq_mhz),
+        ),
+        kernel: carry_forward_opt(
+            status.kernel,
+            prev_metrics.and_then(|p| p.kernel.clone()),
+        ),
+        arch: carry_forward_opt(status.arch, prev_metrics.and_then(|p| p.arch.clone())),
+        top_procs: status.top_procs,
+        tcp_states: status.tcp_states,
+        iface_addrs,
+        iface_speeds: status.iface_speeds,
         // Filled in by `collect_metrics`: whether these are fresh or the
         // previous cycle's depends on whether the script ran, which this
         // function is not the one that knows.

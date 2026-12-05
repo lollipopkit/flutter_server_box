@@ -7,8 +7,8 @@ extension _DetailHost on _ServerPageState {
       ServerCardItem(:final spi) => ServerDetailPage(
         args: SpiRequiredArgs(spi),
         bare: true,
-        entrance: _open,
-        readingsShowing: _detailShowing,
+        chartAnchor: _elementFlight.detailBinding(item.cardKey),
+        hideChart: _elementFlight.isFlying(item.cardKey),
       ),
       BmcCardItem(:final target) => BmcDetailPage(
         args: BmcTargetRequiredArgs(target),

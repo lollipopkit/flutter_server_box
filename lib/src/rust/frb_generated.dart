@@ -22261,6 +22261,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Float64List dco_decode_list_prim_f_64_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as Float64List;
+  }
+
+  @protected
   Int32List dco_decode_list_prim_i_32_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Int32List;
@@ -22361,6 +22367,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<(String, int)> dco_decode_list_record_string_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_record_string_u_32).toList();
+  }
+
+  @protected
+  List<(String, BigInt)> dco_decode_list_record_string_u_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_record_string_u_64).toList();
   }
 
   @protected
@@ -22531,6 +22543,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<TmuxWindowItem> dco_decode_list_tmux_window_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_tmux_window_item).toList();
+  }
+
+  @protected
+  List<TopProcess> dco_decode_list_top_process(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_top_process).toList();
   }
 
   @protected
@@ -23683,6 +23701,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Float64List? dco_decode_opt_list_prim_f_64_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_list_prim_f_64_strict(raw);
+  }
+
+  @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_list_prim_u_8_strict(raw);
@@ -24172,6 +24196,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       throw Exception('Expected 2 elements, got ${arr.length}');
     }
     return (dco_decode_String(arr[0]), dco_decode_u_32(arr[1]));
+  }
+
+  @protected
+  (String, BigInt) dco_decode_record_string_u_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (dco_decode_String(arr[0]), dco_decode_u_64(arr[1]));
   }
 
   @protected
@@ -25038,8 +25072,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   StatusReport dco_decode_status_report(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 25)
-      throw Exception('unexpected arr length: expect 25 but see ${arr.length}');
+    if (arr.length != 33)
+      throw Exception('unexpected arr length: expect 33 but see ${arr.length}');
     return StatusReport(
       cpu: dco_decode_list_cpu_core(arr[0]),
       cpuBrand: dco_decode_list_record_string_u_32(arr[1]),
@@ -25066,6 +25100,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       amd: dco_decode_list_amd_smi_item(arr[22]),
       gpus: dco_decode_list_gpu_item(arr[23]),
       diskSmart: dco_decode_list_smart_report(arr[24]),
+      loadAvg: dco_decode_opt_list_prim_f_64_strict(arr[25]),
+      cpuFreqMhz: dco_decode_opt_box_autoadd_f_64(arr[26]),
+      kernel: dco_decode_opt_String(arr[27]),
+      arch: dco_decode_opt_String(arr[28]),
+      topProcs: dco_decode_list_top_process(arr[29]),
+      tcpStates: dco_decode_list_record_string_u_64(arr[30]),
+      ifaceAddrs: dco_decode_list_record_string_string(arr[31]),
+      ifaceSpeeds: dco_decode_list_record_string_u_64(arr[32]),
     );
   }
 
@@ -25407,6 +25449,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       active: dco_decode_bool(arr[2]),
       panes: dco_decode_i_64(arr[3]),
       activity: dco_decode_opt_box_autoadd_i_64(arr[4]),
+    );
+  }
+
+  @protected
+  TopProcess dco_decode_top_process(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return TopProcess(
+      pid: dco_decode_u_32(arr[0]),
+      command: dco_decode_String(arr[1]),
+      cpuPercent: dco_decode_f_64(arr[2]),
+      memPercent: dco_decode_f_64(arr[3]),
     );
   }
 
@@ -31348,6 +31404,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Float64List sse_decode_list_prim_f_64_strict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getFloat64List(len_);
+  }
+
+  @protected
   Int32List sse_decode_list_prim_i_32_strict(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
@@ -31527,6 +31590,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <(String, int)>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_record_string_u_32(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<(String, BigInt)> sse_decode_list_record_string_u_64(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <(String, BigInt)>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_record_string_u_64(deserializer));
     }
     return ans_;
   }
@@ -31883,6 +31960,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <TmuxWindowItem>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_tmux_window_item(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<TopProcess> sse_decode_list_top_process(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <TopProcess>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_top_process(deserializer));
     }
     return ans_;
   }
@@ -33744,6 +33833,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Float64List? sse_decode_opt_list_prim_f_64_strict(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_list_prim_f_64_strict(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -34303,6 +34405,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_field0 = sse_decode_String(deserializer);
     var var_field1 = sse_decode_u_32(deserializer);
+    return (var_field0, var_field1);
+  }
+
+  @protected
+  (String, BigInt) sse_decode_record_string_u_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_String(deserializer);
+    var var_field1 = sse_decode_u_64(deserializer);
     return (var_field0, var_field1);
   }
 
@@ -35386,6 +35496,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_amd = sse_decode_list_amd_smi_item(deserializer);
     var var_gpus = sse_decode_list_gpu_item(deserializer);
     var var_diskSmart = sse_decode_list_smart_report(deserializer);
+    var var_loadAvg = sse_decode_opt_list_prim_f_64_strict(deserializer);
+    var var_cpuFreqMhz = sse_decode_opt_box_autoadd_f_64(deserializer);
+    var var_kernel = sse_decode_opt_String(deserializer);
+    var var_arch = sse_decode_opt_String(deserializer);
+    var var_topProcs = sse_decode_list_top_process(deserializer);
+    var var_tcpStates = sse_decode_list_record_string_u_64(deserializer);
+    var var_ifaceAddrs = sse_decode_list_record_string_string(deserializer);
+    var var_ifaceSpeeds = sse_decode_list_record_string_u_64(deserializer);
     return StatusReport(
       cpu: var_cpu,
       cpuBrand: var_cpuBrand,
@@ -35412,6 +35530,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       amd: var_amd,
       gpus: var_gpus,
       diskSmart: var_diskSmart,
+      loadAvg: var_loadAvg,
+      cpuFreqMhz: var_cpuFreqMhz,
+      kernel: var_kernel,
+      arch: var_arch,
+      topProcs: var_topProcs,
+      tcpStates: var_tcpStates,
+      ifaceAddrs: var_ifaceAddrs,
+      ifaceSpeeds: var_ifaceSpeeds,
     );
   }
 
@@ -35832,6 +35958,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       active: var_active,
       panes: var_panes,
       activity: var_activity,
+    );
+  }
+
+  @protected
+  TopProcess sse_decode_top_process(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_pid = sse_decode_u_32(deserializer);
+    var var_command = sse_decode_String(deserializer);
+    var var_cpuPercent = sse_decode_f_64(deserializer);
+    var var_memPercent = sse_decode_f_64(deserializer);
+    return TopProcess(
+      pid: var_pid,
+      command: var_command,
+      cpuPercent: var_cpuPercent,
+      memPercent: var_memPercent,
     );
   }
 
@@ -41506,6 +41647,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_prim_f_64_strict(
+    Float64List self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putFloat64List(self);
+  }
+
+  @protected
   void sse_encode_list_prim_i_32_strict(
     Int32List self,
     SseSerializer serializer,
@@ -41683,6 +41834,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_record_string_u_32(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_record_string_u_64(
+    List<(String, BigInt)> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_record_string_u_64(item, serializer);
     }
   }
 
@@ -41998,6 +42161,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_tmux_window_item(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_top_process(
+    List<TopProcess> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_top_process(item, serializer);
     }
   }
 
@@ -43706,6 +43881,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_list_prim_f_64_strict(
+    Float64List? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_list_prim_f_64_strict(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_list_prim_u_8_strict(
     Uint8List? self,
     SseSerializer serializer,
@@ -44140,6 +44328,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.$1, serializer);
     sse_encode_u_32(self.$2, serializer);
+  }
+
+  @protected
+  void sse_encode_record_string_u_64(
+    (String, BigInt) self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.$1, serializer);
+    sse_encode_u_64(self.$2, serializer);
   }
 
   @protected
@@ -44998,6 +45196,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_list_amd_smi_item(self.amd, serializer);
     sse_encode_list_gpu_item(self.gpus, serializer);
     sse_encode_list_smart_report(self.diskSmart, serializer);
+    sse_encode_opt_list_prim_f_64_strict(self.loadAvg, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.cpuFreqMhz, serializer);
+    sse_encode_opt_String(self.kernel, serializer);
+    sse_encode_opt_String(self.arch, serializer);
+    sse_encode_list_top_process(self.topProcs, serializer);
+    sse_encode_list_record_string_u_64(self.tcpStates, serializer);
+    sse_encode_list_record_string_string(self.ifaceAddrs, serializer);
+    sse_encode_list_record_string_u_64(self.ifaceSpeeds, serializer);
   }
 
   @protected
@@ -45323,6 +45529,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.active, serializer);
     sse_encode_i_64(self.panes, serializer);
     sse_encode_opt_box_autoadd_i_64(self.activity, serializer);
+  }
+
+  @protected
+  void sse_encode_top_process(TopProcess self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.pid, serializer);
+    sse_encode_String(self.command, serializer);
+    sse_encode_f_64(self.cpuPercent, serializer);
+    sse_encode_f_64(self.memPercent, serializer);
   }
 
   @protected

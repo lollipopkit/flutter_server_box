@@ -43,6 +43,13 @@ extension _Bar on _ServerPageState {
                 : _openItemActions(openItem),
           );
         }
+        if (openItem case final ServerCardItem serverItem) {
+          return _buildWideServerDetailBar(
+            serverItem,
+            filtered,
+            height: SessionTabBar.height,
+          );
+        }
         return WindowControlsInset(
           safeArea: true,
           child: SizedBox(
@@ -72,6 +79,289 @@ extension _Bar on _ServerPageState {
           ),
         );
       },
+    );
+  }
+
+  /// Dedicated wide-screen top bar when a server detail view is open:
+  /// back arrow, tinted OS mark, 2-line host identity (name + latency pill +
+  /// OS/kernel/uptime summary), `Focus | 2×2` and `Live | 1h | 24h | 7d`
+  /// segmented pills, refresh, and server actions.
+  Widget _buildWideServerDetailBar(
+    ServerCardItem openItem,
+    List<StatusCardItem> filtered, {
+    required double height,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final id = openItem.id;
+    return WindowControlsInset(
+      safeArea: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: scheme.outlineVariant.withValues(alpha: 0.3),
+              width: 0.8,
+            ),
+          ),
+        ),
+        child: SizedBox(
+          height: height,
+          child: MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.12,
+            child: Consumer(
+              builder: (_, innerRef, _) {
+                final srv = innerRef.watch(serverProvider(id));
+                final mode = innerRef.watch(detailChartModeProvider(id));
+                final range = innerRef.watch(detailRangeProvider(id));
+                final ss = srv.status;
+                final osName = ss.more[StatusCmdType.sys]?.trim();
+                final kernel = ss.kernel?.trim();
+                final uptime = ss.more[StatusCmdType.uptime]?.trim();
+                final metaParts = <String>[
+                  if (osName != null && osName.isNotEmpty) osName,
+                  if (kernel != null && kernel.isNotEmpty) kernel,
+                  if (uptime != null && uptime.isNotEmpty) 'Up $uptime',
+                  if (srv.agentVersion case final v? when v.isNotEmpty)
+                    'monitor v$v',
+                ];
+                final latency = srv.latencyMs;
+                final latencyColor = latency != null && latency >= 250
+                    ? StatePalette.warn
+                    : StatePalette.running;
+                final markColor = serverStateDot(srv);
+                final distMark = distIcon(id, size: 17);
+                final initial = (osName != null && osName.isNotEmpty
+                        ? osName[0]
+                        : openItem.name.isNotEmpty
+                        ? openItem.name[0]
+                        : 'S')
+                    .toUpperCase();
+                final showPills = serverDetailTopBarHasControls(context);
+                final canMatrix = serverCardReadings(srv).all.length >= 2;
+                final stored = srv.capabilities.storedHistory;
+
+                return Row(
+                  children: [
+                    SwitcherBar.back(onTap: _closeDetail),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => _showItemSheet(filtered, openItem),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 28,
+                                  height: 28,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: markColor.withValues(
+                                      alpha: context.isDark ? 0.18 : 0.13,
+                                    ),
+                                    borderRadius: BorderRadius.circular(7),
+                                  ),
+                                  child: distMark ??
+                                      Text(
+                                        initial,
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: markColor,
+                                        ),
+                                      ),
+                                ),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              openItem.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 13.5,
+                                                height: 1.12,
+                                                fontWeight: FontWeight.w700,
+                                                color: scheme.onSurface,
+                                              ),
+                                            ),
+                                          ),
+                                          if (latency != null) ...[
+                                            const SizedBox(width: 6),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 5.5,
+                                                    vertical: 1,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: latencyColor.withValues(
+                                                  alpha: 0.15,
+                                                ),
+                                                borderRadius:
+                                                    BorderRadius.circular(5),
+                                              ),
+                                              child: Text(
+                                                '${latency}ms',
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  height: 1.15,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: latencyColor,
+                                                  fontFeatures: kTabularFigures,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                          const SizedBox(width: 4),
+                                          Icon(
+                                            Icons.expand_more,
+                                            size: 15,
+                                            color: scheme.outline,
+                                          ),
+                                        ],
+                                      ),
+                                      if (metaParts.isNotEmpty) ...[
+                                        const SizedBox(height: 1),
+                                        Text(
+                                          metaParts.join(' · '),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: UIs.text11Grey.copyWith(
+                                            fontSize: 10.5,
+                                            height: 1.15,
+                                            fontFeatures: kTabularFigures,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (showPills) ...[
+                      if (canMatrix) ...[
+                        const SizedBox(width: 8),
+                        _TopBarSegmentedPill<DetailChartMode>(
+                          items: [
+                            (
+                              value: DetailChartMode.focus,
+                              label: 'Focus',
+                              enabled: true,
+                            ),
+                            (
+                              value: DetailChartMode.matrix,
+                              label: '2×2',
+                              enabled: true,
+                            ),
+                          ],
+                          selected: mode,
+                          onSelected: (next) => innerRef
+                              .read(detailChartModeProvider(id).notifier)
+                              .setMode(next),
+                        ),
+                      ],
+                      const SizedBox(width: 8),
+                      _TopBarSegmentedPill<HistoryRange?>(
+                        items: [
+                          for (final r in const [
+                            HistoryRange.live,
+                            HistoryRange.h1,
+                            HistoryRange.h24,
+                            HistoryRange.d7,
+                          ])
+                            (
+                              value: r,
+                              label: r.label,
+                              enabled: stored || r == HistoryRange.live,
+                            ),
+                        ],
+                        selected: range,
+                        onSelected: (next) {
+                          if (next == null) return;
+                          if (!stored && next != HistoryRange.live) {
+                            Toast.show(l10n.historyNoStored);
+                            return;
+                          }
+                          innerRef
+                              .read(detailRangeProvider(id).notifier)
+                              .select(next);
+                        },
+                        trailing: Semantics(
+                          button: true,
+                          label: libL10n.custom,
+                          child: Material(
+                            color: range == null
+                                ? scheme.primary.withValues(
+                                    alpha: context.isDark ? 0.2 : 0.12,
+                                  )
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(6.5),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(6.5),
+                              onTap: () => innerRef
+                                  .read(
+                                    detailRangePickerRequestProvider(
+                                      id,
+                                    ).notifier,
+                                  )
+                                  .request(),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 3,
+                                ),
+                                child: Icon(
+                                  Icons.date_range,
+                                  size: 14,
+                                  color: range == null
+                                      ? scheme.primary
+                                      : scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                    BarAction(
+                      icon: Icons.refresh,
+                      label: libL10n.refresh,
+                      onTap: () => unawaited(
+                        innerRef
+                            .read(serverConnectionsProvider)
+                            .refresh(spi: srv.spi),
+                      ),
+                    ).button(),
+                    for (final action in _openItemActions(openItem))
+                      action.button(),
+                    const SizedBox(width: 7),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -150,16 +440,11 @@ extension _Bar on _ServerPageState {
     // Room for four labelled positions, the switcher beside them and the four
     // buttons after them. Below it the labels are what would have to shrink,
     // and a segmented control with no labels is four unexplained icons.
-    if (room < 860) return _densityAction(items).button();
+    if (room < 820) return _densityAction(items).button();
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 7),
       child: SegmentedTabs<ServerListDensity>(
-        // Closed to the one it is set to until a pointer is over it. This is
-        // changed once in a while and sits in a bar beside things used all
-        // the time: four labelled positions were the widest and the brightest
-        // thing in it, to say what one of them says. The room is still kept
-        // for all four — see above — because it opens where it stands.
         collapse: true,
         segments: [
           for (final density in ServerListDensity.values)
@@ -472,5 +757,87 @@ extension _Bar on _ServerPageState {
       if (!mounted) return;
       ref.read(immersiveTabProvider.notifier).update(AppTab.server, wants: on);
     });
+  }
+}
+
+class _TopBarSegmentedPill<T> extends StatelessWidget {
+  const _TopBarSegmentedPill({
+    required this.items,
+    required this.selected,
+    required this.onSelected,
+    this.trailing,
+  });
+
+  final List<({T value, String label, bool enabled})> items;
+  final T selected;
+  final ValueChanged<T> onSelected;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = context.isDark;
+    return Container(
+      padding: const EdgeInsets.all(2.5),
+      decoration: BoxDecoration(
+        color: dark
+            ? scheme.onSurface.withValues(alpha: 0.04)
+            : scheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.42),
+          width: 0.85,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final item in items)
+            () {
+              final active = item.value == selected;
+              final radius = BorderRadius.circular(6.5);
+              return Semantics(
+                button: true,
+                selected: active,
+                enabled: item.enabled,
+                child: Material(
+                  color: active
+                      ? scheme.primary.withValues(alpha: dark ? 0.2 : 0.12)
+                      : Colors.transparent,
+                  borderRadius: radius,
+                  child: InkWell(
+                    borderRadius: radius,
+                    onTap: () => onSelected(item.value),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      child: Text(
+                        item.label,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: active
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: active
+                              ? scheme.primary
+                              : item.enabled
+                              ? scheme.onSurfaceVariant
+                              : scheme.outline.withValues(alpha: 0.55),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }(),
+          if (trailing case final tail?) ...[
+            const SizedBox(width: 2),
+            tail,
+          ],
+        ],
+      ),
+    );
   }
 }

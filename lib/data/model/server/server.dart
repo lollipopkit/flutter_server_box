@@ -78,6 +78,30 @@ class ServerStatus {
   /// app runs on the side.
   List<String> ips = const [];
 
+  /// 1m / 5m / 15m load averages, when reported by the host.
+  List<double>? loadAvg;
+
+  /// Average CPU clock frequency in MHz.
+  double? cpuFreqMhz;
+
+  /// Kernel release string (e.g. `6.8.0-51-generic`).
+  String? kernel;
+
+  /// Hardware architecture (e.g. `x86_64`, `aarch64`).
+  String? arch;
+
+  /// Top CPU-consuming processes (up to 5).
+  List<TopProcessEntry> topProcs = const [];
+
+  /// TCP socket counts grouped by state (`ESTAB`, `LISTEN`, `TIME_WAIT`, ...).
+  List<({String state, int count})> tcpStates = const [];
+
+  /// Interface name → primary IP/CIDR address.
+  Map<String, String> ifaceAddrs = const {};
+
+  /// Interface name → physical link speed in Mbps (Linux sysfs).
+  Map<String, int> ifaceSpeeds = const {};
+
   /// `/etc/os-release`'s `ID=`, when the far end has that file.
   ///
   /// Kept apart from [more] rather than filed under another [StatusCmdType]:
@@ -156,4 +180,19 @@ enum ServerConn {
   /// connected < loading < finished. Do NOT reorder the enum values
   /// above without auditing all call sites that rely on this ordering.
   bool operator <(ServerConn other) => index < other.index;
+}
+
+/// One top CPU process row surfaced on the detail page under CPU Cores.
+final class TopProcessEntry {
+  final int pid;
+  final String command;
+  final double cpuPercent;
+  final double memPercent;
+
+  const TopProcessEntry({
+    required this.pid,
+    required this.command,
+    required this.cpuPercent,
+    required this.memPercent,
+  });
 }

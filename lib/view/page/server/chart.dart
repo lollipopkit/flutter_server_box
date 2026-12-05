@@ -106,6 +106,13 @@ class MetricChartSpec {
   /// different readings of the same numbers.
   final double axis;
 
+  /// Whether a single-series chart draws a vertical gradient wash under its
+  /// line. True for Bento; false for Crisp's clean line-only style.
+  final bool areaFill;
+
+  /// Whether the newest sample point draws a crisp terminal dot.
+  final bool showEndDot;
+
   const MetricChartSpec({
     required this.series,
     required this.format,
@@ -116,6 +123,8 @@ class MetricChartSpec {
     this.height = 110,
     this.fill = false,
     this.axis = 1,
+    this.areaFill = true,
+    this.showEndDot = false,
   });
 
   bool get hasData => series.any((s) => s.hasSpots);
@@ -144,34 +153,65 @@ class MetricChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bars = <LineChartBarData>[];
+    final activeSeries = <HistorySeries>[];
+    final activeSpots = <List<FlSpot>>[];
     for (final s in spec.series) {
       final spots = s.spotsAgainst(spec.times);
       if (spots.isEmpty) continue;
-      bars.add(
+      activeSeries.add(s);
+      activeSpots.add(spots);
+    }
+    if (activeSeries.isEmpty) return UIs.placeholder;
+
+    final singleSeries = activeSeries.length == 1;
+    final bars = <LineChartBarData>[
+      for (var i = 0; i < activeSeries.length; i++)
         LineChartBarData(
-          spots: spots,
-          isCurved: false,
-          barWidth: 1.5,
+          spots: activeSpots[i],
+          isCurved: true,
+          curveSmoothness: 0.2,
+          // Keep preventCurveOverShooting off: fl_chart 1.3.1 applies a 10px
+          // dx/dy threshold (without abs on dy) that collapses dense or rising
+          // curves back into straight polylines. Vertical clipping in
+          // LineChartData keeps curves cleanly bounded without flattening them.
+          preventCurveOverShooting: false,
+          barWidth: 1.8,
           isStrokeCapRound: true,
-          color: s.color,
+          isStrokeJoinRound: true,
+          color: activeSeries[i].color,
           // A lone sample is a point, and there is nothing to draw a line
           // between: with the dots off, the first poll's worth of a machine
           // was a plot with nothing in it, for as long as the second took to
           // arrive. From two on it is the line, and a dot per sample on it
           // would be what is read instead.
           dotData: FlDotData(
-            show: spots.length == 1,
-            getDotPainter: (_, _, _, _) =>
-                FlDotCirclePainter(radius: 2, color: s.color, strokeWidth: 0),
+            show: activeSpots[i].length == 1 || spec.showEndDot,
+            checkToShowDot: (spot, barData) =>
+                barData.spots.length == 1 ||
+                identical(spot, barData.spots.last),
+            getDotPainter: (_, _, _, _) => FlDotCirclePainter(
+              radius: spec.showEndDot ? 2.6 : 2,
+              color: activeSeries[i].color,
+              strokeWidth: 0,
+            ),
           ),
-          belowBarData: BarAreaData(show: false),
+          belowBarData: BarAreaData(
+            show: singleSeries && spec.areaFill,
+            gradient: singleSeries && spec.areaFill
+                ? LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      activeSeries[i].color.withValues(alpha: 0.20),
+                      activeSeries[i].color.withValues(alpha: 0.0),
+                    ],
+                  )
+                : null,
+          ),
         ),
-      );
-    }
-    if (bars.isEmpty) return UIs.placeholder;
+    ];
 
-    final hasLegend = spec.series.length > 1 && spec.axis >= 1;
+    final hasLegend = activeSeries.length > 1 && spec.axis >= 1;
     final body = Padding(
       // The extra bottom allowance is only for the axis' own overflow: fl_chart
       // centres the lowest label on the bottom gridline, so roughly half of it
@@ -196,7 +236,7 @@ class MetricChart extends StatelessWidget {
           () {
             final plot = buildHistoryLineChart(
               bars,
-              series: spec.series,
+              series: activeSeries,
               format: spec.format,
               tooltipFont: Theme.of(context).textTheme.bodyMedium!,
               binaryScale: spec.binaryScale,
@@ -218,7 +258,7 @@ class MetricChart extends StatelessWidget {
               spacing: 13,
               runSpacing: 3,
               children: [
-                for (final s in spec.series)
+                for (final s in activeSeries)
                   if (s.latest != null)
                     Row(
                       mainAxisSize: MainAxisSize.min,
@@ -262,7 +302,7 @@ class HistorySeries {
 
   /// Whether there is anything to draw, which is what every caller asking for
   /// [spots] was really asking.
-  bool get hasSpots => values.any((e) => e != null);
+  bool get hasSpots => values.any((e) => e != null && e.isFinite);
 
   /// The points, against [times] where the chart has a window to honour and
   /// against the sample index where it does not.
@@ -272,7 +312,7 @@ class HistorySeries {
   /// build, not that the reading happened at the epoch.
   List<FlSpot> spotsAgainst(List<int> times) => [
     for (var i = 0; i < values.length; i++)
-      if (values[i] case final v?)
+      if (values[i] case final v? when v.isFinite)
         if (times.isEmpty)
           FlSpot(i.toDouble(), v)
         else if (i < times.length)
@@ -282,7 +322,7 @@ class HistorySeries {
   double? get latest {
     for (var i = values.length - 1; i >= 0; i--) {
       final v = values[i];
-      if (v != null) return v;
+      if (v != null && v.isFinite) return v;
     }
     return null;
   }
@@ -317,7 +357,8 @@ class HistorySeries {
   for (final s in series) {
     final length = math.min(s.values.length, times.length);
     for (var i = 0; i < length; i++) {
-      if (s.values[i] == null) continue;
+      final v = s.values[i];
+      if (v == null || !v.isFinite) continue;
       if (from == null || times[i] < from) from = times[i];
       break;
     }
@@ -352,20 +393,29 @@ class HistorySeries {
         : (bottom: 0.0, top: 1.0, interval: 0.25);
   }
 
+  final minData = math.min(trough, peak);
+  final maxData = math.max(trough, peak);
+  final rawSpan = maxData - minData;
+  if (!rawSpan.isFinite) {
+    return binary
+        ? (bottom: 0.0, top: 1024.0, interval: 256.0)
+        : (bottom: 0.0, top: 1.0, interval: 0.25);
+  }
+
   const targetTicks = 4;
-  var lo = trough;
-  var hi = peak;
+  var lo = minData;
+  var hi = maxData;
 
   // A flat line has no span to derive a step from, and taking one from the
   // value's own magnitude pinned it to an edge — a disk sitting at 65.4%
   // produced a 60..80 axis. Give it a span proportional to the value and
   // centre it instead.
-  if (hi - lo <= 0) {
+  if (rawSpan <= 0) {
     final pad = math.max(hi.abs() * 0.05, minInterval * targetTicks / 2);
     lo -= pad;
     hi += pad;
     // A line flat at the top has all of its room below it.
-    if (ceiling != null && peak <= ceiling && hi > ceiling) {
+    if (ceiling != null && maxData <= ceiling && hi > ceiling) {
       lo -= hi - ceiling;
       hi = ceiling;
     }
@@ -395,11 +445,11 @@ class HistorySeries {
   // axis: an idle interface reading "-2 B/s" is not a smaller number, it's an
   // impossible one.
   var bottom = (lo / interval).floor() * interval;
-  if (trough >= 0 && bottom < 0) bottom = 0;
+  if (minData >= 0 && bottom < 0) bottom = 0;
   var top = (hi / interval).ceil() * interval;
   // The same for the top, when the readings have one: a share held at 100%
   // is drawn against an axis ending there, not at 105%.
-  if (ceiling != null && peak <= ceiling && top > ceiling) top = ceiling;
+  if (ceiling != null && maxData <= ceiling && top > ceiling) top = ceiling;
   if (top <= bottom) top = bottom + interval;
   return (bottom: bottom, top: top, interval: interval);
 }
@@ -449,7 +499,7 @@ Widget buildHistoryLineChart(
   final peak = bars
       .expand((b) => b.spots)
       .map((e) => e.y)
-      .fold<double>(0, (a, b) => a > b ? a : b);
+      .fold<double>(double.negativeInfinity, (a, b) => a > b ? a : b);
   final trough = bars
       .expand((b) => b.spots)
       .map((e) => e.y)
@@ -589,6 +639,12 @@ Widget buildHistoryLineChart(
         ),
       ),
       borderData: FlBorderData(show: false),
+      clipData: const FlClipData(
+        top: true,
+        bottom: true,
+        left: false,
+        right: false,
+      ),
       minX: minX,
       maxX: maxX,
       minY: bottom,

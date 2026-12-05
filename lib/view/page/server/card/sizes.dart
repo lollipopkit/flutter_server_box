@@ -151,13 +151,40 @@ abstract final class ServerCardSizes {
 
   /// One line per machine, and one tile per machine.
   ///
-  /// The taller of each pair is what a finger needs; the shorter is what a
-  /// pointer can hit, and the height saved is more machines on screen. Both
-  /// are the design's numbers.
-  static const row = 40.0;
-  static const rowTouch = 48.0;
-  static const tile = 44.0;
-  static const tileTouch = 56.0;
+  /// Narrow rows switch to a two-line layout so names and all three core
+  /// meters stay readable on phones without truncation.
+  static const row = 44.0;
+  static const rowCrisp = 42.0;
+  static const rowNarrow = 68.0;
+  static const tile = 92.0;
+  static const tileTouch = 94.0;
+  static const tileCrisp = 104.0;
+  static const tileCompact = 56.0;
+  static const gridColumnBento = 172.0;
+  static const gridColumnCrisp = 150.0;
+  static const rowNarrowBreakpoint = 480.0;
+  static const rowNetBreakpoint = 960.0;
+
+  /// Shared column sizing for wide `rows` density so [_StatusRowsHeader],
+  /// [ServerCardLine], [BmcCard], and [UptimerCard] align pixel-for-pixel.
+  static ({
+    bool showNet,
+    bool showSpark,
+    double nameWidth,
+    double netWidth,
+    double statusWidth,
+    double meterGap,
+  }) rowLayout(double width, {required bool isCrisp}) {
+    final tight = width < 620;
+    return (
+      showNet: width >= rowNetBreakpoint,
+      showSpark: isCrisp && width >= 700,
+      nameWidth: tight ? 120.0 : (isCrisp ? 148.0 : 164.0),
+      netWidth: 88.0,
+      statusWidth: tight ? 56.0 : 68.0,
+      meterGap: tight ? 10.0 : 18.0,
+    );
+  }
 
   static const bar = 3.0;
   static const name = 15.0;

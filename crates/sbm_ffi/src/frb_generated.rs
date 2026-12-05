@@ -27,13 +27,13 @@
 
 // Section: imports
 
+use crate::api::remote_desktop::*;
+use crate::api::agent_pipe::*;
+use crate::api::control_master::*;
+use crate::api::bmc::*;
 use crate::api::virt::*;
 use crate::api::mosh::*;
-use crate::api::agent_pipe::*;
-use crate::api::bmc::*;
 use crate::api::ssh_crypto::*;
-use crate::api::control_master::*;
-use crate::api::remote_desktop::*;
 use crate::api::pve::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};
@@ -6501,6 +6501,11 @@ let _: String = SystemUser.shell;
 let _: Option<String> = SystemUser.primary_group;
 let _: Vec<String> = SystemUser.supplementary_groups;
  } 
+{ let TopProcess = None::<crate::api::parser::TopProcess>.unwrap(); let _: u32 = TopProcess.pid;
+let _: String = TopProcess.command;
+let _: f64 = TopProcess.cpu_percent;
+let _: f64 = TopProcess.mem_percent;
+ } 
 { let UfwApp = None::<crate::api::firewall::UfwApp>.unwrap(); let _: String = UfwApp.name;
 let _: Vec<crate::api::firewall::UfwAppPort> = UfwApp.ports;
  } 
@@ -9307,6 +9312,14 @@ return crate::api::virt_model::Limits{host_cpus: var_hostCpus, host_memory_bytes
         return ans_;}
                 }
                 
+                impl SseDecode for Vec<f64> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ { ans_.push(<f64>::sse_decode(deserializer)); }
+        return ans_;}
+                }
+                
                 impl SseDecode for Vec<i32> {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut len_ = <i32>::sse_decode(deserializer);
@@ -9424,6 +9437,14 @@ return crate::api::virt_model::Limits{host_cpus: var_hostCpus, host_memory_bytes
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut len_ = <i32>::sse_decode(deserializer);
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ { ans_.push(<(String,u32,)>::sse_decode(deserializer)); }
+        return ans_;}
+                }
+                
+                impl SseDecode for Vec<(String,u64,)> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ { ans_.push(<(String,u64,)>::sse_decode(deserializer)); }
         return ans_;}
                 }
                 
@@ -9640,6 +9661,14 @@ return crate::api::virt_model::Limits{host_cpus: var_hostCpus, host_memory_bytes
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut len_ = <i32>::sse_decode(deserializer);
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ { ans_.push(<crate::api::tmux::TmuxWindowItem>::sse_decode(deserializer)); }
+        return ans_;}
+                }
+                
+                impl SseDecode for Vec<crate::api::parser::TopProcess> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ { ans_.push(<crate::api::parser::TopProcess>::sse_decode(deserializer)); }
         return ans_;}
                 }
                 
@@ -10913,6 +10942,15 @@ return crate::api::parser::NvidiaSmiItem{name: var_name, temp: var_temp, power: 
             }}
                 }
                 
+                impl SseDecode for Option<Vec<f64>> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {if (<bool>::sse_decode(deserializer)) {
+                return Some(<Vec<f64>>::sse_decode(deserializer));
+            } else {
+                return None;
+            }}
+                }
+                
                 impl SseDecode for Option<Vec<u8>> {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {if (<bool>::sse_decode(deserializer)) {
@@ -11369,6 +11407,13 @@ return (var_field0, var_field1);}
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_field0 = <String>::sse_decode(deserializer);
 let mut var_field1 = <u32>::sse_decode(deserializer);
+return (var_field0, var_field1);}
+                }
+                
+                impl SseDecode for (String,u64,) {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_field0 = <String>::sse_decode(deserializer);
+let mut var_field1 = <u64>::sse_decode(deserializer);
 return (var_field0, var_field1);}
                 }
                 
@@ -12150,7 +12195,15 @@ let mut var_nvidia = <Vec<crate::api::parser::NvidiaSmiItem>>::sse_decode(deseri
 let mut var_amd = <Vec<crate::api::parser::AmdSmiItem>>::sse_decode(deserializer);
 let mut var_gpus = <Vec<crate::api::parser::GpuItem>>::sse_decode(deserializer);
 let mut var_diskSmart = <Vec<crate::api::parser::SmartReport>>::sse_decode(deserializer);
-return crate::api::parser::StatusReport{cpu: var_cpu, cpu_brand: var_cpuBrand, mem: var_mem, swap: var_swap, swap_areas: var_swapAreas, disks: var_disks, disk_used: var_diskUsed, disk_size: var_diskSize, block_devices: var_blockDevices, net: var_net, temps: var_temps, conn: var_conn, uptime: var_uptime, sys: var_sys, os_id: var_osId, os_id_like: var_osIdLike, host: var_host, ips: var_ips, diskio: var_diskio, batteries: var_batteries, sensors: var_sensors, nvidia: var_nvidia, amd: var_amd, gpus: var_gpus, disk_smart: var_diskSmart};}
+let mut var_loadAvg = <Option<Vec<f64>>>::sse_decode(deserializer);
+let mut var_cpuFreqMhz = <Option<f64>>::sse_decode(deserializer);
+let mut var_kernel = <Option<String>>::sse_decode(deserializer);
+let mut var_arch = <Option<String>>::sse_decode(deserializer);
+let mut var_topProcs = <Vec<crate::api::parser::TopProcess>>::sse_decode(deserializer);
+let mut var_tcpStates = <Vec<(String,u64,)>>::sse_decode(deserializer);
+let mut var_ifaceAddrs = <Vec<(String,String,)>>::sse_decode(deserializer);
+let mut var_ifaceSpeeds = <Vec<(String,u64,)>>::sse_decode(deserializer);
+return crate::api::parser::StatusReport{cpu: var_cpu, cpu_brand: var_cpuBrand, mem: var_mem, swap: var_swap, swap_areas: var_swapAreas, disks: var_disks, disk_used: var_diskUsed, disk_size: var_diskSize, block_devices: var_blockDevices, net: var_net, temps: var_temps, conn: var_conn, uptime: var_uptime, sys: var_sys, os_id: var_osId, os_id_like: var_osIdLike, host: var_host, ips: var_ips, diskio: var_diskio, batteries: var_batteries, sensors: var_sensors, nvidia: var_nvidia, amd: var_amd, gpus: var_gpus, disk_smart: var_diskSmart, load_avg: var_loadAvg, cpu_freq_mhz: var_cpuFreqMhz, kernel: var_kernel, arch: var_arch, top_procs: var_topProcs, tcp_states: var_tcpStates, iface_addrs: var_ifaceAddrs, iface_speeds: var_ifaceSpeeds};}
                 }
                 
                 impl SseDecode for crate::api::snippet::Step {
@@ -12415,6 +12468,15 @@ let mut var_active = <bool>::sse_decode(deserializer);
 let mut var_panes = <i64>::sse_decode(deserializer);
 let mut var_activity = <Option<i64>>::sse_decode(deserializer);
 return crate::api::tmux::TmuxWindowItem{index: var_index, name: var_name, active: var_active, panes: var_panes, activity: var_activity};}
+                }
+                
+                impl SseDecode for crate::api::parser::TopProcess {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_pid = <u32>::sse_decode(deserializer);
+let mut var_command = <String>::sse_decode(deserializer);
+let mut var_cpuPercent = <f64>::sse_decode(deserializer);
+let mut var_memPercent = <f64>::sse_decode(deserializer);
+return crate::api::parser::TopProcess{pid: var_pid, command: var_command, cpu_percent: var_cpuPercent, mem_percent: var_memPercent};}
                 }
                 
                 impl SseDecode for u16 {
@@ -18994,7 +19056,15 @@ self.sensors.into_into_dart().into_dart(),
 self.nvidia.into_into_dart().into_dart(),
 self.amd.into_into_dart().into_dart(),
 self.gpus.into_into_dart().into_dart(),
-self.disk_smart.into_into_dart().into_dart()
+self.disk_smart.into_into_dart().into_dart(),
+self.load_avg.into_into_dart().into_dart(),
+self.cpu_freq_mhz.into_into_dart().into_dart(),
+self.kernel.into_into_dart().into_dart(),
+self.arch.into_into_dart().into_dart(),
+self.top_procs.into_into_dart().into_dart(),
+self.tcp_states.into_into_dart().into_dart(),
+self.iface_addrs.into_into_dart().into_dart(),
+self.iface_speeds.into_into_dart().into_dart()
                 ].into_dart()
                 }
             }
@@ -19392,6 +19462,23 @@ self.activity.into_into_dart().into_dart()
 impl flutter_rust_bridge::IntoIntoDart<crate::api::tmux::TmuxWindowItem> for crate::api::tmux::TmuxWindowItem {
             fn into_into_dart(self) -> crate::api::tmux::TmuxWindowItem {
                 self
+            }
+        }
+// Codec=Dco (DartCObject based), see doc to use other codecs
+            impl flutter_rust_bridge::IntoDart for FrbWrapper<crate::api::parser::TopProcess> {
+                fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+                    [
+                    self.0.pid.into_into_dart().into_dart(),
+self.0.command.into_into_dart().into_dart(),
+self.0.cpu_percent.into_into_dart().into_dart(),
+self.0.mem_percent.into_into_dart().into_dart()
+                ].into_dart()
+                }
+            }
+            impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for FrbWrapper<crate::api::parser::TopProcess> {}
+impl flutter_rust_bridge::IntoIntoDart<FrbWrapper<crate::api::parser::TopProcess>> for crate::api::parser::TopProcess {
+            fn into_into_dart(self) -> FrbWrapper<crate::api::parser::TopProcess> {
+                self.into()
             }
         }
 // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -23016,6 +23103,12 @@ crate::api::virt_model::HwIssue::Unsupported => { 20 }
         for item in self { <crate::api::virt_view::PowerAction>::sse_encode(item, serializer); }}
                 }
                 
+                impl SseEncode for Vec<f64> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(self.len() as _, serializer);
+        for item in self { <f64>::sse_encode(item, serializer); }}
+                }
+                
                 impl SseEncode for Vec<i32> {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(self.len() as _, serializer);
@@ -23104,6 +23197,12 @@ crate::api::virt_model::HwIssue::Unsupported => { 20 }
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(self.len() as _, serializer);
         for item in self { <(String,u32,)>::sse_encode(item, serializer); }}
+                }
+                
+                impl SseEncode for Vec<(String,u64,)> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(self.len() as _, serializer);
+        for item in self { <(String,u64,)>::sse_encode(item, serializer); }}
                 }
                 
                 impl SseEncode for Vec<(crate::api::firewall::UfwChain,crate::api::firewall::UfwPolicy,)> {
@@ -23266,6 +23365,12 @@ crate::api::virt_model::HwIssue::Unsupported => { 20 }
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(self.len() as _, serializer);
         for item in self { <crate::api::tmux::TmuxWindowItem>::sse_encode(item, serializer); }}
+                }
+                
+                impl SseEncode for Vec<crate::api::parser::TopProcess> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(self.len() as _, serializer);
+        for item in self { <crate::api::parser::TopProcess>::sse_encode(item, serializer); }}
                 }
                 
                 impl SseEncode for Vec<crate::api::firewall::UfwApp> {
@@ -24371,6 +24476,14 @@ crate::api::mosh::MoshPredictionMode::Always => { 2 }
                 }}
                 }
                 
+                impl SseEncode for Option<Vec<f64>> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<bool>::sse_encode(self.is_some(), serializer);
+                if let Some(value) = self {
+                    <Vec<f64>>::sse_encode(value, serializer);
+                }}
+                }
+                
                 impl SseEncode for Option<Vec<u8>> {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<bool>::sse_encode(self.is_some(), serializer);
@@ -24759,6 +24872,12 @@ crate::api::pve::PveHistoryWindow::Week => { 2 }
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<String>::sse_encode(self.0, serializer);
 <u32>::sse_encode(self.1, serializer);}
+                }
+                
+                impl SseEncode for (String,u64,) {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<String>::sse_encode(self.0, serializer);
+<u64>::sse_encode(self.1, serializer);}
                 }
                 
                 impl SseEncode for (crate::api::firewall::UfwChain,crate::api::firewall::UfwPolicy,) {
@@ -25454,7 +25573,15 @@ crate::api::virt::SnapshotNameIssue::Taken => { 2 }
 <Vec<crate::api::parser::NvidiaSmiItem>>::sse_encode(self.nvidia, serializer);
 <Vec<crate::api::parser::AmdSmiItem>>::sse_encode(self.amd, serializer);
 <Vec<crate::api::parser::GpuItem>>::sse_encode(self.gpus, serializer);
-<Vec<crate::api::parser::SmartReport>>::sse_encode(self.disk_smart, serializer);}
+<Vec<crate::api::parser::SmartReport>>::sse_encode(self.disk_smart, serializer);
+<Option<Vec<f64>>>::sse_encode(self.load_avg, serializer);
+<Option<f64>>::sse_encode(self.cpu_freq_mhz, serializer);
+<Option<String>>::sse_encode(self.kernel, serializer);
+<Option<String>>::sse_encode(self.arch, serializer);
+<Vec<crate::api::parser::TopProcess>>::sse_encode(self.top_procs, serializer);
+<Vec<(String,u64,)>>::sse_encode(self.tcp_states, serializer);
+<Vec<(String,String,)>>::sse_encode(self.iface_addrs, serializer);
+<Vec<(String,u64,)>>::sse_encode(self.iface_speeds, serializer);}
                 }
                 
                 impl SseEncode for crate::api::snippet::Step {
@@ -25696,6 +25823,14 @@ crate::api::parser::SystemType::Windows => { 2 }
 <bool>::sse_encode(self.active, serializer);
 <i64>::sse_encode(self.panes, serializer);
 <Option<i64>>::sse_encode(self.activity, serializer);}
+                }
+                
+                impl SseEncode for crate::api::parser::TopProcess {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<u32>::sse_encode(self.pid, serializer);
+<String>::sse_encode(self.command, serializer);
+<f64>::sse_encode(self.cpu_percent, serializer);
+<f64>::sse_encode(self.mem_percent, serializer);}
                 }
                 
                 impl SseEncode for u16 {
@@ -26673,13 +26808,13 @@ crate::api::virt_libvirt::VirtResourceOp::NetDelete{name} => { <i32>::sse_encode
 
 // Section: imports
 
+use crate::api::remote_desktop::*;
+use crate::api::agent_pipe::*;
+use crate::api::control_master::*;
+use crate::api::bmc::*;
 use crate::api::virt::*;
 use crate::api::mosh::*;
-use crate::api::agent_pipe::*;
-use crate::api::bmc::*;
 use crate::api::ssh_crypto::*;
-use crate::api::control_master::*;
-use crate::api::remote_desktop::*;
 use crate::api::pve::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
@@ -26847,13 +26982,13 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 
 // Section: imports
 
+use crate::api::remote_desktop::*;
+use crate::api::agent_pipe::*;
+use crate::api::control_master::*;
+use crate::api::bmc::*;
 use crate::api::virt::*;
 use crate::api::mosh::*;
-use crate::api::agent_pipe::*;
-use crate::api::bmc::*;
 use crate::api::ssh_crypto::*;
-use crate::api::control_master::*;
-use crate::api::remote_desktop::*;
 use crate::api::pve::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
