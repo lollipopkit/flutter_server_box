@@ -56,8 +56,6 @@ class PrivateKeyStore extends EntityStore<PrivateKeyInfo> {
     return existing == null ? incoming : incoming.copyWith(id: existing.id);
   }
 
-  PrivateKeyInfo? fetchOne(String? id) => id == null ? null : fetchOneRaw(id);
-
   @override
   void deleteById(String id, {bool notify = true}) {
     SqliteStore.transact(() {

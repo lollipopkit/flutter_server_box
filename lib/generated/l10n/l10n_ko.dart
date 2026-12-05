@@ -2634,6 +2634,15 @@ class AppLocalizationsKo extends AppLocalizations {
   String get densityGrid => '그리드';
 
   @override
+  String get statusLayoutStyle => 'Layout style';
+
+  @override
+  String get layoutStyleBento => 'Bento';
+
+  @override
+  String get layoutStyleCrisp => 'Crisp';
+
+  @override
   String get connect => '연결';
 
   @override

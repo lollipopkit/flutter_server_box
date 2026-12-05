@@ -17,6 +17,37 @@ void main() {
   setUpAll(initRustLibForTest);
 
   group('Server status snapshot parsing', () {
+    test('top processes are what happened between two polls', () async {
+      // Process output stays literal: it is what the server printed.
+      String cpu(int busy, int idle, String procs) =>
+          'cpu  $busy 0 0 $idle 0 0 0 0 0 0\ncpu0 0 0 0 0\ncpu1 0 0 0 0\n'
+          '__SBM_PROCS__ 4096\n$procs';
+      Future<ServerStatus> poll(ServerStatus ss, String raw) => getStatus(
+        ServerStatusUpdateReq(
+          system: SystemType.linux,
+          ss: ss,
+          parsedOutput: {
+            StatusCmdType.time.name: '1710000000',
+            StatusCmdType.cpu.name: raw,
+          },
+        ),
+      );
+
+      // Busy at boot, idle now; and one that has just started spinning.
+      var status = await poll(
+        InitStatus.status,
+        cpu(0, 1000, '10 900 0 old\n20 5 0 java\n'),
+      );
+      expect(status.topProcs, isEmpty);
+      status = await poll(
+        status,
+        cpu(200, 1200, '10 900 0 old\n20 205 0 java\n'),
+      );
+
+      expect(status.topProcs.first.command, 'java');
+      expect(status.topProcs.first.cpuPercent, 100);
+    });
+
     test(
       'invalid linux payload does not reuse previous disk and metadata state',
       () async {

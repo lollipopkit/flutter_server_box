@@ -63,6 +63,9 @@ class _SshSession {
   /// built when first visited.
   final ValueNotifier<TerminalSession?> session;
 
+  /// The page's own first: [session] is filled in after the first frame.
+  TerminalSession? get held => pageKey.currentState?.session ?? session.value;
+
 }
 
 extension on SessionTabsController<_SshSession> {
@@ -189,6 +192,14 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
 
   @override
   void dispose() {
+    // The tabs' holder is going: their shells end with it, after the frame
+    // that takes their pages down.
+    final held = [for (final tab in _sessions.tabs) ?tab.data.held];
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final session in held) {
+        session.close();
+      }
+    });
     Rootfs.removed.removeListener(_onRootfsRemoved);
     _hideFromAgent();
     _sessions.dispose();
@@ -517,13 +528,11 @@ extension _Sessions on _SSHTabPageState {
 
   /// Closes the tab and ends what runs in it.
   ///
-  /// The page only disposes its session when it goes, because a session may
-  /// have been handed on; a closed tab has nobody to hand it to. Left running,
-  /// its shell kept a Linux system busy until the app restarted.
+  /// The page leaves its session running when it goes, because the tab holds
+  /// it; a closed tab has nobody to hand it to. Left running, its shell kept a
+  /// Linux system busy until the app restarted.
   void _closeTab(String id) {
-    // The page's own first: `session` is filled in after the first frame.
-    final data = _sessions.byId(id)?.data;
-    (data?.pageKey.currentState?.session ?? data?.session.value)?.close();
+    _sessions.byId(id)?.data.held?.close();
     _sessions.remove(id);
   }
 }

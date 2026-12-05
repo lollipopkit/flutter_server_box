@@ -71,10 +71,10 @@ final class MonitorSettingsController extends ChangeNotifier {
 /// instead would stack one copy per choice. The page wrapper is
 /// `MonitorSettingsPage`.
 ///
-/// Its own [MonitorHttpClient] rather than the one `ServerNotifier` polls
-/// with: what this edits is the agent's own configuration, which is asked of
-/// `Spix.monitor` directly — `ServerConnectCredential.fromSpi` may answer SSH
-/// for a server that has both.
+/// Leases a shared [MonitorHttpClient] via [MonitorClientLease] rather than
+/// borrowing `ServerNotifier`'s: what this edits is the agent's own
+/// configuration, which is asked of `Spix.monitor` directly —
+/// `ServerConnectCredential.fromSpi` may answer SSH for a server that has both.
 final class MonitorSettingsView extends StatefulWidget {
   final MonitorHttpCredential monitor;
 
@@ -98,7 +98,8 @@ final class MonitorSettingsView extends StatefulWidget {
 }
 
 final class _MonitorSettingsViewState extends State<MonitorSettingsView> {
-  late var _client = MonitorHttpClient(widget.monitor);
+  late var _lease = MonitorClientLease(widget.monitor);
+  MonitorHttpClient get _client => _lease.client;
 
   /// Bumped by every [_load]. An answer that comes back from an earlier one —
   /// after the credential was edited under this view, which the tab's key does
@@ -207,8 +208,11 @@ final class _MonitorSettingsViewState extends State<MonitorSettingsView> {
   void didUpdateWidget(covariant MonitorSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.monitor == oldWidget.monitor) return;
-    _client.dispose();
-    _client = MonitorHttpClient(widget.monitor);
+    if (_client.monitor != widget.monitor) {
+      final nextLease = MonitorClientLease(widget.monitor);
+      _lease.release();
+      _lease = nextLease;
+    }
     Future.microtask(_load);
   }
 
@@ -226,7 +230,7 @@ final class _MonitorSettingsViewState extends State<MonitorSettingsView> {
     ]) {
       ctrl.dispose();
     }
-    _client.dispose();
+    _lease.release();
     super.dispose();
   }
 
@@ -758,8 +762,12 @@ extension on _MonitorSettingsViewState {
     if (!mounted) return;
     // The session this view holds logged in with the old one, and logs in
     // again when it expires.
-    _client.dispose();
-    _client = MonitorHttpClient(widget.monitor.withPwd(next));
+    final nextCred = widget.monitor.withPwd(next);
+    if (_client.monitor != nextCred) {
+      final nextLease = MonitorClientLease(nextCred);
+      _lease.release();
+      _lease = nextLease;
+    }
     // Not a success when the app still holds the old password: the agent has
     // the new one, and the next login from here would fail.
     if (saved) {

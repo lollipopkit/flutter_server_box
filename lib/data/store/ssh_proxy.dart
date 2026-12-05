@@ -61,8 +61,6 @@ class SshProxyStore extends EntityStore<SshProxy> {
     return existing == null ? incoming : incoming.copyWith(id: existing.id);
   }
 
-  SshProxy? fetchOne(String? id) => id == null ? null : fetchOneRaw(id);
-
   /// How many servers reference [id].
   int serversUsing(String id) =>
       db.select('SELECT COUNT(*) AS n FROM server WHERE ssh_proxy_id = ?;', [

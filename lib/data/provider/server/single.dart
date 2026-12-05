@@ -132,6 +132,14 @@ abstract class ServerState with _$ServerState {
       capabilities.persistentSession && (client?.isClosed ?? true);
 }
 
+/// Factory for opening an [SSHClient] for [spi], defaulting to [genClient].
+typedef SshClientFactory = Future<SSHClient> Function(
+  Spi spi, {
+  required Duration timeout,
+  SSHKeyboardInteractiveHandler? onKeyboardInteractive,
+  NonInteractiveSsh? unattended,
+});
+
 /// What the status mixins (`single_*.dart`) take from [ServerNotifier]: the
 /// connection state and the generation every refresh checks against.
 mixin _ServerCore on _$ServerNotifier {
@@ -140,6 +148,7 @@ mixin _ServerCore on _$ServerNotifier {
 
   int get _operationGeneration;
   Duration get _timeout;
+  SshClientFactory get _sshClientFactory;
   bool _isRefreshCurrent(int operation, Spi spi);
   bool _beginRefresh(Spi spi);
   void updateConnection(ServerConn conn);
@@ -175,6 +184,24 @@ class ServerNotifier extends _$ServerNotifier
         _History,
         _LocalStatus,
         _SshStatus {
+  ServerNotifier({SshClientFactory? sshClientFactory})
+      : _sshClientFactory = sshClientFactory ?? _defaultSshClientFactory;
+
+  @override
+  final SshClientFactory _sshClientFactory;
+
+  static Future<SSHClient> _defaultSshClientFactory(
+    Spi spi, {
+    required Duration timeout,
+    SSHKeyboardInteractiveHandler? onKeyboardInteractive,
+    NonInteractiveSsh? unattended,
+  }) => genClient(
+    spi,
+    timeout: timeout,
+    onKeyboardInteractive: onKeyboardInteractive,
+    unattended: unattended,
+  );
+
   @override
   int _operationGeneration = 0;
 
@@ -361,6 +388,15 @@ class ServerNotifier extends _$ServerNotifier
     // extended cadence, so most rebuilds of this object happen on a poll that
     // said nothing about addresses.
     status.ips = source.ips;
+    status.loadAvg = source.loadAvg;
+    status.cpuFreqMhz = source.cpuFreqMhz;
+    status.kernel = source.kernel;
+    status.arch = source.arch;
+    status.topProcs = source.topProcs;
+    status.procSample = source.procSample;
+    status.tcpStates = source.tcpStates;
+    status.ifaceAddrs = source.ifaceAddrs;
+    status.ifaceSpeeds = source.ifaceSpeeds;
     status.batteries.addAll(source.batteries);
     status.more.addAll(source.more);
     // Carried like `more`: a section that failed stays failed until the pass
@@ -376,6 +412,7 @@ class ServerNotifier extends _$ServerNotifier
     if (!identical(state.client, client)) {
       unawaited(_disposePersistentShell());
       _usePersistentShellForStatus = true;
+      _systemDetected = false;
       // A different connection may be to a machine that has been rebooted
       // since, and a reboot takes `/tmp` — where the script lives — with it.
       // The next refresh re-runs the extended function against the new script.
@@ -407,6 +444,8 @@ class ServerNotifier extends _$ServerNotifier
         !listEquals(spi.disabledCmdTypes, old.disabledCmdTypes);
 
     if (rewrite) _forgetInstalledScript(extended: true);
+    // An override, or one taken away, is a different answer to detection.
+    if (spi.customSystemType != old.customSystemType) _systemDetected = false;
 
     if (!reconnect) {
       state = state.copyWith(spi: spi);
@@ -502,10 +541,18 @@ class ServerNotifier extends _$ServerNotifier
     if (_refreshingOperation == operation) return;
 
     _refreshingOperation = operation;
+    final spi = state.spi;
+    if (interactive) {
+      TryLimiter.reset(spi.id);
+    }
     // Alongside the first poll rather than after it: the card in the list
     // draws the same trend as the page, and built up from live samples alone
     // its first point waited for two agent cycles — rates need a pair.
-    unawaited(seedHistory());
+    // Guarded by the retry limiter so an exhausted host does not keep hitting
+    // `/metrics/history` while refusing to poll `/metrics`.
+    if (TryLimiter.canTry(spi.id)) {
+      unawaited(seedHistory());
+    }
     try {
       // Somebody pressed Retry, and the first thing they are owed is that it
       // registered. Both paths raise a connecting/loading state of their own,
@@ -516,7 +563,6 @@ class ServerNotifier extends _$ServerNotifier
       //
       // Only from a resting state: `finished` refreshing in place must not
       // blink a spinner over the readings it already has.
-      final spi = state.spi;
       if (interactive && state.conn < ServerConn.connecting) {
         updateConnection(ServerConn.connecting);
         // Waited on rather than assumed. Yielding to the microtask queue is
@@ -560,7 +606,9 @@ class ServerNotifier extends _$ServerNotifier
       }
       return false;
     }
-    updateStatus(_copyStatus(state.status, err: null, setErr: true));
+    if (state.status.err != null) {
+      updateStatus(_copyStatus(state.status, err: null, setErr: true));
+    }
     return true;
   }
 
@@ -662,7 +710,7 @@ class ServerNotifier extends _$ServerNotifier
         // Connecting *is* the probe here, and it always happens.
         return SshExec(
           unattended == null
-              ? await ensureShellClient(onDial: onSshDial)
+              ? await ensureShellClient(onSshDial: onSshDial)
               : await _ensureShellClient(unattended: unattended),
           sudoPassword: () => SudoPassword.known(state.spi.id),
         );
@@ -714,10 +762,10 @@ class ServerNotifier extends _$ServerNotifier
   /// Throws a [ScriptErr] when the script cannot be written, since the
   /// alternative is a page reporting an empty list on a server that has plenty
   /// of processes. [onSshDial] as for [ensureExec].
-  @override
   ///
   /// [unattended]: connecting asks the person nothing, as
   /// [ensureUnattendedExec].
+  @override
   Future<CommandExec> ensureScriptExec({VoidCallback? onSshDial, bool unattended = false}) async {
     // Before the connect: a server edited or reconnected while it is pending
     // must not have this one's script written for it.
@@ -729,7 +777,7 @@ class ServerNotifier extends _$ServerNotifier
     }
     if (_scriptWritten) return exec;
 
-    final system = state.status.system;
+    final system = origSpi.customSystemType ?? state.status.system;
     final result = await exec.run(
       ShellFuncManager.installPayload(
         ShellFuncManager.allScript(
@@ -760,7 +808,7 @@ class ServerNotifier extends _$ServerNotifier
       );
     }
     if (ref.mounted && _isRefreshCurrent(gen, origSpi)) {
-      _scriptWritten = true;
+      _scriptSystem = system;
     }
     return exec;
   }
@@ -772,9 +820,16 @@ class ServerNotifier extends _$ServerNotifier
   ///
   /// Throws [SSHErr] when the server has no SSH configuration, or when the
   /// retry limiter has given up on it.
-  Future<SSHClient> ensureShellClient({VoidCallback? onDial}) => _ensureShellClient(onDial: onDial);
+  ///
+  /// Throws [ServerChangedConcurrently] when the server is edited or
+  /// disconnected while the connection is being established.
+  Future<SSHClient> ensureShellClient({VoidCallback? onSshDial}) =>
+      _ensureShellClient(onSshDial: onSshDial);
 
-  Future<SSHClient> _ensureShellClient({VoidCallback? onDial, NonInteractiveSsh? unattended}) async {
+  Future<SSHClient> _ensureShellClient({
+    VoidCallback? onSshDial,
+    NonInteractiveSsh? unattended,
+  }) async {
     final existing = state.client;
     if (existing != null && !existing.isClosed) return existing;
 
@@ -801,14 +856,14 @@ class ServerNotifier extends _$ServerNotifier
     // connection is going to be made — which is what raises the host key and
     // keyboard-interactive prompts, and so what a caller wanting to show them
     // somewhere is waiting for.
-    onDial?.call();
+    onSshDial?.call();
 
     // Held so the `catch` can close it. Authentication is awaited before
     // `_setClient`, so a failure there would otherwise leak a connected client
     // that nothing holds a reference to.
     SSHClient? client;
     try {
-      client = await genClient(
+      client = await _sshClientFactory(
         spi,
         timeout: _timeout,
         unattended: unattended,
@@ -825,7 +880,7 @@ class ServerNotifier extends _$ServerNotifier
         try {
           client.close();
         } catch (_) {}
-        throw StateError('superseded shell connect for ${origSpi.name}');
+        throw const ServerChangedConcurrently();
       }
       TryLimiter.reset(_shellTryId);
       return _adoptConnectedClient(client);
@@ -842,8 +897,10 @@ class ServerNotifier extends _$ServerNotifier
       // the *corrected* server reconnecting. `_failSsh` skips it for the same
       // reason.
       if (!_isRefreshCurrent(gen, origSpi)) {
-        Loggers.app.info('Discarded superseded shell connect for ${spi.name}');
-        rethrow;
+        Loggers.app.info('Discarded superseded shell connect for ${spi.name}: $e');
+        // The person's own answer stays theirs; a failure is the old server's.
+        if (e is SSHAuthAbortError || e is SshInteractionRequired) rethrow;
+        throw const ServerChangedConcurrently();
       }
       // A question only the person can answer is not a failed attempt: the
       // limiter would otherwise lock them out of their own server.

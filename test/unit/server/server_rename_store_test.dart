@@ -265,8 +265,8 @@ void main() {
 
     servers.dropCache();
     expect(servers.fetchOneRaw(original.id), original);
-    expect(forwards.fetchForServer(original.id), [forward]);
-    expect(remoteDesktops.fetchForServer(original.id), [remoteDesktop]);
+    expect(forwards.forServer(original.id), [forward]);
+    expect(remoteDesktops.forServer(original.id), [remoteDesktop]);
     expect(snippets.fetch().single.autoRunOn, [original.id]);
     expect({
       for (final row in SqliteDb.instance.select(

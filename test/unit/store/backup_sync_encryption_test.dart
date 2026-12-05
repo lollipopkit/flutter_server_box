@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/core/sync/sync.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/res/misc.dart';
@@ -45,12 +46,12 @@ void main() {
     });
     final key = await keyOf(MemoryKeyFile());
 
-    final synced = await File(await BackupV2.backup(null, null, key: key)).readAsBytes();
+    final synced = await File(await BackupArchive.backup(null, null, key: key)).readAsBytes();
     expect(SyncKeyring.sealedToKey(synced), isTrue);
     await expectLater(BackupV2.unlock(synced, 'remote-password'), throwsA(isA<Object>()));
     expect(BackupV2.fromPlainBytes(await key.open(sealed: synced)).version, BackupV2.formatVer);
 
-    final export = await BackupV2.backup(null, 'remote-password');
+    final export = await BackupArchive.backup(null, 'remote-password');
     expect(export, endsWith(Miscs.exportBakFileName));
     final content = await File(export).readAsString();
     // Armored age, as `age -p -a` writes it.
@@ -85,8 +86,9 @@ void main() {
 
     for (final file in [plainFile, v4]) {
       final restored = await bakSync.fromFile(file.path);
-      expect(restored, isA<BackupV2>(), reason: file.path);
-      expect((restored as BackupV2).settings['timeOut'], 17, reason: file.path);
+      final payload = restored.payload;
+      expect(payload, isA<BackupV2>(), reason: file.path);
+      expect((payload as BackupV2).settings['timeOut'], 17, reason: file.path);
     }
   });
 }

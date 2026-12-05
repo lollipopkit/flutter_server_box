@@ -119,6 +119,8 @@ final class SshPageArgs {
     detachInput: detachInput,
     session: session,
     onLeave: onLeave,
+    onSession: onSession,
+    onReveal: onReveal,
     notFromTab: false,
     onSessionEnd: onSessionEnd,
     terminalKey: terminalKey,

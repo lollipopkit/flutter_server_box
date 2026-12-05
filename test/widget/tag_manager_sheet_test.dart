@@ -12,13 +12,6 @@ import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/model/status/card_item.dart';
 import 'package:server_box/data/provider/server/sort.dart';
 import 'package:server_box/data/provider/tag_registry.dart';
-import 'package:server_box/data/store/bmc_target.dart';
-import 'package:server_box/data/store/connection_stats.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/self_addr.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
-import 'package:server_box/data/store/snippet.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/tab/empty.dart';
@@ -42,13 +35,6 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<BmcTargetStore>(BmcTargetStore());
-    getIt.registerSingleton<SnippetStore>(SnippetStore());
-    getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
-    getIt.registerSingleton<SelfAddrStore>(SelfAddrStore('self_addr_test'));
     Stores.setting.serverStatusUpdateInterval.put(0);
   });
 

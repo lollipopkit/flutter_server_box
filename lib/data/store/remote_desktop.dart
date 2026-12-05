@@ -82,7 +82,7 @@ class RemoteDesktopStore extends EntityStore<RemoteDesktopProfile> {
   RemoteDesktopProfile decodeJson(Map<String, dynamic> json) =>
       RemoteDesktopProfile.fromJson(json);
 
-  List<RemoteDesktopProfile> fetchForServer(String serverId) => db
+  List<RemoteDesktopProfile> forServer(String serverId) => db
       .select(
         'SELECT * FROM remote_desktop_profile WHERE server_id = ? '
         'ORDER BY name COLLATE NOCASE;',
@@ -93,7 +93,7 @@ class RemoteDesktopStore extends EntityStore<RemoteDesktopProfile> {
 
   /// Removes one server's profiles one by one so each leaves a tombstone.
   void clearServer(String serverId) {
-    for (final profile in fetchForServer(serverId)) {
+    for (final profile in forServer(serverId)) {
       delete(profile);
     }
   }

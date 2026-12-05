@@ -32,7 +32,13 @@ final class MonitorApiTokensPage extends StatefulWidget {
 }
 
 final class _MonitorApiTokensPageState extends State<MonitorApiTokensPage> {
-  late var _client = MonitorHttpClient(widget.args.monitor);
+  /// One per credential, so an answer to an earlier one is told apart even
+  /// when the shared client behind both is the same.
+  late var _lease = MonitorClientLease(widget.args.monitor);
+  MonitorHttpClient get _client => _lease.client;
+
+  /// The latest [_load]; an earlier one still answering is dropped.
+  var _loadSeq = 0;
 
   List<MonitorApiToken>? _tokens;
   MonitorMcpPolicy? _policy;
@@ -48,8 +54,9 @@ final class _MonitorApiTokensPageState extends State<MonitorApiTokensPage> {
   void didUpdateWidget(covariant MonitorApiTokensPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.args.monitor == oldWidget.args.monitor) return;
-    _client.dispose();
-    _client = MonitorHttpClient(widget.args.monitor);
+    final nextLease = MonitorClientLease(widget.args.monitor);
+    _lease.release();
+    _lease = nextLease;
     setState(() {
       _tokens = null;
       _policy = null;
@@ -60,7 +67,7 @@ final class _MonitorApiTokensPageState extends State<MonitorApiTokensPage> {
 
   @override
   void dispose() {
-    _client.dispose();
+    _lease.release();
     super.dispose();
   }
 
@@ -153,59 +160,65 @@ extension on _MonitorApiTokensPageState {
 
 extension on _MonitorApiTokensPageState {
   Future<void> _load() async {
-    final client = _client;
+    final lease = _lease;
+    final client = lease.client;
+    final seq = ++_loadSeq;
+    bool current() => mounted && identical(lease, _lease) && seq == _loadSeq;
     try {
       final results = await Future.wait([
         client.apiTokens(),
         client.mcpPolicy(),
       ]);
-      if (!mounted || !identical(client, _client)) return;
+      if (!current()) return;
       setState(() {
         _tokens = results[0] as List<MonitorApiToken>;
         _policy = results[1] as MonitorMcpPolicy;
         _error = null;
       });
     } catch (e) {
-      if (!mounted || !identical(client, _client)) return;
+      if (!current()) return;
       setState(() => _error = monitorTokenErrText(e));
     }
   }
 
   Future<void> _editGlobalPolicy(MonitorMcpPolicy current) async {
-    final client = _client;
+    final lease = _lease;
+    final client = lease.client;
     final edited = await _askPolicy(context, current);
-    if (edited == null || !mounted || !identical(client, _client)) return;
+    if (edited == null || !mounted || !identical(lease, _lease)) return;
     try {
       final saved = await client.saveMcpPolicy(
         scopes: edited.scopes,
         commands: edited.commands,
       );
-      if (!mounted || !identical(client, _client)) return;
+      if (!mounted || !identical(lease, _lease)) return;
       setState(() => _policy = saved);
       Toast.show(libL10n.saved);
     } catch (e) {
-      if (!mounted || !identical(client, _client)) return;
+      if (!mounted || !identical(lease, _lease)) return;
       Toast.show(monitorTokenErrText(e));
     }
   }
 
   Future<void> _create() async {
-    final client = _client;
+    final lease = _lease;
+    final client = lease.client;
     final secret = await _askAndMintToken(
       context,
       client,
-      isActive: () => mounted && identical(client, _client),
+      isActive: () => mounted && identical(lease, _lease),
     );
-    if (secret == null || !mounted || !identical(client, _client)) return;
+    if (secret == null || !mounted || !identical(lease, _lease)) return;
     await _showToken(context, secret);
-    if (!mounted || !identical(client, _client)) return;
+    if (!mounted || !identical(lease, _lease)) return;
     await _load();
   }
 
   Future<void> _editToken(MonitorApiToken token) async {
-    final client = _client;
+    final lease = _lease;
+    final client = lease.client;
     final edited = await _askEditToken(context, token);
-    if (edited == null || !mounted || !identical(client, _client)) return;
+    if (edited == null || !mounted || !identical(lease, _lease)) return;
     try {
       await client.updateApiToken(
         token.id,
@@ -213,29 +226,30 @@ extension on _MonitorApiTokensPageState {
         scopes: edited.scopes,
         commands: edited.commands,
       );
-      if (!mounted || !identical(client, _client)) return;
+      if (!mounted || !identical(lease, _lease)) return;
       await _load();
       Toast.show(libL10n.saved);
     } catch (e) {
-      if (!mounted || !identical(client, _client)) return;
+      if (!mounted || !identical(lease, _lease)) return;
       Toast.show(monitorTokenErrText(e));
     }
   }
 
   Future<void> _revoke(MonitorApiToken token) async {
-    final client = _client;
+    final lease = _lease;
+    final client = lease.client;
     final ok = await context.showSheet<bool>(
       title: l10n.monitorMcpRevoke,
       child: Text(l10n.monitorMcpRevokeHint(token.name)),
       actions: Btnx.cancelOk,
     );
-    if (ok != true || !mounted || !identical(client, _client)) return;
+    if (ok != true || !mounted || !identical(lease, _lease)) return;
     try {
       await client.revokeApiToken(token.id);
-      if (!mounted || !identical(client, _client)) return;
+      if (!mounted || !identical(lease, _lease)) return;
       await _load();
     } catch (e) {
-      if (!mounted || !identical(client, _client)) return;
+      if (!mounted || !identical(lease, _lease)) return;
       Toast.show(monitorTokenErrText(e));
     }
   }

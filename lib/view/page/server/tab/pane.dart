@@ -5,12 +5,15 @@ extension _Pane on _ServerPageState {
     required List<StatusCardItem> filtered,
     required StatusCardItem? openItem,
     required StatusCardItem? heroItem,
-    required Widget Function(double pageInset) grid,
+    required Widget Function() grid,
   }) {
     // Wrap the sidebar list in a RepaintBoundary so sliding it in/out does
-    // not repaint every tile on every frame.
-    final column = RepaintBoundary(child: _buildServerColumn(filtered, openItem));
-    final morphHero = heroItem is ServerCardItem;
+    // not repaint every tile on every frame. Keep `heroItem` as the active
+    // fallback during the closing animation so a closing BMC detail stays on
+    // its single `bmcProvider` session instead of starting `bmcSummaryProvider`.
+    final column = RepaintBoundary(
+      child: _buildServerColumn(filtered, openItem ?? heroItem),
+    );
     // Built once per pane build (not inside `surfaceBuilder`), wrapped in a
     // RepaintBoundary so animating the pane width never reconstructs the detail
     // tree or invalidates its cached GPU layer on every frame.
@@ -56,44 +59,34 @@ extension _Pane on _ServerPageState {
                   ? inner.maxWidth
                   : (outer.maxWidth - pageInset).clamp(0.0, outer.maxWidth);
 
-              final cardsChild = !morphHero
-                  ? staticCardsByWidth.putIfAbsent(
-                      outer.maxWidth,
-                      () => KeyedSubtree(
-                        key: const ValueKey('cards'),
-                        child: ClipRect(
-                          child: OverflowBox(
-                            alignment: Alignment.centerRight,
-                            minWidth: outer.maxWidth,
-                            maxWidth: outer.maxWidth,
-                            child: grid(0),
-                          ),
-                        ),
-                      ),
-                    )
-                  : KeyedSubtree(
-                      key: const ValueKey('cards'),
-                      child: ClipRect(
-                        child: OverflowBox(
-                          alignment: Alignment.centerRight,
-                          minWidth: outer.maxWidth,
-                          maxWidth: outer.maxWidth,
-                          child: grid(pageInset),
-                        ),
-                      ),
-                    );
+              final cardsChild = staticCardsByWidth.putIfAbsent(
+                outer.maxWidth,
+                () => KeyedSubtree(
+                  key: const ValueKey('cards'),
+                  child: ClipRect(
+                    child: OverflowBox(
+                      alignment: Alignment.centerRight,
+                      minWidth: outer.maxWidth,
+                      maxWidth: outer.maxWidth,
+                      child: grid(),
+                    ),
+                  ),
+                ),
+              );
 
-              // Unify Server morph and BMC/Uptimer crossfade under ONE Stack
+              // Unify Server, BMC, and Uptimer transitions under ONE Stack
               // with constant keyed wrapper chains so:
-              // 1. Opening/closing BMC or Uptimer never unmounts the Grid.
+              // 1. Opening/closing never unmounts the Grid during flight.
               // 2. Switching Server ↔ BMC/Uptimer keeps `DirectionalSwap`
               //    alive without losing its directional slide.
-              // 3. `detailChild` keeps a constant layout width across flight.
+              // 3. `detailChild` keeps its exact resting width from frame 0 so
+              //    `StatusElementFlight` flies along a straight line with zero
+              //    layout shift.
               final cardsSlot = IgnorePointer(
                 key: const ValueKey('cards_slot'),
-                ignoring: !morphHero && heroItem != null && t > 0.05,
+                ignoring: heroItem != null && t > 0.05,
                 child: FadeTransition(
-                  opacity: (!morphHero && heroItem != null)
+                  opacity: heroItem != null
                       ? _cardsFadeOut
                       : kAlwaysCompleteAnimation,
                   child: cardsChild,
@@ -104,26 +97,14 @@ extension _Pane on _ServerPageState {
                   ? null
                   : IgnorePointer(
                       key: const ValueKey('detail_slot'),
-                      ignoring: !morphHero && t < 0.15,
+                      ignoring: t < 0.15,
                       child: FadeTransition(
-                        opacity: morphHero
-                            ? kAlwaysCompleteAnimation
-                            : _detailFadeIn,
+                        opacity: _detailFadeIn,
                         child: ColoredBox(
-                          color: morphHero
-                              ? Colors.transparent
-                              : Theme.of(context).scaffoldBackgroundColor,
+                          color: Theme.of(context).scaffoldBackgroundColor,
                           child: ClipRect(
                             child: OverflowBox(
-                              // For BMC/Uptimer, pin to `topRight` (final
-                              // screen position `[restingInset, outer.maxWidth]`)
-                              // so `StatusElementFlight` flies along a straight
-                              // line with zero seam; for Server, keep `topLeft`
-                              // so `ServerDetailPage.left` tracks the sliding
-                              // sidebar edge cleanly.
-                              alignment: morphHero
-                                  ? Alignment.topLeft
-                                  : Alignment.topRight,
+                              alignment: Alignment.topRight,
                               minWidth: detailWidth,
                               maxWidth: detailWidth,
                               minHeight: inner.maxHeight,
@@ -140,24 +121,20 @@ extension _Pane on _ServerPageState {
               return Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (morphHero) ...[
-                    ?detailSlot,
-                    if (showCards) cardsSlot,
-                    if (heroItem case ServerCardItem(:final id))
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: ServerOpenFuncBar(
-                          id: id,
-                          open: _open,
-                          visible: _funcBarVisible,
-                        ),
+                  if (showCards) cardsSlot,
+                  ?detailSlot,
+                  if (heroItem case ServerCardItem(:final id))
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      child: ServerOpenFuncBar(
+                        id: id,
+                        open: _open,
+                        visible: _funcBarVisible,
+                        topStrip: true,
                       ),
-                  ] else ...[
-                    if (showCards) cardsSlot,
-                    ?detailSlot,
-                  ],
+                    ),
                 ],
               );
             },
@@ -177,9 +154,12 @@ extension _Pane on _ServerPageState {
         builder: (_, ref, _) {
           final srv = ref.watch(serverProvider(id));
           final isOpen = item.cardKey == openItem?.cardKey;
+          final sub = _serverSideSubtitle(srv);
           return ServerSideTile(
             spi: srv.spi,
             state: serverStateDot(srv),
+            subtitle: sub,
+            rich: true,
             selected: isOpen,
             onTap: isOpen ? null : () => _openDetail(item),
           );
@@ -191,25 +171,38 @@ extension _Pane on _ServerPageState {
           final isOpen = item.cardKey == openItem?.cardKey;
           // Reuse the open detail page's session instead of polling the same
           // BMC concurrently via `bmcSummaryProvider`.
-          final dotColor = isOpen
-              ? BmcCard.statusDotColorFromBmc(ref.watch(bmcProvider(target.id)))
-              : BmcCard.statusDotColor(
-                  ref.watch(bmcSummaryProvider(target.id)),
-                );
-          return SideBarTile(
+          final Color dotColor;
+          String? sub;
+          if (isOpen) {
+            final bmc = ref.watch(bmcProvider(target.id));
+            dotColor = BmcCard.statusDotColorFromBmc(bmc);
+            if (bmc.hasData) {
+              sub = 'Redfish · ${bmcPowerText(bmc.powerState)}';
+            }
+          } else {
+            final summary = ref.watch(bmcSummaryProvider(target.id));
+            dotColor = BmcCard.statusDotColor(summary);
+            if (summary.hasData) {
+              sub = 'Redfish · ${bmcPowerText(summary.powerState)}';
+            }
+          }
+          return StatusSideTile(
             title: target.name,
-            live: true,
-            liveColor: dotColor,
+            subtitle: sub,
+            dotColor: dotColor,
             selected: isOpen,
             onTap: isOpen ? null : () => _openDetail(item),
           );
         },
       ),
-      UptimerCardItem(:final monitor) => SideBarTile(
+      UptimerCardItem(:final monitor) => StatusSideTile(
         key: ValueKey(item.cardKey),
         title: monitor.name,
-        live: true,
-        liveColor: uptimerStatusColor(monitor.status),
+        subtitle: [
+          monitor.type.shortLabel,
+          if (monitor.lastLatencyMs case final ms?) '${ms}ms',
+        ].join(' · '),
+        dotColor: uptimerStatusColor(monitor.status),
         selected: item.cardKey == openItem?.cardKey,
         onTap: item.cardKey == openItem?.cardKey
             ? null
@@ -220,12 +213,74 @@ extension _Pane on _ServerPageState {
     final tagOrder = ref.watch(
       tagRegistryProvider(TagScope.server).select((s) => s.allNames),
     );
-    return ListView(
+    final scheme = Theme.of(context).colorScheme;
+    return ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+      child: ListView(
       padding: EdgeInsets.only(
-        top: 4,
-        bottom: 4 + MediaQuery.paddingOf(context).bottom,
+        top: 6,
+        bottom: 8 + MediaQuery.paddingOf(context).bottom,
       ),
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 14, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  libL10n.server.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                    color: scheme.outline,
+                  ),
+                ),
+              ),
+              Consumer(
+                builder: (_, innerRef, _) {
+                  var online = 0;
+                  for (final item in filtered) {
+                    switch (item) {
+                      case ServerCardItem(:final id):
+                        final conn = innerRef.watch(
+                          serverProvider(id).select((s) => s.conn),
+                        );
+                        if (conn == ServerConn.finished) online++;
+                      case BmcCardItem(:final target):
+                        final isOpen = item.cardKey == openItem?.cardKey;
+                        final ok = isOpen
+                            ? innerRef.watch(
+                                bmcProvider(target.id).select(
+                                  (b) => b.hasData && b.failure == null,
+                                ),
+                              )
+                            : innerRef.watch(
+                                bmcSummaryProvider(target.id).select(
+                                  (b) => b.hasData && b.failure == null,
+                                ),
+                              );
+                        if (ok) online++;
+                      case UptimerCardItem(:final monitor):
+                        if (monitor.status == UptimerMonitorStatus.up) online++;
+                    }
+                  }
+                  return Text(
+                    '$online/${filtered.length}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.outline,
+                      fontFeatures: kTabularFigures,
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
         for (final group in groupByTag(
           filtered,
           (i) => i.tags,
@@ -235,6 +290,23 @@ extension _Pane on _ServerPageState {
           for (final item in group.items) tile(item),
         ],
       ],
+    ),
     );
+  }
+
+  static String? _serverSideSubtitle(ServerState srv) {
+    if (serverDetailHasContent(srv)) {
+      final cpu = srv.status.cpu.usedPercent();
+      final memRaw = srv.status.mem.total > 0
+          ? srv.status.mem.usedPercent
+          : null;
+      final mem = memRaw != null && memRaw.isFinite ? memRaw * 100 : null;
+      final parts = <String>[
+        if (cpu != null && cpu.isFinite) 'CPU ${ReadingFmt.pct(cpu)}',
+        if (mem != null) 'MEM ${ReadingFmt.pct(mem)}',
+      ];
+      if (parts.isNotEmpty) return parts.join(' · ');
+    }
+    return null;
   }
 }

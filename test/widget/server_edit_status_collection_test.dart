@@ -9,10 +9,6 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
-import 'package:server_box/data/store/pve.dart';
-import 'package:server_box/data/store/secret.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
@@ -23,10 +19,6 @@ import '../helpers/test_db.dart';
 void main() {
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<PveStore>(PveStore());
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<SshProxyStore>(SshProxyStore());
-    getIt.registerSingleton<SudoPasswordStore>(SudoPasswordStore());
   });
   tearDown(() async {
     await getIt.reset();

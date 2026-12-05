@@ -5,7 +5,6 @@ import 'package:fixnum/fixnum.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/service/native_exit.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -52,7 +51,6 @@ void main() {
     await PrefStore.shared.init();
     tmp = await Directory.systemTemp.createTemp('native_exit_test');
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
     CrashLog.handleErrors();
     await CrashLog.attach(tmp.path);
     Diag.install(LocalDiagnosticsSink());

@@ -3,10 +3,11 @@ English | [简体中文](README_zh.md)
 <h2 align="center">Flutter Server Box</h2>
 
 <div align="center">
-  <a href="https://discord.gg/SsVNbRhK7w"><img alt="discord" src="https://img.shields.io/badge/Discord-lpkt-purple"></a>
-  <a href="https://qm.qq.com/q/daCGa7eShG"><img alt="qq" src="https://img.shields.io/badge/QQ-Group-pink"></a>
-  <a href="https://t.me/lpktg"><img alt="telegram" src="https://img.shields.io/badge/Telegram-lpktg-green"></a>
-  <a href="https://lollipopkit.com/donate"><img alt="donate" src="https://img.shields.io/badge/donate-me-pink"></a>
+  <a href="https://discord.gg/SsVNbRhK7w"><img alt="discord" src="https://img.shields.io/badge/Discord-lpkt-purple?logo=discord&logoColor=white"></a>
+  <a href="https://qm.qq.com/q/daCGa7eShG"><img alt="qq" src="https://img.shields.io/badge/QQ-Group-pink?logo=qq&logoColor=white"></a>
+  <a href="https://t.me/lpktg"><img alt="telegram" src="https://img.shields.io/badge/Telegram-lpktg-green?logo=telegram&logoColor=white"></a>
+  <a href="https://lollipopkit.com/donate"><img alt="donate" src="https://img.shields.io/badge/donate-me-pink?logo=githubsponsors&logoColor=white"></a>
+  <a href="https://x.com/lollipopkit"><img alt="x" src="https://img.shields.io/badge/Follow-@lollipopkit-black?logo=x&logoColor=white"></a>
 </div>
 
 <p align="center">

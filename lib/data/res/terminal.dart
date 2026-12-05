@@ -33,7 +33,7 @@ abstract final class TerminalThemes {
     brightMagenta: Color.fromARGB(255, 249, 53, 248),
     brightCyan: Color.fromARGB(255, 20, 240, 240),
     brightWhite: Color.fromARGB(255, 233, 235, 235),
-    black: Colors.black,
+    black: Color(0xFF4A4D50),
   );
   static const light = TerminalTheme(
     cursor: Color.fromARGB(153, 174, 175, 173),
@@ -210,9 +210,25 @@ abstract final class TerminalLook {
     );
   }
 
-  static Color _opaqueFrom(ThemeData appTheme, Color scaffoldBg) {
+  static Color _ensureOpaque(Color color, {required bool isDark}) {
+    if (color.a >= 0.999) return color;
+    return Color.alphaBlend(color, isDark ? Colors.black : Colors.white);
+  }
+
+  static Color _opaqueFrom(
+    ThemeData appTheme,
+    Color scaffoldBg,
+    Color fallbackBg,
+  ) {
     if (scaffoldBg.a >= 0.999) return scaffoldBg;
-    final surface = appTheme.colorScheme.surface;
+    final rawSurface = appTheme.colorScheme.surface;
+    final opaqueBase = _ensureOpaque(
+      fallbackBg,
+      isDark: appTheme.brightness == Brightness.dark,
+    );
+    final surface = rawSurface.a >= 0.999
+        ? rawSurface
+        : Color.alphaBlend(rawSurface, opaqueBase);
     return scaffoldBg.a == 0 ? surface : Color.alphaBlend(scaffoldBg, surface);
   }
 
@@ -222,22 +238,34 @@ abstract final class TerminalLook {
   ///
   /// When [opaque] is true (the default), a transparent or translucent
   /// `scaffoldBackgroundColor` (app wallpaper/gradient or translucent `.fsbt`
-  /// surface) falls back to an opaque color derived from `colorScheme.surface`.
+  /// surface) falls back to an opaque color derived from `colorScheme.surface`,
+  /// and a translucent imported palette background is composited onto an opaque
+  /// base.
   static Color backgroundOf(
     BuildContext context,
     TerminalTheme theme, {
     bool opaque = true,
   }) {
+    final dark = isDark(context);
     if (Stores.setting.termFollowAppBg.fetch()) {
       final appTheme = Theme.of(context);
       final appIsDark = appTheme.brightness == Brightness.dark;
-      if (appIsDark == isDark(context)) {
+      if (appIsDark == dark) {
         final scaffoldBg = appTheme.scaffoldBackgroundColor;
-        return opaque ? _opaqueFrom(appTheme, scaffoldBg) : scaffoldBg;
+        return opaque
+            ? _opaqueFrom(appTheme, scaffoldBg, theme.background)
+            : scaffoldBg;
       }
     }
-    return theme.background;
+    return _ensureOpaque(theme.background, isDark: dark);
   }
+
+  /// The app's own built light and dark themes, populated by `MyApp._buildApp`
+  /// (same pattern as `ServerFullScreenTheme.dark`). Reused by [chromeThemeOf]
+  /// so cross-brightness terminal chrome does not rebuild [ThemeData] per
+  /// frame and preserves opposite-brightness dynamic colors.
+  static ThemeData? appLightTheme;
+  static ThemeData? appDarkTheme;
 
   /// App chrome theme in [brightness], preserving `.fsbt` theme packages,
   /// component themes, and font fallbacks when the terminal is pinned opposite
@@ -249,6 +277,8 @@ abstract final class TerminalLook {
   }) {
     final appTheme = Theme.of(context);
     if (appTheme.brightness == brightness) return appTheme;
+    final cached = brightness == Brightness.dark ? appDarkTheme : appLightTheme;
+    if (cached != null && cached.brightness == brightness) return cached;
     return buildAppTheme(
       AppThemeSource.current(),
       seed: UIs.colorSeed,
@@ -262,15 +292,16 @@ abstract final class TerminalLook {
     final dark = isDark(context);
     final theme = _themeFor(isDark: dark);
 
-    Color background = theme.background;
-    Color opaqueBackground = theme.background;
+    final paletteBg = _ensureOpaque(theme.background, isDark: dark);
+    Color background = paletteBg;
+    Color opaqueBackground = paletteBg;
     if (Stores.setting.termFollowAppBg.fetch()) {
       final appTheme = Theme.of(context);
       final appIsDark = appTheme.brightness == Brightness.dark;
       if (appIsDark == dark) {
         final scaffoldBg = appTheme.scaffoldBackgroundColor;
         background = scaffoldBg;
-        opaqueBackground = _opaqueFrom(appTheme, scaffoldBg);
+        opaqueBackground = _opaqueFrom(appTheme, scaffoldBg, paletteBg);
       }
     }
 

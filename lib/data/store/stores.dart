@@ -112,7 +112,9 @@ abstract final class Stores {
   /// The stores of [syncedTables], by table.
   static Map<String, EntityStore> get syncedEntities => {for (final store in _entityStores) store.table: store};
 
-  static Future<void> init() async {
+  /// Registers all store lazy singletons without opening the database or
+  /// running migrations. Shared between [init] and tests (`openTestDb`).
+  static void register() {
     getIt.registerLazySingleton<SettingStore>(SettingStore.new);
     getIt.registerLazySingleton<ServerStore>(
       () => ServerStore(
@@ -147,6 +149,10 @@ abstract final class Stores {
     getIt.registerLazySingleton<SudoPasswordStore>(SudoPasswordStore.new);
     getIt.registerLazySingleton<KeyPassphraseStore>(KeyPassphraseStore.new);
     getIt.registerLazySingleton<SyncRemoteStore>(SyncRemoteStore.new);
+  }
+
+  static Future<void> init() async {
+    register();
 
     // First and on its own: everything below reaches the database, and a
     // `Future.wait` invokes every element before awaiting any of them — so

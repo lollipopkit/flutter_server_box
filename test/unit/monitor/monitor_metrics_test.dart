@@ -244,6 +244,34 @@ void main() {
       ...extra,
     };
 
+    test('interface addresses: absent keeps them, an empty list clears', () {
+      var status = applyMonitorMetrics(
+        InitStatus.status,
+        MonitorMetrics.fromJson(
+          legacyBody({
+            'iface_addrs': const [
+              ['eth0', '10.0.0.2/24'],
+            ],
+          }),
+        ),
+      );
+      expect(status.ifaceAddrs, {'eth0': '10.0.0.2/24'});
+
+      // An agent predating the field says nothing about addresses.
+      status = applyMonitorMetrics(
+        status,
+        MonitorMetrics.fromJson(legacyBody(const {})),
+      );
+      expect(status.ifaceAddrs, {'eth0': '10.0.0.2/24'});
+
+      // One that has it carries them forward itself, so empty is empty.
+      status = applyMonitorMetrics(
+        status,
+        MonitorMetrics.fromJson(legacyBody(const {'iface_addrs': []})),
+      );
+      expect(status.ifaceAddrs, isEmpty);
+    });
+
     test('decodes without the fields this build added', () {
       // The two were `required` and force-cast, so one missing key threw
       // before the mapper's per-section tolerance could keep anything.

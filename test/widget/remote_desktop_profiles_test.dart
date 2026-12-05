@@ -21,10 +21,6 @@ import 'package:server_box/core/route.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/remote_desktop.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/remote_desktop.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
@@ -91,10 +87,6 @@ void main() {
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('server-box-rdp-');
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
-    getIt.registerSingleton<RemoteDesktopStore>(RemoteDesktopStore());
     Stores.server.put(spi);
     Stores.remoteDesktop.put(
       const RemoteDesktopProfile(
@@ -180,7 +172,7 @@ void main() {
     final previous = app_locale.l10n;
     app_locale.l10n = zh;
     addTearDown(() => app_locale.l10n = previous);
-    for (final profile in Stores.remoteDesktop.fetchForServer(sid)) {
+    for (final profile in Stores.remoteDesktop.forServer(sid)) {
       Stores.remoteDesktop.delete(profile);
     }
     await pumpPage(tester, width: 620, locale: const Locale('zh'));
@@ -244,7 +236,7 @@ void main() {
   });
 
   testWidgets('the rail puts open sessions in a running group', (tester) async {
-    final profile = Stores.remoteDesktop.fetchForServer(sid).single;
+    final profile = Stores.remoteDesktop.forServer(sid).single;
     final session = RemoteDesktopSessionView(profile: profile);
     await pumpPage(
       tester,
@@ -265,7 +257,7 @@ void main() {
   testWidgets('closing the active session keeps the server editor open', (
     tester,
   ) async {
-    final profile = Stores.remoteDesktop.fetchForServer(sid).single;
+    final profile = Stores.remoteDesktop.forServer(sid).single;
     final other = profile.copyWith(id: 'rdp-2', name: 'Other');
     final sessions = RemoteDesktopSessionsState(
       sessions: {

@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart' show UIs;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/color/oklch.dart';
 import 'package:server_box/data/model/terminal/palette.dart';
@@ -13,6 +12,7 @@ import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/res/terminal_palettes.dart';
 import 'package:server_box/data/res/url.dart';
 import 'package:server_box/data/store/setting.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/setting/entries/ssh.dart';
 import 'package:server_box/view/widget/terminal_look_scope.dart';
 import 'package:xterm/ui.dart' hide TerminalThemes;
@@ -89,6 +89,39 @@ void main() {
         }
       }
     });
+    test('every built-in palette ANSI color is legible against its background', () {
+      for (final palette in TerminalPalettes.builtin) {
+        for (final isDark in const [true, false]) {
+          final half = palette.half(isDark: isDark);
+          final label = '${palette.id}/${isDark ? 'dark' : 'light'}';
+          final ansi = <String, Color>{
+            'black': half.black,
+            'red': half.red,
+            'green': half.green,
+            'yellow': half.yellow,
+            'blue': half.blue,
+            'magenta': half.magenta,
+            'cyan': half.cyan,
+            'white': half.white,
+            'brightBlack': half.brightBlack,
+            'brightRed': half.brightRed,
+            'brightGreen': half.brightGreen,
+            'brightYellow': half.brightYellow,
+            'brightBlue': half.brightBlue,
+            'brightMagenta': half.brightMagenta,
+            'brightCyan': half.brightCyan,
+            'brightWhite': half.brightWhite,
+          };
+          for (final entry in ansi.entries) {
+            expect(
+              contrastRatio(entry.value, half.background),
+              greaterThanOrEqualTo(2.2),
+              reason: '$label ${entry.key} has too little contrast on background',
+            );
+          }
+        }
+      }
+    });
   });
 
   group('selection from settings', () {
@@ -96,12 +129,10 @@ void main() {
 
     setUp(() async {
       await openTestDb();
-      store = SettingStore();
-      GetIt.instance.registerSingleton<SettingStore>(store);
+      store = Stores.setting;
     });
 
     tearDown(() async {
-      await GetIt.instance.reset();
       await closeTestDb();
     });
 
@@ -212,14 +243,17 @@ void main() {
         late Color opaqueBg;
         late Color rawBg;
 
-        Future<void> pumpScaffold(Color scaffoldBg) async {
+        Future<void> pumpScaffold(
+          Color scaffoldBg, {
+          Color surface = darkSurface,
+        }) async {
           await tester.pumpWidget(
             MaterialApp(
               theme: ThemeData(
                 colorScheme: ColorScheme.fromSeed(
                   seedColor: Colors.blue,
                   brightness: Brightness.dark,
-                ).copyWith(surface: darkSurface),
+                ).copyWith(surface: surface),
                 scaffoldBackgroundColor: scaffoldBg,
               ),
               home: Builder(
@@ -245,6 +279,16 @@ void main() {
         expect(opaqueBg, darkSurface);
         expect(rawBg, Colors.transparent);
 
+        // Translucent `.fsbt` surface + transparent scaffold: composite onto
+        // the opaque palette background so solid surfaces stay opaque.
+        const translucentSurface = Color(0x801A1C20);
+        await pumpScaffold(Colors.transparent, surface: translucentSurface);
+        expect(
+          opaqueBg,
+          Color.alphaBlend(translucentSurface, TerminalThemes.dark.background),
+        );
+        expect(opaqueBg.a, closeTo(1.0, 0.001));
+        expect(rawBg, Colors.transparent);
         // Translucent `.fsbt` scaffold: alpha-blended onto surface for opaque.
         await pumpScaffold(translucentBg);
         expect(opaqueBg, Color.alphaBlend(translucentBg, darkSurface));
@@ -263,7 +307,17 @@ void main() {
       'and evaluates look against the outer app brightness',
       (tester) async {
         const customSeed = Color(0xFF2E7D32);
+        final prevSeed = UIs.colorSeed;
+        final prevLight = TerminalLook.appLightTheme;
+        final prevDark = TerminalLook.appDarkTheme;
+        addTearDown(() {
+          UIs.colorSeed = prevSeed;
+          TerminalLook.appLightTheme = prevLight;
+          TerminalLook.appDarkTheme = prevDark;
+        });
         UIs.colorSeed = customSeed;
+        TerminalLook.appLightTheme = null;
+        TerminalLook.appDarkTheme = null;
         store.appCardRadius.put(22.0);
         store.termTheme.put(TerminalThemeMode.light);
         store.termPaletteLightId.put(TerminalPalettes.solarizedId);
@@ -299,6 +353,38 @@ void main() {
           capturedLook.opaqueBackground,
           TerminalPalettes.solarized.light.background,
         );
+        // When MyApp has cached the opposite-brightness theme, chromeThemeOf
+        // reuses it directly instead of rebuilding ThemeData each frame.
+        const dynamicPrimary = Color(0xFF6A1B9A);
+        final cachedLight = ThemeData(
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: dynamicPrimary,
+            brightness: Brightness.light,
+          ).copyWith(primary: dynamicPrimary),
+        );
+        TerminalLook.appLightTheme = cachedLight;
+        late ThemeData resolvedChrome;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData.dark(),
+            home: Builder(
+              builder: (outer) {
+                resolvedChrome = TerminalLook.chromeThemeOf(
+                  outer,
+                  brightness: Brightness.light,
+                );
+                return TerminalLookScope(
+                  builder: (context, _) {
+                    innerTheme = Theme.of(context);
+                    return const SizedBox.shrink();
+                  },
+                );
+              },
+            ),
+          ),
+        );
+        expect(identical(resolvedChrome, cachedLight), isTrue);
+        expect(innerTheme.colorScheme.primary, dynamicPrimary);
       },
     );
 
@@ -688,6 +774,7 @@ void main() {
         '${Urls.rawRepo}/docs/schemas/$kTerminalPaletteFormat.schema.json',
       );
       final props = schema['properties'] as Map<String, Object?>;
+      expect(props.containsKey(r'$schema'), isTrue);
       expect(
         (props['format'] as Map<String, Object?>)['const'],
         kTerminalPaletteFormat,
@@ -696,12 +783,181 @@ void main() {
         (props['version'] as Map<String, Object?>)['const'],
         kTerminalPaletteVersion,
       );
+      expect(
+        (props['id'] as Map<String, Object?>)['maxLength'],
+        64,
+      );
+      expect(
+        (props['name'] as Map<String, Object?>)['maxLength'],
+        TerminalPaletteCodec.maxNameLength,
+      );
       final defs = schema[r'$defs'] as Map<String, Object?>;
       final colorProps =
           (defs['colors'] as Map<String, Object?>)['properties']
               as Map<String, Object?>;
       expect(colorProps.containsKey('selectionCursor'), isFalse);
     });
+
+    test('native JSON palette with XML markers in name round-trips as JSON', () {
+      final weird = TerminalPalettes.solarized.copyWith(
+        id: 'xml-marker-name',
+        name: 'Ansi 0 Color <dict>',
+      );
+      final parsed = TerminalPaletteCodec.parse(
+        TerminalPaletteCodec.toJsonString(weird),
+      );
+      expect(parsed.palette.name, 'Ansi 0 Color <dict>');
+    });
+
+    test('parses JSONC comments in Windows Terminal settings but keeps ServerBox strict', () {
+      const jsonc = '''
+// Windows Terminal settings.json with comments
+{
+  /* profile defaults */
+  "profiles": {
+    "defaults": {
+      "colorScheme": {
+        "dark": "Tokyo Night",
+        "light": "Tokyo Night",
+      },
+    },
+  },
+  "schemes": [
+    $_wtDarkOnlyJson,
+  ],
+}
+''';
+      final parsed = TerminalPaletteCodec.parse(jsonc);
+      expect(parsed.filledOppositeHalf, isFalse);
+      expect(parsed.palette.dark.background, const Color(0xFF1A1B26));
+      expect(parsed.palette.light.background, const Color(0xFF1A1B26));
+
+      final commentedNative =
+          '// comment\n${TerminalPaletteCodec.toJsonString(TerminalPalettes.solarized)}';
+      expect(
+        () => TerminalPaletteCodec.parse(commentedNative),
+        throwsFormatException,
+      );
+    });
+
+    test('truncates long names without splitting multi-unit Unicode characters', () {
+      final raw = TerminalPaletteCodec.toJson(TerminalPalettes.solarized);
+      raw['name'] = '${'A' * 63}🎨extra';
+      final parsed = TerminalPaletteCodec.parse(jsonEncode(raw));
+      expect(parsed.palette.name, '${'A' * 63}🎨');
+      expect(parsed.palette.name.characters.length, TerminalPaletteCodec.maxNameLength);
+    });
+
+    test('single-scheme WT profile promotes its scheme without hiding others', () {
+      final raw = jsonDecode(_wtUnpairedMultiJson) as Map<String, Object?>;
+      raw['profiles'] = {
+        'defaults': {'colorScheme': 'Catppuccin Latte'},
+      };
+      final candidates = TerminalPaletteCodec.parseCandidates(jsonEncode(raw));
+      expect(candidates, hasLength(2));
+      expect(candidates[0].palette.name, 'Catppuccin Latte');
+      expect(candidates[1].palette.name, 'Catppuccin');
+    });
+
+    test('WT multi-scheme file skips an incomplete entry instead of failing all', () {
+      final raw = jsonDecode(_wtUnpairedMultiJson) as Map<String, Object?>;
+      final schemes = List<Object?>.from(raw['schemes'] as List);
+      schemes.insert(0, {
+        'name': 'Broken',
+        'background': '#000000',
+        'black': '#111111',
+      });
+      raw['schemes'] = schemes;
+      final candidates = TerminalPaletteCodec.parseCandidates(jsonEncode(raw));
+      expect(candidates, hasLength(2));
+      expect(candidates.map((c) => c.palette.name), [
+        'Catppuccin',
+        'Catppuccin Latte',
+      ]);
+    });
+
+    test('rejects #0x hex prefix and malformed optional cursor/selection', () {
+      final badPrefix = TerminalPaletteCodec.toJson(TerminalPalettes.solarized);
+      (badPrefix['dark'] as Map<String, Object?>)['foreground'] = '#0xFFFFFF';
+      expect(
+        () => TerminalPaletteCodec.parse(jsonEncode(badPrefix)),
+        throwsFormatException,
+      );
+
+      final badCursor = TerminalPaletteCodec.toJson(TerminalPalettes.solarized);
+      (badCursor['dark'] as Map<String, Object?>)['cursor'] = 'not-a-color';
+      expect(
+        () => TerminalPaletteCodec.parse(jsonEncode(badCursor)),
+        throwsFormatException,
+      );
+    });
+
+    test('iTerm2 XML parser handles comments and rejects malformed/out-of-range', () {
+      final commented = _itermLightPlist.replaceFirst(
+        '<key>Background Color</key>',
+        '<!-- <key>Background Color</key><dict><key>Red Component</key><real>0</real></dict> -->\n  <key>Background Color</key>',
+      );
+      final parsed = TerminalPaletteCodec.parse(
+        commented,
+        fileName: 'Commented.itermcolors',
+      );
+      expect(parsed.palette.light.background, const Color(0xFFFDF6E3));
+
+      // Out-of-range negative and >255 values must be rejected.
+      final negative = _itermPlist(bg: (-0.5, 0.2, 0.2), fg: (0.8, 0.8, 0.8));
+      expect(
+        () => TerminalPaletteCodec.parse(negative, fileName: 'Neg.itermcolors'),
+        throwsFormatException,
+      );
+      final tooLarge = _itermPlist(bg: (300, 10, 10), fg: (200, 200, 200));
+      expect(
+        () => TerminalPaletteCodec.parse(tooLarge, fileName: 'Big.itermcolors'),
+        throwsFormatException,
+      );
+
+      // Repeated unclosed <dict> (previous regex ReDoS pattern) fails fast.
+      final adversarial =
+          '<plist><dict>${'<key>Foreground Color</key><dict>' * 4000}';
+      expect(
+        () => TerminalPaletteCodec.parse(
+          adversarial,
+          fileName: 'Malformed.itermcolors',
+        ),
+        throwsFormatException,
+      );
+    });
+
+    testWidgets(
+      'TerminalLook keeps background opaque for translucent imported palette',
+      (tester) async {
+        await openTestDb();
+        addTearDown(closeTestDb);
+        final store = Stores.setting;
+        final raw = TerminalPaletteCodec.toJson(TerminalPalettes.solarized);
+        raw['id'] = 'semi-bg';
+        raw['name'] = 'Semi Bg';
+        (raw['dark'] as Map<String, Object?>)['background'] = '#80002B36';
+        final parsed = TerminalPaletteCodec.parse(jsonEncode(raw));
+        TerminalPalettes.installImported(store, parsed, targetIsDark: true);
+        store.termTheme.put(TerminalThemeMode.dark);
+        store.termFollowAppBg.put(false);
+
+        late TerminalLookData look;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData.dark(),
+            home: Builder(
+              builder: (context) {
+                look = TerminalLook.resolve(context);
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        );
+        expect(look.opaqueBackground.a, closeTo(1.0, 0.001));
+        expect(look.background.a, closeTo(1.0, 0.001));
+      },
+    );
 
     test('exportTerminalPaletteFile cleans up temp dir when cleanup is true', () async {
       final root = await Directory.systemTemp.createTemp('sbx-export-test-');
@@ -737,17 +993,33 @@ void main() {
         );
         expect(File(failedPath).parent.existsSync(), isFalse);
 
-        // Desktop (cleanup: false) preserves the exported file for reveal.
-        late String desktopPath;
-        await exportTerminalPaletteFile(
+      // Desktop (cleanup: false) preserves the exported file for reveal on
+      // success, and cleans up if sharing fails.
+      late String desktopPath;
+      await exportTerminalPaletteFile(
+        TerminalPalettes.catppuccin,
+        tempRoot: root,
+        cleanup: false,
+        share: (path) async {
+          desktopPath = path;
+        },
+      );
+      expect(File(desktopPath).existsSync(), isTrue);
+
+      late String failedDesktopPath;
+      await expectLater(
+        exportTerminalPaletteFile(
           TerminalPalettes.catppuccin,
           tempRoot: root,
           cleanup: false,
           share: (path) async {
-            desktopPath = path;
+            failedDesktopPath = path;
+            throw StateError('desktop share failed');
           },
-        );
-        expect(File(desktopPath).existsSync(), isTrue);
+        ),
+        throwsStateError,
+      );
+      expect(File(failedDesktopPath).parent.existsSync(), isFalse);
       } finally {
         await root.delete(recursive: true);
       }

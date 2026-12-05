@@ -147,7 +147,7 @@ class _SnippetEditPageState extends ConsumerState<SnippetEditPage> {
             actions: Btn.ok(red: true).toList,
           );
           if (confirmed != true || !context.mounted) return;
-          ref.read(snippetProvider.notifier).del(snippet);
+          ref.read(snippetProvider.notifier).delete(snippet);
           _leave();
         },
         tooltip: libL10n.delete,

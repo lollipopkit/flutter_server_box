@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/service/in_flight_work.dart';
 import 'package:server_box/core/utils/cancel_scope.dart';
 import 'package:server_box/core/utils/pending_ops.dart';
 
@@ -112,6 +113,22 @@ void main() {
         isNull,
       );
       expect(ran, isFalse);
+    });
+  });
+
+  group('InFlightWork', () {
+    test('a release counts once, however often it is called', () {
+      final base = InFlightWork.holds;
+      final a = InFlightWork.hold();
+      final b = InFlightWork.hold();
+      expect(InFlightWork.holds, base + 2);
+
+      a();
+      a();
+      expect(InFlightWork.holds, base + 1);
+
+      b();
+      expect(InFlightWork.holds, base);
     });
   });
 }

@@ -7,6 +7,11 @@
   "additionalProperties": false,
   "required": ["format", "version", "name", "dark", "light"],
   "properties": {
+    "$schema": {
+      "type": "string",
+      "format": "uri",
+      "description": "Optional JSON Schema reference."
+    },
     "format": {
       "const": "serverbox-terminal-palette",
       "description": "Identifies this object as a ServerBox terminal palette file."
@@ -18,11 +23,14 @@
     "id": {
       "type": "string",
       "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
       "description": "Optional stable id. The app assigns one on import if this is missing or already used."
     },
     "name": {
       "type": "string",
       "minLength": 1,
+      "maxLength": 64,
       "description": "Display name shown in Settings."
     },
     "dark": { "$ref": "#/$defs/colors" },

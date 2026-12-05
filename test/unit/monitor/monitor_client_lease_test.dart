@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/view/page/agent/permissions.dart';
 
 void main() {
   const credA = MonitorHttpCredential(addr: 'http://127.0.0.1:41001', pwd: 'p1');
@@ -49,5 +50,23 @@ void main() {
     final fresh = MonitorClientLease(credA);
     addTearDown(fresh.release);
     expect(identical(fresh.client, original), isFalse);
+  });
+
+  test('MonitorPermissionsSource holds and releases a shared lease', () {
+    final source = MonitorPermissionsSource(credA);
+    final probe = MonitorClientLease(credA);
+    final shared = probe.client;
+    probe.release();
+
+    // Source still holds the lease, so re-acquiring returns the same client.
+    final whileOpen = MonitorClientLease(credA);
+    expect(identical(whileOpen.client, shared), isTrue);
+    whileOpen.release();
+
+    // Disposing the source releases the last lease.
+    source.dispose();
+    final afterDispose = MonitorClientLease(credA);
+    addTearDown(afterDispose.release);
+    expect(identical(afterDispose.client, shared), isFalse);
   });
 }

@@ -3,25 +3,13 @@ import 'dart:convert';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:riverpod/riverpod.dart';
+import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/provider/bmc/selection.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/server/selection.dart';
-import 'package:server_box/data/store/bmc_credential.dart';
-import 'package:server_box/data/store/bmc_target.dart';
-import 'package:server_box/data/store/container.dart';
-import 'package:server_box/data/store/history.dart';
-import 'package:server_box/data/store/port_forward.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/pve.dart';
-import 'package:server_box/data/store/remote_desktop.dart';
-import 'package:server_box/data/store/secret.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
-import 'package:server_box/data/store/snippet.dart';
-import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_records.dart';
 
@@ -33,23 +21,6 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<HistoryStore>(HistoryStore('history_test'));
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
-    getIt.registerSingleton<SshProxyStore>(SshProxyStore());
-    getIt.registerSingleton<BmcCredentialStore>(BmcCredentialStore());
-    getIt.registerSingleton<BmcTargetStore>(BmcTargetStore());
-    getIt.registerSingleton<ServerStore>(
-      ServerStore(bmcTargets: Stores.bmcTarget),
-    );
-    getIt.registerSingleton<PveStore>(PveStore());
-    getIt.registerSingleton<ContainerStore>(ContainerStore());
-    getIt.registerSingleton<SnippetStore>(SnippetStore());
-    getIt.registerSingleton<PortForwardStore>(PortForwardStore());
-    getIt.registerSingleton<RemoteDesktopStore>(RemoteDesktopStore());
-    getIt.registerSingleton<SudoPasswordStore>(SudoPasswordStore());
-    getIt.registerSingleton<KeyPassphraseStore>(KeyPassphraseStore());
-    getIt.registerSingleton<SyncRemoteStore>(SyncRemoteStore());
   });
 
   tearDown(() async {

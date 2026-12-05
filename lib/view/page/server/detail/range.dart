@@ -139,9 +139,14 @@ extension on _ServerDetailPageState {
   /// Three of them where there is room. On a narrow card only the chosen one,
   /// because three chips plus the picker is most of the header at 320pt — and
   /// in a language whose word for "live" is longer, more than all of it.
-  Widget _buildRangeChips(ServerState srv, {required bool wide}) {
-    final stored = srv.capabilities.storedHistory;
+  Widget _buildRangeChips(
+    ServerState srv, {
+    required bool wide,
+    StatusLayoutStyle style = StatusLayoutStyle.bento,
+  }) {
     final scheme = Theme.of(context).colorScheme;
+    final isCrisp = style == StatusLayoutStyle.crisp;
+    final hairline = scheme.outlineVariant.withValues(alpha: 0.48);
     final custom = _custom;
     final selected = _range;
     final inline = custom != null
@@ -153,25 +158,36 @@ extension on _ServerDetailPageState {
           ]
         : [selected];
 
+    final shape = isCrisp
+        ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(6))
+        : const StadiumBorder();
+
     Widget chip(HistoryRange range) {
       final on = range == selected;
-      final enabled = stored || range == HistoryRange.live;
+      final block = range.blockOn(srv);
+      final enabled = block == null;
       final body = Material(
-        color: on ? scheme.secondaryContainer : Colors.transparent,
-        shape: const StadiumBorder(),
+        color: on
+            ? (isCrisp
+                  ? scheme.primary.withValues(alpha: 0.14)
+                  : scheme.secondaryContainer)
+            : Colors.transparent,
+        shape: shape,
         child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: enabled
-              ? () => _selectRange(range)
-              : () => Toast.show(l10n.historyNoStored),
+          customBorder: shape,
+          onTap: switch (block) {
+            null => () => _selectRange(range),
+            final block => () => Toast.show(block.message),
+          },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
             child: Text(
               range.label,
               style: TextStyle(
                 fontSize: 12,
+                fontWeight: on && isCrisp ? FontWeight.w600 : FontWeight.w400,
                 color: on
-                    ? scheme.onSecondaryContainer
+                    ? (isCrisp ? scheme.primary : scheme.onSecondaryContainer)
                     : enabled
                     ? UIs.textGrey.color
                     : scheme.outline,
@@ -193,8 +209,9 @@ extension on _ServerDetailPageState {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(30),
+        color: isCrisp ? Colors.transparent : scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(isCrisp ? 8 : 30),
+        border: isCrisp ? Border.all(color: hairline, width: 0.8) : null,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -205,10 +222,12 @@ extension on _ServerDetailPageState {
           // beside it would say the chart is showing that instead.
           if (custom != null)
             Material(
-              color: scheme.secondaryContainer,
-              shape: const StadiumBorder(),
+              color: isCrisp
+                  ? scheme.primary.withValues(alpha: 0.14)
+                  : scheme.secondaryContainer,
+              shape: shape,
               child: InkWell(
-                customBorder: const StadiumBorder(),
+                customBorder: shape,
                 onTap: () => _showRangePicker(srv),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
@@ -221,7 +240,9 @@ extension on _ServerDetailPageState {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12,
-                      color: scheme.onSecondaryContainer,
+                      color: isCrisp
+                          ? scheme.primary
+                          : scheme.onSecondaryContainer,
                     ),
                   ),
                 ),
@@ -231,17 +252,23 @@ extension on _ServerDetailPageState {
           Semantics(
             button: true,
             label: libL10n.custom,
-            child: InkWell(
-              customBorder: const StadiumBorder(),
-              onTap: () => _showRangePicker(srv),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                child: Icon(
-                  Icons.date_range,
-                  size: 16,
-                  color: custom != null
-                      ? scheme.onSecondaryContainer
-                      : UIs.textGrey.color,
+            child: Material(
+              type: MaterialType.transparency,
+              shape: shape,
+              child: InkWell(
+                customBorder: shape,
+                onTap: () => _showRangePicker(srv),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                  child: Icon(
+                    Icons.date_range,
+                    size: 16,
+                    color: custom != null
+                        ? (isCrisp
+                              ? scheme.primary
+                              : scheme.onSecondaryContainer)
+                        : UIs.textGrey.color,
+                  ),
                 ),
               ),
             ),
@@ -262,7 +289,6 @@ extension on _ServerDetailPageState {
   Future<void> _showRangePicker(ServerState srv) async {
     final stored = srv.capabilities.storedHistory;
     final caps = srv.agentCapabilities;
-    final earliest = caps?.historyFrom;
     final scheme = Theme.of(context).colorScheme;
 
     // What the fields start at: the window on screen, or the last day.
@@ -279,42 +305,29 @@ extension on _ServerDetailPageState {
             children: [
               for (final range in HistoryRange.values)
                 () {
-                  // Beyond what the agent kept, rather than beyond what this
-                  // app offers: the row stays, greyed, with the reason — a
-                  // window that is simply missing reads as a window this app
+                  // A window out of reach stays, greyed, with the reason — a
+                  // window that is simply missing reads as one this app
                   // decided you could not have.
-                  final minutes = range.minutes;
-                  final beyond =
-                      minutes != null &&
-                      earliest != null &&
-                      now.subtract(Duration(minutes: minutes)).isBefore(earliest);
-                  // A window past a week reaches the agent as `from`/`to`, and
-                  // an agent that did not report its retention is one that
-                  // predates both — it would clamp to a week and answer for a
-                  // window nobody asked for.
-                  final unaskable =
-                      minutes != null && minutes > 7 * 24 * 60 && caps?.retention == null;
-                  final offerable =
-                      (stored || range == HistoryRange.live) &&
-                      !beyond &&
-                      !unaskable;
+                  final block = range.blockOn(srv, now: now);
                   return ListTile(
-                    enabled: offerable,
+                    enabled: block == null,
                     selected: _custom == null && range == _range,
                     title: Text(range.label),
-                    subtitle: beyond
-                        ? Text(l10n.beyondRetention, style: UIs.text12Grey)
+                    subtitle: block == HistoryRangeBlock.beyondRetention
+                        ? Text(
+                            HistoryRangeBlock.beyondRetention.message,
+                            style: UIs.text12Grey,
+                          )
                         : null,
                     trailing: _custom == null && range == _range
                         ? Icon(Icons.check, color: scheme.primary)
                         : null,
-                    onTap: offerable
-                        ? () => Navigator.of(
-                            ctx,
-                          ).pop((preset: range, custom: false))
-                        : () => Toast.show(
-                            beyond ? l10n.beyondRetention : l10n.historyNoStored,
-                          ),
+                    onTap: switch (block) {
+                      null => () => Navigator.of(
+                        ctx,
+                      ).pop((preset: range, custom: false)),
+                      final block => () => Toast.show(block.message),
+                    },
                   );
                 }(),
               // Only for an agent that reported its retention, which is also
@@ -435,6 +448,12 @@ extension on _ServerDetailPageState {
   /// as the reader moves between them.
   Future<void> _selectCustom(DateTime from, DateTime to) async {
     if (!mounted) return;
+    final serverId = widget.args.spi.id;
+    // Clear active preset in the wide top bar so tapping any preset exits
+    // custom mode cleanly even when returning to the previously active preset.
+    if (ref.read(detailRangeProvider(serverId)) != null) {
+      ref.read(detailRangeProvider(serverId).notifier).select(null);
+    }
     // Which request this is. A window picked while another is still in flight
     // is the answer that counts, and without this the slower of the two
     // overwrites it on arrival and clears the busy flag the newer one set.
@@ -478,10 +497,23 @@ extension on _ServerDetailPageState {
   /// a chart nobody is watching change.
   Future<void> _selectRange(HistoryRange range) async {
     if (!mounted) return;
+    final serverId = widget.args.spi.id;
+    if (range.blockOn(ref.read(serverProvider(serverId))) case final block?) {
+      Toast.show(block.message);
+      // A window restored from before, or asked for by a control that went
+      // stale, falls back to the one every server has.
+      return _selectRange(HistoryRange.live);
+    }
+    if (ref.read(detailRangeProvider(serverId)) != range) {
+      ref.read(detailRangeProvider(serverId).notifier).select(range);
+    }
+    final leavingCustom = _custom != null || _customBusy;
+    if (leavingCustom) _historyGeneration++;
     _rebuild(() {
       _range = range;
       _custom = null;
       _customAnswer = null;
+      _customBusy = false;
     });
     final minutes = range.minutes;
     if (minutes == null ||

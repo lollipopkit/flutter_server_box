@@ -4,8 +4,6 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/service/crash_report.dart';
 import 'package:server_box/data/model/app/diagnostics_level.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -51,8 +49,6 @@ void main() {
     await PrefStore.shared.init();
     tmp = await Directory.systemTemp.createTemp('crash_report_collect_test');
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
     sink = _RecordingSink();
     Diag.install(FanOutSink([LocalDiagnosticsSink(), sink]));
   });

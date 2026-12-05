@@ -1439,17 +1439,6 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
       'REFERENCES private_key (id) ON DELETE SET NULL',
     ),
   );
-  static const VerificationMeta _sshKeyPathMeta = const VerificationMeta(
-    'sshKeyPath',
-  );
-  @override
-  late final GeneratedColumn<String> sshKeyPath = GeneratedColumn<String>(
-    'ssh_key_path',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
   static const VerificationMeta _sshAlterUrlMeta = const VerificationMeta(
     'sshAlterUrl',
   );
@@ -1854,7 +1843,6 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
     sshUser,
     sshPwd,
     sshKeyId,
-    sshKeyPath,
     sshAlterUrl,
     sshProxyCommand,
     sshFileTransport,
@@ -1969,15 +1957,6 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
       context.handle(
         _sshKeyIdMeta,
         sshKeyId.isAcceptableOrUnknown(data['ssh_key_id']!, _sshKeyIdMeta),
-      );
-    }
-    if (data.containsKey('ssh_key_path')) {
-      context.handle(
-        _sshKeyPathMeta,
-        sshKeyPath.isAcceptableOrUnknown(
-          data['ssh_key_path']!,
-          _sshKeyPathMeta,
-        ),
       );
     }
     if (data.containsKey('ssh_alter_url')) {
@@ -2297,10 +2276,6 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
         DriftSqlType.string,
         data['${effectivePrefix}ssh_key_id'],
       ),
-      sshKeyPath: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}ssh_key_path'],
-      ),
       sshAlterUrl: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}ssh_alter_url'],
@@ -2460,7 +2435,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
   /// Deleting a key must not delete the servers that used it; it must leave
   /// them asking for a new one.
   final String? sshKeyId;
-  final String? sshKeyPath;
   final String? sshAlterUrl;
   final String? sshProxyCommand;
 
@@ -2570,7 +2544,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     this.sshUser,
     this.sshPwd,
     this.sshKeyId,
-    this.sshKeyPath,
     this.sshAlterUrl,
     this.sshProxyCommand,
     this.sshFileTransport,
@@ -2630,9 +2603,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     }
     if (!nullToAbsent || sshKeyId != null) {
       map['ssh_key_id'] = Variable<String>(sshKeyId);
-    }
-    if (!nullToAbsent || sshKeyPath != null) {
-      map['ssh_key_path'] = Variable<String>(sshKeyPath);
     }
     if (!nullToAbsent || sshAlterUrl != null) {
       map['ssh_alter_url'] = Variable<String>(sshAlterUrl);
@@ -2747,9 +2717,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       sshKeyId: sshKeyId == null && nullToAbsent
           ? const Value.absent()
           : Value(sshKeyId),
-      sshKeyPath: sshKeyPath == null && nullToAbsent
-          ? const Value.absent()
-          : Value(sshKeyPath),
       sshAlterUrl: sshAlterUrl == null && nullToAbsent
           ? const Value.absent()
           : Value(sshAlterUrl),
@@ -2853,7 +2820,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       sshUser: serializer.fromJson<String?>(json['sshUser']),
       sshPwd: serializer.fromJson<String?>(json['sshPwd']),
       sshKeyId: serializer.fromJson<String?>(json['sshKeyId']),
-      sshKeyPath: serializer.fromJson<String?>(json['sshKeyPath']),
       sshAlterUrl: serializer.fromJson<String?>(json['sshAlterUrl']),
       sshProxyCommand: serializer.fromJson<String?>(json['sshProxyCommand']),
       sshFileTransport: serializer.fromJson<String?>(json['sshFileTransport']),
@@ -2918,7 +2884,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       'sshUser': serializer.toJson<String?>(sshUser),
       'sshPwd': serializer.toJson<String?>(sshPwd),
       'sshKeyId': serializer.toJson<String?>(sshKeyId),
-      'sshKeyPath': serializer.toJson<String?>(sshKeyPath),
       'sshAlterUrl': serializer.toJson<String?>(sshAlterUrl),
       'sshProxyCommand': serializer.toJson<String?>(sshProxyCommand),
       'sshFileTransport': serializer.toJson<String?>(sshFileTransport),
@@ -2969,7 +2934,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     Value<String?> sshUser = const Value.absent(),
     Value<String?> sshPwd = const Value.absent(),
     Value<String?> sshKeyId = const Value.absent(),
-    Value<String?> sshKeyPath = const Value.absent(),
     Value<String?> sshAlterUrl = const Value.absent(),
     Value<String?> sshProxyCommand = const Value.absent(),
     Value<String?> sshFileTransport = const Value.absent(),
@@ -3015,7 +2979,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     sshUser: sshUser.present ? sshUser.value : this.sshUser,
     sshPwd: sshPwd.present ? sshPwd.value : this.sshPwd,
     sshKeyId: sshKeyId.present ? sshKeyId.value : this.sshKeyId,
-    sshKeyPath: sshKeyPath.present ? sshKeyPath.value : this.sshKeyPath,
     sshAlterUrl: sshAlterUrl.present ? sshAlterUrl.value : this.sshAlterUrl,
     sshProxyCommand: sshProxyCommand.present
         ? sshProxyCommand.value
@@ -3090,9 +3053,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       sshUser: data.sshUser.present ? data.sshUser.value : this.sshUser,
       sshPwd: data.sshPwd.present ? data.sshPwd.value : this.sshPwd,
       sshKeyId: data.sshKeyId.present ? data.sshKeyId.value : this.sshKeyId,
-      sshKeyPath: data.sshKeyPath.present
-          ? data.sshKeyPath.value
-          : this.sshKeyPath,
       sshAlterUrl: data.sshAlterUrl.present
           ? data.sshAlterUrl.value
           : this.sshAlterUrl,
@@ -3191,7 +3151,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
           ..write('sshUser: $sshUser, ')
           ..write('sshPwd: $sshPwd, ')
           ..write('sshKeyId: $sshKeyId, ')
-          ..write('sshKeyPath: $sshKeyPath, ')
           ..write('sshAlterUrl: $sshAlterUrl, ')
           ..write('sshProxyCommand: $sshProxyCommand, ')
           ..write('sshFileTransport: $sshFileTransport, ')
@@ -3242,7 +3201,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     sshUser,
     sshPwd,
     sshKeyId,
-    sshKeyPath,
     sshAlterUrl,
     sshProxyCommand,
     sshFileTransport,
@@ -3292,7 +3250,6 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
           other.sshUser == this.sshUser &&
           other.sshPwd == this.sshPwd &&
           other.sshKeyId == this.sshKeyId &&
-          other.sshKeyPath == this.sshKeyPath &&
           other.sshAlterUrl == this.sshAlterUrl &&
           other.sshProxyCommand == this.sshProxyCommand &&
           other.sshFileTransport == this.sshFileTransport &&
@@ -3340,7 +3297,6 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
   final Value<String?> sshUser;
   final Value<String?> sshPwd;
   final Value<String?> sshKeyId;
-  final Value<String?> sshKeyPath;
   final Value<String?> sshAlterUrl;
   final Value<String?> sshProxyCommand;
   final Value<String?> sshFileTransport;
@@ -3386,7 +3342,6 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     this.sshUser = const Value.absent(),
     this.sshPwd = const Value.absent(),
     this.sshKeyId = const Value.absent(),
-    this.sshKeyPath = const Value.absent(),
     this.sshAlterUrl = const Value.absent(),
     this.sshProxyCommand = const Value.absent(),
     this.sshFileTransport = const Value.absent(),
@@ -3433,7 +3388,6 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     this.sshUser = const Value.absent(),
     this.sshPwd = const Value.absent(),
     this.sshKeyId = const Value.absent(),
-    this.sshKeyPath = const Value.absent(),
     this.sshAlterUrl = const Value.absent(),
     this.sshProxyCommand = const Value.absent(),
     this.sshFileTransport = const Value.absent(),
@@ -3481,7 +3435,6 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     Expression<String>? sshUser,
     Expression<String>? sshPwd,
     Expression<String>? sshKeyId,
-    Expression<String>? sshKeyPath,
     Expression<String>? sshAlterUrl,
     Expression<String>? sshProxyCommand,
     Expression<String>? sshFileTransport,
@@ -3528,7 +3481,6 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
       if (sshUser != null) 'ssh_user': sshUser,
       if (sshPwd != null) 'ssh_pwd': sshPwd,
       if (sshKeyId != null) 'ssh_key_id': sshKeyId,
-      if (sshKeyPath != null) 'ssh_key_path': sshKeyPath,
       if (sshAlterUrl != null) 'ssh_alter_url': sshAlterUrl,
       if (sshProxyCommand != null) 'ssh_proxy_command': sshProxyCommand,
       if (sshFileTransport != null) 'ssh_file_transport': sshFileTransport,
@@ -3580,7 +3532,6 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     Value<String?>? sshUser,
     Value<String?>? sshPwd,
     Value<String?>? sshKeyId,
-    Value<String?>? sshKeyPath,
     Value<String?>? sshAlterUrl,
     Value<String?>? sshProxyCommand,
     Value<String?>? sshFileTransport,
@@ -3627,7 +3578,6 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
       sshUser: sshUser ?? this.sshUser,
       sshPwd: sshPwd ?? this.sshPwd,
       sshKeyId: sshKeyId ?? this.sshKeyId,
-      sshKeyPath: sshKeyPath ?? this.sshKeyPath,
       sshAlterUrl: sshAlterUrl ?? this.sshAlterUrl,
       sshProxyCommand: sshProxyCommand ?? this.sshProxyCommand,
       sshFileTransport: sshFileTransport ?? this.sshFileTransport,
@@ -3700,9 +3650,6 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     }
     if (sshKeyId.present) {
       map['ssh_key_id'] = Variable<String>(sshKeyId.value);
-    }
-    if (sshKeyPath.present) {
-      map['ssh_key_path'] = Variable<String>(sshKeyPath.value);
     }
     if (sshAlterUrl.present) {
       map['ssh_alter_url'] = Variable<String>(sshAlterUrl.value);
@@ -3826,7 +3773,6 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
           ..write('sshUser: $sshUser, ')
           ..write('sshPwd: $sshPwd, ')
           ..write('sshKeyId: $sshKeyId, ')
-          ..write('sshKeyPath: $sshKeyPath, ')
           ..write('sshAlterUrl: $sshAlterUrl, ')
           ..write('sshProxyCommand: $sshProxyCommand, ')
           ..write('sshFileTransport: $sshFileTransport, ')
@@ -13174,7 +13120,6 @@ typedef $$ServersTableCreateCompanionBuilder = ServersCompanion Function({
   Value<String?> sshUser,
   Value<String?> sshPwd,
   Value<String?> sshKeyId,
-  Value<String?> sshKeyPath,
   Value<String?> sshAlterUrl,
   Value<String?> sshProxyCommand,
   Value<String?> sshFileTransport,
@@ -13221,7 +13166,6 @@ typedef $$ServersTableUpdateCompanionBuilder = ServersCompanion Function({
   Value<String?> sshUser,
   Value<String?> sshPwd,
   Value<String?> sshKeyId,
-  Value<String?> sshKeyPath,
   Value<String?> sshAlterUrl,
   Value<String?> sshProxyCommand,
   Value<String?> sshFileTransport,
@@ -13659,11 +13603,6 @@ class $$ServersTableFilterComposer extends Composer<_$AppDb, $ServersTable> {
 
   ColumnFilters<String> get sshPwd => $composableBuilder(
     column: $table.sshPwd,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get sshKeyPath => $composableBuilder(
-    column: $table.sshKeyPath,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -14333,11 +14272,6 @@ class $$ServersTableOrderingComposer extends Composer<_$AppDb, $ServersTable> {
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get sshKeyPath => $composableBuilder(
-    column: $table.sshKeyPath,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   ColumnOrderings<String> get sshAlterUrl => $composableBuilder(
     column: $table.sshAlterUrl,
     builder: (column) => ColumnOrderings(column),
@@ -14587,11 +14521,6 @@ class $$ServersTableAnnotationComposer
 
   GeneratedColumn<String> get sshPwd =>
       $composableBuilder(column: $table.sshPwd, builder: (column) => column);
-
-  GeneratedColumn<String> get sshKeyPath => $composableBuilder(
-    column: $table.sshKeyPath,
-    builder: (column) => column,
-  );
 
   GeneratedColumn<String> get sshAlterUrl => $composableBuilder(
     column: $table.sshAlterUrl,
@@ -15244,7 +15173,6 @@ class $$ServersTableTableManager
                 Value<String?> sshUser = const Value.absent(),
                 Value<String?> sshPwd = const Value.absent(),
                 Value<String?> sshKeyId = const Value.absent(),
-                Value<String?> sshKeyPath = const Value.absent(),
                 Value<String?> sshAlterUrl = const Value.absent(),
                 Value<String?> sshProxyCommand = const Value.absent(),
                 Value<String?> sshFileTransport = const Value.absent(),
@@ -15290,7 +15218,6 @@ class $$ServersTableTableManager
                 sshUser: sshUser,
                 sshPwd: sshPwd,
                 sshKeyId: sshKeyId,
-                sshKeyPath: sshKeyPath,
                 sshAlterUrl: sshAlterUrl,
                 sshProxyCommand: sshProxyCommand,
                 sshFileTransport: sshFileTransport,
@@ -15338,7 +15265,6 @@ class $$ServersTableTableManager
                 Value<String?> sshUser = const Value.absent(),
                 Value<String?> sshPwd = const Value.absent(),
                 Value<String?> sshKeyId = const Value.absent(),
-                Value<String?> sshKeyPath = const Value.absent(),
                 Value<String?> sshAlterUrl = const Value.absent(),
                 Value<String?> sshProxyCommand = const Value.absent(),
                 Value<String?> sshFileTransport = const Value.absent(),
@@ -15384,7 +15310,6 @@ class $$ServersTableTableManager
                 sshUser: sshUser,
                 sshPwd: sshPwd,
                 sshKeyId: sshKeyId,
-                sshKeyPath: sshKeyPath,
                 sshAlterUrl: sshAlterUrl,
                 sshProxyCommand: sshProxyCommand,
                 sshFileTransport: sshFileTransport,

@@ -375,30 +375,32 @@ pub struct AgentMode {
     pub app_refresh_asked: std::sync::atomic::AtomicBool,
 }
 
-/// Agent mode's network: [`ReqwestFetch`], kept to this machine when asked
+/// Agent mode's network: [`ReqwestFetch`] on `utils::http`'s clients (this
+/// machine without a proxy), kept to this machine when asked
 /// ([`AgentMode::reach_this_machine_only`]).
 struct AgentFetch {
-    inner: ReqwestFetch,
+    local: ReqwestFetch,
+    remote: ReqwestFetch,
     this_machine_only: AtomicBool,
 }
 
 impl AgentFetch {
     fn set_insecure_origins(&self, origins: Vec<String>) {
-        self.inner.set_insecure_origins(origins);
+        self.local.set_insecure_origins(origins.clone());
+        self.remote.set_insecure_origins(origins);
     }
 }
 
 impl fl_pi_llm::host::Fetch for AgentFetch {
     fn fetch(&self, req: fl_pi_llm::host::FetchRequest) -> BoxFuture<'_, Result<fl_pi_llm::host::FetchResponse, String>> {
-        if self.this_machine_only.load(Ordering::Relaxed) {
-            let local = url::Url::parse(&req.url).ok().and_then(|u| u.host_str().map(String::from)).is_some_and(|h| {
-                h == "localhost" || h.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
-            });
-            if !local {
-                return Box::pin(async move { Err(format!("{}: this agent reaches this machine alone", req.url)) });
-            }
+        let local = url::Url::parse(&req.url).is_ok_and(|u| crate::utils::http::is_loopback(&u));
+        if local {
+            return self.local.fetch(req);
         }
-        self.inner.fetch(req)
+        if self.this_machine_only.load(Ordering::Relaxed) {
+            return Box::pin(async move { Err(format!("{}: this agent reaches this machine alone", req.url)) });
+        }
+        self.remote.fetch(req)
     }
 }
 
@@ -415,9 +417,7 @@ impl AgentMode {
                 (std::env::temp_dir().join(format!("sbm-agent-{}-{n}", std::process::id())), true)
             }
         };
-        // reqwest is built without a crypto provider; the agent's is ring.
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = reqwest::Client::builder()
+        let clients = crate::utils::http::Clients::build(|| reqwest::Client::builder()
             // Not followed: the address a request was allowed to was judged,
             // not wherever it is sent on to with the key.
             .redirect(reqwest::redirect::Policy::none())
@@ -428,15 +428,18 @@ impl AgentMode {
             .tcp_keepalive(Duration::from_secs(30))
             .tcp_keepalive_interval(Duration::from_secs(10))
             .tcp_keepalive_retries(3)
-            .read_timeout(Duration::from_secs(300))
-            .build()
-            .expect("a valid HTTP client");
+            .read_timeout(Duration::from_secs(300)))
+        .expect("a valid HTTP client");
         Self {
             db,
             sealer,
             files: files::Files::new(&dir),
             owned,
-            fetch: Arc::new(AgentFetch { inner: ReqwestFetch::new(client), this_machine_only: AtomicBool::new(false) }),
+            fetch: Arc::new(AgentFetch {
+                local: ReqwestFetch::new(clients.local().clone()),
+                remote: ReqwestFetch::new(clients.remote().clone()),
+                this_machine_only: AtomicBool::new(false),
+            }),
             runtime: tokio::sync::Mutex::new(None),
             listing: Arc::default(),
             opening: tokio::sync::Mutex::new(()),

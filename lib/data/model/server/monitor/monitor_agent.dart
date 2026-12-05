@@ -314,6 +314,90 @@ final class MonitorAgentPending {
   final String? error;
 }
 
+/// An answer to a [MonitorAgentPending] prompt
+/// (`POST /api/v1/agent/flows/{id}/answer`).
+sealed class MonitorAgentAnswer {
+  const MonitorAgentAnswer();
+
+  /// Encodes this answer for [pendingId].
+  Map<String, Object?> toJson(String pendingId);
+}
+
+final class MonitorAgentRunAnswer extends MonitorAgentAnswer {
+  const MonitorAgentRunAnswer({this.confirm});
+
+  /// Typed confirmation text for [MonitorAgentAsk.danger].
+  final String? confirm;
+
+  @override
+  Map<String, Object?> toJson(String pendingId) => {
+    'id': pendingId,
+    'action': 'run',
+    'confirm': ?confirm,
+  };
+}
+
+final class MonitorAgentAlwaysAnswer extends MonitorAgentAnswer {
+  const MonitorAgentAlwaysAnswer();
+
+  @override
+  Map<String, Object?> toJson(String pendingId) => {
+    'id': pendingId,
+    'action': 'always',
+  };
+}
+
+final class MonitorAgentCancelAnswer extends MonitorAgentAnswer {
+  const MonitorAgentCancelAnswer();
+
+  @override
+  Map<String, Object?> toJson(String pendingId) => {
+    'id': pendingId,
+    'action': 'cancel',
+  };
+}
+
+final class MonitorAgentAlternativeAnswer extends MonitorAgentAnswer {
+  const MonitorAgentAlternativeAnswer(this.index);
+
+  final int index;
+
+  @override
+  Map<String, Object?> toJson(String pendingId) => {
+    'id': pendingId,
+    'action': 'alternative',
+    'index': index,
+  };
+}
+
+final class MonitorAgentPickAnswer extends MonitorAgentAnswer {
+  const MonitorAgentPickAnswer(this.index);
+
+  final int index;
+
+  @override
+  Map<String, Object?> toJson(String pendingId) => {
+    'id': pendingId,
+    'action': 'pick',
+    'index': index,
+  };
+}
+
+final class MonitorAgentPasswordAnswer extends MonitorAgentAnswer {
+  const MonitorAgentPasswordAnswer(this.password, {this.remember = false});
+
+  final String password;
+  final bool remember;
+
+  @override
+  Map<String, Object?> toJson(String pendingId) => {
+    'id': pendingId,
+    'action': 'password',
+    'password': password,
+    'remember': remember,
+  };
+}
+
 /// The running command's output: lines tagged 1 (stdout) or 2 (stderr).
 final class MonitorAgentOutput {
   const MonitorAgentOutput({required this.toolCallId, required this.lines, required this.omitted});

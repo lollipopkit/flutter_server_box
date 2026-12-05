@@ -12,17 +12,20 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
 import 'package:server_box/data/model/app/feature.dart';
+import 'package:server_box/data/model/app/menu/server_func.dart';
 import 'package:server_box/data/model/app/server_detail_card.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/battery.dart';
+import 'package:server_box/data/model/server/status/disk.dart';
 import 'package:server_box/data/model/server/status/disk_smart.dart';
 import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/model/server/status/sensors.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/model/server/try_limiter.dart';
+import 'package:server_box/data/model/virt/virt.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/bmc/bmc.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
@@ -32,6 +35,7 @@ import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/web_apps.dart';
+import 'package:server_box/data/provider/virt/virt.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/data/res/url.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -42,8 +46,10 @@ import 'package:server_box/view/page/server/card/chart_hero.dart';
 import 'package:server_box/view/page/server/card/name_hero.dart';
 import 'package:server_box/view/page/server/card/notices.dart';
 import 'package:server_box/view/page/server/card/sizes.dart';
+import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/chart.dart';
 import 'package:server_box/view/page/server/detail/bar_actions.dart';
+import 'package:server_box/view/page/server/detail/detail_parts.dart';
 import 'package:server_box/view/page/server/detail/focus_parts.dart';
 import 'package:server_box/view/page/server/detail/info_card.dart';
 import 'package:server_box/view/page/server/detail/metric_devices.dart';
@@ -51,8 +57,8 @@ import 'package:server_box/view/page/server/detail/metric_model.dart';
 import 'package:server_box/view/page/server/detail/readout.dart';
 import 'package:server_box/view/page/server/detail/window_gaps.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
-import 'package:server_box/view/page/server/metric_row.dart';
 import 'package:server_box/view/page/server/state_ui.dart';
+import 'package:server_box/view/page/server/tab/element_flight.dart';
 import 'package:server_box/view/page/server/text_scale.dart';
 import 'package:server_box/view/page/server/trust_cert.dart';
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
@@ -99,12 +105,28 @@ class ServerDetailPage extends ConsumerStatefulWidget {
   /// own definitions; see `_handed`.
   final bool readingsShowing;
 
+  /// Shared-element flight anchor for the focus chart when hosted in place by
+  /// the wide Status split pane.
+  final FlightAnchorBinding? chartAnchor;
+
+  /// Whether the focus chart is hidden while its shared element flies in the
+  /// overlay.
+  final bool hideChart;
+
+  /// Whether the bar over a [bare] page carries the `Focus | 2×2` and range
+  /// controls, which this page then leaves out. The bar decides, so the two
+  /// never both leave them out.
+  final bool barHostsControls;
+
   const ServerDetailPage({
     super.key,
     required this.args,
     this.bare = false,
+    this.barHostsControls = false,
     this.entrance,
     this.readingsShowing = true,
+    this.chartAnchor,
+    this.hideChart = false,
   });
 
   @override
@@ -141,8 +163,7 @@ const _kFuncBarInset = kFuncBarInset;
   return (entries: entries, any: entries.any((e) => e.available));
 }
 
-class _ServerDetailPageState extends ConsumerState<ServerDetailPage>
-    with SingleTickerProviderStateMixin {
+class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
   /// The cards that are not one of the metrics the page is built around.
   ///
   /// CPU, memory, swap, disk, network, GPU load, the hottest sensor and the
@@ -153,12 +174,7 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage>
   /// number, like the processes holding a GPU's memory.
   late final _cardBuildMap =
       <ServerDetailCards, Widget? Function(ServerState)>{
-        ServerDetailCards.gpu: _buildGpuView,
-        ServerDetailCards.smart: _buildDiskSmart,
-        ServerDetailCards.sensor: _buildSensors,
         ServerDetailCards.battery: _buildBatteries,
-        ServerDetailCards.pve: _buildPve,
-        ServerDetailCards.bmc: _buildBmc,
         ServerDetailCards.webApps: _buildWebApps,
         ServerDetailCards.custom: _buildCustomCmd,
       };
@@ -172,30 +188,13 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage>
   /// a card is drawn at all.
   final _cardsOff = <String>{};
 
-  /// The metric drawn in full. The rest are a row each.
-  ///
-  /// The same choice the card in the list draws by, read through
-  /// [ServerPromoted]: this page and that card are one structure at two sizes,
-  /// so a reading promoted on either has to be the one promoted on the other.
-  /// CPU when nothing has been chosen, which is the reading every machine has.
-  ///
-  /// Listened to by the readings alone — see `_buildMetrics`. It was a field
-  /// changed through `setState`, so pressing a row built the whole page again:
-  /// every card of facts and every table beside the readings, none of which
-  /// is about which reading is drawn in full. That was most of a frame, and
-  /// pressing one row after another was a run of frames that did not fit.
-  late final _focus = ValueNotifier(_storedFocus);
-
-  ServerMetricKind get _storedFocus =>
-      ServerPromoted.of(widget.args.spi.id) ?? ServerMetricKind.cpu;
+  /// Active visual preset from [statusLayoutStyleProvider], updated at the top
+  /// of [build] for part-file builders (`extra_cards.dart`, `bmc.dart`, etc.).
+  StatusLayoutStyle _layoutStyle = StatusLayoutStyle.bento;
 
   /// Which of a metric's devices the chart draws, where the reader has said.
   /// Absent means [MetricDevices.defaults], which is what a page opens on.
   final _devicePick = <ServerMetricKind, Set<String>>{};
-
-  /// Whether the CPU's threads are drawn under its chart. Closed until asked:
-  /// most of the time the total is the question.
-  var _coresOpen = false;
 
   /// The window the chart draws when the reader named one outright, and what
   /// came back for it.
@@ -259,6 +258,10 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage>
   /// their `cardKey`; kept here for the reason [_cardsOpen] is.
   final _cardsFull = <String>{};
 
+  /// Servers whose PVE `virtHostProvider` has already been subscribed during
+  /// this visit, so transient SSH reconnects do not tear down the session.
+  final _virtSubscribed = <String>{};
+
   void _toggleFull(String key) =>
       _cardsFull.contains(key) ? _cardsFull.remove(key) : _cardsFull.add(key);
 
@@ -271,7 +274,6 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage>
   @override
   void dispose() {
     _scrollCtrl.dispose();
-    _focus.dispose();
     super.dispose();
   }
 
@@ -291,17 +293,22 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage>
     super.didUpdateWidget(old);
     if (widget.args.spi.id == old.args.spi.id) return;
     _historyGeneration++;
+    final nextRange =
+        ref.read(detailRangeProvider(widget.args.spi.id)) ?? HistoryRange.live;
     setState(() {
       _custom = null;
       _customAnswer = null;
       _customBusy = false;
       _rangeWindows.clear();
       _rangeBusy.clear();
-      _range = HistoryRange.live;
+      _range = nextRange;
       _devicePick.clear();
     });
-    // Which reading leads is said per machine, like the rest of these.
-    _focus.value = _storedFocus;
+    if (nextRange != HistoryRange.live) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_selectRange(nextRange));
+      });
+    }
     // What `initState` does for the server the page opened on: this one's
     // buffer is empty until its own poll fills it, and the agent has the part
     // that happened before the page arrived.
@@ -314,25 +321,44 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage>
   void initState() {
     super.initState();
     _cardsOff.addAll(_settings.detailCardDisabled.fetch());
+    final serverId = widget.args.spi.id;
+    final initialRange = ref.read(detailRangeProvider(serverId));
+    if (initialRange != null && initialRange != HistoryRange.live) {
+      _range = initialRange;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_selectRange(initialRange));
+      });
+    }
 
     // Prefill the trend buffer from whatever history the source already has,
     // so the chart cards aren't blank on a freshly opened page. A no-op for
     // sources without ServerCapabilities.storedHistory (i.e. SSH), which
     // simply accumulate from here on.
     unawaited(
-      ref
-          .read(serverProvider(widget.args.spi.id).notifier)
-          .seedHistory(),
+      ref.read(serverProvider(serverId).notifier).seedHistory(),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final serverState = ref.watch(serverProvider(widget.args.spi.id));
+    final serverId = widget.args.spi.id;
+    // Every pick, the current one too: a window whose request failed is
+    // asked again, while one cached or in flight is not (`_selectRange`).
+    ref.listen<HistoryRange?>(detailRangeProvider(serverId), (_, next) {
+      if (next != null) unawaited(_selectRange(next));
+    });
+    ref.listen<int>(detailRangePickerRequestProvider(serverId), (prev, next) {
+      if (prev != null && next != prev) {
+        unawaited(_showRangePicker(ref.read(serverProvider(serverId))));
+      }
+    });
+    final serverState = ref.watch(serverProvider(serverId));
+    final style = ref.watch(statusLayoutStyleProvider);
+    _layoutStyle = style;
     if (!_hasContent(serverState)) {
       return _buildNothingYet(serverState);
     }
-    return _buildMainPage(serverState);
+    return _buildMainPage(serverState, style);
   }
 
   /// The page around the readings, or nothing when something else is the page.
@@ -342,7 +368,11 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage>
   /// of each would be a page inside a page.
   Widget _hosted(ServerState srv, Widget body) {
     if (widget.bare) return body;
+    final crispLight = _layoutStyle == StatusLayoutStyle.crisp && !context.isDark;
     return Scaffold(
+      backgroundColor: crispLight
+          ? Theme.of(context).colorScheme.surfaceContainerLowest
+          : null,
       // Says the machine's name and nothing about its state, so it is built
       // when that is edited rather than on every poll.
       appBar: PreferredSize(
@@ -363,100 +393,125 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage>
 
   bool _hasContent(ServerState state) => serverDetailHasContent(state);
 
-  Widget _buildMainPage(ServerState srv) {
-    // What this connection can actually serve, asked once and used twice: to
-    // decide whether the row is drawn at all, and then as the row's content.
-    //
-    // Asked of the entries rather than of one capability, so the row and the
-    // Files tab answer the same question.
-    // Whether any of them can be used. An entry this connection cannot serve
-    // is still on the row, dimmed and last; a row of nothing but those is not
-    // a row, and what belongs in its place is the explanation below.
+  static CrispSubsystemTab _categoryOf(ServerDetailCards card) => switch (card) {
+    ServerDetailCards.gpu => CrispSubsystemTab.compute,
+    ServerDetailCards.smart => CrispSubsystemTab.storage,
+    ServerDetailCards.webApps => CrispSubsystemTab.network,
+    _ => CrispSubsystemTab.hardware,
+  };
+
+  Widget _buildMainPage(ServerState srv, StatusLayoutStyle style) {
     final (entries: funcBtns, any: buildFuncs) = serverDetailFuncBtns(srv);
     final logo = _buildLogo(srv);
 
-    // Everything that is not one of the metrics: a table or a one-off reading,
-    // which is what makes it a card rather than a row.
-    // A layer each, so a poll paints the ones that changed rather than all of
-    // them — see `_buildMetricRow`.
-    final cards = <Widget>[
-      for (final entry in _cardBuildMap.entries)
-        if (!_cardsOff.contains(entry.key.name))
-          if (entry.value(srv) case final card?) RepaintBoundary(child: card),
+    // Pair cards in balanced 2-column order matching the Bento/Crisp layout:
+    // GPU + Storage & S.M.A.R.T., Network & TCP + Sensors (+ Detected Services),
+    // Linked BMC + Proxmox Guests (PVE) + System & Hardware.
+    final sensorsResult = !_cardsOff.contains(ServerDetailCards.sensor.name)
+        ? _buildSensorsWithServices(
+            srv,
+            withWebApps: style == StatusLayoutStyle.bento,
+          )
+        : null;
+    final inlinedWebApps = sensorsResult?.inlinedWebApps ?? false;
+    final taggedCards = <({CrispSubsystemTab tab, Widget card})>[
+      if (!_cardsOff.contains(ServerDetailCards.gpu.name))
+        if (_buildGpuView(srv) case final card?)
+          (tab: CrispSubsystemTab.compute, card: RepaintBoundary(child: card)),
+      if (_buildStorageAndSmart(srv) case final card?)
+        (tab: CrispSubsystemTab.storage, card: RepaintBoundary(child: card)),
+      if (_buildNetInterfaces(srv) case final card?)
+        (tab: CrispSubsystemTab.network, card: RepaintBoundary(child: card)),
+      if (sensorsResult case final sr?)
+        (
+          tab: CrispSubsystemTab.hardware,
+          card: RepaintBoundary(child: sr.card),
+        ),
+      if (!_cardsOff.contains(ServerDetailCards.bmc.name))
+        if (_buildBmc(srv) case final card?)
+          (tab: CrispSubsystemTab.hardware, card: RepaintBoundary(child: card)),
+      if (!_cardsOff.contains(ServerDetailCards.pve.name))
+        if (_buildPve(srv) case final card?)
+          (tab: CrispSubsystemTab.compute, card: RepaintBoundary(child: card)),
+      for (final infoCard in _buildInfoCards(srv, style: style))
+        (tab: CrispSubsystemTab.hardware, card: infoCard),
+      for (final key in [
+        if (!inlinedWebApps) ServerDetailCards.webApps,
+        ServerDetailCards.battery,
+        ServerDetailCards.custom,
+      ])
+        if (!_cardsOff.contains(key.name))
+          if (_cardBuildMap[key]?.call(srv) case final card?)
+            (tab: _categoryOf(key), card: RepaintBoundary(child: card)),
     ];
-    // Beside the readings rather than under them, in the column that says how
-    // this machine is reached: the readings are fine and this is about the row
-    // of things to do, so it belongs with the facts about the connection and
-    // not at the end of what the page came to show. Nothing is drawn while the
-    // func bar is there — this only explains a bar that is missing.
     final noAccess = buildFuncs ? null : _buildNoRemoteAccessCard(srv);
+    if (noAccess != null) {
+      taggedCards.add((
+        tab: CrispSubsystemTab.hardware,
+        card: RepaintBoundary(child: noAccess),
+      ));
+    }
 
-    // The readings for each of the two shapes this page takes, kept between
-    // the builder's runs and dropped whenever this method is called again.
-    //
-    // A `LayoutBuilder` runs its builder again whenever anything inside it is
-    // dirty, not only when its constraints change. While the card that became
-    // this page is still growing, the entrance below is dirty on every frame —
-    // so without this the whole page, chart and tables included, was built
-    // afresh sixty times a second to be moved a few points and faded.
     final byWidth = <bool, Widget>{};
 
-    return _hosted(
-      srv,
-      Stack(
-          children: [
-            LayoutBuilder(
-              builder: (_, cons) => byWidth.putIfAbsent(
-                // Of the room this page has, not of the window: inside a pane
-                // it is the pane that has to hold two columns.
-                cons.maxWidth >= ServerCardSizes.columnsWidth,
-                () => _buildReadings(
-                  srv,
-                  logo: logo,
-                  cards: cards,
-                  bottomInset: buildFuncs ? _kFuncBarInset : 0,
-                  noAccess: noAccess,
-                  wide: cons.maxWidth >= ServerCardSizes.columnsWidth,
-                ),
+    final showTopStrip =
+        widget.bare &&
+        (serverDetailHasContent(srv) ? buildFuncs : funcBtns.isNotEmpty);
+    final topStripH = showTopStrip ? topFuncStripHeightOf(context) : 0.0;
+    final body = Stack(
+      children: [
+        LayoutBuilder(
+          builder: (_, cons) => byWidth.putIfAbsent(
+            cons.maxWidth >= ServerCardSizes.columnsWidth,
+            () => _buildReadings(
+              srv,
+              logo: logo,
+              taggedCards: taggedCards,
+              topInset: topStripH,
+              bottomInset: !widget.bare && buildFuncs ? _kFuncBarInset : 0,
+              wide: cons.maxWidth >= ServerCardSizes.columnsWidth,
+              style: style,
+            ),
+          ),
+        ),
+        if (serverNeverSampled(srv))
+          Positioned(
+            top: topStripH,
+            left: 0,
+            right: 0,
+            child: const LinearProgressIndicator(
+              minHeight: 3,
+              backgroundColor: Colors.transparent,
+            ),
+          ),
+        if (buildFuncs && !widget.bare)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: HideOnScroll(
+              controller: _scrollCtrl,
+              child: BuiltFrom(
+                [srv.spi, ...funcBtns],
+                builder: (_) => ServerFuncBar(spi: srv.spi, btns: funcBtns),
               ),
             ),
-            // Pinned above the readings rather than scrolling with them: it is
-            // about the page, and what it says — that the first answer is on
-            // its way — stops being true the moment it arrives.
-            if (serverNeverSampled(srv))
-              const Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: LinearProgressIndicator(
-                  minHeight: 3,
-                  backgroundColor: Colors.transparent,
-                ),
-              ),
-            // Over the page rather than at the top of it. These act on the
-            // server, not on any one card, so they belong within reach the
-            // whole way down instead of scrolling off after the first chart.
-            //
-            // The tab hosts its own when it hosts this page — see
-            // [ServerDetailPage.bare].
-            if (buildFuncs && !widget.bare)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: HideOnScroll(
-                  controller: _scrollCtrl,
-                  // A third of this page's elements, and about the machine
-                  // rather than about what it is doing: the same buttons on
-                  // every poll.
-                  child: BuiltFrom(
-                    [srv.spi, ...funcBtns],
-                    builder: (_) => ServerFuncBar(spi: srv.spi, btns: funcBtns),
-                  ),
-                ),
-              ),
-          ],
-        ),
+          ),
+      ],
+    );
+
+    final crispBareSurface =
+        widget.bare && style == StatusLayoutStyle.crisp && !context.isDark;
+    return _hosted(
+      srv,
+      crispBareSurface
+          ? ColoredBox(
+              color: Theme.of(context).colorScheme.surfaceContainerLowest,
+              // Ink paints on the nearest Material: without this one, the
+              // host's, under this colour, where no press would show.
+              child: Material(type: MaterialType.transparency, child: body),
+            )
+          : body,
     );
   }
 
@@ -529,114 +584,154 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage>
   /// Two columns only where both fit. Below that the facts go under the rows
   /// rather than beside them, because a 330pt column takes the chart down to
   /// something too narrow to read a shape in.
+  /// Full-width Bento & Crisp detail workspace (`maxWidth: 1120`).
   Widget _buildReadings(
     ServerState srv, {
     required Widget? logo,
-    required List<Widget> cards,
+    required List<({CrispSubsystemTab tab, Widget card})> taggedCards,
+    required double topInset,
     required double bottomInset,
     required bool wide,
-    Widget? noAccess,
+    required StatusLayoutStyle style,
   }) {
-    // Whether the card this page grew out of is drawing each of these — see
-    // [_handed]. Asked of the card's own definitions, so the two never
-    // disagree about who has a block.
     final cardNotice = ServerNotice.onCard(srv) != null;
-    final cardBody = serverCardHasBody(srv);
-    // Which column the image sits in, which is the whole of what `wide`
-    // changes about it. In two columns it belongs at the head of the facts:
-    // the readings column is what the page came to show and an image above
-    // them pushes every chart down by its own height. One column has no
-    // facts column to put it in, and there it leads the page as before.
-    //
-    // `_buildLogo` is handed the same width either way — the column it is
-    // laid out in — so its height follows. See `ServerCard._full` for the
-    // room the card keeps for it at the handover, which is why that
-    // reservation is a share of the readings column rather than of the card.
-    final logoAtSide = wide && logo != null;
-    final metrics = <Widget>[
-      // From above, the edge it sits against: the card keeps its room and
-      // draws nothing in it — see `ServerCard._full`.
-      if (logo != null && !logoAtSide)
-        _entering(logo, from: const Offset(0, -24)),
-      if (_buildErrCard(srv) case final errCard?)
-        _handed(errCard, byCard: cardNotice, from: const Offset(0, 24)),
-      if (_buildStaleCard(srv) case final stale?)
-        _handed(
-          stale,
-          byCard: serverCardStaleSince(srv) != null,
-          from: const Offset(0, 24),
-        ),
-      _handed(
-        _buildMetrics(srv, wide: wide),
-        byCard: cardBody,
-        from: const Offset(0, 24),
-      ),
-      // Under the readings rather than in the column beside them: these are
-      // tables — sensor rows, GPU processes, SMART attributes — and a 330pt
-      // column is not a width any of them was written for.
-      if (wide) ...[
-        UIs.height13,
-        // From below, because that is the edge it is arriving past.
-        _entering(
-          ServerDetailCardGrid(cards: cards),
-          from: const Offset(0, 24),
-        ),
-      ],
-    ];
-    final asideItems = <Widget>[
-      // No `_entering` of its own: the column below already carries one, and
-      // two nested would compound the movement.
-      if (logoAtSide) logo,
-      ..._buildInfoCards(srv),
-      ?noAccess,
-      if (!wide) ServerDetailCardGrid(cards: cards),
-    ];
-    // In from the side it sits on when there is one, and from below when it is
-    // under the readings instead.
-    final aside = _entering(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: asideItems,
-      ),
-      from: wide ? const Offset(24, 0) : const Offset(0, 24),
+    final isCrisp = style == StatusLayoutStyle.crisp;
+    final serverId = srv.spi.id;
+
+    final availableTabs = <CrispSubsystemTab>{
+      CrispSubsystemTab.compute,
+      for (final item in taggedCards) item.tab,
+    };
+
+    Widget buildCrispFilterBar() => Consumer(
+      builder: (_, innerRef, _) {
+        final active = innerRef.watch(detailCrispTabProvider(serverId));
+        final effective =
+            active == CrispSubsystemTab.all || availableTabs.contains(active)
+            ? active
+            : CrispSubsystemTab.all;
+        final mode = innerRef.watch(detailChartModeProvider(serverId));
+        return CrispSubsystemFilterBar(
+          active: effective,
+          available: availableTabs,
+          trailing: mode == DetailChartMode.matrix
+              ? '2×2'
+              : _rangeLabel(wide: wide).toUpperCase(),
+          onChanged: (tab) => innerRef
+              .read(detailCrispTabProvider(serverId).notifier)
+              .select(tab),
+        );
+      },
     );
+
+    Widget buildLowerBody() {
+      if (!isCrisp) {
+        return ServerDetailCardGrid(
+          cards: [for (final item in taggedCards) item.card],
+        );
+      }
+
+      return Consumer(
+        builder: (_, innerRef, _) {
+          final active = innerRef.watch(detailCrispTabProvider(serverId));
+          final effective =
+              active == CrispSubsystemTab.all || availableTabs.contains(active)
+              ? active
+              : CrispSubsystemTab.all;
+          bool show(CrispSubsystemTab tab) =>
+              effective == CrispSubsystemTab.all || effective == tab;
+
+          List<Widget> cardsFor(CrispSubsystemTab tab) => [
+            for (final item in taggedCards)
+              if (item.tab == tab) item.card,
+          ];
+
+          final computeCards = cardsFor(CrispSubsystemTab.compute);
+          final storageCards = cardsFor(CrispSubsystemTab.storage);
+          final networkCards = cardsFor(CrispSubsystemTab.network);
+          final hardwareCards = cardsFor(CrispSubsystemTab.hardware);
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (show(CrispSubsystemTab.compute)) ...[
+                _buildCrispComputeSection(srv, wide: wide),
+                if (computeCards.isNotEmpty) ...[
+                  UIs.height13,
+                  ServerDetailCardGrid(cards: computeCards),
+                ],
+                UIs.height13,
+              ],
+              if (show(CrispSubsystemTab.storage) &&
+                  storageCards.isNotEmpty) ...[
+                ServerDetailCardGrid(cards: storageCards),
+                UIs.height7,
+              ],
+              if (show(CrispSubsystemTab.network) &&
+                  networkCards.isNotEmpty) ...[
+                ServerDetailCardGrid(cards: networkCards),
+                UIs.height7,
+              ],
+              if (show(CrispSubsystemTab.hardware) &&
+                  hardwareCards.isNotEmpty)
+                ServerDetailCardGrid(cards: hardwareCards),
+            ],
+          );
+        },
+      );
+    }
 
     return SingleChildScrollView(
       controller: _scrollCtrl,
-      // Match the grid's top inset so the card-to-detail transition does not
-      // introduce a vertical jump.
-      // And the window's foot, which the page runs under.
       padding: EdgeInsets.fromLTRB(
         13,
-        4,
+        topInset + 10,
         13,
-        bottomInset + 13 + MediaQuery.paddingOf(context).bottom,
+        bottomInset + 17 + MediaQuery.paddingOf(context).bottom,
       ),
-      // Held to a width and centred inside a scroll view that still has the
-      // whole page, so the page scrolls from anywhere over it.
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            maxWidth: ServerCardSizes.contentMax,
-          ),
-          child: wide
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: metrics,
-                  ),
+          constraints: const BoxConstraints(maxWidth: 1120),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!widget.bare)
+                _entering(
+                  DetailHostStrip(srv: srv, style: style),
+                  from: const Offset(0, -10),
                 ),
-                UIs.width13,
-                SizedBox(width: ServerCardSizes.aside, child: aside),
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [...metrics, UIs.height13, aside],
-            ),
+              if (logo != null)
+                _entering(
+                  Align(
+                    alignment: Alignment.center,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 260),
+                      child: logo,
+                    ),
+                  ),
+                  from: const Offset(0, -16),
+                ),
+              if (_buildErrCard(srv) case final errCard?)
+                _handed(errCard, byCard: cardNotice, from: const Offset(0, 16)),
+              if (_buildStaleCard(srv) case final stale?)
+                _handed(
+                  stale,
+                  byCard: serverCardStaleSince(srv) != null,
+                  from: const Offset(0, 16),
+                ),
+              _entering(
+                _buildMetrics(
+                  srv,
+                  wide: wide,
+                  style: style,
+                  crispFilterBar: isCrisp ? buildCrispFilterBar() : null,
+                ),
+                from: const Offset(0, 14),
+              ),
+              UIs.height13,
+              _entering(buildLowerBody(), from: const Offset(0, 20)),
+            ],
+          ),
         ),
       ),
     );
@@ -648,26 +743,37 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage>
   /// change (uptime, the delay), the Hardware ones are what it is built of and
   /// do not. Kept out of the metric rows entirely, where they would be the
   /// only lines that never move.
-  List<Widget> _buildInfoCards(ServerState srv) {
-    final about = ServerDetailInfoCard.aboutRows(srv);
-    final hardware = ServerDetailInfoCard.hardwareRows(srv);
+  List<Widget> _buildInfoCards(
+    ServerState srv, {
+    required StatusLayoutStyle style,
+  }) {
+    final showAbout = !_cardsOff.contains(ServerDetailCards.about.name);
+    final combined = ServerDetailInfoCard.combinedRows(
+      srv,
+      includeAbout: showAbout,
+    );
+    if (combined.isEmpty) return const [];
+
+    final hasHardware =
+        srv.status.cpu.brandLabel != null ||
+        srv.status.cpu.coresCount > 0 ||
+        srv.status.mem.total > 0 ||
+        srv.status.swap.total > 0 ||
+        srv.status.diskUsage != null ||
+        srv.status.gpus.isNotEmpty;
+    final title = showAbout && hasHardware
+        ? 'System & Hardware'
+        : showAbout
+        ? libL10n.about
+        : l10n.hardware;
 
     return [
-      // Still the About card the setting knows by name: an install that
-      // switched it off keeps it off, and the switch is still in settings to
-      // put it back.
-      if (about.isNotEmpty && !_cardsOff.contains(ServerDetailCards.about.name))
-        ServerDetailInfoCard(
-          icon: MingCute.information_fill,
-          title: libL10n.about,
-          rows: about,
-        ),
-      if (hardware.isNotEmpty)
-        ServerDetailInfoCard(
-          icon: Icons.developer_board,
-          title: l10n.hardware,
-          rows: hardware,
-        ),
+      ServerDetailInfoCard(
+        icon: Icons.developer_board,
+        title: title,
+        rows: combined,
+        style: style,
+      ),
     ];
   }
 

@@ -12,13 +12,9 @@ import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
-import 'package:server_box/data/store/connection_stats.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/pve.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
+import 'package:server_box/view/page/server/detail/info_card.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 import 'package:server_box/view/page/server/tab/tab.dart';
 
@@ -45,13 +41,8 @@ void main() {
   );
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<PveStore>(PveStore());
     // The list draws what has happened to these machines lately, which is
     // the one thing in the app that records a time.
-    getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     // 0 is off: a periodic refresh outliving the tree fails the run, and
     // nothing here should reach for a socket.
     Stores.setting.serverStatusUpdateInterval.put(0);
@@ -123,7 +114,13 @@ void main() {
       notifier.updateStatus(fullStatus(), latencyMs: 41);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.textContaining('41ms'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ServerDetailInfoCard),
+          matching: find.textContaining('41ms'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('still starts open on a phone once a reading arrives', (
@@ -147,7 +144,13 @@ void main() {
         findsOneWidget,
         reason: 'the latency row collapsed a card that used to start open',
       );
-      expect(find.textContaining('41ms'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ServerDetailInfoCard),
+          matching: find.textContaining('41ms'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('and a real memory total still fits the memory card', (

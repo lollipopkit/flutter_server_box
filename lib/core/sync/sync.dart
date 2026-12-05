@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/lkc.dart';
 import 'package:server_box/core/service/report_filter.dart';
+import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/core/sync/category.dart';
 import 'package:server_box/core/sync/file_log.dart';
 import 'package:server_box/core/sync/lkc.dart';
@@ -23,7 +24,7 @@ import 'package:server_box/data/store/sync_recorder.dart';
 
 final bakSync = BakSyncer._();
 
-final class BakSyncer extends SyncIface<Mergeable, Object?> {
+final class BakSyncer extends SyncIface<MergeableBackup, Object?> {
   BakSyncer._() : super();
 
   /// Set by [fromFile] when the remote payload came from a newer build.
@@ -73,7 +74,7 @@ final class BakSyncer extends SyncIface<Mergeable, Object?> {
       _themeBlobs?.keep(LkcThemeBlobs.namedBy(remote));
     }
     final key = _key ?? (throw StateError('Written outside a sync'));
-    await BackupV2.backup(null, null, key: key, only: only, blobs: _themeBlobs, carry: remote);
+    await BackupArchive.backup(null, null, key: key, only: only, blobs: _themeBlobs, carry: remote);
   }
 
   /// The sync an edit starts, which nobody waits for.
@@ -150,7 +151,7 @@ final class BakSyncer extends SyncIface<Mergeable, Object?> {
   }
 
   @override
-  Future<Mergeable> fromFile(String path) async {
+  Future<MergeableBackup> fromFile(String path) async {
     remoteTooNew.value = null;
     _remote = null;
     final content = await File(path).readAsBytes();
@@ -185,7 +186,7 @@ final class BakSyncer extends SyncIface<Mergeable, Object?> {
   }
 
   /// [plain], the remote backup, read; [pwd] is the password here.
-  Future<Mergeable> _read(Uint8List plain, String? pwd) async {
+  Future<MergeableBackup> _read(Uint8List plain, String? pwd) async {
     // It opens what the devices share, so it is theirs: one kept on this
     // device only (set by an older build) goes to iCloud Keychain now,
     // where it cannot be replacing another device's newer one.
@@ -198,9 +199,9 @@ final class BakSyncer extends SyncIface<Mergeable, Object?> {
         Loggers.app.warning('Backup password not moved to iCloud', e, s);
       }
     }
-    final mergeable = await compute(_parse, plain);
-    if (mergeable is BackupV2) {
-      _remote = mergeable.copyWith(
+    final payload = await compute(_parse, plain);
+    if (payload is BackupV2) {
+      _remote = payload.copyWith(
         spis: const {},
         snippets: const {},
         keys: const {},
@@ -214,15 +215,14 @@ final class BakSyncer extends SyncIface<Mergeable, Object?> {
         pve: const {},
       );
     }
-    return _normalizeSyncPayload(mergeable);
+    return MergeableBackup(_normalizeSyncPayload(payload));
   }
 
-  static Mergeable _parse(Uint8List plain) =>
-      BackupReader.fromBytes(plain).$1;
+  static Object _parse(Uint8List plain) => BackupReader.fromBytes(plain).$1;
 
-  /// [mergeable] without what this device does not sync.
-  static Mergeable _normalizeSyncPayload(Mergeable mergeable) {
-    return switch (mergeable) {
+  /// [payload] without what this device does not sync.
+  static Object _normalizeSyncPayload(Object payload) {
+    return switch (payload) {
       final BackupV2 backup => backup.only(SyncCategory.onNow),
       final BackupV1 backup when !SyncCategory.settings.on => BackupV1(
         version: backup.version,
@@ -235,20 +235,17 @@ final class BakSyncer extends SyncIface<Mergeable, Object?> {
         settings: null,
         lastModTime: backup.lastModTime,
       ),
-      _ => mergeable,
+      _ => payload,
     };
   }
 
-  /// Calls [onEdit] on each edit to a synced setting or other synced kv store
-  /// (`SyncedStores.byName`), which no provider syncs on as the entity
-  /// stores' do. Every such edit stamps the store, so what is watched is the
-  /// stamps' row: device-local keys and internal keys stamp nothing. Only
-  /// while the store's category is synced.
+  /// Calls [onEdit] on each local edit to a synced kv store
+  /// (`SyncedStores.byName`) or synced entity store (`Stores.syncedEntities`).
   ///
   /// Not the history: tabs, workspaces and the last SFTP path change with
   /// every move, and each would be an upload and a merge on every device
   /// listening. It goes with the next sync.
-  static List<StreamSubscription<String>> watchEdits(VoidCallback onEdit) => [
+  static List<StreamSubscription<Object?>> watchEdits(VoidCallback onEdit) => [
     for (final store in SyncedStores.byName.values)
       store.watch().listen((key) {
         if (key == store.lastUpdateTsKey &&
@@ -256,14 +253,17 @@ final class BakSyncer extends SyncIface<Mergeable, Object?> {
           onEdit();
         }
       }),
+    for (final store in Stores.syncedEntities.values)
+      store.watchEdits().listen((_) => onEdit()),
   ];
 
-  /// See [SyncIface.lacks] and [BackupV2.lacksLocal]; an older format is
-  /// always written over.
+  /// See [SyncIface.lacks] and [BackupV2Restore.lacksLocal]; an older format
+  /// is always written over.
   @override
-  bool lacks(Mergeable downloaded) =>
-      downloaded is! BackupV2 ||
-      downloaded.lacksLocal(categories: SyncCategory.onNow);
+  bool lacks(MergeableBackup downloaded) => switch (downloaded.payload) {
+    final BackupV2 v2 => v2.lacksLocal(categories: SyncCategory.onNow),
+    _ => true,
+  };
 
   /// Refuses to upload after a failed read of newer remote data, and waits for
   /// [inheritLegacyRemote] to finish deciding. Everything else defers to the

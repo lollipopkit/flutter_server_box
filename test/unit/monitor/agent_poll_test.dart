@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/provider/server/agent_poll.dart';
@@ -49,5 +50,26 @@ void main() {
     await poll.refresh();
     expect(reads, 3);
     expect(current.every((c) => !c()), isTrue);
+  });
+
+  test('isAppForeground tracks WidgetsBinding lifecycleState', () {
+    final binding = TestWidgetsFlutterBinding.ensureInitialized();
+    addTearDown(() => binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    expect(isAppForeground(), isTrue);
+
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.detached,
+    ]) {
+      binding.handleAppLifecycleStateChanged(state);
+      expect(isAppForeground(), isFalse, reason: state.name);
+    }
+
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    expect(isAppForeground(), isTrue);
   });
 }

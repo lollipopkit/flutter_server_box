@@ -10,6 +10,8 @@ import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/res/setting_range.dart';
 import 'package:server_box/data/res/url.dart';
+import 'package:server_box/view/page/server/card/style.dart';
+import 'package:server_box/view/page/server/card/style_picker.dart';
 import 'package:server_box/view/page/server/connection_stats.dart';
 import 'package:server_box/view/page/setting/entries/globe.dart';
 import 'package:server_box/view/page/setting/entries/remote_desktop.dart';
@@ -32,6 +34,7 @@ extension ServerSettingEntries on AppSettingsHost {
   List<SettingsGroup> buildServerSettings() {
     return [
       SettingsGroup(libL10n.view, [
+        _buildStatusLayoutStyle(),
         _buildServerOverview(),
         _buildTextScaler(),
       ]),
@@ -134,6 +137,47 @@ extension ServerSettingEntries on AppSettingsHost {
         onCommitted: (_) => RNodes.app.notify(),
       ),
       keywords: l10n.textScalerTip,
+    );
+  }
+
+  SettingsRow _buildStatusLayoutStyle() {
+    final label = l10n.statusLayoutStyle;
+    return SettingsRow(
+      label,
+      () => ValBuilder(
+        listenable: setting.statusLayoutStyle.listenable(),
+        builder: (raw) {
+          final current = StatusLayoutStyle.fromName(raw);
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 13, 16, 4),
+                child: Row(
+                  children: [
+                    Icon(current.icon, size: 22),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Text(
+                        label,
+                        style: UIs.text15,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              StatusLayoutStylePicker(
+                current: current,
+                onSelected: StatusLayoutPref.put,
+              ),
+            ],
+          );
+        },
+      ),
+      keywords: '${l10n.layoutStyleBento} ${l10n.layoutStyleCrisp}',
     );
   }
 

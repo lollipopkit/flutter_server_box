@@ -13,8 +13,8 @@ use std::collections::HashMap;
 use flutter_rust_bridge::frb;
 use sbm_parser::storage as st;
 pub use sbm_parser::storage::{
-    BlockDevice, DiskHealth, HealthVerdict, MdArray, MdMember, MdSync, Pool, PoolLayoutChoice, RaidLevelChoice, Refusal, SelfTest, SmartAttribute,
-    StorageAction, StorageError, StorageView, Vdev, VdevActions,
+    BlockDevice, DiskHealth, HealthVerdict, MdArray, MdMember, MdSync, Pool, PoolLayoutChoice, RaidLevelChoice, Refusal, RefusalCode, SelfTest,
+    SmartAttribute, StorageAction, StorageError, StorageView, Vdev, VdevActions,
 };
 
 // --- Mirrors -----------------------------------------------------------------
@@ -212,10 +212,22 @@ pub enum _StorageError {
     InvalidPassphrase,
 }
 
+#[frb(mirror(RefusalCode))]
+pub enum _RefusalCode {
+    InUse,
+    SystemMount,
+    NotMounted,
+    Mounted,
+    NotFound,
+    NotRemovable,
+    NotGrowable,
+    Overlapping,
+}
+
 #[frb(mirror(Refusal))]
 pub struct _Refusal {
     pub status: u16,
-    pub error: String,
+    pub error: RefusalCode,
     pub device: Option<String>,
     pub why: Option<String>,
 }
@@ -239,8 +251,11 @@ pub fn storage_parse_view(raw: String) -> Option<StorageView> {
 /// earlier.
 #[frb(sync)]
 pub fn storage_check(view: StorageView, action: StorageAction) -> Result<Option<Refusal>, StorageError> {
-    action.validate()?;
-    Ok(st::check(&view, &action).err())
+    match st::check(&view, &action) {
+        Ok(()) => Ok(None),
+        Err(st::CheckError::Invalid(e)) => Err(e),
+        Err(st::CheckError::Refused(r)) => Ok(Some(r)),
+    }
 }
 
 /// The root script that makes `action`; `passphrase` for an encrypted format
@@ -285,6 +300,6 @@ mod tests {
         let mount = StorageAction::Mount { device: "/dev/sdz".into(), mountpoint: "relative".into(), persist: false, own: false };
         assert_eq!(storage_check(StorageView::default(), mount).unwrap_err(), StorageError::InvalidMountpoint);
         let refusal = storage_check(StorageView::default(), StorageAction::Partition { device: "/dev/sdz".into() }).unwrap().unwrap();
-        assert_eq!((refusal.error.as_str(), refusal.why.as_deref()), ("inUse", Some("notFound")));
+        assert_eq!((refusal.error, refusal.why.as_deref()), (RefusalCode::InUse, Some("notFound")));
     }
 }

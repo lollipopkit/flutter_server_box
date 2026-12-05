@@ -9,7 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/utils/app_auth.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/setting/platform/platform_pub.dart';
@@ -21,7 +20,6 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
     LocalAuth.isAvailForTest = () async => false;
     LocalAuth.goWithResultForTest = ({bool onlyBio = false}) async =>
         AuthResult.notAvail;

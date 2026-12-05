@@ -289,7 +289,7 @@ extension _Open on _SftpPageState {
     _client = client;
     _sudoHelper = SftpSudoHelper(
       spi: spi,
-      exec: SshExec(client).runSudo,
+      exec: SshExec(client),
       knownPassword: () => SudoPassword.known(spi.id),
       forgetPassword: () => SudoPassword.forget(spi.id),
       askPassword: () async {

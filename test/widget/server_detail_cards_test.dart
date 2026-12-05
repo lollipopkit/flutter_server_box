@@ -21,10 +21,6 @@ import 'package:server_box/data/model/server/status/disk_smart.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/pve.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
@@ -46,10 +42,6 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<PveStore>(PveStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     Stores.setting.serverStatusUpdateInterval.put(0);
     Stores.server.put(spi);
   });
@@ -197,9 +189,9 @@ void main() {
       matching: find.byType(CardX),
     );
     final cardBox = tester.getRect(card.first);
-    // Half the readings column, not all of it: the page is 1200 wide and the
-    // facts take their own column beside it.
-    expect(cardBox.width, lessThan(500));
+    // Half of the full-width 1120pt workspace, shared cleanly across two
+    // subsystem columns.
+    expect(cardBox.width, lessThan(600));
 
     // Two readings of different lengths, against each other rather than
     // against an arithmetic of paddings: flush right means they end in the

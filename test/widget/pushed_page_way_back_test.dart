@@ -22,22 +22,6 @@ import 'package:server_box/data/model/uptimer/uptimer.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/uptimer/client.dart';
 import 'package:server_box/data/provider/uptimer/uptimer.dart';
-import 'package:server_box/data/store/benchmark.dart';
-import 'package:server_box/data/store/bmc_credential.dart';
-import 'package:server_box/data/store/bmc_target.dart';
-import 'package:server_box/data/store/connection_stats.dart';
-import 'package:server_box/data/store/container.dart';
-import 'package:server_box/data/store/history.dart';
-import 'package:server_box/data/store/port_forward.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/pve.dart';
-import 'package:server_box/data/store/secret.dart';
-import 'package:server_box/data/store/self_addr.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/server_dist.dart';
-import 'package:server_box/data/store/setting.dart';
-import 'package:server_box/data/store/snippet.dart';
-import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
@@ -441,24 +425,6 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<HistoryStore>(HistoryStore('history_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<ServerDistStore>(ServerDistStore());
-    getIt.registerSingleton<ContainerStore>(ContainerStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
-    getIt.registerSingleton<SshProxyStore>(SshProxyStore());
-    getIt.registerSingleton<SnippetStore>(SnippetStore());
-    getIt.registerSingleton<BmcCredentialStore>(BmcCredentialStore());
-    getIt.registerSingleton<BmcTargetStore>(BmcTargetStore());
-    getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore());
-    getIt.registerSingleton<SelfAddrStore>(SelfAddrStore('self_addr_test'));
-    getIt.registerSingleton<PortForwardStore>(PortForwardStore());
-    getIt.registerSingleton<PveStore>(PveStore());
-    getIt.registerSingleton<BenchmarkStore>(BenchmarkStore());
-    getIt.registerSingleton<SudoPasswordStore>(SudoPasswordStore());
-    getIt.registerSingleton<KeyPassphraseStore>(KeyPassphraseStore());
-    getIt.registerSingleton<SyncRemoteStore>(SyncRemoteStore());
     // A terminal holds the screen on while it is shown.
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMessageHandler(
@@ -561,6 +527,6 @@ class _OfflineServer extends ServerNotifier {
       throw StateError('offline');
 
   @override
-  Future<SSHClient> ensureShellClient({VoidCallback? onDial}) async =>
+  Future<SSHClient> ensureShellClient({VoidCallback? onSshDial}) async =>
       throw StateError('offline');
 }

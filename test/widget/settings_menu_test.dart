@@ -9,11 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/data/store/bmc_credential.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
-import 'package:server_box/data/store/ssh_proxy.dart';
+import 'package:server_box/data/model/terminal/palette_codec.dart';
+import 'package:server_box/data/model/terminal/theme_mode.dart';
+import 'package:server_box/data/res/terminal_palettes.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/agent/settings.dart';
@@ -52,12 +50,7 @@ void main() {
     await openTestDb();
     // In memory: a real write started in a `testWidgets` body never lets go of
     // the box's lock, and this page writes on nearly every switch.
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
     // The server order page reads it as soon as it is shown.
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
-    getIt.registerSingleton<SshProxyStore>(SshProxyStore());
-    getIt.registerSingleton<BmcCredentialStore>(BmcCredentialStore());
   });
 
   tearDownAll(() async {
@@ -1404,6 +1397,60 @@ void main() {
       await tester.tap(fab);
       await settle(tester, 20);
       expect(find.text(l10n.sshKeyGenerate), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'external termTheme change rebuilds visible SSH palette rows',
+    (tester) async {
+      Stores.setting.termTheme.put(TerminalThemeMode.light);
+      await pump(tester, width: 1200, height: 1400);
+      await tester.tap(menuRow(libL10n.terminal));
+      await settle(tester, 10);
+
+      expect(find.text(l10n.termPaletteLight), findsOneWidget);
+      expect(find.text(l10n.termPaletteDark), findsNothing);
+
+      // Simulate an external preference write (e.g. App MCP).
+      Stores.setting.termTheme.put(TerminalThemeMode.dark);
+      await settle(tester, 10);
+
+      expect(find.text(l10n.termPaletteLight), findsNothing);
+      expect(find.text(l10n.termPaletteDark), findsOneWidget);
+
+      Stores.setting.termTheme.put(TerminalThemeMode.followApp);
+      await settle(tester, 10);
+
+      expect(find.text(l10n.termPaletteLight), findsOneWidget);
+      expect(find.text(l10n.termPaletteDark), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'terminal palette sheet scrolls cleanly with 32 custom palettes',
+    (tester) async {
+      Stores.setting.termTheme.put(TerminalThemeMode.dark);
+      Stores.setting.termPaletteCustom.put([
+        for (var i = 0; i < TerminalPalettes.maxCustomPalettes; i++)
+          TerminalPaletteCodec.toJson(
+            TerminalPalettes.solarized.copyWith(
+              id: 'custom-$i',
+              name: 'Custom Palette $i',
+              builtin: false,
+            ),
+          ),
+      ]);
+
+      await pump(tester, width: 900, height: 600);
+      await tester.tap(menuRow(libL10n.terminal));
+      await settle(tester, 10);
+
+      await tester.tap(find.text(l10n.termPaletteDark));
+      await settle(tester, 15);
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(SingleChildScrollView), findsWidgets);
+      expect(find.text('Custom Palette 0'), findsOneWidget);
     },
   );
 }

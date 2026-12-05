@@ -7,7 +7,7 @@ The SSH terminal has its own color palettes, separate from [app theme
 packages](/docs/advanced/theme-packages/). A `.fsbt` theme styles the app; it
 does not change the terminal's foreground, background, or 16 ANSI colors.
 
-Settings are under **Settings → Terminal → Theme**. **Theme** (**Auto**,
+Settings are under **Settings → Terminal → General** in the **Theme** group. **Theme** (**Auto**,
 **Bright**, or **Dark**) picks whether the terminal renders in light or dark
 mode. When set to **Auto**, **Light palette** and **Dark palette** can be chosen
 independently (or set to the same palette to switch automatically between its

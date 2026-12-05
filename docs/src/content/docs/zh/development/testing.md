@@ -33,6 +33,10 @@ cargo build -p sbm_ffi
 flutter test test/unit/app/frb_parser_test.dart
 ```
 
+CI 用 [cargo-nextest](https://nexte.st) 运行 Rust 测试（先 `cargo nextest run --workspace`，再 `cargo test --workspace --doc`），每个测试在单独的进程中运行。因此 `static` 中的锁不会让测试之间串行；如果锁保护的是进程之外的资源（端口、固定路径），应把这些测试放进 `.config/nextest.toml` 的 test group。
+
+Pull request 只运行改动能影响到的测试，main 上运行全部测试。选择规则见 `scripts/ci/plan_tests.py`：Dart 测试选自身 import 能到达改动文件的测试文件（`test/flutter_test_config.dart` 导入了整个 App，不计入），Rust 有改动时加上加载 `sbm_ffi` 的测试文件，再加上以字符串字面量写出改动的非 Dart 路径（fixture、schema 等）的测试文件；Rust 测试选包含改动的 workspace package 及依赖它们的 package。因此读取文件的测试应以字符串字面量写出该路径或其所在目录。
+
 `crates/sbm_parser/tests/dart_compat.rs` 使用与 Dart 相同的 fixture，锁定两侧 parser 的行为。
 
 ### 需要显式开启的测试

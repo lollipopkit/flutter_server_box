@@ -56,6 +56,21 @@ final class WsTabRuntime {
 
   final sshKey = GlobalKey<SSHPageState>();
 
+  /// The session this tab holds, whichever page made or was handed it.
+  TerminalSession? get heldSession =>
+      sshKey.currentState?.session ?? session.value ?? handoff;
+
+  /// The session a terminal page built now continues: the held one, while it
+  /// is open and has a shell. One its open left without a shell is ended, so
+  /// the page starts afresh rather than adopting a session with nothing in it.
+  TerminalSession? resumableSession() {
+    final held = heldSession;
+    if (held == null || held.isClosed) return null;
+    if (sshKey.currentState != null || held.foreground != null) return held;
+    WidgetsBinding.instance.addPostFrameCallback((_) => held.close());
+    return null;
+  }
+
   /// Whether the page has been built. A tab is built the first time it is
   /// shown, so a workspace of a dozen tabs does not start a dozen pages.
   bool built = false;
@@ -168,7 +183,9 @@ class WsTabHost extends ConsumerWidget {
         key: runtime.sshKey,
         args: SshPageArgs(
           source: ServerSource(spi),
-          session: runtime.handoff,
+          // A page removed while its server is unavailable is built again on
+          // the session it left running.
+          session: runtime.resumableSession(),
           onSession: (session) => runtime.session.value = session,
           notFromTab: false,
           onSessionEnd: () => workspaces.closeTab(paneId, tab.id),

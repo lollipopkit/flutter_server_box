@@ -282,6 +282,6 @@ extension _Actions on _RemoteDesktopProfilesPageState {
       remoteDesktopProfilesProvider(widget.args.spi.id).notifier,
     );
     await sessions.closeForProfile(profile.id);
-    profiles.remove(profile);
+    profiles.delete(profile);
   }
 }

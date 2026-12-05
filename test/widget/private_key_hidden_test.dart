@@ -10,8 +10,6 @@ import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/provider/private_key.dart';
-import 'package:server_box/data/store/secret.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/private_key/edit.dart';
@@ -34,8 +32,6 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<KeyPassphraseStore>(KeyPassphraseStore());
     asked = 0;
     auth = AuthResult.success;
     LocalAuth.isAvailForTest = () async => true;

@@ -693,6 +693,39 @@ pub fn disk_total(disks: &[Disk], count_network: bool) -> DiskTotal {
     }
 }
 
+/// One process's cumulative CPU time, as `/proc/<pid>/stat` has it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcTicks {
+    pub pid: u32,
+    pub command: String,
+    /// `utime + stime`, in the clock ticks `/proc/stat` counts in.
+    pub ticks: u64,
+    pub rss_bytes: u64,
+}
+
+/// Every process's CPU time at one instant, with the machine's own total
+/// over the same ticks: two of these are what a current percentage is, which
+/// one reading never says (see [`crate::procs::top_between`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcSample {
+    /// The aggregate `cpu` line of `/proc/stat`, user through steal (the
+    /// guest fields after them are already inside user and nice).
+    pub total_ticks: u64,
+    /// `cpuN` lines: a process at 100% of one core is `100 / cores` of this.
+    pub cores: u32,
+    pub procs: Vec<ProcTicks>,
+}
+
+/// One high-CPU process snapshot (from `ps` or `sysinfo`), shown under the
+/// CPU Cores heatmap on the detail page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TopProcess {
+    pub pid: u32,
+    pub command: String,
+    pub cpu_percent: f64,
+    pub mem_percent: f64,
+}
+
 /// Temperature table in Celsius (Dart `Temperatures`)
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Temperatures(pub BTreeMap<String, f64>);

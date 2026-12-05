@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/terminal/palette.dart';
 import 'package:server_box/data/res/terminal.dart';
+import 'package:xml/xml.dart';
 import 'package:xterm/ui.dart' hide TerminalThemes;
 
 /// How a palette file was read, and whether a missing half had to be filled in.
@@ -97,16 +98,29 @@ abstract final class TerminalPaletteCodec {
       return [_parseIterm(trimmed, fileName: fileName)];
     }
 
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      final Object? decoded;
+    if (trimmed.startsWith('{') ||
+        trimmed.startsWith('[') ||
+        trimmed.startsWith('//') ||
+        trimmed.startsWith('/*')) {
+      Object? decoded;
+      var usedJsonc = false;
       try {
         decoded = jsonDecode(trimmed);
       } on FormatException {
-        throw FormatException(l10n.termPaletteUnsupportedFormat);
+        try {
+          decoded = jsonDecode(_stripJsonc(trimmed));
+          usedJsonc = true;
+        } on FormatException {
+          throw FormatException(l10n.termPaletteUnsupportedFormat);
+        }
       }
       if (decoded is Map) {
+        final map = Map<String, Object?>.from(decoded);
+        if (usedJsonc && map['format'] == kTerminalPaletteFormat) {
+          throw FormatException(l10n.termPaletteUnsupportedFormat);
+        }
         return _parseJsonObject(
-          Map<String, Object?>.from(decoded),
+          map,
           fileName: fileName,
         );
       }
@@ -198,11 +212,16 @@ abstract final class TerminalPaletteCodec {
   }
 
   static bool _looksLikeIterm(String source, String? fileName) {
+    if (source.startsWith('{') || source.startsWith('[')) {
+      return false;
+    }
     final lower = fileName?.toLowerCase() ?? '';
     if (lower.endsWith('.itermcolors')) {
       return true;
     }
-    return source.contains('Ansi 0 Color') && source.contains('<dict>');
+    return source.startsWith('<') &&
+        source.contains('Ansi 0 Color') &&
+        source.contains('<dict>');
   }
 
   static List<TerminalPaletteParseResult> _parseJsonObject(
@@ -282,17 +301,6 @@ abstract final class TerminalPaletteCodec {
       throw FormatException(l10n.termPaletteNoWtSchemes);
     }
 
-    Map<String, Object?>? findByName(String target) {
-      for (final scheme in validSchemes) {
-        if (_string(scheme['name']) == target) return scheme;
-      }
-      final lower = target.toLowerCase();
-      for (final scheme in validSchemes) {
-        if (_string(scheme['name'])?.toLowerCase() == lower) return scheme;
-      }
-      return null;
-    }
-
     TerminalPaletteParseResult singleResult(Map<String, Object?> scheme) {
       final theme = _themeFromMap(scheme, windowsTerminal: true);
       final isDark = TerminalPaletteDefaults.isDarkBackground(theme.background);
@@ -314,6 +322,35 @@ abstract final class TerminalPaletteCodec {
       );
     }
 
+    final parsedSchemes = <({Map<String, Object?> raw, TerminalPaletteParseResult result})>[];
+    FormatException? firstError;
+    for (final scheme in validSchemes) {
+      try {
+        parsedSchemes.add((raw: scheme, result: singleResult(scheme)));
+      } on FormatException catch (e) {
+        firstError ??= e;
+      }
+    }
+    if (parsedSchemes.isEmpty) {
+      if (validSchemes.length == 1 && firstError != null) {
+        throw firstError;
+      }
+      throw FormatException(l10n.termPaletteNoWtSchemes);
+    }
+
+    ({Map<String, Object?> raw, TerminalPaletteParseResult result})? findParsedByName(
+      String target,
+    ) {
+      for (final entry in parsedSchemes) {
+        if (_string(entry.raw['name']) == target) return entry;
+      }
+      final lower = target.toLowerCase();
+      for (final entry in parsedSchemes) {
+        if (_string(entry.raw['name'])?.toLowerCase() == lower) return entry;
+      }
+      return null;
+    }
+
     final profileList = _extractWindowsTerminalProfiles(profiles);
     // Prefer an explicit `{dark, light}` profile pairing when both referenced
     // schemes exist in this file.
@@ -322,56 +359,64 @@ abstract final class TerminalPaletteCodec {
       if (cs is! Map) continue;
       final darkRef = _string(cs['dark']);
       final lightRef = _string(cs['light']);
-      final darkScheme = darkRef == null ? null : findByName(darkRef);
-      final lightScheme = lightRef == null ? null : findByName(lightRef);
-      if (darkScheme != null && lightScheme != null) {
-        if (identical(darkScheme, lightScheme)) {
-          return [singleResult(darkScheme)];
-        }
-        final darkTheme = _themeFromMap(darkScheme, windowsTerminal: true);
-        final lightTheme = _themeFromMap(lightScheme, windowsTerminal: true);
+      final darkEntry = darkRef == null ? null : findParsedByName(darkRef);
+      final lightEntry = lightRef == null ? null : findParsedByName(lightRef);
+      if (darkEntry != null && lightEntry != null) {
+        final darkTheme = _themeFromMap(darkEntry.raw, windowsTerminal: true);
+        final lightTheme = identical(darkEntry.raw, lightEntry.raw)
+            ? darkTheme
+            : _themeFromMap(lightEntry.raw, windowsTerminal: true);
         final name = _sanitizeName(
-          _string(darkScheme['name']) ??
-              _string(lightScheme['name']) ??
+          _string(darkEntry.raw['name']) ??
+              _string(lightEntry.raw['name']) ??
               fallbackName ??
               _nameFromFileName(fileName) ??
               'Imported',
         );
-        return [
-          TerminalPaletteParseResult(
-            palette: TerminalPalette(
-              id: uniqueId(name, const {}),
-              name: name,
-              dark: darkTheme,
-              light: lightTheme,
-            ),
+        final paired = TerminalPaletteParseResult(
+          palette: TerminalPalette(
+            id: uniqueId(name, const {}),
+            name: name,
+            dark: darkTheme,
+            light: lightTheme,
           ),
-        ];
+        );
+        return [paired];
       }
     }
 
-    // Fall back to a single scheme explicitly named by a profile (either as a
-    // string or one half of a `{dark, light}` map whose other half is built-in
-    // to Windows Terminal).
+    // If a profile explicitly names a single scheme present in this file,
+    // promote it first so `parse()` selects it by default while keeping every
+    // other valid scheme selectable in `parseCandidates()`.
+    ({Map<String, Object?> raw, TerminalPaletteParseResult result})? preferred;
     for (final profile in profileList) {
       final cs = profile['colorScheme'];
       if (cs is String) {
-        final matched = findByName(cs.trim());
-        if (matched != null) return [singleResult(matched)];
+        preferred = findParsedByName(cs.trim());
+        if (preferred != null) break;
       } else if (cs is Map) {
         for (final key in const ['dark', 'light']) {
           final ref = _string(cs[key]);
           if (ref == null) continue;
-          final matched = findByName(ref);
-          if (matched != null) return [singleResult(matched)];
+          preferred = findParsedByName(ref);
+          if (preferred != null) break;
         }
+        if (preferred != null) break;
       }
     }
 
+    if (preferred != null) {
+      return [
+        preferred.result,
+        for (final entry in parsedSchemes)
+          if (!identical(entry.raw, preferred.raw)) entry.result,
+      ];
+    }
+
     // Without profile pairing, do not guess a dark/light pair from unrelated
-    // schemes: return each scheme as its own single-scheme candidate so callers
-    // either import one scheme or let the user pick.
-    return [for (final scheme in validSchemes) singleResult(scheme)];
+    // schemes: return each valid scheme as its own single-scheme candidate so
+    // callers either import one scheme or let the user pick.
+    return [for (final entry in parsedSchemes) entry.result];
   }
 
   static List<Map<String, Object?>> _extractWindowsTerminalProfiles(
@@ -444,16 +489,31 @@ abstract final class TerminalPaletteCodec {
       return color;
     }
 
+    Color? opt(String key, [String? fallbackKey]) {
+      final hasPrimary = map.containsKey(key) && map[key] != null;
+      final hasFallback =
+          fallbackKey != null &&
+          map.containsKey(fallbackKey) &&
+          map[fallbackKey] != null;
+      if (!hasPrimary && !hasFallback) return null;
+      final usedKey = hasPrimary ? key : fallbackKey!;
+      final color = parse(map[usedKey]);
+      if (color == null) {
+        throw FormatException(l10n.termPaletteInvalidColor(usedKey));
+      }
+      return color;
+    }
+
     return terminalThemeFromColors(
       foreground: req('foreground'),
       background: req('background'),
       ansi16: [for (final key in _ansiKeys) req(key)],
       cursor: windowsTerminal
-          ? parse(map['cursorColor']) ?? parse(map['cursor'])
-          : parse(map['cursor']),
+          ? opt('cursorColor', 'cursor')
+          : opt('cursor'),
       selection: windowsTerminal
-          ? parse(map['selectionBackground']) ?? parse(map['selection'])
-          : parse(map['selection']),
+          ? opt('selectionBackground', 'selection')
+          : opt('selection'),
     );
   }
 
@@ -461,8 +521,25 @@ abstract final class TerminalPaletteCodec {
     String source, {
     required String? fileName,
   }) {
+    final XmlDocument doc;
+    try {
+      doc = XmlDocument.parse(source);
+    } on XmlException {
+      throw FormatException(l10n.termPaletteUnsupportedFormat);
+    }
+
+    final root = doc.rootElement;
+    final XmlElement? topDict = root.name.local == 'dict'
+        ? root
+        : root.childElements.where((e) => e.name.local == 'dict').firstOrNull;
+    if (topDict == null) {
+      throw FormatException(l10n.termPaletteUnsupportedFormat);
+    }
+
+    final entries = _plistDictEntries(topDict);
+
     _ItermRawColor reqRaw(String key) {
-      final raw = _itermRawColor(source, key);
+      final raw = _itermRawColor(entries[key], key);
       if (raw == null) {
         throw FormatException(l10n.termPaletteInvalidColor(key));
       }
@@ -472,22 +549,41 @@ abstract final class TerminalPaletteCodec {
     final fgRaw = reqRaw('Foreground Color');
     final bgRaw = reqRaw('Background Color');
     final ansiRaw = [for (var i = 0; i < 16; i++) reqRaw('Ansi $i Color')];
-    final cursorRaw = _itermRawColor(source, 'Cursor Color');
-    final selectionRaw =
-        _itermRawColor(source, 'Selection Color') ??
-        _itermRawColor(source, 'Selection Background Color');
+    final cursorRaw = _itermRawColor(entries['Cursor Color'], 'Cursor Color');
+    final selectionKey = entries.containsKey('Selection Color')
+        ? 'Selection Color'
+        : 'Selection Background Color';
+    final selectionRaw = _itermRawColor(entries[selectionKey], selectionKey);
 
     final allRaw = [
-      fgRaw,
-      bgRaw,
-      ...ansiRaw,
-      ?cursorRaw,
-      ?selectionRaw,
+      (key: 'Foreground Color', color: fgRaw),
+      (key: 'Background Color', color: bgRaw),
+      for (var i = 0; i < ansiRaw.length; i++)
+        (key: 'Ansi $i Color', color: ansiRaw[i]),
+      if (cursorRaw != null) (key: 'Cursor Color', color: cursorRaw),
+      if (selectionRaw != null) (key: selectionKey, color: selectionRaw),
     ];
     // Decide 0–1 vs 0–255 once for the entire file so slightly extended-range
     // normalized components (e.g. 1.0000001) clamp to 1.0 instead of being
-    // divided by 255 into near-black.
-    final is255Scale = allRaw.any((c) => c.r > 2.0 || c.g > 2.0 || c.b > 2.0);
+    // divided by 255 into near-black, while rejecting negative or >255 values.
+    final is255Scale = allRaw.any(
+      (e) => e.color.r > 2.0 || e.color.g > 2.0 || e.color.b > 2.0,
+    );
+    final maxRgb = is255Scale ? 255.0 : 1.05;
+    final maxAlpha = is255Scale ? 255.0 : 1.05;
+    for (final entry in allRaw) {
+      final c = entry.color;
+      final a = c.a;
+      if (c.r < -0.01 ||
+          c.g < -0.01 ||
+          c.b < -0.01 ||
+          c.r > maxRgb ||
+          c.g > maxRgb ||
+          c.b > maxRgb ||
+          (a != null && (a < -0.01 || a > maxAlpha))) {
+        throw FormatException(l10n.termPaletteInvalidColor(entry.key));
+      }
+    }
 
     Color resolve(_ItermRawColor c) {
       int ch(double v, {required bool scale255}) {
@@ -498,7 +594,7 @@ abstract final class TerminalPaletteCodec {
       final alpha = c.a;
       final aByte = alpha == null
           ? 255
-          : ch(alpha, scale255: is255Scale && alpha > 1.0);
+          : ch(alpha, scale255: is255Scale && alpha > 1.05);
       return Color.fromARGB(
         aByte,
         ch(c.r, scale255: is255Scale),
@@ -517,7 +613,7 @@ abstract final class TerminalPaletteCodec {
 
     final isDark = TerminalPaletteDefaults.isDarkBackground(theme.background);
     final name = _sanitizeName(
-      _itermName(source) ?? _nameFromFileName(fileName) ?? 'Imported',
+      _itermName(entries) ?? _nameFromFileName(fileName) ?? 'Imported',
     );
     return TerminalPaletteParseResult(
       palette: TerminalPalette(
@@ -531,33 +627,49 @@ abstract final class TerminalPaletteCodec {
     );
   }
 
-  static String? _itermName(String source) {
-    final match = RegExp(
-      r'<key>name</key>\s*<string>([^<]+)</string>',
-      caseSensitive: false,
-    ).firstMatch(source);
-    final raw = match?.group(1);
-    if (raw == null) return null;
-    final name = _unescapeXml(raw).trim();
-    if (name.isEmpty) return null;
-    return name;
+  static Map<String, XmlElement> _plistDictEntries(XmlElement dict) {
+    final result = <String, XmlElement>{};
+    String? pendingKey;
+    for (final child in dict.childElements) {
+      if (child.name.local == 'key') {
+        pendingKey = child.innerText;
+      } else if (pendingKey != null) {
+        result[pendingKey] = child;
+        pendingKey = null;
+      }
+    }
+    return result;
   }
 
-  static _ItermRawColor? _itermRawColor(String source, String key) {
-    final escaped = RegExp.escape(key);
-    final match = RegExp(
-      '<key>$escaped</key>\\s*<dict>(.*?)</dict>',
-      dotAll: true,
-    ).firstMatch(source);
-    if (match == null) return null;
-    final body = match.group(1)!;
+  static String? _itermName(Map<String, XmlElement> entries) {
+    for (final entry in entries.entries) {
+      if (entry.key.toLowerCase() == 'name' &&
+          entry.value.name.local == 'string') {
+        final name = entry.value.innerText.trim();
+        if (name.isNotEmpty) return name;
+      }
+    }
+    return null;
+  }
 
-    final csMatch = RegExp(
-      r'<key>Color Space</key>\s*<string>([^<]*)</string>',
-      caseSensitive: false,
-    ).firstMatch(body);
-    if (csMatch != null) {
-      final space = _unescapeXml(csMatch.group(1)!).trim();
+  static _ItermRawColor? _itermRawColor(XmlElement? element, String key) {
+    if (element == null) return null;
+    if (element.name.local != 'dict') {
+      throw FormatException(l10n.termPaletteInvalidColor(key));
+    }
+
+    final fields = _plistDictEntries(element);
+    XmlElement? fieldIgnoreCase(String target) {
+      final lower = target.toLowerCase();
+      for (final entry in fields.entries) {
+        if (entry.key.toLowerCase() == lower) return entry.value;
+      }
+      return null;
+    }
+
+    final csEl = fieldIgnoreCase('Color Space');
+    if (csEl != null && csEl.name.local == 'string') {
+      final space = csEl.innerText.trim();
       final lower = space.toLowerCase();
       if (lower.isNotEmpty && lower != 'srgb' && lower != 'calibrated') {
         throw FormatException(l10n.termPaletteUnsupportedColorSpace(space));
@@ -565,12 +677,13 @@ abstract final class TerminalPaletteCodec {
     }
 
     double? comp(String name) {
-      final m = RegExp(
-        '<key>$name Component</key>\\s*<(?:real|integer|int)>([^<]+)</(?:real|integer|int)>',
-        caseSensitive: false,
-      ).firstMatch(body);
-      if (m == null) return null;
-      final value = double.tryParse(m.group(1)!.trim());
+      final el = fieldIgnoreCase('$name Component');
+      if (el == null) return null;
+      final tag = el.name.local.toLowerCase();
+      if (tag != 'real' && tag != 'integer' && tag != 'int') {
+        throw FormatException(l10n.termPaletteInvalidColor(key));
+      }
+      final value = double.tryParse(el.innerText.trim());
       if (value == null || !value.isFinite) {
         throw FormatException(l10n.termPaletteInvalidColor(key));
       }
@@ -586,41 +699,6 @@ abstract final class TerminalPaletteCodec {
     final a = comp('Alpha');
     return (r: r, g: g, b: b, a: a);
   }
-
-  static String _unescapeXml(String input) {
-    return input.replaceAllMapped(
-      RegExp(r'&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|(amp|lt|gt|quot|apos));'),
-      (m) {
-        final dec = m.group(1);
-        if (dec != null) {
-          final code = int.tryParse(dec);
-          if (code != null && _isValidXmlCodePoint(code)) {
-            return String.fromCharCode(code);
-          }
-          return m.group(0)!;
-        }
-        final hex = m.group(2);
-        if (hex != null) {
-          final code = int.tryParse(hex, radix: 16);
-          if (code != null && _isValidXmlCodePoint(code)) {
-            return String.fromCharCode(code);
-          }
-          return m.group(0)!;
-        }
-        return switch (m.group(3)) {
-          'amp' => '&',
-          'lt' => '<',
-          'gt' => '>',
-          'quot' => '"',
-          'apos' => "'",
-          _ => m.group(0)!,
-        };
-      },
-    );
-  }
-
-  static bool _isValidXmlCodePoint(int code) =>
-      code > 0 && code <= 0x10FFFF && (code < 0xD800 || code > 0xDFFF);
 
   static Map<String, String> _themeToJson(TerminalTheme theme) {
     final ansi = terminalAnsi16(theme);
@@ -653,9 +731,9 @@ abstract final class TerminalPaletteCodec {
   static String _sanitizeName(String raw) {
     final cleaned = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (cleaned.isEmpty) return 'Imported';
-    return cleaned.length <= maxNameLength
-        ? cleaned
-        : cleaned.substring(0, maxNameLength).trimRight();
+    final chars = cleaned.characters;
+    if (chars.length <= maxNameLength) return cleaned;
+    return chars.take(maxNameLength).toString().trimRight();
   }
 
   static String? _nameFromFileName(String? fileName) {
@@ -667,13 +745,103 @@ abstract final class TerminalPaletteCodec {
   }
 }
 
+/// Strips `//` line comments, `/* ... */` block comments, and trailing commas
+/// outside JSON string literals for Windows Terminal `settings.json` (JSONC).
+String _stripJsonc(String input) {
+  final out = StringBuffer();
+  var inString = false;
+  var escaped = false;
+  var i = 0;
+  final n = input.length;
+  while (i < n) {
+    final c = input[i];
+    if (inString) {
+      out.write(c);
+      if (escaped) {
+        escaped = false;
+      } else if (c == r'\') {
+        escaped = true;
+      } else if (c == '"') {
+        inString = false;
+      }
+      i++;
+      continue;
+    }
+    if (c == '"') {
+      inString = true;
+      out.write(c);
+      i++;
+      continue;
+    }
+    if (c == '/' && i + 1 < n) {
+      final next = input[i + 1];
+      if (next == '/') {
+        i += 2;
+        while (i < n && input[i] != '\n') {
+          i++;
+        }
+        continue;
+      }
+      if (next == '*') {
+        i += 2;
+        while (i + 1 < n && !(input[i] == '*' && input[i + 1] == '/')) {
+          i++;
+        }
+        i = i + 1 < n ? i + 2 : n;
+        continue;
+      }
+    }
+    out.write(c);
+    i++;
+  }
+  // Remove trailing commas before `}` or `]` outside string literals.
+  final noComments = out.toString();
+  final clean = StringBuffer();
+  inString = false;
+  escaped = false;
+  for (var j = 0; j < noComments.length; j++) {
+    final c = noComments[j];
+    if (inString) {
+      clean.write(c);
+      if (escaped) {
+        escaped = false;
+      } else if (c == r'\') {
+        escaped = true;
+      } else if (c == '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (c == '"') {
+      inString = true;
+      clean.write(c);
+      continue;
+    }
+    if (c == ',') {
+      var k = j + 1;
+      while (k < noComments.length &&
+          (noComments[k] == ' ' ||
+              noComments[k] == '\t' ||
+              noComments[k] == '\r' ||
+              noComments[k] == '\n')) {
+        k++;
+      }
+      if (k < noComments.length &&
+          (noComments[k] == '}' || noComments[k] == ']')) {
+        continue;
+      }
+    }
+    clean.write(c);
+  }
+  return clean.toString();
+}
+
 /// `#RGB`, `#RRGGBB`, or 8-digit hex (`#AARRGGBB` by default, or `#RRGGBBAA`
 /// when [rgba] is true for Windows Terminal schemes).
 Color? _parseColor(Object? raw, {bool rgba = false}) {
   if (raw is! String) return null;
   var hex = raw.trim();
   if (hex.startsWith('#')) hex = hex.substring(1);
-  if (hex.startsWith('0x') || hex.startsWith('0X')) hex = hex.substring(2);
   if (!RegExp(r'^[0-9a-fA-F]+$').hasMatch(hex)) return null;
   if (hex.length == 3) {
     hex = '${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}';

@@ -28,7 +28,6 @@ import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/core/ssh/native_crypto.dart';
 import 'package:server_box/core/sync/category.dart';
 import 'package:server_box/core/sync/file_log.dart';
-import 'package:server_box/core/sync/lkc.dart';
 import 'package:server_box/core/sync/lkc_log.dart';
 import 'package:server_box/core/sync/remotes.dart';
 import 'package:server_box/core/sync/sync.dart';
@@ -178,12 +177,11 @@ Future<void> _initApp(ProviderContainer container) async {
   MethodChans.watchWindowControls();
   // Before anything connects: a host key question with no dialog is refused.
   installHostKeyDialog();
-  // Before anything restores or syncs, the two things a restore asks of the
-  // layers above it: providers reload what it rewrote, and theme packages kept
-  // on LK Cloud are fetched from there.
+  // Before anything restores or syncs, let providers reload what it rewrote.
   installStoreReload();
-  installThemeBlobs();
   installAppRoutes();
+  // Registers the ServerLifecycle refresh handler so ServersNotifier mutations
+  // can trigger refreshes without depending on ServerConnections directly.
   container.read(serverConnectionsProvider);
 
   // Before anything that can fail, so that a failure during startup is at

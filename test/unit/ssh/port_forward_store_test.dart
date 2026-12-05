@@ -42,7 +42,7 @@ void main() {
   test('a saved config is readable again', () {
     store.put(config);
 
-    final read = store.fetchForServer('srv-1');
+    final read = store.forServer('srv-1');
     expect(read.length, 1, reason: 'the write must not fail quietly');
     expect(read.single, config);
   });
@@ -52,7 +52,7 @@ void main() {
       store.put(config.copyWith(id: type.name, type: type));
     }
 
-    final byType = {for (final c in store.fetchForServer('srv-1')) c.type: c};
+    final byType = {for (final c in store.forServer('srv-1')) c.type: c};
     expect(byType.keys.toSet(), PortForwardType.values.toSet());
   });
 
@@ -65,7 +65,7 @@ void main() {
     );
     store.put(minimal);
 
-    final read = store.fetchForServer('srv-2').single;
+    final read = store.forServer('srv-2').single;
     expect(read.localHost, isNull);
     expect(read.localPort, 0);
     expect(read.remoteHost, isNull);
@@ -76,15 +76,15 @@ void main() {
     store.put(config);
     store.put(config.copyWith(id: 'pf-2', serverId: 'srv-other'));
 
-    expect(store.fetchForServer('srv-1').single.id, 'pf-1');
-    expect(store.fetchForServer('srv-other').single.id, 'pf-2');
-    expect(store.fetchForServer('srv-none'), isEmpty);
+    expect(store.forServer('srv-1').single.id, 'pf-1');
+    expect(store.forServer('srv-other').single.id, 'pf-2');
+    expect(store.forServer('srv-none'), isEmpty);
   });
 
   test('delete removes it', () {
     store.put(config);
     store.delete(config);
-    expect(store.fetchForServer('srv-1'), isEmpty);
+    expect(store.forServer('srv-1'), isEmpty);
   });
 
   test('clearServer removes only that server configurations', () {
@@ -93,7 +93,7 @@ void main() {
 
     store.clearServer('srv-1');
 
-    expect(store.fetchForServer('srv-1'), isEmpty);
-    expect(store.fetchForServer('srv-other').single.id, 'pf-2');
+    expect(store.forServer('srv-1'), isEmpty);
+    expect(store.forServer('srv-other').single.id, 'pf-2');
   });
 }

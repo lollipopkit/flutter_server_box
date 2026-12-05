@@ -18,7 +18,6 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/port_forward.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
-import 'package:server_box/data/store/port_forward.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/idle_ssh_socket.dart';
@@ -31,8 +30,7 @@ void main() {
     SSHClient client,
   ) async {
     await openTestDb();
-    final store = PortForwardStore();
-    getIt.registerSingleton(store);
+    final store = Stores.portForward;
     final spi = spiFixture(name: 'SSH', id: 'ssh', ip: '127.0.0.1');
     SqliteDb.instance.execute(
       "INSERT INTO server (id, name, ssh_ip) VALUES ('ssh', 'SSH', '127.0.0.1');",
@@ -149,8 +147,7 @@ void main() {
 
   Future<void> checkLocalClear(PortForwardType type, {required bool stopFirst}) async {
     await openTestDb();
-    final store = PortForwardStore();
-    getIt.registerSingleton<PortForwardStore>(store);
+    final store = Stores.portForward;
     final allowBind = Completer<void>();
     final allowClose = Completer<void>();
     final bindStarted = Completer<void>();
@@ -236,7 +233,7 @@ void main() {
     await Future.wait([start, ?stop]).timeout(timeout);
     expect(notifier.state.configs, isEmpty);
     expect(notifier.state.activeForwards, isEmpty);
-    expect(store.fetchForServer(serverId), isEmpty);
+    expect(store.forServer(serverId), isEmpty);
   }
 
   Future<
@@ -249,8 +246,7 @@ void main() {
   >
   sshLocalForward() async {
     await openTestDb();
-    final store = PortForwardStore();
-    getIt.registerSingleton<PortForwardStore>(store);
+    final store = Stores.portForward;
     addTearDown(() async {
       await getIt.reset();
       await closeTestDb();
@@ -370,8 +366,7 @@ void main() {
       () async {
       await initRustLibForTest();
       await openTestDb();
-      final store = PortForwardStore();
-      getIt.registerSingleton<PortForwardStore>(store);
+      final store = Stores.portForward;
       const serverId = 'monitor-server-id';
       SqliteDb.instance.execute(
         "INSERT INTO server (id, name, ssh_ip) VALUES ('$serverId', 'mon', '127.0.0.1');",
@@ -535,7 +530,7 @@ void main() {
 
         expect(notifier.state.configs, isEmpty);
         expect(notifier.state.activeForwards, isEmpty);
-        expect(store.fetchForServer(serverId), isEmpty);
+        expect(store.forServer(serverId), isEmpty);
         expect(acceptRequests, 0);
       } finally {
         HttpOverrides.global = savedHttpOverrides;
@@ -721,8 +716,7 @@ void main() {
       body,
     ) async {
       await openTestDb();
-      final store = PortForwardStore();
-      getIt.registerSingleton<PortForwardStore>(store);
+      final store = Stores.portForward;
       const serverId = 'server-id';
       SqliteDb.instance.execute(
         "INSERT INTO server (id, name, ssh_ip) VALUES ('$serverId', 'server', '127.0.0.1');",
@@ -916,7 +910,7 @@ class _FixedServerNotifier extends ServerNotifier {
   void dropSession() => state = state.copyWith(client: null);
 
   @override
-  Future<SSHClient> ensureShellClient({VoidCallback? onDial}) {
+  Future<SSHClient> ensureShellClient({VoidCallback? onSshDial}) {
     shellDials++;
     if (_serverState.client case final client?) return Future.value(client);
     return Future.error(const SocketException('sshd is down'));

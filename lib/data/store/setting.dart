@@ -11,6 +11,7 @@ import 'package:server_box/data/model/app/motion.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/app/tray.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
+import 'package:server_box/data/model/server/server_picker_sort.dart';
 import 'package:server_box/data/model/server/server_sort.dart';
 import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/model/terminal/virtual_key.dart';
@@ -750,7 +751,6 @@ class SettingStore extends SqliteStore with ThemeSettings {
     const [],
     fromObj: _mapList,
   );
-
   late final lastVer = propertyDefault('lastVer', 0);
 
   /// Layout version of this device's local storage — see [SchemaVersion].
@@ -1029,12 +1029,22 @@ class SettingStore extends SqliteStore with ThemeSettings {
   /// other, and the two are not the same risk.
   late final linuxBetaWarned = propertyDefault('linuxBetaWarned', false);
 
-  late final sshPageSortBy = propertyDefault('sshPageSortBy', 0);
+  late final sshPageSortBy = propertyDefault<String>(
+    'sshPageSortBy',
+    ServerPickerSortField.name.name,
+    // TODO: remove once no device syncs legacy int indices.
+    fromObj: (obj) => ServerPickerSortField.fromStored(obj).name,
+  );
   late final sshPageSortAsc = propertyDefault('sshPageSortAsc', true);
 
   /// The remote desktop server picker has the terminal picker's four orders,
   /// but keeps its own choice so changing tabs does not change the ordering.
-  late final remoteDesktopSortBy = propertyDefault('remoteDesktopSortBy', 0);
+  late final remoteDesktopSortBy = propertyDefault<String>(
+    'remoteDesktopSortBy',
+    ServerPickerSortField.name.name,
+    // TODO: remove once no device syncs legacy int indices.
+    fromObj: (obj) => ServerPickerSortField.fromStored(obj).name,
+  );
   late final remoteDesktopSortAsc = propertyDefault(
     'remoteDesktopSortAsc',
     true,
@@ -1093,6 +1103,12 @@ class SettingStore extends SqliteStore with ThemeSettings {
     const {},
     fromObj: (obj) => Map<String, String>.from(obj as Map),
   );
+
+  /// Visual layout style of the Status tab (`bento` or `crisp`).
+  late final statusLayoutStyle = propertyDefault('statusLayoutStyle', 'bento');
+
+  /// Primary metric shown in Status grid tiles (`cpu`, `mem`, `disk`, `temp`).
+  late final serverGridMetric = propertyDefault('serverGridMetric', 'cpu');
 
   /// How the list is ordered, by tag — the same shape, and the same empty key
   /// for "all", as [serverListDensity].

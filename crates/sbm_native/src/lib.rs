@@ -29,6 +29,8 @@ mod linux;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod sysinfo_backend;
 
+mod procs;
+
 /// Cross-cycle state a backend needs to compute deltas (CPU usage, network
 /// throughput, ...). Owned and passed by the caller (mirrors monitor's
 /// existing `prev_cpu: &mut Option<CpuCore>` pattern) rather than a hidden
@@ -50,6 +52,7 @@ pub struct NativeState {
     /// once per sample.
     #[cfg(target_os = "linux")]
     device_tree: Vec<sbm_parser::types::BlockDevice>,
+    procs: Option<procs::State>,
 }
 
 impl NativeState {
@@ -62,7 +65,18 @@ impl NativeState {
 /// backend doesn't populate are left at their `Default` (empty/`None`) —
 /// exactly like a missing command segment in the script-based path, so
 /// downstream merging code doesn't need to distinguish the two sources.
-pub fn sample(#[allow(unused_variables)] state: &mut NativeState, system: SystemType) -> ServerStatus {
+pub fn sample(state: &mut NativeState, system: SystemType) -> ServerStatus {
+    let mut status = sample_backend(state, system);
+    status.top_procs = match &mut state.procs {
+        Some(s) => procs::sample(s),
+        slot => procs::State::new()
+            .map(|s| procs::sample(slot.insert(s)))
+            .unwrap_or_default(),
+    };
+    status
+}
+
+fn sample_backend(#[allow(unused_variables)] state: &mut NativeState, system: SystemType) -> ServerStatus {
     match system {
         #[cfg(target_os = "linux")]
         SystemType::Linux => linux::sample(&state.block_devices, &state.device_tree),

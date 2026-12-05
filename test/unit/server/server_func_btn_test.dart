@@ -19,8 +19,7 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    setting = SettingStore('setting_test');
-    getIt.registerSingleton<SettingStore>(setting);
+    setting = Stores.setting;
   });
 
   tearDown(() async {

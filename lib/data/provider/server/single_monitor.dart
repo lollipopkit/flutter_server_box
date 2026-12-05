@@ -82,7 +82,7 @@ mixin _MonitorStatus on _ScriptStatus {
       if (!_isRefreshCurrent(operation, spi)) return;
       updateConnection(ServerConn.finished);
       TryLimiter.reset(sid);
-      _registerMonitorSession(spi, monitor);
+      _registerMonitorSession(spi);
     } catch (e, s) {
       Loggers.app.warning('Get status via monitor for ${spi.name} failed', e, s);
       // A failure belongs to the server it was fetched for. Edit a server's
@@ -105,16 +105,17 @@ mixin _MonitorStatus on _ScriptStatus {
   }
 
   /// Lists the agent's connection with the SSH ones, once it answers.
-  void _registerMonitorSession(Spi spi, MonitorHttpCredential monitor) {
+  void _registerMonitorSession(Spi spi) {
     final id = _statusSessionId;
     if (TermSessionManager.contains(id)) {
-      TermSessionManager.updateStatus(id, TermSessionStatus.connected);
+      // One address for the row whichever transport answers.
+      TermSessionManager.updateStatus(id, TermSessionStatus.connected, title: spi.name, subtitle: spi.displayAddr);
       return;
     }
     TermSessionManager.add(
       id: id,
       title: spi.name,
-      subtitle: monitor.addr,
+      subtitle: spi.displayAddr,
       serverId: spi.id,
       startTimeMs: DateTime.now().millisecondsSinceEpoch,
       disconnect: () => _disconnectStatusSession(spi.id),

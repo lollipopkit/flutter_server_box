@@ -1,0 +1,13 @@
+# nextest runs each test in a process of its own, so a lock a test binary
+# holds in a static serializes nothing. What those locks guard beyond the
+# process is a group here.
+
+[test-groups]
+# `IMMICH_PORTS` in `monitor/tests/stacks_api.rs`: the agent's probe binds
+# Immich's default ports for a moment, so two probes at once each see the
+# other's as taken.
+immich-ports = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = 'binary(stacks_api)'
+test-group = 'immich-ports'

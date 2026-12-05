@@ -6,6 +6,9 @@
 //! `batteries`/`sensors`/`nvidia`/`amd`/`disk_smart` are intentionally left
 //! empty — those stay on the shared script path.
 //!
+//! TODO: `iface_speeds` — link speeds are Linux sysfs only, here and over SSH
+//! alike; macOS (`ifconfig` media) and Windows (`Get-NetAdapter`) have them.
+//!
 //! Real values probed on this machine (macOS/Tahoe) confirm `Disk::name()`
 //! returns a volume label ("Macintosh HD"), not a `/dev/...` device path —
 //! unlike Linux/BSD's `df`-derived `Disk.path`; the device is in `name`
@@ -180,6 +183,7 @@ pub fn sample(state: &mut State) -> ServerStatus {
         state.cpu_count_hint = current_cpu_count;
     }
     state.system.refresh_cpu_usage();
+    state.system.refresh_cpu_frequency();
     state.system.refresh_memory();
     if let Some(disks) = &mut state.disks {
         disks.refresh(true);
@@ -293,18 +297,57 @@ pub fn sample(state: &mut State) -> ServerStatus {
         }
     }
 
+    let freqs: Vec<f64> = state
+        .system
+        .cpus()
+        .iter()
+        .map(|c| c.frequency() as f64)
+        .filter(|&f| f.is_finite() && f > 0.0)
+        .collect();
+    let cpu_freq_mhz = (!freqs.is_empty()).then(|| freqs.iter().sum::<f64>() / freqs.len() as f64);
+    let load_avg = System::load_average().ok().and_then(|load| {
+        let valid = load.one.is_finite()
+            && load.five.is_finite()
+            && load.fifteen.is_finite()
+            && load.one >= 0.0
+            && load.five >= 0.0
+            && load.fifteen >= 0.0;
+        valid.then_some([load.one, load.five, load.fifteen])
+    });
+    let mut iface_addrs = Vec::new();
+    for (name, data) in state.networks.iter().flat_map(|n| n.iter()) {
+        let iface = name.to_string_lossy().into_owned();
+        if let Some(net) = data
+            .ip_networks()
+            .iter()
+            .find(|ip| ip.addr.is_ipv4() && !ip.addr.is_loopback())
+            .or_else(|| {
+                data.ip_networks()
+                    .iter()
+                    .find(|ip| !ip.addr.is_loopback())
+            })
+        {
+            iface_addrs.push((iface, format!("{}/{}", net.addr, net.prefix)));
+        }
+    }
+
     ServerStatus {
         cpu,
         cpu_brand: cpu_brand(&state.system),
+        cpu_freq_mhz,
         mem,
         swap,
         disks,
         diskio,
         net,
+        iface_addrs,
         temps,
         uptime: System::uptime().ok().map(format_uptime),
+        load_avg,
         host: System::host_name().ok(),
         sys: System::long_os_version().or_else(|_| System::os_version()).ok(),
+        kernel: System::kernel_version().ok(),
+        arch: Some(System::cpu_arch()),
         ..ServerStatus::default()
     }
 }

@@ -7,6 +7,7 @@ import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m043_bmc_target.dart';
 import 'package:server_box/data/store/migrations/m045_ssh_mosh.dart';
 import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
+import 'package:server_box/data/store/migrations/m047_drop_ssh_key_path.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
@@ -63,6 +64,7 @@ void main() {
     await const BmcTargetMigration().apply();
     await const SshMoshMigration().apply();
     await const SshProxyMigration().apply();
+    await const DropSshKeyPathMigration().apply();
 
     expect(_xinfo('server'), freshServer);
     expect(_xinfo('bmc_target'), freshTarget);

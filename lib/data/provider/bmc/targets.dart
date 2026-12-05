@@ -1,9 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:server_box/core/sync/sync.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/provider/bmc/selection.dart';
-import 'package:server_box/data/store/bmc_target.dart';
 import 'package:server_box/data/store/stores.dart';
 
 part 'targets.freezed.dart';
@@ -45,9 +43,7 @@ class BmcTargetsNotifier extends _$BmcTargetsNotifier {
   BmcTargetsState build() => _load();
 
   void reload() {
-    if (getIt.isRegistered<BmcTargetStore>()) {
-      Stores.bmcTarget.dropCache();
-    }
+    Stores.bmcTarget.dropCache();
     final fresh = _load();
     final selected = ref.read(bmcSelectionProvider);
     if (selected != null) {
@@ -61,7 +57,6 @@ class BmcTargetsNotifier extends _$BmcTargetsNotifier {
   }
 
   BmcTargetsState _load() {
-    if (!getIt.isRegistered<BmcTargetStore>()) return const BmcTargetsState();
     final list = Stores.bmcTarget.fetch();
     final map = <String, BmcTarget>{};
     final order = <String>[];
@@ -125,6 +120,5 @@ class BmcTargetsNotifier extends _$BmcTargetsNotifier {
     if (from == to) return;
     Stores.bmcTarget.renameTag(from, to);
     reload();
-    bakSync.syncSoon();
   }
 }

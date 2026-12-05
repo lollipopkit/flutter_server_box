@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
@@ -325,7 +326,7 @@ void main() {
       Stores.setting.set(importMarker, true, updateLastUpdateTsOnSet: false);
       Stores.setting.timeout.put(11);
 
-      final backup = await BackupV2.loadFromStore();
+      final backup = await BackupArchive.loadFromStore();
 
       expect(backup.settings.containsKey(importMarker), isFalse);
       expect(
@@ -358,12 +359,12 @@ void main() {
       Stores.remoteDesktop.put(profile);
 
       final backup = BackupV2.fromJsonString(
-        (await BackupV2.loadFromStore()).toJsonString(),
+        (await BackupArchive.loadFromStore()).toJsonString(),
       );
       Stores.remoteDesktop.delete(profile);
       await backup.merge(force: true);
 
-      expect(Stores.remoteDesktop.fetchForServer(server.id), [profile]);
+      expect(Stores.remoteDesktop.forServer(server.id), [profile]);
     });
 
     /// A file from a build that kept `custom.cmds`: the commands are dropped,
@@ -414,7 +415,7 @@ void main() {
         Stores.pve.put(server.id, pve);
 
         final backup = BackupV2.fromJsonString(
-          (await BackupV2.loadFromStore()).toJsonString(),
+          (await BackupArchive.loadFromStore()).toJsonString(),
         );
         expect(backup.pve[server.id], isA<Map<Object?, Object?>>());
         Stores.pve.remove(server.id);
@@ -426,7 +427,7 @@ void main() {
       test('a server the backup has without PVE loses it here', () async {
         Stores.server.put(server);
         final backup = BackupV2.fromJsonString(
-          (await BackupV2.loadFromStore()).toJsonString(),
+          (await BackupArchive.loadFromStore()).toJsonString(),
         );
         Stores.pve.put(server.id, pve);
 
@@ -494,7 +495,7 @@ void main() {
         Stores.pve.put(server.id, pve);
 
         final raw =
-            json.decode((await BackupV2.loadFromStore()).toJsonString())
+            json.decode((await BackupArchive.loadFromStore()).toJsonString())
                 as Map<String, dynamic>;
         for (final MapEntry(:key, :value) in (raw['spis'] as Map).entries) {
           if (value is! Map) continue;
@@ -519,7 +520,7 @@ void main() {
       test('removing PVE still reaches another new build', () async {
         Stores.server.put(server);
         final raw =
-            json.decode((await BackupV2.loadFromStore()).toJsonString())
+            json.decode((await BackupArchive.loadFromStore()).toJsonString())
                 as Map<String, dynamic>;
         // The file is the other device after it removed PVE: a newer record,
         // no `pve` entry, and no legacy fields either.
@@ -536,7 +537,7 @@ void main() {
         Stores.server.put(server);
         Stores.pve.put(server.id, pve);
         final raw =
-            json.decode((await BackupV2.loadFromStore()).toJsonString())
+            json.decode((await BackupArchive.loadFromStore()).toJsonString())
                 as Map<String, dynamic>;
         final ts = raw['spis'][StoreDefaults.defaultLastUpdateTsKey] as Map;
         final incoming = (ts[server.id] as int) + 60000;
@@ -561,7 +562,7 @@ void main() {
           'not an object',
         ]) {
           final raw =
-              json.decode((await BackupV2.loadFromStore()).toJsonString())
+              json.decode((await BackupArchive.loadFromStore()).toJsonString())
                   as Map<String, dynamic>;
           final ts = raw['spis'][StoreDefaults.defaultLastUpdateTsKey] as Map;
           ts[server.id] = (ts[server.id] as int) + 60000;
@@ -580,7 +581,7 @@ void main() {
         Stores.server.put(server);
         Stores.pve.put(server.id, pve);
         final raw =
-            json.decode((await BackupV2.loadFromStore()).toJsonString())
+            json.decode((await BackupArchive.loadFromStore()).toJsonString())
                 as Map<String, dynamic>;
         final spis = raw['spis'] as Map;
         final ts = spis[StoreDefaults.defaultLastUpdateTsKey] as Map;
@@ -604,7 +605,7 @@ void main() {
     test('leaves the Agent local-exec permission out of the file', () async {
       Stores.setting.agentLocalExec.put(true);
 
-      final backup = await BackupV2.loadFromStore();
+      final backup = await BackupArchive.loadFromStore();
 
       expect(backup.settings.containsKey('agentLocalExec'), isFalse);
     });
@@ -639,7 +640,7 @@ void main() {
       // that phone's lock screen with nobody having decided it.
       Stores.setting.liveActivity.put(true);
 
-      final backup = await BackupV2.loadFromStore();
+      final backup = await BackupArchive.loadFromStore();
 
       expect(backup.settings.containsKey('liveActivity'), isFalse);
     });
@@ -682,7 +683,7 @@ void main() {
       // the device that answered it.
       Stores.setting.privacyBlur.put(true);
 
-      final backup = await BackupV2.loadFromStore();
+      final backup = await BackupArchive.loadFromStore();
 
       expect(backup.settings.containsKey('privacyBlur'), isFalse);
     });
@@ -1011,11 +1012,11 @@ void main() {
         expect(Stores.server.fetch().single.ssh?.ip, '10.0.0.2');
         expect(Stores.snippet.fetch().single.autoRunOn, [local.id]);
         expect(
-          Stores.portForward.fetchForServer(local.id).single.id,
+          Stores.portForward.forServer(local.id).single.id,
           forward.id,
         );
         expect(
-          Stores.remoteDesktop.fetchForServer(local.id).single.id,
+          Stores.remoteDesktop.forServer(local.id).single.id,
           remoteDesktop.id,
         );
         expect(
@@ -1198,7 +1199,7 @@ void main() {
           ContainerType.podman,
           'tcp://old-podman:2375',
         );
-        Stores.container.setType(ContainerType.podman, server.id);
+        Stores.container.setType(server.id, ContainerType.podman);
         final stored = json.decode(
           json.encode(
             server.toJson(),

@@ -51,7 +51,7 @@ class ServerDistStore {
 
   /// Fires after any write, for a widget that has to redraw when a server it
   /// is showing reports its distribution for the first time.
-  Stream<void> get changes => _changes.stream;
+  Stream<void> watch() => _changes.stream;
 
   /// The last reading for [serverId], or null if it has never reported one.
   Dist? get(String serverId) => _cache[serverId];

@@ -1,6 +1,7 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
 
 /// The size of a mark in a side rail — the row's text, as `SideBarTile`
@@ -111,6 +112,8 @@ class ServerSideTile extends StatelessWidget {
     super.key,
     required this.spi,
     this.state,
+    this.subtitle,
+    this.rich = false,
     this.selected = false,
     this.onTap,
     this.onLongPress,
@@ -123,6 +126,14 @@ class ServerSideTile extends StatelessWidget {
   /// the server tab. Null for a list that says nothing about it.
   final Color? state;
 
+  /// Optional live telemetry line shown under the server name when [rich] is on
+  /// (e.g. `CPU 83% · MEM 95.2%`).
+  final String? subtitle;
+
+  /// Enables the compact 2-line telemetry tile with rounded selection pill
+  /// used in the Status split sidebar.
+  final bool rich;
+
   final bool selected;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
@@ -130,16 +141,166 @@ class ServerSideTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final row = railRow(serverId: spi.id, color: state, selected: selected);
-    return SideBarTile(
+    if (!rich && subtitle == null) {
+      final row = railRow(serverId: spi.id, color: state, selected: selected);
+      return SideBarTile(
+        title: spi.name,
+        leading: row.leading,
+        live: row.live,
+        liveColor: row.liveColor,
+        selected: selected,
+        onTap: onTap,
+        onLongPress: onLongPress,
+        onMenu: onMenu,
+      );
+    }
+
+    final scheme = Theme.of(context).colorScheme;
+    final mark = distIcon(spi.id, size: kSideMarkSize);
+    final dotColor = state ?? scheme.outlineVariant;
+    final leading = mark != null
+        ? SizedBox.square(
+            dimension: kSideMarkSize,
+            child: sideMark(
+              mark: mark,
+              badge: SideMarkDot(color: dotColor, selected: selected),
+            ),
+          )
+        : null;
+    return StatusSideTile(
       title: spi.name,
-      leading: row.leading,
-      live: row.live,
-      liveColor: row.liveColor,
+      subtitle: subtitle,
+      dotColor: dotColor,
+      leading: leading,
       selected: selected,
       onTap: onTap,
       onLongPress: onLongPress,
       onMenu: onMenu,
+    );
+  }
+}
+
+/// Unified compact status row for the Status split sidebar (used by servers,
+/// BMCs, and uptimers alike so every entry shares one dot + rounded pill look).
+class StatusSideTile extends StatelessWidget {
+  const StatusSideTile({
+    super.key,
+    required this.title,
+    required this.dotColor,
+    this.subtitle,
+    this.leading,
+    this.selected = false,
+    this.onTap,
+    this.onLongPress,
+    this.onMenu,
+  });
+
+  final String title;
+  final String? subtitle;
+  final Color dotColor;
+  final Widget? leading;
+  final bool selected;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final ContextMenuOpener? onMenu;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(10);
+    final sub = subtitle;
+    final hasMenu = onMenu != null;
+    final VoidCallback? onHold = hasMenu ? () => onMenu!(null) : onLongPress;
+    final void Function(Offset)? onSecondaryTap = hasMenu
+        ? onMenu
+        : asSecondary(onLongPress);
+
+    final dotWidth = Stores.setting.showDistMark.fetch() ? kSideMarkSize : 10.0;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1.5),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: onTap,
+            onLongPress: onHold,
+            child: AnimatedContainer(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : Durations.short3,
+              curve: Curves.easeOut,
+              padding: const EdgeInsets.fromLTRB(10, 7, 10, 7),
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                color: selected
+                    ? scheme.primary.withValues(
+                        alpha: context.isDark ? 0.16 : 0.08,
+                      )
+                    : Colors.transparent,
+              ),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: dotWidth,
+                    child: Center(
+                      child:
+                          leading ??
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: dotColor,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                    ),
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.2,
+                            fontWeight: selected
+                                ? FontWeight.w700
+                                : FontWeight.w600,
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                        if (sub != null && sub.isNotEmpty) ...[
+                          const SizedBox(height: 1.5),
+                          Text(
+                            sub,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: UIs.text11Grey.copyWith(
+                              fontSize: 10.5,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ).onSecondary(onSecondaryTap),
     );
   }
 }

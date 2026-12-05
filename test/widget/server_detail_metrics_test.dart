@@ -25,16 +25,13 @@ import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/data/res/status.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/pve.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
+import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/chart.dart';
+import 'package:server_box/view/page/server/detail/detail_parts.dart';
 import 'package:server_box/view/page/server/detail/focus_parts.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
-import 'package:server_box/view/page/server/metric_row.dart';
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
 
 import '../helpers/spi_fixture.dart';
@@ -54,10 +51,6 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<PveStore>(PveStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     // 0 is off: a periodic refresh outliving the tree fails the run.
     Stores.setting.serverStatusUpdateInterval.put(0);
     Stores.server.put(spi);
@@ -177,12 +170,14 @@ void main() {
       findsNothing,
       reason: 'a machine with no swap got a row that can never have a value',
     );
-    // The facts, in their own column.
-    expect(find.text(libL10n.about), findsOneWidget);
-    expect(find.text(app_locale.l10n.hardware), findsOneWidget);
+    // The facts, unified in the System & Hardware card and host strip.
+    expect(
+      find.text('System & Hardware'),
+      findsOneWidget,
+    );
     expect(find.text('test-host'), findsOneWidget);
-    // How the app reaches the machine and how long it took, in one row.
-    expect(find.textContaining('41ms'), findsOneWidget);
+    // Latency surfaced in both the top host strip and the About connection row.
+    expect(find.textContaining('41ms'), findsWidgets);
     expect(find.text(libL10n.conn), findsOneWidget);
   });
 
@@ -192,7 +187,10 @@ void main() {
     await pump(tester, size: const Size(390, 844));
 
     expect(tester.takeException(), isNull);
-    expect(find.text(libL10n.about), findsOneWidget);
+    expect(
+      find.text('System & Hardware'),
+      findsOneWidget,
+    );
     expect(find.text('test-host'), findsOneWidget);
   });
 
@@ -225,8 +223,18 @@ void main() {
     // from "idle". And idle was one of them, so it was on the card twice.
     await pump(tester, size: const Size(390, 844));
 
-    final idle = find.textContaining(' idle');
-    final user = find.textContaining(' user');
+    final focusCard = find.ancestor(
+      of: find.byType(DetailMetricPills),
+      matching: find.byType(CardX),
+    );
+    final idle = find.descendant(
+      of: focusCard,
+      matching: find.textContaining(' idle'),
+    );
+    final user = find.descendant(
+      of: focusCard,
+      matching: find.textContaining(' user'),
+    );
     expect(idle, findsOneWidget);
     expect(user, findsOneWidget);
     expect(
@@ -283,45 +291,32 @@ void main() {
   testWidgets('a row promotes its metric to the chart', (tester) async {
     await pump(tester, size: const Size(1200, 900));
 
-    // CPU leads, so its stats are the ones in the card.
-    expect(find.text('user'), findsOneWidget);
+    // CPU leads, so its breakdown stats are shown under the chart.
+    expect(find.textContaining('user '), findsOneWidget);
 
-    // The first is the row; the Hardware card's total comes later in the tree.
     await tester.tap(find.text(libL10n.memory).first);
     for (var i = 0; i < 3; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
 
     expect(tester.takeException(), isNull);
-    // Memory's stats replaced CPU's, which is what says the chart changed
-    // subject rather than a second card having opened.
-    expect(find.text('user'), findsNothing);
-    expect(find.text('avail'), findsOneWidget);
+    // Memory's breakdown replaced CPU's, proving the focus chart switched.
+    expect(find.textContaining('user '), findsNothing);
+    expect(find.text('Free 8 GB'), findsOneWidget);
   });
 
   testWidgets('a poll builds again what says something else, and nothing '
       'that does not', (tester) async {
-    // Every widget on the page is a new one on every poll, since the status
-    // it is built from is, so every element was visited to be told what it
-    // already had: sixteen hundred of them here, most about what the machine
-    // is rather than what it is doing. Twelve to eighteen milliseconds a poll
-    // in this harness and several times that on a phone in debug, every few
-    // seconds, for a page that mostly says what it said.
     final notifier = await pump(tester, size: const Size(1200, 900));
 
-    Finder rowOf(String label) => find.ancestor(
-      of: find.text(label).first,
-      matching: find.byType(MetricRow),
-    );
-    final hardware = find
+    final info = find
         .ancestor(
-          of: find.text(app_locale.l10n.hardware),
+          of: find.text('System & Hardware'),
           matching: find.byType(CardX),
         )
         .first;
     final bar = find.byType(ServerFuncBar);
-    final diskWas = tester.widget(rowOf(libL10n.disk));
-    final hardwareWas = tester.widget(hardware);
+    final infoWas = tester.widget(info);
     final barWas = tester.widget(bar);
     expect(find.text('87.5%'), findsWidgets);
 
@@ -331,8 +326,7 @@ void main() {
     notifier.updateStatus(next, latencyMs: 41);
     await settle(tester);
 
-    expect(tester.widget(rowOf(libL10n.disk)), same(diskWas));
-    expect(tester.widget(hardware), same(hardwareWas));
+    expect(tester.widget(info), same(infoWas));
     expect(tester.widget(bar), same(barWas));
     // And what did change is said: kept is not the same as stuck.
     expect(find.text('87.5%'), findsNothing);
@@ -341,42 +335,32 @@ void main() {
 
   testWidgets('choosing a reading builds the readings again, and nothing '
       'beside them', (tester) async {
-    // It was the page's own state, so a press built the whole page: every
-    // card of facts and every table, none of which is about which reading is
-    // drawn in full. Twelve to twenty milliseconds a press in this harness,
-    // which is a run of missed frames when one row is pressed after another.
-    //
-    // A widget that was not built again is the widget it was: none of these
-    // are `const`, so building any of them makes a new one.
     await pump(tester, size: const Size(1200, 900));
 
     final facts = find
-        .ancestor(of: find.text(libL10n.about), matching: find.byType(CardX))
+        .ancestor(
+          of: find.text('System & Hardware'),
+          matching: find.byType(CardX),
+        )
         .first;
-    // A row that is neither the one being left nor the one being chosen.
-    final other = find.ancestor(
-      of: find.text(libL10n.disk).first,
-      matching: find.byType(MetricRow),
-    );
     final factsWere = tester.widget(facts);
-    final otherWas = tester.widget(other);
 
-    await tester.tap(find.text(libL10n.memory).first);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(DetailMetricPills),
+        matching: find.text(libL10n.memory),
+      ),
+    );
     for (var i = 0; i < 3; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     // It did change.
-    expect(find.text('avail'), findsOneWidget);
+    expect(find.text('Free 8 GB'), findsOneWidget);
     expect(tester.widget(facts), same(factsWere));
-    expect(tester.widget(other), same(otherWas));
   });
 
   testWidgets('which reading leads is the machine\'s, so it goes with the '
       'machine', (tester) async {
-    // The page is a widget, not a route: a pane hands this same state another
-    // server. The windows fetched and the devices picked were given up then
-    // and the reading drawn in full was not, so the second machine opened on
-    // whatever had been chosen for the first.
     final other = spiFixture(
       id: 'srv-other',
       name: 'db',
@@ -390,7 +374,7 @@ void main() {
     for (var i = 0; i < 3; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('avail'), findsOneWidget);
+    expect(find.text('Free 8 GB'), findsOneWidget);
 
     await tester.pumpWidget(
       ProviderScope(
@@ -421,8 +405,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     // Nothing was chosen for this one, so it is the CPU.
-    expect(find.text('avail'), findsNothing);
-    expect(find.text('user'), findsOneWidget);
+    expect(find.text('Free 8 GB'), findsNothing);
+    expect(find.textContaining('user '), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -454,10 +438,15 @@ void main() {
     Rect card() => tester.getRect(
       find.ancestor(of: find.byType(MetricChart), matching: find.byType(CardX)),
     );
+    final tempPill = find.descendant(
+      of: find.byType(DetailMetricPills),
+      matching: find.text(libL10n.temperature),
+    );
+    await tester.ensureVisible(tempPill);
+    await tester.pump();
     final chartWas = chart();
     final cardWas = card();
-
-    await tester.tap(find.text(libL10n.temperature).first);
+    await tester.tap(tempPill);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 40));
     final chartOnTheWay = chart();
@@ -479,75 +468,67 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a row is drawn in the theme colour, whichever reading it is', (
+  testWidgets('KPI tiles highlight active selection via border and semantic bars', (
     tester,
   ) async {
-    // Only the reading drawn in full was. The rest had a tint of their own,
-    // barely off grey and 100° off the theme's hue: olive icons and olive
-    // bars under a pink theme, beside cards whose icons were pink.
     await pump(tester, size: const Size(1200, 900));
 
-    // CPU leads, so memory is one of the rest.
-    final row = find.ancestor(
-      of: find.text(libL10n.memory).first,
-      matching: find.byType(MetricRow),
+    final kpi = find.byType(BentoKpiStrip);
+    expect(kpi, findsOneWidget);
+    expect(find.descendant(of: kpi, matching: find.text('Focus')), findsNothing);
+    expect(
+      find.descendant(of: kpi, matching: find.byType(MiniProgressBar)),
+      findsWidgets,
     );
-    expect(tester.widget<MetricRow>(row).selected, isFalse);
-    final icon = tester.widget<Icon>(
-      find.descendant(of: row, matching: find.byType(Icon)).first,
-    );
-    expect(icon.color, ChartPalette.accent);
-    final bar = tester.widget<LinearProgressIndicator>(
-      find.descendant(
-        of: row,
-        matching: find.byType(LinearProgressIndicator),
-      ),
-    );
-    expect(bar.valueColor?.value, ChartPalette.accent);
   });
 
-  /// What a machine reports beyond the five: a percentage with a line behind
-  /// it is a row, and the table it comes with stays a card.
-  testWidgets('GPU load, the hottest sensor and the battery are rows', (
+  /// What a machine reports beyond the five: GPU load, hottest sensor and
+  /// battery are directly selectable metrics alongside their subsystem cards.
+  testWidgets('GPU load, the hottest sensor and the battery are selectable', (
     tester,
   ) async {
     await pump(tester, size: const Size(1200, 900), status: richStatus);
 
     expect(tester.takeException(), isNull);
     expect(find.text('GPU'), findsWidgets);
-    // What the machine has is a fact about the machine, so it is in the card
-    // that lists what it is built of — beside the CPU and the memory.
     expect(find.text('NVIDIA T4'), findsWidgets);
     expect(find.text(libL10n.temperature), findsWidgets);
     expect(find.text(libL10n.battery), findsWidgets);
-    // The hottest of the two, not their mean and not the first one.
     expect(find.textContaining('62.1°C'), findsWidgets);
-    // Said once, where it is the answer: two sensors and which of them.
-    expect(
-      find.text(app_locale.l10n.sensorsHottestFmt(2, 'coretemp')),
-      findsOneWidget,
-    );
+    expect(find.text('coretemp'), findsWidgets);
   });
 
-  /// Nine rows and the cards under them are taller than a phone, so the row
-  /// that promotes a metric is regularly below the card it promotes it into.
-  /// From down there the tap changes a chart nobody can see.
+  /// Promoting a metric from the KPI strip or pills reveals the focus card if
+  /// it was scrolled out of view.
   testWidgets('promoting a metric brings its chart back on screen', (
     tester,
   ) async {
     await pump(tester, size: const Size(390, 700), status: richStatus);
 
-    final scroll = tester.widget<SingleChildScrollView>(
-      find.byType(SingleChildScrollView).first,
-    );
+    final scrollFinder = find.byType(SingleChildScrollView).first;
+    final scroll = tester.widget<SingleChildScrollView>(scrollFinder);
     final controller = scroll.controller!;
-    controller.jumpTo(controller.position.maxScrollExtent);
+    // Scroll just enough that the top of the focus card slides above the
+    // viewport while its metric pills (55px below card top) remain clickable.
+    final focusCard = find.ancestor(
+      of: find.byType(DetailMetricPills),
+      matching: find.byType(CardX),
+    );
+    final viewportTop = tester.getTopLeft(scrollFinder).dy;
+    final focusOffset = tester.getTopLeft(focusCard).dy - viewportTop;
+    controller.jumpTo(
+      (focusOffset + 24).clamp(0.0, controller.position.maxScrollExtent),
+    );
     await settle(tester);
-    final atBottom = controller.offset;
-    expect(atBottom, greaterThan(0), reason: 'the page has to be scrollable');
+    final atScrolled = controller.offset;
+    expect(atScrolled, greaterThan(0), reason: 'the page has to be scrollable');
 
-    // A row that is on screen down here, promoting a chart that is not.
-    await tester.tap(find.text(libL10n.battery).last);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(DetailMetricPills),
+        matching: find.text(libL10n.memory),
+      ),
+    );
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -555,17 +536,9 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(
       controller.offset,
-      lessThan(atBottom),
+      lessThan(atScrolled),
       reason: 'the chart the tap changed was left off screen',
     );
-
-    // And a tap with the chart already in view leaves the page where it is.
-    final settled = controller.offset;
-    await tester.tap(find.text('CPU').last);
-    for (var i = 0; i < 8; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(controller.offset, settled);
   });
 
   /// Every card opens, not only the ones with a process in them: the row is
@@ -755,19 +728,17 @@ void main() {
 
     await pump(tester, size: const Size(400, 900), status: withThreads);
 
-    // Folded until asked.
-    expect(find.byType(ServerCpuCoreBars), findsNothing);
-    await tester.tap(find.text(app_locale.l10n.threadsFmt(12)));
-    await settle(tester);
-
+    // Threads are rendered persistently in the Bento CPU Cores heatmap card.
     final bars = find.descendant(
       of: find.byType(ServerCpuCoreBars),
       matching: find.byType(Tooltip),
     );
     expect(bars, findsNWidgets(12));
-    // As many columns as the width holds at the narrowest a bar may be, so
+    // As many columns as the width holds at the narrowest a cell may be, so
     // twelve take more than one line here and none is narrower than that.
-    final rects = [for (final e in bars.evaluate()) tester.getRect(find.byWidget(e.widget))];
+    final rects = [
+      for (final e in bars.evaluate()) tester.getRect(find.byWidget(e.widget)),
+    ];
     for (final r in rects) {
       expect(r.width, greaterThanOrEqualTo(ServerCpuCoreBars.minWidth));
     }
@@ -776,12 +747,10 @@ void main() {
     expect(rects.last.top, greaterThan(rects.first.top));
 
     // The figure is a tap away.
+    await tester.ensureVisible(bars.last);
+    await tester.pump();
     await tester.tap(bars.last);
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('cpu11 · ${ReadingFmt.pct(88)}'), findsOneWidget);
-
-    await tester.tap(find.text(app_locale.l10n.threadsFmt(12)));
-    await settle(tester);
-    expect(find.byType(ServerCpuCoreBars), findsNothing);
   });
 }

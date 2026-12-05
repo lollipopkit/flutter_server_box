@@ -10,6 +10,7 @@ import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/try_limiter.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/server/connections.dart';
+import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/chart_palette.dart';
@@ -18,24 +19,26 @@ import 'package:server_box/src/rust/api/bmc.dart';
 import 'package:server_box/view/page/server/card/arrival.dart';
 import 'package:server_box/view/page/server/card/name_hero.dart';
 import 'package:server_box/view/page/server/card/sizes.dart';
+import 'package:server_box/view/page/server/card/status_shell.dart';
+import 'package:server_box/view/page/server/card/style.dart';
+import 'package:server_box/view/page/server/metric_row.dart';
 import 'package:server_box/view/page/server/state_ui.dart';
 import 'package:server_box/view/page/server/trust_cert.dart';
 import 'package:server_box/view/widget/built_from.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
 
-/// The name row, and how much of it is left.
-///
-/// It goes as the card becomes the page: by then the window's own bar names
-/// the machine and carries the switcher to the others, and a second name
-/// under it would be the page saying what it is twice. Collapsed rather than
-/// faded alone, or the block below would arrive 23pt lower than the page
-/// puts it.
+/// The card header row, collapsing smoothly as the card grows into the detail
+/// page (`openness: 0..1`).
 class ServerCardTitle extends StatelessWidget {
   const ServerCardTitle({
     super.key,
     required this.srv,
     required this.openness,
+    this.style = StatusLayoutStyle.bento,
+    this.readings,
+    this.stale,
     this.selected,
+    this.highlighted = false,
     this.heroName = false,
     this.bmcPower,
     this.bmcPowering = false,
@@ -43,17 +46,13 @@ class ServerCardTitle extends StatelessWidget {
   });
 
   final ServerState srv;
-
-  /// Whether the name flies to the page's bar — see [ServerNameHero].
+  final StatusLayoutStyle style;
+  final ServerCardReadings? readings;
+  final DateTime? stale;
   final bool heroName;
-
-  /// How far the card is on its way to the page — see `ServerCard.openness`.
   final double openness;
-
-  /// Whether this machine is one of the ones being acted on, or null when
-  /// nothing is — see `ServerCard.selected`.
   final bool? selected;
-
+  final bool highlighted;
   final PowerState? bmcPower;
   final bool bmcPowering;
   final VoidCallback? onBmcPowerOn;
@@ -61,23 +60,27 @@ class ServerCardTitle extends StatelessWidget {
   bool get _isBmcOff =>
       srv.conn == ServerConn.failed && bmcPower == PowerState.off;
 
+  Color get _dotColor => _isBmcOff
+      ? StatePalette.idle
+      : serverStateDot(srv, readings: readings);
+
   @override
   Widget build(BuildContext context) {
     final t = openness;
-    if (t <= 0) return _title();
+    if (t <= 0) return _title(context);
     if (t >= 1) return const SizedBox.shrink();
-    return ServerCardReveal(shown: 1 - t, child: _title());
+    return ServerCardReveal(shown: 1 - t, child: _title(context));
   }
 
-  /// Kept between polls while it says the same thing — see [BuiltFrom]. A
-  /// machine's name, what it runs and how it is reached are a fifth of its
-  /// card, and none of it is what a poll is about; the line on the right is
-  /// its uptime, which changes once a minute. What the control on the right
-  /// does is of the record, which is listed.
-  Widget _title() {
+  Widget _title(BuildContext context) {
     final line = _isBmcOff
         ? l10n.bmcPowerOff
-        : (srv.needsInteractiveAuth ? libL10n.tapToAuth : srv.listLine);
+        : srv.needsInteractiveAuth
+        ? libL10n.tapToAuth
+        : srv.listLine;
+    final dotColor = _dotColor;
+    final scheme = Theme.of(context).colorScheme;
+    final cardBg = cardColorOf(context);
     return BuiltFrom(
       [
         srv.spi,
@@ -86,83 +89,156 @@ class ServerCardTitle extends StatelessWidget {
         srv.needsInteractiveAuth,
         srv.needsPasswordChange,
         selected,
+        highlighted,
+        style,
+        dotColor,
+        stale != null,
+        scheme.brightness,
+        scheme.surfaceContainer,
+        cardBg,
         Stores.setting.showDistMark.fetch(),
         heroName,
         bmcPower,
         bmcPowering,
         onBmcPowerOn != null,
       ],
-      builder: (_) => _titleRow(line),
+      builder: (ctx) => switch (style) {
+        StatusLayoutStyle.bento => _bentoTitle(ctx, line, dotColor),
+        StatusLayoutStyle.crisp => _crispTitle(ctx, line, dotColor),
+      },
     );
   }
 
-  Widget _titleRow(String? line) {
+  Widget _bentoTitle(BuildContext context, String? line, Color dotColor) {
+    final scheme = Theme.of(context).colorScheme;
+    final mark =
+        distIcon(srv.spi.id, size: 16) ?? const Icon(BoxIcons.bx_server, size: 16);
+
+    final subColor = switch (srv.conn) {
+      ServerConn.failed when _isBmcOff => scheme.outline,
+      ServerConn.failed =>
+        srv.needsInteractiveAuth ? StatePalette.warn : StatePalette.failed,
+      _ when stale != null => StatePalette.warn,
+      _ => scheme.outline,
+    };
+
+    return Row(
+      children: [
+        if (selected case final sel?) ServerCardCheck(selected: sel),
+        StatusBentoMark(
+          icon: mark,
+          dotColor: dotColor,
+          highlighted: highlighted,
+        ),
+        const SizedBox(width: 9),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ServerNameHero(
+                id: srv.spi.id,
+                enabled: heroName,
+                child: Text(
+                  srv.spi.name,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    height: 1.2,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (line != null && line.isNotEmpty) ...[
+                const SizedBox(height: 1.5),
+                Text(
+                  line,
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.2,
+                    color: subColor,
+                    fontFeatures: kTabularFigures,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(width: 7),
+        ServerCardConnAction(
+          srv: srv,
+          selected: selected,
+          bmcPower: bmcPower,
+          bmcPowering: bmcPowering,
+          onBmcPowerOn: onBmcPowerOn,
+        ),
+      ],
+    );
+  }
+
+  Widget _crispTitle(BuildContext context, String? line, Color dotColor) {
+    final scheme = Theme.of(context).colorScheme;
+    final subColor = switch (srv.conn) {
+      ServerConn.failed when _isBmcOff => scheme.outline,
+      ServerConn.failed =>
+        srv.needsInteractiveAuth ? StatePalette.warn : StatePalette.failed,
+      _ when stale != null => StatePalette.warn,
+      _ => scheme.outline,
+    };
     return LayoutBuilder(
       builder: (_, cons) => Row(
         children: [
-          // The name and its arrow take what is left after the line on the
-          // right, and no more: in a row a text is given its intrinsic width,
-          // so a long name never gets to elide — it pushes the row past the
-          // card instead.
+          if (selected case final sel?) ServerCardCheck(selected: sel),
+          Container(
+            width: ServerCardSizes.dot,
+            height: ServerCardSizes.dot,
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 8),
           Expanded(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (selected case final selected?)
-                  ServerCardCheck(selected: selected),
-                // Before the name, at the size of it: which distribution a
-                // machine runs is what a list of servers is scanned for, and
-                // it reads faster as a shape than as a word. The gap goes with
-                // it — marks switched off has to mean no pixels.
-                ...?switch (distIcon(srv.spi.id, size: 17)) {
-                  final mark? => [mark, const SizedBox(width: 7)],
-                  null => null,
-                },
-                Flexible(
-                  child: ServerNameHero(
-                    id: srv.spi.id,
-                    enabled: heroName,
-                    child: Text(
-                      srv.spi.name,
-                      style: const TextStyle(
-                        fontSize: ServerCardSizes.name,
-                        fontWeight: FontWeight.w500,
-                        height: 1.2,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
+            child: ServerNameHero(
+              id: srv.spi.id,
+              enabled: heroName,
+              child: Text(
+                srv.spi.name,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  height: 1.2,
                 ),
-                const Icon(Icons.chevron_right, size: 17, color: Colors.grey),
-              ],
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ),
-          if (line != null)
+          if (line != null && line.isNotEmpty) ...[
+            const SizedBox(width: 7),
             ConstrainedBox(
-              // Capped because it is the unbounded one now, and its length is
-              // not ours to choose: a long uptime, or whatever
-              // `server_card_top_right` prints.
               constraints: BoxConstraints(
                 maxWidth: cons.maxWidth.isFinite
-                    ? cons.maxWidth * 0.5
+                    ? cons.maxWidth * 0.45
                     : double.infinity,
               ),
               child: Text(
                 line,
-                style: const TextStyle(
-                  fontSize: 12,
+                style: TextStyle(
+                  fontSize: 11,
                   height: 1.2,
-                  color: Colors.grey,
+                  color: subColor,
                   fontFeatures: kTabularFigures,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-          const SizedBox(width: 7),
+          ],
+          const SizedBox(width: 5),
           ServerCardConnAction(
             srv: srv,
+            selected: selected,
             bmcPower: bmcPower,
             bmcPowering: bmcPowering,
             onBmcPowerOn: onBmcPowerOn,
@@ -179,12 +255,14 @@ class ServerCardConnAction extends ConsumerWidget {
   const ServerCardConnAction({
     super.key,
     required this.srv,
+    this.selected,
     this.bmcPower,
     this.bmcPowering = false,
     this.onBmcPowerOn,
   });
 
   final ServerState srv;
+  final bool? selected;
   final PowerState? bmcPower;
   final bool bmcPowering;
   final VoidCallback? onBmcPowerOn;
@@ -214,15 +292,15 @@ class ServerCardConnAction extends ConsumerWidget {
         onBmcPowerOn,
         l10n.bmcPowerOnAction,
       ),
-      // A certificate to review is answered here, where the card is: asking
-      // again is refused the same way.
       ServerConn.failed when srv.certRefusal != null => (
-        const Icon(Icons.verified_user_outlined, size: 19, color: StatePalette.warn),
+        const Icon(
+          Icons.verified_user_outlined,
+          size: 19,
+          color: StatePalette.warn,
+        ),
         () => unawaited(trustMonitorCert(context, ref, srv, srv.certRefusal!)),
         l10n.bmcCert,
       ),
-      // An expired SSH password cannot be changed over non-PTY exec: let the
-      // user explicitly open an interactive terminal to change it.
       ServerConn.failed when srv.needsPasswordChange => (
         const Icon(Icons.terminal, size: 19, color: StatePalette.warn),
         () {
@@ -238,8 +316,6 @@ class ServerCardConnAction extends ConsumerWidget {
           color: Colors.grey,
         ),
         () {
-          // The user asking again *is* the new information: without this the
-          // request is dropped by the backoff the previous failures installed.
           TryLimiter.reset(srv.spi.id);
           ref.read(serverConnectionsProvider).refresh(spi: srv.spi);
         },
@@ -262,11 +338,7 @@ class ServerCardConnAction extends ConsumerWidget {
       width: ServerCardSizes.action,
       child: Center(child: child),
     );
-    if (onTap == null) return wrapped;
-    // An icon alone, which a screen reader announced as a button with no
-    // name, on the one control that disconnects the server.
-    // A node of its own: the card around it is a button too, and would
-    // otherwise take the name.
+    if (onTap == null || selected != null) return wrapped;
     return Semantics(
       container: true,
       button: true,

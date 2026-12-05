@@ -1039,11 +1039,14 @@ fn e2e_unix_a_failed_command_speaks_in_its_own_segment() {
     // The wording is the shell's — dash says `not found`, bash with no PATH
     // says `No such file or directory` — so what is asserted is that the
     // segment is not empty and names the command that failed.
-    let sensors = map.get("sensors").map(String::as_str).unwrap_or_default();
-    assert!(sensors.contains("sensors"), "sensors: {sensors:?}");
+    let uptime = map.get("uptime").map(String::as_str).unwrap_or_default();
+    assert!(uptime.contains("uptime"), "uptime: {uptime:?}");
     // The complaint of the command before it stayed with the command before
     // it: this segment names one command and no other.
-    assert!(!sensors.contains("diskstats"), "sensors: {sensors:?}");
+    assert!(!uptime.contains("cpu") && !uptime.contains("awk"), "uptime: {uptime:?}");
+    // A command whose failure is routine is quiet about it.
+    let sensors = map.get("sensors").map(String::as_str).unwrap_or_default();
+    assert!(sensors.is_empty(), "sensors: {sensors:?}");
 
     // `grep` is quiet about a missing file, and the `uname -n` it falls back
     // to is what complains.

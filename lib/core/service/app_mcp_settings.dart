@@ -5,6 +5,7 @@ import 'package:server_box/data/model/app/keybinding.dart';
 import 'package:server_box/data/model/app/motion.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/app/tray.dart';
+import 'package:server_box/data/model/server/server_picker_sort.dart';
 import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/provider/app/keybindings.dart';
 import 'package:server_box/data/res/setting_range.dart';
@@ -90,10 +91,34 @@ Map<String, McpPreference> mcpPreferences(ProviderContainer container) {
     (v) => v is String ? TerminalThemeMode.fromStored(v) : null,
     encode: (m) => m.name,
   );
-  final paletteIds = [for (final p in TerminalPalettes.builtin) p.id];
-  string(s.termPaletteLightId, paletteIds);
-  string(s.termPaletteDarkId, paletteIds);
+  void paletteId(StorePropDefault<String> prop) => add(
+    prop,
+    {
+      'type': 'string',
+      'description':
+          'Built-in palette id (${TerminalPalettes.builtin.map((p) => p.id).join(', ')}) or any installed custom palette id.',
+    },
+    (v) => v is String &&
+            TerminalPalettes.installedOf(s).any((p) => p.id == v)
+        ? v
+        : null,
+  );
+  paletteId(s.termPaletteLightId);
+  paletteId(s.termPaletteDarkId);
   add(s.termFollowAppBg, {'type': 'boolean'}, (v) => v is bool ? v : null);
+  for (final prop in [s.sshPageSortBy, s.remoteDesktopSortBy]) {
+    add(
+      prop,
+      {
+        'type': 'string',
+        'enum': [for (final f in ServerPickerSortField.values) f.name],
+      },
+      (v) =>
+          v is String && ServerPickerSortField.values.any((f) => f.name == v)
+              ? v
+              : null,
+    );
+  }
 
   void bounded(StorePropDefault<double> prop, ({double min, double max}) r) =>
       add(
@@ -123,6 +148,8 @@ Map<String, McpPreference> mcpPreferences(ProviderContainer container) {
     '',
     ...AppLocalizations.supportedLocales.map((l) => l.code),
   ]);
+  string(s.statusLayoutStyle, const ['bento', 'crisp']);
+  string(s.serverGridMetric, const ['cpu', 'mem', 'disk', 'temp']);
   const timeout = SettingRange.timeout;
   add(s.timeout, {
     'type': 'integer',
