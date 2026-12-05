@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/file/backend/sftp_timeout.dart';
+import 'package:server_box/data/file/backend/sftp_timeout.dart';
 
 void main() {
   test('a resource that arrives after an SFTP timeout is cleaned up', () async {

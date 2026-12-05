@@ -3,8 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-import 'package:server_box/data/model/file/backend/local.dart';
-import 'package:server_box/data/model/file/copy_tree.dart';
+import 'package:server_box/data/file/backend/local.dart';
+import 'package:server_box/data/file/copy_tree.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 
 void main() {

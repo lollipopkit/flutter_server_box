@@ -5,10 +5,10 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
-import 'package:server_box/data/model/file/backend/scp_protocol.dart';
-import 'package:server_box/data/model/file/backend/sftp_escalation.dart';
-import 'package:server_box/data/model/file/backend/shell_file_ops.dart';
-import 'package:server_box/data/model/file/backend/transfer_timeout.dart';
+import 'package:server_box/data/file/backend/scp_protocol.dart';
+import 'package:server_box/data/file/backend/sftp_escalation.dart';
+import 'package:server_box/data/file/backend/shell_file_ops.dart';
+import 'package:server_box/data/file/backend/transfer_timeout.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/src/rust/api/files.dart' as files;
 
@@ -28,8 +28,9 @@ import 'package:server_box/src/rust/api/files.dart' as files;
 ///
 /// Wraps a client somebody else opened, like [SftpFileBackend], and for the
 /// same reason: who owns the SSH connection is not a question this answers.
-/// Unlike that one it holds no channel of its own — every operation opens one,
-/// uses it and closes it — so [close] has nothing to do.
+/// Every operation opens its own channel or shell session and closes it when
+/// done; [close] ends any tracked channels, sessions and active spools, and
+/// rejects subsequent calls.
 class ScpFileBackend implements FileBackend {
   ScpFileBackend(this._client, {this.escalation, this.timeout});
 
@@ -47,7 +48,7 @@ class ScpFileBackend implements FileBackend {
   ///
   /// Floored at 60s via [transferStreamTimeout] — same as SFTP — so a slow
   /// link is not mistaken for a stall. The method used to be duplicated
-  /// verbatim between the two backends; see [file_transfer_timeout.dart].
+  /// verbatim between the two backends; see `transfer_timeout.dart`.
   Duration? get _streamTimeout => transferStreamTimeout(timeout);
 
   /// The `scp` channels this backend has open right now.

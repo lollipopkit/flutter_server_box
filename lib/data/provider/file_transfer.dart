@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:server_box/data/model/file/transfer.dart';
-import 'package:server_box/data/model/file/transfer_status.dart';
+import 'package:server_box/data/file/transfer.dart';
+import 'package:server_box/data/file/transfer_status.dart';
 
 part 'file_transfer.freezed.dart';
 part 'file_transfer.g.dart';

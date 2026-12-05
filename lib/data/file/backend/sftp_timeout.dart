@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 
-import 'package:server_box/data/model/file/backend/transfer_timeout.dart';
+import 'package:server_box/data/file/backend/transfer_timeout.dart';
 
 Duration sftpOperationTimeout(int seconds) {
   return Duration(seconds: seconds <= 0 ? 5 : seconds);

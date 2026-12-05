@@ -33,8 +33,8 @@ enum SyncCategory {
   /// Benchmark results.
   benchmarks;
 
-  /// This device's switch; every one but [passphrases] is on until turned
-  /// off.
+  /// This device's switch; all default on. [passphrases] also requires
+  /// `rememberKeyPassphrase` to be enabled (see [group]).
   PrefPropDefault<bool> get pref => switch (this) {
     settings => PrefProps.syncAppSettings,
     ai => const PrefPropDefault('sync_ai', true, updateLastUpdateTsOnSetProp: false),
