@@ -184,6 +184,8 @@ Future<void> _initApp(ProviderContainer container) async {
   installStoreReload();
   installThemeBlobs();
   installAppRoutes();
+  // Registers the ServerLifecycle refresh handler so ServersNotifier mutations
+  // can trigger refreshes without depending on ServerConnections directly.
   container.read(serverConnectionsProvider);
 
   // Before anything that can fail, so that a failure during startup is at

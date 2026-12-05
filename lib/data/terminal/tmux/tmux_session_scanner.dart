@@ -7,6 +7,15 @@ import 'package:server_box/data/terminal/tmux/tmux_session_info.dart';
 import 'package:server_box/data/terminal/tmux/tmux_window_info.dart';
 import 'package:server_box/src/rust/api/tmux.dart' as ffi;
 
+/// The probe for tmux did not finish, so it says nothing about whether tmux
+/// is installed.
+final class TmuxProbeFailed implements Exception {
+  const TmuxProbeFailed();
+
+  @override
+  String toString() => 'TmuxProbeFailed: tmux lookup ended without a status';
+}
+
 /// Discovers tmux before the foreground control-mode client is attached.
 final class TmuxSessionScanner {
   final PersistentShell _shell;
@@ -20,10 +29,9 @@ final class TmuxSessionScanner {
       TmuxCommandBuilder.findTmux,
       timeout: const Duration(seconds: 5),
     );
-    return ffi.tmuxParseFind(
-      output: result.output,
-      succeeded: result.exitCode == 0,
-    );
+    final exitCode = result.exitCode;
+    if (exitCode == null) throw const TmuxProbeFailed();
+    return ffi.tmuxParseFind(output: result.output, succeeded: exitCode == 0);
   }
 
   Future<bool> _ensureTmuxResolved() async {
@@ -34,14 +42,9 @@ final class TmuxSessionScanner {
     return true;
   }
 
-  /// Locates tmux and caches its executable path when available.
-  Future<bool> isTmuxAvailable() async {
-    try {
-      return await _ensureTmuxResolved();
-    } catch (_) {
-      return false;
-    }
-  }
+  /// Locates tmux and caches its executable path when available. False only
+  /// when the probe found no tmux; a probe that failed throws.
+  Future<bool> isTmuxAvailable() => _ensureTmuxResolved();
 
   /// The tmux sessions on the remote server, or null when listing them failed.
   ///

@@ -35,14 +35,13 @@ import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/provider/virtual_keyboard.dart';
 import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/store/stores.dart';
-import 'package:server_box/data/terminal/persistent_shell.dart';
 import 'package:server_box/data/terminal/session_manager.dart';
 import 'package:server_box/data/terminal/terminal_a11y.dart';
+import 'package:server_box/data/terminal/terminal_reconnect_coordinator.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/data/terminal/terminal_status.dart';
 import 'package:server_box/data/terminal/terminal_status_alerts.dart';
-import 'package:server_box/data/terminal/tmux/tmux_export.dart';
 import 'package:server_box/data/terminal/tmux/tmux_ids.dart';
 import 'package:server_box/data/terminal/virtual_key_support.dart';
 import 'package:server_box/src/rust/api/files.dart';
@@ -96,6 +95,19 @@ const _kVirtKeyRowHeight = 37.0;
 /// And the dots under them, when there is more than one page of rows.
 const _kVirtKeyDotsHeight = 9.0;
 
+/// How this page owns its [TerminalSession] when disposing.
+enum _SessionOwnership {
+  /// Created by a standalone route: close the session on dispose.
+  owned,
+
+  /// Held by a tab, or handed on via [SSHPageState.handOff]: the holder
+  /// closes it, and may show it again on a page built later.
+  shared,
+
+  /// Handed back to [SshPageArgs.onLeave] on dispose, staying live.
+  leaveToHost,
+}
+
 class SSHPageState extends ConsumerState<SSHPage>
     with
         AutomaticKeepAliveClientMixin,
@@ -110,16 +122,43 @@ class SSHPageState extends ConsumerState<SSHPage>
         ..answersSudo = widget.args.initCmdSudo);
 
   late final TmuxPageController _tmuxPageController = TmuxPageController(
-    onPhaseChanged: (_) => redrawTmuxWindowBar(),
+    session: _sess,
+    isMounted: () => mounted,
+    onRedraw: redrawTmuxWindowBar,
+    bindForeground: _bindForegroundSession,
+    focusTerminal: () => _focusTerminal(keyboard: false),
+    onFallbackShellFailed: () {
+      _setConnectionStep(TerminalConnectionStep.shellFailed);
+      TermSessionManager.updateStatus(
+        _sessionId,
+        TermSessionStatus.disconnected,
+      );
+    },
+    pickSession: _pickTmuxSession,
+    showUnavailableToast: () => Toast.show(context.l10n.tmuxNotAvailable),
+    showErrorToast: Toast.error,
   );
 
-  TmuxControlClient? get _tmuxControl => _tmuxPageController.client;
-  String? get _tmuxCurrentSession => _tmuxPageController.currentSessionName;
-  int? get _tmuxCurrentWindow => _tmuxPageController.currentWindowIndex;
+  late final TerminalReconnectCoordinator _reconnectCoordinator =
+      TerminalReconnectCoordinator(
+        session: _sess,
+        isAdopted: _adopted,
+        connectBackend: _connectBackend,
+        reattachTmux: (name, {required isCurrent}) =>
+            _tmuxPageController.reattach(sessionName: name, isCurrent: isCurrent),
+        canReconnect: () => widget.args.canReconnect,
+        isOpeningTerminal: () => _openingTerminal,
+        isInitialConnectionReady: () =>
+            _adopted || _connectionStep == TerminalConnectionStep.ready,
+        isMoshFallbackAvailable: () => _moshFallbackAvailable,
+        confirmUserReconnect: _confirmUserReconnect,
+        onEvent: _handleReconnectEvent,
+      );
 
   /// Whether the session arrived already running, and so must not be started
-  /// a second time.
-  bool get _adopted => widget.args.session != null;
+  /// a second time. Fixed at creation: a rebuild handing in the session this
+  /// page made is not an adoption.
+  late final bool _adopted = widget.args.session != null;
 
   /// The terminal and the shell behind it, for whoever is showing them.
   ///
@@ -127,32 +166,24 @@ class SSHPageState extends ConsumerState<SSHPage>
   /// page stands its own view down — see [terminalShellProvider].
   TerminalSession get session => _sess;
 
-  /// Whether [handOff] gave the session away.
-  bool _handedOff = false;
+  late _SessionOwnership _ownership = widget.args.onLeave != null
+      ? _SessionOwnership.leaveToHost
+      : (widget.args.notFromTab && !_adopted)
+      ? _SessionOwnership.owned
+      : _SessionOwnership.shared;
 
   /// Gives this page's session to another page — the workspace, a terminal
   /// moved into it — still connected and still running. Called before this
   /// page is removed, which then leaves the session alone instead of tearing
   /// down its output, which the next page goes on reading.
   TerminalSession handOff() {
-    _handedOff = true;
+    _ownership = _SessionOwnership.shared;
     return _sess;
   }
 
   /// A tmux pane by its window and its own name, for a heading over what it
   /// reports. Null once the pane is not in the attached session.
-  String? tmuxPaneLabel(TmuxPaneId pane) {
-    final snapshot = _tmuxControl?.snapshot;
-    final windowId = snapshot?.paneWindows[pane];
-    if (snapshot == null || windowId == null) return null;
-    final window = snapshot.windows.where((w) => w.id == windowId).firstOrNull;
-    if (window == null) return null;
-    final label = '${window.index}:${window.name}';
-    final shown = window.panes.where((p) => p.id == pane).firstOrNull;
-    return shown == null || window.panes.length < 2
-        ? label
-        : '$label · ${shown.index}:${shown.displayName}';
-  }
+  String? tmuxPaneLabel(TmuxPaneId pane) => _sess.tmux.paneLabel(pane);
 
   /// Held from `initState` rather than read where it is used, because
   /// [dispose] is one of the places that uses it and `ref` is not usable by
@@ -249,22 +280,7 @@ class SSHPageState extends ConsumerState<SSHPage>
   /// notifier and `ref` is not usable once the state is going away. Captured
   /// while it still is — see [_attachAgentHost].
   VoidCallback? _releaseAgentHost;
-  Timer? _discontinuityTimer;
-  static const _connectionCheckInterval = Duration(seconds: 60);
-  static const _connectionCheckTimeout = Duration(seconds: 10);
-  static const _maxKeepAliveFailures = 3;
 
-  /// Between the tries of one check that cannot wait for the next interval —
-  /// see `_checkConnectionHealth`. Short enough that a genuinely dead session
-  /// is still reported within a few seconds of coming back.
-  static const _connectionCheckRetryDelay = Duration(seconds: 2);
-  int _missedKeepAliveCount = 0;
-  bool _isCheckingConnection = false;
-  bool _hasPendingImmediateCheck = false;
-  bool _reconnectCancelled = false;
-
-  /// The navigator holding the reconnecting dialog, while it is on screen.
-  ///
   /// What closes the reconnecting sheet, and only it: the sheet's own handle,
   /// because this page's context is not enough — the sheet outlives the page
   /// — and a pop takes whatever is on top, a sheet raised over it included.
@@ -272,21 +288,12 @@ class SSHPageState extends ConsumerState<SSHPage>
   /// Nulled by whoever closes it — the cancel button, the reconnect finishing,
   /// or [dispose] — so the other two do nothing.
   VoidCallback? _closeReconnecting;
-  bool _disconnectDialogOpen = false;
-  bool _reportedDisconnected = false;
-
-  /// Ended from outside the page (Stop All): not to come back as a reconnect.
-  bool _endRequested = false;
   VoidCallback? _visibilityListener;
   bool _isPickingSnippet = false;
   TerminalConnectionStep _connectionStep = TerminalConnectionStep.connecting;
   String? _connectionFailureDetail;
   bool _moshFallbackAvailable = false;
   bool _openingTerminal = false;
-
-  /// Whether the tmux key's switcher is running. Two overlapping ones would
-  /// each open a client, and the slower would replace the faster's foreground.
-  bool _switchingTmux = false;
   bool _retryInitialConnectionOnResume = false;
   bool _keyboardHandlerReady = false;
   bool _keyboardHandlerAttached = false;
@@ -332,12 +339,14 @@ class SSHPageState extends ConsumerState<SSHPage>
   /// tear-off is a new closure each time, which `removeListener` never finds.
   final _statusAlerts = TerminalStatusAlerts();
   late final VoidCallback _programStatusListener = _onProgramStatus;
+  late final void Function(ShellSession) _foregroundDoneHandler =
+      _onForegroundSessionDone;
   late final int _sessionStartMs = DateTime.now().millisecondsSinceEpoch;
 
   Future<void> pickSnippet() => _pickSnippet();
 
   /// Re-establishes the link of this terminal session.
-  Future<void> reconnect() => _reconnectUser();
+  Future<void> reconnect() => _reconnectCoordinator.reconnectUser();
 
   /// The output as plain text, for a screen reader or for selecting by line.
   void openTextView() => TerminalTextPage.route.go(context, _terminal);
@@ -392,9 +401,8 @@ class SSHPageState extends ConsumerState<SSHPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _unwatchProgramStatus();
-    // The floating window is a view onto this page's session, and once
-    // `_sess.dispose()` below has taken its output subscriptions away it is a
-    // terminal that has silently stopped answering. So it goes with the page.
+    // The floating window is a view onto this page's session, and draws it
+    // through this page. So it goes with the page.
     //
     // Scheduled rather than called: `dispose` runs inside the frame that is
     // unmounting this page, and Riverpod refuses a write from there — it
@@ -415,51 +423,22 @@ class SSHPageState extends ConsumerState<SSHPage>
       widget.args.visibleListenable?.removeListener(introListener);
     }
     _stopAiCommands();
-    unawaited(_tmuxPageController.dispose());
+    _tmuxPageController.detachFromPage();
     _terminalController.dispose();
     _terminalScroll.dispose();
     _virtKeyPage.dispose();
-    _discontinuityTimer?.cancel();
-    // The reconnect's own `finally` normally does this, but it only runs when
-    // the reconnect returns — and the thing it is waiting on is a connection
-    // to a host that is not answering. A dialog left on the root navigator by
-    // a page that no longer exists is one nothing else can close.
-    _reconnectCancelled = true;
+    _reconnectCoordinator.dispose();
     _dismissReconnectingDialog(deferred: true);
     if (session.onSwitched == _followBottom) session.onSwitched = null;
-    // A page opened on its own made its session, and nothing else can reach
-    // it once the page is gone: its shell goes with it, and so does its
-    // connection when the session opened that — a console's websocket, or an
-    // SSH client the status poller did not have. `close` leaves a borrowed
-    // connection alone.
-    //
-    // Otherwise not `close`: a tab's session may be handed on (the floating
-    // window), and one this page adopted belongs to whoever started it.
-    //
-    // Neither for a page with somewhere to leave its session: that session
-    // keeps running, and its output keeps landing in the terminal a later page
-    // will show.
-    final onLeave = widget.args.onLeave;
-    if (_handedOff) {
-      // Only this page's own handler: the page that took the session may
-      // already have installed one.
-      if (session.onForegroundDone == _onForegroundSessionDone) {
-        session.onForegroundDone = null;
-      }
-      if (session.onMoshWriteError == _onMoshWriteError) {
-        session.onMoshWriteError = null;
-      }
-    } else if (onLeave != null) {
-      // This page's own handler would run on a page that no longer exists.
-      session.onForegroundDone = null;
-      if (session.onMoshWriteError == _onMoshWriteError) {
-        session.onMoshWriteError = null;
-      }
-      WidgetsBinding.instance.addPostFrameCallback((_) => onLeave(session));
-    } else if (widget.args.notFromTab && !_adopted) {
-      _sess.close();
-    } else {
-      _sess.dispose();
+    switch (_ownership) {
+      case _SessionOwnership.shared:
+        _detachSessionCallbacks(session);
+      case _SessionOwnership.leaveToHost:
+        _detachSessionCallbacks(session);
+        final onLeave = widget.args.onLeave!;
+        WidgetsBinding.instance.addPostFrameCallback((_) => onLeave(session));
+      case _SessionOwnership.owned:
+        _sess.close();
     }
     _removeVisibilityListener();
     Stores.setting.virtualKeyRows.listenable().removeListener(
@@ -506,7 +485,7 @@ class SSHPageState extends ConsumerState<SSHPage>
       _handleVirtKeySettingsChanged,
     );
     _bindVisibilityListener();
-    _setupDiscontinuityTimer();
+    _reconnectCoordinator.startHealthTimer();
 
     // Adopt whatever the provider already has, so a server that is connected
     // for status does not connect a second time just to show a terminal. This
@@ -517,9 +496,11 @@ class SSHPageState extends ConsumerState<SSHPage>
         ? null
         : ref.readPresentServer(serverId);
     _sess.adopt(serverState?.client, granted: serverState?.agentAccess);
-    _sess.onForegroundDone = _onForegroundSessionDone;
+    _sess.onForegroundDone = _foregroundDoneHandler;
     _sess.onSwitched = _followBottom;
     _sess.onMoshWriteError = _onMoshWriteError;
+    // Attach tmux listener and close handler eagerly (important for adopted sessions).
+    _tmuxPageController;
 
     WakeLock.instance.terminalOpened();
 
@@ -563,10 +544,8 @@ class SSHPageState extends ConsumerState<SSHPage>
         // Next frame, not this one: the tab the user came back to is decided
         // by the state this frame is built from.
         WidgetsBinding.instance.addPostFrameCallback((_) => _focusTerminal());
-        unawaited(_checkConnectionHealth(immediate: true));
-        if (_discontinuityTimer == null || !_discontinuityTimer!.isActive) {
-          _setupDiscontinuityTimer();
-        }
+        unawaited(_reconnectCoordinator.checkConnectionHealth(immediate: true));
+        _reconnectCoordinator.ensureHealthTimerRunning();
         break;
       case AppLifecycleState.paused:
         if (!_isVisibleSessionPage) return;
@@ -879,14 +858,18 @@ class SSHPageState extends ConsumerState<SSHPage>
     return Column(
       children: [
         TmuxWindowBar(
-          client: _tmuxControl,
+          client: _tmuxPageController.client,
           status: _sess.status,
-          onSelectWindow: (window) => unawaited(_selectTmuxWindow(window.id)),
-          onSelectPane: (pane) => unawaited(_selectTmuxPane(pane.id)),
-          onNewWindow: _createTmuxWindow,
-          onCloseWindow: (window) => unawaited(_closeTmuxWindow(window.id)),
-          onClosePane: (pane) => unawaited(_closeTmuxPane(pane.id)),
-          onToggleZoom: _toggleTmuxZoom,
+          onSelectWindow: (window) =>
+              unawaited(_tmuxPageController.selectWindow(window.id)),
+          onSelectPane: (pane) =>
+              unawaited(_tmuxPageController.selectPane(pane.id)),
+          onNewWindow: _tmuxPageController.createWindow,
+          onCloseWindow: (window) =>
+              unawaited(_tmuxPageController.closeWindow(window.id)),
+          onClosePane: (pane) =>
+              unawaited(_tmuxPageController.closePane(pane.id)),
+          onToggleZoom: _tmuxPageController.toggleZoom,
         ),
         Expanded(child: terminalContent),
         // Under the terminal and above the keys, which are the `Scaffold`'s
@@ -1317,7 +1300,7 @@ class SSHPageState extends ConsumerState<SSHPage>
         if (_retryInitialConnectionOnResume && !_openingTerminal) {
           unawaited(_initTerminal());
         }
-        unawaited(_checkConnectionHealth(immediate: true));
+        unawaited(_reconnectCoordinator.checkConnectionHealth(immediate: true));
       } else {
         TermSessionManager.hideTerminal(_sessionId);
       }

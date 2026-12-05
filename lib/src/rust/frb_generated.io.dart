@@ -2112,6 +2112,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Refusal dco_decode_refusal(dynamic raw);
 
   @protected
+  RefusalCode dco_decode_refusal_code(dynamic raw);
+
+  @protected
   RemoteDesktopBridgeError dco_decode_remote_desktop_bridge_error(dynamic raw);
 
   @protected
@@ -4934,6 +4937,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Refusal sse_decode_refusal(SseDeserializer deserializer);
+
+  @protected
+  RefusalCode sse_decode_refusal_code(SseDeserializer deserializer);
 
   @protected
   RemoteDesktopBridgeError sse_decode_remote_desktop_bridge_error(
@@ -8466,6 +8472,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_refusal(Refusal self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_refusal_code(RefusalCode self, SseSerializer serializer);
 
   @protected
   void sse_encode_remote_desktop_bridge_error(

@@ -72,7 +72,31 @@ fn ensure_script_writes_and_rewrites() {
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o755);
     }
+    // Nothing written aside is left behind.
+    let names: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(names, ["status.sh"]);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[cfg(unix)]
+#[test]
+fn the_script_directory_is_private_or_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+
+    let fresh = root.path().join("fresh");
+    assert_eq!(private_dir(fresh.clone()).unwrap(), fresh);
+    assert_eq!(std::fs::metadata(&fresh).unwrap().permissions().mode() & 0o777, 0o700);
+    assert!(private_dir(fresh.clone()).is_ok());
+
+    let open = root.path().join("open");
+    std::fs::create_dir(&open).unwrap();
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap();
+    assert_eq!(private_dir(open).unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+
+    let link = root.path().join("link");
+    std::os::unix::fs::symlink(&fresh, &link).unwrap();
+    assert_eq!(private_dir(link).unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
 }
 
 #[test]

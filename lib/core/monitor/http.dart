@@ -29,8 +29,8 @@ import 'package:server_box/src/rust/api/protocol.dart';
 
 /// A [MonitorHttpClient] shared by every holder of a lease on the same
 /// credential: one sign-in, one connection pool. The status poll, the Monitor
-/// tab, web apps and file browsers each hold one; the client goes with the
-/// last [release].
+/// tab, settings, web apps, terminals and file browsers each hold one; the
+/// client goes with the last [release].
 final class MonitorClientLease {
   MonitorClientLease(MonitorHttpCredential monitor) : _shared = _SharedClient.acquire(monitor);
 
@@ -71,8 +71,10 @@ final class _SharedClient {
   }
 }
 
-/// Talks to one server's `monitor` HTTP API. Long-lived users share one
-/// through [MonitorClientLease]; a short task (a dialog, a sync) makes its own.
+/// Talks to one server's `monitor` HTTP API. Long-lived surfaces (status poll,
+/// Monitor tab, settings, terminals, web apps, file browsers, Agent tasks)
+/// share one through [MonitorClientLease]; a one-shot task (a sync, a sheet)
+/// makes its own.
 ///
 /// Holds the [MonitorHttpCredential] rather than the full
 /// `ServerConnectCredentialMonitorHttp`: nothing here needs the `Spi`, and a
@@ -425,13 +427,15 @@ class MonitorHttpClient {
     if (_token == null) {
       await _login();
     }
+    final used = _token;
     try {
       return await fn();
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) {
-        // Token expired/invalid: re-login once, then retry.
-        _token = null;
-        await _login();
+        // Token expired/invalid: re-login once if no other caller has already
+        // refreshed it, then retry.
+        if (identical(_token, used)) _token = null;
+        if (_token == null) await _login();
         try {
           return await fn();
         } on DioException catch (e2) {
@@ -597,13 +601,6 @@ class MonitorHttpClient {
   /// the only paths any other call here can succeed on, and a browser that does
   /// not know them can only start at `/` and be refused.
   Future<List<String>> fsRoots() {
-    return _fsRoots ??= _loadFsRoots().onError((Object e, StackTrace s) {
-      _fsRoots = null;
-      Error.throwWithStackTrace(e, s);
-    });
-  }
-
-  Future<List<String>> _loadFsRoots() {
     return _authed(() async {
       final resp = await _object('/api/v1/fs/roots');
       final roots = resp['roots'];
@@ -618,8 +615,6 @@ class MonitorHttpClient {
       return roots.whereType<String>().toList();
     });
   }
-
-  Future<List<String>>? _fsRoots;
 
   /// One directory, as the agent's `EntryView` describes it.
   Future<List<MonitorFsEntry>> fsList(String path) {
@@ -748,7 +743,7 @@ class MonitorHttpClient {
     });
   }
 
-  // -------------------------------------------------------------- backup
+  // ------------------------------------------------------------ web apps
   //
   // `/api/v1/stacks*`: the web apps the agent deployed, any account.
 
@@ -1103,10 +1098,16 @@ class MonitorHttpClient {
     });
   }
 
-  /// Answers what task [id] waits on: [action] with what it needs (`text`,
-  /// `index`, `password` and `remember`, `confirm`).
-  Future<void> agentAnswer(String id, Map<String, Object?> answer) => _authed(() async {
-    await _session().post<dynamic>('/api/v1/agent/flows/${Uri.encodeComponent(id)}/answer', data: answer);
+  /// Answers [pendingId] that task [id] waits on.
+  Future<void> agentAnswer(
+    String id,
+    String pendingId,
+    MonitorAgentAnswer answer,
+  ) => _authed(() async {
+    await _session().post<dynamic>(
+      '/api/v1/agent/flows/${Uri.encodeComponent(id)}/answer',
+      data: answer.toJson(pendingId),
+    );
   });
 
   Future<void> agentStop(String id) => _authed(() async {
@@ -1406,11 +1407,18 @@ class MonitorHttpClient {
             timeout ?? const Duration(seconds: 15),
             onTimeout: () => throw MonitorHttpErr(
               type: MonitorHttpErrType.net,
-              message: 'Timed out opening the monitor terminal',
+              message: 'Timed out opening the monitor $purpose',
             ),
           );
       } on HandshakeException catch (e) {
-        throw _certErr(e) ?? e;
+        throw _certErr(e) ??
+            MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e');
+      } on SocketException catch (e) {
+        throw MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e');
+      } on WebSocketException catch (e) {
+        throw MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e');
+      } on HttpException catch (e) {
+        throw MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e');
       }
       return socket;
     });

@@ -4,6 +4,13 @@ import 'package:flutter/widgets.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 
+/// Whether the app is in the foreground (or has no lifecycle state yet) and
+/// periodic polls should run.
+bool isAppForeground() {
+  final lifecycle = WidgetsBinding.instance.lifecycleState;
+  return lifecycle == null || lifecycle == AppLifecycleState.resumed;
+}
+
 /// One server's agent read on a timer while a provider is alive: the server's
 /// shared client ([MonitorClientLease]), one read at a time, none while the
 /// app is in the background, and an answer for a disposed provider dropped.
@@ -21,8 +28,7 @@ final class AgentPoll {
     scheduleMicrotask(() => unawaited(refresh()));
     _timer = Timer.periodic(every, (_) {
       // Polled for what is on screen; a resumed app is read again by then.
-      final lifecycle = WidgetsBinding.instance.lifecycleState;
-      if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
+      if (!isAppForeground()) return;
       // A tick with a read in flight has nothing to add to it.
       if (_reading == null) unawaited(refresh());
     });

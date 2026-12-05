@@ -24446,10 +24446,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return Refusal(
       status: dco_decode_u_16(arr[0]),
-      error: dco_decode_String(arr[1]),
+      error: dco_decode_refusal_code(arr[1]),
       device: dco_decode_opt_String(arr[2]),
       why: dco_decode_opt_String(arr[3]),
     );
+  }
+
+  @protected
+  RefusalCode dco_decode_refusal_code(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return RefusalCode.values[raw as int];
   }
 
   @protected
@@ -34748,7 +34754,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Refusal sse_decode_refusal(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_status = sse_decode_u_16(deserializer);
-    var var_error = sse_decode_String(deserializer);
+    var var_error = sse_decode_refusal_code(deserializer);
     var var_device = sse_decode_opt_String(deserializer);
     var var_why = sse_decode_opt_String(deserializer);
     return Refusal(
@@ -34757,6 +34763,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       device: var_device,
       why: var_why,
     );
+  }
+
+  @protected
+  RefusalCode sse_decode_refusal_code(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return RefusalCode.values[inner];
   }
 
   @protected
@@ -44700,9 +44713,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_refusal(Refusal self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_16(self.status, serializer);
-    sse_encode_String(self.error, serializer);
+    sse_encode_refusal_code(self.error, serializer);
     sse_encode_opt_String(self.device, serializer);
     sse_encode_opt_String(self.why, serializer);
+  }
+
+  @protected
+  void sse_encode_refusal_code(RefusalCode self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
   }
 
   @protected

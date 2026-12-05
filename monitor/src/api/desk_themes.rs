@@ -457,8 +457,7 @@ pub struct HttpFetch {
 
 impl Default for HttpFetch {
     fn default() -> Self {
-        // reqwest has no crypto provider of its own: see `monitoring::push`.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        crate::utils::http::install_crypto();
         Self {
             client: reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(15))

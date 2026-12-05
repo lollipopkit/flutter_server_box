@@ -157,12 +157,12 @@ class _RemoteTaskViewState extends State<RemoteTaskView> {
     }
   }
 
-  Future<void> _answer(Map<String, Object?> answer) async {
+  Future<void> _answer(MonitorAgentAnswer answer) async {
     final pending = _pending;
     final client = RemoteAgentTasks.client(_task.serverId);
     if (pending == null || client == null) return;
     await _guard(() async {
-      await client.agentAnswer(_task.flowId, {'id': pending.id, ...answer});
+      await client.agentAnswer(_task.flowId, pending.id, answer);
       if (mounted) setState(() => _pending = null);
     });
   }
@@ -341,7 +341,7 @@ class _PendingCard extends StatefulWidget {
   const _PendingCard({super.key, required this.pending, required this.onAnswer});
 
   final MonitorAgentPending pending;
-  final Future<void> Function(Map<String, Object?> answer) onAnswer;
+  final Future<void> Function(MonitorAgentAnswer answer) onAnswer;
 
   @override
   State<_PendingCard> createState() => _PendingCardState();
@@ -358,7 +358,7 @@ class _PendingCardState extends State<_PendingCard> {
     super.dispose();
   }
 
-  Future<void> _go(Map<String, Object?> answer) async {
+  Future<void> _go(MonitorAgentAnswer answer) async {
     if (_busy) return;
     setState(() => _busy = true);
     await widget.onAnswer(answer);
@@ -370,7 +370,7 @@ class _PendingCardState extends State<_PendingCard> {
     final p = widget.pending;
     final scheme = Theme.of(context).colorScheme;
     final mono = TextStyle(fontFamily: 'monospace', fontSize: 13, color: scheme.onSurface);
-    final cancel = TextButton(onPressed: _busy ? null : () => _go({'action': 'cancel'}), child: Text(libL10n.cancel));
+    final cancel = TextButton(onPressed: _busy ? null : () => _go(const MonitorAgentCancelAnswer()), child: Text(libL10n.cancel));
     final children = <Widget>[
       Text(p.title, style: const TextStyle(fontWeight: FontWeight.w600)),
       if (p.summary case final s? when s.isNotEmpty) Text(s),
@@ -387,10 +387,10 @@ class _PendingCardState extends State<_PendingCard> {
             spacing: 7,
             runSpacing: 7,
             children: [
-              FilledButton(onPressed: _busy ? null : () => _go({'action': 'run'}), child: Text(libL10n.run)),
+              FilledButton(onPressed: _busy ? null : () => _go(const MonitorAgentRunAnswer()), child: Text(libL10n.run)),
               if (p.allowRule != null)
                 OutlinedButton(
-                  onPressed: _busy ? null : () => _go({'action': 'always'}),
+                  onPressed: _busy ? null : () => _go(const MonitorAgentAlwaysAnswer()),
                   child: Text(context.l10n.agentRemoteAlways(p.allowRule!)),
                 ),
               cancel,
@@ -403,7 +403,7 @@ class _PendingCardState extends State<_PendingCard> {
           if (p.command case final c?) SelectableText(c, style: mono),
           for (final (i, a) in p.alternatives.indexed)
             OutlinedButton(
-              onPressed: _busy ? null : () => _go({'action': 'alternative', 'index': i}),
+              onPressed: _busy ? null : () => _go(MonitorAgentAlternativeAnswer(i)),
               child: Text(a, style: mono),
             ),
           TextField(
@@ -418,7 +418,7 @@ class _PendingCardState extends State<_PendingCard> {
                 style: FilledButton.styleFrom(backgroundColor: scheme.error, foregroundColor: scheme.onError),
                 onPressed: _busy || _typed.text.trim() != confirm
                     ? null
-                    : () => _go({'action': 'run', 'confirm': _typed.text.trim()}),
+                    : () => _go(MonitorAgentRunAnswer(confirm: _typed.text.trim())),
                 child: Text(context.l10n.agentRemoteRunAnyway),
               ),
               cancel,
@@ -438,7 +438,7 @@ class _PendingCardState extends State<_PendingCard> {
               errorText: p.error == 'wrongPassword' ? context.l10n.agentRemoteSudoWrong : null,
               isDense: true,
             ),
-            onSubmitted: (v) => v.isEmpty ? null : _go({'action': 'password', 'password': v, 'remember': _remember}),
+            onSubmitted: (v) => v.isEmpty ? null : _go(MonitorAgentPasswordAnswer(v, remember: _remember)),
           ),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
@@ -452,7 +452,7 @@ class _PendingCardState extends State<_PendingCard> {
               FilledButton(
                 onPressed: _busy
                     ? null
-                    : () => _typed.text.isEmpty ? null : _go({'action': 'password', 'password': _typed.text, 'remember': _remember}),
+                    : () => _typed.text.isEmpty ? null : _go(MonitorAgentPasswordAnswer(_typed.text, remember: _remember)),
                 child: Text(libL10n.ok),
               ),
               cancel,
@@ -463,7 +463,7 @@ class _PendingCardState extends State<_PendingCard> {
         children.addAll([
           for (final (i, o) in p.options.indexed)
             OutlinedButton(
-              onPressed: _busy ? null : () => _go({'action': 'pick', 'index': i}),
+              onPressed: _busy ? null : () => _go(MonitorAgentPickAnswer(i)),
               child: Text(o.hint == null ? o.label : '${o.label} — ${o.hint}'),
             ),
           // Anything else is a reply, typed below.

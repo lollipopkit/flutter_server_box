@@ -6,7 +6,7 @@
 
 - `MonitorSettingsView` is a widget with a `MonitorSettingsController` rather than a page that owns its own bar: the view's `_saving`/`_settingsDirty`/`_pushDirty` are setters so that a dozen assignments scattered across the form all reach the bar. One host left does not make the seam wrong.
 - **Which servers get it is asked of `spi.monitorHttp`, never of `ServerCapabilities`.** A both-transports server answers capability questions as the union of SSH and the agent, so a capability check would put the button on SSH-only servers.
-- It owns its own `MonitorHttpClient` and disposes it, rather than borrowing `ServerNotifier`'s: what it edits is the agent's own configuration, and `ServerConnectCredential.fromSpi` may answer SSH.
+- It leases a shared `MonitorHttpClient` via `MonitorClientLease` rather than borrowing `ServerNotifier`'s: what it edits is the agent's own configuration, and `ServerConnectCredential.fromSpi` may answer SSH.
 
 **The form is four groups in a `PageColumns` grid, and each collection is a page of its own.** `view.dart` holds the form, `lists.dart` the three list editors, `widgets.dart` (`MonitorUi`) what both draw, `push_edit.dart` one channel.
 

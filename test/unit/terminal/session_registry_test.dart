@@ -33,6 +33,17 @@ void main() {
     expect(registry.updateStatus('missing', TermSessionStatus.connected), isFalse);
   });
 
+  test('an edit that keeps the id updates the label', () {
+    final before = registry.entries['a']!.info;
+    expect(
+      registry.updateStatus('a', before.status, title: before.title, subtitle: before.subtitle),
+      isFalse,
+    );
+    expect(registry.updateStatus('a', before.status, subtitle: 'root@10.0.0.9:22'), isTrue);
+    expect(registry.entries['a']!.info.subtitle, 'root@10.0.0.9:22');
+    expect(registry.entries['a']!.info.title, before.title);
+  });
+
   test('the most urgent program is the lowest state, among those with words', () {
     expect(registry.mostUrgentProgram, isNull);
     registry

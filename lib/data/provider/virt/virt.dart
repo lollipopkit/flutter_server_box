@@ -21,6 +21,7 @@ import 'package:server_box/data/model/virt/virt_detail.dart';
 import 'package:server_box/data/model/virt/virt_hardware.dart';
 import 'package:server_box/data/model/virt/virt_manage.dart';
 import 'package:server_box/data/model/virt/virt_resources.dart';
+import 'package:server_box/data/provider/server/agent_poll.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/virt/backend.dart';
@@ -591,6 +592,7 @@ class VirtHostNotifier extends _$VirtHostNotifier {
   /// while the error waits for the user.
   Future<void> refresh({bool auto = false}) async {
     if (!ref.mounted) return;
+    if (auto && !isAppForeground()) return;
     if (_refreshing) {
       if (auto) return;
       _again = true;

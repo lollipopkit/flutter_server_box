@@ -6,6 +6,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/extension/bmc.dart';
 import 'package:server_box/data/provider/bmc/endpoint.dart';
+import 'package:server_box/data/provider/server/agent_poll.dart';
 import 'package:server_box/src/rust/api/bmc.dart';
 
 part 'bmc.freezed.dart';
@@ -205,7 +206,10 @@ class BmcNotifier extends _$BmcNotifier {
         unawaited(refresh());
       }),
     );
-    _timer = Timer.periodic(_pollInterval, (_) => unawaited(refresh()));
+    _timer = Timer.periodic(_pollInterval, (_) {
+      if (!isAppForeground()) return;
+      unawaited(refresh());
+    });
 
     return BmcState(isBusy: true, isPowering: _powering);
   }

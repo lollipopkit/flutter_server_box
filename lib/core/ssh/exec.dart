@@ -7,7 +7,6 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:server_box/core/ssh/decoder.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/src/rust/api/exec_session.dart' as es;
-import 'package:server_box/src/rust/api/script.dart' as script_ffi;
 
 typedef SshExecCollectedOutput = ({
   String stdout,
@@ -292,16 +291,6 @@ class SshExec implements CommandByteExec {
     // The login shell could not run the wrapper, and so ran none of the
     // command: run it as it is, stopped by the signal alone.
     return (await exec(command)).result;
-  }
-
-  /// Runs [script] on stdin via `cat | sh` and checks whether sudo rejected
-  /// the password carried inside it.
-  Future<SudoExecResult> runSudo(String script) async {
-    final result = await run(script, entry: 'cat | sh');
-    return SudoExecResult(
-      result,
-      rejected: script_ffi.sudoPasswordRejected(stderr: result.stderr),
-    );
   }
 
   Future<_Run> _exec(
