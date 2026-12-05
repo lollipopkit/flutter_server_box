@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -175,11 +177,18 @@ final class StatusElementFlight {
     if (opening) {
       _fromRect = _measure(overlay, cardKey, detail: false);
       _toRect = null;
-      if (_fromRect == null) return null;
+      if (_fromRect == null || !_isVisibleInHost(context, overlay, _fromRect!)) {
+        return null;
+      }
     } else {
       _toRect = _measure(overlay, cardKey, detail: true);
       _fromRect = _measure(overlay, cardKey, detail: false);
-      if (_toRect == null) return null;
+      if (_toRect == null || !_isVisibleInHost(context, overlay, _toRect!)) {
+        return null;
+      }
+      if (_fromRect != null && !_isVisibleInHost(context, overlay, _fromRect!)) {
+        return null;
+      }
     }
 
     final gen = ++_gen;
@@ -269,7 +278,7 @@ final class StatusElementFlight {
       final target = opening
           ? (_toRect ?? _measure(activeOverlay, cardKey, detail: true))
           : (_fromRect ?? _measure(activeOverlay, cardKey, detail: false));
-      if (target == null) {
+      if (target == null || !_isVisibleInHost(context, activeOverlay, target)) {
         end(gen);
         return;
       }
@@ -281,6 +290,20 @@ final class StatusElementFlight {
       entry.markNeedsBuild();
     });
     return gen;
+  }
+
+  bool _isVisibleInHost(
+    BuildContext hostContext,
+    OverlayState overlay,
+    Rect rect,
+  ) {
+    if (rect.isEmpty) return false;
+    final hostRect = rectInOverlay(hostContext, overlay);
+    if (hostRect == null || hostRect.isEmpty) return true;
+    // Skip flights whose endpoint has been scrolled above the app bar or below
+    // the viewport so the overlay never flies across chrome outside the pane.
+    final clipped = rect.intersect(hostRect);
+    return clipped.width > 1 && clipped.height >= math.min(rect.height * 0.4, 20);
   }
 
   /// Ends the active flight (or only the flight matching [gen] if provided).

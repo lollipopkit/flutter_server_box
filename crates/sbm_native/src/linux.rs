@@ -416,6 +416,13 @@ fn df() -> String {
 /// `device_tree` is the same output parsed into the device tree.
 pub fn sample(block_devices: &str, device_tree: &[BlockDevice]) -> ServerStatus {
     let mem_raw = read("/proc/meminfo");
+    let cpuinfo_raw = read("/proc/cpuinfo");
+    let freq_raw = read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq");
+    let cpu_freq_input = if freq_raw.trim().is_empty() {
+        cpuinfo_raw.clone()
+    } else {
+        format!("{cpuinfo_raw}\n{}\n{freq_raw}", common::FREQ_MARKER)
+    };
     let (temp_types, temp_values) = thermal_zones();
     let disks: Vec<Disk> = linux::parse_disk(&format!(
         "{block_devices}\n{}\n{}",
@@ -424,22 +431,49 @@ pub fn sample(block_devices: &str, device_tree: &[BlockDevice]) -> ServerStatus 
     ));
     // Read once: three fields come out of the same block.
     let os_release = os_release_block();
+    let uptime_raw = run("uptime", &[]);
+    let load_avg = common::parse_load_avg(&read("/proc/loadavg"))
+        .or_else(|| common::parse_load_avg(&uptime_raw));
+    let kernel = common::parse_hostname(&read("/proc/sys/kernel/osrelease"));
+    let arch = Some(sysinfo::System::cpu_arch());
+    let tcp_states =
+        common::parse_proc_net_tcp_states(&read("/proc/net/tcp"), &read("/proc/net/tcp6"));
+    let mut iface_speeds = Vec::new();
+    if let Ok(entries) = std::fs::read_dir("/sys/class/net") {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if let Ok(raw) = std::fs::read_to_string(entry.path().join("speed"))
+                && let Ok(mbps) = raw.trim().parse::<u64>()
+                && mbps > 0
+                && mbps <= 1_000_000
+            {
+                iface_speeds.push((name, mbps));
+            }
+        }
+        iface_speeds.sort_by(|a, b| a.0.cmp(&b.0));
+    }
 
     ServerStatus {
         cpu: linux::parse_cpu(&read("/proc/stat")),
-        cpu_brand: linux::parse_cpu_brand(&read("/proc/cpuinfo")),
+        cpu_brand: linux::parse_cpu_brand(&cpuinfo_raw),
+        cpu_freq_mhz: linux::parse_cpu_freq_mhz(&cpu_freq_input),
         mem: linux::parse_mem(&mem_raw),
         swap: linux::parse_swap(&mem_raw),
         swap_areas: linux::parse_proc_swaps(&read("/proc/swaps")),
         disks,
         block_devices: device_tree.to_vec(),
         net: linux::parse_net(&read("/proc/net/dev")),
+        iface_speeds,
         temps: linux::parse_temps(&temp_types, &temp_values, 1000.0),
         conn: linux::parse_conn(&read("/proc/net/snmp")),
-        uptime: common::parse_uptime(&run("uptime", &[])),
+        tcp_states,
+        uptime: common::parse_uptime(&uptime_raw),
+        load_avg,
         sys: common::parse_sys_version(&os_release),
         os_id: common::parse_os_id(&os_release),
         os_id_like: common::parse_os_id_like(&os_release),
+        kernel,
+        arch,
         // As the status script: the file, else the kernel's name, which is
         // what OpenWrt and others without the file have.
         host: common::parse_hostname(&read("/etc/hostname"))

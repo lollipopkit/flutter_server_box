@@ -13,6 +13,7 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
 import 'package:server_box/core/utils/tag_group.dart';
 import 'package:server_box/data/model/app/keybinding.dart';
+import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/app/tag_entry.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
@@ -40,6 +41,7 @@ import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/provider/uptimer/detail.dart';
 import 'package:server_box/data/provider/uptimer/selection.dart';
 import 'package:server_box/data/provider/uptimer/uptimer.dart';
+import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/bmc.dart';
 import 'package:server_box/view/page/bmc/card.dart';
@@ -52,11 +54,16 @@ import 'package:server_box/view/page/server/add_menu.dart';
 import 'package:server_box/view/page/server/card/actions.dart';
 import 'package:server_box/view/page/server/card/card.dart';
 import 'package:server_box/view/page/server/card/density.dart';
+import 'package:server_box/view/page/server/card/focus.dart';
 import 'package:server_box/view/page/server/card/notices.dart';
 import 'package:server_box/view/page/server/card/sizes.dart';
+import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/card/swap.dart';
 import 'package:server_box/view/page/server/card/switcher.dart';
+import 'package:server_box/view/page/server/chart.dart';
 import 'package:server_box/view/page/server/detail/bar_actions.dart';
+import 'package:server_box/view/page/server/detail/detail_parts.dart';
+import 'package:server_box/view/page/server/detail/metric_model.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/server/full_screen.dart';
@@ -74,6 +81,7 @@ import 'package:server_box/view/page/uptimer/card.dart';
 import 'package:server_box/view/page/uptimer/common.dart';
 import 'package:server_box/view/page/uptimer/detail.dart';
 import 'package:server_box/view/page/uptimer/edit.dart';
+import 'package:server_box/view/widget/dist_icon.dart';
 import 'package:server_box/view/widget/pane_settings.dart';
 import 'package:server_box/view/widget/server_sort_rows.dart';
 import 'package:server_box/view/widget/tag_manager_sheet.dart';
@@ -102,20 +110,6 @@ class ServerPage extends ConsumerStatefulWidget {
 /// width reads as one thing moving rather than as the page being replaced,
 /// short enough that opening a server is not something to wait for.
 const _kOpenDuration = Duration(milliseconds: 350);
-
-/// How long the detail's own chrome takes to arrive or go.
-///
-/// Shorter than the card's movement and out of phase with it — see
-/// [_ServerPageState._detailShowing].
-const _kChromeDuration = Durations.short4;
-
-/// How quickly the cards that are not being opened get out of the way.
-///
-/// Over inside the movement's first third, because the page's own facts are
-/// coming in over the same ground: two half-transparent layouts on top of each
-/// other is a wash, and the cards are the half nobody is looking at. Their
-/// slots are held for them either way — what this is is only the paint.
-const _kOthersGone = Interval(0, 0.35, curve: Curves.easeOutCubic);
 
 /// How long the list takes to become the globe, and back.
 ///
@@ -300,6 +294,11 @@ class _ServerPageState extends ConsumerState<ServerPage>
     _sortVersion.notify();
   }
 
+  void _layoutStyleListener() {
+    _invalidateCardHeights();
+    _sortVersion.notify();
+  }
+
   /// Builds the grid again when "UI Fold" is switched.
   ///
   /// What a card nobody has touched rests at is that setting's answer — see
@@ -400,16 +399,8 @@ class _ServerPageState extends ConsumerState<ServerPage>
     reverseCurve: Curves.easeInOutCubic,
   );
 
-  /// How visible a card that is not the one being opened is.
-  ///
-  /// Derived once rather than read per frame, so the cards it applies to are
-  /// the same widgets on every frame of the movement and are not rebuilt.
-  late final Animation<double> _othersOpacity = _open.drive(
-    Tween(begin: 1.0, end: 0.0).chain(CurveTween(curve: _kOthersGone)),
-  );
-
-  /// Crossfade curves for non-morphing resource cards (BMC, Uptimer), derived
-  /// once so [FadeTransition] composites on the GPU with zero widget rebuilds.
+  /// Crossfade curves for card↔detail transitions, derived once so
+  /// [FadeTransition] composites on the GPU with zero widget rebuilds.
   late final Animation<double> _cardsFadeOut = _open.drive(
     Tween(begin: 1.0, end: 0.0).chain(
       CurveTween(curve: const Interval(0.0, 0.45, curve: Curves.easeOut)),
@@ -459,11 +450,13 @@ class _ServerPageState extends ConsumerState<ServerPage>
   /// resizing reads as two things happening rather than one.
   bool _detailShowing = false;
 
-  /// Holds the gap between the chrome going and the card starting back.
-  Timer? _closeTimer;
-
   /// Invalidates pending close callbacks if another item is opened first.
   int _closeSeq = 0;
+
+  /// True between `_closeDetail()` requesting a post-frame reverse and the
+  /// callback executing, preventing duplicate Esc/back presses from cancelling
+  /// the pending reverse flight.
+  bool _closingPending = false;
 
   /// ID of the server whose context menu is open.
   ///
@@ -504,6 +497,68 @@ class _ServerPageState extends ConsumerState<ServerPage>
         _heroDensity ??
         _resolvedDensity(ServerDensityPref.of(_tag.value), _lastFiltered);
     return switch (item) {
+      ServerCardItem(:final id) when density == ServerListDensity.cards => () {
+        final srv = ref.read(serverProvider(id));
+        if (!serverCardHasBody(srv)) return null;
+        final readings = serverCardReadings(srv);
+        final promoted = _promotedOf(id);
+        final focus =
+            readings.all.firstWhereOrNull((m) => m.kind == promoted) ??
+            readings.all.firstOrNull;
+        if (focus == null ||
+            !focus.samples.any((v) => v != null && v.isFinite)) {
+          return null;
+        }
+        final stale = serverCardStaleSince(srv) != null;
+        final isCrisp = StatusLayoutPref.current == StatusLayoutStyle.crisp;
+        final outerWidth =
+            _lastGridViewport?.width ?? MediaQuery.sizeOf(context).width;
+        final roomForTwo = outerWidth >= AdaptivePanes.kSplitWidth;
+        final paneWidth = Stores.setting.paneListWidth.fetch();
+        final collapsed = Stores.setting.paneListCollapsed.fetch();
+        final maxList = (outerWidth / 2).clamp(160.0, 520.0);
+        final inset = roomForTwo && !collapsed
+            ? paneWidth.clamp(160.0, maxList) + PaneDivider.hitWidth
+            : 0.0;
+        final expectedDetailW = (outerWidth - inset)
+            .clamp(math.min(280.0, outerWidth), outerWidth)
+            .toDouble();
+        final wideDetail = expectedDetailW >= ServerCardSizes.columnsWidth;
+        final detailChartH = wideDetail
+            ? ServerCardSizes.openChart
+            : ServerCardSizes.openChartNarrow;
+        final contentW = math.min(expectedDetailW - 26, 1120.0);
+        final arrivingW = isCrisp
+            ? contentW.clamp(240.0, 1080.0)
+            : (wideDetail ? contentW * 16 / 26 : contentW).clamp(240.0, 680.0);
+        return _elementFlight.start(
+          context: context,
+          cardKey: item.cardKey,
+          opening: opening,
+          departing: MetricChart(
+            ServerCardFocus.chartSpec(
+              focus,
+              stale: stale,
+              height: ServerCardSizes.chart,
+              axis: 0,
+              areaFill: !isCrisp,
+              showEndDot: isCrisp,
+            ),
+          ),
+          arriving: MetricChart(
+            ServerCardFocus.chartSpec(
+              focus,
+              stale: stale,
+              height: detailChartH,
+              axis: 1,
+              areaFill: !isCrisp,
+              showEndDot: isCrisp,
+            ),
+          ),
+          arrivingSize: Size(arrivingW, detailChartH),
+          fit: BoxFit.fill,
+        );
+      }(),
       ServerCardItem() => null,
       UptimerCardItem(:final monitor) when monitor.heartbeats.isNotEmpty => () {
         final spec = UptimerCard.stripSpecFor(density);
@@ -595,7 +650,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
     _heroId = item.cardKey;
     StatusSelection.selectItem(ref, item);
     _closeSeq++;
-    _closeTimer?.cancel();
+    _closingPending = false;
     if (_openCtrl.isCompleted && !_detailShowing) {
       setState(() => _detailShowing = true);
     }
@@ -608,20 +663,13 @@ class _ServerPageState extends ConsumerState<ServerPage>
     if (flightGen != null) {
       future.whenCompleteOrCancel(() => _elementFlight.end(flightGen));
     }
-    if (item is ServerCardItem &&
-        _scrollController.hasClients &&
-        _scrollController.offset > 0) {
-      _scrollController.animateTo(
-        0,
-        duration: _openCtrl.duration ?? _kOpenDuration,
-        curve: Curves.easeInOutCubic,
-      );
-    }
   }
 
-  /// Puts the page back to the grid, chrome first for Server cards and
-  /// immediately for non-morphing cards or interrupted opens.
+  /// Puts the page back to the grid with a shared-element reverse flight.
   void _closeDetail() {
+    if (_closingPending || _openCtrl.status == AnimationStatus.reverse) {
+      return;
+    }
     if (_currentOpenKey() == null && _openCtrl.isDismissed) {
       return;
     }
@@ -630,18 +678,12 @@ class _ServerPageState extends ConsumerState<ServerPage>
         ? null
         : _lastFiltered.firstWhereOrNull((i) => i.cardKey == closingKey);
     final wasDetailShowing = _detailShowing;
-    final wasWaitingChrome = _closeTimer?.isActive ?? false;
-    // If a Server detail is already waiting out its chrome-exit timer, let the
-    // scheduled reverse finish on time instead of resetting or bypassing it.
-    if (closingItem is ServerCardItem && wasWaitingChrome) {
-      return;
-    }
     if (_detailShowing) setState(() => _detailShowing = false);
     _openCtrl.duration = context.motion(_kOpenDuration);
-    _closeTimer?.cancel();
     final seq = ++_closeSeq;
 
     void reverseNow() {
+      _closingPending = false;
       if (!mounted || seq != _closeSeq) return;
       final latestItem = closingKey == null
           ? null
@@ -657,16 +699,11 @@ class _ServerPageState extends ConsumerState<ServerPage>
       }
     }
 
-    // Server detail waits for its chrome to leave before shrinking back.
-    if (closingItem is ServerCardItem && wasDetailShowing) {
-      _closeTimer = Timer(context.motion(_kChromeDuration), reverseNow);
-      return;
-    }
-
-    // For BMC/Uptimer, wait one frame only if the grid was unmounted while
-    // `_detailShowing` was true so the card's [FlightAnchor] mounts first;
+    // Wait one frame if the grid was unmounted while `_detailShowing` was true
+    // so the card's [FlightAnchor] mounts before measuring the reverse target;
     // when interrupting an in-flight open, reverse immediately.
     if (wasDetailShowing) {
+      _closingPending = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => reverseNow());
     } else {
       reverseNow();
@@ -680,7 +717,6 @@ class _ServerPageState extends ConsumerState<ServerPage>
       if (!mounted || _heroId == null) return;
       if (_lastFiltered.any((i) => i.cardKey == _heroId)) return;
       _closeSeq++;
-      _closeTimer?.cancel();
       _elementFlight.end();
       _openCtrl.value = 0;
       setState(() {
@@ -694,7 +730,6 @@ class _ServerPageState extends ConsumerState<ServerPage>
   @override
   void dispose() {
     _elementFlight.dispose();
-    _closeTimer?.cancel();
     _cardHeightCommitTimer?.cancel();
     _funcBarVisible.dispose();
     _keys.dispose();
@@ -710,6 +745,15 @@ class _ServerPageState extends ConsumerState<ServerPage>
       _uiFoldListener,
     );
     Stores.setting.serverListGroup.listenable().removeListener(
+      _sortVersion.notify,
+    );
+    Stores.setting.statusLayoutStyle.listenable().removeListener(
+      _layoutStyleListener,
+    );
+    Stores.setting.serverGridMetric.listenable().removeListener(
+      _sortVersion.notify,
+    );
+    Stores.setting.serverCardMetric.listenable().removeListener(
       _sortVersion.notify,
     );
     _sortVersion.dispose();
@@ -763,6 +807,15 @@ class _ServerPageState extends ConsumerState<ServerPage>
     Stores.setting.globeEnabled.listenable().addListener(_globeEnabledListener);
     Stores.setting.collapseUIDefault.listenable().addListener(_uiFoldListener);
     Stores.setting.serverListGroup.listenable().addListener(
+      _sortVersion.notify,
+    );
+    Stores.setting.statusLayoutStyle.listenable().addListener(
+      _layoutStyleListener,
+    );
+    Stores.setting.serverGridMetric.listenable().addListener(
+      _sortVersion.notify,
+    );
+    Stores.setting.serverCardMetric.listenable().addListener(
       _sortVersion.notify,
     );
     Stores.setting.fullScreenJitter.listenable().addListener(_burnInListener);

@@ -46,22 +46,79 @@ const kFuncBarSideRoom = 100.0;
 /// plus the buttons' own inset and the row's, and a little over.
 const kFuncBarHeight = 56.0;
 
+/// Height of the pinned horizontal quick-action strip used below the wide
+/// detail top bar.
+const kTopFuncStripHeight = 46.0;
+
+/// Actual rendered height of [ServerFuncBar] when `topStrip` is true, scaled
+/// with the active text scale so scroll content and progress indicators never
+/// hide behind it.
+double topFuncStripHeightOf(BuildContext context) =>
+    kTopFuncStripHeight +
+    math.max(0.0, (MediaQuery.textScalerOf(context).scale(12) - 12) * 1.4);
+
 /// What a page keeps clear below its last card, so the bar is never over
 /// something that cannot be scrolled out from under it.
 const kFuncBarInset = kFuncBarHeight + 26;
 
-/// The row of things that can be done to a server, floating over its page.
+/// The row of things that can be done to a server, either as a floating bottom
+/// pill (narrow/standalone routes) or a pinned horizontal pill strip (wide
+/// split detail).
 ///
 /// Takes the entries rather than working them out, so that what is drawn is
 /// the same list the page decided there was room for.
 class ServerFuncBar extends StatelessWidget {
-  const ServerFuncBar({super.key, required this.spi, required this.btns});
+  const ServerFuncBar({
+    super.key,
+    required this.spi,
+    required this.btns,
+    this.topStrip = false,
+    this.trailing,
+  });
 
   final Spi spi;
   final List<ServerFuncEntry> btns;
+  final bool topStrip;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
+    if (topStrip) {
+      final scheme = Theme.of(context).colorScheme;
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: Theme.of(context).scaffoldBackgroundColor,
+          border: Border(
+            bottom: BorderSide(
+              color: scheme.outlineVariant.withValues(alpha: 0.3),
+              width: 0.8,
+            ),
+          ),
+        ),
+        child: SizedBox(
+          height: topFuncStripHeightOf(context),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 13),
+            child: Row(
+              children: [
+                Expanded(
+                  child: ServerFuncBtns(
+                    spi: spi,
+                    btns: btns,
+                    topStrip: true,
+                  ),
+                ),
+                if (trailing case final tail?) ...[
+                  const SizedBox(width: 10),
+                  tail,
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return LayoutBuilder(
       builder: (_, cons) => Center(
         child: Padding(
@@ -90,7 +147,12 @@ class ServerFuncBar extends StatelessWidget {
               borderRadius: BorderRadius.circular(19),
               clipBehavior: Clip.antiAlias,
               child: SizedBox(
-                height: kFuncBarHeight,
+                height:
+                    kFuncBarHeight +
+                    math.max(
+                      0.0,
+                      (MediaQuery.textScalerOf(context).scale(11) - 11) * 1.6,
+                    ),
                 child: ServerFuncBtns(spi: spi, btns: btns),
               ),
             ),
@@ -112,7 +174,12 @@ class ServerFuncBar extends StatelessWidget {
 /// from the middle of it. Redrawn instead, the whole row said every button had
 /// changed when one had.
 class ServerFuncBtns extends StatefulWidget {
-  const ServerFuncBtns({super.key, required this.spi, required this.btns});
+  const ServerFuncBtns({
+    super.key,
+    required this.spi,
+    required this.btns,
+    this.topStrip = false,
+  });
 
   final Spi spi;
 
@@ -124,6 +191,10 @@ class ServerFuncBtns extends StatefulWidget {
   /// for it. Answering that question twice is how the two answers came to
   /// disagree.
   final List<ServerFuncEntry> btns;
+
+  /// Renders horizontal bordered pills (`[icon label]`) instead of stacked
+  /// icon-over-label tiles.
+  final bool topStrip;
 
   @override
   State<ServerFuncBtns> createState() => _ServerFuncBtnsState();
@@ -279,20 +350,29 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
     // Faded at whichever end it is scrolling past, the way the settings tabs
     // are: a button cut in half by the bar's edge reads as the last one, and
     // this row is the only way to reach half of what a server can do.
+    final primaryBtn = widget.topStrip
+        ? _slots
+              .firstWhereOrNull((s) => !s.leaving && s.entry.available)
+              ?.btn
+        : null;
+    final gap = widget.topStrip ? 7.0 : _kGap;
+
     return EdgeFadeScroll(
       builder: (context, controller) => ListView(
         controller: controller,
         scrollDirection: Axis.horizontal,
-        shrinkWrap: true,
+        shrinkWrap: !widget.topStrip,
         // Each slot carries the gap after it, so the gap closes with the slot
         // rather than being left behind as a hole. That is one gap too many at
         // the end, taken back off the right inset.
-        padding: const EdgeInsets.fromLTRB(
-          _kPad,
-          _kVPadTop,
-          _kPad - _kGap,
-          _kVPadBottom,
-        ),
+        padding: widget.topStrip
+            ? const EdgeInsets.symmetric(vertical: 7)
+            : const EdgeInsets.fromLTRB(
+                _kPad,
+                _kVPadTop,
+                _kPad - _kGap,
+                _kVPadBottom,
+              ),
         children: [
           for (final slot in _slots)
             SizeTransition(
@@ -305,10 +385,14 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
               child: FadeTransition(
                 opacity: slot.curve,
                 child: Padding(
-                  padding: const EdgeInsets.only(right: _kGap),
+                  padding: EdgeInsets.only(right: gap),
                   child: Consumer(
-                    builder: (_, ref, _) =>
-                        widget._buildItem(context, slot.entry, ref),
+                    builder: (_, ref, _) => widget._buildItem(
+                      context,
+                      slot.entry,
+                      ref,
+                      emphasized: slot.btn == primaryBtn,
+                    ),
                   ),
                 ),
               ),
@@ -341,8 +425,9 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
   Widget _buildItem(
     BuildContext context,
     ServerFuncEntry entry,
-    WidgetRef ref,
-  ) {
+    WidgetRef ref, {
+    bool emphasized = false,
+  }) {
     final e = entry.btn;
     // An entry this connection cannot serve stays on the row, dimmed and at
     // the end of it, and says so when tapped. Dropped, it left a row whose
@@ -355,6 +440,69 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
     final reason = available
         ? null
         : entry.reason ?? l10n.funcUnavailableFmt(e.toStr);
+    if (topStrip) {
+      final scheme = Theme.of(context).colorScheme;
+      final radius = BorderRadius.circular(8);
+      final bg = emphasized
+          ? scheme.primary.withValues(alpha: context.isDark ? 0.18 : 0.10)
+          : (context.isDark
+                ? scheme.onSurface.withValues(alpha: 0.04)
+                : scheme.surface);
+      final border = emphasized
+          ? scheme.primary.withValues(alpha: 0.28)
+          : scheme.outlineVariant.withValues(alpha: 0.45);
+      final fg = emphasized ? scheme.primary : scheme.onSurface;
+
+      final pill = Center(
+        child: AnimatedOpacity(
+          opacity: available ? 1 : 0.4,
+          duration: _kSlotDuration,
+          curve: Curves.easeOutCubic,
+          child: Material(
+            color: bg,
+            shape: RoundedRectangleBorder(
+              borderRadius: radius,
+              side: BorderSide(color: border, width: 0.9),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              borderRadius: radius,
+              onTap: reason == null
+                  ? () => runServerFunc(e, spi, context, ref)
+                  : () => Toast.show(reason),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 9.5,
+                  vertical: 4.5,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(e.icon, size: 14, color: fg),
+                    const SizedBox(width: 5.5),
+                    Text(
+                      e.toStr,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: emphasized
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: fg,
+                      ),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.fade,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      return reason == null ? pill : Tooltip(message: reason, child: pill);
+    }
+
     // The label is part of the button, not a caption under one. An
     // `IconButton` with a `Text` beneath it left the word inert, so half of
     // what looks like a target did nothing when tapped.

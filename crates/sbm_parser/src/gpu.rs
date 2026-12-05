@@ -376,6 +376,20 @@ fn json_objects(raw: &str) -> Vec<&str> {
     result
 }
 
+/// The live draw in watts out of a `power` reading as the GPU items carry it
+/// (`24.55 W / 350.00 W`): the number before the `/`, never the cap after it.
+/// `None` when the draw is missing (`-- / 350.00 W`, `N/AW / 350W`).
+pub fn power_draw_watts(power: &str) -> Option<f64> {
+    // `N/A` holds a slash of its own, so the cap is what follows the last
+    // ` / `, and a bare reading is all draw.
+    let draw = power.rsplit_once(" / ").map_or(power, |(draw, _)| draw).trim();
+    let number: String = draw
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    number.parse::<f64>().ok().filter(|w| w.is_finite() && *w >= 0.0)
+}
+
 pub fn nvidia_as_gpu(items: &[NvidiaSmiItem]) -> Vec<GpuItem> {
     items
         .iter()
@@ -410,4 +424,19 @@ pub fn amd_as_gpu(items: &[AmdSmiItem]) -> Vec<GpuItem> {
             clock_speed: item.clock_speed,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::power_draw_watts;
+
+    #[test]
+    fn power_draw_is_the_reading_before_the_cap() {
+        assert_eq!(power_draw_watts("24.55 W / 350.00 W"), Some(24.55));
+        assert_eq!(power_draw_watts("180W / 350W"), Some(180.0));
+        assert_eq!(power_draw_watts("42 W"), Some(42.0));
+        assert_eq!(power_draw_watts("-- / 350.00 W"), None);
+        assert_eq!(power_draw_watts("N/AW / 350W"), None);
+        assert_eq!(power_draw_watts(""), None);
+    }
 }

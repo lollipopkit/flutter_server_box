@@ -803,10 +803,10 @@ fn diskio_counter_reset_has_no_rate_sample() {
 
 #[test]
 fn monitor_script_keeps_only_non_native_manifest_commands() {
-    use sbm_parser::commands::{AMD, BATTERY, CONN, DISK_SMART, SENSORS};
+    use sbm_parser::commands::{AMD, BATTERY, CONN, DISK_SMART, IP, SENSORS};
     use sbm_parser::script::{ShellFunc, cmd_marker};
 
-    let bsd_native = [DISK_SMART];
+    let bsd_native = [DISK_SMART, IP];
     let bsd_all = sbm_parser::commands::commands(SystemType::Bsd)
         .iter()
         .map(|spec| spec.key)
@@ -817,11 +817,11 @@ fn monitor_script_keeps_only_non_native_manifest_commands() {
         &bsd_all[..]
     };
     let cases: [(SystemType, &[&str]); 3] = [
-        (SystemType::Linux, &[BATTERY, AMD, SENSORS, DISK_SMART]),
+        (SystemType::Linux, &[BATTERY, AMD, SENSORS, DISK_SMART, IP]),
         (SystemType::Bsd, bsd_expected),
         (
             SystemType::Windows,
-            &[CONN, BATTERY, AMD, SENSORS, DISK_SMART],
+            &[CONN, BATTERY, AMD, SENSORS, DISK_SMART, IP],
         ),
     ];
     for (system, expected) in cases {

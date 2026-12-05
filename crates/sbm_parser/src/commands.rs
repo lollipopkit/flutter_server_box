@@ -80,7 +80,10 @@ impl CommandSpec {
 pub const LINUX: &[CommandSpec] = &[
     CommandSpec { key: ECHO, cmd: "echo __linux" },
     CommandSpec { key: TIME, cmd: "date +%s" },
-    CommandSpec { key: NET, cmd: "cat /proc/net/dev" },
+    CommandSpec {
+        key: NET,
+        cmd: r#"cat /proc/net/dev; echo __SBM_LINK_SPEED__; for d in /sys/class/net/*; do s=$(cat "$d/speed" 2>/dev/null); [ -n "$s" ] && [ "$s" -gt 0 ] 2>/dev/null && printf '%s %s\n' "${d##*/}" "$s"; done || true"#,
+    },
     CommandSpec {
         key: SYS,
         // Three keys, not one. `PRETTY_NAME` is prose written for a person and
@@ -97,11 +100,23 @@ pub const LINUX: &[CommandSpec] = &[
         // with no os-release at all (CentOS 6 and older, some appliances);
         // there it finds only a `PRETTY_NAME`, and the mark falls back to
         // matching the prose exactly as before.
-        cmd: "cat /etc/os-release /usr/lib/os-release 2>/dev/null | grep -E '^(ID|ID_LIKE|PRETTY_NAME)=' || cat /etc/*-release 2>/dev/null | grep ^PRETTY_NAME",
+        cmd: "cat /etc/os-release /usr/lib/os-release 2>/dev/null | grep -E '^(ID|ID_LIKE|PRETTY_NAME)=' || cat /etc/*-release 2>/dev/null | grep ^PRETTY_NAME; echo __SBM_UNAME__; uname -rm 2>/dev/null || true",
     },
-    CommandSpec { key: CPU, cmd: "cat /proc/stat | grep cpu" },
+    CommandSpec {
+        key: CPU,
+        // Each process's `utime + stime` and RSS out of `/proc/<pid>/stat`
+        // (`PID TICKS RSS_PAGES COMMAND`): `ps -o pcpu` is a lifetime average,
+        // and the current figure is two of these apart (`top_procs`). The
+        // command is cut at the *last* `) `, since it may hold either. Each
+        // file by `getline`: a process gone since the glob is skipped, where
+        // gawk stops at an input file it cannot open.
+        cmd: r#"cat /proc/stat | grep cpu; echo __SBM_PROCS__ $(getconf PAGESIZE 2>/dev/null); awk 'BEGIN{for(i=1;i<ARGC;i++){if((getline s < ARGV[i])>0){o=index(s,"("); r=s; sub(/.*\) /,"",r); split(r,f," "); print substr(s,1,index(s," ")-1), f[12]+f[13], f[22], substr(s,o+1,length(s)-length(r)-o-2)} close(ARGV[i])}}' /proc/[0-9]*/stat 2>/dev/null || true"#,
+    },
     CommandSpec { key: UPTIME, cmd: "uptime" },
-    CommandSpec { key: CONN, cmd: "cat /proc/net/snmp" },
+    CommandSpec {
+        key: CONN,
+        cmd: "cat /proc/net/snmp; echo __SBM_TCP_STATES__; ss -tanH 2>/dev/null | awk '{c[$1]++} END {for (k in c) print k, c[k]}' || true",
+    },
     CommandSpec {
         key: DISK,
         // Both, not one or the other: `lsblk` has the device tree and what is
@@ -179,7 +194,9 @@ pub const LINUX: &[CommandSpec] = &[
         // retain the same command ordering.
         cmd: ":",
     },
-    CommandSpec { key: SENSORS, cmd: "sensors" },
+    // Absent lm-sensors and a machine with no chips are routine, not a
+    // reading that failed: the thermal zones answer for those hosts.
+    CommandSpec { key: SENSORS, cmd: "sensors 2>/dev/null" },
     CommandSpec {
         key: DISK_SMART,
         // Most distros restrict raw ATA/NVMe ioctls to root, and this runs
@@ -208,8 +225,9 @@ pub const LINUX: &[CommandSpec] = &[
         key: CPU_BRAND,
         // `CPU implementer` and `CPU part` name an ARM core where `model name`
         // is absent (arm64) or the same for every kind (`ARMv8 Processor`);
-        // `processor` tells one core's lines from the next.
-        cmd: r#"grep -E '^(processor|model name|CPU implementer|CPU part)' /proc/cpuinfo"#,
+        // `processor` tells one core's lines from the next. `cpu MHz` and
+        // `scaling_cur_freq` expose live frequency with zero extra forks.
+        cmd: r#"grep -E '^(processor|model name|cpu MHz|CPU implementer|CPU part)' /proc/cpuinfo; echo __SBM_FREQ__; cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null || true"#,
     },
     CommandSpec {
         key: IP,
@@ -230,7 +248,7 @@ pub const BSD: &[CommandSpec] = &[
     CommandSpec { key: ECHO, cmd: "echo __bsd" },
     CommandSpec { key: TIME, cmd: "date +%s" },
     CommandSpec { key: NET, cmd: "netstat -ibn" },
-    CommandSpec { key: SYS, cmd: "uname -or" },
+    CommandSpec { key: SYS, cmd: "uname -or; echo __SBM_UNAME__; uname -rm 2>/dev/null || true" },
     // `-l` (single-shot sample count) is macOS-only; FreeBSD's top has no
     // such flag and instead needs `-b -d 1 -P` for a one-shot per-core batch
     // read. One SystemType::Bsd manifest entry must work on either real OS,
@@ -241,7 +259,7 @@ pub const BSD: &[CommandSpec] = &[
     // gets genuine per-core lines from `top -P`.
     CommandSpec {
         key: CPU,
-        cmd: r#"if [ "$(uname)" = "Darwin" ]; then top -l 1 | grep "CPU usage"; sysctl -n hw.ncpu; else top -b -d 1 -P | grep "^CPU"; fi"#,
+        cmd: r#"if [ "$(uname)" = "Darwin" ]; then top -l 1 | grep "CPU usage"; sysctl -n hw.ncpu; else top -b -d 1 -P | grep "^CPU"; fi; echo __SBM_PROCS__; ps -Arco pid=,pcpu=,pmem=,comm= 2>/dev/null | head -n 6 || true"#,
     },
     CommandSpec { key: UPTIME, cmd: "uptime" },
     // `mount` after a marker, for the filesystem type `df` does not print: it
@@ -280,7 +298,7 @@ pub const BSD: &[CommandSpec] = &[
     // per-logical-CPU /proc/cpuinfo does)
     CommandSpec {
         key: CPU_BRAND,
-        cmd: "sysctl -n machdep.cpu.brand_string; sysctl -n hw.ncpu",
+        cmd: "sysctl -n machdep.cpu.brand_string; sysctl -n hw.ncpu; echo __SBM_FREQ__; sysctl -n hw.cpufrequency 2>/dev/null || true",
     },
     // No `ip` here: iproute2 is Linux-only, and `ifconfig` is the one command
     // both Darwin and FreeBSD have. Its output carries netmasks and MAC

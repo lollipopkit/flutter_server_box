@@ -189,9 +189,9 @@ void main() {
       matching: find.byType(CardX),
     );
     final cardBox = tester.getRect(card.first);
-    // Half the readings column, not all of it: the page is 1200 wide and the
-    // facts take their own column beside it.
-    expect(cardBox.width, lessThan(500));
+    // Half of the full-width 1120pt workspace, shared cleanly across two
+    // subsystem columns.
+    expect(cardBox.width, lessThan(600));
 
     // Two readings of different lengths, against each other rather than
     // against an arithmetic of paddings: flush right means they end in the

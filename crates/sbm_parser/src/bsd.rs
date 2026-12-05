@@ -24,6 +24,9 @@ fn regex(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
 /// is real even though per-core usage is not; absent or unparseable, falls
 /// back to a single "cpu0" pseudo-core (matching the historical Dart behavior)
 pub fn parse_cpu(raw: &str) -> Vec<CpuCore> {
+    let raw = raw
+        .split_once(crate::common::PROCS_MARKER)
+        .map_or(raw, |(head, _)| head);
     static MAC: OnceLock<Regex> = OnceLock::new();
     static FREEBSD_PER_CORE: OnceLock<Regex> = OnceLock::new();
     static FREEBSD: OnceLock<Regex> = OnceLock::new();
@@ -182,6 +185,9 @@ fn vm_stat_avail(raw: &str, total_kib: u64) -> Option<u64> {
 /// brand string, not a per-logical-CPU breakdown like Linux's /proc/cpuinfo,
 /// so this always yields at most one entry
 pub fn parse_cpu_brand(raw: &str) -> Vec<(String, u32)> {
+    let raw = raw
+        .split_once(crate::common::FREQ_MARKER)
+        .map_or(raw, |(head, _)| head);
     static CORE_COUNT: OnceLock<Regex> = OnceLock::new();
 
     let brand = raw
@@ -200,6 +206,17 @@ pub fn parse_cpu_brand(raw: &str) -> Vec<(String, u32)> {
         .filter(|&n| n > 0)
         .unwrap_or(1);
     vec![(brand, count)]
+}
+
+/// CPU frequency in MHz from trailing `sysctl -n hw.cpufrequency` (Hz) after
+/// [`crate::common::FREQ_MARKER`].
+pub fn parse_cpu_freq_mhz(raw: &str) -> Option<f64> {
+    let (_, tail) = raw.split_once(crate::common::FREQ_MARKER)?;
+    tail.lines()
+        .map(str::trim)
+        .find_map(|l| l.parse::<f64>().ok())
+        .filter(|&hz| hz.is_finite() && hz > 0.0)
+        .map(|hz| hz / 1_000_000.0)
 }
 
 fn to_kib(amount: f64, unit: &str) -> u64 {

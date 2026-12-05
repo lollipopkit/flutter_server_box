@@ -14,6 +14,7 @@ import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
+import 'package:server_box/view/page/server/detail/info_card.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 import 'package:server_box/view/page/server/tab/tab.dart';
 
@@ -113,7 +114,13 @@ void main() {
       notifier.updateStatus(fullStatus(), latencyMs: 41);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.textContaining('41ms'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ServerDetailInfoCard),
+          matching: find.textContaining('41ms'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('still starts open on a phone once a reading arrives', (
@@ -137,7 +144,13 @@ void main() {
         findsOneWidget,
         reason: 'the latency row collapsed a card that used to start open',
       );
-      expect(find.textContaining('41ms'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ServerDetailInfoCard),
+          matching: find.textContaining('41ms'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('and a real memory total still fits the memory card', (

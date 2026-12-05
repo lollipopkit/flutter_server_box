@@ -62,9 +62,18 @@ class ShapeCross extends StatelessWidget {
             left: 0,
             right: 0,
             height: fromHeight,
-            // On its way out, so it answers to nothing.
-            child: IgnorePointer(
-              child: Opacity(opacity: 1 - t, child: from),
+            // On its way out, so it answers to nothing. Clip with unconstrained
+            // vertical overflow so dynamic-height resting layouts (e.g. Crisp
+            // cards or enlarged system text) never trigger RenderFlex overflow.
+            child: ClipRect(
+              child: OverflowBox(
+                alignment: Alignment.topCenter,
+                minHeight: 0,
+                maxHeight: double.infinity,
+                child: IgnorePointer(
+                  child: Opacity(opacity: 1 - t, child: from),
+                ),
+              ),
             ),
           ),
       ],

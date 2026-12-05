@@ -23,12 +23,12 @@ import 'package:server_box/data/model/status/card_item.dart';
 import 'package:server_box/data/model/uptimer/uptimer.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/single.dart';
-import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/card/card.dart';
 import 'package:server_box/view/page/server/card/density.dart';
 import 'package:server_box/view/page/server/card/sizes.dart';
+import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/chart.dart';
 import 'package:server_box/view/page/server/metric_row.dart';
 import 'package:server_box/view/page/server/tab/tab.dart';
@@ -238,145 +238,42 @@ void main() {
       expect(pressed, 1);
     });
 
-    testWidgets('has that control on its last line, after what the reading '
-        'is of', (tester) async {
-      // A line of its own under a rule was a third of a folded card's height
-      // spent on saying there is more. The note starts at the left because it
-      // is sharing the line; unfolded the line is its own and it is a caption
-      // under the middle of the chart again — and it travels there, with the
-      // control closing beside it, rather than being there on the next frame.
-      Future<void> show({required bool expanded}) => pump(
+    testWidgets('shows persistent tri-strip metrics when folded and toggles to full rows', (
+      tester,
+    ) async {
+      ServerMetricKind? promoted;
+      await pump(
         tester,
-        // Memory, because its note is never empty: a machine in a test has
-        // no CPU model to put under the CPU's chart.
-        promoted: ServerMetricKind.mem,
-        onPromote: (_) {},
-        expanded: expanded,
-      );
-      final note = find.textContaining(' / ');
-      Rect chart() => tester.getRect(find.byType(MetricChart));
-
-      await show(expanded: false);
-      expect(note, findsOneWidget);
-      expect(find.byType(Divider), findsNothing);
-      final folded = tester.getRect(note);
-      final pressed = tester.getRect(
-        find.descendant(of: unfold, matching: find.byType(InkWell)),
-      );
-      expect(folded.left, moreOrLessEquals(chart().left, epsilon: 0.5));
-      expect(pressed.right, moreOrLessEquals(chart().right, epsilon: 0.5));
-      expect(pressed.left, greaterThanOrEqualTo(folded.right));
-      expect(
-        pressed.center.dy,
-        moreOrLessEquals(folded.center.dy, epsilon: 0.5),
+        promoted: ServerMetricKind.cpu,
+        onPromote: (k) => promoted = k,
+        everything: true,
+        expanded: false,
       );
 
-      await show(expanded: true);
-      await tester.pump(const Duration(milliseconds: 60));
-      final moving = tester.getRect(note);
-      expect(moving.left, greaterThan(folded.left));
-      // The same line it was on: the height is stated, so the control
-      // arriving or leaving does not move the text up or down.
-      expect(moving.top, moreOrLessEquals(folded.top, epsilon: 0.5));
+      // Folded Bento card surfaces secondary readings in the tri-strip even
+      // without full MetricRows.
+      expect(find.byType(MetricRow), findsNothing);
+      final memShort = shortMetricName(libL10n.memory);
+      final diskShort = shortMetricName(libL10n.disk);
+      expect(find.text(memShort), findsOneWidget);
+      expect(find.text(diskShort), findsOneWidget);
 
-      await tester.pump(const Duration(milliseconds: 500));
-      final unfolded = tester.getRect(note);
-      expect(
-        unfolded.center.dx,
-        moreOrLessEquals(chart().center.dx, epsilon: 0.5),
-      );
-      expect(unfolded.left, greaterThan(moving.left));
-      expect(unfolded.top, moreOrLessEquals(folded.top, epsilon: 0.5));
-      expect(unfold, findsNothing);
-      expect(fold, findsOneWidget);
-    });
+      // Tapping a tri-strip cell promotes that reading.
+      await tester.tap(find.text(memShort));
+      expect(promoted, ServerMetricKind.mem);
 
-    testWidgets('and that control travels to the line under the rows, as '
-        'one control', (tester) async {
-      // It closed where it was while another opened under the rows — which
-      // the card, growing by uncovering what was already laid out at its full
-      // height, did not show until it had finished. So the thing that had
-      // just been pressed went away under the finger, with the ink of the
-      // press cut off in it.
-      Future<void> show({required bool expanded}) => pump(
+      // Unfolding shows full MetricRows and switches the fold control label.
+      await pump(
         tester,
-        promoted: ServerMetricKind.mem,
+        promoted: ServerMetricKind.cpu,
         onPromote: (_) {},
         everything: true,
-        expanded: expanded,
+        expanded: true,
       );
-      final pressed = find.descendant(
-        of: find.byWidgetPredicate(
-          (w) =>
-              w is Semantics &&
-              (w.properties.label == libL10n.more ||
-                  w.properties.label == libL10n.fold),
-        ),
-        matching: find.byType(InkWell),
-      );
-      Rect control() => tester.getRect(pressed);
-      double under() =>
-          tester.getRect(find.byType(ServerCard)).bottom - control().bottom;
-
-      await show(expanded: false);
-      final ink = tester.element(pressed);
-      final folded = control();
-      final kept = under();
-
-      // [pressedIn] is the control as it was when it was pressed, and
-      // [frames] how many of these it is still on its way for.
-      Future<List<double>> travel(Rect pressedIn, {required int frames}) async {
-        final tops = <double>[];
-        // The box the press landed in. Ink is placed from its top left and
-        // heads for its middle, so one that is made wider or narrower by the
-        // press — as wide as the line, or by what it counts changing — takes
-        // the ripple out from under the finger and across the card. It was:
-        // from the right of the line to the left of it, then to the middle on
-        // the way down.
-        for (var i = 0; i < 30; i++) {
-          await tester.pump(const Duration(milliseconds: 16));
-          tops.add(control().top);
-          if (i < frames) {
-            expect(control().size, pressedIn.size, reason: '$i');
-            expect(control().right, pressedIn.right, reason: '$i');
-          }
-          // Held to the bottom of the card the whole way. That is what
-          // travelling with it is, and what not being behind its clip is.
-          // To within a point: the card is a frame behind the first change
-          // in what it holds, which is that frame's share of the movement.
-          expect(under(), moreOrLessEquals(kept, epsilon: 1), reason: '$i');
-        }
-        return tops;
-      }
-
-      await show(expanded: true);
-      final down = await travel(folded, frames: 22);
-      expect(tester.element(pressed), same(ink));
-      expect(down.last, greaterThan(folded.top + 50));
-      expect(
-        down.where((top) => top > folded.top + 5 && top < down.last - 5),
-        isNotEmpty,
-        reason: 'it was in neither place on the way',
-      );
-      for (var i = 1; i < down.length; i++) {
-        expect(down[i], greaterThanOrEqualTo(down[i - 1] - 0.01));
-      }
-      expect(
-        control().right,
-        moreOrLessEquals(folded.right, epsilon: 0.5),
-      );
-
-      // And back, with the rows it is over still there to be folded away
-      // rather than gone on the frame it set off.
-      final unfolded = control();
-      await show(expanded: false);
-      await tester.pump(const Duration(milliseconds: 16));
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(MetricRow), findsWidgets);
-      final up = await travel(unfolded, frames: 15);
-      expect(tester.element(pressed), same(ink));
-      expect(find.byType(MetricRow), findsNothing);
-      expect(up.last, moreOrLessEquals(folded.top, epsilon: 0.5));
+      expect(unfold, findsNothing);
+      expect(fold, findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -764,23 +661,24 @@ void main() {
 
     test('auto picks the richest density where at least 90% of items fit completely', () {
       const desk = Size(1200, 800);
-      // Three columns (height 792pt): 4 folded cards per column = 12 fit
-      // completely (684pt <= 792pt). 12/12 = 100% and 12/13 = 92.3% >= 90%,
+      // Three columns (height 792pt): 4 folded Bento cards per column = 12 fit
+      // completely (748pt <= 792pt). 12/12 = 100% and 12/13 = 92.3% >= 90%,
       // while 12/14 = 85.7% < 90% switches to rows.
       expect(auto(0, desk), ServerListDensity.cards);
       expect(auto(1, desk), ServerListDensity.cards);
       expect(auto(12, desk), ServerListDensity.cards);
       expect(auto(13, desk), ServerListDensity.cards);
       expect(auto(14, desk), ServerListDensity.rows);
-      // 18 lines (756pt <= 792pt): 18/20 = 90% fit in rows, 18/21 = 85.7% < 90%
+      // 18 lines (792pt <= 792pt): 18/20 = 90% fit in rows, 18/21 = 85.7% < 90%
       // switches to grid.
       expect(auto(20, desk), ServerListDensity.rows);
       expect(auto(21, desk), ServerListDensity.grid);
 
-      // Bigger window (5 cols x 6 rows = 30 visible): 30/33 = 90.9% -> cards.
-      expect(auto(33, const Size(2000, 1100)), ServerListDensity.cards);
-      expect(auto(34, const Size(2000, 1100)), ServerListDensity.grid);
-      // Narrower window (2 cols x 4 rows = 8 visible): 8/8 -> cards, 8/9 = 88.9% -> rows.
+      // Bigger window (5 cols x 5 rows = 25 visible at 184pt): 25/27 = 92.6% -> cards;
+      // at 28 items neither cards (25/28) nor single-column rows (24/28) reach 90% -> grid.
+      expect(auto(27, const Size(2000, 1100)), ServerListDensity.cards);
+      expect(auto(28, const Size(2000, 1100)), ServerListDensity.grid);
+      // Narrower window (2 cols x 4 rows = 8 visible): 8/8 -> cards, 8/9 -> rows.
       expect(auto(8, const Size(700, 800)), ServerListDensity.cards);
       expect(auto(9, const Size(700, 800)), ServerListDensity.rows);
       // Shorter window at same width (3 cols x 2 rows = 6 visible): 6/6 -> cards,
@@ -789,6 +687,35 @@ void main() {
       expect(auto(7, const Size(1200, 500)), ServerListDensity.rows);
       expect(auto(12, const Size(1200, 500)), ServerListDensity.rows);
       expect(auto(13, const Size(1200, 500)), ServerListDensity.grid);
+    });
+
+    test('rows count what the column headings leave of the viewport', () {
+      // 18 rows of 44 fill 792 exactly: 90% of 20. The headings take 35 of
+      // it, and 17 complete rows are not 90%.
+      final items = <StatusCardItem>[
+        for (var i = 0; i < 20; i++)
+          ServerCardItem(spiFixture(id: 's$i', name: 'srv-$i')),
+      ];
+      double heightOf(StatusCardItem _) => 200;
+      expect(
+        ServerListDensity.autoForItems(
+          items,
+          viewport: const Size(1200, 800),
+          folded: true,
+          heightOf: heightOf,
+        ),
+        ServerListDensity.rows,
+      );
+      expect(
+        ServerListDensity.autoForItems(
+          items,
+          viewport: const Size(1200, 800),
+          folded: true,
+          heightOf: heightOf,
+          rowsHeader: 35,
+        ),
+        isNot(ServerListDensity.rows),
+      );
     });
 
     test('mixed card types and measured heights pack dynamically for 90% visibility', () {
@@ -830,11 +757,11 @@ void main() {
         ServerListDensity.cards,
       );
       // Even using fallback estimates (folded servers + BMC + Uptimers), 17/17
-      // fit at 1200x750 instead of being miscounted as 17 full server cards.
+      // fit at 1200x920 instead of being miscounted as 17 full server cards.
       expect(
         ServerListDensity.autoForItems(
           items,
-          viewport: const Size(1200, 750),
+          viewport: const Size(1200, 920),
           folded: true,
         ),
         ServerListDensity.cards,
@@ -843,7 +770,7 @@ void main() {
       expect(
         ServerListDensity.autoForItems(
           items,
-          viewport: const Size(1200, 750),
+          viewport: const Size(1200, 920),
           folded: true,
           uptimerHasBanner: (_) => true,
         ),
@@ -920,14 +847,14 @@ void main() {
     test('accounts for tag group headings, empty groups, and viewport edge cases', () {
       final groups = <List<StatusCardItem>>[
         const [],
-        for (var g = 0; g < 6; g++)
+        for (var g = 0; g < 5; g++)
           [
             for (var i = 0; i < 2; i++)
               ServerCardItem(spiFixture(id: 'g$g-$i', name: 'g$g-$i')),
           ],
       ];
       final flat = [for (final g in groups) ...g];
-      // Flat 12 folded servers fit 12/12 in 3 columns on 1200x800.
+      // Flat 10 folded servers fit 9/10 (90%) in 3 columns on 1200x800.
       expect(
         ServerListDensity.autoForItems(
           flat,
@@ -936,8 +863,8 @@ void main() {
         ),
         ServerListDensity.cards,
       );
-      // Split into 6 separate groups of 2, headings + per-group masonry breaks
-      // drop visible cards below 90%, while all 12 rows still fit completely.
+      // Split into 5 separate groups of 2, headings + per-group masonry breaks
+      // drop visible cards below 90%, while all 10 rows still fit completely.
       expect(
         ServerListDensity.autoForItems(
           flat,
@@ -963,7 +890,7 @@ void main() {
       expect(ServerListDensity.columnsFor(double.infinity), 10);
       expect(
         ServerListDensity.autoFor(
-          12,
+          9,
           viewport: const Size(1200, 800),
           folded: true,
           textScale: 0.82,
@@ -989,13 +916,14 @@ void main() {
     });
 
     test('one column follows the same 90% visibility rule dynamically', () {
-      // 390x700 (vh=692): 4 folded cards (684pt) fit completely -> cards;
-      // 5th card overflows (4/5 = 80% < 90%) -> switches to rows.
+      // 390x700 (vh=692): 3 folded Bento cards (644pt) fit completely -> cards;
+      // 4th card overflows (3/4 = 75% < 90%) -> switches to rows.
+      // Unfolded (332pt): 2 cards (668pt) fit -> cards; 3rd overflows -> rows.
       const phone = Size(390, 700);
-      expect(auto(4, phone), ServerListDensity.cards);
-      expect(auto(5, phone), ServerListDensity.rows);
-      expect(auto(1, phone, folded: false), ServerListDensity.cards);
-      expect(auto(2, phone, folded: false), ServerListDensity.rows);
+      expect(auto(3, phone), ServerListDensity.cards);
+      expect(auto(4, phone), ServerListDensity.rows);
+      expect(auto(2, phone, folded: false), ServerListDensity.cards);
+      expect(auto(3, phone, folded: false), ServerListDensity.rows);
     });
 
     test('and one machine is a card whatever the window', () {
@@ -1069,19 +997,15 @@ void main() {
     });
   });
 
-  // A line draws what a machine is carrying as one bar, the same one a tile
-  // draws, where it used to draw a bar per reading. It has the width a tile
-  // has not, so it also names the readings and gives their numbers.
+  // Rows render three independent aligned meters (CPU / Memory / Disk) on wide
+  // windows and a two-line three-meter layout on narrow phones.
   group('a line in the list', () {
-    // The bar is the only rounded clip inside a line.
-    final bar = find.descendant(
-      of: find.byType(ServerCard),
-      matching: find.byType(ClipRRect),
-    );
     final mem = shortMetricName(libL10n.memory);
     final disk = shortMetricName(libL10n.disk);
 
-    testWidgets('draws one bar, and names what it is made of', (tester) async {
+    testWidgets('draws three independent aligned meters on wide windows', (
+      tester,
+    ) async {
       await pump(
         tester,
         promoted: null,
@@ -1091,30 +1015,13 @@ void main() {
         everything: true,
       );
 
-      expect(bar, findsOneWidget);
-      expect(find.byType(LinearProgressIndicator), findsNothing);
-
-      // Each name in the colour of its stretch of the bar, which is what ties
-      // a number to a length.
-      Color? nameColor(String name) =>
-          tester.widget<Text>(find.text(name)).style?.color;
-      expect(nameColor('CPU'), ChartPalette.cpu);
-      expect(nameColor(mem), ChartPalette.mem);
-      expect(nameColor(disk), ChartPalette.diskRead);
-      // In the bar's own order.
-      expect(
-        tester.getCenter(find.text('CPU')).dx,
-        lessThan(tester.getCenter(find.text(mem)).dx),
-      );
-      expect(
-        tester.getCenter(find.text(mem)).dx,
-        lessThan(tester.getCenter(find.text(disk)).dx),
-      );
-      // A swap is not part of the bar, and nobody is watching it.
-      expect(find.text(shortMetricName('Swap')), findsNothing);
+      expect(find.byType(MiniProgressBar), findsNWidgets(3));
+      expect(find.text('50.0%'), findsOneWidget);
+      expect(find.text('40.0%'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
-    testWidgets('keeps the bar and the watched number when narrow', (
+    testWidgets('renders all three meters in a two-line layout when narrow without overflow', (
       tester,
     ) async {
       await pump(
@@ -1127,35 +1034,10 @@ void main() {
       );
 
       expect(tester.takeException(), isNull);
-      expect(bar, findsOneWidget);
-      expect(tester.getSize(bar).width, greaterThanOrEqualTo(48));
+      expect(find.byType(MiniProgressBar), findsNWidgets(3));
+      expect(find.text('CPU'), findsOneWidget);
       expect(find.text(mem), findsOneWidget);
-      expect(find.text('CPU'), findsNothing);
-      expect(find.text(disk), findsNothing);
-    });
-
-    testWidgets('a watched reading the bar does not hold comes first', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        promoted: ServerMetricKind.swap,
-        onPromote: (_) {},
-        density: ServerListDensity.rows,
-        width: 900,
-        everything: true,
-      );
-
-      expect(find.text('SWAP'), findsOneWidget);
-      expect(
-        tester.getCenter(find.text('SWAP')).dx,
-        lessThan(tester.getCenter(find.text('CPU')).dx),
-      );
-      // Not a stretch of the bar, so not in a colour of it.
-      expect(
-        tester.widget<Text>(find.text('SWAP')).style?.color,
-        Colors.grey,
-      );
+      expect(find.text(disk), findsOneWidget);
     });
   });
 }

@@ -1,11 +1,17 @@
+import 'dart:io' show InternetAddress, InternetAddressType;
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/service/self_addr.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
+
+final _kAlwaysVisible = ValueNotifier<bool>(true);
 
 /// The row of things that can be done to the open machine.
 ///
@@ -21,6 +27,7 @@ class ServerOpenFuncBar extends ConsumerWidget {
     required this.id,
     required this.open,
     required this.visible,
+    this.topStrip = false,
   });
 
   /// The machine that is open.
@@ -34,6 +41,9 @@ class ServerOpenFuncBar extends ConsumerWidget {
   /// past.
   final ValueListenable<bool> visible;
 
+  /// Draws the pinned top quick-action pill strip with trailing masked IP.
+  final bool topStrip;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final si = ref.watch(serverProvider(id));
@@ -45,33 +55,33 @@ class ServerOpenFuncBar extends ConsumerWidget {
     // its place is the page's own explanation.
     final show = serverDetailHasContent(si) ? any : btns.isNotEmpty;
     if (!show) return const SizedBox.shrink();
-    // Rises with the card and sinks with it, rather than arriving on its
-    // own once the movement is over and vanishing when it starts back.
-    // That leaves [HideOnScroll] doing only what it is for — getting out
-    // of the way of a page being read past — so its own arrival is off.
-    // With less motion asked for it fades where it is instead of rising.
-    final rise = context.reduceMotion ? 0.0 : kFuncBarHeight * 0.5;
+    final displayIp = topStrip ? _pickDisplayIp(si) : null;
+    // Rises/drops with the card rather than arriving on its own once the
+    // movement is over. With less motion asked for it fades where it is.
+    final rise = context.reduceMotion
+        ? 0.0
+        : (topStrip ? -kTopFuncStripHeight * 0.35 : kFuncBarHeight * 0.5);
     return AnimatedBuilder(
       animation: open,
       child: RepaintBoundary(
         child: HideOnScroll.driven(
-          visible: visible,
+          visible: topStrip ? _kAlwaysVisible : visible,
           enterDelay: Duration.zero,
           enterDuration: Duration.zero,
-          child: ServerFuncBar(spi: si.spi, btns: btns),
+          child: ServerFuncBar(
+            spi: si.spi,
+            btns: btns,
+            topStrip: topStrip,
+            trailing: displayIp == null
+                ? null
+                : _TopPublicIpPill(key: ValueKey(id), ip: displayIp),
+          ),
         ),
       ),
       builder: (_, child) {
         final t = open.value;
-        // The same two layers at rest as on the way, rather than the row
-        // handed back bare once the card has stopped. That was a
-        // different parent at 1 from the one at anything less, so the row
-        // was unmounted and built again on the last frame of the way in
-        // and the first of the way back — and [HideOnScroll] spends the
-        // first frames after it is mounted off the edge it sits on, so
-        // the row went out just as the card started to shrink. At 1 both
-        // cost nothing: full opacity paints the child directly, and a
-        // translation by zero is an offset.
+        // Keep identical layer structure from t < 1 to t == 1 so `ServerFuncBar`
+        // keeps its element identity across the whole open/close transition.
         return Opacity(
           opacity: t.clamp(0.0, 1.0),
           child: Transform.translate(
@@ -80,6 +90,103 @@ class ServerOpenFuncBar extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+
+  static String? _pickDisplayIp(ServerState si) {
+    if (SelfAddr.pick(si.status.ips)?.address case final pub?) return pub;
+    for (final raw in si.status.ips) {
+      final candidate = raw.split('/').first.split('%').first.trim();
+      final parsed = InternetAddress.tryParse(candidate);
+      if (parsed == null || parsed.isLoopback || parsed.isLinkLocal || parsed.isMulticast) {
+        continue;
+      }
+      if (parsed.type == InternetAddressType.IPv4) {
+        final b = parsed.rawAddress;
+        // Skip unspecified (0.0.0.0), netmasks (255.x.x.x), and broadcast (.255).
+        if ((b[0] == 0 && b[1] == 0 && b[2] == 0 && b[3] == 0) ||
+            b[0] == 255 ||
+            b[3] == 255) {
+          continue;
+        }
+      } else if (parsed.rawAddress.every((b) => b == 0)) {
+        continue;
+      }
+      return parsed.address;
+    }
+    final sshIp = si.spi.sshOn?.ip.trim();
+    if (sshIp != null && sshIp.isNotEmpty) return sshIp;
+    final monHost = Uri.tryParse(si.spi.monitorOn?.addr ?? '')?.host.trim();
+    return monHost != null && monHost.isNotEmpty ? monHost : null;
+  }
+}
+
+class _TopPublicIpPill extends StatefulWidget {
+  const _TopPublicIpPill({super.key, required this.ip});
+
+  final String ip;
+
+  @override
+  State<_TopPublicIpPill> createState() => _TopPublicIpPillState();
+}
+
+class _TopPublicIpPillState extends State<_TopPublicIpPill> {
+  bool _shown = false;
+
+  static String _maskIp(String ip) =>
+      ip.replaceAll(RegExp(r'[0-9a-zA-Z]'), '•');
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(8);
+    final label = _shown ? widget.ip : _maskIp(widget.ip);
+    return Material(
+      color: scheme.onSurface.withValues(alpha: context.isDark ? 0.05 : 0.045),
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(
+          color: scheme.outlineVariant.withValues(alpha: 0.3),
+          width: 0.8,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: () => setState(() => _shown = !_shown),
+        onLongPress: () {
+          Pfs.copy(widget.ip);
+          Toast.success(libL10n.success);
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                _shown
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 13.5,
+                color: scheme.outline,
+              ),
+              const SizedBox(width: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 165),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: UIs.text11Grey.copyWith(
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

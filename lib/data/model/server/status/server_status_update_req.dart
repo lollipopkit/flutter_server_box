@@ -246,11 +246,14 @@ ServerStatus _createWorkingStatus(ServerStatus source, SystemType system) {
   // read.
   ..osId = source.osId
   ..osIdLike = source.osIdLike
-  // Same reason, and it was missing: `_applyMore` writes `ips` only when the
-  // response carried some, so without this a poll whose extended output did
-  // not arrive cleared the addresses — and the server dropped off the globe
-  // back into the unplaced strip until another extended cycle came round.
-  ..ips = source.ips;
+  ..ips = source.ips
+  ..kernel = source.kernel
+  ..arch = source.arch
+  ..cpuFreqMhz = source.cpuFreqMhz
+  ..topProcs = source.topProcs
+  ..procSample = source.procSample
+  ..ifaceAddrs = source.ifaceAddrs
+  ..ifaceSpeeds = source.ifaceSpeeds;
 }
 
 SingleCpuCore _core(ffi.CpuCore c) => SingleCpuCore(
@@ -291,6 +294,35 @@ void _applyCpu(ServerStatus ss, ffi.StatusReport status, SystemType system) {
     for (final (name, count) in status.cpuBrand) {
       ss.cpu.brand[name] = count;
     }
+  }
+  if (status.cpuFreqMhz case final mhz? when mhz.isFinite && mhz > 0) {
+    ss.cpuFreqMhz = mhz;
+  }
+  if (status.procSample case final cur?) {
+    // A figure is the difference between two polls: the first only records.
+    if (ss.procSample case final prev?) {
+      final top = ffi.topProcsBetween(prev: prev, cur: cur, mem: status.mem);
+      ss.topProcs = [
+        for (final p in top)
+          TopProcessEntry(
+            pid: p.pid,
+            command: p.command,
+            cpuPercent: p.cpuPercent,
+            memPercent: p.memPercent,
+          ),
+      ];
+    }
+    ss.procSample = cur;
+  } else if (status.topProcs.isNotEmpty) {
+    ss.topProcs = [
+      for (final p in status.topProcs)
+        TopProcessEntry(
+          pid: p.pid,
+          command: p.command,
+          cpuPercent: p.cpuPercent,
+          memPercent: p.memPercent,
+        ),
+    ];
   }
 }
 
@@ -427,6 +459,31 @@ void _applyMore(ServerStatus ss, ffi.StatusReport status) {
   // on the extended cadence, so most polls carry no `ips` at all and clearing
   // would blank the globe's answer between two extended runs.
   if (status.ips.isNotEmpty) ss.ips = status.ips;
+  if (status.ifaceAddrs.isNotEmpty) {
+    ss.ifaceAddrs = {
+      for (final (iface, addr) in status.ifaceAddrs) iface: addr,
+    };
+  }
+  // Null when the script ran no speed probe; an empty list is a machine
+  // whose links report none.
+  if (status.ifaceSpeeds case final speeds?) {
+    ss.ifaceSpeeds = {for (final (iface, mbps) in speeds) iface: mbps.toInt()};
+  }
+  if (status.loadAvg case final load? when load.length == 3) {
+    ss.loadAvg = load.toList(growable: false);
+  }
+  if (status.kernel case final k? when k.isNotEmpty) {
+    ss.kernel = k;
+  }
+  if (status.arch case final a? when a.isNotEmpty) {
+    ss.arch = a;
+  }
+  if (status.tcpStates.isNotEmpty) {
+    ss.tcpStates = [
+      for (final (state, count) in status.tcpStates)
+        (state: state, count: count.toInt()),
+    ];
+  }
 
   final host = status.host;
   if (host != null && !host.contains(ScriptConstants.scriptFile)) {

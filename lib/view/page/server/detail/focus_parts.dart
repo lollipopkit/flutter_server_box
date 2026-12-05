@@ -9,6 +9,7 @@ import 'package:server_box/data/model/server/status/disk.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/res/chart_palette.dart';
+import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/detail/metric_model.dart';
 
 /// A part of the focus card that eases to the height of what is in it.
@@ -356,196 +357,242 @@ class ServerDetailDeviceButton extends StatelessWidget {
 /// No figures: a hundred of them is a table nobody reads, and what the bars
 /// are for is the one that is full. The figure is a hover or a tap away.
 class ServerCpuCoreBars extends StatelessWidget {
-  const ServerCpuCoreBars({super.key, required this.cores});
+  const ServerCpuCoreBars({
+    super.key,
+    required this.cores,
+    this.style = StatusLayoutStyle.bento,
+  });
 
   /// Each thread's name and its busy share, 0-100, in the machine's order:
   /// a core that stays full is found by staying in its place.
   final List<({String id, double? used})> cores;
 
-  /// How narrow a bar may be before a column is dropped.
+  final StatusLayoutStyle style;
+
+  /// How narrow a cell may be before a column is dropped.
   static const minWidth = 40.0;
-  static const _gap = 6.0;
+  static const _gap = 5.0;
 
   @override
   Widget build(BuildContext context) {
-    final track = Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.08);
+    final scheme = Theme.of(context).colorScheme;
+    final track = scheme.onSurface.withValues(alpha: 0.08);
+    final hairline = scheme.outlineVariant.withValues(alpha: 0.45);
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
     return LayoutBuilder(
       builder: (_, box) {
+        final gap = style == StatusLayoutStyle.crisp ? 0.0 : _gap;
+        final cellMin = style == StatusLayoutStyle.crisp
+            ? math.max(56.0, 56.0 * scale)
+            : math.max(minWidth, minWidth * math.min(scale, 1.35));
         final cols = math.max(
           1,
-          ((box.maxWidth + _gap) / (minWidth + _gap)).floor(),
+          ((box.maxWidth + gap) / (cellMin + gap)).floor(),
         );
+        if (style == StatusLayoutStyle.crisp) {
+          return Container(
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(color: hairline, width: 0.8),
+                left: BorderSide(color: hairline, width: 0.8),
+              ),
+            ),
+            child: Column(
+              children: [
+                for (var start = 0; start < cores.length; start += cols)
+                  Row(
+                    children: [
+                      for (var i = start; i < start + cols; i++)
+                        Expanded(
+                          child: i < cores.length
+                              ? _crispCell(cores[i], scheme, track, hairline)
+                              : const SizedBox.shrink(),
+                        ),
+                    ],
+                  ),
+              ],
+            ),
+          );
+        }
         return Column(
           children: [
-            for (var start = 0; start < cores.length; start += cols)
+            for (var start = 0; start < cores.length; start += cols) ...[
+              if (start > 0) const SizedBox(height: _gap),
               Row(
                 children: [
                   for (var i = start; i < start + cols; i++) ...[
                     if (i > start) const SizedBox(width: _gap),
                     Expanded(
                       child: i < cores.length
-                          ? _bar(cores[i], track)
+                          ? _bentoCell(cores[i], scheme, track)
                           : const SizedBox.shrink(),
                     ),
                   ],
                 ],
               ),
+            ],
           ],
         );
       },
     );
   }
 
-  Widget _bar(({String id, double? used}) core, Color track) {
-    final used = core.used;
+  static String _shortCoreId(String id) {
+    final lower = id.toLowerCase();
+    if (lower.startsWith('cpu') && lower.length > 3) {
+      return 'C${id.substring(3)}';
+    }
+    return id;
+  }
+
+  static double? _finitePct(double? used) =>
+      used != null && used.isFinite ? used.clamp(0.0, 100.0) : null;
+
+  static Color _toneOf(double? used, ColorScheme scheme) {
+    final v = _finitePct(used) ?? 0;
+    if (v >= 85) return const Color(0xFFF87171);
+    if (v >= 60) return const Color(0xFFFBBF24);
+    if (v >= 30) return ChartPalette.accent;
+    return scheme.onSurface.withValues(alpha: 0.85);
+  }
+
+  Widget _bentoCell(
+    ({String id, double? used}) core,
+    ColorScheme scheme,
+    Color track,
+  ) {
+    final valid = _finitePct(core.used);
+    final v = valid ?? 0.0;
+    final bg = v >= 85
+        ? const Color(0xFFEF4444).withValues(alpha: 0.16)
+        : v >= 60
+        ? const Color(0xFFF59E0B).withValues(alpha: 0.15)
+        : v >= 30
+        ? ChartPalette.accent.withValues(alpha: 0.14)
+        : scheme.onSurface.withValues(alpha: 0.045);
+    final fg = _toneOf(valid, scheme);
+
     return Tooltip(
-      message: '${core.id} · ${ReadingFmt.pct(used)}',
+      message: '${core.id} · ${ReadingFmt.pct(valid)}',
       triggerMode: TooltipTriggerMode.tap,
       waitDuration: Duration.zero,
-      // The bar is six points tall; the room round it is what is pressed.
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(3),
-          child: SizedBox(
-            height: 6,
-            child: ColoredBox(
-              color: track,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: FractionallySizedBox(
-                  widthFactor: ((used ?? 0) / 100).clamp(0.0, 1.0),
-                  heightFactor: 1,
-                  child: ColoredBox(
-                    color: (used ?? 0) >= kServerAlertPercent
-                        ? StatePalette.warn
-                        : ChartPalette.accent,
-                  ),
-                ),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _shortCoreId(core.id),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 9.5,
+                height: 1.15,
+                color: scheme.outline,
+                fontFeatures: kTabularFigures,
               ),
             ),
-          ),
+            const SizedBox(height: 2),
+            Text(
+              valid == null ? '--' : '${v.round()}%',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.15,
+                fontWeight: FontWeight.w700,
+                color: fg,
+                fontFeatures: kTabularFigures,
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
-}
 
-/// A metric that is not being read, where the page is one column: what it is
-/// at, and how to read it.
-///
-/// Where there are two columns the row is the card's own `MetricRow` instead.
-class ServerDetailMetricTile extends StatelessWidget {
-  const ServerDetailMetricTile({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.note,
-    required this.selected,
-    required this.onTap,
-    this.error,
-    this.stale = false,
-  });
+  Widget _crispCell(
+    ({String id, double? used}) core,
+    ColorScheme scheme,
+    Color track,
+    Color hairline,
+  ) {
+    final valid = _finitePct(core.used);
+    final v = valid ?? 0.0;
+    final fillColor = v >= kServerAlertPercent
+        ? StatePalette.warn
+        : ChartPalette.accent;
+    final fg = _toneOf(valid, scheme);
 
-  final IconData icon;
-  final String label;
-  final String value;
-
-  /// Under the label: what the figure is of, when it was taken, or what its
-  /// section said instead.
-  final String note;
-
-  /// Whether this is the reading drawn in full above the rows.
-  final bool selected;
-
-  final VoidCallback onTap;
-
-  /// What this metric's section of the status said instead of a reading.
-  final String? error;
-
-  /// Whether the figure was taken a while ago and is no longer current.
-  final bool stale;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final fg = selected ? scheme.onSecondaryContainer : null;
-    // A reading that is no longer current is drawn as one: the figure goes
-    // muted and the note beside it says when it was taken, rather than what
-    // the figure is of. Colour is not the only carrier — the timestamp is,
-    // and for a section that failed the note is what it said.
-    final value = Text(
-      this.value,
-      style: TextStyle(
-        fontSize: 15,
-        fontWeight: FontWeight.w500,
-        color: error != null
-            ? scheme.error
-            : stale
-            ? UIs.textGrey.color
-            : fg,
-        fontFeatures: const [FontFeature.tabularFigures()],
-      ),
-    );
-
-    final Widget body;
-    {
-      body = Row(
-        children: [
-          // Narrow has no trailing glyph, so the icon and the value are the
-          // whole of what says this row failed — the wide one says it three
-          // times over.
-          Icon(
-            icon,
-            size: 18,
-            color: error != null
-                ? scheme.error
-                : selected
-                ? fg
-                : ChartPalette.accent,
+    return Tooltip(
+      message: '${core.id} · ${ReadingFmt.pct(valid)}',
+      triggerMode: TooltipTriggerMode.tap,
+      waitDuration: Duration.zero,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
+        decoration: BoxDecoration(
+          border: Border(
+            right: BorderSide(color: hairline, width: 0.8),
+            bottom: BorderSide(color: hairline, width: 0.8),
           ),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: fg,
-                  ),
-                ),
-                if (note.isNotEmpty)
-                  Text(
-                    note,
+                Flexible(
+                  child: Text(
+                    _shortCoreId(core.id),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: UIs.text11Grey,
+                    style: TextStyle(
+                      fontSize: 9,
+                      height: 1.1,
+                      color: scheme.outline,
+                      fontFeatures: kTabularFigures,
+                    ),
                   ),
+                ),
+                const SizedBox(width: 2),
+                Flexible(
+                  child: Text(
+                    valid == null ? '--' : '${v.round()}%',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10,
+                      height: 1.1,
+                      fontWeight: FontWeight.w600,
+                      color: fg,
+                      fontFeatures: kTabularFigures,
+                    ),
+                  ),
+                ),
               ],
             ),
-          ),
-          const SizedBox(width: 9),
-          value,
-        ],
-      );
-    }
-
-    // A card, like everything else on this page. Drawn as one rather than as a
-    // list row: what is under it is the same surface the chart above sits on,
-    // and a row with no card of its own disappeared into the page.
-    return CardX(
-      color: selected ? scheme.secondaryContainer : null,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(13, 9, 13, 9),
-          child: body,
+            const SizedBox(height: 4),
+            SizedBox(
+              height: 2,
+              child: ColoredBox(
+                color: track,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FractionallySizedBox(
+                    widthFactor: v / 100,
+                    heightFactor: 1,
+                    child: ColoredBox(color: fillColor),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

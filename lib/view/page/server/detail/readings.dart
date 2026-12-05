@@ -35,9 +35,6 @@ extension on _ServerDetailPageState {
             devices.byDevice[name] ?? const <double?>[],
           ),
     ];
-    // Before the first sample of a device that only just appeared there is
-    // nothing under its name, and a legend of empty lines is worse than the
-    // totals.
     return series.any((s) => s.hasSpots) ? series : null;
   }
 }
@@ -58,14 +55,15 @@ extension on _ServerDetailPageState {
   }
 }
 
-// --- The section itself ---
+// --- The full-width Bento & Crisp telemetry sections ---
 
 extension on _ServerDetailPageState {
-  /// One metric drawn in full, the rest a line each.
-  ///
-  /// Built again when a different one is chosen, and nothing else on the page
-  /// is — see [_ServerDetailPageState._focus].
-  Widget _buildMetrics(ServerState srv, {required bool wide}) {
+  Widget _buildMetrics(
+    ServerState srv, {
+    required bool wide,
+    required StatusLayoutStyle style,
+    Widget? crispFilterBar,
+  }) {
     final window = _window(srv);
     final views = serverDetailMetrics(
       srv,
@@ -73,283 +71,1088 @@ extension on _ServerDetailPageState {
       deviceSeries: (kind) => _deviceSeries(srv, window, kind),
     );
     if (views.isEmpty) return UIs.placeholder;
-    final staleAt = serverStaleSince(srv);
-    // Each row as it is drawn chosen and as it is drawn not, kept between the
-    // builder's runs and dropped whenever this method is called again.
-    //
-    // Choosing a reading changes two rows: the one that was chosen and the
-    // one that is. Built afresh each time, all nine were new widgets and all
-    // nine were built again; handed the widget it already has, Flutter skips
-    // a row altogether.
-    final rows = <(ServerMetricKind, bool), Widget>{};
+    final canMatrix = detailCanMatrix(views);
+    final serverId = srv.spi.id;
 
-    return ValueListenableBuilder(
-      valueListenable: _focus,
-      builder: (_, chosen, _) {
+    return Consumer(
+      builder: (_, innerRef, _) {
+        final chosen = innerRef.watch(detailFocusProvider(serverId));
+        final rawMode = innerRef.watch(detailChartModeProvider(serverId));
+        final mode = canMatrix ? rawMode : DetailChartMode.focus;
         final focus =
             views.firstWhereOrNull((e) => e.kind == chosen) ?? views.first;
+
+        if (style == StatusLayoutStyle.crisp) {
+          return _buildCrispTelemetry(
+            srv,
+            views,
+            window,
+            focus: focus,
+            mode: mode,
+            canMatrix: canMatrix,
+            wide: wide,
+            crispFilterBar: crispFilterBar,
+          );
+        }
+
+        return _buildBentoTelemetry(
+          srv,
+          views,
+          window,
+          focus: focus,
+          mode: mode,
+          canMatrix: canMatrix,
+          wide: wide,
+        );
+      },
+    );
+  }
+
+  void _selectMetric(ServerMetricKind kind) {
+    final serverId = widget.args.spi.id;
+    ref.read(detailFocusProvider(serverId).notifier).select(kind);
+    final modeCtrl = ref.read(detailChartModeProvider(serverId).notifier);
+    final wasMatrix =
+        ref.read(detailChartModeProvider(serverId)) == DetailChartMode.matrix;
+    if (wasMatrix) {
+      modeCtrl.setMode(DetailChartMode.focus);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _revealFocus();
+      });
+    } else {
+      _revealFocus();
+    }
+  }
+
+  /// Complete Bento telemetry cockpit:
+  /// - Focus mode: 4-up KPI Bento strip + 2-column Hero (Focus chart card on
+  ///   left, persistent CPU Cores heatmap + Resource Breakdown card on right).
+  /// - 2×2 mode: 2×2 synchronized chart grid + side-by-side Cores & Breakdown.
+  Widget _buildBentoTelemetry(
+    ServerState srv,
+    List<DetailMetric> views,
+    MetricWindow window, {
+    required DetailMetric focus,
+    required DetailChartMode mode,
+    required bool canMatrix,
+    required bool wide,
+  }) {
+    final loading =
+        _customBusy || (_custom == null && _rangeBusy.contains(_range));
+    final cores = _cpuCores(srv.status);
+    final hasBreakdown = DetailBreakdownSection.hasData(srv.status);
+
+    Widget? rightHeroCard() {
+      if (cores == null && !hasBreakdown && srv.status.topProcs.isEmpty) {
+        return null;
+      }
+      final freqMhz = srv.status.cpuFreqMhz;
+      final rightMeta = freqMhz != null && freqMhz.isFinite && freqMhz > 0
+          ? (freqMhz >= 1000
+                ? '${(freqMhz / 1000).toStringAsFixed(2)} GHz'
+                : '${freqMhz.round()} MHz')
+          : srv.status.cpu.brandLabel;
+      final topProcs = srv.status.topProcs;
+      final scheme = Theme.of(context).colorScheme;
+      return CardX(
+        radius: BorderRadius.circular(14),
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: scheme.outlineVariant.withValues(alpha: 0.28),
+              width: 0.9,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 13),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (cores != null) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              const TextSpan(
+                                text: 'CPU Cores',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              TextSpan(
+                                text: '  (${cores.length}t)',
+                                style: UIs.text11Grey.copyWith(
+                                  fontFeatures: kTabularFigures,
+                                ),
+                              ),
+                            ],
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (rightMeta != null) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            rightMeta,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.right,
+                            style: UIs.text11Grey.copyWith(
+                              fontFeatures: kTabularFigures,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 11),
+                  ServerCpuCoreBars(
+                    cores: cores,
+                    style: StatusLayoutStyle.bento,
+                  ),
+                  if (topProcs.isEmpty && views.length > 1) ...[
+                    const SizedBox(height: 12),
+                    DetailHeroResourceTable(
+                      metrics: views,
+                      selected: focus.kind,
+                      onSelect: _selectMetric,
+                    ),
+                  ],
+                ],
+                if (topProcs.isNotEmpty) ...[
+                  if (cores != null) const SizedBox(height: 12),
+                  _topProcsTable(srv),
+                ],
+                if (cores == null && hasBreakdown) ...[
+                  if (topProcs.isNotEmpty) const SizedBox(height: 12),
+                  DetailBreakdownSection(
+                    status: srv.status,
+                    style: StatusLayoutStyle.bento,
+                    embedded: true,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (mode == DetailChartMode.matrix) {
+      final sideCard = rightHeroCard();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildMatrixHeader(srv, style: StatusLayoutStyle.bento),
+          UIs.height7,
+          DetailMatrixCharts(
+            metrics: views,
+            window: window,
+            axisOf: (m) => _chartWindow(srv, m, window),
+            style: StatusLayoutStyle.bento,
+            loading: loading,
+            neverSampled: serverNeverSampled(srv),
+            isLiveRange: _custom == null && _range == HistoryRange.live,
+            rangeLabel: _rangeLabel(wide: true),
+            onFocus: _selectMetric,
+          ),
+          if (sideCard != null) ...[
+            UIs.height7,
+            sideCard,
+          ],
+        ],
+      );
+    }
+
+    final focusCard = _buildBentoFocusCard(
+      srv,
+      focus,
+      views,
+      window,
+      wide: wide,
+      canMatrix: canMatrix,
+    );
+    final companion = rightHeroCard();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BentoKpiStrip(
+          metrics: views,
+          selected: focus.kind,
+          status: srv.status,
+          staleAt: serverStaleSince(srv),
+          onSelect: _selectMetric,
+        ),
+        const SizedBox(height: 11),
+        if (wide && companion != null)
+          () {
+            final minHeroH = widget.barHostsControls ? 324.0 : 356.0;
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  flex: 16,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: minHeroH),
+                    child: focusCard,
+                  ),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  flex: 10,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: minHeroH),
+                    child: companion,
+                  ),
+                ),
+              ],
+            );
+          }()
+        else ...[
+          focusCard,
+          if (companion != null) ...[
+            const SizedBox(height: 11),
+            companion,
+          ],
+        ],
+      ],
+    );
+  }
+
+  /// Complete Crisp full-width telemetry stage:
+  /// - 5-up hairline Hero strip (with pure-line sparklines + terminal dots)
+  /// - Subsystem anchor filter bar (`All / CPU / Disk / Network / Hardware`)
+  /// - Full-width precision chart (Focus or 2×2 hairline matrix)
+  /// - Side-by-side 2.5px CPU / Memory / Swap breakdown bars.
+  Widget _buildCrispTelemetry(
+    ServerState srv,
+    List<DetailMetric> views,
+    MetricWindow window, {
+    required DetailMetric focus,
+    required DetailChartMode mode,
+    required bool canMatrix,
+    required bool wide,
+    Widget? crispFilterBar,
+  }) {
+    final loading =
+        _customBusy || (_custom == null && _rangeBusy.contains(_range));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CrispHeroTelemetryStrip(
+          metrics: views,
+          selected: focus.kind,
+          staleAt: serverStaleSince(srv),
+          onSelect: _selectMetric,
+        ),
+        if (crispFilterBar != null) ...[
+          UIs.height13,
+          crispFilterBar,
+        ],
+        UIs.height13,
+        if (mode == DetailChartMode.matrix) ...[
+          _buildMatrixHeader(srv, style: StatusLayoutStyle.crisp),
+          UIs.height7,
+          DetailMatrixCharts(
+            metrics: views,
+            window: window,
+            axisOf: (m) => _chartWindow(srv, m, window),
+            style: StatusLayoutStyle.crisp,
+            loading: loading,
+            neverSampled: serverNeverSampled(srv),
+            isLiveRange: _custom == null && _range == HistoryRange.live,
+            rangeLabel: _rangeLabel(wide: true),
+            onFocus: _selectMetric,
+          ),
+        ] else
+          _buildCrispFocusSection(
+            srv,
+            focus,
+            views,
+            window,
+            wide: wide,
+            canMatrix: canMatrix,
+          ),
+        if (DetailBreakdownSection.hasData(srv.status)) ...[
+          UIs.height7,
+          DetailBreakdownSection(
+            status: srv.status,
+            style: StatusLayoutStyle.crisp,
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// Crisp Compute section: side-by-side per-core hairline matrix & full
+  /// hairline metric table so every reported metric remains scannable.
+  Widget _buildCrispComputeSection(
+    ServerState srv, {
+    required bool wide,
+  }) {
+    final window = _window(srv);
+    final views = serverDetailMetrics(
+      srv,
+      window,
+      deviceSeries: (kind) => _deviceSeries(srv, window, kind),
+    );
+    final cores = _cpuCores(srv.status);
+    final staleAt = serverStaleSince(srv);
+    final scheme = Theme.of(context).colorScheme;
+    final hairline = scheme.outlineVariant.withValues(alpha: 0.48);
+    final brand = srv.status.cpu.brandLabel;
+
+    return Consumer(
+      builder: (_, innerRef, _) {
+        final chosen = innerRef.watch(detailFocusProvider(srv.spi.id));
+        final focus =
+            views.firstWhereOrNull((e) => e.kind == chosen) ??
+            views.firstOrNull;
+        final selectedKind = focus?.kind ?? ServerMetricKind.cpu;
+
+        final metricTable = CrispMetricList(
+          metrics: views,
+          selected: selectedKind,
+          staleAt: staleAt,
+          onSelect: _selectMetric,
+        );
+
+        final coreWidget = cores == null
+            ? null
+            : ServerCpuCoreBars(
+                cores: cores,
+                style: StatusLayoutStyle.crisp,
+              );
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildFocusCard(srv, focus, window, wide: wide),
-            UIs.height7,
-            // The cards bring their own margin, which is what spaces them.
-            for (final view in views)
-              rows.putIfAbsent(
-                (view.kind, view.kind == focus.kind),
-                () => _buildMetricRow(
-                  view,
-                  selected: view.kind == focus.kind,
-                  wide: wide,
-                  staleAt: staleAt,
+            Container(
+              padding: const EdgeInsets.fromLTRB(4, 10, 4, 6),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: hairline, width: 0.8),
                 ),
               ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      cores != null
+                          ? 'CPU · ${l10n.threadsFmt(cores.length)}'
+                                .toUpperCase()
+                          : 'METRICS',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.7,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                  ),
+                  if (brand != null) ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        brand,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                        style: UIs.text11Grey,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (wide && coreWidget != null)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: coreWidget),
+                  const SizedBox(width: 20),
+                  Expanded(child: metricTable),
+                ],
+              )
+            else ...[
+              if (coreWidget != null) ...[
+                coreWidget,
+                UIs.height13,
+              ],
+              metricTable,
+            ],
+            if (srv.status.topProcs.isNotEmpty) ...[
+              UIs.height13,
+              _topProcsTable(srv),
+            ],
           ],
         );
       },
     );
   }
 
-  Widget _buildFocusCard(
+  Widget _topProcsTable(ServerState srv) => DetailTopProcsTable(
+    procs: srv.status.topProcs,
+    onOpen: ServerFuncBtn.process.availableOn(srv.spi, srv.agentAccess)
+        ? () => runServerFunc(ServerFuncBtn.process, srv.spi, context, ref)
+        : null,
+  );
+
+  Widget _buildMatrixHeader(
+    ServerState srv, {
+    required StatusLayoutStyle style,
+  }) {
+    if (widget.barHostsControls) {
+      return UIs.placeholder;
+    }
+    final isCrisp = style == StatusLayoutStyle.crisp;
+    return LayoutBuilder(
+      builder: (context, cons) {
+        final wideChips = cons.maxWidth >= 460;
+        final row = Row(
+          children: [
+            Expanded(
+              child: Text(
+                '2×2',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: isCrisp
+                    ? TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.7,
+                        color: Theme.of(context).colorScheme.outline,
+                      )
+                    : const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              flex: 4,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                reverse: true,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DetailChartModeToggle(
+                      mode: DetailChartMode.matrix,
+                      style: style,
+                      onChanged: (m) => ref
+                          .read(detailChartModeProvider(srv.spi.id).notifier)
+                          .setMode(m),
+                    ),
+                    const SizedBox(width: 7),
+                    _buildRangeChips(srv, wide: wideChips, style: style),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+        if (isCrisp) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(4, 2, 4, 4),
+            child: row,
+          );
+        }
+        return CardX(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+            child: row,
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildCrispFocusSection(
     ServerState srv,
     DetailMetric m,
+    List<DetailMetric> allMetrics,
     MetricWindow w, {
     required bool wide,
+    required bool canMatrix,
   }) {
+    final scheme = Theme.of(context).colorScheme;
+    final hairline = scheme.outlineVariant.withValues(alpha: 0.48);
     final axis = _chartWindow(srv, m, w);
-    // The card's chart lands here when the card pushed this page — see
-    // [ServerChartHero].
     final chart = ServerChartHero(
       id: srv.spi.id,
       enabled: !widget.bare,
-      child: _buildFocusChart(srv, m, w, axis, wide: wide),
+      child: _buildFocusChart(
+        srv,
+        m,
+        w,
+        axis,
+        wide: wide,
+        style: StatusLayoutStyle.crisp,
+      ),
     );
-    // What a window that could not be filled actually holds. Only when it is
-    // short: on a window the agent covered, "stored 24 h · window 24 h" is two
-    // ways of saying the axis.
-    final stats = [
-      ...m.stats,
-      // How long a window the reader named is, where the header has room for
-      // its two ends and so says those instead. Narrow, the header's chip is
-      // this number, and a preset's chip is its name: either way it would be
-      // on the card twice.
-      if (_custom case final window? when wide)
-        (k: l10n.window, v: window.to.difference(window.from).toAgoStr),
-      if (axis.bands.isNotEmpty &&
-          (_custom != null || _range != HistoryRange.live) &&
-          w.times.isNotEmpty)
-        (
-          k: l10n.stored,
-          // The span the samples cover, which is what "stored" is asking. Not
-          // the distance from the band's inner edge: for a window whose data
-          // stops early the band is at the tail, and that measured the
-          // shortfall instead — a 24-hour window holding 23 hours read as
-          // "stored 1 hour".
-          v: Duration(milliseconds: w.times.last - w.times.first).toAgoStr,
-        ),
-      // Only for a window the reader named: how dense it came back is a
-      // property of that window, while a preset's density is the same every
-      // time and worth no line.
-      if (_custom != null && w.times.isNotEmpty)
-        (k: l10n.samples, v: '${w.times.length}'),
-    ];
-    final device = _buildDeviceControl(srv, m);
+    final stats = _focusStats(m, w, axis, wide: wide);
+    final device = _buildDeviceControl(srv, m, w);
     final note = _historyNote(srv, wide: wide);
-    // Two groups with the room between them, not five children sharing it:
-    // everything in this line is as long as the language or the machine makes
-    // it, and a `Flexible` narrower than its share leaves the difference as
-    // slack at the end of the row — which holds the ranges off the edge.
-    //
-    // The shares are 2:3 because that is roughly what the two sides need: the
-    // right holds the note and three chips, the left a name and a device
-    // count. At 1:3 the left was a quarter of the card and the count came out
-    // as "2 o…".
-    final head = Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Flexible(
-          flex: 2,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(m.icon, size: 18, color: ChartPalette.accent),
-              const SizedBox(width: 9),
-              Flexible(
-                child: Text(
-                  m.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
+
+    final controlsInTopBar = widget.barHostsControls;
+    return KeyedSubtree(
+      key: _focusCardKey,
+      child: LayoutBuilder(
+        builder: (_, cons) {
+          final wideChips = wide && cons.maxWidth >= 540;
+          final fullToggle = cons.maxWidth >= 520;
+          final showHeadNote = wide && note != null && cons.maxWidth >= 680;
+          final hasTrailing =
+              (wide && device != null) || showHeadNote || !controlsInTopBar;
+          return Container(
+            padding: const EdgeInsets.fromLTRB(4, 2, 4, 12),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: hairline, width: 0.8)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: DetailMetricPills(
+                        metrics: allMetrics,
+                        selected: m.kind,
+                        style: StatusLayoutStyle.crisp,
+                        onSelect: _selectMetric,
+                      ),
+                    ),
+                    if (hasTrailing) ...[
+                      const SizedBox(width: 8),
+                      Flexible(
+                        flex: 2,
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            reverse: true,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (wide && device != null) ...[
+                                  device,
+                                  const SizedBox(width: 8),
+                                ],
+                                if (showHeadNote) ...[
+                                  Text(note, style: UIs.text11Grey),
+                                  const SizedBox(width: 8),
+                                ],
+                                if (!controlsInTopBar) ...[
+                                  if (canMatrix) ...[
+                                    _buildCompactModeBtn(
+                                      full: fullToggle,
+                                      style: StatusLayoutStyle.crisp,
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  _buildRangeChips(
+                                    srv,
+                                    wide: wideChips,
+                                    style: StatusLayoutStyle.crisp,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 10),
+                ServerDetailEased(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (wide)
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Flexible(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 180,
+                                    ),
+                                    child: Text(
+                                      m.value,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: UIs.text27.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        fontFeatures: kTabularFigures,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 9),
+                                  Flexible(
+                                    child: ServerDetailFacts(
+                                      note: m.bigNote,
+                                      stats: const [],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (stats.isNotEmpty)
+                              Flexible(
+                                child: SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  reverse: true,
+                                  child: ServerDetailStats(stats: stats),
+                                ),
+                              ),
+                          ],
+                        )
+                      else ...[
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 168),
+                              child: Text(
+                                m.value,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: UIs.text27.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: kTabularFigures,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: ServerDetailFacts(
+                                note: m.bigNote,
+                                stats: stats,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (note != null || device != null) ...[
+                          UIs.height7,
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  note ?? '',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: UIs.text11Grey,
+                                ),
+                              ),
+                              ?device,
+                            ],
+                          ),
+                        ],
+                      ],
+                    ],
                   ),
                 ),
-              ),
-              // Narrow, the header is a name and the ranges and nothing fits
-              // between them: the control goes on the note's line below, which
-              // is otherwise a line of grey text with the rest of the card's
-              // width to itself.
-              if (wide && device != null) ...[
-                const SizedBox(width: 13),
-                Flexible(child: device),
+                ServerDetailEased(child: chart),
               ],
-            ],
-          ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildBentoFocusCard(
+    ServerState srv,
+    DetailMetric m,
+    List<DetailMetric> allMetrics,
+    MetricWindow w, {
+    required bool wide,
+    required bool canMatrix,
+  }) {
+    final axis = _chartWindow(srv, m, w);
+    final chart = ServerChartHero(
+      id: srv.spi.id,
+      enabled: !widget.bare,
+      child: _buildFocusChart(
+        srv,
+        m,
+        w,
+        axis,
+        wide: wide,
+        style: StatusLayoutStyle.bento,
+      ),
+    );
+    final stats = _focusStats(m, w, axis, wide: wide);
+    final device = _buildDeviceControl(srv, m, w);
+    final note = _historyNote(srv, wide: wide);
+    final scheme = Theme.of(context).colorScheme;
+
+    final value = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 168),
+      child: Text(
+        m.value,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: UIs.text27.copyWith(
+          fontWeight: FontWeight.w700,
+          fontFeatures: kTabularFigures,
         ),
-        Flexible(
-          flex: 3,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (wide && note != null) ...[
-                Flexible(
-                  child: Text(
-                    note,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: UIs.text11Grey,
-                  ),
-                ),
-                const SizedBox(width: 9),
-              ],
-              // Its own width, first: the chips are a row of fixed labels
-              // that cannot shrink, while the note beside them can ellipsize.
-              // Flexible as well, the two split what was left evenly, and on
-              // a page just past two columns the chips were handed less than
-              // they are wide.
-              _buildRangeChips(srv, wide: wide),
-            ],
-          ),
-        ),
-      ],
+      ),
     );
 
-    final value = Text(m.value, style: UIs.text27);
-
-    // The key goes on a wrapper, not on the card: `CardX` hands its own key to
-    // the `Card` it builds, and a `GlobalKey` on two widgets at once is an
-    // error rather than a duplicate.
     return KeyedSubtree(
       key: _focusCardKey,
       child: CardX(
-        child: Padding(
-          padding: ServerCardSizes.focusPad,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Stated rather than natural — see [ServerCardSizes.openHead].
-              // It is also where the card this page grew out of put its own,
-              // which is what lets the page take over without the chart
-              // moving.
-              SizedBox(height: ServerCardSizes.openHead, child: head),
-              UIs.height7,
-              // What is over the chart and what is under it are as tall as
-              // the reading has things to say — a line of what it is of, a
-              // second run of facts, a bar for every core — and choosing
-              // another reading changed both between two frames: the chart
-              // jumped by one and the rows under the card by the sum. Each
-              // eases to its new height on its own, beside the other and not
-              // inside it, so the chart slides by the one over it and the
-              // card's height is the two together. One [AnimatedSize] round
-              // the card would ease its edge and leave the chart to jump
-              // inside it, and one inside another is cut short by the outer.
-              ServerDetailEased(
-                child: Column(
+        radius: BorderRadius.circular(14),
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: scheme.outlineVariant.withValues(alpha: 0.28),
+              width: 0.9,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: LayoutBuilder(
+              builder: (_, box) {
+                final wideChips = wide && box.maxWidth >= 460;
+                final fullToggle = box.maxWidth >= 440;
+                final showNote = wide && note != null && box.maxWidth >= 560;
+                final rangeTag = _rangeLabel(wide: false).toUpperCase();
+                final controlsInTopBar = widget.barHostsControls;
+                final inTop4Kpi = BentoKpiStrip.pickTop4(
+                  allMetrics,
+                ).any((e) => e.kind == m.kind);
+                return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (wide)
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Flexible(
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
+                    if (controlsInTopBar)
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minHeight: ServerCardSizes.openHead,
+                        ),
+                        child: Row(
+                          children: [
+                            Flexible(
+                              flex: 0,
+                              child: Text.rich(
+                                TextSpan(
+                                  children: [
+                                    TextSpan(
+                                      text: m.label,
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    if (!inTop4Kpi && m.value.isNotEmpty)
+                                      TextSpan(
+                                        text: '  ${m.value}',
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: m.error != null
+                                              ? scheme.error
+                                              : scheme.primary,
+                                          fontFeatures: kTabularFigures,
+                                        ),
+                                      ),
+                                    TextSpan(
+                                      text: ' · $rangeTag',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        letterSpacing: 0.4,
+                                        color: scheme.outline,
+                                        fontFeatures: kTabularFigures,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (showNote) ...[
+                              const SizedBox(width: 8),
+                              Flexible(
+                                flex: 1,
+                                child: Text(
+                                  note,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: UIs.text11Grey,
+                                ),
+                              ),
+                            ],
+                            if (device != null) ...[
+                              const SizedBox(width: 8),
+                              device,
+                            ],
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 2,
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: DetailMetricPills(
+                                  metrics: allMetrics,
+                                  selected: m.kind,
+                                  style: StatusLayoutStyle.bento,
+                                  showValues: false,
+                                  onSelect: _selectMetric,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else ...[
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minHeight: ServerCardSizes.openHead,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Flexible(
+                              flex: 2,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Text.rich(
+                                      TextSpan(
+                                        children: [
+                                          TextSpan(
+                                            text: m.label,
+                                            style: const TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          TextSpan(
+                                            text: ' · $rangeTag',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              letterSpacing: 0.4,
+                                              color: scheme.outline,
+                                              fontFeatures: kTabularFigures,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  if (wide && device != null) ...[
+                                    const SizedBox(width: 8),
+                                    Flexible(child: device),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              flex: 3,
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  reverse: true,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (showNote) ...[
+                                        Text(
+                                          note,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: UIs.text11Grey,
+                                        ),
+                                        const SizedBox(width: 8),
+                                      ],
+                                      if (canMatrix) ...[
+                                        _buildCompactModeBtn(
+                                          full: fullToggle,
+                                          style: StatusLayoutStyle.bento,
+                                        ),
+                                        const SizedBox(width: 6),
+                                      ],
+                                      _buildRangeChips(
+                                        srv,
+                                        wide: wideChips,
+                                        style: StatusLayoutStyle.bento,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      DetailMetricPills(
+                        metrics: allMetrics,
+                        selected: m.kind,
+                        style: StatusLayoutStyle.bento,
+                        onSelect: _selectMetric,
+                      ),
+                    ],
+                    if (!wide) ...[
+                      const SizedBox(height: 10),
+                      ServerDetailEased(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 value,
                                 const SizedBox(width: 9),
-                                Flexible(
+                                Expanded(
                                   child: ServerDetailFacts(
                                     note: m.bigNote,
-                                    stats: const [],
+                                    stats: stats,
                                   ),
                                 ),
                               ],
                             ),
-                          ),
-                          if (stats.isNotEmpty)
-                            Flexible(
-                              child: SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                reverse: true,
-                                child: ServerDetailStats(stats: stats),
+                            if (note != null || device != null) ...[
+                              UIs.height7,
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      note ?? '',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: UIs.text11Grey,
+                                    ),
+                                  ),
+                                  ?device,
+                                ],
                               ),
-                            ),
-                        ],
-                      )
-                    else ...[
-                      // On the number's own line, and in the words that were
-                      // already there. They had a line of their own under it, in a
-                      // second style — a number over its name — so a phone gave
-                      // two lines and two ways of writing to what is one sentence:
-                      // how busy it is, and where the rest of it went.
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          value,
-                          const SizedBox(width: 9),
-                          Expanded(
-                            child: ServerDetailFacts(
-                              note: m.bigNote,
-                              stats: stats,
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (note != null || device != null) ...[
-                        UIs.height7,
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                note ?? '',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: UIs.text11Grey,
-                              ),
-                            ),
-                            ?device,
+                            ],
                           ],
                         ),
-                      ],
-                    ],
+                      ),
+                    ] else
+                      const SizedBox(height: 8),
+                    ServerDetailEased(child: chart),
+                    if (wide)
+                      DetailFocusBreakdownBar(
+                        status: srv.status,
+                        focus: m,
+                        stats: stats,
+                        style: StatusLayoutStyle.bento,
+                      ),
                   ],
-                ),
-              ),
-              // As tall as a chart for every reading but one that failed,
-              // which is as tall as what it has to say.
-              ServerDetailEased(child: chart),
-              // Under the chart rather than in a sheet: which thread is full
-              // is read beside the line it adds up to.
-              ServerDetailEased(
-                child: switch (m.kind == ServerMetricKind.cpu && _coresOpen
-                    ? _cpuCores(srv.status)
-                    : null) {
-                  final cores? => Padding(
-                    padding: const EdgeInsets.only(top: 11),
-                    child: ServerCpuCoreBars(cores: cores),
-                  ),
-                  null => UIs.placeholder,
-                },
-              ),
-            ],
+                );
+              },
+            ),
           ),
         ),
       ),
     );
   }
+
+  Widget _buildCompactModeBtn({
+    required bool full,
+    required StatusLayoutStyle style,
+  }) {
+    final serverId = widget.args.spi.id;
+    final mode = ref.read(detailChartModeProvider(serverId));
+    void setMode(DetailChartMode next) =>
+        ref.read(detailChartModeProvider(serverId).notifier).setMode(next);
+
+    if (full) {
+      return DetailChartModeToggle(
+        mode: mode,
+        style: style,
+        onChanged: setMode,
+      );
+    }
+    final isCrisp = style == StatusLayoutStyle.crisp;
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      selected: false,
+      label: '2×2',
+      child: Tooltip(
+        message: '2×2',
+        child: Material(
+          color: isCrisp ? Colors.transparent : scheme.surfaceContainerHighest,
+          shape: isCrisp
+              ? RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(7),
+                  side: BorderSide(
+                    color: scheme.outlineVariant.withValues(alpha: 0.48),
+                    width: 0.8,
+                  ),
+                )
+              : const StadiumBorder(),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(isCrisp ? 7 : 30),
+            onTap: () => setMode(DetailChartMode.matrix),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              child: Icon(
+                Icons.grid_view_rounded,
+                size: 15,
+                color: UIs.textGrey.color,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<MetricStat> _focusStats(
+    DetailMetric m,
+    MetricWindow w,
+    ({({int from, int to})? window, List<ChartBand> bands}) axis, {
+    required bool wide,
+  }) => [
+    ...m.stats,
+    if (_custom case final window? when wide)
+      (k: l10n.window, v: window.to.difference(window.from).toAgoStr),
+    if (axis.bands.isNotEmpty &&
+        (_custom != null || _range != HistoryRange.live) &&
+        w.times.isNotEmpty)
+      (
+        k: l10n.stored,
+        v: Duration(milliseconds: w.times.last - w.times.first).toAgoStr,
+      ),
+    if (_custom != null && w.times.isNotEmpty)
+      (k: l10n.samples, v: '${w.times.length}'),
+  ];
 
   /// The chart, or the one line that says why there isn't one.
   Widget _buildFocusChart(
@@ -358,18 +1161,14 @@ extension on _ServerDetailPageState {
     MetricWindow w,
     ({({int from, int to})? window, List<ChartBand> bands}) axis, {
     required bool wide,
+    StatusLayoutStyle style = StatusLayoutStyle.bento,
   }) {
     final height = wide
         ? ServerCardSizes.openChart
         : ServerCardSizes.openChartNarrow;
-    // A section that failed has no line to draw and a reason worth reading,
-    // so that takes the chart's place — and only as much of it as it needs:
-    // see [ServerDetailReadingFailed].
     if (m.error case final err?) {
       return ServerDetailReadingFailed(label: m.label, error: err, wide: wide);
     }
-    // Only the chart waits. The range is a question about the chart, and the
-    // headline and the rows below go on being what the machine is doing now.
     if (_customBusy || (_custom == null && _rangeBusy.contains(_range))) {
       return ServerDetailChartNotice(
         height: height,
@@ -378,9 +1177,6 @@ extension on _ServerDetailPageState {
       );
     }
     if (!m.hasChart) {
-      // Waiting and having nothing are different answers. Before the first
-      // sample the page is not empty, it is early — and the progress line is
-      // what says which of the two this is.
       if (serverNeverSampled(srv)) {
         return ServerDetailChartNotice(
           height: height,
@@ -390,61 +1186,52 @@ extension on _ServerDetailPageState {
       }
       return ServerDetailChartNotice(
         height: height,
-        // "Nothing measured yet" is about the buffer this app fills as it
-        // watches. A window asked of the agent that came back empty is a
-        // different answer, whatever the preset behind it happens to be.
         text: _custom == null && _range == HistoryRange.live
             ? l10n.noHistoryYet
             : l10n.noStoredHistoryFor(m.label),
       );
     }
-    // A layer of its own. fl_chart eases from one line to the next over 150ms,
-    // which is nine frames of a chart that has changed and a page around it
-    // that has not — and without this each of them painted the page: every
-    // row under the chart, and where the facts are under those rather than
-    // beside them, every card and table of those as well.
-    return RepaintBoundary(
-      child: MetricChart(
-        MetricChartSpec(
-          series: m.series,
-          format: m.format,
-          times: w.times,
-          window: axis.window,
-          bands: axis.bands,
-          binaryScale: m.binary,
-          height: height,
-          fill: true,
+    final isCrisp = style == StatusLayoutStyle.crisp;
+    return FlightAnchor(
+      binding: widget.chartAnchor,
+      child: Visibility(
+        maintainSize: true,
+        maintainAnimation: true,
+        maintainState: true,
+        visible: !widget.hideChart,
+        child: RepaintBoundary(
+          child: MetricChart(
+            MetricChartSpec(
+              series: m.series,
+              format: m.format,
+              times: w.times,
+              window: axis.window,
+              bands: axis.bands,
+              binaryScale: m.binary,
+              height: height,
+              fill: true,
+              areaFill: !isCrisp,
+              showEndDot: isCrisp,
+            ),
+          ),
         ),
       ),
     );
   }
 
-  /// Which of a metric's devices the chart draws, and the way to change it.
-  ///
-  /// A control rather than a list under the chart: once every device has a
-  /// line of its own the legend *is* that list, and the question left is which
-  /// of them are worth a line — a host reports as many interfaces as it has
-  /// and most of them are idle tunnels.
-  ///
-  /// The disk row is the exception: what a filesystem is at has no line, so
-  /// its devices are a list to read rather than a set to choose from.
-  Widget? _buildDeviceControl(ServerState srv, DetailMetric m) {
+  /// Device picker or filesystem dialog button in the chart header.
+  Widget? _buildDeviceControl(
+    ServerState srv,
+    DetailMetric m,
+    MetricWindow window,
+  ) {
     final ss = srv.status;
-    if (m.kind == ServerMetricKind.cpu) {
-      if (_cpuCores(ss) == null) return null;
-      return ServerDetailDeviceButton(
-        label: l10n.threadsFmt(ss.cpu.coresCount),
-        open: _coresOpen,
-        onTap: () => _rebuild(() => _coresOpen = !_coresOpen),
-      );
-    }
+    if (m.kind == ServerMetricKind.cpu) return null;
     if (m.kind == ServerMetricKind.disk) {
       final blocks = ss.blockDevices;
       if (ss.disk.length < 2 && blocks.isEmpty) return null;
       final disks = [...ss.disk]
         ..sort((a, b) => b.usedPercent.compareTo(a.usedPercent));
-      // Where `lsblk` answered, the devices are the hardware it lists, the
-      // unmounted included (#1829); the filesystems are what is on them.
       Widget header(String text) => Padding(
         padding: const EdgeInsets.fromLTRB(17, 11, 17, 3),
         child: Align(
@@ -478,7 +1265,6 @@ extension on _ServerDetailPageState {
       );
     }
 
-    final window = _window(srv);
     final devices = MetricDevices.of(srv, m.kind, window: window);
     if (devices == null) return null;
     final hasSeries = _deviceSeries(srv, window, m.kind) != null;
@@ -494,11 +1280,6 @@ extension on _ServerDetailPageState {
     );
   }
 
-  /// The devices, ticked where they are drawn.
-  ///
-  /// Stays open as they are ticked, and the chart behind it follows each tap:
-  /// which lines are worth drawing is a question answered by looking at them,
-  /// not by predicting them and closing a sheet.
   Future<void> _showDevicePicker(ServerState srv, ServerMetricKind kind) async {
     final scheme = Theme.of(context).colorScheme;
     await showRowsSheet<void>(
@@ -506,8 +1287,6 @@ extension on _ServerDetailPageState {
       rows: (_) => [
         StatefulBuilder(
           builder: (_, setSheetState) {
-            // Re-read on every rebuild: a poll lands while the sheet is open,
-            // and the readings under the names are what the choice is made on.
             final currentSrv = ref.read(serverProvider(widget.args.spi.id));
             final devices = MetricDevices.of(
               currentSrv,
@@ -544,11 +1323,6 @@ extension on _ServerDetailPageState {
     );
   }
 
-  /// Adds or removes one device from what the chart draws.
-  ///
-  /// The last one on cannot be turned off: an empty chart is not a view of
-  /// anything, and "nothing is selected" is not a state this page can explain
-  /// in the space a legend has.
   void _toggleDevice(ServerMetricKind kind, String name, Set<String> plotted) {
     if (plotted.contains(name) && plotted.length == 1) {
       Toast.show(l10n.oneDeviceAtLeast);
@@ -560,14 +1334,8 @@ extension on _ServerDetailPageState {
     });
   }
 
-  /// Brings the chart back on screen, if tapping a row sent a metric to a card
-  /// that is no longer there.
-  ///
-  /// Nine rows and the cards under them are taller than a phone, so the row
-  /// that promotes a metric is regularly below the card it promotes it into —
-  /// and from down there the tap does nothing visible at all. Only when it is
-  /// off screen: a chart that jumps every time a row is tapped is a page that
-  /// moves under the hand that is using it.
+  /// Brings the chart back on screen, if tapping a metric promoted it while
+  /// scrolled down.
   void _revealFocus() {
     final ctx = _focusCardKey.currentContext;
     if (ctx == null || !_scrollCtrl.hasClients) return;
@@ -576,8 +1344,6 @@ extension on _ServerDetailPageState {
     final viewport = RenderAbstractViewport.maybeOf(target);
     if (viewport == null) return;
 
-    // The two offsets that put the card against each edge of the viewport.
-    // Anywhere between them it is already whole on screen.
     final toTop = viewport.getOffsetToReveal(target, 0).offset;
     final toBottom = viewport.getOffsetToReveal(target, 1).offset;
     final position = _scrollCtrl.position;
@@ -587,8 +1353,6 @@ extension on _ServerDetailPageState {
     final to = current > toTop
         ? toTop.clamp(position.minScrollExtent, position.maxScrollExtent)
         : toBottom.clamp(position.minScrollExtent, position.maxScrollExtent);
-    // A page scrolling itself is the page travelling: with less motion asked
-    // for, the card is simply there.
     if (context.reduceMotion) {
       _scrollCtrl.jumpTo(to);
       return;
@@ -597,99 +1361,6 @@ extension on _ServerDetailPageState {
       to,
       duration: Durations.medium2,
       curve: Curves.easeOutCubic,
-    );
-  }
-
-  /// A metric that is not being read: what it is at, and how to read it.
-  ///
-  /// Built again when what it says has changed and not on every poll: most of
-  /// them say on this poll what they said on the last — a disk's share, a
-  /// swap nobody is using, a battery — and a row is forty elements to be told
-  /// so. See [BuiltFrom] for what has to be listed; the press is safe to keep,
-  /// since what it reads of the row is which reading it is.
-  Widget _buildMetricRow(
-    DetailMetric m, {
-    required bool selected,
-    required bool wide,
-    DateTime? staleAt,
-  }) {
-    // And a layer of its own, as every card on this page has: what is kept
-    // is not built again, but it is painted again with everything else in its
-    // layer whenever any of that changes — which on every poll something
-    // does. With one each, a poll paints the cards that changed.
-    return RepaintBoundary(
-      child: BuiltFrom(
-        [
-          m.kind,
-          m.icon,
-          m.label,
-          m.value,
-          m.note,
-          m.percent,
-          m.error,
-          selected,
-          wide,
-          // To the minute, which is what the row says of it.
-          staleAt == null
-              ? null
-              : ReadingFmt.clock(staleAt.millisecondsSinceEpoch),
-        ],
-        builder: (_) =>
-            _metricRow(m, selected: selected, wide: wide, staleAt: staleAt),
-      ),
-    );
-  }
-
-  Widget _metricRow(
-    DetailMetric m, {
-    required bool selected,
-    required bool wide,
-    DateTime? staleAt,
-  }) {
-    // A failure outranks staleness here the way it does in the figure's colour
-    // — see [ServerDetailMetricTile]. Both at once is the common case — a
-    // section stops answering and the reading it left goes stale — and the
-    // timestamp says when this was last true, while the note says why it is
-    // not true now. Only one of them fits, and it is the second.
-    final note = m.error != null || staleAt == null
-        ? m.note
-        : l10n.atTimeFmt(ReadingFmt.clock(staleAt.millisecondsSinceEpoch));
-
-    void promote() {
-      _focus.value = m.kind;
-      // Kept, so the card this page grew out of shows the same reading when it
-      // shrinks back into the list.
-      ServerPromoted.put(widget.args.spi.id, m.kind);
-      _revealFocus();
-    }
-
-    // The same widget the card in the list draws, at the far end of the
-    // movement that turns one into the other. Two rows built from the same
-    // numbers would have to be crossed over when the page takes the card
-    // over, and a crossing is what reads as the page having been rebuilt.
-    if (wide) {
-      return MetricRow(
-        icon: m.icon,
-        label: m.label,
-        color: ChartPalette.accent,
-        value: m.value,
-        note: note,
-        percent: m.percent,
-        error: m.error,
-        selected: selected,
-        onTap: promote,
-      );
-    }
-
-    return ServerDetailMetricTile(
-      icon: m.icon,
-      label: m.label,
-      value: m.value,
-      note: note,
-      error: m.error,
-      selected: selected,
-      stale: staleAt != null,
-      onTap: promote,
     );
   }
 }

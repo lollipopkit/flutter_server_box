@@ -71,6 +71,15 @@ extension ServerStateUi on ServerState {
     _ => null,
   };
 
+  /// What the `server_card_top_right` custom command printed: its last line,
+  /// since it is shown on one.
+  String? get cardTopRight {
+    final val = status.customCmds['server_card_top_right'];
+    if (val == null) return null;
+    final line = val.split('\n').lastOrNull?.trim();
+    return line == null || line.isEmpty ? null : line;
+  }
+
   /// The one line a list of servers carries beside a name.
   ///
   /// Temperature and uptime, and nothing else. The latency belongs to the
@@ -91,12 +100,7 @@ extension ServerStateUi on ServerState {
         return libL10n.fail;
       case ServerConn.finished:
         // Highest priority: whatever the user's own command printed.
-        final cmdTemp = () {
-          final val = status.customCmds['server_card_top_right'];
-          if (val == null) return null;
-          // Used on one line, so only the last one is of any use.
-          return val.split('\n').lastOrNull;
-        }();
+        final cmdTemp = cardTopRight;
         final temperatureVal = () {
           final preferTempDev = spi.custom?.preferTempDev;
           if (preferTempDev != null) {

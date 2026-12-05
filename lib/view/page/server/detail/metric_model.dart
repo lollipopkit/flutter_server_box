@@ -37,6 +37,40 @@ enum HistoryRange {
   /// The ones offered on the card itself. The rest are behind the picker,
   /// because a row of six chips is a row nobody reads.
   static const inline = [live, h1, h24];
+
+  /// Why this window cannot be read from [srv], or null when it can: one rule
+  /// for every control that offers a window and for the request itself.
+  HistoryRangeBlock? blockOn(ServerState srv, {DateTime? now}) {
+    final minutes = this.minutes;
+    if (minutes == null) return null;
+    if (!srv.capabilities.storedHistory) return HistoryRangeBlock.noStored;
+    final caps = srv.agentCapabilities;
+    // Beyond what the agent kept, rather than beyond what this app offers.
+    final earliest = caps?.historyFrom;
+    if (earliest != null &&
+        (now ?? DateTime.now())
+            .subtract(Duration(minutes: minutes))
+            .isBefore(earliest)) {
+      return HistoryRangeBlock.beyondRetention;
+    }
+    // A window past a week reaches the agent as `from`/`to`, and an agent
+    // that did not report its retention is one that predates both — it would
+    // clamp to a week and answer for a window nobody asked for.
+    if (minutes > 7 * 24 * 60 && caps?.retention == null) {
+      return HistoryRangeBlock.noStored;
+    }
+    return null;
+  }
+}
+
+enum HistoryRangeBlock {
+  noStored,
+  beyondRetention;
+
+  String get message => switch (this) {
+    noStored => l10n.historyNoStored,
+    beyondRetention => l10n.beyondRetention,
+  };
 }
 
 /// One figure beside a metric's headline, and what it is of.
@@ -172,25 +206,46 @@ class MetricWindow {
   });
 
   /// What this app has seen, which is every series it can measure.
+  ///
+  /// Snapshots mutable [StatusHistory] FIFOs into immutable lists so downstream
+  /// painters and `BuiltFrom` keys observe every new poll sample.
   factory MetricWindow.live(StatusHistory h) => MetricWindow(
-    times: h.time,
-    cpu: h.cpu,
-    mem: h.mem,
-    swap: h.swap,
-    disk: h.disk,
-    diskRead: h.diskRead,
-    diskWrite: h.diskWrite,
-    netRx: h.netRx,
-    netTx: h.netTx,
-    gpu: h.gpu,
-    temp: h.temp,
-    battery: h.battery,
-    tempsByDevice: h.tempsByDevice,
-    swapsByDevice: h.swapsByDevice,
-    diskReadsByDevice: h.diskReadsByDevice,
-    diskWritesByDevice: h.diskWritesByDevice,
-    netRxByDevice: h.netRxByDevice,
-    netTxByDevice: h.netTxByDevice,
+    times: h.time.toList(growable: false),
+    cpu: h.cpu.toList(growable: false),
+    mem: h.mem.toList(growable: false),
+    swap: h.swap.toList(growable: false),
+    disk: h.disk.toList(growable: false),
+    diskRead: h.diskRead.toList(growable: false),
+    diskWrite: h.diskWrite.toList(growable: false),
+    netRx: h.netRx.toList(growable: false),
+    netTx: h.netTx.toList(growable: false),
+    gpu: h.gpu.toList(growable: false),
+    temp: h.temp.toList(growable: false),
+    battery: h.battery.toList(growable: false),
+    tempsByDevice: {
+      for (final e in h.tempsByDevice.entries)
+        e.key: e.value.toList(growable: false),
+    },
+    swapsByDevice: {
+      for (final e in h.swapsByDevice.entries)
+        e.key: e.value.toList(growable: false),
+    },
+    diskReadsByDevice: {
+      for (final e in h.diskReadsByDevice.entries)
+        e.key: e.value.toList(growable: false),
+    },
+    diskWritesByDevice: {
+      for (final e in h.diskWritesByDevice.entries)
+        e.key: e.value.toList(growable: false),
+    },
+    netRxByDevice: {
+      for (final e in h.netRxByDevice.entries)
+        e.key: e.value.toList(growable: false),
+    },
+    netTxByDevice: {
+      for (final e in h.netTxByDevice.entries)
+        e.key: e.value.toList(growable: false),
+    },
   );
 
   /// What the agent stored. An agent or older retention window without detail
@@ -440,6 +495,21 @@ const kHistoryRangePoints = 300;
 ///
 /// [deviceSeries] is the line per device the page draws for a metric, and
 /// null where the totals are what there is — see `_deviceSeries`.
+/// Whether the `2×2` matrix is offered. Asked of the rows alone, never of the
+/// window: a window without samples still draws the matrix, with its tiles
+/// saying what is missing, so the mode a control shows is the one on screen.
+bool detailCanMatrix(List<DetailMetric> views) => views.length >= 2;
+
+/// [detailCanMatrix] for a control that has no window at hand: which rows
+/// exist does not depend on the samples in it.
+bool serverDetailCanMatrix(ServerState srv) => detailCanMatrix(
+  serverDetailMetrics(
+    srv,
+    MetricWindow.of(const []),
+    deviceSeries: (_) => null,
+  ),
+);
+
 List<DetailMetric> serverDetailMetrics(
   ServerState srv,
   MetricWindow w, {
@@ -688,8 +758,9 @@ String? _busiest(Iterable<String> devices, double Function(String) of) {
   return name;
 }
 
-/// The newest value of a series that has one.
-double? _last(List<double?> values) => values.lastWhereOrNull((v) => v != null);
+/// The newest finite value of a series that has one.
+double? _last(List<double?> values) =>
+    values.lastWhereOrNull((v) => v != null && v.isFinite);
 
 /// How many devices a rate is the sum of, and which of them is carrying it.
 String _busiestNote(int count, String? busiest) {
@@ -708,7 +779,7 @@ String _busiestNote(int count, String? busiest) {
 List<MetricStat> _rateStats(List<double?> values, {String prefix = ''}) {
   double? peak;
   for (final v in values) {
-    if (v == null) continue;
+    if (v == null || !v.isFinite) continue;
     if (peak == null || v > peak) peak = v;
   }
   return [if (peak != null) (k: l10n.peak, v: '$prefix${ReadingFmt.rate(peak)}')];

@@ -1,6 +1,4 @@
 import 'dart:io';
-import 'dart:math' as math;
-import 'dart:ui' show lerpDouble;
 
 import 'package:extended_image/extended_image.dart';
 import 'package:fl_lib/fl_lib.dart';
@@ -30,14 +28,17 @@ import 'package:server_box/view/page/server/card/density.dart';
 import 'package:server_box/view/page/server/card/notices.dart';
 import 'package:server_box/view/page/server/card/overview.dart';
 import 'package:server_box/view/page/server/card/sizes.dart';
+import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/card/swap.dart';
 import 'package:server_box/view/page/server/chart.dart';
+import 'package:server_box/view/page/server/detail/detail_parts.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/server/full_screen.dart';
 import 'package:server_box/view/page/server/metric_row.dart';
 import 'package:server_box/view/page/server/tab/tab.dart';
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
+import 'package:server_box/view/page/server/widget/server_side_tile.dart';
 
 import '../helpers/l10n.dart';
 import '../helpers/spi_fixture.dart';
@@ -213,7 +214,7 @@ void main() {
     expect(find.byType(ServerDetailPage), findsOneWidget);
     // Both machines are still reachable from the column beside it, which is
     // what the list has become rather than something new to learn.
-    expect(find.byType(SideBarTile), findsNWidgets(2));
+    expect(find.byType(ServerSideTile), findsNWidgets(2));
   });
 
   testWidgets("the bar offers what the machine's own page does", (
@@ -399,140 +400,81 @@ void main() {
     expect(openId(tester), 'srv-1');
   });
 
-  testWidgets('the card is laid out at every width on the way', (tester) async {
-    // The movement is the card taking the page's width, not a page replacing
-    // it: at the halfway point it has to be wider than the column it left and
-    // narrower than the page it is going to. A cut would be neither.
+  testWidgets('opening a card flies its chart into the detail workspace', (
+    tester,
+  ) async {
     addServers();
     await pump(tester, size: const Size(1200, 900));
+    await answer(tester);
 
-    final column = tester.getRect(find.byType(ServerCard).first).width;
+    final cardChartBefore = tester.getRect(
+      find.descendant(
+        of: find.ancestor(of: find.text('web'), matching: find.byType(ServerCard)),
+        matching: find.byType(MetricChart),
+      ),
+    );
 
     await tester.tap(find.text('web'));
     await tester.pump();
+    // Mid-flight: the card and detail endpoints are hidden while the overlay
+    // flies the chart between them, and the detail page is already at its
+    // resting width (no legacy card morph).
     await tester.pump(const Duration(milliseconds: 175));
 
-    final open = find.ancestor(
-      of: find.text('web'),
-      matching: find.byType(ServerCard),
+    final detailPage = find.byType(ServerDetailPage);
+    expect(detailPage, findsOneWidget);
+    final midwayPage = tester.getRect(detailPage);
+    expect(midwayPage.width, greaterThan(600));
+    expect(
+      tester.widget<ServerCard>(
+        find.ancestor(of: find.text('web'), matching: find.byType(ServerCard)),
+      ).hideChart,
+      isTrue,
     );
-    final midway = tester.getRect(open).width;
-    expect(midway, greaterThan(column));
-    expect(midway, lessThan(1200));
+    expect(tester.widget<ServerDetailPage>(detailPage).hideChart, isTrue);
 
-    // And by the end of the growth it has the page, less what the grid keeps
-    // clear at the edges and what a card's own margin takes. Measured before
-    // the readings take over from it, which is what the growth finishing is
-    // the cue for.
-    await tester.pump(const Duration(milliseconds: 160));
-    final page = tester.getRect(find.byType(ServerDetailPage));
-    final grown = tester.getRect(open);
-    expect(grown.width, greaterThan(page.width - 30));
-    expect(grown.left, greaterThanOrEqualTo(page.left));
+    await settle(tester);
+    final detailChartAfter = tester.getRect(
+      find.descendant(of: detailPage, matching: find.byType(MetricChart)),
+    );
+    expect(detailChartAfter.height, greaterThan(cardChartBefore.height));
+    expect(tester.widget<ServerDetailPage>(detailPage).hideChart, isFalse);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('and nothing moves when the page takes the card over', (
+  testWidgets('opening a card settles cleanly into the full-width Bento detail workspace', (
     tester,
   ) async {
-    // The point of the whole movement: the chart and the rows are the same
-    // widgets from the grid to the page, so at the moment the page takes over
-    // they have to be exactly where the card had them. A handover that shifts
-    // them reads as the card having been replaced by a picture of itself.
     addServers();
     await pump(tester, size: const Size(1200, 900));
     await answer(tester);
 
     await tester.tap(find.text('web'));
-    await tester.pump();
-    // Grown, but the page has not taken over yet: that happens when the
-    // growth finishes.
-    await tester.pump(const Duration(milliseconds: 340));
-    // Two trees are on screen here: the card, which is drawing the readings,
-    // and the page under it, which is laid out so that its own facts can be
-    // placed against them and paints none of it until the handover. So both
-    // ends of the handover can be measured on this one frame, and the frames
-    // either side of it measured against each other as well.
-    Finder inCard(Finder f) =>
-        find.descendant(of: find.byType(AnimatedMasonry), matching: f);
-    Finder inPage(Finder f) =>
-        find.descendant(of: find.byType(ServerDetailPage), matching: f);
-
-    final grownLabel = tester.getRect(inCard(find.text('CPU')).first);
-    final grownRow = tester.getRect(inCard(find.text(libL10n.memory)).first);
-    // The card is drawing the page's own chart by now, not a picture of one:
-    // a bar sparkline cannot become a line chart by moving, so the box
-    // travels and what is in it crosses over on the way.
-    expect(inCard(find.byType(MetricChart)), findsOneWidget);
-    final grownChart = tester.getRect(inCard(find.byType(MetricChart)));
-    // And the rows are the page's own rows, not a second set drawn from the
-    // same numbers.
-    final grownRows = inCard(find.byType(MetricRow)).evaluate().length;
-    final firstRow = tester.getRect(inCard(find.byType(MetricRow)).first);
-
-    // The page is already laid out exactly where the card has arrived.
-    expect(
-      tester.getRect(inPage(find.byType(MetricChart))),
-      rectMoreOrLessEquals(grownChart, epsilon: 2),
-    );
-
-    // Past the handover, where the grid is dropped and the page starts
-    // painting what it had been holding room for.
     await settle(tester);
+
     expect(find.byType(ServerDetailPage), findsOneWidget);
     expect(find.byType(AnimatedMasonry), findsNothing);
-
-    expect(
-      tester.getRect(find.text('CPU').first),
-      rectMoreOrLessEquals(grownLabel, epsilon: 2),
-    );
-    expect(
-      tester.getRect(find.text(libL10n.memory).first),
-      rectMoreOrLessEquals(grownRow, epsilon: 2),
-    );
+    expect(find.byType(BentoKpiStrip), findsOneWidget);
+    expect(find.byType(DetailMetricPills), findsOneWidget);
     expect(find.byType(MetricChart), findsOneWidget);
-    expect(
-      tester.getRect(find.byType(MetricChart)),
-      rectMoreOrLessEquals(grownChart, epsilon: 2),
-    );
-    expect(find.byType(MetricRow).evaluate().length, grownRows);
-    expect(
-      tester.getRect(find.byType(MetricRow).first),
-      rectMoreOrLessEquals(firstRow, epsilon: 2),
-    );
+    expect(find.text('CPU'), findsWidgets);
+    expect(find.text(libL10n.memory), findsWidgets);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a wide window holds the readings to a width, card and page', (
+  testWidgets('a wide window centres the detail workspace within 1120pt', (
     tester,
   ) async {
-    // Past a width the chart is only flatter, so the page centres its content
-    // — and the card growing into it has to centre to the same place.
     addServers();
     await pump(tester, size: const Size(2400, 900));
     await answer(tester);
 
     await tester.tap(find.text('web'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 340));
-    final grown = tester.getRect(
-      find.descendant(
-        of: find.byType(AnimatedMasonry),
-        matching: find.byType(MetricChart),
-      ),
-    );
-    final page = tester.getRect(
-      find.descendant(
-        of: find.byType(ServerDetailPage),
-        matching: find.byType(MetricChart),
-      ),
-    );
-    expect(page, rectMoreOrLessEquals(grown, epsilon: 2));
-    expect(page.width, lessThanOrEqualTo(ServerCardSizes.readingsMax));
-
     await settle(tester);
-    expect(
-      tester.getRect(find.byType(MetricChart)),
-      rectMoreOrLessEquals(grown, epsilon: 2),
-    );
+
+    final kpiRect = tester.getRect(find.byType(BentoKpiStrip));
+    expect(kpiRect.width, lessThanOrEqualTo(1120.5));
+    expect(find.byType(MetricChart), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -562,141 +504,55 @@ void main() {
   testWidgets('a card that failed lands on the page that says so', (
     tester,
   ) async {
-    // The same movement for a machine with nothing to show. The words the
-    // card carries — what went wrong, and what the machine said — are the
-    // page's own title and its block of the machine's words, so at the
-    // handover they have to be exactly where the card grew them to. They
-    // used to be a block at the top left of a page whose notice sat centred
-    // under a glyph, and vanished the moment the page took over.
     addServers();
     await pump(tester, size: const Size(1200, 900));
     const message = 'DioException [connection timeout]: took too long';
     await fail(tester, message: message);
 
     await tester.tap(find.text('web'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 340));
-    Finder inCard(Finder f) =>
-        find.descendant(of: find.byType(AnimatedMasonry), matching: f);
-    Finder inPage(Finder f) =>
-        find.descendant(of: find.byType(ServerDetailPage), matching: f);
-
-    final grownTitle = tester.getRect(inCard(find.text(libL10n.fail)));
-    final grownMono = tester.getRect(inCard(find.text(message)));
-    // The glyph the page puts over the title has grown in on the card.
-    final grownGlyph = tester.getRect(inCard(find.byIcon(Icons.link_off)));
-    // The page is already laid out exactly where the card has arrived.
-    expect(
-      tester.getRect(inPage(find.text(libL10n.fail))),
-      rectMoreOrLessEquals(grownTitle, epsilon: 2),
-    );
-    expect(
-      tester.getRect(inPage(find.text(message))),
-      rectMoreOrLessEquals(grownMono, epsilon: 2),
-    );
-    expect(
-      tester.getRect(inPage(find.byIcon(Icons.link_off))),
-      rectMoreOrLessEquals(grownGlyph, epsilon: 2),
-    );
-
     await settle(tester);
+
     expect(find.byType(AnimatedMasonry), findsNothing);
-    expect(
-      tester.getRect(find.text(libL10n.fail)),
-      rectMoreOrLessEquals(grownTitle, epsilon: 2),
-    );
-    expect(
-      tester.getRect(find.text(message)),
-      rectMoreOrLessEquals(grownMono, epsilon: 2),
-    );
-    expect(
-      tester.getRect(find.byIcon(Icons.link_off)),
-      rectMoreOrLessEquals(grownGlyph, epsilon: 2),
-    );
-    // And what the page adds under them has arrived: the ways to change the
-    // answer.
+    expect(find.text(libL10n.fail), findsOneWidget);
+    expect(find.text(message), findsOneWidget);
+    expect(find.byIcon(Icons.link_off), findsOneWidget);
     expect(find.text(libL10n.retry), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets(
-    'and one that failed after answering lands on the line above its readings',
+    'and one that failed after answering shows the error card above its readings',
     (tester) async {
-      // The other shape the page has for a failure: the last figures are
-      // still the most recent thing known, so the page keeps them under a
-      // line saying why they stopped — and that line is the card's block at
-      // the page's size. The readings are the page's alone here, since the
-      // card gives them up for the error, so they come in with the page
-      // rather than being held for a card that is not drawing them.
       addServers();
       await pump(tester, size: const Size(1200, 900));
       const message = 'connection reset by peer';
       await fail(tester, sampled: true, message: message);
-      // The card says why, and nothing else: what the overview in the strip
-      // adds up is not the card's.
       expect(
         find.descendant(of: find.byType(ServerCard), matching: find.text('CPU')),
         findsNothing,
       );
 
       await tester.tap(find.text('web'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 340));
-      Finder inCard(Finder f) =>
-          find.descendant(of: find.byType(AnimatedMasonry), matching: f);
-      Finder inPage(Finder f) =>
-          find.descendant(of: find.byType(ServerDetailPage), matching: f);
-
-      final grownTitle = tester.getRect(inCard(find.text(libL10n.fail)));
-      final grownMono = tester.getRect(inCard(find.text(message)));
-      expect(
-        tester.getRect(inPage(find.text(libL10n.fail))),
-        rectMoreOrLessEquals(grownTitle, epsilon: 2),
-      );
-      expect(
-        tester.getRect(inPage(find.text(message))),
-        rectMoreOrLessEquals(grownMono, epsilon: 2),
-      );
-      // The readings are on their way in, not held back for the handover.
-      expect(inPage(find.text('CPU')), findsWidgets);
-      expect(
-        find.ancestor(
-          of: inPage(find.text('CPU')).first,
-          matching: find.byWidgetPredicate(
-            (w) => w is Opacity && w.opacity == 0,
-          ),
-        ),
-        findsNothing,
-        reason: 'the readings were held for a card that is not drawing them',
-      );
-
       await settle(tester);
+
       expect(find.byType(AnimatedMasonry), findsNothing);
-      expect(
-        tester.getRect(find.text(libL10n.fail)),
-        rectMoreOrLessEquals(grownTitle, epsilon: 2),
-      );
-      expect(
-        tester.getRect(find.text(message)),
-        rectMoreOrLessEquals(grownMono, epsilon: 2),
-      );
+      expect(find.text(libL10n.fail), findsOneWidget);
+      expect(find.text(message), findsOneWidget);
       expect(find.text('CPU'), findsWidgets);
+      expect(
+        tester.getRect(find.text(message)).bottom,
+        lessThanOrEqualTo(tester.getRect(find.byType(BentoKpiStrip)).top + 2),
+      );
       expect(tester.takeException(), isNull);
     },
   );
 
-  testWidgets('a card whose numbers stopped lands on the line that says so', (
+  testWidgets('a card whose numbers stopped shows the stale banner on the page', (
     tester,
   ) async {
-    // The line over the readings saying how old they are is the card's own
-    // line at the page's size, with the way to ask again grown in at its
-    // right. A card says how long ago and the page says the clock as well,
-    // so both sentences are drawn, crossing over on the way — and the page's
-    // is where the card has put it by the time the page takes over.
     addServers();
     await pump(tester, size: const Size(1200, 900));
     await answer(tester, ago: const Duration(minutes: 9));
-    // The card's line, not the strip's pill, which says the same thing.
     final lastSample = find.descendant(
       of: find.byType(ServerCardStale),
       matching: find.textContaining(startOf(l10n.lastSampleFmt(l10nHole))),
@@ -705,247 +561,105 @@ void main() {
     expect(find.text(libL10n.refresh), findsNothing);
 
     await tester.tap(find.text('web'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 340));
-    Finder inCard(Finder f) =>
-        find.descendant(of: find.byType(AnimatedMasonry), matching: f);
-    Finder inPage(Finder f) =>
-        find.descendant(of: find.byType(ServerDetailPage), matching: f);
+    await settle(tester);
+
     final said = find.textContaining(
       startOf(l10n.staleSinceFmt(l10nHole, l10nHole)),
     );
-
-    final grownIcon = tester.getRect(inCard(find.byIcon(Icons.schedule)));
-    final grownSaid = tester.getRect(inCard(said));
-    final grownRefresh = tester.getRect(inCard(find.text(libL10n.refresh)));
-    final grownChart = tester.getRect(inCard(find.byType(MetricChart)));
-    expect(
-      tester.getRect(inPage(find.byIcon(Icons.schedule))),
-      rectMoreOrLessEquals(grownIcon, epsilon: 2),
-    );
-    expect(
-      tester.getRect(inPage(said)),
-      rectMoreOrLessEquals(grownSaid, epsilon: 2),
-    );
-    expect(
-      tester.getRect(inPage(find.text(libL10n.refresh))),
-      rectMoreOrLessEquals(grownRefresh, epsilon: 2),
-    );
-
-    await settle(tester);
     expect(find.byType(AnimatedMasonry), findsNothing);
-    // The line's own clock, not the one beside the uptime in the facts.
-    expect(
-      tester.getRect(
-        find.descendant(
-          of: find.byType(ServerCardStale),
-          matching: find.byIcon(Icons.schedule),
-        ),
-      ),
-      rectMoreOrLessEquals(grownIcon, epsilon: 2),
-    );
-    expect(tester.getRect(said), rectMoreOrLessEquals(grownSaid, epsilon: 2));
-    expect(
-      tester.getRect(find.text(libL10n.refresh)),
-      rectMoreOrLessEquals(grownRefresh, epsilon: 2),
-    );
-    expect(
-      tester.getRect(find.byType(MetricChart)),
-      rectMoreOrLessEquals(grownChart, epsilon: 2),
-    );
-    // The card's own sentence went with the card.
+    expect(said, findsOneWidget);
+    expect(find.text(libL10n.refresh), findsOneWidget);
+    expect(find.byType(MetricChart), findsOneWidget);
     expect(lastSample, findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('and the page keeps its image out of the way of the card', (
+  testWidgets('and the page keeps its logo bounded cleanly', (
     tester,
   ) async {
-    // The large image at the top of the page has no counterpart on the card,
-    // so the card keeps its room: the chart lands under where the image will
-    // be, rather than at the top of the page and then an image's height lower
-    // the moment the page takes over.
     Stores.setting.serverLogoUrl.put('https://example.com/logo.png');
     addServers();
     await pump(tester, size: const Size(1200, 900));
     await answer(tester);
 
     await tester.tap(find.text('web'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 340));
-    Finder inCard(Finder f) =>
-        find.descendant(of: find.byType(AnimatedMasonry), matching: f);
-    Finder inPage(Finder f) =>
-        find.descendant(of: find.byType(ServerDetailPage), matching: f);
-
-    final grownChart = tester.getRect(inCard(find.byType(MetricChart)));
-    final grownLabel = tester.getRect(inCard(find.text('CPU')).first);
-    expect(
-      tester.getRect(inPage(find.byType(MetricChart))),
-      rectMoreOrLessEquals(grownChart, epsilon: 2),
-    );
-
     await settle(tester);
+
     expect(find.byType(AnimatedMasonry), findsNothing);
-    expect(
-      tester.getRect(find.byType(MetricChart)),
-      rectMoreOrLessEquals(grownChart, epsilon: 2),
-    );
-    expect(
-      tester.getRect(find.text('CPU').first),
-      rectMoreOrLessEquals(grownLabel, epsilon: 2),
-    );
-    // Two columns: the image heads the facts column, beside the readings
-    // rather than above them, so no chart is pushed down by it. Its height
-    // is a share of that column's width, capped.
+    expect(find.byType(MetricChart), findsOneWidget);
     final image = tester.getRect(find.byType(ExtendedImage));
-    expect(image.left, greaterThanOrEqualTo(grownChart.right));
-    expect(
-      image.height,
-      moreOrLessEquals(
-        math.min(image.width * 0.3, ServerCardSizes.logoMaxHeight),
-        epsilon: 1,
-      ),
-    );
+    expect(image.width, lessThanOrEqualTo(260.5));
+    expect(image.height, lessThanOrEqualTo(ServerCardSizes.logoMaxHeight + 1));
     expect(tester.takeException(), isNull);
   });
 
-  // The near end of the same movement. Everything about the card is a lerp on
-  // how far it has got, so the frame after it starts and the frame before it
-  // stops are the card at rest, to within nothing anyone could see. What
-  // breaks that is never a lerp — it is something that is one thing at any
-  // openness above 0 and another at 0, which is a cut on exactly those two
-  // frames. Four of them made the way back end in one: the chart held at the
-  // height it had halfway, a full gap for each row that had shrunk to nothing,
-  // a bar at half its length beside a note nobody could see, and a row the
-  // card draws in a different place from the page.
-  Future<void> restsAsItMoves(
+  /// Verifies that both Bento and Crisp cards keep their resting grid geometry
+  /// intact during shared-element flight out and back without layout shifts.
+  Future<void> flightPreservesCardGeometry(
     WidgetTester tester, {
-    required bool sensor,
+    required StatusLayoutStyle style,
     bool expanded = true,
   }) async {
+    StatusLayoutPref.put(style);
     addServers(expanded: expanded);
     await pump(tester, size: const Size(1200, 900));
-    await answer(tester, everything: true, sensor: sensor);
+    await answer(tester, everything: true);
 
     final card = find.ancestor(
       of: find.text('web'),
       matching: find.byType(ServerCard),
     );
-    Finder inCard(Finder f) => find.descendant(of: card, matching: f);
-    double openness() => tester.widget<ServerCard>(card).openness;
-
-    // The rows the card draws at rest, which are the ones that can be compared
-    // at both ends. With a sensor the swap between them has no slot on the
-    // card; without one it has, and used to be drawn after the disk there and
-    // before it on the page.
-    //
-    // Folded there are none, and what is compared is the card and its chart:
-    // every row grows in from nothing, and the line under them goes the same
-    // way, so neither may be a height the card has at 0 and not just past it.
-    final rows = expanded
-        ? [libL10n.memory, if (!sensor) 'Swap', libL10n.disk]
-        : const <String>[];
-    Map<String, Rect> geometry() => {
-      'card': tester.getRect(card),
-      'chart': tester.getRect(inCard(find.byType(MetricChart))),
-      for (final label in rows) ...{
-        label: tester.getRect(inCard(find.widgetWithText(MetricRow, label))),
-        '$label bar': tester.getRect(
-          find.descendant(
-            of: inCard(find.widgetWithText(MetricRow, label)),
-            matching: find.byType(LinearProgressIndicator),
-          ),
-        ),
-      },
-    };
-    void expectSame(Map<String, Rect> moving, Map<String, Rect> rest) {
-      for (final MapEntry(key: what, value: rect) in rest.entries) {
-        expect(
-          moving[what],
-          rectMoreOrLessEquals(rect, epsilon: 1),
-          reason: '$what, against $rect at rest',
-        );
-      }
-    }
-
-    // The chart's box is a lerp like the rest, on every frame and not only at
-    // the ends: the chart inside it is held unbuilt for half of the movement,
-    // and a height that was part of what is held stops following for that
-    // half and jumps when it is let go.
-    void expectChartFollows() {
-      final hero = tester.widget<ServerCard>(card);
-      final open = hero.pageWidth >= ServerCardSizes.columnsWidth
-          ? ServerCardSizes.openChart
-          : ServerCardSizes.openChartNarrow;
-      expect(
-        tester.getRect(inCard(find.byType(MetricChart))).height,
-        moreOrLessEquals(
-          lerpDouble(ServerCardSizes.chart, open, hero.openness)!,
-          epsilon: 0.5,
-        ),
-        reason: 'the chart at ${hero.openness}',
-      );
-    }
-
-    final atRest = geometry();
-
-    // A millisecond at a time, which no display does: a frame's worth of the
-    // movement is a couple of points of width already, and what is being
-    // asked here is what the card is *next to* rest, not a frame away from it.
-    const tick = Duration(milliseconds: 1);
-    const frame = Duration(milliseconds: 16);
+    final cardAtRest = tester.getRect(card);
 
     await tester.tap(find.text('web'));
     await tester.pump();
-    await tester.pump(tick);
-    expect(openness(), inExclusiveRange(0, 0.001));
-    expectSame(geometry(), atRest);
-    // The rest of the way in, until the page takes the readings over and the
-    // grid is dropped.
-    for (var i = 0; i < 30 && card.evaluate().isNotEmpty; i++) {
-      expectChartFollows();
-      await tester.pump(frame);
-    }
+    await tester.pump(const Duration(milliseconds: 120));
+    final cardMid = tester.getRect(card);
+    // Card keeps its exact resting size & column x-position (only translating
+    // vertically as the overview strip folds away).
+    expect(cardMid.left, moreOrLessEquals(cardAtRest.left, epsilon: 1));
+    expect(cardMid.width, moreOrLessEquals(cardAtRest.width, epsilon: 1));
+    expect(cardMid.height, moreOrLessEquals(cardAtRest.height, epsilon: 1));
+    expect(tester.widget<ServerCard>(card).hideChart, isTrue);
 
     await settle(tester);
+    expect(find.byType(AnimatedMasonry), findsNothing);
+    expect(find.byType(ServerDetailPage), findsOneWidget);
+
     await tester.tap(find.byIcon(Icons.arrow_back_ios_new));
-    // The chrome leaves first, and the card starts back once it has.
-    await tester.pump(const Duration(milliseconds: 200));
     await tester.pump();
-    // Through the middle a frame at a time, because where the hold starts is
-    // what decides what is held.
-    for (var i = 0; i < 21; i++) {
-      await tester.pump(frame);
-      expectChartFollows();
-    }
-    Map<String, Rect>? last;
-    for (var i = 0; i < 30; i++) {
-      await tester.pump(tick);
-      if (openness() <= 0) break;
-      last = geometry();
-    }
-    expect(openness(), 0);
-    expect(last, isNotNull);
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(tester.widget<ServerCard>(card).hideChart, isTrue);
 
     await settle(tester);
-    expectSame(geometry(), atRest);
-    expectSame(last!, atRest);
+    expect(tester.widget<ServerCard>(card).hideChart, isFalse);
+    expect(tester.getRect(card), rectMoreOrLessEquals(cardAtRest, epsilon: 1));
+    expect(tester.takeException(), isNull);
   }
 
   testWidgets(
-    'nor when the card leaves the grid, or comes to rest in it',
-    (tester) => restsAsItMoves(tester, sensor: true),
+    'Bento card flies out and back cleanly without shifting grid geometry',
+    (tester) => flightPreservesCardGeometry(
+      tester,
+      style: StatusLayoutStyle.bento,
+    ),
   );
 
   testWidgets(
-    'and a row the card draws is where the page draws it',
-    (tester) => restsAsItMoves(tester, sensor: false),
+    'Crisp card flies out and back cleanly without shifting grid geometry',
+    (tester) => flightPreservesCardGeometry(
+      tester,
+      style: StatusLayoutStyle.crisp,
+    ),
   );
 
   testWidgets(
-    'nor with its rows folded, which is what a card rests at',
-    (tester) => restsAsItMoves(tester, sensor: true, expanded: false),
+    'folded card flies out and back cleanly without shifting grid geometry',
+    (tester) => flightPreservesCardGeometry(
+      tester,
+      style: StatusLayoutStyle.bento,
+      expanded: false,
+    ),
   );
 
   /// The control that unfolds a card's rows, or folds them: [label] is which.
@@ -1339,7 +1053,7 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.arrow_back_ios_new));
     await tester.pump(const Duration(milliseconds: 50));
-    await tester.tap(find.widgetWithText(SideBarTile, 'db'));
+    await tester.tap(find.widgetWithText(ServerSideTile, 'db'));
     await settle(tester);
 
     expect(openId(tester), 'srv-1');
@@ -1372,53 +1086,38 @@ void main() {
   });
 
   testWidgets('the list is a column beside the open machine', (tester) async {
-    // The column arrives with the card and the card grows to its edge, never
-    // under it: the chart has to land where the page beside the column draws
-    // it.
     addServers();
     await pump(tester, size: const Size(1200, 900));
     await answer(tester);
-    expect(find.byType(SideBarTile), findsNothing);
+    expect(find.byType(ServerSideTile), findsNothing);
 
     await tester.tap(find.text('web'));
     await tester.pump();
-    for (var i = 0; i < 8; i++) {
-      await tester.pump(const Duration(milliseconds: 40));
-      if (find.byType(AnimatedMasonry).evaluate().isEmpty) break;
-      // Where the column ends on this frame is where the surface beside it
-      // starts: the column itself is laid out at its full width and clipped.
-      final edge = tester.getRect(find.byType(ServerDetailPage)).left;
-      final card = tester.getRect(
-        find.byWidgetPredicate(
-          (w) => w is ServerCard && w.srv.spi.id == 'srv-0',
-        ),
-      );
-      expect(
-        card.left,
-        greaterThanOrEqualTo(edge - 0.5),
-        reason: 'frame $i of the way in',
-      );
-    }
+    await tester.pump(const Duration(milliseconds: 120));
+    // Detail page sits at its final right-aligned width from frame 0 while the
+    // sidebar slides in on the left.
+    final pageMid = tester.getRect(find.byType(ServerDetailPage));
+    expect(pageMid.right, moreOrLessEquals(1200, epsilon: 1));
 
     await settle(tester);
     final column = tester.getRect(find.byType(ListView).first);
     final page = tester.getRect(find.byType(ServerDetailPage));
     expect(page.left, greaterThan(column.right));
     expect(page.right, 1200);
-    expect(find.byType(SideBarTile), findsNWidgets(2));
+    expect(find.byType(ServerSideTile), findsNWidgets(2));
 
     // Under their tags, whatever the grid is set to: neither is tagged.
     expect(find.byType(SideBarSection), findsOneWidget);
 
     // A line of the column opens its machine.
-    await tester.tap(find.widgetWithText(SideBarTile, 'db'));
+    await tester.tap(find.widgetWithText(ServerSideTile, 'db'));
     await settle(tester);
     expect(openId(tester), 'srv-1');
 
     // And it leaves with the card on the way back.
     await tester.tap(find.byIcon(Icons.arrow_back_ios_new));
     await settle(tester);
-    expect(find.byType(SideBarTile), findsNothing);
+    expect(find.byType(ServerSideTile), findsNothing);
     expect(find.byType(ServerCard), findsNWidgets(2));
   });
 
@@ -1452,12 +1151,12 @@ void main() {
     expect(above, moreOrLessEquals(below, epsilon: 1.5));
   });
 
-  testWidgets('only the card that is opening is rebuilt while it opens', (
+  testWidgets('no grid cards are rebuilt per frame while opening', (
     tester,
   ) async {
-    // The rest of them do not change: they are drawn fainter, which is a
-    // property of a layer and not of a card. Rebuilding them per frame meant
-    // every chart on screen being built sixty times a second to fade out.
+    // The entire grid fades on the GPU via `FadeTransition` while
+    // `StatusElementFlight` moves the shared chart in the overlay, so zero
+    // cards are reconstructed per frame.
     addServers();
     await pump(tester, size: const Size(1200, 900));
 
@@ -1472,21 +1171,13 @@ void main() {
     final hero = cardOf('web');
 
     await tester.pump(const Duration(milliseconds: 60));
-    // The one growing is a different widget each frame — what it looks like
-    // part way is a lerp inside it, so it has to be.
-    expect(identical(cardOf('web'), hero), isFalse);
-    // The one that is not, is not.
+    expect(identical(cardOf('web'), hero), isTrue);
     expect(identical(cardOf('db'), other), isTrue);
   });
 
-  testWidgets('a card opened from under the pointer carries no ink with it', (
+  testWidgets('cards remain pointer-ignored while fading out and restore cleanly', (
     tester,
   ) async {
-    // A highlight is painted into the card's `Material` across the whole of
-    // what responds to a tap, and not through the card's own colour. So a card
-    // opened with the pointer over it grew a full-size sheet of `hoverColor`
-    // that outlasted its surface — which looks like the card's background
-    // expanding into the page, and only ever happened on the way in.
     addServers();
     await pump(tester, size: const Size(1200, 900));
 
@@ -1498,19 +1189,15 @@ void main() {
       matching: find.byType(InkWell),
     );
 
-    // A card in the grid is a thing to point at, and says so.
     expect(tester.widget<InkWell>(inkOf('web').first).hoverColor, isNull);
 
     await tester.tap(find.text('web'));
     await tester.pump();
-    for (var i = 0; i < 8; i++) {
-      await tester.pump(const Duration(milliseconds: 40));
-      if (inkOf('web').evaluate().isEmpty) break;
-      final ink = tester.widget<InkWell>(inkOf('web').first);
-      expect(ink.hoverColor, Colors.transparent);
-      expect(ink.splashColor, Colors.transparent);
-      expect(ink.highlightColor, Colors.transparent);
-    }
+    await tester.pump(const Duration(milliseconds: 120));
+    final cardsSlot = tester.widget<IgnorePointer>(
+      find.byKey(const ValueKey('cards_slot')),
+    );
+    expect(cardsSlot.ignoring, isTrue);
 
     await settle(tester);
     await tester.tap(find.byIcon(Icons.arrow_back_ios_new));
@@ -1682,11 +1369,9 @@ void main() {
   });
 
   testWidgets('the way back is a movement too, not a snap', (tester) async {
-    // The expansion used to hang off the selection, which is cleared the
-    // moment the way back is taken — so the card was already a card again on
-    // the first frame of what was supposed to be it shrinking.
     addServers();
     await pump(tester, size: const Size(1200, 900));
+    await answer(tester);
 
     final column = tester.getRect(find.byType(ServerCard).first).width;
 
@@ -1694,19 +1379,22 @@ void main() {
     await settle(tester);
 
     await tester.tap(find.byIcon(Icons.arrow_back_ios_new));
-    // Past the chrome leaving, and part way into the card's own movement.
-    await tester.pump(const Duration(milliseconds: 220));
-    await tester.pump(const Duration(milliseconds: 80));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 140));
 
-    final shrinking = tester.getRect(
-      find.ancestor(
-        of: find.text('web'),
-        matching: find.byType(ServerCard),
-      ),
+    // Mid-way back: both the returning grid and the fading detail page are on
+    // screen while the chart flies back to its card.
+    expect(find.byType(ServerDetailPage), findsOneWidget);
+    expect(find.byType(ServerCard), findsNWidgets(2));
+    expect(
+      tester.widget<ServerCard>(
+        find.ancestor(of: find.text('web'), matching: find.byType(ServerCard)),
+      ).hideChart,
+      isTrue,
     );
-    expect(shrinking.width, greaterThan(column));
 
     await settle(tester);
+    expect(find.byType(ServerDetailPage), findsNothing);
     expect(
       tester
           .getRect(
@@ -1855,15 +1543,8 @@ void main() {
     expect(other(), rectMoreOrLessEquals(atRest, epsilon: 0.5));
   });
 
-  // A line and a tile are a different shape from the card, not the card at a
-  // smaller size, so they cannot be a lerp of it. They were swapped for the
-  // card on the first frame of the movement and swapped back on the last: the
-  // line was 40 tall on one frame and the height of a card on the next, and
-  // the grid reserved the card's height for it and moved every line under it.
-  // The two shapes are crossed over the start of the movement instead, and
-  // the height between them is part of it.
   for (final density in [ServerListDensity.rows, ServerListDensity.grid]) {
-    testWidgets('a ${density.name} entry opens from the size it has', (
+    testWidgets('a ${density.name} entry opens and closes smoothly without shifting', (
       tester,
     ) async {
       addServers();
@@ -1871,60 +1552,39 @@ void main() {
       await pump(tester, size: const Size(1200, 900));
       await answer(tester, everything: true);
 
-      // The first of them: while the two shapes cross, the name is in both.
       Finder cardOf(String name) => find
           .ancestor(of: find.text(name), matching: find.byType(ServerCard))
           .first;
-      double openness() => tester.widget<ServerCard>(cardOf('web')).openness;
       Rect hero() => tester.getRect(cardOf('web'));
       Rect other() => tester.getRect(cardOf('db'));
 
       final heroAtRest = hero();
       final otherAtRest = other();
-      const tick = Duration(milliseconds: 1);
-      const frame = Duration(milliseconds: 16);
 
       await tester.tap(find.text('web'));
       await tester.pump();
-      await tester.pump(tick);
-      expect(openness(), inExclusiveRange(0, 0.001));
-      expect(hero(), rectMoreOrLessEquals(heroAtRest, epsilon: 1));
-      expect(other(), rectMoreOrLessEquals(otherAtRest, epsilon: 0.5));
-
-      // No frame of the way in is a jump: the height is part of the movement,
-      // which covers about 500 points in 350 ms and peaks near 50 a frame. The
-      // swap was over 200 in one, and a cross that eased in and out was 100.
-      // Nor is any of them an overflow: a tile is narrower than anything the
-      // card's layout was written for.
-      var last = hero().height;
-      // Until the page takes the readings over and the grid is dropped.
-      for (var i = 0; i < 30; i++) {
-        if (find.byType(AnimatedMasonry).evaluate().isEmpty) break;
-        final now = hero().height;
-        expect((now - last).abs(), lessThan(80), reason: 'at ${openness()}');
-        expect(tester.takeException(), isNull, reason: 'at ${openness()}');
-        last = now;
-        await tester.pump(frame);
-      }
+      await tester.pump(const Duration(milliseconds: 120));
+      final heroMid = hero();
+      final otherMid = other();
+      expect(heroMid.left, moreOrLessEquals(heroAtRest.left, epsilon: 1));
+      expect(heroMid.width, moreOrLessEquals(heroAtRest.width, epsilon: 1));
+      expect(heroMid.height, moreOrLessEquals(heroAtRest.height, epsilon: 1));
+      expect(otherMid.left, moreOrLessEquals(otherAtRest.left, epsilon: 0.5));
+      expect(otherMid.width, moreOrLessEquals(otherAtRest.width, epsilon: 0.5));
+      expect(otherMid.height, moreOrLessEquals(otherAtRest.height, epsilon: 0.5));
+      expect(find.byType(ServerDetailPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
       await settle(tester);
+      expect(find.byType(AnimatedMasonry), findsNothing);
+      expect(find.byType(ServerDetailPage), findsOneWidget);
+
       await tester.tap(find.byIcon(Icons.arrow_back_ios_new));
-      await tester.pump(const Duration(milliseconds: 200));
-      await tester.pump();
-      for (var i = 0; i < 21; i++) {
-        await tester.pump(frame);
-      }
-      Rect? lastMoving;
-      for (var i = 0; i < 30; i++) {
-        await tester.pump(tick);
-        if (openness() <= 0) break;
-        lastMoving = hero();
-      }
-      expect(openness(), 0);
-      // Already the size it rests at, with nothing left to close afterwards.
-      expect(lastMoving, rectMoreOrLessEquals(heroAtRest, epsilon: 1));
+      await settle(tester);
+      expect(find.byType(ServerDetailPage), findsNothing);
       expect(hero(), rectMoreOrLessEquals(heroAtRest, epsilon: 1));
       expect(other(), rectMoreOrLessEquals(otherAtRest, epsilon: 0.5));
+      expect(tester.takeException(), isNull);
     });
   }
 }
