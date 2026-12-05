@@ -70,4 +70,15 @@ class PrivateKeyInfo {
     }
     return splited[1];
   }
+
+  @override
+  bool operator ==(Object other) =>
+      other is PrivateKeyInfo &&
+      id == other.id &&
+      name == other.name &&
+      key == other.key &&
+      comment == other.comment;
+
+  @override
+  int get hashCode => Object.hash(id, name, key, comment);
 }
