@@ -8,9 +8,6 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_lib/theme.dart'
     show ThemeBackup, ThemeBlobStore, ThemeRestoreReport;
 import 'package:logging/logging.dart';
-import 'package:server_box/core/ssh/identities.dart';
-import 'package:server_box/core/ssh/key_passphrase.dart';
-import 'package:server_box/core/ssh/key_unlock.dart';
 import 'package:server_box/core/sync/category.dart';
 import 'package:server_box/core/sync/lkc.dart';
 import 'package:server_box/data/model/app/bak/backup.dart';
@@ -146,17 +143,14 @@ extension BackupV1Restore on BackupV1 {
     }
     final keysBefore = [for (final k in Stores.key.fetch()) k.key];
 
-    PrivateKeyUnlock.forgetAll();
-    forgetParsedIdentities();
-
     final settings_ = settings;
     final restoredSpis = _withRestoredKeyIds(spis);
 
     SqliteStore.transact(() {
-      Stores.key.replaceAll(keys);
-      Stores.server.replaceAll(restoredSpis);
-      Stores.snippet.replaceAll(snippets);
-      Stores.container.restoreLegacyMap(container);
+      Stores.key.replaceAll(keys, notify: false);
+      Stores.server.replaceAll(restoredSpis, notify: false);
+      Stores.snippet.replaceAll(snippets, notify: false);
+      Stores.container.restoreLegacyMap(container, notify: false);
       for (final spi in restoredSpis) {
         Stores.pve.restoreOne(
           Stores.server.reconcile(spi).id,
@@ -177,8 +171,14 @@ extension BackupV1Restore on BackupV1 {
       }
     });
 
-    Stores.pve.invalidate();
-    KeyPassphrases.forgetGone(keysBefore, Stores.key.fetch().map((e) => e.key));
+    StoreInvalidation.after(
+      servers: true,
+      keys: true,
+      snippets: true,
+      containers: true,
+      keysBefore: keysBefore,
+      fromSync: !force,
+    );
     await Provider.reload();
     await RNodes.app.notify();
 

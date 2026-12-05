@@ -37,7 +37,7 @@ class ContainerStore {
     return rows.singleOrNull?['host'] as String?;
   }
 
-  void put(String id, ContainerType type, String host) {
+  void put(String id, ContainerType type, String host, {bool notify = true}) {
     SqliteStore.transact(() {
       _db.execute(
         'INSERT INTO container_host (server_id, type, host) VALUES (?, ?, ?) '
@@ -46,7 +46,7 @@ class ContainerStore {
       );
       _serverTable.stamp(id);
     });
-    _onServerChanged?.call();
+    if (notify) _onServerChanged?.call();
   }
 
   /// The runtime chosen for [id], falling back to the global default.
@@ -68,7 +68,7 @@ class ContainerStore {
   /// Records [type] for [id], or drops the row when it matches the default —
   /// so a later change to the global setting still reaches servers the user
   /// never chose one for.
-  void setType(String id, ContainerType type) {
+  void setType(String id, ContainerType type, {bool notify = true}) {
     SqliteStore.transact(() {
       if (type == defaultType) {
         _db.execute('DELETE FROM container_runtime WHERE server_id = ?;', [id]);
@@ -81,7 +81,7 @@ class ContainerStore {
       }
       _serverTable.stamp(id);
     });
-    _onServerChanged?.call();
+    if (notify) _onServerChanged?.call();
   }
 
   /// Everything this store holds, keyed the way a backup carries it.
@@ -110,7 +110,7 @@ class ContainerStore {
   /// That format holds this store's old K-V keys verbatim:
   /// `containerHost<type><serverId>`, `providerConfig<serverId>`, and a bare
   /// `<serverId>` for the Docker host from before there was a runtime to name.
-  void restoreLegacyMap(Map<String, Object?> flat) {
+  void restoreLegacyMap(Map<String, Object?> flat, {bool notify = true}) {
     const hostPrefix = 'containerHost';
     const typePrefix = 'providerConfig';
 
@@ -122,7 +122,12 @@ class ContainerStore {
           (e) => rest.startsWith(e.name),
         );
         if (type == null) return;
-        _restoreHost(rest.substring(type.name.length), type, value);
+        _restoreHost(
+          rest.substring(type.name.length),
+          type,
+          value,
+          notify: notify,
+        );
         return;
       }
       if (key.startsWith(typePrefix)) {
@@ -131,16 +136,21 @@ class ContainerStore {
           (e) => value.endsWith(e.name),
         );
         if (type == null || !_known(serverId)) return;
-        setType(serverId, type);
+        setType(serverId, type, notify: notify);
         return;
       }
-      _restoreHost(key, ContainerType.docker, value);
+      _restoreHost(key, ContainerType.docker, value, notify: notify);
     });
   }
 
-  void _restoreHost(String serverId, ContainerType type, String host) {
+  void _restoreHost(
+    String serverId,
+    ContainerType type,
+    String host, {
+    bool notify = true,
+  }) {
     if (!_known(serverId)) return;
-    put(serverId, type, host);
+    put(serverId, type, host, notify: notify);
   }
 
   /// Both tables have a foreign key, and a backup can name a server this device

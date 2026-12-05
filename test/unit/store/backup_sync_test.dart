@@ -10,6 +10,7 @@ import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/core/sync/category.dart';
 import 'package:server_box/core/sync/failure.dart';
 import 'package:server_box/core/sync/sync.dart';
+import 'package:server_box/data/model/app/bak/backup.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
@@ -319,6 +320,49 @@ void main() {
 
     expect(BakSyncer.remoteTooNew.value, isNotNull);
     expect(rs.uploads, 0);
+  });
+
+  test('V1 restore suppresses local edit notifications on automatic sync pull', () async {
+    var serverChanges = 0;
+    var editNotifications = 0;
+    final changeSub = Stores.server.watch().listen((_) => serverChanges++);
+    final editSubs = BakSyncer.watchEdits(() => editNotifications++);
+    addTearDown(() async {
+      await changeSub.cancel();
+      for (final sub in editSubs) {
+        await sub.cancel();
+      }
+    });
+
+    final backup = BackupV1(
+      version: 1,
+      date: '2026-12-05',
+      spis: const [
+        Spi(
+          id: 'v1-srv',
+          name: 'v1-srv',
+          ssh: SshCredential(ip: '10.0.0.9'),
+        ),
+      ],
+      snippets: const [],
+      keys: const [],
+      container: const {'v1-srv': 'unix:///var/run/docker.sock'},
+      history: const {},
+      settings: null,
+      lastModTime: DateTime.now().millisecondsSinceEpoch + 60000,
+    );
+
+    await backup.merge(force: false);
+    await Future<void>.delayed(Duration.zero);
+    expect(Stores.server.fetch().map((s) => s.id), contains('v1-srv'));
+    expect(serverChanges, greaterThan(0));
+    expect(editNotifications, 0, reason: 'automatic V1 pull is not a local edit');
+
+    serverChanges = 0;
+    await backup.merge(force: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(serverChanges, greaterThan(0));
+    expect(editNotifications, greaterThan(0), reason: 'forced V1 restore emits local edits');
   });
 }
 

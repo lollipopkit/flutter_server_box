@@ -544,7 +544,11 @@ abstract class EntityStore<T extends Object> {
   /// user with the rows gone and only some of the replacements written, and a
   /// warning in a log as the only sign. [merge] can afford to skip a record
   /// because it never removes what it is not replacing; this cannot.
-  bool replaceAll(Iterable<T> items) {
+  bool replaceAll(
+    Iterable<T> items, {
+    bool notify = true,
+    bool fromSync = false,
+  }) {
     SqliteStore.transact(() {
       for (final id in keys()) {
         synced.tombstone(id);
@@ -563,7 +567,7 @@ abstract class EntityStore<T extends Object> {
         writeLinks(item);
       }
     });
-    invalidate();
+    if (notify) invalidate(fromSync: fromSync);
     return true;
   }
 
