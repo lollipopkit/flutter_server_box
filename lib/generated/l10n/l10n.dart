@@ -9407,6 +9407,66 @@ abstract class AppLocalizations {
   /// **'Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.'**
   String get termPaletteTip;
 
+  /// Error shown when an imported terminal palette file exceeds the size limit.
+  ///
+  /// In en, this message translates to:
+  /// **'Palette file is too large.'**
+  String get termPaletteFileTooLarge;
+
+  /// Error shown when importing a terminal palette past the stored limit.
+  ///
+  /// In en, this message translates to:
+  /// **'Maximum number of imported palettes ({max}) reached. Delete an existing custom palette first.'**
+  String termPaletteLimitReached(int max);
+
+  /// Error shown when an imported terminal palette file is empty.
+  ///
+  /// In en, this message translates to:
+  /// **'The palette file is empty.'**
+  String get termPaletteEmptyFile;
+
+  /// Error shown when an imported terminal palette file cannot be decoded as UTF-8 text, such as a binary plist .itermcolors file.
+  ///
+  /// In en, this message translates to:
+  /// **'This file is not UTF-8 text. Binary .itermcolors files are not supported; export as XML .itermcolors or JSON.'**
+  String get termPaletteBinaryUnsupported;
+
+  /// Error shown when an imported terminal palette file does not match any supported format.
+  ///
+  /// In en, this message translates to:
+  /// **'Not a ServerBox terminal palette, Windows Terminal scheme, or iTerm2 color file.'**
+  String get termPaletteUnsupportedFormat;
+
+  /// Error shown when a ServerBox terminal palette file has an invalid or unsupported version.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported palette version ({version}).'**
+  String termPaletteUnsupportedVersion(String version);
+
+  /// Error shown when a ServerBox terminal palette file lacks its dark or light color map.
+  ///
+  /// In en, this message translates to:
+  /// **'A ServerBox palette must have dark and light color maps.'**
+  String get termPaletteMissingLightDark;
+
+  /// Error shown when a Windows Terminal file has no readable color schemes.
+  ///
+  /// In en, this message translates to:
+  /// **'No valid Windows Terminal schemes found in this file.'**
+  String get termPaletteNoWtSchemes;
+
+  /// Error shown when a required color entry in a palette file is missing or malformed.
+  ///
+  /// In en, this message translates to:
+  /// **'Missing or invalid color \"{key}\".'**
+  String termPaletteInvalidColor(String key);
+
+  /// Error shown when an iTerm2 palette uses an unsupported color space such as P3.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported iTerm2 color space \"{space}\". Only sRGB and Calibrated are supported.'**
+  String termPaletteUnsupportedColorSpace(String space);
+
   /// Setting switch: use the app theme's background color instead of the terminal palette's background when brightness matches.
   ///
   /// In en, this message translates to:

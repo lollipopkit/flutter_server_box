@@ -11,7 +11,9 @@ import 'package:server_box/data/model/terminal/palette_codec.dart';
 import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/res/terminal_palettes.dart';
+import 'package:server_box/data/res/url.dart';
 import 'package:server_box/data/store/setting.dart';
+import 'package:server_box/view/page/setting/entries/ssh.dart';
 import 'package:server_box/view/widget/terminal_look_scope.dart';
 import 'package:xterm/ui.dart' hide TerminalThemes;
 import '../../helpers/test_db.dart';
@@ -349,6 +351,63 @@ void main() {
       expect(store.termPaletteLightId.fetch(), TerminalPalettes.serverBoxId);
     });
 
+    test('preserves file id on import and generates a unique id when missing or taken', () {
+      final explicit = TerminalPaletteCodec.toJson(
+        TerminalPalettes.solarized.copyWith(
+          id: 'my_custom_id',
+          name: 'Different Display Name',
+        ),
+      );
+      final first = TerminalPalettes.installImported(
+        store,
+        TerminalPaletteCodec.parse(jsonEncode(explicit)),
+        targetIsDark: true,
+      );
+      expect(first.id, 'my_custom_id');
+
+      // Re-importing the same id collides, so a unique id is assigned.
+      final second = TerminalPalettes.installImported(
+        store,
+        TerminalPaletteCodec.parse(jsonEncode(explicit)),
+        targetIsDark: true,
+      );
+      expect(second.id, isNot('my_custom_id'));
+      expect(second.id, isNotEmpty);
+
+      // Missing id derives from name.
+      final missingId = Map<String, Object?>.from(explicit)
+        ..remove('id')
+        ..['name'] = 'Nord Frost';
+      final third = TerminalPalettes.installImported(
+        store,
+        TerminalPaletteCodec.parse(jsonEncode(missingId)),
+        targetIsDark: true,
+      );
+      expect(third.id, 'nord-frost');
+    });
+
+    test('removeCustom deletes stored rows whose raw id was sanitized on decode', () {
+      final traversalRow = TerminalPaletteCodec.toJson(
+        TerminalPalettes.solarized.copyWith(id: '../escape', name: 'Safe'),
+      );
+      store.termPaletteCustom.put([traversalRow]);
+
+      final installed = TerminalPalettes.installedOf(store);
+      final sanitized = installed.firstWhere((p) => p.id == 'escape');
+      store.termPaletteDarkId.put(sanitized.id);
+      store.termPaletteLightId.put(sanitized.id);
+
+      TerminalPalettes.removeCustom(store, sanitized);
+
+      expect(store.termPaletteCustom.fetch(), isEmpty);
+      expect(
+        TerminalPalettes.installedOf(store).any((p) => p.id == 'escape'),
+        isFalse,
+      );
+      expect(store.termPaletteDarkId.fetch(), TerminalPalettes.serverBoxId);
+      expect(store.termPaletteLightId.fetch(), TerminalPalettes.serverBoxId);
+    });
+
     test('rejects importing past maxCustomPalettes', () {
       final baseJson = TerminalPaletteCodec.toJsonString(
         TerminalPalettes.catppuccin,
@@ -391,13 +450,45 @@ void main() {
       );
     });
 
-    test('rejects newer format versions and unknown content', () {
-      final map = TerminalPaletteCodec.toJson(TerminalPalettes.solarized);
-      map['version'] = kTerminalPaletteVersion + 1;
+    test('strictly validates version and format', () {
+      for (final badVersion in [
+        0,
+        -1,
+        1.5,
+        '1',
+        null,
+        kTerminalPaletteVersion + 1,
+      ]) {
+        final map = TerminalPaletteCodec.toJson(TerminalPalettes.solarized);
+        if (badVersion == null) {
+          map.remove('version');
+        } else {
+          map['version'] = badVersion;
+        }
+        expect(
+          () => TerminalPaletteCodec.parse(jsonEncode(map)),
+          throwsFormatException,
+          reason: 'version=$badVersion must be rejected',
+        );
+      }
+
+      // Missing or wrong format must be rejected even when dark/light maps exist.
+      final missingFormat = TerminalPaletteCodec.toJson(
+        TerminalPalettes.solarized,
+      )..remove('format');
       expect(
-        () => TerminalPaletteCodec.parse(jsonEncode(map)),
+        () => TerminalPaletteCodec.parse(jsonEncode(missingFormat)),
         throwsFormatException,
       );
+
+      final wrongFormat = TerminalPaletteCodec.toJson(
+        TerminalPalettes.solarized,
+      )..['format'] = 'some-other-format';
+      expect(
+        () => TerminalPaletteCodec.parse(jsonEncode(wrongFormat)),
+        throwsFormatException,
+      );
+
       expect(() => TerminalPaletteCodec.parse(''), throwsFormatException);
       expect(
         () => TerminalPaletteCodec.parse('not a palette'),
@@ -405,13 +496,42 @@ void main() {
       );
     });
 
-    test('parses a Windows Terminal schemes array with dark and light', () {
-      final parsed = TerminalPaletteCodec.parse(_wtPairedJson);
+    test('pairs Windows Terminal schemes via profile colorScheme {dark, light}', () {
+      final parsed = TerminalPaletteCodec.parse(_wtProfilePairedJson);
       expect(parsed.filledOppositeHalf, isFalse);
       expect(parsed.filledHalfIsDark, isNull);
       expect(parsed.palette.dark.background, const Color(0xFF1E1E2E));
       expect(parsed.palette.dark.magenta, const Color(0xFFF5C2E7));
       expect(parsed.palette.light.background, const Color(0xFFEFF1F5));
+    });
+
+    test('does not pair unrelated multi-scheme Windows Terminal files without profiles', () {
+      final parsed = TerminalPaletteCodec.parse(_wtUnpairedMultiJson);
+      expect(parsed.filledOppositeHalf, isTrue);
+      expect(parsed.filledHalfIsDark, isTrue);
+      expect(parsed.palette.name, 'Catppuccin');
+      expect(parsed.palette.dark.background, const Color(0xFF1E1E2E));
+      expect(parsed.palette.light, TerminalThemes.light);
+
+      final candidates = TerminalPaletteCodec.parseCandidates(
+        _wtUnpairedMultiJson,
+      );
+      expect(candidates, hasLength(2));
+      expect(candidates[0].palette.name, 'Catppuccin');
+      expect(candidates[0].filledHalfIsDark, isTrue);
+      expect(candidates[1].palette.name, 'Catppuccin Latte');
+      expect(candidates[1].filledHalfIsDark, isFalse);
+    });
+
+    test('parses 8-digit Windows Terminal colors as RGBA (#RRGGBBAA)', () {
+      final scheme = Map<String, Object?>.from(
+        jsonDecode(_wtDarkOnlyJson) as Map,
+      );
+      scheme['selectionBackground'] = '#33467C80';
+      scheme['cursorColor'] = '#C0CAF5CC';
+      final parsed = TerminalPaletteCodec.parse(jsonEncode(scheme));
+      expect(parsed.palette.dark.selection, const Color(0x8033467C));
+      expect(parsed.palette.dark.cursor, const Color(0xCCC0CAF5));
     });
 
     test('parses a single Windows Terminal scheme and fills opposite half', () {
@@ -423,16 +543,96 @@ void main() {
       expect(parsed.palette.light, TerminalThemes.light);
     });
 
-    test('parses an iTerm2 .itermcolors file', () {
+    test('parses an iTerm2 .itermcolors file and unescapes XML entities in name', () {
+      final xmlWithName = _itermPlist(
+        bg: (253 / 255, 246 / 255, 227 / 255),
+        fg: (101 / 255, 123 / 255, 131 / 255),
+        name: 'A &amp; B &lt;Light&gt; &quot;1&quot; &apos;x&apos; &#35;&#x21; &amp;lt;',
+        colorSpace: 'sRGB',
+      );
       final parsed = TerminalPaletteCodec.parse(
-        _itermLightPlist,
+        xmlWithName,
         fileName: 'Paper Light.itermcolors',
       );
       expect(parsed.filledOppositeHalf, isTrue);
       expect(parsed.filledHalfIsDark, isFalse);
-      expect(parsed.palette.name, 'Paper Light');
+      expect(parsed.palette.name, 'A & B <Light> "1" \'x\' #! &lt;');
       expect(parsed.palette.light.background, const Color(0xFFFDF6E3));
       expect(parsed.palette.dark, TerminalThemes.dark);
+    });
+
+    test('clamps slightly extended-range iTerm2 components instead of dividing by 255', () {
+      final extended = _itermPlist(
+        bg: (1.0000001, 0.9999999, 1.0000005),
+        fg: (-0.000001, 0.0, 0.0),
+        colorSpace: 'Calibrated',
+      );
+      final parsed = TerminalPaletteCodec.parse(
+        extended,
+        fileName: 'Extended.itermcolors',
+      );
+      expect(parsed.palette.light.background, const Color(0xFFFFFFFF));
+      expect(parsed.palette.light.foreground, const Color(0xFF000000));
+    });
+
+    test('parses whole-file 0-255 iTerm2 components consistently', () {
+      final scaled255 = _itermPlist(
+        bg: (253, 246, 227),
+        fg: (1, 2, 3),
+      );
+      final parsed = TerminalPaletteCodec.parse(
+        scaled255,
+        fileName: 'Scaled255.itermcolors',
+      );
+      expect(parsed.palette.light.background, const Color(0xFFFDF6E3));
+      expect(parsed.palette.light.foreground, const Color(0xFF010203));
+    });
+
+    test('rejects P3 color space and non-finite iTerm2 components', () {
+      final p3Plist = _itermPlist(
+        bg: (0.1, 0.1, 0.1),
+        fg: (0.9, 0.9, 0.9),
+        colorSpace: 'P3',
+      );
+      expect(
+        () => TerminalPaletteCodec.parse(p3Plist, fileName: 'P3.itermcolors'),
+        throwsFormatException,
+      );
+
+      for (final bad in const ['NaN', 'Infinity', '-Infinity']) {
+        final badPlist = _itermLightPlist.replaceFirst(
+          RegExp(r'<key>Red Component</key><real>[^<]+</real>'),
+          '<key>Red Component</key><real>$bad</real>',
+        );
+        expect(
+          () => TerminalPaletteCodec.parse(badPlist, fileName: 'Bad.itermcolors'),
+          throwsFormatException,
+          reason: 'iTerm2 component $bad must be rejected',
+        );
+      }
+    });
+
+    test('rejects binary .itermcolors and invalid UTF-8 with FormatException', () {
+      final bplistBytes = [
+        ...utf8.encode('bplist00'),
+        0x00,
+        0xFF,
+        0xFE,
+      ];
+      expect(
+        () => TerminalPaletteCodec.parseBytes(
+          bplistBytes,
+          fileName: 'Binary.itermcolors',
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => TerminalPaletteCodec.parseBytes(
+          const [0xFF, 0xFE, 0xFD],
+          fileName: 'Corrupt.itermcolors',
+        ),
+        throwsFormatException,
+      );
     });
 
     test('decodeStored skips invalid, reserved, duplicate, and excess rows', () {
@@ -483,6 +683,10 @@ void main() {
       final file = File('docs/schemas/serverbox-terminal-palette.schema.json');
       expect(file.existsSync(), isTrue);
       final schema = jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
+      expect(
+        schema[r'$id'],
+        '${Urls.rawRepo}/docs/schemas/$kTerminalPaletteFormat.schema.json',
+      );
       final props = schema['properties'] as Map<String, Object?>;
       expect(
         (props['format'] as Map<String, Object?>)['const'],
@@ -492,6 +696,61 @@ void main() {
         (props['version'] as Map<String, Object?>)['const'],
         kTerminalPaletteVersion,
       );
+      final defs = schema[r'$defs'] as Map<String, Object?>;
+      final colorProps =
+          (defs['colors'] as Map<String, Object?>)['properties']
+              as Map<String, Object?>;
+      expect(colorProps.containsKey('selectionCursor'), isFalse);
+    });
+
+    test('exportTerminalPaletteFile cleans up temp dir when cleanup is true', () async {
+      final root = await Directory.systemTemp.createTemp('sbx-export-test-');
+      try {
+        late String sharedPath;
+        await exportTerminalPaletteFile(
+          TerminalPalettes.solarized,
+          tempRoot: root,
+          cleanup: true,
+          share: (path) async {
+            sharedPath = path;
+            final file = File(path);
+            expect(file.existsSync(), isTrue);
+            final decoded = TerminalPaletteCodec.parse(file.readAsStringSync());
+            expect(decoded.palette.id, TerminalPalettes.solarizedId);
+          },
+        );
+        expect(File(sharedPath).parent.existsSync(), isFalse);
+
+        // Also cleans up when share throws.
+        late String failedPath;
+        await expectLater(
+          exportTerminalPaletteFile(
+            TerminalPalettes.solarized,
+            tempRoot: root,
+            cleanup: true,
+            share: (path) async {
+              failedPath = path;
+              throw StateError('share failed');
+            },
+          ),
+          throwsStateError,
+        );
+        expect(File(failedPath).parent.existsSync(), isFalse);
+
+        // Desktop (cleanup: false) preserves the exported file for reveal.
+        late String desktopPath;
+        await exportTerminalPaletteFile(
+          TerminalPalettes.catppuccin,
+          tempRoot: root,
+          cleanup: false,
+          share: (path) async {
+            desktopPath = path;
+          },
+        );
+        expect(File(desktopPath).existsSync(), isTrue);
+      } finally {
+        await root.delete(recursive: true);
+      }
     });
   });
 }
@@ -522,7 +781,7 @@ const _wtDarkOnlyJson = '''
 }
 ''';
 
-const _wtPairedJson = '''
+const _wtUnpairedMultiJson = '''
 {
   "schemes": [
     {
@@ -571,11 +830,121 @@ const _wtPairedJson = '''
 }
 ''';
 
-String get _itermLightPlist {
+const _wtProfilePairedJson = '''
+{
+  "profiles": {
+    "defaults": {
+      "colorScheme": {
+        "dark": "Catppuccin Mocha",
+        "light": "Catppuccin Latte"
+      }
+    }
+  },
+  "schemes": [
+    {
+      "name": "Unrelated Dark",
+      "background": "#111111",
+      "foreground": "#EEEEEE",
+      "black": "#000000",
+      "red": "#AA0000",
+      "green": "#00AA00",
+      "yellow": "#AA5500",
+      "blue": "#0000AA",
+      "purple": "#AA00AA",
+      "cyan": "#00AAAA",
+      "white": "#AAAAAA",
+      "brightBlack": "#555555",
+      "brightRed": "#FF5555",
+      "brightGreen": "#55FF55",
+      "brightYellow": "#FFFF55",
+      "brightBlue": "#5555FF",
+      "brightPurple": "#FF55FF",
+      "brightCyan": "#55FFFF",
+      "brightWhite": "#FFFFFF"
+    },
+    {
+      "name": "Unrelated Light",
+      "background": "#FFFFFF",
+      "foreground": "#111111",
+      "black": "#000000",
+      "red": "#AA0000",
+      "green": "#00AA00",
+      "yellow": "#AA5500",
+      "blue": "#0000AA",
+      "purple": "#AA00AA",
+      "cyan": "#00AAAA",
+      "white": "#AAAAAA",
+      "brightBlack": "#555555",
+      "brightRed": "#FF5555",
+      "brightGreen": "#55FF55",
+      "brightYellow": "#FFFF55",
+      "brightBlue": "#5555FF",
+      "brightPurple": "#FF55FF",
+      "brightCyan": "#55FFFF",
+      "brightWhite": "#FFFFFF"
+    },
+    {
+      "name": "Catppuccin Mocha",
+      "background": "#1E1E2E",
+      "foreground": "#CDD6F4",
+      "black": "#45475A",
+      "red": "#F38BA8",
+      "green": "#A6E3A1",
+      "yellow": "#F9E2AF",
+      "blue": "#89B4FA",
+      "purple": "#F5C2E7",
+      "cyan": "#94E2D5",
+      "white": "#BAC2DE",
+      "brightBlack": "#585B70",
+      "brightRed": "#F38BA8",
+      "brightGreen": "#A6E3A1",
+      "brightYellow": "#F9E2AF",
+      "brightBlue": "#89B4FA",
+      "brightPurple": "#F5C2E7",
+      "brightCyan": "#94E2D5",
+      "brightWhite": "#A6ADC8"
+    },
+    {
+      "name": "Catppuccin Latte",
+      "background": "#EFF1F5",
+      "foreground": "#4C4F69",
+      "black": "#5C5F77",
+      "red": "#D20F39",
+      "green": "#40A02B",
+      "yellow": "#DF8E1D",
+      "blue": "#1E66F5",
+      "purple": "#EA76CB",
+      "cyan": "#179299",
+      "white": "#ACB0BE",
+      "brightBlack": "#6C6F85",
+      "brightRed": "#D20F39",
+      "brightGreen": "#40A02B",
+      "brightYellow": "#DF8E1D",
+      "brightBlue": "#1E66F5",
+      "brightPurple": "#EA76CB",
+      "brightCyan": "#179299",
+      "brightWhite": "#BCC0CC"
+    }
+  ]
+}
+''';
+
+String get _itermLightPlist => _itermPlist(
+  bg: (253 / 255, 246 / 255, 227 / 255),
+  fg: (101 / 255, 123 / 255, 131 / 255),
+);
+
+String _itermPlist({
+  required (double, double, double) bg,
+  required (double, double, double) fg,
+  String? name,
+  String? colorSpace,
+}) {
   String entry(String key, double r, double g, double b) =>
       '''
   <key>$key</key>
   <dict>
+    ${colorSpace == null ? '' : '<key>Color Space</key><string>$colorSpace</string>'}
     <key>Red Component</key><real>$r</real>
     <key>Green Component</key><real>$g</real>
     <key>Blue Component</key><real>$b</real>
@@ -585,8 +954,11 @@ String get _itermLightPlist {
   final buf = StringBuffer(
     '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>\n',
   );
-  buf.write(entry('Background Color', 253 / 255, 246 / 255, 227 / 255));
-  buf.write(entry('Foreground Color', 101 / 255, 123 / 255, 131 / 255));
+  if (name != null) {
+    buf.write('  <key>name</key><string>$name</string>\n');
+  }
+  buf.write(entry('Background Color', bg.$1, bg.$2, bg.$3));
+  buf.write(entry('Foreground Color', fg.$1, fg.$2, fg.$3));
   for (var i = 0; i < 16; i++) {
     buf.write(entry('Ansi $i Color', i / 16, 0.2, 0.4));
   }

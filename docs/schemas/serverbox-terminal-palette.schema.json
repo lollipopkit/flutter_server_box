@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://serverbox.lpkt.cn/schemas/serverbox-terminal-palette.schema.json",
+  "$id": "https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/docs/schemas/serverbox-terminal-palette.schema.json",
   "title": "ServerBox terminal palette",
   "description": "A terminal color palette used by ServerBox. Not a .fsbt theme package: those style the app, not the terminal.",
   "type": "object",
@@ -62,7 +62,6 @@
         "background": { "$ref": "#/$defs/hexColor" },
         "cursor": { "$ref": "#/$defs/hexColor" },
         "selection": { "$ref": "#/$defs/hexColor" },
-        "selectionCursor": { "$ref": "#/$defs/hexColor" },
         "black": { "$ref": "#/$defs/hexColor" },
         "red": { "$ref": "#/$defs/hexColor" },
         "green": { "$ref": "#/$defs/hexColor" },

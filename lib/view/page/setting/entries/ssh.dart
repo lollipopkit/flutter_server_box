@@ -488,13 +488,29 @@ extension SshSettingEntries on AppSettingsHost {
     try {
       final file = File(path);
       if (await file.length() > TerminalPalettes.maxImportBytes) {
-        throw const FormatException('Palette file is too large.');
+        throw FormatException(l10n.termPaletteFileTooLarge);
       }
-      final source = await file.readAsString();
-      final parsed = TerminalPaletteCodec.parse(
-        source,
+      final bytes = await file.readAsBytes();
+      if (bytes.length > TerminalPalettes.maxImportBytes) {
+        throw FormatException(l10n.termPaletteFileTooLarge);
+      }
+      final candidates = TerminalPaletteCodec.parseCandidatesBytes(
+        bytes,
         fileName: path.getFileName(),
       );
+      final TerminalPaletteParseResult parsed;
+      if (candidates.length == 1) {
+        parsed = candidates.first;
+      } else {
+        if (!mounted) return;
+        final selected = await context.showPickSingleSheet(
+          title: l10n.termPalette,
+          items: candidates,
+          display: (it) => it.palette.name,
+        );
+        if (selected == null) return;
+        parsed = selected;
+      }
       final installed = TerminalPalettes.installImported(
         setting,
         parsed,
@@ -503,7 +519,10 @@ extension SshSettingEntries on AppSettingsHost {
       final appliedToCurrent =
           TerminalPalettes.idPropOf(setting, isDark: isDark).fetch() ==
           installed.id;
-      _refreshApp(closeDialog: appliedToCurrent);
+      if (appliedToCurrent && mounted) {
+        context.popSheet();
+      }
+      setStateSafe(() {});
       if (!appliedToCurrent) {
         Toast.success(installed.name);
       }
@@ -515,10 +534,11 @@ extension SshSettingEntries on AppSettingsHost {
   Future<void> _exportTermPalette({required bool isDark}) async {
     final palette = TerminalPalettes.resolve(setting, isDark: isDark);
     try {
-      final dir = await Directory.systemTemp.createTemp('sbx-palette-');
-      final file = File(dir.path.joinPath('${palette.id}.json'));
-      await file.writeAsString(TerminalPaletteCodec.toJsonString(palette));
-      await Pfs.sharePaths(paths: [file.path], title: palette.name);
+      await exportTerminalPaletteFile(
+        palette,
+        share: (path) => Pfs.sharePaths(paths: [path], title: palette.name),
+        cleanup: isMobile,
+      );
     } catch (e, s) {
       if (mounted) context.showErrSheet(e, s, l10n.termPalette);
     }
@@ -533,7 +553,7 @@ extension SshSettingEntries on AppSettingsHost {
     );
     if (ok != true) return;
     TerminalPalettes.removeCustom(setting, palette);
-    _refreshApp();
+    setStateSafe(() {});
   }
 
   SettingsRow _buildSSHWakeLock() {
@@ -926,5 +946,31 @@ extension SshSettingEntries on AppSettingsHost {
         disposeAfterExit(hostsCtrl);
       }
     });
+  }
+}
+
+/// Writes [palette] to a temporary directory, invokes [share] with the file
+/// path, and deletes the temporary directory in `finally` when [cleanup] is
+/// true (mobile, where the share sheet is finished by the time `sharePaths`
+/// returns; on desktop the file manager reveals the file so it must outlive
+/// the call).
+Future<void> exportTerminalPaletteFile(
+  TerminalPalette palette, {
+  required Future<void> Function(String path) share,
+  required bool cleanup,
+  Directory? tempRoot,
+}) async {
+  Directory? dir;
+  try {
+    dir = await (tempRoot ?? Directory.systemTemp).createTemp('sbx-palette-');
+    final file = File(dir.path.joinPath('${palette.id}.json'));
+    await file.writeAsString(TerminalPaletteCodec.toJsonString(palette));
+    await share(file.path);
+  } finally {
+    if (cleanup && dir != null) {
+      try {
+        await dir.delete(recursive: true);
+      } catch (_) {}
+    }
   }
 }

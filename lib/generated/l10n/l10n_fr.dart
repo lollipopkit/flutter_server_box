@@ -5563,6 +5563,48 @@ class AppLocalizationsFr extends AppLocalizations {
       'Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.';
 
   @override
+  String get termPaletteFileTooLarge => 'Palette file is too large.';
+
+  @override
+  String termPaletteLimitReached(int max) {
+    return 'Maximum number of imported palettes ($max) reached. Delete an existing custom palette first.';
+  }
+
+  @override
+  String get termPaletteEmptyFile => 'The palette file is empty.';
+
+  @override
+  String get termPaletteBinaryUnsupported =>
+      'This file is not UTF-8 text. Binary .itermcolors files are not supported; export as XML .itermcolors or JSON.';
+
+  @override
+  String get termPaletteUnsupportedFormat =>
+      'Not a ServerBox terminal palette, Windows Terminal scheme, or iTerm2 color file.';
+
+  @override
+  String termPaletteUnsupportedVersion(String version) {
+    return 'Unsupported palette version ($version).';
+  }
+
+  @override
+  String get termPaletteMissingLightDark =>
+      'A ServerBox palette must have dark and light color maps.';
+
+  @override
+  String get termPaletteNoWtSchemes =>
+      'No valid Windows Terminal schemes found in this file.';
+
+  @override
+  String termPaletteInvalidColor(String key) {
+    return 'Missing or invalid color \"$key\".';
+  }
+
+  @override
+  String termPaletteUnsupportedColorSpace(String space) {
+    return 'Unsupported iTerm2 color space \"$space\". Only sRGB and Calibrated are supported.';
+  }
+
+  @override
   String get termFollowAppBg => 'Follow app theme background';
 
   @override

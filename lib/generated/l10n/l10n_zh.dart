@@ -5129,6 +5129,47 @@ class AppLocalizationsZh extends AppLocalizations {
       '支持导入 Windows Terminal、iTerm2 或 ServerBox JSON 调色板，不受主题包（.fsbt）影响。';
 
   @override
+  String get termPaletteFileTooLarge => '调色板文件过大。';
+
+  @override
+  String termPaletteLimitReached(int max) {
+    return '已达到自定义调色板上限（$max 个），请先删除一个现有自定义调色板。';
+  }
+
+  @override
+  String get termPaletteEmptyFile => '调色板文件为空。';
+
+  @override
+  String get termPaletteBinaryUnsupported =>
+      '该文件不是 UTF-8 文本，暂不支持二进制 .itermcolors 文件；请导出为 XML .itermcolors 或 JSON。';
+
+  @override
+  String get termPaletteUnsupportedFormat =>
+      '不是有效的 ServerBox 终端调色板、Windows Terminal 配色方案或 iTerm2 配色文件。';
+
+  @override
+  String termPaletteUnsupportedVersion(String version) {
+    return '不支持的调色板版本（$version）。';
+  }
+
+  @override
+  String get termPaletteMissingLightDark =>
+      'ServerBox 调色板必须同时包含 dark 和 light 配色表。';
+
+  @override
+  String get termPaletteNoWtSchemes => '此文件中没有有效的 Windows Terminal 配色方案。';
+
+  @override
+  String termPaletteInvalidColor(String key) {
+    return '缺少或无效的颜色 \"$key\"。';
+  }
+
+  @override
+  String termPaletteUnsupportedColorSpace(String space) {
+    return '不支持的 iTerm2 色彩空间 \"$space\"，仅支持 sRGB 和 Calibrated。';
+  }
+
+  @override
   String get termFollowAppBg => '跟随应用主题背景';
 
   @override
@@ -12597,6 +12638,47 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String get termPaletteTip =>
       '支援匯入 Windows Terminal、iTerm2 或 ServerBox JSON 調色盤，不受主題包（.fsbt）影響。';
+
+  @override
+  String get termPaletteFileTooLarge => '調色盤檔案過大。';
+
+  @override
+  String termPaletteLimitReached(int max) {
+    return '已達到自訂調色盤上限（$max 個），請先刪除一個現有自訂調色盤。';
+  }
+
+  @override
+  String get termPaletteEmptyFile => '調色盤檔案為空。';
+
+  @override
+  String get termPaletteBinaryUnsupported =>
+      '此檔案不是 UTF-8 文字，暫不支援二進位 .itermcolors 檔案；請匯出為 XML .itermcolors 或 JSON。';
+
+  @override
+  String get termPaletteUnsupportedFormat =>
+      '不是有效的 ServerBox 終端機調色盤、Windows Terminal 配色方案或 iTerm2 配色檔案。';
+
+  @override
+  String termPaletteUnsupportedVersion(String version) {
+    return '不支援的調色盤版本（$version）。';
+  }
+
+  @override
+  String get termPaletteMissingLightDark =>
+      'ServerBox 調色盤必須同時包含 dark 與 light 配色表。';
+
+  @override
+  String get termPaletteNoWtSchemes => '此檔案中沒有有效的 Windows Terminal 配色方案。';
+
+  @override
+  String termPaletteInvalidColor(String key) {
+    return '缺少或無效的顏色 \"$key\"。';
+  }
+
+  @override
+  String termPaletteUnsupportedColorSpace(String space) {
+    return '不支援的 iTerm2 色彩空間 \"$space\"，僅支援 sRGB 與 Calibrated。';
+  }
 
   @override
   String get termFollowAppBg => '跟隨應用主題背景';

@@ -1,5 +1,6 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/terminal/palette.dart';
 import 'package:server_box/data/model/terminal/palette_codec.dart';
 import 'package:server_box/data/res/terminal.dart';
@@ -123,17 +124,21 @@ abstract final class TerminalPalettes {
       maxCount: maxCustomPalettes,
     );
     if (existingCustom.length >= maxCustomPalettes) {
-      throw const FormatException(
-        'Maximum number of imported palettes ($maxCustomPalettes) reached. '
-        'Delete an existing custom palette first.',
-      );
+      throw FormatException(l10n.termPaletteLimitReached(maxCustomPalettes));
     }
 
     final taken = {
       ...builtinIds,
       for (final p in existingCustom) p.id,
     };
-    final id = TerminalPaletteCodec.uniqueId(parsed.palette.name, taken);
+    final preferredId = parsed.palette.id;
+    final id = TerminalPaletteCodec.isValidId(preferredId) &&
+            !taken.contains(preferredId)
+        ? preferredId
+        : TerminalPaletteCodec.uniqueId(
+            preferredId.isNotEmpty ? preferredId : parsed.palette.name,
+            taken,
+          );
     final palette = parsed.palette.copyWith(id: id, builtin: false);
     final custom = [
       for (final p in existingCustom) TerminalPaletteCodec.toJson(p),
@@ -159,9 +164,14 @@ abstract final class TerminalPalettes {
   /// to [serverBoxId].
   static void removeCustom(SettingStore setting, TerminalPalette palette) {
     if (palette.builtin) return;
+    final existingCustom = TerminalPaletteCodec.decodeStored(
+      setting.termPaletteCustom.fetch(),
+      reservedIds: builtinIds,
+      maxCount: maxCustomPalettes,
+    );
     final custom = [
-      for (final row in setting.termPaletteCustom.fetch())
-        if (row['id'] != palette.id) row,
+      for (final p in existingCustom)
+        if (p.id != palette.id) TerminalPaletteCodec.toJson(p),
     ];
     setting.termPaletteCustom.put(custom);
     if (setting.termPaletteLightId.fetch() == palette.id) {

@@ -96,7 +96,6 @@ TerminalTheme terminalThemeFromColors({
   required List<Color> ansi16,
   Color? cursor,
   Color? selection,
-  Color? selectionCursor,
 }) {
   assert(ansi16.length == 16);
   final isDark = TerminalPaletteDefaults.isDarkBackground(background);
@@ -105,8 +104,7 @@ TerminalTheme terminalThemeFromColors({
         (isDark
             ? const Color.fromARGB(137, 174, 175, 173)
             : const Color.fromARGB(153, 174, 175, 173)),
-    selectionCursor:
-        selectionCursor ?? TerminalPaletteDefaults.selectionCursor,
+    selectionCursor: TerminalPaletteDefaults.selectionCursor,
     selection: selection ??
         (isDark
             ? const Color.fromARGB(147, 174, 175, 173)

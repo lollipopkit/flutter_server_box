@@ -7,12 +7,12 @@ The SSH terminal has its own color palettes, separate from [app theme
 packages](/docs/advanced/theme-packages/). A `.fsbt` theme styles the app; it
 does not change the terminal's foreground, background, or 16 ANSI colors.
 
-Settings are under **Settings → Terminal → Theme**. Appearance (auto, light, or
-dark) picks whether the terminal renders in light or dark mode. When set to
-**Auto**, **Light palette** and **Dark palette** can be chosen independently
-(or set to the same palette to switch automatically between its light and dark
-halves); when fixed to **Light** or **Dark**, the matching **Light palette** or
-**Dark palette** row is shown.
+Settings are under **Settings → Terminal → Theme**. **Theme** (**Auto**,
+**Bright**, or **Dark**) picks whether the terminal renders in light or dark
+mode. When set to **Auto**, **Light palette** and **Dark palette** can be chosen
+independently (or set to the same palette to switch automatically between its
+light and dark halves); when fixed to **Bright** or **Dark**, the matching
+**Light palette** or **Dark palette** row is shown.
 
 ## Built-in palettes
 
@@ -37,13 +37,16 @@ palette's foreground and 16 ANSI colors.
 
 - A **ServerBox terminal palette** JSON file, as described below. This is also
   what **Export** writes, so a palette can be exported and imported again.
-- A **Windows Terminal** color scheme: a single scheme object, or an object
-  (or file fragment) with a `schemes` array. `purple` / `brightPurple` are
-  read as magenta. If the file has both a dark and a light scheme, they become
-  the two halves. If it has only one scheme, that scheme becomes the matching
-  half (by background luminance) and the other half uses the ServerBox
-  default.
-- An **iTerm2** `.itermcolors` file. The same single-scheme rule applies.
+- A **Windows Terminal** color scheme: a single scheme object, or a
+  `settings.json` / file fragment with a `schemes` array. `purple` /
+  `brightPurple` are read as magenta. If a `profiles` entry pairs
+  `colorScheme: { "dark": ..., "light": ... }` using scheme names from
+  `schemes`, those two become the palette's two halves. If a file has multiple
+  unpaired schemes, you can pick which scheme to import. A single scheme
+  becomes the matching half (by background luminance) and the other half uses
+  the ServerBox default.
+- An XML **iTerm2** `.itermcolors` file (sRGB / Calibrated color space). The
+  same single-scheme rule applies.
 
 **Export** always writes the native ServerBox format, including both halves of
 the current palette (built-in or imported).
@@ -111,13 +114,13 @@ The file is JSON. A JSON Schema lives at
 ```
 
 - `format` must be `serverbox-terminal-palette`.
-- `version` is `1`. A higher version is refused.
+- `version` must be `1`. Other versions are refused.
 - `id` is optional; the app assigns a unique one if it is missing or already
   used.
 - `name` is the label in Settings.
 - `dark` and `light` each need `foreground`, `background`, and the 16 ANSI
   colors (`black` through `white`, and `brightBlack` through `brightWhite`).
-- `cursor`, `selection`, and `selectionCursor` are optional.
+- `cursor` and `selection` are optional.
 - Colors are `#RGB`, `#RRGGBB`, or `#AARRGGBB`.
 
 Search-hit colors are not part of the file; the app keeps its own defaults for
