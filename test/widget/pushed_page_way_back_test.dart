@@ -77,7 +77,7 @@ import 'package:server_box/view/page/file/local.dart';
 import 'package:server_box/view/page/file/server_file.dart';
 import 'package:server_box/view/page/file/sftp.dart';
 import 'package:server_box/view/page/file/transfer_list.dart';
-import 'package:server_box/view/page/storage_admin/page.dart';
+import 'package:server_box/view/page/storage/page.dart';
 import 'package:server_box/view/page/uptimer/common.dart';
 import 'package:server_box/view/page/uptimer/detail.dart';
 import 'package:server_box/view/page/uptimer/edit.dart';

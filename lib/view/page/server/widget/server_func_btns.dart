@@ -29,7 +29,7 @@ import 'package:server_box/view/page/services/services.dart';
 import 'package:server_box/view/page/shares/page.dart';
 import 'package:server_box/view/page/ssh/snippet_run.dart';
 import 'package:server_box/view/page/file/server_file.dart';
-import 'package:server_box/view/page/storage_admin/page.dart';
+import 'package:server_box/view/page/storage/page.dart';
 import 'package:server_box/view/page/users/users.dart';
 import 'package:server_box/view/widget/edge_fade_scroll.dart';
 
