@@ -13,7 +13,7 @@ extension AiSettingEntries on AppSettingsHost {
   /// The section, in named groups: what the Agent may do by itself, and what
   /// it talks to — the providers and their models, its tools, and its skills.
   /// Those three are fl_pi_llm_ui's pages.
-  List<SettingsGroup> buildAskAiConfig() {
+  List<SettingsGroup> buildAgentConfig() {
     final l10n = context.l10n;
     final local = LocalExec.forThisDevice();
     return [
@@ -30,7 +30,7 @@ extension AiSettingEntries on AppSettingsHost {
         // cannot install one has nothing to offer either. A switch that turns
         // on nothing is worse than no switch.
         if (local != null && (!local.inRootfs || Rootfs.isAvailable))
-          _buildAskAiLocalExec(l10n, local),
+          _buildAgentLocalExec(l10n, local),
         _buildAgentRedact(l10n),
       ]),
     ];
@@ -106,7 +106,7 @@ extension AiSettingEntries on AppSettingsHost {
     );
   }
 
-  SettingsRow _buildAskAiLocalExec(AppLocalizations l10n, LocalExec local) {
+  SettingsRow _buildAgentLocalExec(AppLocalizations l10n, LocalExec local) {
     final label = l10n.agentLocalExec;
     // Two different machines: a container the app installed, or the computer
     // itself with the app's own data on it.

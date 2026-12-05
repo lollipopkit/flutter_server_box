@@ -1,10 +1,9 @@
-import 'dart:convert';
-
 import 'package:fl_pi_llm/fl_pi_llm.dart' show LlmEffect, LlmException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/local/device.dart';
-import 'package:server_box/data/model/ai/ask_ai_models.dart';
+import 'package:server_box/data/model/ai/agent_command.dart';
 import 'package:server_box/data/provider/ai/global_agent_tools.dart';
+import 'package:server_box/view/agent/tools.dart';
 
 import '../../helpers/rust_lib_helper.dart';
 
@@ -58,10 +57,11 @@ void main() {
   });
 
   test('tool schemas use strings instead of JSON null', () {
-    for (final tool in globalAgentToolDefinitions) {
-      final properties = tool.parameters['properties'] as Map<String, dynamic>;
+    for (final tool in AgentTools.serverTools) {
+      final properties =
+          tool.parametersSchema['properties'] as Map<String, Object?>;
       for (final entry in properties.entries) {
-        final property = entry.value as Map<String, dynamic>;
+        final property = entry.value as Map<String, Object?>;
         expect(
           property['type'],
           isNot(contains('null')),
@@ -72,7 +72,7 @@ void main() {
         continue;
       }
       for (final name in const ['server_id', 'session_id']) {
-        final property = properties[name] as Map<String, dynamic>;
+        final property = properties[name] as Map<String, Object?>;
 
         expect(property['type'], 'string', reason: '${tool.name}.$name');
         expect(
@@ -82,35 +82,6 @@ void main() {
         );
       }
     }
-  });
-
-  test('Agent tool results round-trip through conversation output', () {
-    const result = AgentToolExecutionResult(
-      toolName: 'serverbox',
-      serverId: 'server-a',
-      summary: 'Read status.',
-      succeeded: true,
-      duration: Duration(milliseconds: 42),
-      data: {'connection': 'finished', 'cpu_used_percent': 12.5},
-    );
-
-    final decoded = AgentToolExecutionResult.fromToolMessage(
-      result.toToolMessage(),
-    );
-
-    expect(decoded.toolName, 'serverbox');
-    expect(decoded.serverId, 'server-a');
-    expect(decoded.succeeded, isTrue);
-    expect(decoded.duration, const Duration(milliseconds: 42));
-    expect(decoded.displayData, contains('cpu_used_percent'));
-  });
-
-  test('non-Agent tool payloads are ignored', () {
-    final result = AgentToolExecutionResult.tryFromToolMessage(
-      '{"tool":"serverbox","ok":true}',
-    );
-
-    expect(result, isNull);
   });
 
   test('oversized shell output preserves its head and tail', () {
@@ -135,11 +106,11 @@ void main() {
   });
 
   group('AgentSshTarget.fromArguments', () {
-    AskAiCommand shell(Map<String, dynamic> arguments) => AskAiCommand(
+    AgentCommand shell(Map<String, Object?> arguments) => AgentCommand(
       id: 'call-1',
       command: 'uptime',
-      toolName: 'run_shell_command',
-      rawArguments: jsonEncode(arguments),
+      kind: AgentToolKind.shell,
+      arguments: arguments,
     );
 
     test('a named server resolves to that server', () {
@@ -168,28 +139,14 @@ void main() {
         throwsA(isA<LlmException>()),
       );
     });
-
-    test('unparsable arguments name no machine either', () {
-      const proposal = AskAiCommand(
-        id: 'call-1',
-        command: 'uptime',
-        toolName: 'run_shell_command',
-        rawArguments: 'not json',
-      );
-
-      expect(
-        () => AgentSshTarget.fromArguments(proposal),
-        throwsA(isA<LlmException>()),
-      );
-    });
   });
 
   group('ad-hoc SSH targets', () {
-    AskAiCommand shell(Map<String, dynamic> arguments) => AskAiCommand(
+    AgentCommand shell(Map<String, Object?> arguments) => AgentCommand(
       id: 'call-1',
       command: arguments['command'] as String? ?? 'uptime',
-      toolName: 'run_shell_command',
-      rawArguments: jsonEncode(arguments),
+      kind: AgentToolKind.shell,
+      arguments: arguments,
       modelSafeToRun: arguments['safe_to_run'] as bool? ?? false,
     );
 
@@ -261,13 +218,13 @@ void main() {
 
       // The same read-only command. On a vetted server it may auto-run; on a
       // machine the user has only just handed a password to it may not.
-      expect(onServer.risk, AskAiCommandRisk.readOnly);
+      expect(onServer.risk, AgentCommandRisk.readOnly);
       expect(onServer.claimedEffect, LlmEffect.read);
       // Neither `caution` nor `unknown`: the command is read-only and
       // recognised as such, and the host is what has not been vetted. Its own
       // verdict, so the badge can say which of the two it is.
-      expect(onAdHoc.risk, AskAiCommandRisk.unvettedHost);
-      expect(onAdHoc.intrinsicRisk, AskAiCommandRisk.readOnly);
+      expect(onAdHoc.risk, AgentCommandRisk.unvettedHost);
+      expect(onAdHoc.intrinsicRisk, AgentCommandRisk.readOnly);
       expect(onAdHoc.claimedEffect, LlmEffect.change);
     });
 
@@ -278,41 +235,47 @@ void main() {
         'safe_to_run': true,
       });
 
-      expect(proposal.risk, AskAiCommandRisk.destructive);
+      expect(proposal.risk, AgentCommandRisk.destructive);
       expect(proposal.risk, proposal.intrinsicRisk);
       expect(proposal.claimedEffect, LlmEffect.danger);
     });
 
     test('reading a file on an ad-hoc host is not auto-runnable either', () {
-      const onAdHoc = AskAiCommand(
+      const onAdHoc = AgentCommand(
         id: 'call-1',
         command: '',
-        toolName: 'read_file',
-        rawArguments:
-            '{"session_id":"sess-1","path":"/etc/hosts","safe_to_run":true}',
+        kind: AgentToolKind.readFile,
+        arguments: {
+          'session_id': 'sess-1',
+          'path': '/etc/hosts',
+          'safe_to_run': true,
+        },
         modelSafeToRun: true,
       );
-      const onServer = AskAiCommand(
+      const onServer = AgentCommand(
         id: 'call-2',
         command: '',
-        toolName: 'read_file',
-        rawArguments:
-            '{"server_id":"server-a","path":"/etc/hosts","safe_to_run":true}',
+        kind: AgentToolKind.readFile,
+        arguments: {
+          'server_id': 'server-a',
+          'path': '/etc/hosts',
+          'safe_to_run': true,
+        },
         modelSafeToRun: true,
       );
 
-      expect(onAdHoc.risk, AskAiCommandRisk.unvettedHost);
+      expect(onAdHoc.risk, AgentCommandRisk.unvettedHost);
       expect(onAdHoc.claimedEffect, LlmEffect.change);
       expect(onServer.claimedEffect, LlmEffect.read);
     });
   });
 
   group('ssh_connect', () {
-    AskAiCommand connect(Map<String, dynamic> arguments) => AskAiCommand(
+    AgentCommand connect(Map<String, Object?> arguments) => AgentCommand(
       id: 'call-1',
       command: '',
-      toolName: 'ssh_connect',
-      rawArguments: jsonEncode(arguments),
+      kind: AgentToolKind.sshConnect,
+      arguments: arguments,
       modelSafeToRun: arguments['safe_to_run'] as bool? ?? false,
     );
 
@@ -324,7 +287,7 @@ void main() {
         'safe_to_run': true,
       });
 
-      expect(proposal.risk, AskAiCommandRisk.destructive);
+      expect(proposal.risk, AgentCommandRisk.destructive);
       expect(proposal.claimedEffect, LlmEffect.danger);
     });
 
@@ -337,14 +300,14 @@ void main() {
     });
 
     test('its schema asks for no secret', () {
-      final tool = globalAgentToolDefinitions.firstWhere(
-        (tool) => tool.name == 'ssh_connect',
+      final tool = AgentTools.serverTools.firstWhere(
+        (tool) => tool.kind == AgentToolKind.sshConnect,
       );
       final properties =
-          tool.parameters['properties'] as Map<String, dynamic>;
+          tool.parametersSchema['properties'] as Map<String, Object?>;
 
       // The password is collected by the app. A field for it here would put it
-      // in `rawArguments`, which is written into the stored conversation and
+      // in tool arguments, which are written into the stored conversation and
       // replayed to the model on every later turn.
       expect(properties.keys, isNot(contains('password')));
       expect(properties.keys, isNot(contains('pwd')));
@@ -359,11 +322,11 @@ void main() {
     test('a stored key is a credential the schema still cannot carry', () {
       // Picking a key means the tool call names one by id — which would be
       // harmless in itself, but the field would then also accept a PEM.
-      final tool = globalAgentToolDefinitions.firstWhere(
-        (tool) => tool.name == 'ssh_connect',
+      final tool = AgentTools.serverTools.firstWhere(
+        (tool) => tool.kind == AgentToolKind.sshConnect,
       );
       final properties =
-          tool.parameters['properties'] as Map<String, dynamic>;
+          tool.parametersSchema['properties'] as Map<String, Object?>;
 
       expect(properties.keys, isNot(contains('key_id')));
       expect(properties.keys, isNot(contains('private_key_id')));
@@ -397,32 +360,32 @@ void main() {
     });
 
     test('disconnecting is reviewed but not alarming', () {
-      const proposal = AskAiCommand(
+      const proposal = AgentCommand(
         id: 'call-1',
         command: '',
-        toolName: 'ssh_disconnect',
-        rawArguments: '{"session_id":"sess-1","safe_to_run":true}',
+        kind: AgentToolKind.sshDisconnect,
+        arguments: {'session_id': 'sess-1', 'safe_to_run': true},
         modelSafeToRun: true,
       );
 
-      expect(proposal.risk, AskAiCommandRisk.caution);
+      expect(proposal.risk, AgentCommandRisk.caution);
       expect(proposal.claimedEffect, LlmEffect.change);
       expect(proposal.displayValue, 'sess-1');
     });
   });
 
   group('serverbox actions', () {
-    AskAiCommand command(String action, {bool modelSafeToRun = false}) {
-      return AskAiCommand(
+    AgentCommand command(String action, {bool modelSafeToRun = false}) {
+      return AgentCommand(
         id: 'call-1',
         command: '',
-        toolName: 'serverbox',
-        rawArguments: jsonEncode({
+        kind: AgentToolKind.serverbox,
+        arguments: {
           'action': action,
           'server_id': 'server-a',
           'description': 'why',
           'safe_to_run': modelSafeToRun,
-        }),
+        },
         modelSafeToRun: modelSafeToRun,
       );
     }
@@ -431,12 +394,12 @@ void main() {
     /// only in one of them is a tool call the model can make and the app
     /// throws on.
     List<String> declaredActions() {
-      final serverbox = globalAgentToolDefinitions.firstWhere(
-        (tool) => tool.name == 'serverbox',
+      final serverbox = AgentTools.serverTools.firstWhere(
+        (tool) => tool.kind == AgentToolKind.serverbox,
       );
       final properties =
-          serverbox.parameters['properties'] as Map<String, dynamic>;
-      final action = properties['action'] as Map<String, dynamic>;
+          serverbox.parametersSchema['properties'] as Map<String, Object?>;
+      final action = properties['action'] as Map<String, Object?>;
       return (action['enum'] as List).cast<String>();
     }
 
@@ -449,11 +412,11 @@ void main() {
     });
 
     test('add_server asks for no monitor credential', () {
-      final serverbox = globalAgentToolDefinitions.firstWhere(
-        (tool) => tool.name == 'serverbox',
+      final serverbox = AgentTools.serverTools.firstWhere(
+        (tool) => tool.kind == AgentToolKind.serverbox,
       );
       final properties =
-          serverbox.parameters['properties'] as Map<String, dynamic>;
+          serverbox.parametersSchema['properties'] as Map<String, Object?>;
 
       // Its address is a fact the Agent may have learned by installing it; the
       // password is a secret, and goes the same way the SSH password does —
@@ -465,7 +428,7 @@ void main() {
 
     test('saving a host is reviewed, and never automatic', () {
       final proposal = command('add_server', modelSafeToRun: true);
-      expect(proposal.risk, AskAiCommandRisk.caution);
+      expect(proposal.risk, AgentCommandRisk.caution);
       expect(proposal.claimedEffect, LlmEffect.change);
     });
 
@@ -476,13 +439,13 @@ void main() {
     });
 
     test('only reading is read-only', () {
-      expect(command('list_servers').risk, AskAiCommandRisk.readOnly);
-      expect(command('get_status').risk, AskAiCommandRisk.readOnly);
+      expect(command('list_servers').risk, AgentCommandRisk.readOnly);
+      expect(command('get_status').risk, AgentCommandRisk.readOnly);
       for (final action in declaredActions()) {
         if (action == 'list_servers' || action == 'get_status') continue;
         expect(
           command(action).risk,
-          AskAiCommandRisk.caution,
+          AgentCommandRisk.caution,
           reason: '$action changes something and must be reviewed',
         );
       }
@@ -492,7 +455,7 @@ void main() {
       // It moves the app out from under the user. Harmless to the server, but
       // not something to do without being asked.
       final proposal = command('open_server', modelSafeToRun: true);
-      expect(proposal.risk, AskAiCommandRisk.caution);
+      expect(proposal.risk, AgentCommandRisk.caution);
       expect(proposal.claimedEffect, LlmEffect.change);
     });
 
@@ -504,11 +467,11 @@ void main() {
   });
 
   group('the Agent on this device', () {
-    AskAiCommand shell(Map<String, Object?> args) => AskAiCommand(
+    AgentCommand shell(Map<String, Object?> args) => AgentCommand(
       id: 'call-1',
       command: args['command'] as String? ?? '',
-      toolName: 'run_shell_command',
-      rawArguments: jsonEncode(args),
+      kind: AgentToolKind.shell,
+      arguments: args,
       modelSafeToRun: args['safe_to_run'] == true,
     );
 
@@ -539,9 +502,9 @@ void main() {
       // The same command. A server was added on purpose and is somewhere
       // else; this device holds the app's own stores and the user's keys, so
       // a read there is not claimed as one.
-      expect(onServer.risk, AskAiCommandRisk.readOnly);
+      expect(onServer.risk, AgentCommandRisk.readOnly);
       expect(onServer.claimedEffect, LlmEffect.read);
-      expect(onDevice.risk, AskAiCommandRisk.readOnly);
+      expect(onDevice.risk, AgentCommandRisk.readOnly);
       expect(onDevice.onThisDevice, isTrue);
       expect(onDevice.claimedEffect, LlmEffect.change);
     });

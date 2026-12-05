@@ -9,7 +9,7 @@ import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/service/in_flight_work.dart';
-import 'package:server_box/data/model/ai/ask_ai_models.dart';
+import 'package:server_box/data/model/ai/agent_command.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/provider/ai/agent_scope.dart';
@@ -195,7 +195,7 @@ void main() {
         serverName: 'web',
         run: (command, {cancel}) async {
           ran.add(command.command);
-          return AskAiCommandResult(
+          return AgentCommandResult(
             command: command.command,
             stdout: 'a.txt b.txt',
             stderr: '',

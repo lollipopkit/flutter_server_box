@@ -2,14 +2,14 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show CommandPreview;
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/data/model/ai/ask_ai_models.dart';
+import 'package:server_box/data/model/ai/agent_command.dart';
 
 /// A tool call waiting for the user, in the approval card: how much harm it
 /// can do, what the model says it is for, and the call itself.
 class AgentToolPreview extends StatelessWidget {
   const AgentToolPreview({super.key, required this.command, this.onInsert});
 
-  final AskAiCommand command;
+  final AgentCommand command;
 
   /// Puts the command in the terminal instead of running it, where there is a
   /// terminal to put it in.
@@ -19,7 +19,7 @@ class AgentToolPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final risk = riskInfo(context, command.risk);
-    final content = command.toolName == 'write_file'
+    final content = command.kind == AgentToolKind.writeFile
         ? command.argumentString('content')
         : null;
     return Column(
@@ -49,7 +49,7 @@ class AgentToolPreview extends StatelessWidget {
           ),
           child: CommandPreview(
             text: command.displayValue,
-            language: command.toolName == 'run_shell_command' ? 'shell' : 'text',
+            language: command.kind == AgentToolKind.shell ? 'shell' : 'text',
           ),
         ),
         if (content != null)
@@ -68,31 +68,31 @@ class AgentToolPreview extends StatelessWidget {
   /// How a risk reads: the same words and colours wherever a call is shown.
   static ({String label, IconData icon, Color color}) riskInfo(
     BuildContext context,
-    AskAiCommandRisk risk,
+    AgentCommandRisk risk,
   ) {
     final scheme = Theme.of(context).colorScheme;
     return switch (risk) {
-      AskAiCommandRisk.readOnly => (
+      AgentCommandRisk.readOnly => (
         label: context.l10n.askAiRiskReadOnly,
         icon: Icons.visibility_outlined,
         color: scheme.primary,
       ),
-      AskAiCommandRisk.unknown => (
+      AgentCommandRisk.unknown => (
         label: context.l10n.askAiRiskUnknown,
         icon: Icons.help_outline,
         color: scheme.tertiary,
       ),
-      AskAiCommandRisk.unvettedHost => (
+      AgentCommandRisk.unvettedHost => (
         label: context.l10n.askAiRiskUnvetted,
         icon: Icons.shield_outlined,
         color: scheme.tertiary,
       ),
-      AskAiCommandRisk.caution => (
+      AgentCommandRisk.caution => (
         label: context.l10n.askAiRiskCaution,
         icon: Icons.warning_amber_rounded,
         color: scheme.tertiary,
       ),
-      AskAiCommandRisk.destructive => (
+      AgentCommandRisk.destructive => (
         label: context.l10n.askAiRiskDestructive,
         icon: Icons.dangerous_outlined,
         color: scheme.error,

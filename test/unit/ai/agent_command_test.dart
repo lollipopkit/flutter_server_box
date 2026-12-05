@@ -1,11 +1,11 @@
 import 'package:fl_pi_llm/fl_pi_llm.dart' show LlmEffect;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/ai/ask_ai_models.dart';
+import 'package:server_box/data/model/ai/agent_command.dart';
 
 import '../../helpers/rust_lib_helper.dart';
 
-AskAiCommand _call(String name, Map<String, Object?> args) =>
-    AskAiCommand.fromToolCall(id: 'call-1', name: name, args: args);
+AgentCommand _call(String name, Map<String, Object?> args) =>
+    AgentCommand.fromToolCall(id: 'call-1', name: name, args: args);
 
 void main() {
   // The command risk is `sbm_parser::command_risk`, over FFI.
@@ -41,9 +41,16 @@ void main() {
         'command': 'df -h',
         'description': 'Disk usage.',
       });
+      expect(call.kind, AgentToolKind.shell);
       expect(call.serverId, 'srv-1');
       expect(call.description, 'Disk usage.');
-      expect(call.risk, AskAiCommandRisk.readOnly);
+      expect(call.risk, AgentCommandRisk.readOnly);
+    });
+
+    test('unknown wire name keeps toolName with null kind', () {
+      final call = _call('unknown_tool', {'command': 'ls'});
+      expect(call.kind, isNull);
+      expect(call.toolName, 'unknown_tool');
     });
 
     test('a destructive word from the model is enough to ask', () {
@@ -52,12 +59,12 @@ void main() {
         'safe_to_run': true,
         'destructive': true,
       });
-      expect(call.risk, AskAiCommandRisk.destructive);
+      expect(call.risk, AgentCommandRisk.destructive);
       expect(call.claimedEffect, LlmEffect.danger);
     });
 
     test('configured local server raises read-only command to change', () {
-      final call = AskAiCommand.fromToolCall(
+      final call = AgentCommand.fromToolCall(
         id: 'c-local',
         name: 'run_shell_command',
         args: const {

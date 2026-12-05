@@ -21,7 +21,7 @@ class AdHocSshCredential {
 /// Asks the user how to authenticate to a host the Agent wants to connect to.
 ///
 /// A dialog rather than a tool argument, and this is the whole point of it:
-/// `AskAiCommand.rawArguments` is written into the conversation verbatim and
+/// `AgentCommand.arguments` is written into the conversation verbatim and
 /// persisted with it, so a password passed that way would sit in the
 /// transcript for as long as the conversation does — and go back to the model
 /// on every following turn. What the model gets instead is an opaque session

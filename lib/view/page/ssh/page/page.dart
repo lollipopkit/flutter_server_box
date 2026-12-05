@@ -16,7 +16,7 @@ import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/core/wake_lock.dart';
-import 'package:server_box/data/model/ai/ask_ai_models.dart';
+import 'package:server_box/data/model/ai/agent_command.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/keybinding.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -47,7 +47,7 @@ import 'package:server_box/data/terminal/virtual_key_support.dart';
 import 'package:server_box/src/rust/api/files.dart';
 import 'package:server_box/view/page/agent/activity.dart';
 import 'package:server_box/view/page/agent/view.dart';
-import 'package:server_box/view/page/ssh/ask_ai_layout.dart';
+import 'package:server_box/view/page/ssh/agent_panel_layout.dart';
 import 'package:server_box/view/page/ssh/metrics_bar.dart';
 import 'package:server_box/view/page/ssh/page/args.dart';
 import 'package:server_box/view/page/ssh/page/tmux_page_controller.dart';
@@ -67,7 +67,7 @@ import 'package:xterm/ui.dart' hide TerminalThemes;
 
 export 'package:server_box/view/page/ssh/page/args.dart' show SshPageArgs;
 
-part 'ask_ai.dart';
+part 'agent_panel.dart';
 part 'init.dart';
 part 'keyboard.dart';
 part 'status.dart';
@@ -381,7 +381,7 @@ class SSHPageState extends ConsumerState<SSHPage>
     );
   }
 
-  Future<void> openAgent() => _showAskAiPanel();
+  Future<void> openAgent() => _showAgentPanel();
 
   @override
   void deactivate() {
