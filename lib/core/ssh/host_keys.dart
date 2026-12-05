@@ -452,10 +452,10 @@ Future<void> forgetHostKey(String storageKey) =>
       prop.put(known);
     });
 
-/// How a host key question reaches the user: the dialog the app installs at
-/// launch (`installHostKeyDialog`). Until then every question is refused, as
+/// How a host key question reaches the user: the sheet the app installs at
+/// launch (`installHostKeySheet`). Until then every question is refused, as
 /// it is with no screen to ask on.
-abstract final class HostKeyDialog {
+abstract final class HostKeySheet {
   static Future<bool> Function(HostKeyPromptInfo info, BuildContext? context) show =
       (_, _) async => false;
 }
@@ -464,7 +464,7 @@ abstract final class HostKeyDialog {
 Future<bool> showHostKeyPrompt(
   HostKeyPromptInfo info, {
   BuildContext? context,
-}) => promptHostKeyExclusively(info, () => HostKeyDialog.show(info, context));
+}) => promptHostKeyExclusively(info, () => HostKeySheet.show(info, context));
 
 /// The host key a server presents, as its type and OpenSSH fingerprint.
 typedef HostKeyId = ({String type, String fingerprint});

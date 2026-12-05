@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
-import 'package:server_box/view/widget/crash_report_dialog.dart';
+import 'package:server_box/view/widget/crash_report_sheet.dart';
 
 /// The report is reached from a settings page now rather than from a toast, and
 /// that move is what these are about.
@@ -48,7 +48,7 @@ void main() {
                 body: Builder(
                   builder: (inner) => TextButton(
                     onPressed: () async {
-                      answer.add(await CrashReportDialog.show(inner, report));
+                      answer.add(await CrashReportSheet.show(inner, report));
                     },
                     child: const Text('open'),
                   ),

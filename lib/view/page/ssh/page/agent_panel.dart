@@ -103,22 +103,22 @@ extension _SshAgentPanel on SSHPageState {
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       barrierColor: Colors.black38,
       transitionDuration: const Duration(milliseconds: 220),
-      pageBuilder: (dialogContext, _, _) {
-        final availableWidth = MediaQuery.sizeOf(dialogContext).width;
-        final dialogWidth = (availableWidth * 0.55)
+      pageBuilder: (panelContext, _, _) {
+        final availableWidth = MediaQuery.sizeOf(panelContext).width;
+        final sidePanelWidth = (availableWidth * 0.55)
             .clamp(480.0, 620.0)
             .clamp(0.0, availableWidth)
             .toDouble();
         return SafeArea(
-          // The dialog does not make room for the keyboard; the sheet sits
+          // The side panel does not make room for the keyboard; the sheet sits
           // on it.
           child: Padding(
             padding: EdgeInsets.only(
-              bottom: MediaQuery.viewInsetsOf(dialogContext).bottom,
+              bottom: MediaQuery.viewInsetsOf(panelContext).bottom,
             ),
             child: Align(
               alignment: Alignment.centerRight,
-              child: SizedBox(width: dialogWidth, child: panel(dialogContext)),
+              child: SizedBox(width: sidePanelWidth, child: panel(panelContext)),
             ),
           ),
         );

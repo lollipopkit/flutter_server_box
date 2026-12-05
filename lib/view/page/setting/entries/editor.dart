@@ -142,13 +142,13 @@ extension EditorSettingEntries on AppSettingsHost {
             style: UIs.text15,
           ),
         ),
-        onTap: () => _showFontFamilyDialog(setting.editorFontFamily),
+        onTap: () => _showFontFamilySheet(setting.editorFontFamily),
       ),
     );
   }
 
-  void _showFontFamilyDialog(SqliteProp<String> property) {
-    showTextSettingDialog(
+  void _showFontFamilySheet(SqliteProp<String> property) {
+    showTextSettingSheet(
       title: libL10n.font,
       initialValue: property.fetch() ?? '',
       label: libL10n.font,

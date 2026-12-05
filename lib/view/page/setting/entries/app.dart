@@ -17,11 +17,11 @@ import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/page/setting/helpers.dart';
 import 'package:server_box/view/page/setting/platform/platform_pub.dart';
 import 'package:server_box/view/page/setting/tiles.dart';
-import 'package:server_box/view/widget/crash_report_dialog.dart';
+import 'package:server_box/view/widget/crash_report_sheet.dart';
 import 'package:server_box/view/widget/diagnostics_level_picker.dart';
 
 extension AppSettingEntries on AppSettingsHost {
-  void _showInvalidDialog() {
+  void _showInvalidSheet() {
     context.showSheet(title: libL10n.fail, child: Text(libL10n.invalid));
   }
 
@@ -218,7 +218,7 @@ extension AppSettingEntries on AppSettingsHost {
         onTap: () async {
           final report = savedCrashReport;
           if (report == null) return;
-          final kept = await CrashReportDialog.show(context, report);
+          final kept = await CrashReportSheet.show(context, report);
           // The row goes when the report does.
           if (kept) return;
           clearSavedCrashReport();
@@ -371,7 +371,7 @@ extension AppSettingEntries on AppSettingsHost {
 
     bool onSave(EditorPageRet ret) {
       if (ret.typ != EditorPageRetType.text) {
-        _showInvalidDialog();
+        _showInvalidSheet();
         return false;
       }
       try {

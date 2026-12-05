@@ -77,7 +77,7 @@ extension _HomePageLifecycle on _HomePageState {
     // to put a toast in front of somebody who had just opened the app to do
     // something else, once, on the one launch that read the marker; the
     // report is now kept and waits under **Settings → Privacy** — see
-    // [CrashReportDialog]. The two notices above stay: both are about data
+    // [CrashReportSheet]. The two notices above stay: both are about data
     // this launch changed, which is not something to find out about later.
     // A share opened from AirDrop or the Files app while this app was not
     // running: the platform launched it with the URL, and the native side
