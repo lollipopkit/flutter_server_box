@@ -17,6 +17,7 @@ import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/view/page/server/detail/metric_model.dart';
 import 'package:server_box/view/page/server/share_status/data.dart';
 
+import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/spi_fixture.dart';
 
 Disk _disk(String mount, int sizeKb, {List<Disk> children = const []}) => Disk(
@@ -59,6 +60,8 @@ ServerState _state() {
 }
 
 void main() {
+  setUpAll(initRustLibForTest);
+
   final srv = _state();
   final poster = StatusPoster.of(srv, MetricWindow.live(srv.status.history));
 

@@ -1,11 +1,11 @@
 
-import 'package:equatable/equatable.dart';
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:server_box/data/model/server/status/time_seq.dart';
 import 'package:server_box/data/model/server/system.dart';
+import 'package:server_box/src/rust/api/parser.dart' show diskIsStorage;
 
-
-class Disk extends Equatable {
+class Disk {
   final String path;
   final String? fsTyp;
   final String mount;
@@ -53,12 +53,26 @@ class Disk extends Equatable {
   /// is classified in its own context. Otherwise a `df` source named
   /// `squashfs` is mistaken for that type, while a squashfs whose mount point
   /// is not under `/snap` is missed if only the source is checked.
-  bool get isStorage =>
-      _shouldCalcSource(path, mount) &&
-      (fsTyp == null || _shouldCalcType(fsTyp!, mount));
+  bool get isStorage => diskIsStorage(source: path, fsType: fsTyp, mount: mount);
 
   @override
-  List<Object?> get props => [
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Disk &&
+          path == other.path &&
+          name == other.name &&
+          kname == other.kname &&
+          fsTyp == other.fsTyp &&
+          mount == other.mount &&
+          usedPercent == other.usedPercent &&
+          used == other.used &&
+          size == other.size &&
+          avail == other.avail &&
+          uuid == other.uuid &&
+          listEquals(children, other.children);
+
+  @override
+  int get hashCode => Object.hash(
     path,
     name,
     kname,
@@ -69,8 +83,8 @@ class Disk extends Equatable {
     size,
     avail,
     uuid,
-    children,
-  ];
+    Object.hashAll(children),
+  );
 }
 
 class DiskIO extends TimeSeq<DiskIOPiece> {
@@ -212,117 +226,4 @@ class DiskUsage {
     if (size == BigInt.zero) return 0;
     return used / size * 100;
   }
-}
-
-bool _shouldCalcSource(String source, String mount) {
-  // Checked before the inclusions below, so that a source spelled like a block
-  // device cannot bring these back: a host that exposes many device nodes
-  // publishes one devtmpfs row per node, two dozen lines all claiming 0 B used
-  // of the same size.
-  if (_isKernelMount(mount)) return false;
-  if (_isReadOnlyImageMount(mount)) return false;
-  if (_isMacosSystemVolume(mount)) return false;
-  if (_isSwapMount(mount)) return false;
-
-  if (source.startsWith('/dev')) return true;
-  // Some NAS may have mounted path like this `//192.168.1.2/`
-  if (source.startsWith('//')) return true;
-  if (mount.startsWith('/mnt')) return true;
-
-  if (_isVirtualFs(source)) return false;
-
-  return true;
-}
-
-bool _shouldCalcType(String fsType, String mount) {
-  if (_isReadOnlyImageType(fsType) || fsType == 'swap') return false;
-  return _shouldCalcSource(fsType, mount);
-}
-
-/// A kernel-backed filesystem with nothing stored behind it, by exact name.
-///
-/// Matched exactly rather than by prefix, because [fs] is a *source* under
-/// `df` and a source carries user-chosen text: a ZFS pool named `tmpfspool`,
-/// or an export from an NFS host named `shm-nas`, each begin with one of these
-/// and each is storage.
-///
-/// `overlay` and `overlayfs` are the current and pre-4.0 spellings of docker's
-/// own layers. `fuse-overlayfs` is what a rootless podman or docker mounts,
-/// one row per container carrying the host filesystem's own numbers.
-///
-/// `ramfs` is systemd's credential mounts, one per unit that takes a
-/// credential. Most `df` builds report `-` for its usage, which fails to parse
-/// and drops the row before any of this; naming it here does not depend on
-/// that, since a build reporting `0%` instead leaves a row of 0 B.
-///
-/// Mirrors `is_virtual_fs` in `crates/sbm_parser/src/types.rs`.
-bool _isVirtualFs(String fs) => const {
-  'shm',
-  'tmpfs',
-  'ramfs',
-  'devtmpfs',
-  'overlay',
-  'overlayfs',
-  'fuse-overlayfs',
-}.contains(fs);
-
-/// A read-only image mounted as a filesystem — a snap's squashfs, the same
-/// image handed to a container through `snapfuse`, a mounted ISO — rather than
-/// storage anyone manages. Each is full by construction, so it reports 100%
-/// and contributes its whole size to the total; a snap-heavy Ubuntu publishes
-/// twenty of them, which is the entire device list.
-///
-/// Matched on the image, never on `/dev/loop`: a loop device carrying a
-/// writable filesystem is storage someone mounted on purpose.
-///
-/// Mirrors `is_read_only_image_type` in `crates/sbm_parser/src/types.rs`.
-bool _isReadOnlyImageType(String fsType) => const {
-  'squashfs',
-  'erofs',
-  'iso9660',
-  'snapfuse',
-  'fuse.snapfuse',
-}.contains(fsType);
-
-/// The mount points such images live at. On macOS: the cryptexes the OS
-/// mounts for simulator runtimes and toolchains, and the wrapper an iOS app
-/// installed on a Mac runs from, each full or nearly so by construction.
-///
-/// Mirrors `is_read_only_image_mount` in `crates/sbm_parser/src/types.rs`.
-bool _isReadOnlyImageMount(String mount) => const [
-  '/snap/',
-  '/var/lib/snapd/snap/',
-  '/private/var/run/com.apple.security.cryptexd/',
-  '/private/var/folders/',
-].any(mount.startsWith);
-
-/// A volume macOS creates and manages for itself: `Preboot`, `VM`, `Update`,
-/// `Hardware` and the rest under `/System/Volumes`, and the recovery volume.
-/// `/System/Volumes/Data` is kept: it is where everything the user writes is.
-///
-/// Mirrors `is_macos_system_volume` in `crates/sbm_parser/src/types.rs`.
-bool _isMacosSystemVolume(String mount) {
-  if (mount == '/Volumes/Recovery') return true;
-  const prefix = '/System/Volumes/';
-  if (!mount.startsWith(prefix)) return false;
-  final rest = mount.substring(prefix.length);
-  return rest != 'Data' && !rest.startsWith('Data/');
-}
-
-/// A swap area, which `lsblk` lists beside filesystems. It has no mount point
-/// and no `FSSIZE`, so the row reads `0 B / 0 B`, and swap is reported on its
-/// own from `/proc/meminfo` anyway. `df` lists only mounted filesystems and
-/// never produces one of these.
-bool _isSwapMount(String mount) => mount == '[SWAP]';
-
-/// `/dev`, `/proc`, `/sys`, and anything mounted inside them.
-///
-/// `/run` is deliberately absent: several distributions mount removable media
-/// under `/run/media/<user>`, which is a disk someone wants to see. The tmpfs
-/// rows `/run` otherwise carries are excluded by their source instead.
-bool _isKernelMount(String mount) {
-  for (final prefix in const ['/dev', '/proc', '/sys']) {
-    if (mount == prefix || mount.startsWith('$prefix/')) return true;
-  }
-  return false;
 }

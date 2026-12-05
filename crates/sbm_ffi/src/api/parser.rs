@@ -442,6 +442,12 @@ pub fn system_from_ver(output: String) -> Option<SystemType> {
     sbm_parser::system::from_ver(&output)
 }
 
+/// Whether a disk entry describes storage worth showing (`sbm_parser::types::disk_is_storage`).
+#[flutter_rust_bridge::frb(sync)]
+pub fn disk_is_storage(source: String, fs_type: Option<String>, mount: String) -> bool {
+    types::disk_is_storage(&source, fs_type.as_deref(), &mount)
+}
+
 /// The seconds a status's `uptime` string says (`sbm_parser::common::uptime_seconds`);
 /// `None` when it cannot be read.
 #[flutter_rust_bridge::frb(sync)]

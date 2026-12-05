@@ -58,6 +58,17 @@ SystemType? systemFromUname({required String output}) =>
 SystemType? systemFromVer({required String output}) =>
     RustLib.instance.api.crateApiParserSystemFromVer(output: output);
 
+/// Whether a disk entry describes storage worth showing (`sbm_parser::types::disk_is_storage`).
+bool diskIsStorage({
+  required String source,
+  String? fsType,
+  required String mount,
+}) => RustLib.instance.api.crateApiParserDiskIsStorage(
+  source: source,
+  fsType: fsType,
+  mount: mount,
+);
+
 /// The seconds a status's `uptime` string says (`sbm_parser::common::uptime_seconds`);
 /// `None` when it cannot be read.
 BigInt? uptimeSeconds({required String formatted}) =>

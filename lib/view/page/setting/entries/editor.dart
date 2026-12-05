@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
-import 'package:flutter_highlight/theme_map.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
@@ -14,7 +13,7 @@ extension EditorSettingEntries on AppSettingsHost {
   Future<void> _pickEditorTheme(SqliteProp<String> property) async {
     final selected = await context.showPickSingleSheet(
       title: libL10n.theme,
-      items: themeMap.keys.toList(),
+      items: [for (final t in HighlightTheme.values) t.themeMapKey],
       display: (p0) => p0,
       initial: property.fetch(),
     );

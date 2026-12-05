@@ -294,21 +294,24 @@ fn is_swap_mount(mount: &str) -> bool {
     mount == "[SWAP]"
 }
 
+/// Whether a filesystem entry describes storage worth reporting, rather than a
+/// kernel mount, a read-only image, a container layer or a swap area.
+///
+/// A [`Disk`] carries both a source and, where known, a filesystem type, so
+/// each is classified in its own context. Otherwise a `df` source named
+/// `squashfs` is mistaken for that type, while a squashfs whose mount point is
+/// not under `/snap` is missed if only the source is checked.
+pub fn disk_is_storage(source: &str, fs_type: Option<&str>, mount: &str) -> bool {
+    disk_should_calc(source, mount)
+        && fs_type.is_none_or(|t| disk_type_should_calc(t, mount))
+}
+
 impl Disk {
     /// Whether this describes storage worth reporting, rather than a kernel
     /// mount, a read-only image, a container layer or a swap area
     /// (Dart `Disk.isStorage`).
-    ///
-    /// A [`Disk`] carries both a source and, where known, a filesystem type, so
-    /// each is classified in its own context. Otherwise a `df` source named
-    /// `squashfs` is mistaken for that type, while a squashfs whose mount point
-    /// is not under `/snap` is missed if only the source is checked.
     pub fn is_storage(&self) -> bool {
-        disk_should_calc(&self.path, &self.mount)
-            && self
-                .fs_type
-                .as_deref()
-                .is_none_or(|fs_type| disk_type_should_calc(fs_type, &self.mount))
+        disk_is_storage(&self.path, self.fs_type.as_deref(), &self.mount)
     }
 
     /// Whether another machine serves this filesystem — NFS, SMB/CIFS, SSHFS,
