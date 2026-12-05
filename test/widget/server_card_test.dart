@@ -26,12 +26,12 @@ import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/server/card/card.dart';
-import 'package:server_box/view/page/server/card/density.dart';
-import 'package:server_box/view/page/server/card/sizes.dart';
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/chart.dart';
-import 'package:server_box/view/page/server/metric_row.dart';
 import 'package:server_box/view/page/server/tab/tab.dart';
+import 'package:server_box/view/widget/status/density.dart';
+import 'package:server_box/view/widget/status/metric_row.dart';
+import 'package:server_box/view/widget/status/sizes.dart';
 
 import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';

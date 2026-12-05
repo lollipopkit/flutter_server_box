@@ -5,9 +5,9 @@ import 'package:server_box/data/model/uptimer/uptimer.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/uptimer/detail.dart';
 import 'package:server_box/data/res/chart_palette.dart';
-import 'package:server_box/view/page/server/card/status_shell.dart';
 import 'package:server_box/view/page/uptimer/common.dart';
 import 'package:server_box/view/page/uptimer/detail_sections.dart';
+import 'package:server_box/view/widget/status/status_shell.dart';
 
 /// Primary status summary, quick action buttons, last test result, and
 /// incident/maintenance notices card for [UptimerDetailPage].

@@ -21,9 +21,9 @@ import 'package:server_box/view/page/bmc/common.dart';
 import 'package:server_box/view/page/bmc/detail.dart';
 import 'package:server_box/view/page/bmc/edit.dart';
 import 'package:server_box/view/page/server/card/card.dart';
-import 'package:server_box/view/page/server/card/density.dart';
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/tab/tab.dart';
+import 'package:server_box/view/widget/status/density.dart';
 
 import '../helpers/rust_lib_helper.dart';
 import '../helpers/spi_fixture.dart';

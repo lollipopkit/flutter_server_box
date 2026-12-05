@@ -21,7 +21,7 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
 import 'package:server_box/view/page/server/card/card.dart';
-import 'package:server_box/view/page/server/card/density.dart';
+import 'package:server_box/view/widget/status/density.dart';
 
 import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';

@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:server_box/view/page/server/card/shared_hero.dart';
+import 'package:server_box/view/widget/status/shared_hero.dart';
 
 /// The chart a card draws in full, carried to the one at the top of the
 /// detail page when opening the card pushes a page.

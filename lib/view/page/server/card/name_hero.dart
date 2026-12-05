@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:server_box/view/page/server/card/shared_hero.dart';
+import 'package:server_box/view/widget/status/shared_hero.dart';
 
 /// A server's name, carried from its card to the detail page's bar when
 /// opening the card pushes a page.
