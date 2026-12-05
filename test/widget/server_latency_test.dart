@@ -49,10 +49,7 @@ void main() {
     Stores.server.put(spi);
   });
 
-  tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   /// A status with as much to say as a connected machine has: exactly the
   /// three keys anything writes into `more`.

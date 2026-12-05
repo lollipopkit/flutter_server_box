@@ -45,8 +45,7 @@ void main() {
     LocalAuth.goWithResultForTest = null;
     await appMcpListener.value?.close(force: true);
     appMcpListener.value = null;
-    await getIt.reset();
-    await SqliteDb.close();
+    await closeTestDb();
     if (await tempDir.exists()) {
       await tempDir.delete(recursive: true);
     }

@@ -28,8 +28,7 @@ void main() {
   tearDown(() async {
     LocalAuth.isAvailForTest = null;
     LocalAuth.goWithResultForTest = null;
-    await getIt.reset();
-    await SqliteDb.close();
+    await closeTestDb();
   });
 
   test('the lock stays on this device', () {

@@ -34,10 +34,7 @@ void main() {
     Stores.setting.sshTermHelpShown.put(true);
   });
 
-  tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   /// Past the end of whatever is running.
   ///

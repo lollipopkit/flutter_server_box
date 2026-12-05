@@ -8,7 +8,6 @@
 /// whatever scheme the user typed.
 library;
 
-import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:server_box/core/utils/logo_url.dart';
@@ -26,12 +25,7 @@ void main() {
     // be the same instance this test writes to.
   });
 
-  tearDown(() async {
-    await GetIt.instance.reset();
-    // Awaited: it returns a future, and the next test's `openTestDb` would
-    // otherwise race a close still in flight.
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   String? url({
     Dist? dist = Dist.debian,

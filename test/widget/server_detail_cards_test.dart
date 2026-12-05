@@ -46,10 +46,7 @@ void main() {
     Stores.server.put(spi);
   });
 
-  tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   DiskSmart drive(
     String device, {

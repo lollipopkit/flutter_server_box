@@ -24,8 +24,7 @@ void main() {
   tearDown(() async {
     AgentHistorySource.shown.value = null;
     AgentChats.reset();
-    await getIt.reset();
-    await SqliteDb.close();
+    await closeTestDb();
   });
 
   Future<void> pumpPanel(WidgetTester tester, {String? scope}) async {

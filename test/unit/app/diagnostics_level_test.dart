@@ -1,4 +1,3 @@
-import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/service/diagnostics_upload.dart';
 import 'package:server_box/data/model/app/diagnostics_level.dart';
@@ -63,8 +62,7 @@ void main() {
     tearDown(() async {
       Stores.setting.diagnosticsLevel.put(DiagnosticsLevel.none);
       await DiagnosticsUpload.sync();
-      await getIt.reset();
-      await SqliteDb.close();
+      await closeTestDb();
     });
 
     test('turned off while starting, it ends off', () async {

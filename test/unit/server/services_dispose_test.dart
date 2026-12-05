@@ -11,7 +11,6 @@ library;
 
 import 'dart:async';
 
-import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,10 +42,7 @@ void main() {
     Stores.server.put(spi);
   });
 
-  tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   /// A container whose servers hand out [exec], or refuse if it is null.
   ProviderContainer containerWith(CommandExec? exec) => ProviderContainer(

@@ -7,7 +7,6 @@
 /// outline over a mark it had looks like the wrong distribution.
 library;
 
-import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
@@ -29,12 +28,7 @@ void main() {
     GetIt.instance<SettingStore>().showDistMark.put(true);
   });
 
-  tearDown(() async {
-    await GetIt.instance.reset();
-    // Awaited: it returns a future, and the next test's `openTestDb` would
-    // otherwise race a close still in flight.
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   Future<void> pump(WidgetTester tester, Dist? dist) => tester.pumpWidget(
     MaterialApp(

@@ -56,10 +56,7 @@ void main() {
     Stores.server.put(spi);
   });
 
-  tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   /// A machine with memory worth a figure, one disk, no swap and no
   /// interfaces.

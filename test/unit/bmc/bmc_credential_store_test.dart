@@ -1,4 +1,3 @@
-import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
@@ -18,7 +17,7 @@ void main() {
     targets = BmcTargetStore();
   });
 
-  tearDown(() async => SqliteDb.close());
+  tearDown(closeTestDb);
 
   const rackA = BmcCredential(
     id: 'cred-1',

@@ -8,7 +8,6 @@ library;
 
 import 'dart:io';
 
-import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,10 +41,7 @@ void main() {
     Stores.server.put(spi);
   });
 
-  tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   /// Lists units against [exec] and answers the notifier and a system unit.
   Future<(ServicesNotifier, ServiceUnit)> listed(_SystemdExec exec) async {

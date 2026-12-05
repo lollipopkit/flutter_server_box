@@ -34,7 +34,7 @@ void main() {
     store = ServerStore();
   });
 
-  tearDown(() async => SqliteDb.close());
+  tearDown(closeTestDb);
 
   const rich = Spi(
     id: 'srv-1',
