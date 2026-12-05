@@ -37,6 +37,13 @@
       "signedAt": "2026-10-19T09:42:37.886Z"
     },
     {
+      "login": "easychen",
+      "id": 1294760,
+      "pullRequest": 2069,
+      "commit": "7157cd2788b4dc5adc1bceedc714856dd783ac02",
+      "signedAt": "2026-12-05T07:17:40.584Z"
+    },
+    {
       "login": "fuzzbuster",
       "id": 54091890,
       "pullRequest": 2030,
