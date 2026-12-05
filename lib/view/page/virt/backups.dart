@@ -482,7 +482,7 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
   }
 
   String _when(VirtBackup b) {
-    final t = b.createdAt;
+    final t = b.createdAtTime;
     if (t == null) return b.fileName;
     String two(int n) => n.toString().padLeft(2, '0');
     return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
@@ -491,7 +491,7 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
   List<Widget> _backupRows(VirtBackup b, bool blocked) {
     final key = 'backup:${b.id}';
     final summary = [
-      if (b.size case final size?) size.bytes2Str,
+      if (b.sizeBytes case final size?) size.bytes2Str,
       ?b.format,
     ].join(' · ');
     final deleting = _confirm == 'delete:${b.id}';
@@ -502,7 +502,7 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
     final diskStorages = virtDiskStorages(
       _diskPools,
       host: VirtHostKind.pve,
-      kind: b.kind ?? _guest.kind,
+      kind: b.guestKind ?? _guest.kind,
       node: _guest.node,
     );
     return [
@@ -788,7 +788,7 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
   /// As the next free VMID, onto the storage the row picked; the new guest is
   /// opened once it is there.
   Future<void> _restoreNew(VirtBackup b) async {
-    final kind = b.kind ?? _guest.kind;
+    final kind = b.guestKind ?? _guest.kind;
     final storage = _restoreStorage[b.id];
     String? id;
     await _run(() async {

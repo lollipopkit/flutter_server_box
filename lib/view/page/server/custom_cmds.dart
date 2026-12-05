@@ -196,7 +196,7 @@ extension on _CustomCmdsPageState {
   }
 
   Future<void> _onAdd() async {
-    final res = await _showEditDialog();
+    final res = await _showEditSheet();
     if (res == null) return;
     setState(() {
       _cmds!.add(res);
@@ -205,7 +205,7 @@ extension on _CustomCmdsPageState {
   }
 
   Future<void> _onEdit(int idx) async {
-    final res = await _showEditDialog(initial: _cmds![idx], editingIdx: idx);
+    final res = await _showEditSheet(initial: _cmds![idx], editingIdx: idx);
     if (res == null) return;
     setState(() {
       _cmds![idx] = res;
@@ -247,53 +247,15 @@ extension on _CustomCmdsPageState {
 extension on _CustomCmdsPageState {
   /// [editingIdx] is the entry being edited, excluded from the duplicate-name
   /// check so that renaming nothing is not a conflict with itself.
-  Future<_Cmd?> _showEditDialog({_Cmd? initial, int? editingIdx}) async {
-    // What is typed, kept between dialogs: an entry the check refuses opens
-    // the editor again with it. Each dialog has controllers of its own,
-    // disposed with its fields rather than when it answers — see [DisposeWith].
-    var nameText = initial?.name ?? '';
-    var cmdText = initial?.cmd ?? '';
-    while (true) {
-      final nameCtrl = TextEditingController(text: nameText);
-      final cmdCtrl = TextEditingController(text: cmdText);
-      final ok = await context.showSheet<bool>(
-        title: initial == null ? libL10n.add : libL10n.edit,
-        child: DisposeWith(
-          notifiers: [nameCtrl, cmdCtrl],
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Input(
-                controller: nameCtrl,
-                label: libL10n.name,
-                icon: Icons.label_outline,
-                autoFocus: initial == null,
-              ),
-              Input(
-                controller: cmdCtrl,
-                label: libL10n.cmd,
-                icon: Icons.terminal,
-                maxLines: 5,
-                minLines: 2,
-              ),
-            ],
-          ),
-        ),
-        actions: Btnx.cancelOk,
-      );
-      nameText = nameCtrl.text;
-      cmdText = cmdCtrl.text;
-      if (ok != true || !mounted) return null;
-
-      final name = nameText.trim();
-      final cmd = cmdText.trim();
-      final err = _validate(name, cmd, editingIdx);
-      if (err != null) {
-        Toast.error(err);
-        continue;
-      }
-      return (name: name, cmd: cmd);
-    }
+  Future<_Cmd?> _showEditSheet({_Cmd? initial, int? editingIdx}) {
+    return showResizableSheet<_Cmd>(
+      context,
+      restLimit: SheetScaffold.restLimit,
+      builder: (_) => _CustomCmdEditor(
+        initial: initial,
+        validate: (name, cmd) => _validate(name, cmd, editingIdx),
+      ),
+    );
   }
 
   String? _validate(String name, String cmd, int? editingIdx) {
@@ -311,5 +273,70 @@ extension on _CustomCmdsPageState {
       }
     }
     return null;
+  }
+}
+
+final class _CustomCmdEditor extends StatefulWidget {
+  const _CustomCmdEditor({required this.initial, required this.validate});
+
+  final _Cmd? initial;
+  final String? Function(String name, String cmd) validate;
+
+  @override
+  State<_CustomCmdEditor> createState() => _CustomCmdEditorState();
+}
+
+final class _CustomCmdEditorState extends State<_CustomCmdEditor> {
+  late final _nameCtrl = TextEditingController(
+    text: widget.initial?.name ?? '',
+  );
+  late final _cmdCtrl = TextEditingController(text: widget.initial?.cmd ?? '');
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _cmdCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _nameCtrl.text.trim();
+    final cmd = _cmdCtrl.text.trim();
+    if (widget.validate(name, cmd) case final err?) {
+      Toast.error(err);
+      return;
+    }
+    context.popSheet((name: name, cmd: cmd));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SheetScaffold(
+      title: Text(widget.initial == null ? libL10n.add : libL10n.edit),
+      actions: [
+        Btn.cancel(),
+        Btn.ok(onTap: _submit),
+      ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Input(
+              controller: _nameCtrl,
+              label: libL10n.name,
+              icon: Icons.label_outline,
+              autoFocus: widget.initial == null,
+            ),
+            Input(
+              controller: _cmdCtrl,
+              label: libL10n.cmd,
+              icon: Icons.terminal,
+              maxLines: 5,
+              minLines: 2,
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

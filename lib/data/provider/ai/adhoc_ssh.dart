@@ -105,7 +105,37 @@ class AdHocSshSessions extends _$AdHocSshSessions {
     if (session == null) return;
     _publish();
     _close(session);
-    if (!keepHostKey) forgetHostKeyFingerprints(session.spi.id);
+    if (keepHostKey) return;
+    if (_held[id] case final hold?) {
+      hold.closed = session;
+      return;
+    }
+    forgetHostKeyFingerprints(session.spi.id);
+  }
+
+  /// Sessions an `add_server` is saving: a host key closed meanwhile waits
+  /// for the last save's outcome.
+  final _held = <String, _HostKeyHold>{};
+
+  /// Keeps [id]'s host key through a [close]; each hold ends with one
+  /// [releaseHeld], after a [commitHeld] or not.
+  void hold(String id) => (_held[id] ??= _HostKeyHold()).count++;
+
+  /// A save went through: the key now belongs to the saved server.
+  void commitHeld(String id) {
+    _held[id]?.committed = true;
+    close(id, keepHostKey: true);
+  }
+
+  /// Ends one hold. With the last one gone, a session closed meanwhile loses
+  /// its key unless a save took it; one still open keeps it.
+  void releaseHeld(String id) {
+    final hold = _held[id];
+    if (hold == null || --hold.count > 0) return;
+    _held.remove(id);
+    if (hold.closed case final closed? when !hold.committed) {
+      forgetHostKeyFingerprints(closed.spi.id);
+    }
   }
 
   void _publish() => state = Map.unmodifiable(_open);
@@ -125,4 +155,10 @@ class AdHocSshSessions extends _$AdHocSshSessions {
       Loggers.app.warning('Closing ad-hoc SSH session ${session.label}', e);
     }
   }
+}
+
+final class _HostKeyHold {
+  int count = 0;
+  AdHocSshSession? closed;
+  bool committed = false;
 }

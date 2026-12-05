@@ -6,7 +6,10 @@ import 'package:server_box/data/model/server/monitor/monitor_metrics.dart';
 import 'package:server_box/data/model/server/monitor/monitor_metrics_mapper.dart';
 import 'package:server_box/data/res/status.dart';
 
+import '../../helpers/rust_lib_helper.dart';
+
 void main() {
+  setUpAll(initRustLibForTest);
   test('ignores the monitor-only disk I/O rate field', () {
     final metrics = MonitorMetrics.fromJson({
       'timestamp': '2026-08-22T00:00:00Z',

@@ -4,8 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
 import 'package:server_box/data/model/server/system.dart';
 
+import '../../helpers/rust_lib_helper.dart';
+
 // Parsing tests migrated to crates/sbm_parser/tests/dart_compat.rs
 void main() {
+  setUpAll(initRustLibForTest);
   group('DiskIO', () {
     DiskIOPiece piece(String dev, int read, int write, int time) =>
         DiskIOPiece(
@@ -219,6 +222,45 @@ void main() {
         ).isStorage,
         isTrue,
       );
+    });
+  });
+
+  group('Disk equality', () {
+    Disk makeDisk({String path = '/dev/sda1', List<Disk> children = const []}) =>
+        Disk(
+          path: path,
+          fsTyp: 'ext4',
+          mount: '/',
+          usedPercent: 40,
+          used: BigInt.from(400),
+          size: BigInt.from(1000),
+          avail: BigInt.from(600),
+          name: 'sda1',
+          kname: 'sda1',
+          uuid: 'uuid-1',
+          children: children,
+        );
+
+    test('equal disks with distinct children lists have equal hashCode', () {
+      final childA = makeDisk(path: '/dev/sda1p1');
+      final childB = makeDisk(path: '/dev/sda1p1');
+      final a = makeDisk(children: [childA]);
+      final b = makeDisk(children: [childB]);
+
+      expect(a, equals(b));
+      expect(a.hashCode, equals(b.hashCode));
+    });
+
+    test('differs when a field or child differs', () {
+      final a = makeDisk(children: [makeDisk(path: '/dev/sda1p1')]);
+      final diffPath = makeDisk(
+        path: '/dev/sdb1',
+        children: [makeDisk(path: '/dev/sda1p1')],
+      );
+      final diffChild = makeDisk(children: [makeDisk(path: '/dev/sda1p2')]);
+
+      expect(a, isNot(equals(diffPath)));
+      expect(a, isNot(equals(diffChild)));
     });
   });
 }

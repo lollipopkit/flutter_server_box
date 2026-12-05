@@ -407,7 +407,56 @@ extension on _UfwViewState {
 // --- Editor ---
 
 extension on _UfwViewState {
-  Widget _dialogRow(String label, Widget trailing) {
+  Future<UfwRuleDraft?> _showEditor(UfwSnapshot snapshot) {
+    return showResizableSheet<UfwRuleDraft>(
+      context,
+      restLimit: SheetScaffold.restLimit,
+      builder: (_) =>
+          _UfwRuleEditor(snapshot: snapshot, issueText: draftIssueText),
+    );
+  }
+}
+
+final class _UfwRuleEditor extends StatefulWidget {
+  const _UfwRuleEditor({required this.snapshot, required this.issueText});
+
+  final UfwSnapshot snapshot;
+  final String Function(UfwDraftIssue) issueText;
+
+  @override
+  State<_UfwRuleEditor> createState() => _UfwRuleEditorState();
+}
+
+final class _UfwRuleEditorState extends State<_UfwRuleEditor> {
+  final _portCtrl = TextEditingController();
+  final _sourcePortCtrl = TextEditingController();
+  final _fromCtrl = TextEditingController();
+  final _toCtrl = TextEditingController();
+  final _interfaceInCtrl = TextEditingController();
+  final _interfaceOutCtrl = TextEditingController();
+  final _commentCtrl = TextEditingController();
+
+  var _action = UfwAction.allow;
+  var _flow = _Flow.incoming;
+  var _protocol = _Protocol.tcp;
+  var _target = _Target.port;
+  late String? _app = widget.snapshot.apps.firstOrNull?.name;
+  UfwLog? _log;
+  var _prepend = false;
+
+  @override
+  void dispose() {
+    _portCtrl.dispose();
+    _sourcePortCtrl.dispose();
+    _fromCtrl.dispose();
+    _toCtrl.dispose();
+    _interfaceInCtrl.dispose();
+    _interfaceOutCtrl.dispose();
+    _commentCtrl.dispose();
+    super.dispose();
+  }
+
+  Widget _row(String label, Widget trailing) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: Row(
@@ -419,270 +468,197 @@ extension on _UfwViewState {
     );
   }
 
-  Future<UfwRuleDraft?> _showEditor(UfwSnapshot snapshot) async {
-    // What is typed, kept between dialogs: a draft the checks refuse opens
-    // the editor again with it.
-    var action = UfwAction.allow;
-    var flow = _Flow.incoming;
-    var protocol = _Protocol.tcp;
-    var target = _Target.port;
-    var app = snapshot.apps.firstOrNull?.name;
-    UfwLog? log;
-    var port = '';
-    var sourcePort = '';
-    var from = '';
-    var to = '';
-    var interfaceIn = '';
-    var interfaceOut = '';
-    var comment = '';
-    var prepend = false;
+  Widget _interfaceInput(TextEditingController ctrl, String label) => Input(
+    controller: ctrl,
+    label: label,
+    hint: 'eth0',
+    icon: Icons.settings_ethernet,
+    suggestion: false,
+  );
 
-    while (mounted) {
-      final portCtrl = TextEditingController(text: port);
-      final sourcePortCtrl = TextEditingController(text: sourcePort);
-      final fromCtrl = TextEditingController(text: from);
-      final toCtrl = TextEditingController(text: to);
-      final interfaceInCtrl = TextEditingController(text: interfaceIn);
-      final interfaceOutCtrl = TextEditingController(text: interfaceOut);
-      final commentCtrl = TextEditingController(text: comment);
-      // Open again where something in it was filled, so a refused draft
-      // shows what was refused.
-      final moreOpen =
-          log != null ||
-          sourcePort.isNotEmpty ||
-          interfaceIn.isNotEmpty ||
-          interfaceOut.isNotEmpty;
+  void _submit() {
+    final draft = UfwRuleDraft(
+      action: _action,
+      direction: _flow == _Flow.outgoing
+          ? UfwDirection.outgoing
+          : UfwDirection.incoming,
+      routed: _flow == _Flow.routed,
+      protocol: _protocol.value,
+      port: _target == _Target.port ? _portCtrl.text : '',
+      sourcePort: _sourcePortCtrl.text,
+      app: _target == _Target.app ? _app : null,
+      from: _fromCtrl.text,
+      to: _toCtrl.text,
+      interfaceIn: _interfaceInCtrl.text,
+      interfaceOut: _interfaceOutCtrl.text,
+      log: _log,
+      comment: _commentCtrl.text,
+      prepend: _prepend,
+    );
+    if (ufwValidateDraft(draft: draft) case final issue?) {
+      Toast.error(widget.issueText(issue));
+      return;
+    }
+    context.popSheet(draft);
+  }
 
-      Widget interfaceInput(TextEditingController ctrl, String label) => Input(
-        controller: ctrl,
-        label: label,
-        hint: 'eth0',
-        icon: Icons.settings_ethernet,
-        suggestion: false,
-      );
-
-      final submitted = await context.showSheet<bool>(
-        title: l10n.firewallAddRule,
-        child: DisposeWith(
-          notifiers: [
-            portCtrl, sourcePortCtrl, fromCtrl, toCtrl, interfaceInCtrl, //
-            interfaceOutCtrl, commentCtrl,
-          ],
-          // A width rather than a cap: the dialog sizes itself by asking its
-          // content for an intrinsic width, which [SegmentedTabs] cannot
-          // answer.
-          child: SizedBox(
-            width: (MediaQuery.sizeOf(context).width - 80).clamp(240.0, 520.0),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * 0.72,
-              ),
-              child: StatefulBuilder(
-                builder: (context, setDialogState) => SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SegmentedTabs<UfwAction>(
-                        expand: true,
-                        segments: [
-                          for (final value in UfwAction.values)
-                            SegmentedTab(value: value, label: value.name),
-                        ],
-                        selected: action,
-                        onSelected: (v) => setDialogState(() => action = v),
-                      ),
-                      UIs.height13,
-                      SegmentedTabs<_Flow>(
-                        expand: true,
-                        segments: [
-                          for (final value in _Flow.values)
-                            SegmentedTab(value: value, label: value.label),
-                        ],
-                        selected: flow,
-                        onSelected: (v) => setDialogState(() => flow = v),
-                      ),
-                      if (snapshot.apps.isNotEmpty) ...[
-                        UIs.height13,
-                        SegmentedTabs<_Target>(
-                          expand: true,
-                          segments: [
-                            SegmentedTab(
-                              value: _Target.port,
-                              label: libL10n.port,
-                            ),
-                            SegmentedTab(
-                              value: _Target.app,
-                              label: l10n.firewallAppProfile,
-                            ),
-                          ],
-                          selected: target,
-                          onSelected: (v) => setDialogState(() => target = v),
-                        ),
-                      ],
-                      UIs.height7,
-                      if (target == _Target.app)
-                        _dialogRow(
-                          l10n.firewallAppProfile,
-                          ContextMenuButton(
-                            tooltip: l10n.firewallAppProfile,
-                            actions: () => [
-                              for (final name in snapshot.apps.map((a) => a.name))
-                                ContextMenuAction(
-                                  text: name,
-                                  checked: name == app,
-                                  onTap: () => setDialogState(() => app = name),
-                                ),
-                            ],
-                            child: ContextMenuButton.value(Text(app ?? '')),
-                          ),
-                        )
-                      else ...[
-                        Input(
-                          controller: portCtrl,
-                          label: libL10n.port,
-                          hint: '22, 80,443, 6000:6010',
-                          icon: Icons.numbers,
-                          suggestion: false,
-                        ),
-                        _dialogRow(
-                          l10n.firewallProtocol,
-                          SegmentedTabs<_Protocol>(
-                            segments: [
-                              for (final value in _Protocol.values)
-                                SegmentedTab(value: value, label: value.name),
-                            ],
-                            selected: protocol,
-                            onSelected: (v) =>
-                                setDialogState(() => protocol = v),
-                          ),
-                        ),
-                      ],
-                      Input(
-                        controller: fromCtrl,
-                        label: l10n.firewallFrom,
-                        hint: l10n.firewallAnywhere,
-                        icon: Icons.login,
-                        suggestion: false,
-                      ),
-                      Input(
-                        controller: toCtrl,
-                        label: l10n.firewallTo,
-                        hint: l10n.firewallAnywhere,
-                        icon: Icons.logout,
-                        suggestion: false,
-                      ),
-                      ExpansionTile(
-                        title: Text(l10n.firewallMoreOptions),
-                        initiallyExpanded: moreOpen,
-                        tilePadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                        ),
-                        shape: const Border(),
-                        collapsedShape: const Border(),
-                        children: [
-                          Input(
-                            controller: sourcePortCtrl,
-                            label: l10n.firewallSourcePort,
-                            hint: l10n.firewallAnywhere,
-                            icon: Icons.numbers,
-                            suggestion: false,
-                          ),
-                          ...switch (flow) {
-                            _Flow.incoming => [
-                              interfaceInput(
-                                interfaceInCtrl,
-                                l10n.firewallInterface,
-                              ),
-                            ],
-                            _Flow.outgoing => [
-                              interfaceInput(
-                                interfaceOutCtrl,
-                                l10n.firewallInterface,
-                              ),
-                            ],
-                            _Flow.routed => [
-                              interfaceInput(
-                                interfaceInCtrl,
-                                l10n.firewallInterfaceIn,
-                              ),
-                              interfaceInput(
-                                interfaceOutCtrl,
-                                l10n.firewallInterfaceOut,
-                              ),
-                            ],
-                          },
-                          _dialogRow(
-                            libL10n.log,
-                            ContextMenuButton(
-                              tooltip: libL10n.log,
-                              actions: () => [
-                                for (final value in [null, ...UfwLog.values])
-                                  ContextMenuAction(
-                                    text: value?.token ?? libL10n.none,
-                                    checked: value == log,
-                                    onTap: () =>
-                                        setDialogState(() => log = value),
-                                  ),
-                              ],
-                              child: ContextMenuButton.value(
-                                Text(log?.token ?? libL10n.none),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      Input(
-                        controller: commentCtrl,
-                        label: l10n.firewallComment,
-                        icon: Icons.notes,
-                      ),
-                      SwitchListTile(
-                        value: prepend,
-                        title: Text(l10n.firewallPrepend),
-                        onChanged: (v) => setDialogState(() => prepend = v),
-                      ),
-                    ],
+  @override
+  Widget build(BuildContext context) {
+    return SheetScaffold(
+      title: Text(l10n.firewallAddRule),
+      actions: [
+        Btn.cancel(),
+        Btn.ok(onTap: _submit),
+      ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SegmentedTabs<UfwAction>(
+              expand: true,
+              segments: [
+                for (final value in UfwAction.values)
+                  SegmentedTab(value: value, label: value.name),
+              ],
+              selected: _action,
+              onSelected: (v) => setState(() => _action = v),
+            ),
+            UIs.height13,
+            SegmentedTabs<_Flow>(
+              expand: true,
+              segments: [
+                for (final value in _Flow.values)
+                  SegmentedTab(value: value, label: value.label),
+              ],
+              selected: _flow,
+              onSelected: (v) => setState(() => _flow = v),
+            ),
+            if (widget.snapshot.apps.isNotEmpty) ...[
+              UIs.height13,
+              SegmentedTabs<_Target>(
+                expand: true,
+                segments: [
+                  SegmentedTab(value: _Target.port, label: libL10n.port),
+                  SegmentedTab(
+                    value: _Target.app,
+                    label: l10n.firewallAppProfile,
                   ),
+                ],
+                selected: _target,
+                onSelected: (v) => setState(() => _target = v),
+              ),
+            ],
+            UIs.height7,
+            if (_target == _Target.app)
+              _row(
+                l10n.firewallAppProfile,
+                ContextMenuButton(
+                  tooltip: l10n.firewallAppProfile,
+                  actions: () => [
+                    for (final name in widget.snapshot.apps.map((a) => a.name))
+                      ContextMenuAction(
+                        text: name,
+                        checked: name == _app,
+                        onTap: () => setState(() => _app = name),
+                      ),
+                  ],
+                  child: ContextMenuButton.value(Text(_app ?? '')),
+                ),
+              )
+            else ...[
+              Input(
+                controller: _portCtrl,
+                label: libL10n.port,
+                hint: '22, 80,443, 6000:6010',
+                icon: Icons.numbers,
+                suggestion: false,
+              ),
+              _row(
+                l10n.firewallProtocol,
+                SegmentedTabs<_Protocol>(
+                  segments: [
+                    for (final value in _Protocol.values)
+                      SegmentedTab(value: value, label: value.name),
+                  ],
+                  selected: _protocol,
+                  onSelected: (v) => setState(() => _protocol = v),
                 ),
               ),
+            ],
+            Input(
+              controller: _fromCtrl,
+              label: l10n.firewallFrom,
+              hint: l10n.firewallAnywhere,
+              icon: Icons.login,
+              suggestion: false,
             ),
-          ),
+            Input(
+              controller: _toCtrl,
+              label: l10n.firewallTo,
+              hint: l10n.firewallAnywhere,
+              icon: Icons.logout,
+              suggestion: false,
+            ),
+            ExpansionTile(
+              title: Text(l10n.firewallMoreOptions),
+              tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+              shape: const Border(),
+              collapsedShape: const Border(),
+              children: [
+                Input(
+                  controller: _sourcePortCtrl,
+                  label: l10n.firewallSourcePort,
+                  hint: l10n.firewallAnywhere,
+                  icon: Icons.numbers,
+                  suggestion: false,
+                ),
+                ...switch (_flow) {
+                  _Flow.incoming => [
+                    _interfaceInput(_interfaceInCtrl, l10n.firewallInterface),
+                  ],
+                  _Flow.outgoing => [
+                    _interfaceInput(_interfaceOutCtrl, l10n.firewallInterface),
+                  ],
+                  _Flow.routed => [
+                    _interfaceInput(_interfaceInCtrl, l10n.firewallInterfaceIn),
+                    _interfaceInput(
+                      _interfaceOutCtrl,
+                      l10n.firewallInterfaceOut,
+                    ),
+                  ],
+                },
+                _row(
+                  libL10n.log,
+                  ContextMenuButton(
+                    tooltip: libL10n.log,
+                    actions: () => [
+                      for (final value in [null, ...UfwLog.values])
+                        ContextMenuAction(
+                          text: value?.token ?? libL10n.none,
+                          checked: value == _log,
+                          onTap: () => setState(() => _log = value),
+                        ),
+                    ],
+                    child: ContextMenuButton.value(
+                      Text(_log?.token ?? libL10n.none),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            Input(
+              controller: _commentCtrl,
+              label: l10n.firewallComment,
+              icon: Icons.notes,
+            ),
+            SwitchListTile(
+              value: _prepend,
+              title: Text(l10n.firewallPrepend),
+              onChanged: (v) => setState(() => _prepend = v),
+            ),
+          ],
         ),
-        actions: Btnx.cancelOk,
-      );
-      port = portCtrl.text;
-      sourcePort = sourcePortCtrl.text;
-      from = fromCtrl.text;
-      to = toCtrl.text;
-      interfaceIn = interfaceInCtrl.text;
-      interfaceOut = interfaceOutCtrl.text;
-      comment = commentCtrl.text;
-      if (submitted != true || !mounted) return null;
-
-      final draft = UfwRuleDraft(
-        action: action,
-        direction: flow == _Flow.outgoing
-            ? UfwDirection.outgoing
-            : UfwDirection.incoming,
-        routed: flow == _Flow.routed,
-        protocol: protocol.value,
-        port: target == _Target.port ? port : '',
-        sourcePort: sourcePort,
-        app: target == _Target.app ? app : null,
-        from: from,
-        to: to,
-        interfaceIn: interfaceIn,
-        interfaceOut: interfaceOut,
-        log: log,
-        comment: comment,
-        prepend: prepend,
-      );
-      if (ufwValidateDraft(draft: draft) case final issue?) {
-        Toast.error(draftIssueText(issue));
-        continue;
-      }
-      return draft;
-    }
-    return null;
+      ),
+    );
   }
 }

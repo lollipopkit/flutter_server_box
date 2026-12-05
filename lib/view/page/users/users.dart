@@ -1270,268 +1270,293 @@ extension on _UsersPageState {
 // --- Editor ---
 
 extension on _UsersPageState {
-  Future<UserDraft?> _showEditor(SystemUser? user) async {
+  Future<UserDraft?> _showEditor(SystemUser? user) {
     final catalog = _catalog;
-    if (catalog == null) return null;
-    // What is typed, kept between dialogs: a draft the checks below refuse
-    // opens the editor again with it. Each dialog has controllers of its own,
-    // disposed with its fields rather than when it answers — see [DisposeWith].
-    var name = user?.name ?? '';
-    var comment = user?.comment ?? '';
-    var home = user?.home ?? '';
-    var shell = user?.shell ?? '/bin/bash';
-    var primaryGroup = user?.primaryGroup ?? '';
-    var groupsText = user?.supplementaryGroups.join(',') ?? '';
-    var password = '';
-    var createHome = true;
-    var moveHome = false;
-    var systemAccount = user?.isSystem(catalog.uidMin) ?? false;
-
-    while (mounted) {
-      final nameCtrl = TextEditingController(text: name);
-      final commentCtrl = TextEditingController(text: comment);
-      final homeCtrl = TextEditingController(text: home);
-      final shellCtrl = TextEditingController(text: shell);
-      final primaryGroupCtrl = TextEditingController(text: primaryGroup);
-      final groupsCtrl = TextEditingController(text: groupsText);
-      final passwordCtrl = TextEditingController(text: password);
-      final submitted = await context.showSheet<bool>(
-        title: user == null ? libL10n.add : libL10n.edit,
-        child: DisposeWith(
-          notifiers: [
-            nameCtrl, commentCtrl, homeCtrl, shellCtrl, primaryGroupCtrl, //
-            groupsCtrl, passwordCtrl,
-          ],
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: 520,
-              maxHeight: MediaQuery.sizeOf(context).height * 0.72,
-            ),
-            child: StatefulBuilder(
-              builder: (context, setDialogState) => SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Input(
-                      controller: nameCtrl,
-                      label: libL10n.user,
-                      icon: Icons.person_outline,
-                      enabled: user == null,
-                      autoFocus: user == null,
-                      suggestion: false,
-                    ),
-                    Input(
-                      controller: commentCtrl,
-                      label: l10n.userComment,
-                      icon: Icons.badge_outlined,
-                    ),
-                    Input(
-                      controller: homeCtrl,
-                      label: l10n.homeDir,
-                      hint: '/home/${nameCtrl.text}',
-                      icon: Icons.home_outlined,
-                      suggestion: false,
-                    ),
-                    Input(
-                      controller: shellCtrl,
-                      label: l10n.userLoginShell,
-                      hint: '/bin/bash',
-                      icon: Icons.terminal,
-                      suggestion: false,
-                    ),
-                    Input(
-                      controller: primaryGroupCtrl,
-                      label: l10n.userPrimaryGroup,
-                      icon: Icons.group_outlined,
-                      suggestion: false,
-                    ),
-                    Input(
-                      controller: groupsCtrl,
-                      label: l10n.userSupplementaryGroups,
-                      hint: 'docker,wheel',
-                      icon: Icons.groups_outlined,
-                      suggestion: false,
-                    ),
-                    Input(
-                      controller: passwordCtrl,
-                      label: libL10n.pwd,
-                      icon: Icons.password,
-                      obscureText: true,
-                      suggestion: false,
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
-                      ),
-                      child: Text(
-                        user == null
-                            ? l10n.userPasswordCreateTip
-                            : l10n.userPasswordEditTip,
-                        style: UIs.textGrey,
-                      ),
-                    ),
-                    if (user == null)
-                      SwitchListTile(
-                        value: systemAccount,
-                        title: Text(l10n.userSystemAccount),
-                        onChanged: (value) {
-                          setDialogState(() {
-                            systemAccount = value;
-                            if (value) createHome = false;
-                          });
-                        },
-                      ),
-                    if (user == null)
-                      SwitchListTile(
-                        value: createHome,
-                        title: Text(l10n.userCreateHome),
-                        onChanged: (value) {
-                          setDialogState(() => createHome = value);
-                        },
-                      ),
-                    if (user != null)
-                      SwitchListTile(
-                        value: moveHome,
-                        title: Text(l10n.userMoveHome),
-                        onChanged: (value) {
-                          setDialogState(() => moveHome = value);
-                        },
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        actions: Btnx.cancelOk,
-      );
-      name = nameCtrl.text;
-      comment = commentCtrl.text;
-      home = homeCtrl.text;
-      shell = shellCtrl.text;
-      primaryGroup = primaryGroupCtrl.text;
-      groupsText = groupsCtrl.text;
-      password = passwordCtrl.text;
-      if (submitted != true || !mounted) return null;
-
-      final groups = groupsText
-          .split(',')
-          .map((value) => value.trim())
-          .where((value) => value.isNotEmpty)
-          .toSet()
-          .toList()
-        ..sort();
-      final draft = UserDraft(
-        name: name.trim(),
-        comment: comment.trim(),
-        home: home.trim(),
-        shell: shell.trim(),
-        primaryGroup: primaryGroup.trim(),
-        supplementaryGroups: groups,
-        createHome: createHome,
-        moveHome: moveHome,
-        system: systemAccount,
-        password: password.isEmpty ? null : password,
-      );
-      final duplicate =
-          user == null &&
-          catalog.users.any((existing) => existing.name == draft.name);
-      final validation = UserManager.validateDraft(draft);
-      if (validation != null || duplicate) {
-        Toast.error(validation ?? l10n.nameAlreadyExistsFmt(draft.name));
-        continue;
-      }
-      return draft;
-    }
-    return null;
+    if (catalog == null) return Future.value(null);
+    return showResizableSheet<UserDraft>(
+      context,
+      restLimit: SheetScaffold.restLimit,
+      builder: (_) => _UserEditor(user: user, catalog: catalog),
+    );
   }
 
-  Future<GroupDraft?> _showGroupEditor(SystemGroup? group) async {
+  Future<GroupDraft?> _showGroupEditor(SystemGroup? group) {
     final catalog = _catalog;
-    if (catalog == null) return null;
-    var name = group?.name ?? '';
-    var membersText = group?.members.join(',') ?? '';
-    var systemGroup = group?.isSystem(catalog.gidMin) ?? false;
+    if (catalog == null) return Future.value(null);
+    return showResizableSheet<GroupDraft>(
+      context,
+      restLimit: SheetScaffold.restLimit,
+      builder: (_) => _GroupEditor(group: group, catalog: catalog),
+    );
+  }
+}
 
-    while (mounted) {
-      final nameCtrl = TextEditingController(text: name);
-      final membersCtrl = TextEditingController(text: membersText);
-      final submitted = await context.showSheet<bool>(
-        title: group == null ? libL10n.add : libL10n.edit,
-        child: DisposeWith(
-          notifiers: [nameCtrl, membersCtrl],
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: 520,
-              maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+final class _UserEditor extends StatefulWidget {
+  const _UserEditor({required this.user, required this.catalog});
+
+  final SystemUser? user;
+  final UserCatalog catalog;
+
+  @override
+  State<_UserEditor> createState() => _UserEditorState();
+}
+
+final class _UserEditorState extends State<_UserEditor> {
+  late final _nameCtrl = TextEditingController(text: widget.user?.name ?? '');
+  late final _commentCtrl = TextEditingController(
+    text: widget.user?.comment ?? '',
+  );
+  late final _homeCtrl = TextEditingController(text: widget.user?.home ?? '');
+  late final _shellCtrl = TextEditingController(
+    text: widget.user?.shell ?? '/bin/bash',
+  );
+  late final _primaryGroupCtrl = TextEditingController(
+    text: widget.user?.primaryGroup ?? '',
+  );
+  late final _groupsCtrl = TextEditingController(
+    text: widget.user?.supplementaryGroups.join(',') ?? '',
+  );
+  final _passwordCtrl = TextEditingController();
+
+  var _createHome = true;
+  var _moveHome = false;
+  late var _systemAccount =
+      widget.user?.isSystem(widget.catalog.uidMin) ?? false;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _commentCtrl.dispose();
+    _homeCtrl.dispose();
+    _shellCtrl.dispose();
+    _primaryGroupCtrl.dispose();
+    _groupsCtrl.dispose();
+    _passwordCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final groups = _groupsCtrl.text
+        .split(',')
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    final password = _passwordCtrl.text;
+    final draft = UserDraft(
+      name: _nameCtrl.text.trim(),
+      comment: _commentCtrl.text.trim(),
+      home: _homeCtrl.text.trim(),
+      shell: _shellCtrl.text.trim(),
+      primaryGroup: _primaryGroupCtrl.text.trim(),
+      supplementaryGroups: groups,
+      createHome: _createHome,
+      moveHome: _moveHome,
+      system: _systemAccount,
+      password: password.isEmpty ? null : password,
+    );
+    final duplicate =
+        widget.user == null &&
+        widget.catalog.users.any((existing) => existing.name == draft.name);
+    final validation = UserManager.validateDraft(draft);
+    if (validation != null || duplicate) {
+      Toast.error(validation ?? l10n.nameAlreadyExistsFmt(draft.name));
+      return;
+    }
+    context.popSheet(draft);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = widget.user;
+    return SheetScaffold(
+      title: Text(user == null ? libL10n.add : libL10n.edit),
+      actions: [
+        Btn.cancel(),
+        Btn.ok(onTap: _submit),
+      ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Input(
+              controller: _nameCtrl,
+              label: libL10n.user,
+              icon: Icons.person_outline,
+              enabled: user == null,
+              autoFocus: user == null,
+              suggestion: false,
             ),
-            child: StatefulBuilder(
-              builder: (context, setDialogState) => SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Input(
-                      controller: nameCtrl,
-                      label: libL10n.name,
-                      icon: Icons.group_outlined,
-                      enabled: group == null,
-                      autoFocus: group == null,
-                      suggestion: false,
-                    ),
-                    Input(
-                      controller: membersCtrl,
-                      label: l10n.userGroupMembers,
-                      hint: l10n.userMembersHint,
-                      icon: Icons.groups_outlined,
-                      suggestion: false,
-                    ),
-                    if (group == null)
-                      SwitchListTile(
-                        value: systemGroup,
-                        title: Text(l10n.userSystemGroup),
-                        onChanged: (value) {
-                          setDialogState(() => systemGroup = value);
-                        },
-                      ),
-                  ],
-                ),
+            Input(
+              controller: _commentCtrl,
+              label: l10n.userComment,
+              icon: Icons.badge_outlined,
+            ),
+            Input(
+              controller: _homeCtrl,
+              label: l10n.homeDir,
+              hint: '/home/${_nameCtrl.text}',
+              icon: Icons.home_outlined,
+              suggestion: false,
+            ),
+            Input(
+              controller: _shellCtrl,
+              label: l10n.userLoginShell,
+              hint: '/bin/bash',
+              icon: Icons.terminal,
+              suggestion: false,
+            ),
+            Input(
+              controller: _primaryGroupCtrl,
+              label: l10n.userPrimaryGroup,
+              icon: Icons.group_outlined,
+              suggestion: false,
+            ),
+            Input(
+              controller: _groupsCtrl,
+              label: l10n.userSupplementaryGroups,
+              hint: 'docker,wheel',
+              icon: Icons.groups_outlined,
+              suggestion: false,
+            ),
+            Input(
+              controller: _passwordCtrl,
+              label: libL10n.pwd,
+              icon: Icons.password,
+              obscureText: true,
+              suggestion: false,
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: Text(
+                user == null
+                    ? l10n.userPasswordCreateTip
+                    : l10n.userPasswordEditTip,
+                style: UIs.textGrey,
               ),
             ),
-          ),
+            if (user == null)
+              SwitchListTile(
+                value: _systemAccount,
+                title: Text(l10n.userSystemAccount),
+                onChanged: (value) {
+                  setState(() {
+                    _systemAccount = value;
+                    if (value) _createHome = false;
+                  });
+                },
+              ),
+            if (user == null)
+              SwitchListTile(
+                value: _createHome,
+                title: Text(l10n.userCreateHome),
+                onChanged: (value) => setState(() => _createHome = value),
+              ),
+            if (user != null)
+              SwitchListTile(
+                value: _moveHome,
+                title: Text(l10n.userMoveHome),
+                onChanged: (value) => setState(() => _moveHome = value),
+              ),
+          ],
         ),
-        actions: Btnx.cancelOk,
-      );
-      name = nameCtrl.text;
-      membersText = membersCtrl.text;
-      if (submitted != true || !mounted) return null;
+      ),
+    );
+  }
+}
 
-      final members = membersText
-          .split(RegExp(r'[\s,]+'))
-          .map((value) => value.trim())
-          .where((value) => value.isNotEmpty)
-          .toSet()
-          .toList()
-        ..sort();
-      final draft = GroupDraft(
-        name: group?.name ?? name.trim(),
-        members: members,
-        system: systemGroup,
-      );
-      final duplicate =
-          group == null &&
-          catalog.groups.any((existing) => existing.name == draft.name);
-      final validation = UserManager.validateGroupDraft(
-        draft,
-        catalog,
-        original: group,
-      );
-      if (validation != null || duplicate) {
-        Toast.error(validation ?? l10n.nameAlreadyExistsFmt(draft.name));
-        continue;
-      }
-      return draft;
+final class _GroupEditor extends StatefulWidget {
+  const _GroupEditor({required this.group, required this.catalog});
+
+  final SystemGroup? group;
+  final UserCatalog catalog;
+
+  @override
+  State<_GroupEditor> createState() => _GroupEditorState();
+}
+
+final class _GroupEditorState extends State<_GroupEditor> {
+  late final _nameCtrl = TextEditingController(text: widget.group?.name ?? '');
+  late final _membersCtrl = TextEditingController(
+    text: widget.group?.members.join(',') ?? '',
+  );
+  late var _systemGroup =
+      widget.group?.isSystem(widget.catalog.gidMin) ?? false;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _membersCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final group = widget.group;
+    final members = _membersCtrl.text
+        .split(RegExp(r'[\s,]+'))
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    final draft = GroupDraft(
+      name: group?.name ?? _nameCtrl.text.trim(),
+      members: members,
+      system: _systemGroup,
+    );
+    final duplicate =
+        group == null &&
+        widget.catalog.groups.any((existing) => existing.name == draft.name);
+    final validation = UserManager.validateGroupDraft(
+      draft,
+      widget.catalog,
+      original: group,
+    );
+    if (validation != null || duplicate) {
+      Toast.error(validation ?? l10n.nameAlreadyExistsFmt(draft.name));
+      return;
     }
-    return null;
+    context.popSheet(draft);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final group = widget.group;
+    return SheetScaffold(
+      title: Text(group == null ? libL10n.add : libL10n.edit),
+      actions: [
+        Btn.cancel(),
+        Btn.ok(onTap: _submit),
+      ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Input(
+              controller: _nameCtrl,
+              label: libL10n.name,
+              icon: Icons.group_outlined,
+              enabled: group == null,
+              autoFocus: group == null,
+              suggestion: false,
+            ),
+            Input(
+              controller: _membersCtrl,
+              label: l10n.userGroupMembers,
+              hint: l10n.userMembersHint,
+              icon: Icons.groups_outlined,
+              suggestion: false,
+            ),
+            if (group == null)
+              SwitchListTile(
+                value: _systemGroup,
+                title: Text(l10n.userSystemGroup),
+                onChanged: (value) => setState(() => _systemGroup = value),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 }

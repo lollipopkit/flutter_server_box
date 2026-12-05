@@ -96,10 +96,10 @@ final _backup = VirtBackup(
   storage: 'local',
   node: 'pve',
   vmid: 100,
-  createdAt: DateTime(2026, 9, 24, 2),
-  size: 18 << 30,
+  createdAt: DateTime(2026, 9, 24, 2).millisecondsSinceEpoch ~/ 1000,
+  size: BigInt.from(18 << 30),
   format: 'vma.zst',
-  kind: VirtGuestKind.qemu,
+  kind: VirtGuestKind.qemu.ffi,
 );
 const _job = VirtBackupJob(
   id: 'nightly',

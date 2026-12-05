@@ -13,7 +13,7 @@ import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/core/utils/server_share.dart';
+import 'package:server_box/core/utils/server_share_codec.dart';
 import 'package:server_box/data/model/app/share/server_share.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';

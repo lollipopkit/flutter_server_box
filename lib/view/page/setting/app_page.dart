@@ -284,7 +284,7 @@ final class _AppSettingsPageState extends AppSettingsHost<AppSettingsPage> {
     SettingsSection.privacy => buildPrivacySettings(),
     SettingsSection.ios => buildIosSettingsGroups(),
     SettingsSection.desktop => buildDesktopSettingsGroups(context, ref),
-    SettingsSection.ai => buildAskAiConfig(),
+    SettingsSection.ai => buildAgentConfig(),
     SettingsSection.mcp => buildMcpSettings(),
     SettingsSection.server => buildServerSettings(),
     SettingsSection.ssh => buildSshSettings(),

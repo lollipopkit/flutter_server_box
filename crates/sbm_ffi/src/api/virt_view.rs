@@ -66,7 +66,7 @@ pub struct _Host {
     pub nodes: Vec<Node>,
 }
 
-#[frb(mirror(Stats))]
+#[frb(mirror(Stats), dart_metadata=("freezed"))]
 pub struct _Stats {
     pub at: i64,
     pub cpu: Option<f64>,
@@ -80,44 +80,81 @@ pub struct _Stats {
     pub net_out: Option<f64>,
 }
 
-#[frb(mirror(Capabilities))]
+#[frb(mirror(Capabilities), dart_metadata=("freezed"))]
 pub struct _Capabilities {
+    #[frb(default = false)]
     pub lxc: bool,
+    #[frb(default = false)]
     pub pause: bool,
+    #[frb(default = false)]
     pub snapshots: bool,
+    #[frb(default = false)]
     pub snapshot_memory_required: bool,
+    #[frb(default = false)]
     pub snapshot_external: bool,
+    #[frb(default = false)]
     pub snapshot_supported: bool,
+    #[frb(default = false)]
     pub storage: bool,
+    #[frb(default = false)]
     pub network: bool,
+    #[frb(default = false)]
     pub backup: bool,
+    #[frb(default = false)]
     pub clone: bool,
+    #[frb(default = false)]
     pub linked_clone: bool,
+    #[frb(default = false)]
     pub template: bool,
+    #[frb(default = false)]
     pub clone_target: bool,
+    #[frb(default = false)]
     pub backup_jobs: bool,
+    #[frb(default = false)]
     pub cluster: bool,
+    #[frb(default = false)]
     pub serial_console: bool,
+    #[frb(default = false)]
     pub vnc_console: bool,
+    #[frb(default = false)]
     pub term_console: bool,
+    #[frb(default = false)]
     pub stored_history: bool,
+    #[frb(default = false)]
     pub create: bool,
+    #[frb(default = false)]
     pub delete_keeps_disks: bool,
+    #[frb(default = false)]
     pub hardware: bool,
+    #[frb(default = false)]
     pub hardware_revert: bool,
+    #[frb(default = false)]
     pub hardware_revert_pending: bool,
+    #[frb(default = false)]
     pub storage_edit: bool,
+    #[frb(default = "const <String>[]")]
     pub pool_types: Vec<String>,
+    #[frb(default = false)]
     pub pool_autostart: bool,
+    #[frb(default = false)]
     pub pool_delete_storage: bool,
+    #[frb(default = false)]
     pub volume_resize: bool,
+    #[frb(default = false)]
     pub volume_clone: bool,
+    #[frb(default = false)]
     pub upload: bool,
+    #[frb(default = false)]
     pub network_edit: bool,
+    #[frb(default = "const <String>[]")]
     pub network_modes: Vec<String>,
+    #[frb(default = false)]
     pub network_start: bool,
+    #[frb(default = false)]
     pub network_apply: bool,
+    #[frb(default = false)]
     pub network_edit_existing: bool,
+    #[frb(default = false)]
     pub network_restart: bool,
 }
 
@@ -127,8 +164,9 @@ pub enum _ConsoleKind {
     Vnc,
 }
 
-#[frb(mirror(Nic))]
+#[frb(mirror(Nic), dart_metadata=("freezed"))]
 pub struct _Nic {
+    #[frb(default = "")]
     pub kind: String,
     pub mac: Option<String>,
     pub source: Option<String>,
@@ -136,17 +174,19 @@ pub struct _Nic {
     pub target: Option<String>,
 }
 
-#[frb(mirror(Graphics))]
+#[frb(mirror(Graphics), dart_metadata=("freezed"))]
 pub struct _Graphics {
+    #[frb(default = "")]
     pub kind: String,
     pub port: Option<u16>,
     pub tls_port: Option<u16>,
+    #[frb(default = false)]
     pub autoport: bool,
     pub listen: Option<String>,
     pub socket: Option<String>,
 }
 
-#[frb(mirror(Display))]
+#[frb(mirror(Display), dart_metadata=("freezed"))]
 pub struct _Display {
     pub uri: String,
     pub protocol: String,
@@ -249,23 +289,31 @@ pub struct VirtGuestReport {
 }
 
 /// `sbm_virt::model::Disk`, under a name no other mirror has.
+#[frb(dart_metadata=("freezed"))]
 pub struct VirtDiskReport {
+    #[frb(default = "disk")]
     pub device: String,
     pub source_type: Option<String>,
     pub source: Option<String>,
     pub target: Option<String>,
     pub bus: Option<String>,
     pub format: Option<String>,
+    #[frb(default = false)]
     pub readonly: bool,
     pub size: Option<u64>,
 }
 
 /// `sbm_virt::model::GuestDetail`; its consoles in their set's order.
+#[frb(dart_metadata=("freezed"))]
 pub struct VirtGuestDetailReport {
+    #[frb(default = "const <VirtDiskReport>[]")]
     pub disks: Vec<VirtDiskReport>,
+    #[frb(default = "const <Nic>[]")]
     pub nics: Vec<Nic>,
+    #[frb(default = "const <Graphics>[]")]
     pub graphics: Vec<Graphics>,
     pub display: Option<Display>,
+    #[frb(default = "const <ConsoleKind>[]")]
     pub consoles: Vec<ConsoleKind>,
     pub description: Option<String>,
     pub arch: Option<String>,

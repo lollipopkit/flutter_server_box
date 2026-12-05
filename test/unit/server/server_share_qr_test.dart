@@ -15,7 +15,7 @@ import 'dart:math';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
-import 'package:server_box/core/utils/server_share.dart';
+import 'package:server_box/core/utils/server_share_codec.dart';
 import 'package:server_box/data/model/app/share/server_share.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';

@@ -7,10 +7,10 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 
-/// Puts the host key dialog behind [showHostKeyPrompt]. Once, at launch.
-void installHostKeyDialog() => HostKeyDialog.show = _showHostKeyDialog;
+/// Puts the host key sheet behind [showHostKeyPrompt]. Once, at launch.
+void installHostKeySheet() => HostKeySheet.show = _showHostKeySheet;
 
-Future<bool> _showHostKeyDialog(
+Future<bool> _showHostKeySheet(
   HostKeyPromptInfo info,
   BuildContext? context,
 ) async {

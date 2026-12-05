@@ -4,7 +4,7 @@ import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/device.dart';
-import 'package:server_box/data/model/ai/ask_ai_models.dart';
+import 'package:server_box/data/model/ai/agent_command.dart';
 import 'package:server_box/data/provider/ai/agent_scope.dart';
 import 'package:server_box/data/provider/ai/global_agent_tools.dart';
 import 'package:server_box/data/provider/app_container.dart';
@@ -12,6 +12,8 @@ import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/view/agent/app_tools.dart';
 import 'package:server_box/view/agent/tool_preview.dart';
+
+part 'tools_server.dart';
 
 /// The Agent's tools: the app's own, beside fl_pi_llm_ui's built-in ones.
 ///
@@ -24,16 +26,21 @@ abstract final class AgentTools {
   static const server = 'server';
   static const terminal = 'terminal';
 
+  static const serverTools = <ServerAgentTool>[
+    ShellCommandTool(),
+    ReadFileTool(),
+    WriteFileTool(),
+    SshConnectTool(),
+    SshDisconnectTool(),
+    ServerBoxTool(),
+  ];
+
   static final all = <ToolFunc>[
-    for (final def in globalAgentToolDefinitions) ServerAgentTool(def),
+    ...serverTools,
     const TerminalRunTool(),
     const TerminalScreenTool(),
     ...AppDataTools.all,
   ];
-
-  /// The shell command [command] runs, for the permissions' rules; none for
-  /// a tool that runs none.
-  static String? shellOf(AskAiCommand command) => command.toolName == 'run_shell_command' ? command.command : null;
 
   static bool _isConfiguredLocal(Map<String, Object?> args) {
     final raw = args['server_id'];
@@ -45,13 +52,14 @@ abstract final class AgentTools {
     return container.read(serversProvider).servers[id]?.local ?? false;
   }
 
-  static AskAiCommand commandOf(String name, Map<String, Object?> args) =>
-      AskAiCommand.fromToolCall(
-        id: name,
-        name: name,
-        args: args,
-        targetIsLocal: _isConfiguredLocal(args),
-      );
+  static AgentCommand commandFor(
+    AgentToolKind kind,
+    Map<String, Object?> args,
+  ) => AgentCommand.forTool(
+    kind: kind,
+    args: args,
+    targetIsLocal: _isConfiguredLocal(args),
+  );
 
   /// Ends the call when the user stops the reply, not when [run] does: a
   /// command the server will not let go of would otherwise hold the reply
@@ -73,25 +81,33 @@ abstract final class AgentTools {
   }
 }
 
-/// One of the app-wide Agent's tools, run by [GlobalAgentToolService].
-final class ServerAgentTool extends ToolFunc {
-  ServerAgentTool(this.def)
-    : super(name: def.name, parametersSchema: def.parameters);
+/// Shared schema properties for tools targeting a configured server or ad-hoc
+/// SSH session.
+const _targetSchemaProperties = <String, Object?>{
+  'server_id': {
+    'type': 'string',
+    'description':
+        'The exact ServerBox server ID from the instructions. Use an '
+        'empty string when targeting an ad-hoc connection instead.',
+  },
+  'session_id': {
+    'type': 'string',
+    'description':
+        'The id returned by ssh_connect. Use an empty string when '
+        'targeting a configured server instead. Give exactly one of '
+        'the two.',
+  },
+};
 
-  final AskAiToolDefinition def;
+/// Base for the six app-wide server tools run by [GlobalAgentToolService].
+abstract base class ServerAgentTool extends ToolFunc {
+  const ServerAgentTool({
+    required this.kind,
+    required super.name,
+    required super.parametersSchema,
+  });
 
-  @override
-  String get description => def.description;
-
-  @override
-  String get l10nName => switch (name) {
-    'run_shell_command' => l10n.agentToolShell,
-    'read_file' => l10n.agentToolReadFile,
-    'write_file' => l10n.agentToolWriteFile,
-    'ssh_connect' => l10n.agentToolSshConnect,
-    'ssh_disconnect' => l10n.agentToolSshDisconnect,
-    _ => BuildData.name,
-  };
+  final AgentToolKind kind;
 
   @override
   String get group => AgentTools.server;
@@ -105,40 +121,34 @@ final class ServerAgentTool extends ToolFunc {
   @override
   String? get l10nTip => l10n.agentServerToolsTip;
 
-  @override
-  IconData get icon => switch (name) {
-    'run_shell_command' => Icons.terminal,
-    'read_file' => Icons.description_outlined,
-    'write_file' => Icons.edit_document,
-    'ssh_connect' || 'ssh_disconnect' => Icons.lan_outlined,
-    _ => Icons.dns_outlined,
-  };
-
   /// Every call is its own question: a read and a delete through the same
   /// tool are not answered once for both.
   @override
   bool get allowAlways => false;
 
-  @override
-  String summary(Map<String, Object?> args) =>
-      AgentTools.commandOf(name, args).displayValue;
+  AgentCommand commandOf(Map<String, Object?> args) =>
+      AgentTools.commandFor(kind, args);
 
   @override
-  LlmEffect effect(Map<String, Object?> args) => AgentTools.commandOf(name, args).claimedEffect;
+  String summary(Map<String, Object?> args) => commandOf(args).displayValue;
 
   @override
-  String? shellCommand(Map<String, Object?> args) => AgentTools.shellOf(AgentTools.commandOf(name, args));
+  LlmEffect effect(Map<String, Object?> args) => commandOf(args).claimedEffect;
 
   @override
-  Widget preview(BuildContext context, Map<String, Object?> args, String chatId) =>
-      AgentToolPreview(command: AgentTools.commandOf(name, args));
+  Widget preview(
+    BuildContext context,
+    Map<String, Object?> args,
+    String chatId,
+  ) => AgentToolPreview(command: commandOf(args));
 
   @override
   Future<LlmToolResult> run(Map<String, Object?> args, ToolCtx ctx) {
     final service = AppContainer.container.read(globalAgentToolServiceProvider);
+    final command = commandOf(args);
     return AgentTools.cancellable(ctx.cancel, () async {
       final r = await service.execute(
-        AgentTools.commandOf(name, args),
+        command,
         cancel: ctx.cancel.whenCancelled,
       );
       return LlmToolResult.text(
@@ -217,10 +227,9 @@ final class TerminalRunTool extends ToolFunc {
   @override
   String summary(Map<String, Object?> args) => '${args['command'] ?? ''}';
 
-  AskAiCommand _command(Map<String, Object?> args) => AskAiCommand.fromToolCall(
+  AgentCommand _command(Map<String, Object?> args) => AgentCommand.forTool(
+    kind: AgentToolKind.shell,
     id: name,
-    // What the risk rules know it as: a shell command.
-    name: 'run_shell_command',
     args: args,
   );
 
@@ -231,25 +240,28 @@ final class TerminalRunTool extends ToolFunc {
   String? shellCommand(Map<String, Object?> args) => '${args['command'] ?? ''}';
 
   @override
-  Widget preview(BuildContext context, Map<String, Object?> args, String chatId) =>
-      AgentToolPreview(
-        command: _command(args),
-        // Put in the terminal instead, to edit and run there. The model is
-        // told so, rather than that it was refused.
-        onInsert: switch (TerminalHosts.forChat(chatId)) {
-          final host? => () {
-            host.insert('${args['command'] ?? ''}');
-            Chats.decide(
-              chatId,
-              const LlmApproval.deny(
-                'The user put the command in the terminal to edit and run '
-                'themselves. Wait for them to tell you how it went.',
-              ),
-            );
-          },
-          null => null,
-        },
-      );
+  Widget preview(
+    BuildContext context,
+    Map<String, Object?> args,
+    String chatId,
+  ) => AgentToolPreview(
+    command: _command(args),
+    // Put in the terminal instead, to edit and run there. The model is
+    // told so, rather than that it was refused.
+    onInsert: switch (TerminalHosts.forChat(chatId)) {
+      final host? => () {
+        host.insert('${args['command'] ?? ''}');
+        Chats.decide(
+          chatId,
+          const LlmApproval.deny(
+            'The user put the command in the terminal to edit and run '
+            'themselves. Wait for them to tell you how it went.',
+          ),
+        );
+      },
+      null => null,
+    },
+  );
 
   @override
   Future<LlmToolResult> run(Map<String, Object?> args, ToolCtx ctx) async {
@@ -311,7 +323,9 @@ final class TerminalScreenTool extends ToolFunc {
   Future<LlmToolResult> run(Map<String, Object?> args, ToolCtx ctx) async {
     final host = TerminalHosts.forChat(ctx.chatId);
     if (host == null) {
-      throw const LlmException('The terminal this chat belongs to is not open.');
+      throw const LlmException(
+        'The terminal this chat belongs to is not open.',
+      );
     }
     final text = host.screen().trim();
     final tail = text.length <= maxCharacters

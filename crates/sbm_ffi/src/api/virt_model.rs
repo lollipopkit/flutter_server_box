@@ -425,7 +425,7 @@ pub struct _CloudInitEdit {
     pub revision: String,
 }
 
-#[frb(mirror(Backup))]
+#[frb(mirror(Backup), dart_metadata=("freezed"))]
 pub struct _Backup {
     pub id: String,
     pub storage: String,
@@ -435,6 +435,7 @@ pub struct _Backup {
     pub size: Option<u64>,
     pub format: Option<String>,
     pub notes: Option<String>,
+    #[frb(default = false)]
     pub protected: bool,
     pub verification: Option<String>,
     pub kind: Option<GuestKind>,

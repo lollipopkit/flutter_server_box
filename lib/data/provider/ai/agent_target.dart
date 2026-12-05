@@ -6,7 +6,7 @@ import 'package:fl_pi_llm/fl_pi_llm.dart' show LlmException;
 import 'package:fl_tty/fl_tty.dart';
 import 'package:meta/meta.dart';
 import 'package:server_box/core/local/device.dart';
-import 'package:server_box/data/model/ai/ask_ai_models.dart';
+import 'package:server_box/data/model/ai/agent_command.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 
@@ -56,7 +56,7 @@ sealed class AgentSshTarget {
   /// Exactly one, never a default: a call naming both is a model that has lost
   /// track of which machine it is on, and picking one of them for it would run
   /// the command somewhere nobody chose.
-  factory AgentSshTarget.fromArguments(AskAiCommand proposal) {
+  factory AgentSshTarget.fromArguments(AgentCommand proposal) {
     final serverId = proposal.serverId;
     final sessionId = proposal.sessionId;
     if (serverId != null && sessionId != null) {

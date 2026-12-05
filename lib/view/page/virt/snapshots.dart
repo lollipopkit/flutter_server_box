@@ -768,20 +768,13 @@ extension _SnapshotActions on _VirtSnapshotsViewState {
     await _run(() => _notifier.deleteSnapshot(widget.guest.id, snap.name));
   }
 
-  /// Runs [op], says what went wrong, and lists the snapshots again either
-  /// way: a failed operation may have done half its work. The chain is read
-  /// again too — a snapshot is what puts a guest on one.
+  /// Runs [op] and says what went wrong; [VirtHostNotifier] bumps
+  /// [VirtRevision.snap] either way.
   Future<void> _run(Future<void> Function() op) async {
     try {
       await op();
     } catch (e, s) {
       toastVirtError(e, s, 'Virtualization snapshot');
-    } finally {
-      if (mounted) {
-        ref.invalidate(_provider);
-        ref.invalidate(_chainProvider);
-        ref.invalidate(_refusalProvider);
-      }
     }
   }
 }

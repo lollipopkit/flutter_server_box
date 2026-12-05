@@ -6,7 +6,7 @@ import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/data/model/ai/ask_ai_models.dart';
+import 'package:server_box/data/model/ai/agent_command.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/server/benchmark/benchmark_run.dart';
 import 'package:server_box/data/model/server/benchmark/yabs_options.dart';
@@ -273,8 +273,8 @@ final class VirtReadTool extends ToolFunc {
         ? null
         : [
             if (s.cpu != null) 'cpu ${s.cpu!.toStringAsFixed(1)}%',
-            if (s.memUsed != null) 'mem ${s.memUsed!.bytes2Str}${s.memTotal == null ? '' : '/${s.memTotal!.bytes2Str}'}',
-            if (s.diskUsed != null) 'disk ${s.diskUsed!.bytes2Str}${s.diskTotal == null ? '' : '/${s.diskTotal!.bytes2Str}'}',
+            if (s.memUsedBytes != null) 'mem ${s.memUsedBytes!.bytes2Str}${s.memTotalBytes == null ? '' : '/${s.memTotalBytes!.bytes2Str}'}',
+            if (s.diskUsedBytes != null) 'disk ${s.diskUsedBytes!.bytes2Str}${s.diskTotalBytes == null ? '' : '/${s.diskTotalBytes!.bytes2Str}'}',
             if (s.netIn != null) 'net in ${s.netIn!.toInt().bytes2Str}/s',
             if (s.netOut != null) 'out ${s.netOut!.toInt().bytes2Str}/s',
           ].join(', ');
@@ -412,9 +412,9 @@ final class BenchmarkTool extends ToolFunc {
           ).catchError((Object e, StackTrace s) => Loggers.app.warning('Benchmark notice', e, s)));
         });
         final options = YabsOptions(
-          disk: AskAiCommand.lenientBool(args['disk']) ?? true,
-          network: AskAiCommand.lenientBool(args['network']) ?? true,
-          cpu: AskAiCommand.lenientBool(args['cpu']) ?? false,
+          disk: AgentCommand.lenientBool(args['disk']) ?? true,
+          network: AgentCommand.lenientBool(args['network']) ?? true,
+          cpu: AgentCommand.lenientBool(args['cpu']) ?? false,
         );
         await c.read(provider.notifier).start(options);
         final st = c.read(provider);

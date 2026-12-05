@@ -18,7 +18,7 @@ import 'package:server_box/data/res/url.dart';
 /// exactly once. What replaced it is a row that waits: the report is kept on
 /// disk until it is dropped or another crash replaces it, so a user who reads
 /// about a bug a week later can still find the log for it.
-abstract final class CrashReportDialog {
+abstract final class CrashReportSheet {
   /// Opens the report, and answers whether it is still on the device after.
   ///
   /// False only when the user dropped it, which is what the caller needs to
@@ -43,7 +43,7 @@ abstract final class CrashReportDialog {
       ],
     );
 
-    // The work happens here rather than in the buttons: a callback on a dialog
+    // The work happens here rather than in the buttons: a callback on a sheet
     // button has to pop the right navigator itself, and doing the work there
     // too is how that gets forgotten.
     switch (action) {
@@ -85,7 +85,7 @@ class _ReportBody extends StatelessWidget {
         ),
         UIs.height13,
         // Bounded, because the log is up to 24k of text and an unbounded
-        // column in a dialog lays all of it out.
+        // column in a sheet lays all of it out.
         ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 320),
           child: SingleChildScrollView(

@@ -61,8 +61,8 @@ extension on _VirtMetric {
         );
       case _VirtMetric.mem:
         final pct = s == null ? null : _memPct(s);
-        final used = s?.memUsed;
-        final total = s?.memTotal;
+        final used = s?.memUsedBytes;
+        final total = s?.memTotalBytes;
         return (
           value: ReadingFmt.pct(pct),
           note: used != null && total != null
@@ -91,8 +91,8 @@ extension on _VirtMetric {
 }
 
 double? _memPct(VirtStats s) {
-  final used = s.memUsed;
-  final total = s.memTotal;
+  final used = s.memUsedBytes;
+  final total = s.memTotalBytes;
   if (used == null || total == null || total <= 0) return null;
   return used / total * 100;
 }
@@ -245,7 +245,7 @@ extension _Overview on _VirtGuestViewState {
 
   Widget _chartOf(List<VirtStats> samples) {
     final series = _metric.series(samples);
-    final times = [for (final s in samples) s.at.millisecondsSinceEpoch];
+    final times = [for (final s in samples) s.at];
     final spec = MetricChartSpec(
       series: series,
       format: _metric.isRate ? ReadingFmt.rateAxis : ReadingFmt.pct,
@@ -490,7 +490,7 @@ extension _Overview on _VirtGuestViewState {
                       [?d.target, if (d.device != 'disk') d.device].join(' · '),
                       [
                         d.source ?? '--',
-                        ?d.size?.bytes2Str,
+                        ?d.sizeBytes?.bytes2Str,
                         ?d.format,
                       ].join(' · '),
                     ),

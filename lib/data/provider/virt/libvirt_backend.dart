@@ -167,10 +167,10 @@ class LibvirtBackend extends _LibvirtCore with _Snapshots, _Storage, _Hardware, 
   }
 
   @override
-  Future<VirtGuestDetail> detail(VirtGuest guest) async => (await _run(
+  Future<VirtGuestDetail> detail(VirtGuest guest) => _run(
     ffi.virtDomainDetailScript(domain: guest.id),
     ({required String raw}) async => ffi.virtLibvirtGuestDetail(raw: raw),
-  )).virt;
+  );
 
   @override
   Future<VirtConsole> console(VirtGuest guest, VirtConsoleKind kind) async {

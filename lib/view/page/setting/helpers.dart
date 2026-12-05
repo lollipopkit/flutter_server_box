@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 
-/// Shared state and dialog helpers exposed by [AppSettingsPage] to its
+/// Shared state and sheet helpers exposed by [AppSettingsPage] to its
 /// standalone section libraries without circular imports.
 abstract class AppSettingsHost<W extends ConsumerStatefulWidget>
     extends ConsumerState<W> {
@@ -27,7 +27,7 @@ abstract class AppSettingsHost<W extends ConsumerStatefulWidget>
     if (mounted) setState(() {});
   }
 
-  Future<void> showTextSettingDialog({
+  Future<void> showTextSettingSheet({
     required String title,
     required String initialValue,
     required String label,
@@ -62,9 +62,9 @@ abstract class AppSettingsHost<W extends ConsumerStatefulWidget>
     );
   }
 
-  /// Frees a dialog's controller once its route has finished leaving.
+  /// Frees a sheet's controller once its route has finished leaving.
   ///
-  /// A second is far longer than any dialog transition and costs a controller
+  /// A second is far longer than any sheet transition and costs a controller
   /// held that much longer; the alternative is delaying the caller, and what
   /// follows this is a download.
   void disposeAfterExit(TextEditingController ctrl) {

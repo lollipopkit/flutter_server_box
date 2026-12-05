@@ -77,15 +77,15 @@ void main() {
         submittedActive: true,
         initialIsActive: true,
         initialWasPaused: false,
-        httpMethod: 'POST',
+        httpMethod: UptimerHttpMethod.post,
         followRedirects: false,
         rawHeaders: const {' X-Key ': ' val '},
-        keywordMode: 'contains',
-        forbiddenKeywordMode: 'contains',
+        keywordMode: UptimerKeywordMode.contains,
+        forbiddenKeywordMode: UptimerKeywordMode.contains,
       );
 
-      expect(res.error, isNull);
-      final p = res.payload!;
+      expect(res, isA<UptimerPayloadOk>());
+      final p = (res as UptimerPayloadOk).payload;
       expect(p['name'], 'API');
       expect(p['target'], 'https://api.example.com/health');
       expect(p['interval_sec'], 180);
@@ -95,6 +95,65 @@ void main() {
       expect(p['http_body'], '{"ok":true}');
       expect(p['response_keyword'], ' ok ');
       expect(p.containsKey('is_active'), isFalse);
+    });
+
+    test('sends back a method and mode the editor has no choice for', () {
+      final ctrls = UptimerEditControllers();
+      addTearDown(ctrls.dispose);
+      const cfg = UptimerMonitorConfig(
+        id: 8,
+        name: 'API',
+        type: UptimerMonitorType.http,
+        target: 'https://api.example.com/health',
+        intervalSec: 180,
+        timeoutMs: 5000,
+        showOnStatusPage: false,
+        isActive: true,
+        status: UptimerMonitorStatus.up,
+        httpMethod: 'OPTIONS',
+        followRedirects: true,
+        httpBody: 'probe',
+        responseKeyword: 'ok',
+        responseKeywordMode: 'glob',
+      );
+      ctrls.applyConfig(cfg);
+      final unknown = UptimerUnknownWire.of(cfg);
+      expect(unknown.httpMethod, 'OPTIONS');
+      expect(unknown.keywordMode, 'glob');
+      expect(unknown.forbiddenKeywordMode, isNull);
+
+      Map<String, dynamic> build(UptimerUnknownWire unknown) =>
+          (validateAndBuildUptimerPayload(
+                    isEditing: true,
+                    type: UptimerMonitorType.http,
+                    ctrls: ctrls,
+                    rawGroupName: '',
+                    minInterval: 60,
+                    showOnStatusPage: false,
+                    submittedActive: true,
+                    initialIsActive: true,
+                    initialWasPaused: false,
+                    httpMethod: UptimerHttpMethod.fromWire(cfg.httpMethod),
+                    followRedirects: true,
+                    rawHeaders: const {},
+                    keywordMode: UptimerKeywordMode.fromWire(
+                      cfg.responseKeywordMode,
+                    ),
+                    forbiddenKeywordMode: UptimerKeywordMode.contains,
+                    unknown: unknown,
+                  )
+                  as UptimerPayloadOk)
+              .payload;
+
+      final kept = build(unknown);
+      expect(kept['http_method'], 'OPTIONS');
+      expect(kept['http_body'], 'probe');
+      expect(kept['response_keyword_mode'], 'glob');
+
+      final picked = build(unknown.withoutHttpMethod().withoutKeywordMode());
+      expect(picked['http_method'], 'GET');
+      expect(picked['http_body'], isNull);
+      expect(picked['response_keyword_mode'], 'contains');
     });
 
     test('distinguishes explicit HTTP clears on edit from omitted fields on create', () {
@@ -116,14 +175,14 @@ void main() {
         submittedActive: true,
         initialIsActive: true,
         initialWasPaused: false,
-        httpMethod: 'GET',
+        httpMethod: UptimerHttpMethod.get,
         followRedirects: true,
         rawHeaders: const {},
-        keywordMode: 'contains',
-        forbiddenKeywordMode: 'contains',
+        keywordMode: UptimerKeywordMode.contains,
+        forbiddenKeywordMode: UptimerKeywordMode.contains,
       );
-      expect(edited.error, isNull);
-      final ep = edited.payload!;
+      expect(edited, isA<UptimerPayloadOk>());
+      final ep = (edited as UptimerPayloadOk).payload;
       expect(ep.containsKey('http_body'), isTrue);
       expect(ep['http_body'], isNull);
       expect(ep.containsKey('http_headers_json'), isTrue);
@@ -139,14 +198,14 @@ void main() {
         submittedActive: true,
         initialIsActive: true,
         initialWasPaused: false,
-        httpMethod: 'GET',
+        httpMethod: UptimerHttpMethod.get,
         followRedirects: true,
         rawHeaders: const {},
-        keywordMode: 'contains',
-        forbiddenKeywordMode: 'contains',
+        keywordMode: UptimerKeywordMode.contains,
+        forbiddenKeywordMode: UptimerKeywordMode.contains,
       );
-      expect(created.error, isNull);
-      final cp = created.payload!;
+      expect(created, isA<UptimerPayloadOk>());
+      final cp = (created as UptimerPayloadOk).payload;
       expect(cp.containsKey('http_body'), isFalse);
       expect(cp.containsKey('http_headers_json'), isFalse);
     });
@@ -165,14 +224,13 @@ void main() {
         submittedActive: true,
         initialIsActive: true,
         initialWasPaused: false,
-        httpMethod: 'GET',
+        httpMethod: UptimerHttpMethod.get,
         followRedirects: true,
         rawHeaders: const {},
-        keywordMode: 'contains',
-        forbiddenKeywordMode: 'contains',
+        keywordMode: UptimerKeywordMode.contains,
+        forbiddenKeywordMode: UptimerKeywordMode.contains,
       );
-      expect(emptyName.payload, isNull);
-      expect(emptyName.error, isNotNull);
+      expect(emptyName, isA<UptimerPayloadInvalid>());
 
       ctrls.name.text = 'Web';
       final emptyTarget = validateAndBuildUptimerPayload(
@@ -185,14 +243,13 @@ void main() {
         submittedActive: true,
         initialIsActive: true,
         initialWasPaused: false,
-        httpMethod: 'GET',
+        httpMethod: UptimerHttpMethod.get,
         followRedirects: true,
         rawHeaders: const {},
-        keywordMode: 'contains',
-        forbiddenKeywordMode: 'contains',
+        keywordMode: UptimerKeywordMode.contains,
+        forbiddenKeywordMode: UptimerKeywordMode.contains,
       );
-      expect(emptyTarget.payload, isNull);
-      expect(emptyTarget.error, isNotNull);
+      expect(emptyTarget, isA<UptimerPayloadInvalid>());
     });
 
     test('validates invalid displayUrl, interval, regex, and heartbeat grace', () {
@@ -212,14 +269,13 @@ void main() {
         submittedActive: true,
         initialIsActive: true,
         initialWasPaused: false,
-        httpMethod: 'GET',
+        httpMethod: UptimerHttpMethod.get,
         followRedirects: true,
         rawHeaders: const {},
-        keywordMode: 'contains',
-        forbiddenKeywordMode: 'contains',
+        keywordMode: UptimerKeywordMode.contains,
+        forbiddenKeywordMode: UptimerKeywordMode.contains,
       );
-      expect(badUrl.payload, isNull);
-      expect(badUrl.error, isNotNull);
+      expect(badUrl, isA<UptimerPayloadInvalid>());
 
       ctrls.displayUrl.text = '';
       ctrls.interval.text = '30';
@@ -233,13 +289,13 @@ void main() {
         submittedActive: true,
         initialIsActive: true,
         initialWasPaused: false,
-        httpMethod: 'GET',
+        httpMethod: UptimerHttpMethod.get,
         followRedirects: true,
         rawHeaders: const {},
-        keywordMode: 'contains',
-        forbiddenKeywordMode: 'contains',
+        keywordMode: UptimerKeywordMode.contains,
+        forbiddenKeywordMode: UptimerKeywordMode.contains,
       );
-      expect(badInterval.payload, isNull);
+      expect(badInterval, isA<UptimerPayloadInvalid>());
 
       ctrls.interval.text = '60';
       ctrls.keyword.text = '[unclosed';
@@ -253,13 +309,13 @@ void main() {
         submittedActive: true,
         initialIsActive: true,
         initialWasPaused: false,
-        httpMethod: 'GET',
+        httpMethod: UptimerHttpMethod.get,
         followRedirects: true,
         rawHeaders: const {},
-        keywordMode: 'regex',
-        forbiddenKeywordMode: 'contains',
+        keywordMode: UptimerKeywordMode.regex,
+        forbiddenKeywordMode: UptimerKeywordMode.contains,
       );
-      expect(badRegex.payload, isNull);
+      expect(badRegex, isA<UptimerPayloadInvalid>());
 
       ctrls.keyword.text = '';
       ctrls.grace.text = '90000';
@@ -273,13 +329,13 @@ void main() {
         submittedActive: true,
         initialIsActive: true,
         initialWasPaused: false,
-        httpMethod: 'GET',
+        httpMethod: UptimerHttpMethod.get,
         followRedirects: true,
         rawHeaders: const {},
-        keywordMode: 'contains',
-        forbiddenKeywordMode: 'contains',
+        keywordMode: UptimerKeywordMode.contains,
+        forbiddenKeywordMode: UptimerKeywordMode.contains,
       );
-      expect(badGrace.payload, isNull);
+      expect(badGrace, isA<UptimerPayloadInvalid>());
     });
   });
 

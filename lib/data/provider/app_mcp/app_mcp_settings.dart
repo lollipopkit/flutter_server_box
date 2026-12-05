@@ -1,5 +1,5 @@
-import 'package:fl_lib/fl_lib.dart' show LocaleX, RNodes, StorePropDefault;
-import 'package:flutter_highlight/theme_map.dart';
+import 'package:fl_lib/fl_lib.dart'
+    show HighlightTheme, LocaleX, RNodes, StorePropDefault;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:server_box/data/model/app/keybinding.dart';
 import 'package:server_box/data/model/app/motion.dart';
@@ -206,8 +206,9 @@ Map<String, McpPreference> mcpPreferences(ProviderContainer container) {
     },
   );
   string(s.editorFontFamily);
-  string(s.editorTheme, themeMap.keys.toList());
-  string(s.editorDarkTheme, themeMap.keys.toList());
+  final editorThemes = [for (final t in HighlightTheme.values) t.themeMapKey];
+  string(s.editorTheme, editorThemes);
+  string(s.editorDarkTheme, editorThemes);
   string(s.trayChart, [
     '',
     for (final m in TrayMetric.values)

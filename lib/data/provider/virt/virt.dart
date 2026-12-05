@@ -717,7 +717,7 @@ class VirtHostNotifier extends _$VirtHostNotifier {
     state = state.copyWith(busy: {...state.busy}..remove(guestId));
     // A start takes up what was pending: the hardware read before it says
     // otherwise.
-    _bump('hw:$guestId');
+    _bump(VirtRevision.hw(guestId));
     unawaited(refresh());
   }
 
@@ -874,13 +874,14 @@ class VirtHostNotifier extends _$VirtHostNotifier {
     clearBusy: (s) =>
         s.copyWith(snapshotOps: {...s.snapshotOps}..remove(guestId)),
     run: run,
-    after: () {
+    after: () async {
       // A revert brings back the snapshot's CPU, memory and disks, and an
       // external snapshot moves the writable disks onto new overlays: the
       // hardware read before says otherwise, whether or not the operation
       // got all the way.
-      _bump('hw:$guestId');
-      unawaited(refresh());
+      _bump(VirtRevision.hw(guestId));
+      _bump(VirtRevision.snap(guestId));
+      await refresh();
     },
   );
 
@@ -904,7 +905,11 @@ class VirtHostNotifier extends _$VirtHostNotifier {
     markBusy: (s) => s.copyWith(editing: {...s.editing, guestId}),
     clearBusy: (s) => s.copyWith(editing: {...s.editing}..remove(guestId)),
     run: (guest) => _backend.changeHardware(guest, base, change),
-    after: () => unawaited(refresh()),
+    after: () async {
+      _bump(VirtRevision.hw(guestId));
+      _bump(VirtRevision.storage);
+      await refresh();
+    },
   );
 
   /// Discards every pending change to [guestId], made from [base] (the read
@@ -915,7 +920,7 @@ class VirtHostNotifier extends _$VirtHostNotifier {
     markBusy: (s) => s.copyWith(editing: {...s.editing, guestId}),
     clearBusy: (s) => s.copyWith(editing: {...s.editing}..remove(guestId)),
     run: (guest) => _backend.revertPending(guest, base),
-    after: () => _bump('hw:$guestId'),
+    after: () => _bump(VirtRevision.hw(guestId)),
   );
 
   /// See [VirtBackend.cloudInit].
@@ -936,8 +941,8 @@ class VirtHostNotifier extends _$VirtHostNotifier {
     clearBusy: (s) => s.copyWith(editing: {...s.editing}..remove(guestId)),
     run: (guest) => _backend.setCloudInit(guest, base, edit),
     after: () {
-      _bump('ci:$guestId');
-      _bump('hw:$guestId');
+      _bump(VirtRevision.ci(guestId));
+      _bump(VirtRevision.hw(guestId));
     },
   );
 
@@ -1061,7 +1066,11 @@ class VirtHostNotifier extends _$VirtHostNotifier {
     markBusy: (s) => s.copyWith(copyOps: {...s.copyOps, guestId: op}),
     clearBusy: (s) => s.copyWith(copyOps: {...s.copyOps}..remove(guestId)),
     run: run,
-    after: () => unawaited(refresh()),
+    after: () async {
+      _bump(VirtRevision.hw(guestId));
+      _bump(VirtRevision.storage);
+      await refresh();
+    },
   );
 
   /// Makes [change] to the host's storage or networks, then reads them
@@ -1264,8 +1273,9 @@ class VirtHostNotifier extends _$VirtHostNotifier {
 // -----------------------------------------------------------------------------
 
 /// A count the host's notifier moves on after it changed what one of the
-/// providers below read — [storage], [network], or one guest's hardware
-/// (`hw:<guest id>`) — which they watch and so read again.
+/// providers below read — [storage], [network], [backupJobs], or one guest's
+/// hardware ([hw]), cloud-init ([ci]), or snapshots ([snap]) — which they
+/// watch and so read again.
 ///
 /// The notifier cannot invalidate them itself: they watch it (for its
 /// backend), and Riverpod refuses a provider invalidating one that depends
@@ -1279,6 +1289,10 @@ class VirtRevision extends _$VirtRevision {
   /// guest's: a change to one is not a guest action, so no notifier state
   /// carries it.
   static const backupJobs = 'backupJobs';
+
+  static String hw(String guestId) => 'hw:$guestId';
+  static String ci(String guestId) => 'ci:$guestId';
+  static String snap(String guestId) => 'snap:$guestId';
 
   @override
   int build(String serverId, String what) => 0;
@@ -1321,27 +1335,30 @@ VirtHostNotifier _hostOf(Ref ref, String serverId) {
   return ref.read(virtHostProvider(serverId).notifier);
 }
 
-/// The snapshots of one guest. Invalidated by the view after each operation.
+/// The snapshots of one guest. Read again through [VirtRevision.snap] after
+/// each snapshot operation.
 @Riverpod(retry: _noRetry)
 Future<List<VirtGuestSnapshot>> virtSnapshots(
   Ref ref,
   String serverId,
   String guestId,
 ) async {
+  ref.watch(virtRevisionProvider(serverId, VirtRevision.snap(guestId)));
   final host = _hostOf(ref, serverId);
   await host.firstLoad;
   return host.snapshots(guestId);
 }
 
 /// The disk chain of one guest: its own provider rather than part of the
-/// snapshot listing, which is one round trip of its own. Invalidated by the
-/// view after a snapshot operation, as the listing is.
+/// snapshot listing, which is one round trip of its own. Read again through
+/// [VirtRevision.snap] after each snapshot operation.
 @Riverpod(retry: _noRetry)
 Future<VirtSnapChain> virtSnapChain(
   Ref ref,
   String serverId,
   String guestId,
 ) async {
+  ref.watch(virtRevisionProvider(serverId, VirtRevision.snap(guestId)));
   final host = _hostOf(ref, serverId);
   await host.firstLoad;
   return host.snapshotChain(guestId);
@@ -1356,13 +1373,14 @@ Future<String?> virtSnapshotRefusal(
   String serverId,
   String guestId,
 ) async {
+  ref.watch(virtRevisionProvider(serverId, VirtRevision.snap(guestId)));
   final host = _hostOf(ref, serverId);
   await host.firstLoad;
   return host.snapshotRefusal(guestId);
 }
 
-/// The hardware of one guest. Invalidated by the view after each change, by
-/// [VirtHostNotifier.power] and by snapshot operations.
+/// The hardware of one guest. Read again through [VirtRevision.hw] after
+/// hardware changes, power actions, cloud-init edits, and snapshot operations.
 ///
 /// Disposed with its last listener, as the host is: kept alive, it would keep
 /// the host it watches alive with it — its refresh timer and its session —
@@ -1375,7 +1393,7 @@ Future<VirtHardware> virtHardware(
   String serverId,
   String guestId,
 ) async {
-  ref.watch(virtRevisionProvider(serverId, 'hw:$guestId'));
+  ref.watch(virtRevisionProvider(serverId, VirtRevision.hw(guestId)));
   final host = _hostOf(ref, serverId);
   await host.firstLoad;
   return host.hardware(guestId);
@@ -1390,7 +1408,7 @@ Future<VirtCloudInitState> virtCloudInit(
   String serverId,
   String guestId,
 ) async {
-  ref.watch(virtRevisionProvider(serverId, 'ci:$guestId'));
+  ref.watch(virtRevisionProvider(serverId, VirtRevision.ci(guestId)));
   final host = _hostOf(ref, serverId);
   await host.firstLoad;
   return host.cloudInit(guestId);

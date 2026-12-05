@@ -8,7 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/core/utils/db_rescue.dart';
+import 'package:server_box/data/store/db_rescue.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/rescue/scaffold.dart';

@@ -8,7 +8,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm/fl_pi_llm.dart' show LlmPermissionMode, LlmPermissions, LlmPermissionsView;
 import 'package:meta/meta.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/core/service/monitor_login_devices.dart';
+import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/utils/cert_fingerprint.dart';
 import 'package:server_box/core/utils/secure_endpoint.dart';
 import 'package:server_box/data/model/app/error.dart';
@@ -658,10 +658,15 @@ class MonitorHttpClient {
   ///
   /// Streamed rather than collected: this is the path that has to move a file
   /// bigger than the app is willing to hold.
-  Future<Stream<List<int>>> fsRead(String path, {int offset = 0}) {
+  Future<Stream<List<int>>> fsRead(
+    String path, {
+    int offset = 0,
+    CancelToken? cancel,
+  }) {
     return _authed(() async {
       final resp = await _session().get<ResponseBody>(
         '/api/v1/fs/read',
+        cancelToken: cancel,
         queryParameters: {'path': path, if (offset > 0) 'offset': offset},
         options: Options(responseType: ResponseType.stream),
       );
@@ -672,7 +677,22 @@ class MonitorHttpClient {
           message: 'Empty /api/v1/fs/read response',
         );
       }
-      return body.stream.map((chunk) => chunk.toList());
+      // A body cut short fails as the request would have. Once [cancel] has
+      // fired, whatever ends the body is that: a last lease's close drops the
+      // connection before Dio reports the cancel.
+      return body.stream
+          .map((chunk) => chunk.toList())
+          .transform(
+            StreamTransformer<List<int>, List<int>>.fromHandlers(
+              handleError: (e, s, sink) => sink.addError(switch (e) {
+                _ when cancel?.isCancelled ?? false => const MonitorHttpErr(
+                  type: MonitorHttpErrType.cancelled,
+                ),
+                final DioException e => _toMonitorHttpErr(e),
+                _ => e,
+              }, s),
+            ),
+          );
     });
   }
 
@@ -693,11 +713,13 @@ class MonitorHttpClient {
     Stream<List<int>> Function() open, {
     int? size,
     String? ifVersion,
+    CancelToken? cancel,
   }) => _authed(() async {
     final resp = await _session().put<dynamic>(
       '/api/v1/fs/write',
       queryParameters: {'path': path, 'if_version': ?ifVersion},
       data: open(),
+      cancelToken: cancel,
       options: Options(
         // Dio will not set one for a stream, and the agent needs to know
         // where the body ends. Null sends it chunked, which the agent reads
@@ -1442,6 +1464,9 @@ class MonitorHttpClient {
 
   MonitorHttpErr _toMonitorHttpErr(DioException e) {
     if (_certErr(e.error) case final err?) return err;
+    if (e.type == DioExceptionType.cancel) {
+      return const MonitorHttpErr(type: MonitorHttpErrType.cancelled);
+    }
     if (e.type == DioExceptionType.connectionError ||
         e.type == DioExceptionType.connectionTimeout ||
         e.type == DioExceptionType.sendTimeout ||

@@ -561,7 +561,7 @@ void main() {
       expect(backups.map((b) => b.storage), ['nfs', 'local'], reason: 'newest first');
       expect((backups.first.protected, backups.first.verification), (true, 'ok'));
       expect(backups.last.fileName, 'vzdump-qemu-9941-2026_09_26-03_11_45.vma.zst');
-      expect(backups.last.createdAt, DateTime.fromMillisecondsSinceEpoch(1790363505000));
+      expect(backups.last.createdAtTime, DateTime.fromMillisecondsSinceEpoch(1790363505000));
       // The jobs that take it: not one restricted to another node.
       final plan = await pve.backupJobs(vm);
       expect(plan.map((j) => j.id), ['on-b', 'any']);

@@ -215,6 +215,10 @@ class _FakeHost extends VirtHostNotifier {
   static final _refusals = <String, String?>{};
   static final _diffs = <String, List<VirtSnapDiff>>{};
 
+  void _bumpSnap(String guestId) => ref
+      .read(virtRevisionProvider(serverId, VirtRevision.snap(guestId)).notifier)
+      .bump();
+
   @override
   Future<void> createSnapshot(
     String guestId, {
@@ -223,10 +227,13 @@ class _FakeHost extends VirtHostNotifier {
     bool memory = false,
     VirtSnapshotForm form = VirtSnapshotForm.internal,
     String? overlayPool,
-  }) async => _calls.add(
-    'create $guestId $name $description memory=$memory form=${form.name} '
-    'pool=$overlayPool',
-  );
+  }) async {
+    _calls.add(
+      'create $guestId $name $description memory=$memory form=${form.name} '
+      'pool=$overlayPool',
+    );
+    _bumpSnap(guestId);
+  }
 
   @override
   Future<VirtSnapChain> snapshotChain(String guestId) async {
@@ -251,11 +258,16 @@ class _FakeHost extends VirtHostNotifier {
     String guestId,
     String name, {
     bool start = false,
-  }) async => _calls.add('revert $guestId $name start=$start');
+  }) async {
+    _calls.add('revert $guestId $name start=$start');
+    _bumpSnap(guestId);
+  }
 
   @override
-  Future<void> deleteSnapshot(String guestId, String name) async =>
-      _calls.add('delete $guestId $name');
+  Future<void> deleteSnapshot(String guestId, String name) async {
+    _calls.add('delete $guestId $name');
+    _bumpSnap(guestId);
+  }
 
   @override
   Future<List<VirtStoragePool>> storagePools() async {

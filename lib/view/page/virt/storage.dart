@@ -823,8 +823,6 @@ class _VirtPoolViewState extends ConsumerState<VirtPoolView>
       }
       final outcome = await _notifier.changeHardware(guest.id, hw, change);
       if (!mounted) return;
-      ref.invalidate(hwProvider);
-      ref.invalidate(virtStoragePoolsProvider(_serverId));
       if (outcome.liveError case final e?) {
         Toast.info(l10n.virtHwAppliesOnRestart, body: e);
       } else {

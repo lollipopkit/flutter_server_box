@@ -1,6 +1,6 @@
 part of 'page.dart';
 
-extension _AskAi on SSHPageState {
+extension _SshAgentPanel on SSHPageState {
   List<ContextMenuButtonItem> _buildTerminalToolbar(
     BuildContext context,
     CustomTextEditState state,
@@ -15,7 +15,7 @@ extension _AskAi on SSHPageState {
         label: context.l10n.askAi,
         onPressed: () {
           state.hideToolbar();
-          _showAskAiPanel(selection: selection);
+          _showAgentPanel(selection: selection);
         },
       ),
     ];
@@ -58,7 +58,7 @@ extension _AskAi on SSHPageState {
   /// With [selection], on a new chat whose message starts as that text, for
   /// the user to say what they want to know about it: the screen itself is a
   /// tool away, and reads as the model needs it rather than once up front.
-  Future<void> _showAskAiPanel({String? selection}) async {
+  Future<void> _showAgentPanel({String? selection}) async {
     if (!mounted) return;
     // The width this page has, not the window's. On anything but a phone the
     // navigation rail takes its share out of the window before a tab sees any
@@ -68,7 +68,7 @@ extension _AskAi on SSHPageState {
     // earlier here than everywhere else: on an iPad in portrait this opened
     // beside the terminal while the server list still had one column.
     final width = context.size?.width ?? MediaQuery.sizeOf(context).width;
-    final placement = askAiPanelPlacementForWidth(width);
+    final placement = agentPanelPlacementForWidth(width);
 
     // The panel's tools act on a server, so there has to be one. A terminal on
     // this device has none: the global Agent is what reaches it, through
@@ -84,9 +84,9 @@ extension _AskAi on SSHPageState {
     }
 
     Widget panel(BuildContext panelContext) =>
-        _AskAiPanel(scope: scope, serverName: spi.name);
+        _AgentPanel(scope: scope, serverName: spi.name);
 
-    if (placement == AskAiPanelPlacement.bottomSheet) {
+    if (placement == AgentPanelPlacement.bottomSheet) {
       // The panel is its own surface, so it carries the grip.
       await showResizableSheet<void>(
         context,
@@ -97,29 +97,28 @@ extension _AskAi on SSHPageState {
       return;
     }
 
-
     await showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       barrierColor: Colors.black38,
       transitionDuration: const Duration(milliseconds: 220),
-      pageBuilder: (dialogContext, _, _) {
-        final availableWidth = MediaQuery.sizeOf(dialogContext).width;
-        final dialogWidth = (availableWidth * 0.55)
+      pageBuilder: (panelContext, _, _) {
+        final availableWidth = MediaQuery.sizeOf(panelContext).width;
+        final sidePanelWidth = (availableWidth * 0.55)
             .clamp(480.0, 620.0)
             .clamp(0.0, availableWidth)
             .toDouble();
         return SafeArea(
-          // The dialog does not make room for the keyboard; the sheet sits
+          // The side panel does not make room for the keyboard; the sheet sits
           // on it.
           child: Padding(
             padding: EdgeInsets.only(
-              bottom: MediaQuery.viewInsetsOf(dialogContext).bottom,
+              bottom: MediaQuery.viewInsetsOf(panelContext).bottom,
             ),
             child: Align(
               alignment: Alignment.centerRight,
-              child: SizedBox(width: dialogWidth, child: panel(dialogContext)),
+              child: SizedBox(width: sidePanelWidth, child: panel(panelContext)),
             ),
           ),
         );
@@ -149,8 +148,8 @@ extension _AskAi on SSHPageState {
     _focusTerminal();
   }
 
-  Future<AskAiCommandResult> _runAiCommand(
-    AskAiCommand proposal, {
+  Future<AgentCommandResult> _runAiCommand(
+    AgentCommand proposal, {
     Future<void>? cancel,
   }) async {
     final client = _client;
@@ -191,7 +190,7 @@ extension _AskAi on SSHPageState {
       // exists, so the model may never read it.
       if (result.mayStillRun) Toast.show(l10n.agentCommandMayStillRun);
       final limited = _limitAiCommandOutput(result.stdout, result.stderr);
-      return AskAiCommandResult(
+      return AgentCommandResult(
         command: proposal.command,
         exitCode: result.exitCode,
         stdout: limited.stdout,
@@ -247,8 +246,8 @@ extension _AskAi on SSHPageState {
 
 /// The Agent for one server, beside its terminal: that server's terminal
 /// chats — see [AgentScope.terminal] — in a sheet or a side panel.
-class _AskAiPanel extends StatelessWidget {
-  const _AskAiPanel({required this.scope, required this.serverName});
+class _AgentPanel extends StatelessWidget {
+  const _AgentPanel({required this.scope, required this.serverName});
 
   final String scope;
   final String serverName;

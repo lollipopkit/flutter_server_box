@@ -13,6 +13,294 @@ part of 'virt_model.dart';
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
+mixin _$Backup {
+
+ String get id; String get storage; String get node; int? get vmid; PlatformInt64? get createdAt; BigInt? get size; String? get format; String? get notes; bool get protected; String? get verification; GuestKind? get kind;
+/// Create a copy of Backup
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$BackupCopyWith<Backup> get copyWith => _$BackupCopyWithImpl<Backup>(this as Backup, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  final _this = this as Backup;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Backup&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.storage, _this.storage) || other.storage == _this.storage)&&(identical(other.node, _this.node) || other.node == _this.node)&&(identical(other.vmid, _this.vmid) || other.vmid == _this.vmid)&&(identical(other.createdAt, _this.createdAt) || other.createdAt == _this.createdAt)&&(identical(other.size, _this.size) || other.size == _this.size)&&(identical(other.format, _this.format) || other.format == _this.format)&&(identical(other.notes, _this.notes) || other.notes == _this.notes)&&(identical(other.protected, _this.protected) || other.protected == _this.protected)&&(identical(other.verification, _this.verification) || other.verification == _this.verification)&&(identical(other.kind, _this.kind) || other.kind == _this.kind));
+}
+
+
+@override
+int get hashCode {
+  final _this = this as Backup;
+  return Object.hash(runtimeType,_this.id,_this.storage,_this.node,_this.vmid,_this.createdAt,_this.size,_this.format,_this.notes,_this.protected,_this.verification,_this.kind);
+}
+
+@override
+String toString() {
+  final _this = this as Backup;
+  return 'Backup(id: ${_this.id}, storage: ${_this.storage}, node: ${_this.node}, vmid: ${_this.vmid}, createdAt: ${_this.createdAt}, size: ${_this.size}, format: ${_this.format}, notes: ${_this.notes}, protected: ${_this.protected}, verification: ${_this.verification}, kind: ${_this.kind})';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $BackupCopyWith<$Res>  {
+  factory $BackupCopyWith(Backup value, $Res Function(Backup) _then) = _$BackupCopyWithImpl;
+@useResult
+$Res call({
+ String id, String storage, String node, int? vmid, PlatformInt64? createdAt, BigInt? size, String? format, String? notes, bool protected, String? verification, GuestKind? kind
+});
+
+
+
+
+}
+/// @nodoc
+class _$BackupCopyWithImpl<$Res>
+    implements $BackupCopyWith<$Res> {
+  _$BackupCopyWithImpl(this._self, this._then);
+
+  final Backup _self;
+  final $Res Function(Backup) _then;
+
+/// Create a copy of Backup
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? storage = null,Object? node = null,Object? vmid = freezed,Object? createdAt = freezed,Object? size = freezed,Object? format = freezed,Object? notes = freezed,Object? protected = null,Object? verification = freezed,Object? kind = freezed,}) {
+  return _then(Backup(
+id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
+as String,storage: null == storage ? _self.storage : storage // ignore: cast_nullable_to_non_nullable
+as String,node: null == node ? _self.node : node // ignore: cast_nullable_to_non_nullable
+as String,vmid: freezed == vmid ? _self.vmid : vmid // ignore: cast_nullable_to_non_nullable
+as int?,createdAt: freezed == createdAt ? _self.createdAt : createdAt // ignore: cast_nullable_to_non_nullable
+as PlatformInt64?,size: freezed == size ? _self.size : size // ignore: cast_nullable_to_non_nullable
+as BigInt?,format: freezed == format ? _self.format : format // ignore: cast_nullable_to_non_nullable
+as String?,notes: freezed == notes ? _self.notes : notes // ignore: cast_nullable_to_non_nullable
+as String?,protected: null == protected ? _self.protected : protected // ignore: cast_nullable_to_non_nullable
+as bool,verification: freezed == verification ? _self.verification : verification // ignore: cast_nullable_to_non_nullable
+as String?,kind: freezed == kind ? _self.kind : kind // ignore: cast_nullable_to_non_nullable
+as GuestKind?,
+  ));
+}
+
+}
+
+
+/// Adds pattern-matching-related methods to [Backup].
+extension BackupPatterns on Backup {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _Backup value)?  $default,{required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case _Backup() when $default != null:
+return $default(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _Backup value)  $default,){
+final _that = this;
+switch (_that) {
+case _Backup():
+return $default(_that);}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _Backup value)?  $default,){
+final _that = this;
+switch (_that) {
+case _Backup() when $default != null:
+return $default(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String storage,  String node,  int? vmid,  PlatformInt64? createdAt,  BigInt? size,  String? format,  String? notes,  bool protected,  String? verification,  GuestKind? kind)?  $default,{required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case _Backup() when $default != null:
+return $default(_that.id,_that.storage,_that.node,_that.vmid,_that.createdAt,_that.size,_that.format,_that.notes,_that.protected,_that.verification,_that.kind);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String storage,  String node,  int? vmid,  PlatformInt64? createdAt,  BigInt? size,  String? format,  String? notes,  bool protected,  String? verification,  GuestKind? kind)  $default,) {final _that = this;
+switch (_that) {
+case _Backup():
+return $default(_that.id,_that.storage,_that.node,_that.vmid,_that.createdAt,_that.size,_that.format,_that.notes,_that.protected,_that.verification,_that.kind);}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String storage,  String node,  int? vmid,  PlatformInt64? createdAt,  BigInt? size,  String? format,  String? notes,  bool protected,  String? verification,  GuestKind? kind)?  $default,) {final _that = this;
+switch (_that) {
+case _Backup() when $default != null:
+return $default(_that.id,_that.storage,_that.node,_that.vmid,_that.createdAt,_that.size,_that.format,_that.notes,_that.protected,_that.verification,_that.kind);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+
+class _Backup implements Backup {
+  const _Backup({required this.id, required this.storage, required this.node, this.vmid, this.createdAt, this.size, this.format, this.notes, this.protected = false, this.verification, this.kind});
+  
+
+@override final  String id;
+@override final  String storage;
+@override final  String node;
+@override final  int? vmid;
+@override final  PlatformInt64? createdAt;
+@override final  BigInt? size;
+@override final  String? format;
+@override final  String? notes;
+@override@JsonKey() final  bool protected;
+@override final  String? verification;
+@override final  GuestKind? kind;
+
+/// Create a copy of Backup
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$BackupCopyWith<_Backup> get copyWith => __$BackupCopyWithImpl<_Backup>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Backup&&(identical(other.id, id) || other.id == id)&&(identical(other.storage, storage) || other.storage == storage)&&(identical(other.node, node) || other.node == node)&&(identical(other.vmid, vmid) || other.vmid == vmid)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.size, size) || other.size == size)&&(identical(other.format, format) || other.format == format)&&(identical(other.notes, notes) || other.notes == notes)&&(identical(other.protected, protected) || other.protected == protected)&&(identical(other.verification, verification) || other.verification == verification)&&(identical(other.kind, kind) || other.kind == kind));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,id,storage,node,vmid,createdAt,size,format,notes,protected,verification,kind);
+}
+
+@override
+String toString() {
+    return 'Backup(id: $id, storage: $storage, node: $node, vmid: $vmid, createdAt: $createdAt, size: $size, format: $format, notes: $notes, protected: $protected, verification: $verification, kind: $kind)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$BackupCopyWith<$Res> implements $BackupCopyWith<$Res> {
+  factory _$BackupCopyWith(_Backup value, $Res Function(_Backup) _then) = __$BackupCopyWithImpl;
+@override @useResult
+$Res call({
+ String id, String storage, String node, int? vmid, PlatformInt64? createdAt, BigInt? size, String? format, String? notes, bool protected, String? verification, GuestKind? kind
+});
+
+
+
+
+}
+/// @nodoc
+class __$BackupCopyWithImpl<$Res>
+    implements _$BackupCopyWith<$Res> {
+  __$BackupCopyWithImpl(this._self, this._then);
+
+  final _Backup _self;
+  final $Res Function(_Backup) _then;
+
+/// Create a copy of Backup
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? storage = null,Object? node = null,Object? vmid = freezed,Object? createdAt = freezed,Object? size = freezed,Object? format = freezed,Object? notes = freezed,Object? protected = null,Object? verification = freezed,Object? kind = freezed,}) {
+  return _then(_Backup(
+id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
+as String,storage: null == storage ? _self.storage : storage // ignore: cast_nullable_to_non_nullable
+as String,node: null == node ? _self.node : node // ignore: cast_nullable_to_non_nullable
+as String,vmid: freezed == vmid ? _self.vmid : vmid // ignore: cast_nullable_to_non_nullable
+as int?,createdAt: freezed == createdAt ? _self.createdAt : createdAt // ignore: cast_nullable_to_non_nullable
+as PlatformInt64?,size: freezed == size ? _self.size : size // ignore: cast_nullable_to_non_nullable
+as BigInt?,format: freezed == format ? _self.format : format // ignore: cast_nullable_to_non_nullable
+as String?,notes: freezed == notes ? _self.notes : notes // ignore: cast_nullable_to_non_nullable
+as String?,protected: null == protected ? _self.protected : protected // ignore: cast_nullable_to_non_nullable
+as bool,verification: freezed == verification ? _self.verification : verification // ignore: cast_nullable_to_non_nullable
+as String?,kind: freezed == kind ? _self.kind : kind // ignore: cast_nullable_to_non_nullable
+as GuestKind?,
+  ));
+}
+
+
+}
+
+/// @nodoc
 mixin _$Detail {
 
 

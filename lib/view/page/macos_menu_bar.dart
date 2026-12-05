@@ -7,7 +7,6 @@ import 'package:server_box/data/res/url.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/home_tab.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class MacOSMenuBarManager {
   static List<PlatformMenu> buildMenuBar(
@@ -52,11 +51,11 @@ class MacOSMenuBarManager {
         menus: [
           PlatformMenuItem(
             label: l10n.menuGitHubRepository,
-            onSelected: () => _openURL(Urls.thisRepo),
+            onSelected: Urls.thisRepo.launchUrl,
           ),
           PlatformMenuItem(
             label: libL10n.menuHelp,
-            onSelected: () => _openURL(Urls.appHelp),
+            onSelected: Urls.appHelp.launchUrl,
           ),
         ],
       ),
@@ -106,12 +105,5 @@ class MacOSMenuBarManager {
   static Future<void> _showAboutDialog() async {
     const channel = MethodChannel('about');
     await channel.invokeMethod('showAboutPanel');
-  }
-
-  static Future<void> _openURL(String url) async {
-    final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri);
-    }
   }
 }

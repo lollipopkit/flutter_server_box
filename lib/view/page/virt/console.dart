@@ -4,7 +4,6 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/core/utils/serial_wake.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -23,6 +22,7 @@ import 'package:server_box/view/page/remote_desktop/viewer.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
 import 'package:server_box/view/page/virt/common.dart';
 import 'package:server_box/view/page/virt/console_connect.dart';
+import 'package:server_box/view/page/virt/serial_wake.dart';
 
 /// Where a guest's console goes.
 ///
@@ -69,7 +69,7 @@ class VirtConsoleView extends StatelessWidget {
 
   /// Graphical first where there is one: a VM's screen is what its console
   /// usually means, and its serial port is the fallback.
-  static VirtConsoleKind defaultKind(Set<VirtConsoleKind> consoles) =>
+  static VirtConsoleKind defaultKind(Iterable<VirtConsoleKind> consoles) =>
       consoles.contains(VirtConsoleKind.vnc)
       ? VirtConsoleKind.vnc
       : VirtConsoleKind.text;

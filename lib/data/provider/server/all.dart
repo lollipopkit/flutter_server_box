@@ -170,6 +170,20 @@ class ServersNotifier extends _$ServersNotifier {
 
   Future<void> addServer(Spi spi) => _mutate(() => _addServer(spi));
 
+  /// Adds [spi] unless another configured server with a different id already
+  /// matches its connection target (`isSameAs`), returning the conflicting
+  /// server when rejected. Existing ids still update in place.
+  Future<Spi?> addServerIfUnique(Spi spi) => _mutate(() async {
+    if (!state.servers.containsKey(spi.id)) {
+      final duplicate = state.servers.values
+          .where((other) => other.isSameAs(spi))
+          .firstOrNull;
+      if (duplicate != null) return duplicate;
+    }
+    await _addServer(spi);
+    return null;
+  });
+
   Future<void> _addServer(Spi spi) async {
     spi.validateOrThrow();
 

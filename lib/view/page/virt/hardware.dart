@@ -402,7 +402,7 @@ class _VirtHardwareViewState extends ConsumerState<VirtHardwareView>
     final used = ref.watch(
       virtHostProvider(
         widget.serverId,
-      ).select((s) => s.statsOf(widget.guest.id)?.memUsed),
+      ).select((s) => s.statsOf(widget.guest.id)?.memUsedBytes),
     );
     final pve = editIsPve;
     final current = d.minMib ?? d.mib;

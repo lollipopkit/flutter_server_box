@@ -17,7 +17,6 @@ import 'package:server_box/core/chan.dart';
 import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/lkc.dart';
 import 'package:server_box/core/motion.dart';
-import 'package:server_box/core/service/app_mcp.dart';
 import 'package:server_box/core/service/crash_report.dart';
 import 'package:server_box/core/service/diagnostics_upload.dart';
 import 'package:server_box/core/service/native_exit.dart';
@@ -37,6 +36,7 @@ import 'package:server_box/core/utils/store_recovery.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/server/dist_license.dart';
 import 'package:server_box/data/provider/app_container.dart';
+import 'package:server_box/data/provider/app_mcp/app_mcp.dart';
 import 'package:server_box/data/provider/server/connections.dart';
 import 'package:server_box/data/provider/store_reload.dart';
 import 'package:server_box/data/res/build_data.dart';
@@ -59,7 +59,7 @@ import 'package:server_box/view/page/rescue/launch_failed.dart';
 import 'package:server_box/view/page/rescue/rescue_app.dart';
 import 'package:server_box/view/page/rescue/schema_too_new.dart';
 import 'package:server_box/view/page/rescue/store_key_lost.dart';
-import 'package:server_box/view/widget/host_key_dialog.dart';
+import 'package:server_box/view/widget/host_key_sheet.dart';
 
 Future<void> main() async {
   await _runInZone(() async {
@@ -176,7 +176,7 @@ Future<void> _initApp(ProviderContainer container) async {
   // laid out as if nothing covered it.
   MethodChans.watchWindowControls();
   // Before anything connects: a host key question with no dialog is refused.
-  installHostKeyDialog();
+  installHostKeySheet();
   // Before anything restores or syncs, let providers reload what it rewrote.
   installStoreReload();
   installAppRoutes();

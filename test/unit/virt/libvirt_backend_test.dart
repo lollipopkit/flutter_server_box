@@ -120,7 +120,7 @@ void main() {
     );
     final first = await virt.load();
     expect(first.stats[_run]!.cpu, isNull, reason: 'nothing to diff');
-    expect(first.stats[_run]!.memUsed, (198384 - 151264) * 1024);
+    expect(first.stats[_run]!.memUsedBytes, (198384 - 151264) * 1024);
 
     now = now.add(const Duration(seconds: 2));
     stats = stats
