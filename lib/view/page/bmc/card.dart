@@ -579,25 +579,24 @@ final class BmcCard extends ConsumerWidget {
     final plan = system == null
         ? null
         : bmcPlan(system: system, intent: PowerIntent.on_);
+    if (plan == null) return Future<void>.value();
     return confirmAndRunBmcPowerOn(
       context: context,
       ref: ref,
       target: target,
-      resetType: plan?.resetType ?? 'On',
-      verifyLive: plan == null
-          ? null
-          : () {
-              final afterSys = ref
-                  .read(bmcSummaryProvider(target.id))
-                  .topology
-                  ?.system;
-              final afterPlan = afterSys == null
-                  ? null
-                  : bmcPlan(system: afterSys, intent: PowerIntent.on_);
-              return afterPlan != null &&
-                  afterPlan.target == plan.target &&
-                  afterPlan.resetType == plan.resetType;
-            },
+      resetType: plan.resetType,
+      verifyLive: () {
+        final afterSys = ref
+            .read(bmcSummaryProvider(target.id))
+            .topology
+            ?.system;
+        final afterPlan = afterSys == null
+            ? null
+            : bmcPlan(system: afterSys, intent: PowerIntent.on_);
+        return afterPlan != null &&
+            afterPlan.target == plan.target &&
+            afterPlan.resetType == plan.resetType;
+      },
       run: () => ref
           .read(bmcSummaryProvider(target.id).notifier)
           .power(PowerIntent.on_),

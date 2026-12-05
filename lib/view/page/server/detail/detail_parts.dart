@@ -840,35 +840,41 @@ class DetailMatrixCharts extends StatelessWidget {
   final String rangeLabel;
 
   /// Picks up to 4 representative metrics for simultaneous 2×2 observation:
-  /// CPU, Memory, Network Speed, and GPU (when present) or Disk I/O / Disk.
-  static List<DetailMetric> pickMatrixMetrics(List<DetailMetric> views) {
+  /// prioritizes metrics with chart data once loaded, preserving the canonical
+  /// priority order (`cpu`, `mem`, `netSpeed`, `gpu`, `diskIo`, `disk`, `temp`,
+  /// then remaining metrics) and filling any remaining slots with placeholders.
+  static List<DetailMetric> pickMatrixMetrics(
+    List<DetailMetric> views, {
+    bool preferChartable = true,
+  }) {
     final byKind = {for (final m in views) m.kind: m};
-    final preferred = <ServerMetricKind>[
+    const priority = <ServerMetricKind>[
       ServerMetricKind.cpu,
       ServerMetricKind.mem,
       ServerMetricKind.netSpeed,
-      if (byKind.containsKey(ServerMetricKind.gpu))
-        ServerMetricKind.gpu
-      else if (byKind.containsKey(ServerMetricKind.diskIo))
-        ServerMetricKind.diskIo
-      else if (byKind.containsKey(ServerMetricKind.disk))
-        ServerMetricKind.disk
-      else if (byKind.containsKey(ServerMetricKind.temp))
-        ServerMetricKind.temp,
+      ServerMetricKind.gpu,
+      ServerMetricKind.diskIo,
+      ServerMetricKind.disk,
+      ServerMetricKind.temp,
     ];
-    final out = <DetailMetric>[
-      for (final k in preferred) ?byKind[k],
+    final ordered = <DetailMetric>[
+      for (final k in priority) ?byKind[k],
     ];
     for (final m in views) {
-      if (out.length >= 4) break;
-      if (!out.any((e) => e.kind == m.kind)) out.add(m);
+      if (!ordered.any((e) => e.kind == m.kind)) ordered.add(m);
     }
-    return out.take(4).toList();
+    if (!preferChartable) return ordered.take(4).toList();
+    return [
+      for (final m in ordered)
+        if (m.hasChart) m,
+      for (final m in ordered)
+        if (!m.hasChart) m,
+    ].take(4).toList();
   }
 
   @override
   Widget build(BuildContext context) {
-    final chosen = pickMatrixMetrics(metrics);
+    final chosen = pickMatrixMetrics(metrics, preferChartable: !loading);
     if (chosen.isEmpty) return UIs.placeholder;
     final isCrisp = style == StatusLayoutStyle.crisp;
     final scheme = Theme.of(context).colorScheme;
