@@ -113,10 +113,16 @@ class ServerDetailPage extends ConsumerStatefulWidget {
   /// overlay.
   final bool hideChart;
 
+  /// Whether the bar over a [bare] page carries the `Focus | 2×2` and range
+  /// controls, which this page then leaves out. The bar decides, so the two
+  /// never both leave them out.
+  final bool barHostsControls;
+
   const ServerDetailPage({
     super.key,
     required this.args,
     this.bare = false,
+    this.barHostsControls = false,
     this.entrance,
     this.readingsShowing = true,
     this.chartAnchor,
@@ -336,10 +342,10 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
   @override
   Widget build(BuildContext context) {
     final serverId = widget.args.spi.id;
+    // Every pick, the current one too: a window whose request failed is
+    // asked again, while one cached or in flight is not (`_selectRange`).
     ref.listen<HistoryRange?>(detailRangeProvider(serverId), (_, next) {
-      if (next != null && (_range != next || _custom != null)) {
-        unawaited(_selectRange(next));
-      }
+      if (next != null) unawaited(_selectRange(next));
     });
     ref.listen<int>(detailRangePickerRequestProvider(serverId), (prev, next) {
       if (prev != null && next != prev) {
@@ -402,7 +408,10 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
     // GPU + Storage & S.M.A.R.T., Network & TCP + Sensors (+ Detected Services),
     // Linked BMC + Proxmox Guests (PVE) + System & Hardware.
     final sensorsResult = !_cardsOff.contains(ServerDetailCards.sensor.name)
-        ? _buildSensorsWithServices(srv)
+        ? _buildSensorsWithServices(
+            srv,
+            withWebApps: style == StatusLayoutStyle.bento,
+          )
         : null;
     final inlinedWebApps = sensorsResult?.inlinedWebApps ?? false;
     final taggedCards = <({CrispSubsystemTab tab, Widget card})>[
@@ -498,7 +507,9 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
       crispBareSurface
           ? ColoredBox(
               color: Theme.of(context).colorScheme.surfaceContainerLowest,
-              child: body,
+              // Ink paints on the nearest Material: without this one, the
+              // host's, under this colour, where no press would show.
+              child: Material(type: MaterialType.transparency, child: body),
             )
           : body,
     );

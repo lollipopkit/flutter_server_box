@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:fl_lib/fl_lib.dart';
@@ -67,6 +68,35 @@ class ServerCardFocus extends StatelessWidget {
     // morphs into the detail page's exact head row (`icon + label` at `openHead`
     // height) while `_headline` grows beneath it — so the handover to
     // `ServerDetailPage` shifts by zero pixels.
+    final valueStyle = TextStyle(
+      fontSize: ServerCardSizes.big,
+      height: 1,
+      fontWeight: FontWeight.w600,
+      color: m.over ? StatePalette.warn : null,
+      fontFeatures: kTabularFigures,
+    );
+    final labelStyle = TextStyle(
+      fontSize: lerpDouble(11.5, 13, t),
+      fontWeight: FontWeight.w600,
+      color: Color.lerp(ChartPalette.accent, scheme.onSurface, t),
+    );
+    // Shared by natural width: two `Flexible`s at one flex each get half the
+    // row apiece, and a long figure was cut beside a short label with room to
+    // spare. Measured here rather than in a LayoutBuilder, which the card's
+    // intrinsic sizing (ShapeCross) cannot ask.
+    final scaler = MediaQuery.textScalerOf(context);
+    int flexOf(String text, TextStyle style, {double pad = 0}) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textScaler: scaler,
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout();
+      final width = painter.width + pad;
+      painter.dispose();
+      return math.max(1, width.ceil());
+    }
+
     final detailLead = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -81,34 +111,34 @@ class ServerCardFocus extends StatelessWidget {
           SizedBox(width: 9 * t),
         ],
         if (t < 1)
-          ClipRect(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              widthFactor: 1 - t,
-              child: Opacity(
-                opacity: 1 - t,
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: Text(
-                    m.value,
-                    style: TextStyle(
-                      fontSize: ServerCardSizes.big,
-                      height: 1,
-                      fontWeight: FontWeight.w600,
-                      color: m.over ? StatePalette.warn : null,
-                      fontFeatures: kTabularFigures,
+          Flexible(
+            flex: flexOf(m.value, valueStyle, pad: 6),
+            child: ClipRect(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                widthFactor: 1 - t,
+                child: Opacity(
+                  opacity: 1 - t,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Text(
+                      m.value,
+                      style: valueStyle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ),
               ),
             ),
           ),
-        Text(
-          m.label,
-          style: TextStyle(
-            fontSize: lerpDouble(11.5, 13, t),
-            fontWeight: FontWeight.w600,
-            color: Color.lerp(ChartPalette.accent, scheme.onSurface, t),
+        Flexible(
+          flex: flexOf(m.label, labelStyle),
+          child: Text(
+            m.label,
+            style: labelStyle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ),
       ],
@@ -124,45 +154,51 @@ class ServerCardFocus extends StatelessWidget {
                 ? 0
                 : lerpDouble(ServerCardSizes.big, ServerCardSizes.openHead, t)!,
           ),
-          child: Row(
-            children: [
-              Flexible(
-                flex: 0,
-                child: others.isNotEmpty
-                    ? ServerCardSwitch(
-                        lead: detailLead,
-                        others: others,
-                        title: name,
-                        moving: t > 0,
-                        selected: selected,
-                        onTap: onTap,
-                        onPromote: onPromote,
-                        glyph: 1 - t,
-                      )
-                    : detailLead,
-              ),
-              const SizedBox(width: 7),
-              if (t < 1 && m.note.isNotEmpty)
-                Expanded(
-                  child: Opacity(
-                    opacity: 1 - t,
-                    child: Text(
-                      m.note,
-                      textAlign: TextAlign.end,
-                      style: TextStyle(
-                        fontSize: 11,
-                        height: 1.2,
-                        color: scheme.outline,
-                        fontFeatures: kTabularFigures,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+          child: LayoutBuilder(
+            builder: (_, cons) => Row(
+              children: [
+                // Its natural width, short of the gap after it: the lead
+                // ellipsizes before the row overflows.
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: math.max(0, cons.maxWidth - 7),
                   ),
-                )
-              else
-                const Spacer(),
-            ],
+                  child: others.isNotEmpty
+                      ? ServerCardSwitch(
+                          lead: detailLead,
+                          others: others,
+                          title: name,
+                          moving: t > 0,
+                          selected: selected,
+                          onTap: onTap,
+                          onPromote: onPromote,
+                          glyph: 1 - t,
+                        )
+                      : detailLead,
+                ),
+                const SizedBox(width: 7),
+                if (t < 1 && m.note.isNotEmpty)
+                  Expanded(
+                    child: Opacity(
+                      opacity: 1 - t,
+                      child: Text(
+                        m.note,
+                        textAlign: TextAlign.end,
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.2,
+                          color: scheme.outline,
+                          fontFeatures: kTabularFigures,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
+                else
+                  const Spacer(),
+              ],
+            ),
           ),
         ),
         if (t > 0) _headline(m, t),

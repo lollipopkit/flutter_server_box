@@ -7,6 +7,7 @@ extension _DetailHost on _ServerPageState {
       ServerCardItem(:final spi) => ServerDetailPage(
         args: SpiRequiredArgs(spi),
         bare: true,
+        barHostsControls: _detailBarHostsControls,
         chartAnchor: _elementFlight.detailBinding(item.cardKey),
         hideChart: _elementFlight.isFlying(item.cardKey),
       ),

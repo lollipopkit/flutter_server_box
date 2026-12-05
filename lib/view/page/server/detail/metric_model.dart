@@ -37,6 +37,40 @@ enum HistoryRange {
   /// The ones offered on the card itself. The rest are behind the picker,
   /// because a row of six chips is a row nobody reads.
   static const inline = [live, h1, h24];
+
+  /// Why this window cannot be read from [srv], or null when it can: one rule
+  /// for every control that offers a window and for the request itself.
+  HistoryRangeBlock? blockOn(ServerState srv, {DateTime? now}) {
+    final minutes = this.minutes;
+    if (minutes == null) return null;
+    if (!srv.capabilities.storedHistory) return HistoryRangeBlock.noStored;
+    final caps = srv.agentCapabilities;
+    // Beyond what the agent kept, rather than beyond what this app offers.
+    final earliest = caps?.historyFrom;
+    if (earliest != null &&
+        (now ?? DateTime.now())
+            .subtract(Duration(minutes: minutes))
+            .isBefore(earliest)) {
+      return HistoryRangeBlock.beyondRetention;
+    }
+    // A window past a week reaches the agent as `from`/`to`, and an agent
+    // that did not report its retention is one that predates both — it would
+    // clamp to a week and answer for a window nobody asked for.
+    if (minutes > 7 * 24 * 60 && caps?.retention == null) {
+      return HistoryRangeBlock.noStored;
+    }
+    return null;
+  }
+}
+
+enum HistoryRangeBlock {
+  noStored,
+  beyondRetention;
+
+  String get message => switch (this) {
+    noStored => l10n.historyNoStored,
+    beyondRetention => l10n.beyondRetention,
+  };
 }
 
 /// One figure beside a metric's headline, and what it is of.
@@ -461,6 +495,21 @@ const kHistoryRangePoints = 300;
 ///
 /// [deviceSeries] is the line per device the page draws for a metric, and
 /// null where the totals are what there is — see `_deviceSeries`.
+/// Whether the `2×2` matrix is offered. Asked of the rows alone, never of the
+/// window: a window without samples still draws the matrix, with its tiles
+/// saying what is missing, so the mode a control shows is the one on screen.
+bool detailCanMatrix(List<DetailMetric> views) => views.length >= 2;
+
+/// [detailCanMatrix] for a control that has no window at hand: which rows
+/// exist does not depend on the samples in it.
+bool serverDetailCanMatrix(ServerState srv) => detailCanMatrix(
+  serverDetailMetrics(
+    srv,
+    MetricWindow.of(const []),
+    deviceSeries: (_) => null,
+  ),
+);
+
 List<DetailMetric> serverDetailMetrics(
   ServerState srv,
   MetricWindow w, {

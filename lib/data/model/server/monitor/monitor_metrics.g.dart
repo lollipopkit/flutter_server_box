@@ -26,11 +26,9 @@ MonitorMetrics _$MonitorMetricsFromJson(
   tcpStates: (json['tcp_states'] as List<dynamic>?)
       ?.map((e) => e as List<dynamic>)
       .toList(),
-  ifaceAddrs:
-      (json['iface_addrs'] as List<dynamic>?)
-          ?.map((e) => (e as List<dynamic>).map((e) => e as String).toList())
-          .toList() ??
-      const [],
+  ifaceAddrs: (json['iface_addrs'] as List<dynamic>?)
+      ?.map((e) => (e as List<dynamic>).map((e) => e as String).toList())
+      .toList(),
   ifaceSpeeds: (json['iface_speeds'] as List<dynamic>?)
       ?.map((e) => e as List<dynamic>)
       .toList(),

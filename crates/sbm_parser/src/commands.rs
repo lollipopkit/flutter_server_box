@@ -104,7 +104,13 @@ pub const LINUX: &[CommandSpec] = &[
     },
     CommandSpec {
         key: CPU,
-        cmd: "cat /proc/stat | grep cpu; echo __SBM_PROCS__; ps -eo pid=,pcpu=,pmem=,args= --sort=-pcpu 2>/dev/null | head -n 6 || true",
+        // Each process's `utime + stime` and RSS out of `/proc/<pid>/stat`
+        // (`PID TICKS RSS_PAGES COMMAND`): `ps -o pcpu` is a lifetime average,
+        // and the current figure is two of these apart (`top_procs`). The
+        // command is cut at the *last* `) `, since it may hold either. Each
+        // file by `getline`: a process gone since the glob is skipped, where
+        // gawk stops at an input file it cannot open.
+        cmd: r#"cat /proc/stat | grep cpu; echo __SBM_PROCS__ $(getconf PAGESIZE 2>/dev/null); awk 'BEGIN{for(i=1;i<ARGC;i++){if((getline s < ARGV[i])>0){o=index(s,"("); r=s; sub(/.*\) /,"",r); split(r,f," "); print substr(s,1,index(s," ")-1), f[12]+f[13], f[22], substr(s,o+1,length(s)-length(r)-o-2)} close(ARGV[i])}}' /proc/[0-9]*/stat 2>/dev/null || true"#,
     },
     CommandSpec { key: UPTIME, cmd: "uptime" },
     CommandSpec {
@@ -188,7 +194,9 @@ pub const LINUX: &[CommandSpec] = &[
         // retain the same command ordering.
         cmd: ":",
     },
-    CommandSpec { key: SENSORS, cmd: "sensors" },
+    // Absent lm-sensors and a machine with no chips are routine, not a
+    // reading that failed: the thermal zones answer for those hosts.
+    CommandSpec { key: SENSORS, cmd: "sensors 2>/dev/null" },
     CommandSpec {
         key: DISK_SMART,
         // Most distros restrict raw ATA/NVMe ioctls to root, and this runs

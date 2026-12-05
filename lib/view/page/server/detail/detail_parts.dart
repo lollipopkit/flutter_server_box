@@ -19,6 +19,7 @@ import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/src/rust/api/parser.dart' show gpuPowerDrawWatts;
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/chart.dart';
 import 'package:server_box/view/page/server/detail/info_card.dart';
@@ -97,6 +98,11 @@ final class DetailRangeNotifier extends Notifier<HistoryRange?> {
   @override
   HistoryRange? build() => HistoryRange.live;
 
+  /// Picking the window already on still notifies: it is how a failed request
+  /// is asked again.
+  @override
+  bool updateShouldNotify(HistoryRange? previous, HistoryRange? next) => true;
+
   void select(HistoryRange? range) => state = range;
 }
 
@@ -118,9 +124,9 @@ final class DetailRangePickerRequestNotifier extends Notifier<int> {
   void request() => state = state + 1;
 }
 
-/// Single source of truth for whether the wide split-pane top bar hosts the
-/// `Focus | 2×2` and history-range pills, so [ServerDetailPage] never duplicates
-/// or omits them across window widths and text scales.
+/// Whether a window this wide has room in the split pane's top bar for the
+/// `Focus | 2×2` and range pills; asked by the tab once for both the bar and
+/// [ServerDetailPage.barHostsControls].
 bool serverDetailTopBarHasControls(BuildContext context) {
   final width = MediaQuery.sizeOf(context).width;
   final scale = (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
@@ -383,16 +389,7 @@ class BentoKpiStrip extends StatelessWidget {
                 }
               }
               if (g.power case final p?) {
-                // Only parse the live draw on the left of `/` (never the cap in
-                // `-- / 350.00 W` or `N/AW / 350W`).
-                final livePart = p.split('/').first;
-                final match = RegExp(
-                  r'([0-9]+(?:\.[0-9]+)?)',
-                ).firstMatch(livePart);
-                final w = match == null
-                    ? null
-                    : double.tryParse(match.group(1)!);
-                if (w != null && w.isFinite && w >= 0) {
+                if (gpuPowerDrawWatts(power: p) case final w?) {
                   wattsSum += w;
                   hasWatts = true;
                 }
@@ -1972,6 +1969,24 @@ class DetailSensorsGrid extends StatelessWidget {
   final StatusLayoutStyle style;
   final ValueChanged<SensorItem> onTapSensor;
 
+  /// Thermal zone types whose `sensors` chip goes by another name.
+  static const _zoneChips = {'x86_pkg_temp': 'coretemp'};
+
+  /// The thermal zones [sensors] does not already report: a zone is the same
+  /// probe as the `sensors` chip named after it (`acpitz` / `acpitz-acpi-0`,
+  /// `cpu_thermal` / `cpu_thermal-virtual-0`) or listed in [_zoneChips].
+  static Map<String, double> unmatchedTemps(
+    Map<String, double> temps,
+    List<SensorItem> sensors,
+  ) => {
+    for (final e in temps.entries)
+      if (!sensors.any((s) {
+        final chip = _zoneChips[e.key] ?? e.key;
+        return s.device == chip || s.device.startsWith('$chip-');
+      }))
+        e.key: e.value,
+  };
+
   @override
   Widget build(BuildContext context) {
     final items = <({String name, String value, double? temp, SensorItem? raw})>[
@@ -1982,14 +1997,13 @@ class DetailSensorsGrid extends StatelessWidget {
           temp: _firstTemp(s.summary),
           raw: s,
         ),
-      if (sensors.isEmpty)
-        for (final e in temps.entries)
-          (
-            name: e.key,
-            value: ReadingFmt.temp(e.value),
-            temp: e.value,
-            raw: null,
-          ),
+      for (final e in unmatchedTemps(temps, sensors).entries)
+        (
+          name: e.key,
+          value: ReadingFmt.temp(e.value),
+          temp: e.value,
+          raw: null,
+        ),
     ];
     if (items.isEmpty) return UIs.placeholder;
 
@@ -2654,8 +2668,14 @@ class DetailTcpPillBar extends StatelessWidget {
     'CLOSING',
   ];
 
+  /// Whether there is anything to draw: socket states, a connection count, or
+  /// failed attempts, any one of which can be reported without the others.
+  static bool hasData(Conn tcp, List<({String state, int count})> tcpStates) =>
+      tcpStates.any((e) => e.count > 0) || tcp.maxConn > 0 || tcp.fail > 0;
+
   @override
   Widget build(BuildContext context) {
+    if (!hasData(tcp, tcpStates)) return UIs.placeholder;
     final byState = {for (final e in tcpStates) e.state: e.count};
     final activeStates = <({String state, int count})>[
       for (final key in _canonicalOrder)
@@ -2663,9 +2683,6 @@ class DetailTcpPillBar extends StatelessWidget {
       for (final entry in tcpStates)
         if (entry.count > 0 && !_canonicalOrder.contains(entry.state)) entry,
     ];
-    if (activeStates.isEmpty && tcp.maxConn <= 0) {
-      return UIs.placeholder;
-    }
     final scheme = Theme.of(context).colorScheme;
     final isCrisp = style == StatusLayoutStyle.crisp;
 
@@ -2985,11 +3002,16 @@ class DetailFocusBreakdownBar extends StatelessWidget {
         final sys = _pct(status.cpu.sys) ?? 0.0;
         final io = _pct(status.cpu.iowait) ?? 0.0;
         final busy = used ?? (user + sys + io).clamp(0.0, 100.0);
+        // Busy time none of the three name (nice, irq, softirq): counted by
+        // `usedPercent`, so it is busy here too rather than idle.
+        final other = (busy - user - sys - io).clamp(0.0, 100.0);
         final idle = (100.0 - busy).clamp(0.0, 100.0);
         segs.addAll([
           (label: 'User ${ReadingFmt.pct(user)}', ratio: user / 100, color: ChartPalette.accent),
           (label: 'Sys ${ReadingFmt.pct(sys)}', ratio: sys / 100, color: ChartPalette.lines[1]),
           (label: 'I/O ${ReadingFmt.pct(io)}', ratio: io / 100, color: ChartPalette.lines[2]),
+          if (other >= 0.5)
+            (label: '+ ${ReadingFmt.pct(other)}', ratio: other / 100, color: ChartPalette.lines[3]),
           (label: 'Idle ${ReadingFmt.pct(idle)}', ratio: idle / 100, color: Colors.transparent),
         ]);
       } else if (used != null) {
@@ -3009,7 +3031,7 @@ class DetailFocusBreakdownBar extends StatelessWidget {
         (label: '${l10n.used} ${(used * 1024).bytes2Str}', ratio: used / mem.total, color: ChartPalette.accent),
         if (cache > 0)
           (label: '${l10n.virtHwCache} ${(cache * 1024).bytes2Str}', ratio: cache / mem.total, color: ChartPalette.lines[1]),
-        (label: 'Avail ${(avail * 1024).bytes2Str}', ratio: freeShare / mem.total, color: Colors.transparent),
+        (label: 'Free ${(freeShare * 1024).bytes2Str}', ratio: freeShare / mem.total, color: Colors.transparent),
       ]);
     } else if (focus.kind == ServerMetricKind.swap && status.swap.total > 0) {
       final swap = status.swap;
@@ -3147,7 +3169,7 @@ class DetailFocusBreakdownBar extends StatelessWidget {
 }
 
 /// Compact 4-column top CPU processes table (`PID | COMMAND | CPU | MEM`)
-/// rendered under the CPU Cores heatmap when live process telemetry is present.
+/// shown whenever live process telemetry is present.
 class DetailTopProcsTable extends StatelessWidget {
   const DetailTopProcsTable({super.key, required this.procs, this.onOpen});
 

@@ -335,9 +335,11 @@ void _applyMore(ServerStatus ss, MonitorMetrics m) {
   // no addresses look exactly alike here, and one of them is a reason to keep
   // what the last extended cycle reported.
   if (m.ips.isNotEmpty) ss.ips = m.ips;
-  if (m.ifaceAddrs.isNotEmpty) {
+  // The agent carries addresses forward between extended cycles itself, so an
+  // empty list here is a machine that has none.
+  if (m.ifaceAddrs case final addrs?) {
     ss.ifaceAddrs = {
-      for (final pair in m.ifaceAddrs)
+      for (final pair in addrs)
         if (pair.length >= 2 && pair[0].isNotEmpty && pair[1].isNotEmpty)
           pair[0]: pair[1],
     };

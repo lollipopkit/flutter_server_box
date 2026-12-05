@@ -130,7 +130,7 @@ class ServerCardLine extends StatelessWidget {
             .firstWhereOrNull((m) => m.kind == ServerMetricKind.netSpeed)
             ?.value ??
         '';
-    final subMeta = _bentoRowSubtitle(readings);
+    final subMeta = _rowSubtitle(readings, isCrisp: isCrisp);
 
     return ConstrainedBox(
       constraints: BoxConstraints(
@@ -179,7 +179,7 @@ class ServerCardLine extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        if (!isCrisp && subMeta != null)
+                        if (subMeta != null)
                           Text(
                             subMeta,
                             style: TextStyle(
@@ -319,6 +319,14 @@ class ServerCardLine extends StatelessWidget {
     final cpu = _metricOf(readings, ServerMetricKind.cpu);
     final mem = _metricOf(readings, ServerMetricKind.mem);
     final disk = _metricOf(readings, ServerMetricKind.disk);
+    final custom = srv.conn == ServerConn.finished && stale == null
+        ? srv.cardTopRight
+        : null;
+    final line = custom == null
+        ? word
+        : word.isEmpty
+        ? custom
+        : '$custom · $word';
 
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: ServerCardSizes.rowNarrow),
@@ -359,12 +367,14 @@ class ServerCardLine extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (word.isNotEmpty) ...[
+                if (line.isNotEmpty) ...[
                   const SizedBox(width: 7),
                   ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 88),
+                    constraints: BoxConstraints(
+                      maxWidth: custom == null ? 88 : 160,
+                    ),
                     child: Text(
-                      word,
+                      line,
                       textAlign: TextAlign.end,
                       style: TextStyle(
                         fontSize: 11,
@@ -581,12 +591,21 @@ class ServerCardLine extends StatelessWidget {
     ServerMetricKind kind,
   ) => readings?.all.firstWhereOrNull((m) => m.kind == kind);
 
-  String? _bentoRowSubtitle(ServerCardReadings? readings) {
-    final tempVal = readings?.all
-        .firstWhereOrNull((m) => m.kind == ServerMetricKind.temp)
-        ?.value;
-    final cores = srv.status.cpu.coresCount;
+  /// Under the name: the user's own `server_card_top_right` output first, in
+  /// both styles; Bento adds temperature and cores after it.
+  String? _rowSubtitle(ServerCardReadings? readings, {required bool isCrisp}) {
+    // As the narrow row: a stale server's last output is not shown as now.
+    final custom = srv.conn == ServerConn.finished && stale == null
+        ? srv.cardTopRight
+        : null;
+    final tempVal = isCrisp
+        ? null
+        : readings?.all
+              .firstWhereOrNull((m) => m.kind == ServerMetricKind.temp)
+              ?.value;
+    final cores = isCrisp ? 0 : srv.status.cpu.coresCount;
     final parts = <String>[
+      ?custom,
       ?tempVal,
       if (cores > 0) '${cores}c',
     ];

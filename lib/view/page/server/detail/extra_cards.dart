@@ -151,7 +151,7 @@ extension on _ServerDetailPageState {
 
     // Only SMART present (e.g. hosts without df output or SMART-only fixtures):
     // keep the dedicated Disk Health card with its verdict & sorted rows.
-    if (flat.isEmpty && smarts.isNotEmpty) {
+    if (flat.isEmpty && smarts.isNotEmpty && blocks.isEmpty) {
       return _buildDiskSmart(srv);
     }
 
@@ -389,7 +389,7 @@ extension on _ServerDetailPageState {
           ),
       ],
       extra: [
-        if (ss.tcpStates.isNotEmpty || ss.tcp.maxConn > 0)
+        if (DetailTcpPillBar.hasData(ss.tcp, ss.tcpStates))
           DetailTcpPillBar(
             tcp: ss.tcp,
             tcpStates: ss.tcpStates,
@@ -752,9 +752,13 @@ extension on _ServerDetailPageState {
 
   /// What `sensors` (and thermal probes) report, rendered as a multi-column
   /// thermal & fan grid in both Bento and Crisp styles.
+  ///
+  /// [withWebApps] puts the detected web apps in this card too; Crisp keeps
+  /// them in a card of their own, under its Network filter.
   ({Widget card, bool inlinedWebApps})? _buildSensorsWithServices(
-    ServerState srv,
-  ) {
+    ServerState srv, {
+    required bool withWebApps,
+  }) {
     final ss = srv.status;
     final hasSensors = ss.sensors.isNotEmpty;
     final hasTemps = ss.temps.devices.isNotEmpty;
@@ -773,8 +777,15 @@ extension on _ServerDetailPageState {
       return null;
     }
 
-    final count = hasSensors ? ss.sensors.length : ss.temps.devices.length;
-    final webAppState = !_cardsOff.contains(ServerDetailCards.webApps.name)
+    final temps = {for (final d in ss.temps.devices) d: ?ss.temps.get(d)};
+    final count =
+        ss.sensors.length +
+        DetailSensorsGrid.unmatchedTemps(temps, ss.sensors).length;
+    // The thermal zones still report when `sensors` failed; what it said is
+    // shown with them rather than lost.
+    final sensorsErr = hasSensors ? null : ss.sectionErrs['sensors'];
+    final webAppState =
+        withWebApps && !_cardsOff.contains(ServerDetailCards.webApps.name)
         ? ref.watch(webAppsProvider(srv.spi.id))
         : null;
     final apps = webAppState?.error == null ? webAppState?.apps : null;
@@ -791,13 +802,24 @@ extension on _ServerDetailPageState {
         meta: '$count probes',
         extra: [
           DetailSensorsGrid(
-            temps: {
-              for (final d in ss.temps.devices) d: ?ss.temps.get(d),
-            },
+            temps: temps,
             sensors: ss.sensors,
             style: _layoutStyle,
             onTapSensor: _onTapSensorItem,
           ),
+          if (sensorsErr != null)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                isCrisp ? 4 : 17,
+                6,
+                isCrisp ? 4 : 17,
+                4,
+              ),
+              child: SelectableText(
+                'sensors · ${l10n.unavailable}\n$sensorsErr',
+                style: UIs.text12Grey.copyWith(fontFamily: 'monospace'),
+              ),
+            ),
           if (inlineApps)
             Padding(
               padding: EdgeInsets.fromLTRB(

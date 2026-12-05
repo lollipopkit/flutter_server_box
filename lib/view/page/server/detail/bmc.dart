@@ -23,8 +23,10 @@ extension on _ServerDetailPageState {
           t.name.toLowerCase().contains('inlet') ||
           t.name.toLowerCase().contains('ambient'),
     );
-    final summarySensorName = wattsVal != null && wattsVal.isFinite
-        ? (inletTemp?.name ?? sensors.fans.firstOrNull?.name)
+    // The one reading the power line shows, skipped below by identity: two
+    // sensors can share a name and only this one is said already.
+    final summarySensor = wattsVal != null && wattsVal.isFinite
+        ? (inletTemp ?? sensors.fans.firstOrNull)
         : null;
 
     if (system != null) {
@@ -51,7 +53,7 @@ extension on _ServerDetailPageState {
     }
 
     for (final reading in [...sensors.temperatures, ...sensors.fans]) {
-      if (reading.name == summarySensorName) continue;
+      if (identical(reading, summarySensor)) continue;
       rows.add(
         ServerDetailReadoutRow(
           k: reading.name,
@@ -143,11 +145,8 @@ extension on _ServerDetailPageState {
                     child: Text(
                       [
                         '${wattsVal.toStringAsFixed(0)} W',
-                        if (inletTemp != null)
-                          '${inletTemp.name} ${formatBmcReading(inletTemp)}'
-                        else
-                          for (final fan in sensors.fans.take(1))
-                            '${fan.name} ${formatBmcReading(fan)}',
+                        if (summarySensor != null)
+                          '${summarySensor.name} ${formatBmcReading(summarySensor)}',
                       ].join(' · '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

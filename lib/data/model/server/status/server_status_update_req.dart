@@ -66,16 +66,7 @@ Future<ServerStatus> getStatus(ServerStatusUpdateReq req) async {
   _apply(ss, 'net', () => _applyNet(ss, status, time));
   _apply(ss, 'temps', () => _applyTemps(ss, status));
   _apply(ss, 'conn', () => _applyConn(ss, status));
-  _apply(
-    ss,
-    'more',
-    () => _applyMore(
-      ss,
-      status,
-      hasLinkSpeeds:
-          req.parsedOutput['net']?.contains('__SBM_LINK_SPEED__') ?? false,
-    ),
-  );
+  _apply(ss, 'more', () => _applyMore(ss, status));
   _apply(ss, 'diskio', () => _applyDiskIO(ss, status, req.system, time));
   _apply(ss, 'battery', () => _applyBatteries(ss, status));
   _apply(ss, 'sensors', () => _applySensors(ss, status));
@@ -259,6 +250,8 @@ ServerStatus _createWorkingStatus(ServerStatus source, SystemType system) {
   ..kernel = source.kernel
   ..arch = source.arch
   ..cpuFreqMhz = source.cpuFreqMhz
+  ..topProcs = source.topProcs
+  ..procSample = source.procSample
   ..ifaceAddrs = source.ifaceAddrs
   ..ifaceSpeeds = source.ifaceSpeeds;
 }
@@ -305,7 +298,22 @@ void _applyCpu(ServerStatus ss, ffi.StatusReport status, SystemType system) {
   if (status.cpuFreqMhz case final mhz? when mhz.isFinite && mhz > 0) {
     ss.cpuFreqMhz = mhz;
   }
-  if (status.topProcs.isNotEmpty) {
+  if (status.procSample case final cur?) {
+    // A figure is the difference between two polls: the first only records.
+    if (ss.procSample case final prev?) {
+      final top = ffi.topProcsBetween(prev: prev, cur: cur, mem: status.mem);
+      ss.topProcs = [
+        for (final p in top)
+          TopProcessEntry(
+            pid: p.pid,
+            command: p.command,
+            cpuPercent: p.cpuPercent,
+            memPercent: p.memPercent,
+          ),
+      ];
+    }
+    ss.procSample = cur;
+  } else if (status.topProcs.isNotEmpty) {
     ss.topProcs = [
       for (final p in status.topProcs)
         TopProcessEntry(
@@ -426,11 +434,7 @@ void _applyConn(ServerStatus ss, ffi.StatusReport status) {
   ss.tcp = Conn(maxConn: conn.maxConn, fail: conn.fail);
 }
 
-void _applyMore(
-  ServerStatus ss,
-  ffi.StatusReport status, {
-  bool hasLinkSpeeds = false,
-}) {
+void _applyMore(ServerStatus ss, ffi.StatusReport status) {
   final sys = status.sys;
   if (sys != null && sys.isNotEmpty) {
     ss.more[StatusCmdType.sys] = sys;
@@ -460,10 +464,10 @@ void _applyMore(
       for (final (iface, addr) in status.ifaceAddrs) iface: addr,
     };
   }
-  if (hasLinkSpeeds || status.ifaceSpeeds.isNotEmpty) {
-    ss.ifaceSpeeds = {
-      for (final (iface, mbps) in status.ifaceSpeeds) iface: mbps.toInt(),
-    };
+  // Null when the script ran no speed probe; an empty list is a machine
+  // whose links report none.
+  if (status.ifaceSpeeds case final speeds?) {
+    ss.ifaceSpeeds = {for (final (iface, mbps) in speeds) iface: mbps.toInt()};
   }
   if (status.loadAvg case final load? when load.length == 3) {
     ss.loadAvg = load.toList(growable: false);

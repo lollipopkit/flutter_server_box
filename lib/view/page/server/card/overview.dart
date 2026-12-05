@@ -87,8 +87,10 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
           builder: (context, cons) {
             final narrow = cons.maxWidth < _kCompactOverviewWidth;
             final showEventText = cons.maxWidth >= _kShowEventTextWidth;
-            final overHidden = !showEventText && !narrow && totals.over != null;
-            final canExpand = events.isNotEmpty || overHidden;
+            // The pill can cut the alert short at any width, so an active one
+            // is always in the drawer too, with room of its own.
+            final overInDrawer = totals.over != null;
+            final canExpand = events.isNotEmpty || overInDrawer;
             final onlinePill = _bentoOnlinePill(
               scheme,
               totals,
@@ -165,7 +167,7 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
                       context,
                       totals: totals,
                       events: events,
-                      includeOverRow: overHidden,
+                      includeOverRow: overInDrawer,
                     ),
                   ),
               ],
@@ -322,8 +324,8 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
         builder: (context, cons) {
           final narrow = cons.maxWidth < _kCompactOverviewWidth;
           final showEventText = cons.maxWidth >= _kShowEventTextWidth;
-          final overHidden = !showEventText && !narrow && totals.over != null;
-          final hasEvents = events.isNotEmpty || overHidden;
+          final overInDrawer = totals.over != null;
+          final hasEvents = events.isNotEmpty || overInDrawer;
 
           final statRow = Row(
             mainAxisSize: MainAxisSize.min,
@@ -508,7 +510,7 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
                       context,
                       totals: totals,
                       events: events,
-                      includeOverRow: overHidden,
+                      includeOverRow: overInDrawer,
                     ),
                   ),
                 ),
@@ -606,70 +608,86 @@ class _BentoMeterItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final pct = (share.pct ?? 0) / 100;
-    final valueText = ReadingFmt.pct(share.pct);
+    final label = Text(
+      share.short,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 10,
+        height: 1,
+        fontWeight: FontWeight.w600,
+        color: scheme.outline,
+      ),
+    );
+    final valueStyle = TextStyle(
+      fontSize: compact ? 11.5 : 12,
+      height: 1,
+      fontWeight: FontWeight.w600,
+      fontFeatures: kTabularFigures,
+      color: share.over ? StatePalette.warn : null,
+    );
+    final value = Text(
+      ReadingFmt.pct(share.pct),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: valueStyle,
+    );
 
-    if (compact) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+    return LayoutBuilder(
+      builder: (context, cons) {
+        final scaler = MediaQuery.textScalerOf(context);
+        double widthOf(Text t) {
+          final painter = TextPainter(
+            text: TextSpan(text: t.data, style: t.style),
+            textScaler: scaler,
+            textDirection: TextDirection.ltr,
+            maxLines: 1,
+          )..layout();
+          final width = painter.width;
+          painter.dispose();
+          return width;
+        }
+        final words = widthOf(label) + widthOf(value);
+
+        // Label, bar and value on one line while the bar keeps some length.
+        if (!compact && words + 14 + 24 <= cons.maxWidth) {
+          return Row(
             children: [
-              Text(
-                share.short,
-                style: TextStyle(
-                  fontSize: 10,
-                  height: 1,
-                  fontWeight: FontWeight.w600,
-                  color: scheme.outline,
-                ),
+              label,
+              const SizedBox(width: 7),
+              Expanded(
+                child: MiniProgressBar(value: pct, height: 4, over: share.over),
               ),
-              const Spacer(),
-              Text(
-                valueText,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  height: 1,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: kTabularFigures,
-                  color: share.over ? StatePalette.warn : null,
-                ),
-              ),
+              const SizedBox(width: 7),
+              value,
             ],
-          ),
-          const SizedBox(height: 4),
-          MiniProgressBar(value: pct, height: 3.5, over: share.over),
-        ],
-      );
-    }
-
-    return Row(
-      children: [
-        Text(
-          share.short,
-          style: TextStyle(
-            fontSize: 10,
-            height: 1,
-            fontWeight: FontWeight.w600,
-            color: scheme.outline,
-          ),
-        ),
-        const SizedBox(width: 7),
-        Expanded(
-          child: MiniProgressBar(value: pct, height: 4, over: share.over),
-        ),
-        const SizedBox(width: 7),
-        Text(
-          valueText,
-          style: TextStyle(
-            fontSize: 12,
-            height: 1,
-            fontWeight: FontWeight.w600,
-            fontFeatures: kTabularFigures,
-            color: share.over ? StatePalette.warn : null,
-          ),
-        ),
-      ],
+          );
+        }
+        // Label and value over the bar, or one over the other when the two
+        // do not fit side by side.
+        final besides = words + 4 <= cons.maxWidth;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (besides)
+              Row(
+                children: [
+                  Expanded(child: label),
+                  const SizedBox(width: 4),
+                  value,
+                ],
+              )
+            else ...[
+              label,
+              const SizedBox(height: 3),
+              value,
+            ],
+            const SizedBox(height: 4),
+            MiniProgressBar(value: pct, height: 3.5, over: share.over),
+          ],
+        );
+      },
     );
   }
 }

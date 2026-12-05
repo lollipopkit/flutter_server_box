@@ -15,6 +15,7 @@ import 'package:server_box/data/model/server/status/status_history.dart';
 import 'package:server_box/data/model/server/status/swap_area.dart';
 import 'package:server_box/data/model/server/status/temp.dart';
 import 'package:server_box/data/model/server/system.dart';
+import 'package:server_box/src/rust/api/parser.dart' show ProcSample;
 
 class ServerStatus {
   Cpus cpu;
@@ -92,6 +93,10 @@ class ServerStatus {
 
   /// Top CPU-consuming processes (up to 5).
   List<TopProcessEntry> topProcs = const [];
+
+  /// Linux over SSH: the last poll's process CPU times, which [topProcs] is
+  /// worked out against on the next.
+  ProcSample? procSample;
 
   /// TCP socket counts grouped by state (`ESTAB`, `LISTEN`, `TIME_WAIT`, ...).
   List<({String state, int count})> tcpStates = const [];

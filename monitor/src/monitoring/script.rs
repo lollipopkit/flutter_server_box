@@ -32,23 +32,23 @@ pub(super) fn build_status_script(system: SystemType) -> String {
 
 /// Manifest commands the monitor still needs from the shared script.
 ///
-/// Core status is sampled by `sbm_native`, and NVIDIA has its own targeted
-/// invocation above. Keeping every other manifest key disabled prevents an
-/// extended cycle from collecting CPU/memory/disk/network a second time and,
+/// Core status is sampled by `sbm_native` (addresses, `IP`, are not), and
+/// NVIDIA has its own targeted invocation above. Keeping every other manifest
+/// key disabled prevents an extended cycle from collecting CPU/memory/disk/network a second time and,
 /// on Windows, avoids the two one-second WMI samples for net and disk I/O.
 /// Custom commands are not manifest entries; `SbStatus` continues to read and
 /// run their directory even when every ordinary command in that function is
 /// disabled.
 pub(super) fn monitor_script_command_needed(system: SystemType, key: &str) -> bool {
-    use sbm_parser::commands::{AMD, BATTERY, CONN, DISK_SMART, SENSORS};
+    use sbm_parser::commands::{AMD, BATTERY, CONN, DISK_SMART, IP, SENSORS};
 
     if !native_status_available(system) {
         return true;
     }
     match system {
-        SystemType::Linux => matches!(key, AMD | BATTERY | DISK_SMART | SENSORS),
-        SystemType::Bsd => matches!(key, DISK_SMART),
-        SystemType::Windows => matches!(key, AMD | BATTERY | CONN | DISK_SMART | SENSORS),
+        SystemType::Linux => matches!(key, AMD | BATTERY | DISK_SMART | IP | SENSORS),
+        SystemType::Bsd => matches!(key, DISK_SMART | IP),
+        SystemType::Windows => matches!(key, AMD | BATTERY | CONN | DISK_SMART | IP | SENSORS),
     }
 }
 

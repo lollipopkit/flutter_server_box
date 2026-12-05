@@ -6,6 +6,9 @@
 //! `batteries`/`sensors`/`nvidia`/`amd`/`disk_smart` are intentionally left
 //! empty — those stay on the shared script path.
 //!
+//! TODO: `iface_speeds` — link speeds are Linux sysfs only, here and over SSH
+//! alike; macOS (`ifconfig` media) and Windows (`Get-NetAdapter`) have them.
+//!
 //! Real values probed on this machine (macOS/Tahoe) confirm `Disk::name()`
 //! returns a volume label ("Macintosh HD"), not a `/dev/...` device path —
 //! unlike Linux/BSD's `df`-derived `Disk.path`; the device is in `name`
@@ -180,6 +183,7 @@ pub fn sample(state: &mut State) -> ServerStatus {
         state.cpu_count_hint = current_cpu_count;
     }
     state.system.refresh_cpu_usage();
+    state.system.refresh_cpu_frequency();
     state.system.refresh_memory();
     if let Some(disks) = &mut state.disks {
         disks.refresh(true);
@@ -308,8 +312,7 @@ pub fn sample(state: &mut State) -> ServerStatus {
             && load.one >= 0.0
             && load.five >= 0.0
             && load.fifteen >= 0.0;
-        (valid && (load.one > 0.0 || load.five > 0.0 || load.fifteen > 0.0))
-            .then_some([load.one, load.five, load.fifteen])
+        valid.then_some([load.one, load.five, load.fifteen])
     });
     let mut iface_addrs = Vec::new();
     for (name, data) in state.networks.iter().flat_map(|n| n.iter()) {
@@ -344,7 +347,7 @@ pub fn sample(state: &mut State) -> ServerStatus {
         host: System::host_name().ok(),
         sys: System::long_os_version().or_else(|_| System::os_version()).ok(),
         kernel: System::kernel_version().ok(),
-        arch: Some(std::env::consts::ARCH.to_string()),
+        arch: Some(System::cpu_arch()),
         ..ServerStatus::default()
     }
 }

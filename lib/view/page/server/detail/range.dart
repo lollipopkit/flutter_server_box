@@ -144,7 +144,6 @@ extension on _ServerDetailPageState {
     required bool wide,
     StatusLayoutStyle style = StatusLayoutStyle.bento,
   }) {
-    final stored = srv.capabilities.storedHistory;
     final scheme = Theme.of(context).colorScheme;
     final isCrisp = style == StatusLayoutStyle.crisp;
     final hairline = scheme.outlineVariant.withValues(alpha: 0.48);
@@ -165,7 +164,8 @@ extension on _ServerDetailPageState {
 
     Widget chip(HistoryRange range) {
       final on = range == selected;
-      final enabled = stored || range == HistoryRange.live;
+      final block = range.blockOn(srv);
+      final enabled = block == null;
       final body = Material(
         color: on
             ? (isCrisp
@@ -175,9 +175,10 @@ extension on _ServerDetailPageState {
         shape: shape,
         child: InkWell(
           customBorder: shape,
-          onTap: enabled
-              ? () => _selectRange(range)
-              : () => Toast.show(l10n.historyNoStored),
+          onTap: switch (block) {
+            null => () => _selectRange(range),
+            final block => () => Toast.show(block.message),
+          },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
             child: Text(
@@ -288,7 +289,6 @@ extension on _ServerDetailPageState {
   Future<void> _showRangePicker(ServerState srv) async {
     final stored = srv.capabilities.storedHistory;
     final caps = srv.agentCapabilities;
-    final earliest = caps?.historyFrom;
     final scheme = Theme.of(context).colorScheme;
 
     // What the fields start at: the window on screen, or the last day.
@@ -305,42 +305,29 @@ extension on _ServerDetailPageState {
             children: [
               for (final range in HistoryRange.values)
                 () {
-                  // Beyond what the agent kept, rather than beyond what this
-                  // app offers: the row stays, greyed, with the reason — a
-                  // window that is simply missing reads as a window this app
+                  // A window out of reach stays, greyed, with the reason — a
+                  // window that is simply missing reads as one this app
                   // decided you could not have.
-                  final minutes = range.minutes;
-                  final beyond =
-                      minutes != null &&
-                      earliest != null &&
-                      now.subtract(Duration(minutes: minutes)).isBefore(earliest);
-                  // A window past a week reaches the agent as `from`/`to`, and
-                  // an agent that did not report its retention is one that
-                  // predates both — it would clamp to a week and answer for a
-                  // window nobody asked for.
-                  final unaskable =
-                      minutes != null && minutes > 7 * 24 * 60 && caps?.retention == null;
-                  final offerable =
-                      (stored || range == HistoryRange.live) &&
-                      !beyond &&
-                      !unaskable;
+                  final block = range.blockOn(srv, now: now);
                   return ListTile(
-                    enabled: offerable,
+                    enabled: block == null,
                     selected: _custom == null && range == _range,
                     title: Text(range.label),
-                    subtitle: beyond
-                        ? Text(l10n.beyondRetention, style: UIs.text12Grey)
+                    subtitle: block == HistoryRangeBlock.beyondRetention
+                        ? Text(
+                            HistoryRangeBlock.beyondRetention.message,
+                            style: UIs.text12Grey,
+                          )
                         : null,
                     trailing: _custom == null && range == _range
                         ? Icon(Icons.check, color: scheme.primary)
                         : null,
-                    onTap: offerable
-                        ? () => Navigator.of(
-                            ctx,
-                          ).pop((preset: range, custom: false))
-                        : () => Toast.show(
-                            beyond ? l10n.beyondRetention : l10n.historyNoStored,
-                          ),
+                    onTap: switch (block) {
+                      null => () => Navigator.of(
+                        ctx,
+                      ).pop((preset: range, custom: false)),
+                      final block => () => Toast.show(block.message),
+                    },
                   );
                 }(),
               // Only for an agent that reported its retention, which is also
@@ -511,6 +498,12 @@ extension on _ServerDetailPageState {
   Future<void> _selectRange(HistoryRange range) async {
     if (!mounted) return;
     final serverId = widget.args.spi.id;
+    if (range.blockOn(ref.read(serverProvider(serverId))) case final block?) {
+      Toast.show(block.message);
+      // A window restored from before, or asked for by a control that went
+      // stale, falls back to the one every server has.
+      return _selectRange(HistoryRange.live);
+    }
     if (ref.read(detailRangeProvider(serverId)) != range) {
       ref.read(detailRangeProvider(serverId).notifier).select(range);
     }

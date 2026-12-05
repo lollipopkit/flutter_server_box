@@ -247,7 +247,7 @@ class ServerCard extends StatelessWidget {
       return switch (layoutStyle) {
         StatusLayoutStyle.bento =>
           isMobile ? ServerCardSizes.tileTouch : ServerCardSizes.tile,
-        StatusLayoutStyle.crisp => ServerCardSizes.tileCrisp,
+        StatusLayoutStyle.crisp => ServerCardSizes.tileCrispFor(scale),
       };
     }
     final innerWidth = pageWidth > 0
@@ -610,6 +610,22 @@ class ServerCard extends StatelessWidget {
       if (picked.length >= 3) break;
       if (m.kind == focusKind) continue;
       if (picked.every((e) => e.kind != m.kind)) picked.add(m);
+    }
+    // The title's dot turns amber for any reading over its line: one neither
+    // the focus nor the footer shows takes the footer's last slot, so the
+    // resting card names what the dot is about.
+    if (focusKind == null ||
+        !readings.all.any((m) => m.kind == focusKind && m.over)) {
+      final hidden = readings.all.firstWhereOrNull(
+        (m) =>
+            m.over &&
+            m.kind != focusKind &&
+            picked.every((e) => e.kind != m.kind),
+      );
+      if (hidden != null && !picked.any((e) => e.over)) {
+        if (picked.length >= 3) picked.removeLast();
+        picked.add(hidden);
+      }
     }
     return picked;
   }

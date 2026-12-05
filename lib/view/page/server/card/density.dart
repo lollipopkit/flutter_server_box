@@ -98,6 +98,7 @@ enum ServerListDensity {
     required bool grouped,
     required Size viewport,
     required double textScale,
+    double rowsHeader = 0,
   }) {
     final width = math.max(
       0.0,
@@ -114,7 +115,7 @@ enum ServerListDensity {
         : ServerCardSizes.row;
 
     var yCards = 0.0;
-    var yRows = 0.0;
+    var yRows = rowsHeader;
     var visibleCards = 0;
     var visibleRows = 0;
     var emittedGroup = 0;
@@ -175,6 +176,7 @@ enum ServerListDensity {
     required Size viewport,
     required double textScale,
     required bool allowGrid,
+    double rowsHeader = 0,
   }) {
     if (count <= 1) return cards;
     final m = _measure(
@@ -182,6 +184,7 @@ enum ServerListDensity {
       grouped: grouped,
       viewport: viewport,
       textScale: textScale,
+      rowsHeader: rowsHeader,
     );
 
     if (_fitsRatio(m.visibleCards, count)) return cards;
@@ -224,6 +227,7 @@ enum ServerListDensity {
     double textScale = 1.0,
     bool Function(int monitorId)? uptimerHasBanner,
     double? Function(StatusCardItem item)? heightOf,
+    double rowsHeader = 0,
   }) => auto.resolveItems(
     items,
     groups: groups,
@@ -232,6 +236,7 @@ enum ServerListDensity {
     folded: folded,
     uptimerHasBanner: uptimerHasBanner,
     heightOf: heightOf,
+    rowsHeader: rowsHeader,
   );
 
   /// What the list actually draws for a homogeneous list of [count] servers.
@@ -266,6 +271,7 @@ enum ServerListDensity {
   /// When [heightOf] returns a non-null measured height for an item, that
   /// height is used directly (already reflecting current `textScale` and live
   /// card contents); otherwise falls back to [cardHeightOf] scaled for text.
+  /// [rowsHeader] is what the column headings above [rows] take of [viewport].
   ServerListDensity resolveItems(
     List<StatusCardItem> items, {
     List<List<StatusCardItem>>? groups,
@@ -274,6 +280,7 @@ enum ServerListDensity {
     required bool folded,
     bool Function(int monitorId)? uptimerHasBanner,
     double? Function(StatusCardItem item)? heightOf,
+    double rowsHeader = 0,
   }) {
     final allowGrid = textScale <= 1.25;
     if (this == auto) {
@@ -304,6 +311,7 @@ enum ServerListDensity {
         viewport: viewport,
         textScale: textScale,
         allowGrid: allowGrid,
+        rowsHeader: rowsHeader,
       );
     }
     if (this == grid && !allowGrid) return rows;

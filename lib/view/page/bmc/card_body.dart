@@ -57,8 +57,14 @@ final class BmcCardBody extends ConsumerWidget {
       return [if (supported.contains(PowerIntent.on_)) PowerIntent.on_];
     }
     if (s.powerState == PowerState.on_) {
+      // Restart resolves to `ForceRestart` where the BMC has no graceful one,
+      // and that stays behind the overflow with the other forced actions.
+      final restart = bmcPlan(
+        system: s.topology!.system!,
+        intent: PowerIntent.restart,
+      );
       return [
-        if (supported.contains(PowerIntent.restart)) PowerIntent.restart,
+        if (restart?.resetType == 'GracefulRestart') PowerIntent.restart,
         if (supported.contains(PowerIntent.gracefulShutdown))
           PowerIntent.gracefulShutdown,
       ];
@@ -664,12 +670,12 @@ final class BmcCardBody extends ConsumerWidget {
       verifyLive: () {
         final after = ref.read(bmcSummaryProvider(target.id));
         if (after.isPowering || after.failure != null) return false;
+        // A host that changed state while the sheet was open is not the one
+        // this was confirmed against.
+        if (after.powerState != live.powerState) return false;
         final afterSys = after.topology?.system;
         if (afterSys == null) return false;
-        final afterPlan = bmcPlan(system: afterSys, intent: intent);
-        return afterPlan != null &&
-            afterPlan.target == plan.target &&
-            afterPlan.resetType == plan.resetType;
+        return bmcPlan(system: afterSys, intent: intent) == plan;
       },
       run: () => ref.read(bmcSummaryProvider(target.id).notifier).power(intent),
     );

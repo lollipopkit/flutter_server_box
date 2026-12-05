@@ -394,9 +394,13 @@ pub fn parse_iface_addrs(raw: &str) -> Vec<(String, String)> {
 
 /// Interface → link speed in Mbps after [`LINK_SPEED_MARKER`].
 pub fn parse_iface_speeds(raw: &str) -> Vec<(String, u64)> {
-    let Some((_, tail)) = raw.split_once(LINK_SPEED_MARKER) else {
-        return Vec::new();
-    };
+    iface_speeds_reported(raw).unwrap_or_default()
+}
+
+/// [`parse_iface_speeds`], or `None` when the segment has no speed probe at
+/// all (a script predating it): no reading, as against no link with a speed.
+pub fn iface_speeds_reported(raw: &str) -> Option<Vec<(String, u64)>> {
+    let (_, tail) = raw.split_once(LINK_SPEED_MARKER)?;
     let mut map: BTreeMap<String, u64> = BTreeMap::new();
     for line in tail.lines() {
         let mut parts = line.split_whitespace();
@@ -411,7 +415,7 @@ pub fn parse_iface_speeds(raw: &str) -> Vec<(String, u64)> {
             map.insert(iface.to_string(), mbps);
         }
     }
-    map.into_iter().collect()
+    Some(map.into_iter().collect())
 }
 
 /// TCP socket state counts after [`TCP_STATES_MARKER`] (`ss -tanH` aggregated).
@@ -674,13 +678,14 @@ mod uptime_tests {
             (Some("6.8.0-51-generic".to_string()), Some("x86_64".to_string()))
         );
         let procs = parse_top_procs(
-            "cpu 1 2 3 4 5 6 7\n__SBM_PROCS__\n41822 412.0 28.4 python3 -m vllm.entrypoints.openai\n99999 0.5 0.1 ps -eo pid=,pcpu=,pmem=,args=\n902 1.2 0.2 server_box_monitor\n",
+            "cpu 1 2 3 4 5 6 7\n__SBM_PROCS__\n41822 412.0 28.4 python3\n99999 0.5 0.1 ps\n902 1.2 0.2 server_box_moni\n",
         );
         assert_eq!(procs.len(), 2);
         assert_eq!(procs[0].pid, 41822);
         assert_eq!(procs[0].cpu_percent, 412.0);
         assert_eq!(procs[0].mem_percent, 28.4);
-        assert_eq!(procs[1].command, "server_box_monitor");
+        assert_eq!(procs[0].command, "python3");
+        assert_eq!(procs[1].command, "server_box_moni");
 
         let addrs = parse_iface_addrs(
             "2: ens3f0np0    inet 10.24.0.12/24 brd 10.24.0.255 scope global ens3f0np0\n3: tailscale0   inet 100.88.14.9/32 scope global tailscale0\n",

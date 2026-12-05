@@ -71,7 +71,7 @@ extension on _ServerDetailPageState {
       deviceSeries: (kind) => _deviceSeries(srv, window, kind),
     );
     if (views.isEmpty) return UIs.placeholder;
-    final canMatrix = views.where((v) => v.hasChart).length >= 2;
+    final canMatrix = detailCanMatrix(views);
     final serverId = srv.spi.id;
 
     return Consumer(
@@ -143,7 +143,9 @@ extension on _ServerDetailPageState {
     final hasBreakdown = DetailBreakdownSection.hasData(srv.status);
 
     Widget? rightHeroCard() {
-      if (cores == null && !hasBreakdown) return null;
+      if (cores == null && !hasBreakdown && srv.status.topProcs.isEmpty) {
+        return null;
+      }
       final freqMhz = srv.status.cpuFreqMhz;
       final rightMeta = freqMhz != null && freqMhz.isFinite && freqMhz > 0
           ? (freqMhz >= 1000
@@ -215,24 +217,7 @@ extension on _ServerDetailPageState {
                     cores: cores,
                     style: StatusLayoutStyle.bento,
                   ),
-                  if (topProcs.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    DetailTopProcsTable(
-                      procs: topProcs,
-                      onOpen:
-                          ServerFuncBtn.process.availableOn(
-                            srv.spi,
-                            srv.agentAccess,
-                          )
-                          ? () => runServerFunc(
-                              ServerFuncBtn.process,
-                              srv.spi,
-                              context,
-                              ref,
-                            )
-                          : null,
-                    ),
-                  ] else if (views.length > 1) ...[
+                  if (topProcs.isEmpty && views.length > 1) ...[
                     const SizedBox(height: 12),
                     DetailHeroResourceTable(
                       metrics: views,
@@ -240,12 +225,19 @@ extension on _ServerDetailPageState {
                       onSelect: _selectMetric,
                     ),
                   ],
-                ] else if (hasBreakdown)
+                ],
+                if (topProcs.isNotEmpty) ...[
+                  if (cores != null) const SizedBox(height: 12),
+                  _topProcsTable(srv),
+                ],
+                if (cores == null && hasBreakdown) ...[
+                  if (topProcs.isNotEmpty) const SizedBox(height: 12),
                   DetailBreakdownSection(
                     status: srv.status,
                     style: StatusLayoutStyle.bento,
                     embedded: true,
                   ),
+                ],
               ],
             ),
           ),
@@ -302,10 +294,7 @@ extension on _ServerDetailPageState {
         const SizedBox(height: 11),
         if (wide && companion != null)
           () {
-            final minHeroH =
-                (widget.bare && serverDetailTopBarHasControls(context))
-                ? 324.0
-                : 356.0;
+            final minHeroH = widget.barHostsControls ? 324.0 : 356.0;
             return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -504,17 +493,28 @@ extension on _ServerDetailPageState {
               ],
               metricTable,
             ],
+            if (srv.status.topProcs.isNotEmpty) ...[
+              UIs.height13,
+              _topProcsTable(srv),
+            ],
           ],
         );
       },
     );
   }
 
+  Widget _topProcsTable(ServerState srv) => DetailTopProcsTable(
+    procs: srv.status.topProcs,
+    onOpen: ServerFuncBtn.process.availableOn(srv.spi, srv.agentAccess)
+        ? () => runServerFunc(ServerFuncBtn.process, srv.spi, context, ref)
+        : null,
+  );
+
   Widget _buildMatrixHeader(
     ServerState srv, {
     required StatusLayoutStyle style,
   }) {
-    if (widget.bare && serverDetailTopBarHasControls(context)) {
+    if (widget.barHostsControls) {
       return UIs.placeholder;
     }
     final isCrisp = style == StatusLayoutStyle.crisp;
@@ -605,11 +605,10 @@ extension on _ServerDetailPageState {
       ),
     );
     final stats = _focusStats(m, w, axis, wide: wide);
-    final device = _buildDeviceControl(srv, m);
+    final device = _buildDeviceControl(srv, m, w);
     final note = _historyNote(srv, wide: wide);
 
-    final controlsInTopBar =
-        widget.bare && serverDetailTopBarHasControls(context);
+    final controlsInTopBar = widget.barHostsControls;
     return KeyedSubtree(
       key: _focusCardKey,
       child: LayoutBuilder(
@@ -805,7 +804,7 @@ extension on _ServerDetailPageState {
       ),
     );
     final stats = _focusStats(m, w, axis, wide: wide);
-    final device = _buildDeviceControl(srv, m);
+    final device = _buildDeviceControl(srv, m, w);
     final note = _historyNote(srv, wide: wide);
     final scheme = Theme.of(context).colorScheme;
 
@@ -843,8 +842,7 @@ extension on _ServerDetailPageState {
                 final fullToggle = box.maxWidth >= 440;
                 final showNote = wide && note != null && box.maxWidth >= 560;
                 final rangeTag = _rangeLabel(wide: false).toUpperCase();
-                final controlsInTopBar =
-                    widget.bare && serverDetailTopBarHasControls(context);
+                final controlsInTopBar = widget.barHostsControls;
                 final inTop4Kpi = BentoKpiStrip.pickTop4(
                   allMetrics,
                 ).any((e) => e.kind == m.kind);
@@ -1222,7 +1220,11 @@ extension on _ServerDetailPageState {
   }
 
   /// Device picker or filesystem dialog button in the chart header.
-  Widget? _buildDeviceControl(ServerState srv, DetailMetric m) {
+  Widget? _buildDeviceControl(
+    ServerState srv,
+    DetailMetric m,
+    MetricWindow window,
+  ) {
     final ss = srv.status;
     if (m.kind == ServerMetricKind.cpu) return null;
     if (m.kind == ServerMetricKind.disk) {
@@ -1263,7 +1265,6 @@ extension on _ServerDetailPageState {
       );
     }
 
-    final window = _window(srv);
     final devices = MetricDevices.of(srv, m.kind, window: window);
     if (devices == null) return null;
     final hasSeries = _deviceSeries(srv, window, m.kind) != null;

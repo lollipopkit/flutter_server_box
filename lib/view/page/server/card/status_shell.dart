@@ -294,88 +294,93 @@ final class StatusCardShell extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (isCrisp)
-            LayoutBuilder(
-              builder: (_, cons) => Row(
-                children: [
-                  if (selected case final sel?) ServerCardCheck(selected: sel),
-                  mark,
-                  const SizedBox(width: 8),
-                  Expanded(
+          LayoutBuilder(
+            builder: (_, cons) {
+              final right = switch (rightText) {
+                final right? => [
+                  const SizedBox(width: 7),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: cons.maxWidth.isFinite
+                          ? cons.maxWidth * rightMaxWidthFraction
+                          : double.infinity,
+                    ),
                     child: Text(
-                      name,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        height: 1.2,
-                      ),
+                      right,
+                      style: rightStyle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  if (rightText case final right?) ...[
-                    const SizedBox(width: 7),
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: cons.maxWidth.isFinite
-                            ? cons.maxWidth * rightMaxWidthFraction
-                            : double.infinity,
-                      ),
+                ],
+                null => const <Widget>[],
+              };
+              const nameStyle = TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                height: 1.2,
+              );
+              if (isCrisp) {
+                return Row(
+                  children: [
+                    if (selected case final sel?)
+                      ServerCardCheck(selected: sel),
+                    mark,
+                    const SizedBox(width: 8),
+                    Expanded(
                       child: Text(
-                        right,
-                        style: rightStyle,
+                        name,
+                        style: nameStyle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    ...right,
+                    const SizedBox(width: 5),
+                    action,
                   ],
-                  const SizedBox(width: 5),
-                  action,
-                ],
-              ),
-            )
-          else
-            Row(
-              children: [
-                if (selected case final sel?) ServerCardCheck(selected: sel),
-                mark,
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        name,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          height: 1.2,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (subtitle case final sub? when sub.isNotEmpty) ...[
-                        const SizedBox(height: 1.5),
+                );
+              }
+              return Row(
+                children: [
+                  if (selected case final sel?) ServerCardCheck(selected: sel),
+                  mark,
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text(
-                          sub,
-                          style: TextStyle(
-                            fontSize: 11,
-                            height: 1.2,
-                            color: subtitleColor ?? scheme.outline,
-                            fontFeatures: kTabularFigures,
-                          ),
+                          name,
+                          style: nameStyle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
+                        if (subtitle case final sub? when sub.isNotEmpty) ...[
+                          const SizedBox(height: 1.5),
+                          Text(
+                            sub,
+                            style: TextStyle(
+                              fontSize: 11,
+                              height: 1.2,
+                              color: subtitleColor ?? scheme.outline,
+                              fontFeatures: kTabularFigures,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 7),
-                action,
-              ],
-            ),
+                  ...right,
+                  const SizedBox(width: 7),
+                  action,
+                ],
+              );
+            },
+          ),
           if (body case final content?) ...[
             const SizedBox(height: 10),
             content,
@@ -638,6 +643,9 @@ final class StatusGridTileShell extends StatelessWidget {
   final bool? selected;
   final Widget bentoBottom;
   final String crispSubLeft;
+
+  /// Drawn in place of [crispSubLeft], such as a monitor's recent checks.
+  final Widget? crispSubLeading;
   final String crispSubRight;
   final double crispEdgeValue;
   final Color crispEdgeColor;
@@ -659,6 +667,7 @@ final class StatusGridTileShell extends StatelessWidget {
     this.selected,
     required this.bentoBottom,
     this.crispSubLeft = '',
+    this.crispSubLeading,
     this.crispSubRight = '',
     this.crispEdgeValue = 0,
     required this.crispEdgeColor,
@@ -761,7 +770,9 @@ final class StatusGridTileShell extends StatelessWidget {
     if (style == StatusLayoutStyle.crisp) {
       return _applyBorder(
         SizedBox(
-          height: ServerCardSizes.tileCrisp,
+          height: ServerCardSizes.tileCrispFor(
+            MediaQuery.textScalerOf(context).scale(14) / 14,
+          ),
           child: Stack(
             children: [
               Padding(
@@ -802,17 +813,19 @@ final class StatusGridTileShell extends StatelessWidget {
                     Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            crispSubLeft,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              height: 1.1,
-                              color: scheme.outline,
-                              fontFeatures: kTabularFigures,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          child:
+                              crispSubLeading ??
+                              Text(
+                                crispSubLeft,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  height: 1.1,
+                                  color: scheme.outline,
+                                  fontFeatures: kTabularFigures,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                         ),
                         if (crispSubRight.isNotEmpty) ...[
                           const SizedBox(width: 4),

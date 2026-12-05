@@ -231,6 +231,21 @@ void main() {
     );
     await tester.pump();
     expect(ServerGridFocusPref.current, ServerGridFocusKind.mem);
+    // The grid follows at once, before anything else rebuilds it.
+    expect(
+      tester.widget<ServerCard>(find.byType(ServerCard)).gridFocus,
+      ServerGridFocusKind.mem,
+    );
+    final memChip = find.ancestor(
+      of: find.text(shortMetricName(libL10n.memory)),
+      matching: find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.selected != null,
+      ),
+    );
+    expect(
+      tester.widget<Semantics>(memChip.first).properties.selected,
+      isTrue,
+    );
 
     // Switching layout style via the store immediately rebuilds ServerPage.
     StatusLayoutPref.put(StatusLayoutStyle.crisp);

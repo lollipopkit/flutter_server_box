@@ -150,6 +150,14 @@ final class BmcCard extends ConsumerWidget {
     return bmcPowerText(s.powerState);
   }
 
+  /// The power state when the model took the subtitle and no wattage says it.
+  String? _bentoRightText(BmcSummaryState s) {
+    if (s.failure != null || !s.hasData || s.watts != null) return null;
+    final model = s.topology?.system?.model?.trim();
+    if (model == null || model.isEmpty) return null;
+    return bmcPowerText(s.powerState);
+  }
+
   String? _bentoSubtitle(BmcSummaryState s) {
     if (s.failure != null) return null;
     if (!s.hasData && s.isBusy) return libL10n.loadingEllipsis;
@@ -266,7 +274,9 @@ final class BmcCard extends ConsumerWidget {
       dotColor: statusDotColor(s),
       style: layoutStyle,
       selected: selected,
-      rightText: _headerRightText(s),
+      rightText: layoutStyle == StatusLayoutStyle.crisp
+          ? _headerRightText(s)
+          : _bentoRightText(s),
       rightStyle: TextStyle(
         fontSize: 11,
         height: 1.2,
@@ -575,31 +585,33 @@ final class BmcCard extends ConsumerWidget {
   }
 
   Future<void> _onQuickPowerOn(BuildContext context, WidgetRef ref) {
-    final system = ref.read(bmcSummaryProvider(target.id)).topology?.system;
-    final plan = system == null
-        ? null
-        : bmcPlan(system: system, intent: PowerIntent.on_);
+    // The card's own rule for offering Power On, asked before the sheet and
+    // again before sending: a poll that failed, or a host that came up while
+    // the sheet was open, no longer qualifies.
+    ResetRequest? livePlan() {
+      final s = ref.read(bmcSummaryProvider(target.id));
+      if (s.isPowering ||
+          !BmcCardBody.quickIntents(s).contains(PowerIntent.on_)) {
+        return null;
+      }
+      final system = s.topology?.system;
+      return system == null
+          ? null
+          : bmcPlan(system: system, intent: PowerIntent.on_);
+    }
+
+    final plan = livePlan();
     if (plan == null) return Future<void>.value();
     return confirmAndRunBmcPowerOn(
       context: context,
       ref: ref,
       target: target,
       resetType: plan.resetType,
-      verifyLive: () {
-        final afterSys = ref
-            .read(bmcSummaryProvider(target.id))
-            .topology
-            ?.system;
-        final afterPlan = afterSys == null
-            ? null
-            : bmcPlan(system: afterSys, intent: PowerIntent.on_);
-        return afterPlan != null &&
-            afterPlan.target == plan.target &&
-            afterPlan.resetType == plan.resetType;
-      },
+      verifyLive: () => livePlan() == plan,
       run: () => ref
           .read(bmcSummaryProvider(target.id).notifier)
           .power(PowerIntent.on_),
     );
   }
+
 }

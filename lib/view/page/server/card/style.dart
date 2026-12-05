@@ -245,32 +245,32 @@ class _MiniSparklinePainter extends CustomPainter {
     required this.showEndDot,
     required int maxSamples,
     required this.ceiling,
-  }) : _valid = _extractTail(samples, maxSamples);
+  }) : _tail = _extractTail(samples, maxSamples);
 
-  final List<double> _valid;
+  /// The tail at its positions, a missing or non-finite poll kept as null so
+  /// the line breaks there rather than joining the readings either side.
+  final List<double?> _tail;
   final Color color;
   final double strokeWidth;
   final bool fill;
   final bool showEndDot;
   final double? ceiling;
 
-  /// Snapshots finite tail samples eagerly so in-place mutable buffers (such
-  /// as `StatusHistory`'s `Fifo`) always trigger repaints when new polls land.
-  static List<double> _extractTail(List<double?> samples, int limit) {
+  /// Snapshots the tail eagerly so in-place mutable buffers (such as
+  /// `StatusHistory`'s `Fifo`) always trigger repaints when new polls land.
+  static List<double?> _extractTail(List<double?> samples, int limit) {
     if (limit <= 0 || samples.isEmpty) return const [];
     final start = math.max(0, samples.length - limit);
-    final out = <double>[];
-    for (var i = start; i < samples.length; i++) {
-      final v = samples[i];
-      if (v != null && v.isFinite) out.add(v);
-    }
-    return out;
+    return [
+      for (var i = start; i < samples.length; i++)
+        if (samples[i] case final v? when v.isFinite) v else null,
+    ];
   }
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.width <= 0 || size.height <= 0 || _valid.isEmpty) return;
-    final valid = _valid;
+    final valid = _tail.nonNulls.toList();
+    if (size.width <= 0 || size.height <= 0 || valid.isEmpty) return;
 
     final minRaw = valid.reduce(math.min);
     final peak = valid.reduce(math.max);
@@ -298,55 +298,66 @@ class _MiniSparklinePainter extends CustomPainter {
     double yFor(double v) =>
         padY + (1 - ((v - minVal) / range).clamp(0.0, 1.0)) * plotH;
 
-    if (valid.length == 1) {
-      canvas.drawCircle(
-        Offset((plotW - 2).clamp(0.0, size.width), yFor(valid.first)),
-        2.2,
-        Paint()..color = color,
-      );
-      return;
+    final n = _tail.length;
+    double xFor(int i) =>
+        n == 1 ? (plotW - 2).clamp(0.0, size.width) : i * plotW / (n - 1);
+
+    // Consecutive measured polls, each drawn on its own.
+    final runs = <List<Offset>>[];
+    var run = <Offset>[];
+    for (var i = 0; i < n; i++) {
+      final v = _tail[i];
+      if (v == null) {
+        if (run.isNotEmpty) runs.add(run);
+        run = <Offset>[];
+      } else {
+        run.add(Offset(xFor(i), yFor(v)));
+      }
+    }
+    if (run.isNotEmpty) runs.add(run);
+
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final shader = fill
+        ? LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              color.withValues(alpha: 0.20),
+              color.withValues(alpha: 0.0),
+            ],
+          ).createShader(
+            Rect.fromLTRB(
+              0,
+              runs.expand((r) => r).map((p) => p.dy).reduce(math.min),
+              size.width,
+              size.height,
+            ),
+          )
+        : null;
+
+    for (final points in runs) {
+      if (points.length == 1) {
+        canvas.drawCircle(points.first, 2.2, Paint()..color = color);
+        continue;
+      }
+      final path = _monotoneCubicPath(points);
+      if (shader != null) {
+        final area = Path.from(path)
+          ..lineTo(points.last.dx, size.height)
+          ..lineTo(points.first.dx, size.height)
+          ..close();
+        canvas.drawPath(area, Paint()..shader = shader);
+      }
+      canvas.drawPath(path, stroke);
     }
 
-    final step = plotW / (valid.length - 1);
-    final points = <Offset>[
-      for (var i = 0; i < valid.length; i++) Offset(i * step, yFor(valid[i])),
-    ];
-
-    final path = _monotoneCubicPath(points);
-
-    if (fill) {
-      final topY = points.map((p) => p.dy).reduce(math.min);
-      final area = Path.from(path)
-        ..lineTo(points.last.dx, size.height)
-        ..lineTo(points.first.dx, size.height)
-        ..close();
-      final shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          color.withValues(alpha: 0.20),
-          color.withValues(alpha: 0.0),
-        ],
-      ).createShader(Rect.fromLTRB(0, topY, size.width, size.height));
-      canvas.drawPath(area, Paint()..shader = shader);
-    }
-
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeWidth
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round,
-    );
-
-    if (showEndDot) {
-      canvas.drawCircle(
-        points.last,
-        2.5,
-        Paint()..color = color,
-      );
+    if (showEndDot && _tail.last != null) {
+      canvas.drawCircle(runs.last.last, 2.5, Paint()..color = color);
     }
   }
 
@@ -402,9 +413,9 @@ class _MiniSparklinePainter extends CustomPainter {
       old.fill != fill ||
       old.showEndDot != showEndDot ||
       old.ceiling != ceiling ||
-      !_sameValues(old._valid, _valid);
+      !_sameValues(old._tail, _tail);
 
-  static bool _sameValues(List<double> a, List<double> b) {
+  static bool _sameValues(List<double?> a, List<double?> b) {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;

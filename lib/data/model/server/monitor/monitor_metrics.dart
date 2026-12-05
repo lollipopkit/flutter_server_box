@@ -99,7 +99,8 @@ class MonitorMetrics {
   final List<List<dynamic>>? tcpStates;
 
   /// Interface name → primary IP/CIDR pairs: `[["eth0", "10.0.0.2/24"], ...]`.
-  final List<List<String>> ifaceAddrs;
+  /// Null on agents predating this field.
+  final List<List<String>>? ifaceAddrs;
 
   /// Interface name → physical link speed in Mbps: `[["eth0", 2500], ...]`.
   /// Null on agents predating this field.
@@ -115,7 +116,7 @@ class MonitorMetrics {
     this.arch,
     this.topProcs,
     this.tcpStates,
-    this.ifaceAddrs = const [],
+    this.ifaceAddrs,
     this.ifaceSpeeds,
     required this.serverName,
     required this.cpuUsage,

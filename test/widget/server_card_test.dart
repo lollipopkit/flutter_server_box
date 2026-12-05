@@ -697,6 +697,35 @@ void main() {
       expect(auto(13, const Size(1200, 500)), ServerListDensity.grid);
     });
 
+    test('rows count what the column headings leave of the viewport', () {
+      // 18 rows of 44 fill 792 exactly: 90% of 20. The headings take 35 of
+      // it, and 17 complete rows are not 90%.
+      final items = <StatusCardItem>[
+        for (var i = 0; i < 20; i++)
+          ServerCardItem(spiFixture(id: 's$i', name: 'srv-$i')),
+      ];
+      double heightOf(StatusCardItem _) => 200;
+      expect(
+        ServerListDensity.autoForItems(
+          items,
+          viewport: const Size(1200, 800),
+          folded: true,
+          heightOf: heightOf,
+        ),
+        ServerListDensity.rows,
+      );
+      expect(
+        ServerListDensity.autoForItems(
+          items,
+          viewport: const Size(1200, 800),
+          folded: true,
+          heightOf: heightOf,
+          rowsHeader: 35,
+        ),
+        isNot(ServerListDensity.rows),
+      );
+    });
+
     test('mixed card types and measured heights pack dynamically for 90% visibility', () {
       // 4 servers + 1 BMC + 12 Uptimers (17 items total).
       final items = <StatusCardItem>[

@@ -159,6 +159,11 @@ abstract final class ServerCardSizes {
   static const tile = 92.0;
   static const tileTouch = 94.0;
   static const tileCrisp = 104.0;
+
+  /// A Crisp tile at [textScale]: [tileCrisp] until its three lines (title,
+  /// value, footnote: 47.6 at 1×) and the room between them outgrow it.
+  static double tileCrispFor(double textScale) =>
+      math.max(tileCrisp, 21 + 3 + 8 + 47.6 * textScale);
   static const tileCompact = 56.0;
   static const gridColumnBento = 172.0;
   static const gridColumnCrisp = 150.0;

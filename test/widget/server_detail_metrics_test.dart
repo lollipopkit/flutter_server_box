@@ -310,7 +310,7 @@ void main() {
     expect(tester.takeException(), isNull);
     // Memory's breakdown replaced CPU's, proving the focus chart switched.
     expect(find.textContaining('user '), findsNothing);
-    expect(find.textContaining('Avail '), findsOneWidget);
+    expect(find.text('Free 8 GB'), findsOneWidget);
   });
 
   testWidgets('a poll builds again what says something else, and nothing '
@@ -363,7 +363,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     // It did change.
-    expect(find.textContaining('Avail '), findsOneWidget);
+    expect(find.text('Free 8 GB'), findsOneWidget);
     expect(tester.widget(facts), same(factsWere));
   });
 
@@ -382,7 +382,7 @@ void main() {
     for (var i = 0; i < 3; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.textContaining('Avail '), findsOneWidget);
+    expect(find.text('Free 8 GB'), findsOneWidget);
 
     await tester.pumpWidget(
       ProviderScope(
@@ -413,7 +413,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     // Nothing was chosen for this one, so it is the CPU.
-    expect(find.textContaining('Avail '), findsNothing);
+    expect(find.text('Free 8 GB'), findsNothing);
     expect(find.textContaining('user '), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

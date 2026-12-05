@@ -168,13 +168,10 @@ class MetricChart extends StatelessWidget {
       for (var i = 0; i < activeSeries.length; i++)
         LineChartBarData(
           spots: activeSpots[i],
-          isCurved: true,
-          curveSmoothness: 0.2,
-          // Keep preventCurveOverShooting off: fl_chart 1.3.1 applies a 10px
-          // dx/dy threshold (without abs on dy) that collapses dense or rising
-          // curves back into straight polylines. Vertical clipping in
-          // LineChartData keeps curves cleanly bounded without flattening them.
-          preventCurveOverShooting: false,
+          // Straight: fl_chart's curve passes above and below the samples
+          // (`[50, 99, 99, 50]` peaks near 103), and its overshoot guard
+          // flattens every curve back to straight anyway.
+          isCurved: false,
           barWidth: 1.8,
           isStrokeCapRound: true,
           isStrokeJoinRound: true,

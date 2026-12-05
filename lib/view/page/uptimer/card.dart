@@ -357,7 +357,10 @@ final class UptimerCard extends ConsumerWidget {
       dotColor: _dotColor,
       style: layoutStyle,
       selected: selected,
-      rightText: _headerRightText(),
+      // Bento's well already carries the percentage and the state.
+      rightText: layoutStyle == StatusLayoutStyle.crisp
+          ? _headerRightText()
+          : null,
       rightMaxWidthFraction: 0.42,
       rightStyle: TextStyle(
         fontSize: 11,
@@ -522,14 +525,17 @@ final class UptimerCard extends ConsumerWidget {
         monitor.lastLatencyMs != null ||
         monitor.heartbeats.isNotEmpty;
     final collapsed = !hasTelemetry;
-    final mainVal = isDown
-        ? uptimerStatusText(monitor.status)
-        : monitor.uptime30d.uptimePct != null
-        ? formatUptimePct(monitor.uptime30d.uptimePct)
+    final isUp = monitor.status == UptimerMonitorStatus.up;
+    final pct = monitor.uptime30d.uptimePct;
+    // The state now leads whenever it is not up: a paused monitor's 99% is
+    // history, not what it is doing.
+    final mainVal = isUp && pct != null
+        ? formatUptimePct(pct)
         : uptimerStatusText(monitor.status);
     final latency = monitor.lastLatencyMs != null
         ? formatLatencyMs(monitor.lastLatencyMs)
         : null;
+    final history = isUp || pct == null ? null : formatUptimePct(pct);
 
     return StatusGridTileShell(
       style: layoutStyle,
@@ -550,11 +556,17 @@ final class UptimerCard extends ConsumerWidget {
           : isMaint
           ? StatePalette.warn
           : null,
-      valueCompact: isDown || monitor.uptime30d.uptimePct == null,
-      rightNote: latency,
+      valueCompact: !isUp || pct == null,
+      rightNote: latency ?? history,
       bentoBottom: _buildStrip(ServerListDensity.grid),
       crispSubLeft: monitor.type.shortLabel,
-      crispSubRight: latency ?? (isDown ? '' : uptimerStatusText(monitor.status)),
+      crispSubLeading: monitor.heartbeats.isEmpty
+          ? null
+          : Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: _buildStrip(ServerListDensity.grid),
+            ),
+      crispSubRight: latency ?? history ?? '',
       crispEdgeValue: isDown
           ? 1.0
           : ((monitor.uptime30d.uptimePct ?? 0) / 100).clamp(0.0, 1.0),

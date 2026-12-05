@@ -366,6 +366,7 @@ class ServerNotifier extends _$ServerNotifier
     status.kernel = source.kernel;
     status.arch = source.arch;
     status.topProcs = source.topProcs;
+    status.procSample = source.procSample;
     status.tcpStates = source.tcpStates;
     status.ifaceAddrs = source.ifaceAddrs;
     status.ifaceSpeeds = source.ifaceSpeeds;

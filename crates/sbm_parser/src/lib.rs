@@ -47,6 +47,7 @@ pub mod sudo;
 pub mod system;
 pub mod tailscale;
 pub mod tmux;
+pub mod top_procs;
 pub mod types;
 pub mod ubuntu_pro;
 pub mod users;
@@ -154,6 +155,10 @@ pub struct ServerStatus {
     /// Top CPU-consuming processes (up to 5).
     #[serde(default)]
     pub top_procs: Vec<TopProcess>,
+    /// Linux over the script: every process's CPU time, which the caller
+    /// keeps and hands back to [`top_procs::top_between`] with the next.
+    #[serde(default)]
+    pub proc_sample: Option<types::ProcSample>,
     /// TCP socket counts by state (`ESTAB`, `LISTEN`, `TIME_WAIT`, `CLOSE_WAIT`, ...).
     #[serde(default)]
     pub tcp_states: Vec<(String, u64)>,
@@ -215,7 +220,7 @@ pub fn parse_status_opts(
     match system {
         SystemType::Linux => {
             status.cpu = linux::parse_cpu(get(commands::CPU));
-            status.top_procs = common::parse_top_procs(get(commands::CPU));
+            status.proc_sample = top_procs::parse_sample(get(commands::CPU));
             status.cpu_brand = linux::parse_cpu_brand(get(commands::CPU_BRAND));
             status.cpu_freq_mhz = linux::parse_cpu_freq_mhz(get(commands::CPU_BRAND));
             status.mem = linux::parse_mem(get(commands::MEM));

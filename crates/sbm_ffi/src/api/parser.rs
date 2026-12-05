@@ -12,7 +12,7 @@ use sbm_parser::types;
 use serde_json::Value;
 pub use sbm_parser::types::{
     AmdSmiItem, Battery, BatteryStatus, Conn, CpuCore, Disk, DiskIoPiece, GpuItem, GpuMem, GpuMemProcess, Memory, NetIface, NvidiaSmiItem,
-    SensorItem, SmartAttributeFlags, Swap, SwapArea, TopProcess,
+    SensorItem, SmartAttributeFlags, Swap, SwapArea, TopProcess, ProcSample, ProcTicks,
 };
 
 /// Collection command, single source of truth shared with the app's script generation
@@ -71,9 +71,13 @@ pub struct StatusReport {
     pub kernel: Option<String>,
     pub arch: Option<String>,
     pub top_procs: Vec<TopProcess>,
+    /// Linux: what [`top_procs_between`] takes, this poll's and the last.
+    pub proc_sample: Option<ProcSample>,
     pub tcp_states: Vec<(String, u64)>,
     pub iface_addrs: Vec<(String, String)>,
-    pub iface_speeds: Vec<(String, u64)>,
+    /// `None` when the script ran no link-speed probe (one predating it), so
+    /// the caller keeps what it had rather than clearing it.
+    pub iface_speeds: Option<Vec<(String, u64)>>,
 }
 
 /// `sbm_parser::types::BlockDevice`.
@@ -210,13 +214,31 @@ pub fn parse_status(system: SystemType, raw: HashMap<String, String>, temp_divis
         kernel: status.kernel,
         arch: status.arch,
         top_procs: status.top_procs,
+        proc_sample: status.proc_sample,
         tcp_states: status.tcp_states,
         iface_addrs: status.iface_addrs,
-        iface_speeds: status.iface_speeds,
+        iface_speeds: raw
+            .get(sbm_parser::commands::NET)
+            .and_then(|net| sbm_parser::common::iface_speeds_reported(net)),
     }
 }
 
 // --- Mirrors -----------------------------------------------------------------
+
+#[frb(mirror(ProcTicks))]
+pub struct _ProcTicks {
+    pub pid: u32,
+    pub command: String,
+    pub ticks: u64,
+    pub rss_bytes: u64,
+}
+
+#[frb(mirror(ProcSample))]
+pub struct _ProcSample {
+    pub total_ticks: u64,
+    pub cores: u32,
+    pub procs: Vec<ProcTicks>,
+}
 
 #[frb(mirror(TopProcess))]
 pub struct _TopProcess {
@@ -379,6 +401,21 @@ pub struct _SmartAttributeFlags {
     pub error_rate: bool,
     pub event_count: bool,
     pub auto_keep: bool,
+}
+
+/// The busiest processes between two polls' [`StatusReport::proc_sample`]
+/// (`sbm_parser::top_procs::top_between`).
+#[flutter_rust_bridge::frb(sync)]
+pub fn top_procs_between(prev: ProcSample, cur: ProcSample, mem: Option<Memory>) -> Vec<TopProcess> {
+    sbm_parser::top_procs::top_between(&prev, &cur, mem.as_ref())
+}
+
+/// The live draw in watts out of a GPU's `power` reading (`24.55 W / 350.00
+/// W`, `-- / 350.00 W`, `N/AW / 350W`), never its cap; `None` when the draw
+/// is not reported.
+#[flutter_rust_bridge::frb(sync)]
+pub fn gpu_power_draw_watts(power: String) -> Option<f64> {
+    sbm_parser::gpu::power_draw_watts(&power)
 }
 
 /// The probe that tells a Unix server's system (`sbm_parser::system`).

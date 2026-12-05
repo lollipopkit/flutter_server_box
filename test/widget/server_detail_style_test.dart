@@ -28,6 +28,7 @@ import 'package:server_box/view/page/server/detail/detail_parts.dart';
 import 'package:server_box/view/page/server/detail/focus_parts.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 
+import '../helpers/rust_lib_helper.dart';
 import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';
 
@@ -42,6 +43,8 @@ void main() {
     user: 'root',
     autoConnect: false,
   );
+
+  setUpAll(initRustLibForTest);
 
   setUp(() async {
     await openTestDb();
@@ -313,11 +316,22 @@ void main() {
           // Core bars are rendered persistently; verify zero overflow.
           expect(find.byType(ServerCpuCoreBars), findsOneWidget);
 
-          // Toggle 2x2 Matrix mode and verify zero overflow.
+          // Toggle 2x2 Matrix mode and verify zero overflow. At 1.5x the
+          // toggle can sit past the end of its scrolling header row.
+          await tester.ensureVisible(find.byIcon(Icons.grid_view_rounded));
+          await tester.pump();
           await tester.tap(find.byIcon(Icons.grid_view_rounded));
           await tester.pump(const Duration(milliseconds: 200));
           expect(tester.takeException(), isNull);
           expect(find.byType(DetailMatrixCharts), findsOneWidget);
+
+          // The next case pumps into the same page and its mode: back to
+          // Focus, so its own tap enters the matrix rather than missing.
+          await tester.ensureVisible(find.byIcon(Icons.show_chart_rounded));
+          await tester.pump();
+          await tester.tap(find.byIcon(Icons.show_chart_rounded));
+          await tester.pump(const Duration(milliseconds: 200));
+          expect(find.byType(DetailMatrixCharts), findsNothing);
         }
       }
     },

@@ -136,9 +136,8 @@ extension _Bar on _ServerPageState {
                         ? openItem.name[0]
                         : 'S')
                     .toUpperCase();
-                final showPills = serverDetailTopBarHasControls(context);
-                final canMatrix = serverCardReadings(srv).all.length >= 2;
-                final stored = srv.capabilities.storedHistory;
+                final showPills = _detailBarHostsControls;
+                final canMatrix = serverDetailCanMatrix(srv);
 
                 return Row(
                   children: [
@@ -291,14 +290,14 @@ extension _Bar on _ServerPageState {
                             (
                               value: r,
                               label: r.label,
-                              enabled: stored || r == HistoryRange.live,
+                              enabled: r.blockOn(srv) == null,
                             ),
                         ],
                         selected: range,
                         onSelected: (next) {
                           if (next == null) return;
-                          if (!stored && next != HistoryRange.live) {
-                            Toast.show(l10n.historyNoStored);
+                          if (next.blockOn(srv) case final block?) {
+                            Toast.show(block.message);
                             return;
                           }
                           innerRef
@@ -364,6 +363,12 @@ extension _Bar on _ServerPageState {
       ),
     );
   }
+
+  /// Whether the wide bar carries the detail's `Focus | 2×2` and range pills.
+  /// Decided here once, for the bar and the detail under it, so the two never
+  /// both hide them.
+  bool get _detailBarHostsControls =>
+      _opensInPlace(context) && serverDetailTopBarHasControls(context);
 
   List<BarAction> _openItemActions(StatusCardItem openItem) => switch (openItem) {
     ServerCardItem(:final spi) => [
@@ -506,11 +511,17 @@ extension _Bar on _ServerPageState {
     final unfolded = ServerCardExpanded.reader;
     final uptimer = ref.read(uptimerProvider);
     final textScale = _textScale;
+    final viewport = _lastGridViewport ?? MediaQuery.sizeOf(context);
     return stored.resolveItems(
       items,
       groups: groups,
       textScale: textScale,
-      viewport: _lastGridViewport ?? MediaQuery.sizeOf(context),
+      viewport: viewport,
+      rowsHeader: _rowsHeaderExtent(
+        viewport.width,
+        StatusLayoutPref.current,
+        items,
+      ),
       folded: folded,
       uptimerHasBanner: uptimer.hasBanner,
       heightOf: (item) => _cardHeightOf(

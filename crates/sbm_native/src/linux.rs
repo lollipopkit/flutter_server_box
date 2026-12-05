@@ -435,16 +435,9 @@ pub fn sample(block_devices: &str, device_tree: &[BlockDevice]) -> ServerStatus 
     let load_avg = common::parse_load_avg(&read("/proc/loadavg"))
         .or_else(|| common::parse_load_avg(&uptime_raw));
     let kernel = common::parse_hostname(&read("/proc/sys/kernel/osrelease"));
-    let arch = Some(std::env::consts::ARCH.to_string());
+    let arch = Some(sysinfo::System::cpu_arch());
     let tcp_states =
         common::parse_proc_net_tcp_states(&read("/proc/net/tcp"), &read("/proc/net/tcp6"));
-    let top_procs = common::parse_top_procs_lines(&run(
-        "sh",
-        &[
-            "-c",
-            "ps -eo pid=,pcpu=,pmem=,args= --sort=-pcpu 2>/dev/null | head -n 6",
-        ],
-    ));
     let mut iface_speeds = Vec::new();
     if let Ok(entries) = std::fs::read_dir("/sys/class/net") {
         for entry in entries.flatten() {
@@ -486,7 +479,6 @@ pub fn sample(block_devices: &str, device_tree: &[BlockDevice]) -> ServerStatus 
         host: common::parse_hostname(&read("/etc/hostname"))
             .or_else(|| common::parse_hostname(&read("/proc/sys/kernel/hostname"))),
         diskio: linux::parse_diskio(&read("/proc/diskstats")),
-        top_procs,
         ..ServerStatus::default()
     }
 }

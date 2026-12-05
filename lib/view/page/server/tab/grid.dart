@@ -1,6 +1,28 @@
 part of 'tab.dart';
 
 extension _Grid on _ServerPageState {
+  /// What a row has between the list's padding (and Bento's card inset).
+  double _rowInnerWidth(double width, StatusLayoutStyle style) =>
+      width -
+      MasonryList.kPadding.horizontal -
+      (style == StatusLayoutStyle.bento ? 8.0 : 0.0);
+
+  /// Height the column headings over `rows` take, or 0 where there are none:
+  /// too narrow for columns, or no server rows for CPU / memory / disk to be
+  /// the headings of.
+  double _rowsHeaderExtent(
+    double width,
+    StatusLayoutStyle style,
+    List<StatusCardItem> items,
+  ) {
+    if (_rowInnerWidth(width, style) < ServerCardSizes.rowNarrowBreakpoint) {
+      return 0;
+    }
+    if (!items.any((i) => i is ServerCardItem)) return 0;
+    // Its padding (4 + 2), the 28 row and the Crisp hairline.
+    return 35;
+  }
+
   EdgeInsets _scrollPadding(BuildContext context) =>
       MasonryList.kPadding.copyWith(
         bottom:
@@ -105,13 +127,10 @@ extension _Grid on _ServerPageState {
       );
 
       final hasServers = filtered.any((i) => i is ServerCardItem);
-      final rowInnerWidth =
-          cons.maxWidth -
-          MasonryList.kPadding.horizontal -
-          (style == StatusLayoutStyle.bento ? 8.0 : 0.0);
+      final rowInnerWidth = _rowInnerWidth(cons.maxWidth, style);
       final showRowsHeader =
           density == ServerListDensity.rows &&
-          rowInnerWidth >= ServerCardSizes.rowNarrowBreakpoint;
+          _rowsHeaderExtent(cons.maxWidth, style, filtered) > 0;
       final showGridFocusBar = density == ServerListDensity.grid && hasServers;
 
       Widget? topChrome;
@@ -199,6 +218,7 @@ extension _Grid on _ServerPageState {
           viewport: cons.biggest,
           folded: folded,
           uptimerHasBanner: uptimer.hasBanner,
+          rowsHeader: _rowsHeaderExtent(cons.maxWidth, style, filtered),
           heightOf: (item) => _cardHeightOf(
             item,
             folded: folded,
@@ -217,6 +237,7 @@ extension _Grid on _ServerPageState {
                 viewport: cons.biggest,
                 folded: folded,
                 uptimerHasBanner: uptimer.hasBanner,
+                rowsHeader: _rowsHeaderExtent(cons.maxWidth, style, filtered),
                 heightOf: (item) => _cardHeightOf(
                   item,
                   folded: folded,

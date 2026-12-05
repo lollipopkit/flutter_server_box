@@ -647,6 +647,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProcLoad dco_decode_box_autoadd_proc_load(dynamic raw);
 
   @protected
+  ProcSample dco_decode_box_autoadd_proc_sample(dynamic raw);
+
+  @protected
   ProcSortMode dco_decode_box_autoadd_proc_sort_mode(dynamic raw);
 
   @protected
@@ -1379,6 +1382,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ProcSortMode> dco_decode_list_proc_sort_mode(dynamic raw);
 
   @protected
+  List<ProcTicks> dco_decode_list_proc_ticks(dynamic raw);
+
+  @protected
   List<PveHeader> dco_decode_list_pve_header(dynamic raw);
 
   @protected
@@ -1770,6 +1776,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProcLoad? dco_decode_opt_box_autoadd_proc_load(dynamic raw);
 
   @protected
+  ProcSample? dco_decode_opt_box_autoadd_proc_sample(dynamic raw);
+
+  @protected
   ProcSortMode? dco_decode_opt_box_autoadd_proc_sort_mode(dynamic raw);
 
   @protected
@@ -1941,6 +1950,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<(String, BigInt)>? dco_decode_opt_list_record_string_u_64(dynamic raw);
+
+  @protected
   List<VirtActionKind>? dco_decode_opt_list_virt_action_kind(dynamic raw);
 
   @protected
@@ -1995,10 +2007,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProcRow dco_decode_proc_row(dynamic raw);
 
   @protected
+  ProcSample dco_decode_proc_sample(dynamic raw);
+
+  @protected
   ProcSignal dco_decode_proc_signal(dynamic raw);
 
   @protected
   ProcSortMode dco_decode_proc_sort_mode(dynamic raw);
+
+  @protected
+  ProcTicks dco_decode_proc_ticks(dynamic raw);
 
   @protected
   ProfileError dco_decode_profile_error(dynamic raw);
@@ -3127,6 +3145,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProcLoad sse_decode_box_autoadd_proc_load(SseDeserializer deserializer);
 
   @protected
+  ProcSample sse_decode_box_autoadd_proc_sample(SseDeserializer deserializer);
+
+  @protected
   ProcSortMode sse_decode_box_autoadd_proc_sort_mode(
     SseDeserializer deserializer,
   );
@@ -4001,6 +4022,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ProcTicks> sse_decode_list_proc_ticks(SseDeserializer deserializer);
+
+  @protected
   List<PveHeader> sse_decode_list_pve_header(SseDeserializer deserializer);
 
   @protected
@@ -4498,6 +4522,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProcLoad? sse_decode_opt_box_autoadd_proc_load(SseDeserializer deserializer);
 
   @protected
+  ProcSample? sse_decode_opt_box_autoadd_proc_sample(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   ProcSortMode? sse_decode_opt_box_autoadd_proc_sort_mode(
     SseDeserializer deserializer,
   );
@@ -4733,6 +4762,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  List<(String, BigInt)>? sse_decode_opt_list_record_string_u_64(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<VirtActionKind>? sse_decode_opt_list_virt_action_kind(
     SseDeserializer deserializer,
   );
@@ -4791,10 +4825,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProcRow sse_decode_proc_row(SseDeserializer deserializer);
 
   @protected
+  ProcSample sse_decode_proc_sample(SseDeserializer deserializer);
+
+  @protected
   ProcSignal sse_decode_proc_signal(SseDeserializer deserializer);
 
   @protected
   ProcSortMode sse_decode_proc_sort_mode(SseDeserializer deserializer);
+
+  @protected
+  ProcTicks sse_decode_proc_ticks(SseDeserializer deserializer);
 
   @protected
   ProfileError sse_decode_profile_error(SseDeserializer deserializer);
@@ -6114,6 +6154,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_proc_sample(
+    ProcSample self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_proc_sort_mode(
     ProcSortMode self,
     SseSerializer serializer,
@@ -7239,6 +7285,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_proc_ticks(
+    List<ProcTicks> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_pve_header(
     List<PveHeader> self,
     SseSerializer serializer,
@@ -7884,6 +7936,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_proc_sample(
+    ProcSample? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_proc_sort_mode(
     ProcSortMode? self,
     SseSerializer serializer,
@@ -8178,6 +8236,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_list_record_string_u_64(
+    List<(String, BigInt)>? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_list_virt_action_kind(
     List<VirtActionKind>? self,
     SseSerializer serializer,
@@ -8244,10 +8308,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_proc_row(ProcRow self, SseSerializer serializer);
 
   @protected
+  void sse_encode_proc_sample(ProcSample self, SseSerializer serializer);
+
+  @protected
   void sse_encode_proc_signal(ProcSignal self, SseSerializer serializer);
 
   @protected
   void sse_encode_proc_sort_mode(ProcSortMode self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_proc_ticks(ProcTicks self, SseSerializer serializer);
 
   @protected
   void sse_encode_profile_error(ProfileError self, SseSerializer serializer);
