@@ -29,11 +29,9 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await PrefStore.shared.init();
     await openTestDb();
-    await Stores.init();
   });
 
   tearDown(() async {
-    await getIt.reset();
     await closeTestDb();
   });
 
