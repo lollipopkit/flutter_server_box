@@ -35,13 +35,15 @@ runs:
       working-directory: crates/sbm_ffi
       run: rustup toolchain install --profile minimal --no-self-update
 
-    # Key on the fl_tty gitlink recorded by the parent repo rather than fl_tty's
-    # internal directory layout, so submodule reorganizations (e.g. third_party/)
-    # cannot silently drop hook inputs from the cache key.
-    - name: Resolve fl_tty revision
-      id: fl-tty
+    # Key on the submodule revisions the parent repo records (`packages/`'s
+    # tree: every gitlink), not on their files: fl_tty, fl_lib and fl_pi_llm
+    # each build Rust or C in a hook of their own. Keyed on fl_tty's alone, a
+    # bump of the others kept the key, so main could not save what it built
+    # and every run built them again.
+    - name: Resolve submodule revisions
+      id: packages
       shell: bash
-      run: echo "sha=$(git rev-parse HEAD:packages/fl_tty)" >> "$GITHUB_OUTPUT"
+      run: echo "tree=$(git rev-parse HEAD:packages)" >> "$GITHUB_OUTPUT"
 
     # A partial match is safe to restore: hooks_runner re-runs a hook whose
     # inputs changed, and cargo then rebuilds only what its fingerprints say is
@@ -51,8 +53,55 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .dart_tool/hooks_runner
-        key: hooks-${{ runner.os }}-${{ runner.arch }}${{ inputs.key-suffix }}-${{ steps.fl-tty.outputs.sha }}-${{ hashFiles('pubspec.lock', 'Cargo.lock', 'crates/**', 'hook/**') }}
+        key: hooks-${{ runner.os }}-${{ runner.arch }}${{ inputs.key-suffix }}-${{ steps.packages.outputs.tree }}-${{ hashFiles('pubspec.lock', 'Cargo.lock', 'crates/**', 'hook/**') }}
         restore-keys: hooks-${{ runner.os }}-${{ runner.arch }}${{ inputs.key-suffix }}-
+
+    # What the build reads after this point is what it used; see the prune
+    # before saving.
+    - name: Mark the start of the build
+      if: inputs.step == 'restore' && runner.os == 'Linux'
+      shell: bash
+      run: touch "$RUNNER_TEMP/hooks-build-start"
+
+    # hooks_runner keeps each build configuration's outputs in a directory
+    # named by its hash (`<package>/<hash>/`, `shared/<package>/build/<hash>/`),
+    # and a partial restore carries every older configuration's along: a
+    # Flutter bump or a changed input left its predecessor in the cache, saved
+    # again each time. A configuration this build used had
+    # its hash file read, skipped or not, which updates its access time (the
+    # runner mounts with relatime, and an extracted file's atime is its
+    # mtime). Nothing read means nothing is known: then nothing is removed.
+    # Linux only: macOS and Windows do not promise those access times, and
+    # their builds here are the manual ones.
+    - name: Remove build configurations this build did not use
+      if: inputs.step == 'save' && github.ref == 'refs/heads/main' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        root=.dart_tool/hooks_runner
+        # Access time of the file against the marker's modification time.
+        read_since="$(find "$root" -mindepth 3 -maxdepth 3 \
+          -name dependencies.dependencies_hash_file.json \
+          -neweram "$RUNNER_TEMP/hooks-build-start" -printf '%h\n')"
+        mapfile -t used < <(xargs -rn1 basename <<< "$read_since" | sort -u)
+        if [[ ${#used[@]} -eq 0 ]]; then
+          echo "::warning::no build configuration read since the restore; keeping all"
+          exit 0
+        fi
+        echo "used: ${used[*]}"
+        # A configuration is a hash some package has a directory of; what a
+        # hook keeps beside them under `shared/` (sqlite3's downloads) stays.
+        mapfile -t configs < <(find "$root" -mindepth 2 -maxdepth 2 -type d \
+          -not -path "$root/shared/*" -printf '%f\n' | sort -u)
+        for h in "${configs[@]}"; do
+          [[ " ${used[*]} " == *" $h "* ]] && continue
+          for dir in "$root"/*/"$h" "$root"/shared/*/build/"$h"; do
+            [[ -d "$dir" ]] || continue
+            echo "removing $dir"
+            rm -rf "$dir"
+          done
+        done
+        du -h -d 4 "$root" | sort -h | tail -n 15
 
     # A key that already exists is a warning, not a failure, so an exact hit
     # needs no check here.
@@ -61,4 +110,4 @@ runs:
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .dart_tool/hooks_runner
-        key: hooks-${{ runner.os }}-${{ runner.arch }}${{ inputs.key-suffix }}-${{ steps.fl-tty.outputs.sha }}-${{ hashFiles('pubspec.lock', 'Cargo.lock', 'crates/**', 'hook/**') }}
+        key: hooks-${{ runner.os }}-${{ runner.arch }}${{ inputs.key-suffix }}-${{ steps.packages.outputs.tree }}-${{ hashFiles('pubspec.lock', 'Cargo.lock', 'crates/**', 'hook/**') }}

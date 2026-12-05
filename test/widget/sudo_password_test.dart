@@ -3,8 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/server/sudo_error.dart';
-import 'package:server_box/data/store/secret.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 
@@ -16,7 +14,6 @@ import '../helpers/test_db.dart';
 void main() {
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<SudoPasswordStore>(SudoPasswordStore());
     SudoPassword.forget('s');
   });
   tearDown(() async {
@@ -193,9 +190,7 @@ void main() {
   testWidgets('prompts again when rememberPwdInMem is disabled', (
     tester,
   ) async {
-    final setting = SettingStore();
-    getIt.registerSingleton<SettingStore>(setting);
-    setting.rememberPwdInMem.put(false);
+    Stores.setting.rememberPwdInMem.put(false);
     await pump(tester);
 
     final tried = <String?>[];

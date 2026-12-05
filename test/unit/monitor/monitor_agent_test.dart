@@ -201,4 +201,45 @@ void main() {
       expect(p.autoMode, isEmpty);
     });
   });
+
+  group('agent answers', () {
+    test('encodes every answer variant with pendingId and wire keys', () {
+      expect(const MonitorAgentRunAnswer().toJson('p1'), {
+        'id': 'p1',
+        'action': 'run',
+      });
+      expect(const MonitorAgentRunAnswer(confirm: 'prod').toJson('p1'), {
+        'id': 'p1',
+        'action': 'run',
+        'confirm': 'prod',
+      });
+      expect(const MonitorAgentAlwaysAnswer().toJson('p1'), {
+        'id': 'p1',
+        'action': 'always',
+      });
+      expect(const MonitorAgentCancelAnswer().toJson('p1'), {
+        'id': 'p1',
+        'action': 'cancel',
+      });
+      expect(const MonitorAgentAlternativeAnswer(2).toJson('p1'), {
+        'id': 'p1',
+        'action': 'alternative',
+        'index': 2,
+      });
+      expect(const MonitorAgentPickAnswer(0).toJson('p1'), {
+        'id': 'p1',
+        'action': 'pick',
+        'index': 0,
+      });
+      expect(
+        const MonitorAgentPasswordAnswer('sec', remember: true).toJson('p1'),
+        {
+          'id': 'p1',
+          'action': 'password',
+          'password': 'sec',
+          'remember': true,
+        },
+      );
+    });
+  });
 }

@@ -1,112 +1,735 @@
 import 'dart:async';
 
-import 'package:server_box/data/terminal/tmux/tmux_control_client.dart';
-import 'package:server_box/data/terminal/tmux/tmux_control_models.dart';
+import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/data/model/server/shell_backend.dart';
+import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/terminal/persistent_shell.dart';
+import 'package:server_box/data/terminal/terminal_reconnect_coordinator.dart';
+import 'package:server_box/data/terminal/terminal_session.dart';
+import 'package:server_box/data/terminal/tmux/tmux_export.dart';
+import 'package:server_box/data/terminal/tmux/tmux_ids.dart';
+import 'package:server_box/view/page/ssh/widget/tmux_session_picker_sheet.dart';
 
-/// Lifecycle phases for the tmux part of an SSH page.
-enum TmuxPageLifecyclePhase {
-  detached,
-  attaching,
-  attached,
-  detaching,
-  disposed,
-}
+typedef TmuxSessionPicker = Future<TmuxSessionPickerResult?> Function({
+  required List<TmuxPickerSession> sessions,
+  required String defaultSessionName,
+  TmuxSessionId? selectedSessionId,
+  bool showSkip,
+  bool showDetach,
+});
 
-/// Owns the tmux client and the page-facing tmux lifecycle state.
+/// Orchestrates tmux discovery, launch planning, control-mode attach,
+/// reattach, fallback to raw shell, switcher UI, and window/pane commands for
+/// an [SSHPageState].
 ///
-/// This is deliberately not a general SSH page controller. It only manages the
-/// tmux client, snapshot subscription, and the small amount of state the page
-/// needs for restoration and redraw. SSH connection, foreground shell binding,
-/// and terminal rendering remain in the page.
+/// The live [TmuxControlClient] and restore metadata are owned by
+/// [TerminalSession.tmux] so workspace handoff and adoption preserve them; this
+/// controller only subscribes while the page is mounted and detaches on dispose.
 final class TmuxPageController {
   TmuxPageController({
-    required this._onPhaseChanged,
-  });
-
-  final void Function(TmuxPageLifecyclePhase phase) _onPhaseChanged;
-
-  TmuxControlClient? _client;
-  StreamSubscription<TmuxControlSnapshot>? _snapshotSubscription;
-  TmuxPageLifecyclePhase _phase = TmuxPageLifecyclePhase.detached;
-
-  String? _currentSessionName;
-  int? _currentWindowIndex;
-  String? _restorableSessionName;
-  int? _restorableWindowIndex;
-
-  TmuxPageLifecyclePhase get phase => _phase;
-  TmuxControlClient? get client => _client;
-  String? get currentSessionName => _currentSessionName;
-  int? get currentWindowIndex => _currentWindowIndex;
-  String? get restorableSessionName => _restorableSessionName;
-  int? get restorableWindowIndex => _restorableWindowIndex;
-
-  bool get isAttached => _phase == TmuxPageLifecyclePhase.attached;
-
-  /// Claims ownership of a newly created control client.
-  void attach(TmuxControlClient client) {
-    detach();
-    _phase = TmuxPageLifecyclePhase.attaching;
-    _notifyPhaseChanged();
-    _client = client;
-    _snapshotSubscription = client.snapshots.listen(_handleSnapshot);
-    _phase = TmuxPageLifecyclePhase.attached;
-    _notifyPhaseChanged();
+    required this.session,
+    required this.isMounted,
+    required this.onRedraw,
+    required this.bindForeground,
+    required this.focusTerminal,
+    required this.onFallbackShellFailed,
+    required this.pickSession,
+    required this.showUnavailableToast,
+    required this.showErrorToast,
+    this.discoverySessionFactory,
+  }) {
+    session.tmux.addListener(_onTmuxChanged);
+    session.tmux.onClientClosed = _onClientClosed;
   }
 
-  /// Drops the client without clearing the page-facing restore state.
-  void detach() {
-    if (_phase == TmuxPageLifecyclePhase.disposed) return;
-    if (_client == null) return;
-    _phase = TmuxPageLifecyclePhase.detaching;
-    _notifyPhaseChanged();
-    unawaited(_snapshotSubscription?.cancel());
-    _snapshotSubscription = null;
-    _client = null;
-    _phase = TmuxPageLifecyclePhase.detached;
-    _notifyPhaseChanged();
+  late final void Function() _onTmuxChanged = _handleTmuxChanged;
+  late final void Function(TmuxControlClient, bool) _onClientClosed =
+      _handleClientClosed;
+
+  final TerminalSession session;
+  final bool Function() isMounted;
+  final void Function() onRedraw;
+  final void Function(ShellSession shell) bindForeground;
+  final void Function() focusTerminal;
+  final void Function() onFallbackShellFailed;
+  final TmuxSessionPicker pickSession;
+  final void Function() showUnavailableToast;
+  final void Function(String message) showErrorToast;
+  final Future<TmuxSession> Function()? discoverySessionFactory;
+
+  bool _switching = false;
+  bool _disposed = false;
+
+  /// Whether this page still holds the session: neither detached nor gone.
+  bool get _owned => !_disposed && isMounted();
+
+  bool get canTmux => session.backend?.supportsTmux ?? false;
+  TmuxControlClient? get client => session.tmux.client;
+  String? get currentSessionName => session.tmux.currentSessionName;
+  int? get currentWindowIndex => session.tmux.currentWindowIndex;
+
+  /// Detaches this page's listeners from [TerminalSession.tmux] without
+  /// disposing the underlying client.
+  void detachFromPage() {
+    if (_disposed) return;
+    _disposed = true;
+    session.tmux.removeListener(_onTmuxChanged);
+    if (identical(session.tmux.onClientClosed, _onClientClosed)) {
+      session.tmux.onClientClosed = null;
+    }
   }
 
-  /// Clears both the live client and the page-facing restore state.
-  void clear() {
-    detach();
-    if (_phase == TmuxPageLifecyclePhase.disposed) return;
-    _currentSessionName = null;
-    _currentWindowIndex = null;
-    _restorableSessionName = null;
-    _restorableWindowIndex = null;
-    _phase = TmuxPageLifecyclePhase.detached;
-    _notifyPhaseChanged();
+  void _handleTmuxChanged() {
+    if (!_owned) return;
+    onRedraw();
   }
 
-  /// Saves the latest snapshot state for page restoration.
-  void saveState({required String sessionName, int? windowIndex}) {
-    _currentSessionName = sessionName;
-    _currentWindowIndex = windowIndex;
-    _restorableSessionName = sessionName;
-    _restorableWindowIndex = windowIndex;
+  void _handleClientClosed(TmuxControlClient closedClient, bool cleanExit) {
+    if (!_owned || !cleanExit) return;
+    final foreground = session.foreground;
+    if (identical(client, closedClient) &&
+        foreground is TmuxControlShellSession &&
+        identical(foreground.client, closedClient)) {
+      unawaited(fallbackToRawShellAfterExit());
+    }
   }
 
-  Future<void> dispose() async {
-    if (_phase == TmuxPageLifecyclePhase.disposed) return;
-    // The page is unmounting. Do not notify phase changes here: the callback
-    // may call setState, which Flutter rejects while the element is defunct.
-    _phase = TmuxPageLifecyclePhase.disposed;
-    await _snapshotSubscription?.cancel();
-    _snapshotSubscription = null;
-    await _client?.dispose();
-    _client = null;
+  void _logInfo(String message) => Loggers.app.info('[TMUX] $message');
+
+  String _defaultSessionName() {
+    final configured = Stores.setting.tmuxSessionName.fetch();
+    return configured.isEmpty ? 'server_box' : configured;
   }
 
-  void _handleSnapshot(TmuxControlSnapshot snapshot) {
-    if (_phase == TmuxPageLifecyclePhase.disposed) return;
-    _currentSessionName = snapshot.session.name;
-    _currentWindowIndex = snapshot.activeWindow?.index;
-    _restorableSessionName = snapshot.session.name;
-    _restorableWindowIndex = snapshot.activeWindow?.index;
+  /// Maps a picker sheet result into a [TmuxLaunchPlan].
+  static TmuxLaunchPlan launchPlanFromPick(
+    TmuxSessionPickerResult? picked, {
+    required String tmuxBin,
+  }) {
+    final choice = switch (picked) {
+      TmuxPickExisting(:final sessionId, :final sessionName) =>
+        TmuxAttachExisting(sessionName: sessionName, sessionId: sessionId),
+      TmuxPickNew(:final sessionName) => TmuxAttachNew(
+        sessionName: sessionName,
+      ),
+      TmuxPickSkip() || TmuxPickDetach() || null => null,
+    };
+    if (choice == null) return const TmuxLaunchPlan.none();
+    return buildChosenTmuxLaunchPlan(choice, tmuxBin: tmuxBin);
   }
 
-  void _notifyPhaseChanged() {
-    _onPhaseChanged(_phase);
+  /// [listedOn] is the backend [sessions] were listed on: their ids name
+  /// sessions of that tmux server, so a pick made after a reconnect attaches
+  /// nothing.
+  Future<TmuxLaunchPlan> _pickDiscoveryLaunchPlan(
+    List<TmuxSessionInfo> sessions, {
+    required String tmuxBin,
+    required String defaultSessionName,
+    required ShellBackend? listedOn,
+  }) async {
+    if (!_owned) return const TmuxLaunchPlan.none();
+    final picked = await pickSession(
+      sessions: [
+        for (final info in sessions) TmuxPickerSession.fromDiscovery(info),
+      ],
+      defaultSessionName: defaultSessionName,
+      showSkip: true,
+    );
+    if (!_owned || !identical(session.backend, listedOn)) {
+      return const TmuxLaunchPlan.none();
+    }
+    return launchPlanFromPick(picked, tmuxBin: tmuxBin);
   }
+
+  /// Takes [client] as the session's tmux client. Its initialized snapshot
+  /// says where it landed; [sessionName] and [windowIndex], what was asked
+  /// for, stand in only when it has none.
+  void _attachClient(
+    TmuxControlClient client, {
+    required String sessionName,
+    int? windowIndex,
+  }) {
+    session.tmux.attach(client);
+    if (client.snapshot == null) {
+      session.tmux.saveState(sessionName: sessionName, windowIndex: windowIndex);
+    }
+  }
+
+  /// Opens either a tmux control-mode foreground session or a plain shell
+  /// according to settings and restore state.
+  Future<ShellSession?> openForegroundSession({
+    required bool hasInitCommand,
+  }) async {
+    final plan = await _resolveForegroundLaunchPlan(
+      hasInitCommand: hasInitCommand,
+    );
+    // Detached meanwhile, the session's tmux state may be another page's.
+    if (!_owned) return null;
+
+    if (plan.shouldLaunchTmux) {
+      TmuxControlShellSession? shell;
+      try {
+        shell = await openControlSession(plan.command!);
+      } catch (e, st) {
+        Loggers.app.warning('Failed to open foreground tmux session', e, st);
+        if (_owned) session.tmux.clear();
+        rethrow;
+      }
+      if (!_owned) {
+        if (shell != null) discardControlSession(shell);
+        return null;
+      }
+      if (shell == null) {
+        session.tmux.clear();
+        return null;
+      }
+      _attachClient(
+        shell.client,
+        sessionName: plan.sessionName!,
+        windowIndex: plan.windowIndex,
+      );
+      return shell;
+    }
+
+    session.tmux.clear();
+    final shell = await session.openShell();
+    if (!_owned) {
+      shell?.close();
+      return null;
+    }
+    return shell;
+  }
+
+  /// Starts the foreground `tmux -CC` client and initializes its first state.
+  ///
+  /// The underlying session must have a PTY: without one tmux exits before
+  /// speaking control mode. [TerminalSession.execute] allocates one.
+  Future<TmuxControlShellSession?> openControlSession(String command) async {
+    final sshSession = await session.execute(command);
+    if (sshSession == null) return null;
+
+    final controlClient = TmuxControlClient(
+      sshSession,
+      maxScrollbackLines: session.terminal.maxLines,
+    );
+    controlClient.onCommandError = (failedCommand, error) {
+      Loggers.app.warning('tmux control command failed: $failedCommand', error);
+    };
+    controlClient.onStateError = (error) {
+      Loggers.app.warning('tmux control state refresh failed', error);
+    };
+    final tmuxShell = TmuxControlShellSession(controlClient, sshSession);
+    try {
+      await controlClient.initialize(captureActivePane: false);
+      // Size this CC client's active window before capture so wide desktop
+      // panes are not replayed into a narrow phone screen.
+      tmuxShell.resizeTerminal(
+        session.terminal.viewWidth,
+        session.terminal.viewHeight,
+      );
+      await controlClient.refreshState(captureActivePane: true);
+    } catch (_) {
+      discardControlSession(tmuxShell);
+      rethrow;
+    }
+    return tmuxShell;
+  }
+
+  /// Closes a tmux client that will not be the foreground, and detaches it
+  /// only if the session still points at it.
+  void discardControlSession(TmuxControlShellSession tmuxShell) {
+    if (identical(client, tmuxShell.client)) session.tmux.detach();
+    tmuxShell.close();
+  }
+
+  Future<bool> _replaceForegroundWithLaunchPlan(TmuxLaunchPlan plan) async {
+    if (!canTmux || !plan.shouldLaunchTmux) return false;
+
+    final oldSession = session.foreground;
+    TmuxControlShellSession? tmuxShell;
+    try {
+      tmuxShell = await openControlSession(plan.command!);
+    } catch (e, st) {
+      Loggers.app.warning(
+        'Failed to replace foreground session with tmux',
+        e,
+        st,
+      );
+      return false;
+    }
+
+    if (tmuxShell == null) {
+      Loggers.app.warning('Failed to replace foreground session with tmux');
+      return false;
+    }
+    if (!_owned || !identical(session.foreground, oldSession)) {
+      discardControlSession(tmuxShell);
+      return false;
+    }
+
+    session.unbindForeground();
+    try {
+      oldSession?.close();
+    } catch (e, st) {
+      Loggers.app.warning('Failed to close old foreground session', e, st);
+    }
+
+    _attachClient(
+      tmuxShell.client,
+      sessionName: plan.sessionName!,
+      windowIndex: plan.windowIndex,
+    );
+    bindForeground(tmuxShell);
+    focusTerminal();
+    return true;
+  }
+
+  /// Returns to a raw shell after the attached tmux session exits cleanly.
+  Future<void> fallbackToRawShellAfterExit() async {
+    if (!_owned) return;
+
+    final oldSession = session.foreground;
+    session.tmux.clear();
+
+    session.unbindForeground();
+    try {
+      oldSession?.close();
+    } catch (e, st) {
+      Loggers.app.warning('Failed to close ended tmux session', e, st);
+    }
+
+    ShellSession? shell;
+    try {
+      shell = await session.openShell();
+    } catch (e, st) {
+      Loggers.app.warning(
+        'Failed to fall back to raw shell after tmux exit',
+        e,
+        st,
+      );
+    }
+    if (!_owned) {
+      shell?.close();
+      return;
+    }
+
+    if (session.foreground != null) {
+      shell?.close();
+      return;
+    }
+    if (shell == null) {
+      onFallbackShellFailed();
+      return;
+    }
+
+    bindForeground(shell);
+    focusTerminal();
+  }
+
+  /// Re-attaches the previous tmux [sessionName] (+ window) after reconnecting.
+  ///
+  /// [isCurrent] is the reconnect attempt's own check: a shell opened after
+  /// the attempt was cancelled is discarded, never bound.
+  Future<TmuxReattachResult> reattach({
+    required String sessionName,
+    required bool Function() isCurrent,
+  }) async {
+    final TmuxSession control;
+    try {
+      control = await _createDiscoverySession();
+    } catch (e, st) {
+      Loggers.app.warning('tmux discovery session on reconnect failed', e, st);
+      return TmuxReattachResult.failed;
+    }
+    try {
+      bool available;
+      try {
+        available = await control.isAvailable();
+      } catch (e, st) {
+        Loggers.app.warning(
+          'tmux availability check on reconnect failed',
+          e,
+          st,
+        );
+        return TmuxReattachResult.failed;
+      }
+      if (!available) return TmuxReattachResult.missing;
+
+      final tmuxBin = control.scanner.tmuxBin ?? 'tmux';
+      final List<TmuxSessionInfo>? sessions;
+      try {
+        sessions = await control.tryListSessions();
+      } catch (e, st) {
+        Loggers.app.warning('tmux list sessions on reconnect failed', e, st);
+        return TmuxReattachResult.failed;
+      }
+      if (sessions == null) {
+        Loggers.app.warning('tmux list sessions on reconnect failed');
+        return TmuxReattachResult.failed;
+      }
+      TmuxSessionInfo? restoredSession;
+      for (final info in sessions) {
+        if (info.name == sessionName) {
+          restoredSession = info;
+          break;
+        }
+      }
+      if (restoredSession == null) return TmuxReattachResult.missing;
+
+      final restoredWindowIndex = currentWindowIndex;
+      var windows = const <TmuxWindowInfo>[];
+      if (restoredWindowIndex != null) {
+        final listed = await control.tryListWindows(restoredSession.id.value);
+        // Unknown is not gone: the saved window stays for the next attempt.
+        if (listed == null) {
+          Loggers.app.warning('tmux list windows on reconnect failed');
+          return TmuxReattachResult.failed;
+        }
+        windows = listed;
+      }
+      final windowIndex = validateRestoredWindowIndex(
+        restoredWindowIndex,
+        windows,
+      );
+      final command = TmuxCommandBuilder.attachSession(
+        restoredSession.id.value,
+        windowIndex: windowIndex,
+        tmuxBin: tmuxBin,
+      );
+
+      final TmuxControlShellSession? tmuxShell;
+      try {
+        tmuxShell = await openControlSession(command);
+      } catch (e, st) {
+        Loggers.app.warning('tmux control reattach failed', e, st);
+        return TmuxReattachResult.failed;
+      }
+      if (tmuxShell == null) return TmuxReattachResult.failed;
+      if (!_owned || !isCurrent()) {
+        discardControlSession(tmuxShell);
+        return TmuxReattachResult.failed;
+      }
+
+      _attachClient(
+        tmuxShell.client,
+        sessionName: sessionName,
+        windowIndex: windowIndex,
+      );
+      bindForeground(tmuxShell);
+      _logInfo(
+        'Reconnected and re-attached tmux session "$sessionName"'
+        '${windowIndex != null ? ' window $windowIndex' : ''}',
+      );
+      return TmuxReattachResult.attached;
+    } finally {
+      await control.dispose();
+    }
+  }
+
+  Future<TmuxSession> _createDiscoverySession() async {
+    if (discoverySessionFactory case final factory?) {
+      return factory();
+    }
+    final sshClient = session.client;
+    return TmuxSession(
+      PersistentShell(
+        sshClient,
+        sessionFactory: () async {
+          if (sshClient != null) {
+            final sh = await sshClient.execute(
+              'sh',
+              environment: session.environment,
+            );
+            return SshPersistentShellSession(sh);
+          }
+          return PtyPersistentShellSession.open(
+            (command) async => (await session.execute(command))!,
+          );
+        },
+      ),
+    );
+  }
+
+  Future<TmuxLaunchPlan> _resolveForegroundLaunchPlan({
+    required bool hasInitCommand,
+  }) async {
+    if (!Stores.setting.tmuxAuto.fetch() || !canTmux) {
+      return const TmuxLaunchPlan.none();
+    }
+    // A page opened to run a specific command/snippet runs it in a plain shell.
+    if (hasInitCommand) {
+      return const TmuxLaunchPlan.none();
+    }
+
+    final TmuxSession tmuxSession;
+    final listedOn = session.backend;
+    var timedOut = false;
+    final discoveryFuture = _createDiscoverySession();
+    unawaited(
+      discoveryFuture.then(
+        (lateSession) {
+          if (timedOut) unawaited(lateSession.dispose());
+        },
+        onError: (_) {},
+      ),
+    );
+    try {
+      tmuxSession = await discoveryFuture.timeout(
+        const Duration(seconds: 5),
+      );
+    } on TimeoutException catch (e, st) {
+      timedOut = true;
+      Loggers.app.warning('tmux control session creation timed out', e, st);
+      return const TmuxLaunchPlan.none();
+    } catch (e, st) {
+      Loggers.app.warning('tmux control session creation failed', e, st);
+      return const TmuxLaunchPlan.none();
+    }
+
+    try {
+      bool available;
+      try {
+        available = await tmuxSession.isAvailable();
+      } catch (e, st) {
+        Loggers.app.warning('tmux availability check failed', e, st);
+        return const TmuxLaunchPlan.none();
+      }
+      if (!available) return const TmuxLaunchPlan.none();
+
+      final tmuxBin = tmuxSession.scanner.tmuxBin ?? 'tmux';
+      final sessions = await _loadTmuxSessions(tmuxSession);
+      if (sessions == null) {
+        showErrorToast('tmux: ${libL10n.fail}');
+        return const TmuxLaunchPlan.none();
+      }
+
+      final restoredPlan = await _buildRestoredForegroundLaunchPlan(
+        tmuxSession,
+        sessions,
+        tmuxBin: tmuxBin,
+      );
+      if (restoredPlan.shouldLaunchTmux) return restoredPlan;
+
+      return await _buildInitialForegroundLaunchPlan(
+        sessions: sessions,
+        tmuxBin: tmuxBin,
+        listedOn: listedOn,
+      );
+    } finally {
+      await tmuxSession.dispose();
+    }
+  }
+
+  Future<List<TmuxSessionInfo>?> _loadTmuxSessions(
+    TmuxSession tmuxSession,
+  ) async {
+    try {
+      if (await tmuxSession.tryListSessions() case final sessions?) {
+        return sessions;
+      }
+      Loggers.app.warning('tmux list sessions failed');
+    } catch (e, st) {
+      Loggers.app.warning('tmux list sessions failed', e, st);
+    }
+    return null;
+  }
+
+  Future<TmuxLaunchPlan> _buildRestoredForegroundLaunchPlan(
+    TmuxSession tmuxSession,
+    List<TmuxSessionInfo> sessions, {
+    required String tmuxBin,
+  }) async {
+    final restoredState = session.tmux.restoreState;
+    if (!restoredState.hasSession) return const TmuxLaunchPlan.none();
+
+    TmuxSessionInfo? restoredSession;
+    for (final info in sessions) {
+      if (info.name == restoredState.sessionName) {
+        restoredSession = info;
+        break;
+      }
+    }
+    if (restoredSession == null) return const TmuxLaunchPlan.none();
+
+    final windows = restoredState.windowIndex == null
+        ? const <TmuxWindowInfo>[]
+        : await tmuxSession.tryListWindows(restoredSession.id.value) ??
+              const <TmuxWindowInfo>[];
+
+    final restoredPlan = buildRestoredTmuxLaunchPlan(
+      restoredState,
+      sessions,
+      windows: windows,
+      tmuxBin: tmuxBin,
+    );
+    if (restoredPlan.shouldLaunchTmux) {
+      _logInfo(
+        'Restoring tmux session "${restoredState.sessionName}"'
+        '${restoredPlan.windowIndex != null ? ' window ${restoredPlan.windowIndex}' : ''}',
+      );
+      return restoredPlan;
+    }
+
+    Loggers.app.info(
+      'Restored tmux session "${restoredState.sessionName}" not found, '
+      'falling back to picker',
+    );
+    return const TmuxLaunchPlan.none();
+  }
+
+  Future<TmuxLaunchPlan> _buildInitialForegroundLaunchPlan({
+    required List<TmuxSessionInfo> sessions,
+    required String tmuxBin,
+    required ShellBackend? listedOn,
+  }) async {
+    final showSelector = Stores.setting.tmuxShowSelector.fetch();
+    final defaultName = _defaultSessionName();
+
+    if (!showSelector) {
+      return buildAutoTmuxLaunchPlan(
+        sessions,
+        defaultSessionName: defaultName,
+        tmuxBin: tmuxBin,
+      );
+    }
+    return _pickDiscoveryLaunchPlan(
+      sessions,
+      tmuxBin: tmuxBin,
+      defaultSessionName: defaultName,
+      listedOn: listedOn,
+    );
+  }
+
+  /// Opens the tmux session switcher (live control mode or discovery).
+  Future<void> showSwitcher({required bool isOpeningTerminal}) async {
+    if (!canTmux || !_owned || isOpeningTerminal || _switching) {
+      return;
+    }
+    _switching = true;
+    try {
+      await _runSwitcher();
+    } finally {
+      _switching = false;
+    }
+  }
+
+  Future<void> _runSwitcher() async {
+    final control = client;
+    if (control != null) {
+      await _showControlSessionSwitcher(control);
+      return;
+    }
+
+    final listedOn = session.backend;
+    final tmuxSession = await _createDiscoverySession();
+    try {
+      final bool available;
+      try {
+        available = await tmuxSession.isAvailable();
+      } catch (e, st) {
+        Loggers.app.warning('tmux availability check failed', e, st);
+        if (_owned) showErrorToast(libL10n.fail);
+        return;
+      }
+      if (!available || !_owned) {
+        if (_owned) showUnavailableToast();
+        return;
+      }
+      final tmuxBin = tmuxSession.scanner.tmuxBin ?? 'tmux';
+
+      final sessions = await tmuxSession.tryListSessions();
+      if (!_owned) return;
+      if (sessions == null) {
+        showErrorToast(libL10n.fail);
+        return;
+      }
+
+      final plan = await _pickDiscoveryLaunchPlan(
+        sessions,
+        tmuxBin: tmuxBin,
+        defaultSessionName: _defaultSessionName(),
+        listedOn: listedOn,
+      );
+      if (!plan.shouldLaunchTmux) return;
+      await _replaceForegroundWithLaunchPlan(plan);
+    } finally {
+      await tmuxSession.dispose();
+    }
+  }
+
+  Future<void> _showControlSessionSwitcher(TmuxControlClient control) async {
+    try {
+      await control.refreshState();
+    } catch (e, st) {
+      Loggers.app.warning('Failed to refresh tmux control state', e, st);
+      if (_owned) showUnavailableToast();
+      return;
+    }
+    if (!_owned) return;
+
+    final snapshot = control.snapshot;
+    final picked = await pickSession(
+      sessions: [
+        for (final info
+            in snapshot?.sessions ?? const <TmuxControlSessionSummary>[])
+          TmuxPickerSession.fromControl(info),
+      ],
+      defaultSessionName: _defaultSessionName(),
+      selectedSessionId: snapshot?.session.id,
+      showDetach: true,
+    );
+    if (picked == null || !_owned || !identical(session.tmux.client, control)) {
+      return;
+    }
+
+    try {
+      switch (picked) {
+        case TmuxPickExisting(:final sessionId):
+          await control.switchSession(sessionId);
+        case TmuxPickNew(:final sessionName):
+          await control.createSession(sessionName);
+        case TmuxPickDetach():
+          await control.detach();
+          return;
+        case TmuxPickSkip():
+          return;
+      }
+      focusTerminal();
+    } catch (e, st) {
+      Loggers.app.warning('Failed to switch tmux session', e, st);
+      if (_owned) showErrorToast(libL10n.fail);
+    }
+  }
+
+  Future<void> runControl(
+    String action,
+    Future<void> Function(TmuxControlClient control) op,
+  ) async {
+    final control = client;
+    if (control == null) return;
+    try {
+      await op(control);
+    } catch (e, st) {
+      Loggers.app.warning('Failed to $action', e, st);
+      if (_owned) showErrorToast(libL10n.fail);
+    }
+  }
+
+  Future<void> selectWindow(TmuxWindowId windowId) =>
+      runControl('select tmux window', (c) => c.selectWindow(windowId));
+
+  Future<void> selectPane(TmuxPaneId paneId) =>
+      runControl('select tmux pane', (c) => c.selectPane(paneId));
+
+  Future<void> closePane(TmuxPaneId paneId) =>
+      runControl('close tmux pane', (c) => c.closePane(paneId));
+
+  Future<void> createWindow() =>
+      runControl('create tmux window', (c) => c.newWindow());
+
+  Future<void> closeWindow(TmuxWindowId windowId) =>
+      runControl('close tmux window', (c) => c.closeWindow(windowId));
+
+  Future<void> toggleZoom() =>
+      runControl('toggle tmux zoom', (c) => c.toggleZoom());
 }

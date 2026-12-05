@@ -24,10 +24,6 @@ import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/remote_desktop.dart';
 import 'package:server_box/data/provider/server/all.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/remote_desktop.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/fake_agent_health.dart';
@@ -109,15 +105,9 @@ void main() {
     // The session dials the loopback the Rust client connects to, so the
     // client has to be loaded before there is anything to observe.
     await initRustLibForTest();
-    await getIt.reset();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
-    getIt.registerSingleton<RemoteDesktopStore>(RemoteDesktopStore());
   });
 
   tearDownAll(() async {
-    await getIt.reset();
     await closeTestDb();
     await tempDir.delete(recursive: true);
   });

@@ -10,9 +10,6 @@ import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/spi_fixture.dart';
@@ -128,11 +125,8 @@ void main() {
     setUp(() async {
       tempDir = await Directory.systemTemp.createTemp('server-box-transfer-');
       await openTestDb();
-      getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
       // Building an `SshFileRef` reads keys and jump servers out of these,
       // which is the work these tests are checking happens on this side.
-      getIt.registerSingleton<ServerStore>(ServerStore());
-      getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     });
 
     tearDown(() async {

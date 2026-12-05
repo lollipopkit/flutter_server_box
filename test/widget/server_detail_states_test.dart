@@ -23,12 +23,10 @@ import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/status_history.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/pve.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
+import 'package:server_box/view/page/server/detail/detail_parts.dart';
+import 'package:server_box/view/page/server/detail/focus_parts.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
 
@@ -50,10 +48,6 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<PveStore>(PveStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     Stores.setting.serverStatusUpdateInterval.put(0);
     Stores.server.put(spi);
   });
@@ -259,7 +253,7 @@ void main() {
     Rect focus() => tester.getRect(
       find
           .ancestor(
-            of: find.text(libL10n.memory).first,
+            of: find.byType(DetailMetricPills),
             matching: find.byType(CardX),
           )
           .first,
@@ -270,7 +264,12 @@ void main() {
     working.mem = const Memory(total: 134217728, free: 8388608, avail: 16777216);
     notifier.updateStatus(working);
     await settle(tester);
-    await tester.tap(find.text(libL10n.memory).first);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(DetailMetricPills),
+        matching: find.text(libL10n.memory),
+      ),
+    );
     await settle(tester);
     final whole = focus().height;
 
@@ -308,8 +307,18 @@ void main() {
       lessThan(tester.getRect(find.byType(ServerDetailPage)).width / 3),
     );
     expect(find.text(app_locale.l10n.metricUnavailableTip), findsOneWidget);
-    // Cut to a few lines on the card, whatever it ran to.
-    expect(tester.widget<Text>(find.text(said).first).maxLines, 4);
+    // Cut to a few lines on the focus error block, whatever it ran to.
+    expect(
+      tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byType(ServerDetailReadingFailed),
+              matching: find.text(said),
+            ),
+          )
+          .maxLines,
+      4,
+    );
 
     // All of what was said is a press away, where it can be copied: the card
     // cuts it to a few lines, and the last of a traceback is the useful one.

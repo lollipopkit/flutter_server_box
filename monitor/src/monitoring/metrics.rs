@@ -8,7 +8,7 @@ use crate::{
 use chrono::{DateTime, Utc};
 use sbm_parser::types::{
     AmdSmiItem, Battery, BlockDevice, Conn, DiskIoPiece, DiskSmart, GpuItem, GpuMemProcess,
-    SensorItem, SwapArea,
+    SensorItem, SwapArea, TopProcess,
 };
 use serde::{Deserialize, Serialize};
 
@@ -119,6 +119,30 @@ pub struct SystemMetrics {
     /// a machine moves or its lease does, not between two samples.
     #[serde(default)]
     pub ips: Vec<String>,
+    /// 1m / 5m / 15m load averages.
+    #[serde(default)]
+    pub load_avg: Option<[f64; 3]>,
+    /// Average CPU clock frequency in MHz.
+    #[serde(default)]
+    pub cpu_freq_mhz: Option<f64>,
+    /// Kernel release string (e.g. `6.8.0-51-generic`).
+    #[serde(default)]
+    pub kernel: Option<String>,
+    /// Hardware architecture (e.g. `x86_64`, `aarch64`).
+    #[serde(default)]
+    pub arch: Option<String>,
+    /// Top CPU-consuming processes (up to 5).
+    #[serde(default)]
+    pub top_procs: Vec<TopProcess>,
+    /// TCP socket counts grouped by state (`ESTAB`, `LISTEN`, `TIME_WAIT`, ...).
+    #[serde(default)]
+    pub tcp_states: Vec<(String, u64)>,
+    /// Interface name → primary IP/CIDR address.
+    #[serde(default)]
+    pub iface_addrs: Vec<(String, String)>,
+    /// Interface name → physical link speed in Mbps (Linux sysfs).
+    #[serde(default)]
+    pub iface_speeds: Vec<(String, u64)>,
     /// Output of the user's custom commands, in the order their files sort in
     /// — which is the order the user arranged them in. Refreshed on the
     /// extended cycle, since that is the one that runs the script.

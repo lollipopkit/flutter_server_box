@@ -8,7 +8,6 @@ import 'package:server_box/data/model/app/float_shell.dart';
 import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/provider/ai/agent_shell.dart';
 import 'package:server_box/data/provider/app/terminal_shell.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
@@ -30,7 +29,6 @@ void main() {
     await openTestDb();
     // In memory rather than on disk: floating writes the window's placement the
     // moment it changes, so these tests write.
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
     // The terminal page opens this over itself on a first run, and it would sit
     // over everything these tests are looking at.
     Stores.setting.sshTermHelpShown.put(true);

@@ -54,11 +54,13 @@ class TermSessionInfo {
 
   TermSessionInfo copyWith({
     TermSessionStatus? status,
+    String? title,
+    String? subtitle,
     (ProgramState?, String?)? program,
   }) => TermSessionInfo(
     id: id,
-    title: title,
-    subtitle: subtitle,
+    title: title ?? this.title,
+    subtitle: subtitle ?? this.subtitle,
     serverId: serverId,
     startTimeMs: startTimeMs,
     status: status ?? this.status,
@@ -101,11 +103,18 @@ final class TermSessionRegistry {
     if (setAsActive) _activeId = info.id;
   }
 
-  bool updateStatus(String id, TermSessionStatus status) {
+  /// [title] and [subtitle] follow an edit that kept the id.
+  bool updateStatus(String id, TermSessionStatus status, {String? title, String? subtitle}) {
     final old = _entries[id];
-    if (old == null || old.info.status == status) return false;
+    if (old == null) return false;
+    final info = old.info;
+    if (info.status == status &&
+        (title == null || info.title == title) &&
+        (subtitle == null || info.subtitle == subtitle)) {
+      return false;
+    }
     _entries[id] = TermSessionEntry(
-      old.info.copyWith(status: status),
+      info.copyWith(status: status, title: title, subtitle: subtitle),
       old.disconnect,
       hasTerminalUI: old.hasTerminalUI,
     );
@@ -334,8 +343,8 @@ abstract final class TermSessionManager {
     _sync();
   }
 
-  static void updateStatus(String id, TermSessionStatus status) {
-    if (_registry.updateStatus(id, status)) _sync();
+  static void updateStatus(String id, TermSessionStatus status, {String? title, String? subtitle}) {
+    if (_registry.updateStatus(id, status, title: title, subtitle: subtitle)) _sync();
   }
 
   /// What session [id]'s programs report, for the notification and the Live

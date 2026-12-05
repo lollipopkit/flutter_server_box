@@ -16,7 +16,7 @@ void main() {
   // `MonitorHttpClient` names its protocol from Rust.
   setUpAll(initRustLibForTest);
 
-  test('monitor file backends share login and roots probes', () async {
+  test('monitor file backends share login and cache roots per backend', () async {
     var logins = 0;
     var roots = 0;
     final server = await _serve((request) async {
@@ -39,9 +39,10 @@ void main() {
 
     try {
       expect(await first.reachableRoots(), ['/srv']);
+      expect(await first.reachableRoots(), ['/srv']);
       expect(await second.reachableRoots(), ['/srv']);
       expect(logins, 1);
-      expect(roots, 1);
+      expect(roots, 2);
     } finally {
       await first.close();
       await second.close();

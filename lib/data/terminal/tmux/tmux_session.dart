@@ -53,7 +53,8 @@ final class TmuxSession {
 
   TmuxSessionScanner get scanner => _scanner;
 
-  /// Whether tmux is available on the remote server.
+  /// Whether tmux is available on the remote server. Throws when the probe
+  /// failed (see [TmuxSessionScanner.isTmuxAvailable]).
   Future<bool> isAvailable() => _scanner.isTmuxAvailable();
 
   /// Discover available sessions; null when listing them failed.

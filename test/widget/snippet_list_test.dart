@@ -6,8 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/server/snippet.dart';
-import 'package:server_box/data/store/setting.dart';
-import 'package:server_box/data/store/snippet.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/snippet/list.dart';
@@ -32,8 +30,6 @@ void main() {
     await openTestDb();
     // In memory: this page persists the pane width on every drag, and a real
     // write started in a `testWidgets` body never lets go of the box's lock.
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<SnippetStore>(SnippetStore());
   });
 
   tearDown(() async {

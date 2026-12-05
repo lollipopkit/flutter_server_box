@@ -409,11 +409,12 @@ extension on _ContainerPageState {
     final duration = serverStatusRefreshInterval();
     if (duration == null) return;
     _autoRefreshTimer = Timer.periodic(duration, (timer) {
-      if (mounted) {
-        unawaited(_refreshCurrentContainerTab(isAuto: true));
-      } else {
+      if (!mounted) {
         timer.cancel();
+        return;
       }
+      if (!isAppForeground()) return;
+      unawaited(_refreshCurrentContainerTab(isAuto: true));
     });
   }
 

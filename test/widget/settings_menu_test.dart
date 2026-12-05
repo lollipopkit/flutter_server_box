@@ -9,11 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/data/store/bmc_credential.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
-import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/agent/settings.dart';
@@ -52,12 +47,7 @@ void main() {
     await openTestDb();
     // In memory: a real write started in a `testWidgets` body never lets go of
     // the box's lock, and this page writes on nearly every switch.
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
     // The server order page reads it as soon as it is shown.
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
-    getIt.registerSingleton<SshProxyStore>(SshProxyStore());
-    getIt.registerSingleton<BmcCredentialStore>(BmcCredentialStore());
   });
 
   tearDownAll(() async {

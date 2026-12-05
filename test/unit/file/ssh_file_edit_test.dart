@@ -242,12 +242,9 @@ void main() {
       passwordAskCalls++;
       return passwordPrompts.isEmpty ? null : passwordPrompts.removeAt(0);
     },
-    exec: (script) async {
+    exec: _FnExec((script) async {
       if (!script.contains('secret-pwd')) {
-        return SudoExecResult(
-          const ExecResult(exitCode: 1, stdout: '', stderr: 'Sorry, try again.'),
-          rejected: true,
-        );
+        return const ExecResult(exitCode: 1, stdout: '', stderr: 'Sorry, try again.');
       }
       var unquoted = script;
       while (unquoted.contains(r"'\''")) {
@@ -277,13 +274,10 @@ void main() {
         final modeOct = writtenNode.mode.toRadixString(8);
         final record =
             'f\x00$modeOct\x00f\x00${writtenNode.size}\x00${writtenNode.mtimeSecs}\x00';
-        return SudoExecResult(
-          ExecResult(
-            exitCode: 0,
-            stdout: '__sb_out__${record}__sb_ok__',
-            stderr: '',
-          ),
-          rejected: false,
+        return ExecResult(
+          exitCode: 0,
+          stdout: '__sb_out__${record}__sb_ok__',
+          stderr: '',
         );
       }
       // Stat command framed with OUT_MARK / OK_MARK.
@@ -294,13 +288,10 @@ void main() {
         final f = targetPath == null ? null : backend.nodes[targetPath];
         if (f == null) {
           final mark = files.filesStatMarkers().absentMark;
-          return SudoExecResult(
-            ExecResult(
-              exitCode: 0,
-              stdout: '__sb_out__${mark}__sb_ok__',
-              stderr: '',
-            ),
-            rejected: false,
+          return ExecResult(
+            exitCode: 0,
+            stdout: '__sb_out__${mark}__sb_ok__',
+            stderr: '',
           );
         }
         final name = rawPath.split('/').last;
@@ -312,13 +303,10 @@ void main() {
         final modeOct = f.mode.toRadixString(8);
         final record =
             '$name\x00$modeOct\x00$kindCode\x00${f.size}\x00${f.mtimeSecs}\x00';
-        return SudoExecResult(
-          ExecResult(
-            exitCode: 0,
-            stdout: '__sb_out__${record}__sb_ok__',
-            stderr: '',
-          ),
-          rejected: false,
+        return ExecResult(
+          exitCode: 0,
+          stdout: '__sb_out__${record}__sb_ok__',
+          stderr: '',
         );
       }
       // Binary-safe framed sudo read (`head -c ... < "$p" | base64`).
@@ -333,17 +321,14 @@ void main() {
         final payload = raw.length <= maxBytes
             ? '${raw.length}\n${base64Encode(raw)}\n'
             : '${raw.length}\n';
-        return SudoExecResult(
-          ExecResult(
-            exitCode: 0,
-            stdout: 'sudo lecture\n__sb_out__${payload}__sb_ok__',
-            stderr: '',
-          ),
-          rejected: false,
+        return ExecResult(
+          exitCode: 0,
+          stdout: 'sudo lecture\n__sb_out__${payload}__sb_ok__',
+          stderr: '',
         );
       }
       throw StateError('Unhandled sudo script: $script');
-    },
+    }),
   );
 
   setUp(() async {
@@ -694,4 +679,21 @@ void main() {
       expect(backend.nodes['/root/secret.conf']!.content, 'v2');
     },
   );
+}
+
+final class _FnExec implements CommandExec {
+  const _FnExec(this._run);
+
+  final Future<ExecResult> Function(String script) _run;
+
+  @override
+  Future<ExecResult> run(
+    String script, {
+    String? entry,
+    Map<String, String>? env,
+    String? stdin,
+    OnExecOutput? onStdout,
+    OnExecOutput? onStderr,
+    Future<void>? cancel,
+  }) => _run(script);
 }

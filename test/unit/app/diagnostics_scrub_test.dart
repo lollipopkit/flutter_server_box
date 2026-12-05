@@ -5,7 +5,6 @@ import 'package:server_box/core/service/known_identifiers.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/spi_fixture.dart';
@@ -305,7 +304,6 @@ void main() {
       // It has nothing to substitute, which is an answer rather than a
       // failure — otherwise a fresh install would report nothing at all.
       await openTestDb();
-      getIt.registerSingleton<ServerStore>(ServerStore());
       addTearDown(closeTestDb);
       addTearDown(getIt.reset);
 

@@ -1,3 +1,4 @@
+import 'package:fl_lib/fl_lib.dart' hide Provider;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 
@@ -76,9 +77,13 @@ final class ServerLifecycle {
 
   Future<void> requestRefresh({Spi? spi, bool onlyFailed = false}) async {
     final handler = _refreshHandler;
-    if (handler != null) {
-      await handler(spi: spi, onlyFailed: onlyFailed);
+    if (handler == null) {
+      Loggers.app.warning(
+        'ServerLifecycle.requestRefresh called before a refresh handler was registered',
+      );
+      return;
     }
+    await handler(spi: spi, onlyFailed: onlyFailed);
   }
 }
 

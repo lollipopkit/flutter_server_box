@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/model/app/feature.dart';
 import 'package:server_box/data/model/app/menu/server_func.dart';
 import 'package:server_box/data/model/app/tab.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/home_tab.dart';
 import 'package:server_box/view/page/setting/entries/home_tabs.dart';
@@ -327,7 +326,6 @@ void main() {
 void _bottomBarMarks() {
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
   });
   tearDown(() async {
     await getIt.reset();

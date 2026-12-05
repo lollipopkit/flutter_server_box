@@ -47,7 +47,7 @@ async fn mlx(state: &AppState) -> Option<model::MlxService> {
 
 /// Whether an Ollama of the machine's own answers on its default port.
 async fn native_ollama() -> bool {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::utils::http::install_crypto();
     let Ok(client) = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(3)).build() else {
         return false;
     };

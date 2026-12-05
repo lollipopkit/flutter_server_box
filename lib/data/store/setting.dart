@@ -1084,6 +1084,12 @@ class SettingStore extends SqliteStore with ThemeSettings {
     fromObj: (obj) => Map<String, String>.from(obj as Map),
   );
 
+  /// Visual layout style of the Status tab (`bento` or `crisp`).
+  late final statusLayoutStyle = propertyDefault('statusLayoutStyle', 'bento');
+
+  /// Primary metric shown in Status grid tiles (`cpu`, `mem`, `disk`, `temp`).
+  late final serverGridMetric = propertyDefault('serverGridMetric', 'cpu');
+
   /// How the list is ordered, by tag — the same shape, and the same empty key
   /// for "all", as [serverListDensity].
   ///

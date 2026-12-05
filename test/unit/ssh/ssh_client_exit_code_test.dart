@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh/exec.dart';
+import 'package:server_box/data/model/server/server_exec.dart';
 
 import '../../helpers/rust_lib_helper.dart';
 
@@ -23,9 +24,11 @@ void main() {
     expect(result.succeeded, isTrue);
   });
 
-  test('SshExec.runSudo waits for late exit status and detects sudo rejection', () async {
+  test('SshExec.runWithSudo waits for late exit status and detects sudo rejection', () async {
     final session = _LateExitSession(1, stderr: 'Sorry, try again.');
-    final result = await SshExec(_Client(session)).runSudo('script');
+    final result = await SshExec(
+      _Client(session),
+    ).runWithSudo('script', password: 'pw', entry: 'cat | sh');
 
     expect(result.exitCode, 1);
     expect(result.rejected, isTrue);

@@ -918,7 +918,6 @@ extension _Actions on _ServerEditPageState {
   }
 
   void _persistLinkedBmc(Spi spi, BmcCfg? bmc) {
-    if (!getIt.isRegistered<BmcTargetStore>()) return;
     final existing = Stores.bmcTarget.forServer(spi.id);
     if (bmc == null) {
       if (existing != null) Stores.bmcTarget.deleteById(existing.id);

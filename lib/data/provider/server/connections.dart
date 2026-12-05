@@ -41,6 +41,7 @@ final class ServerConnections {
   Future<void> refresh({Spi? spi, bool onlyFailed = false}) async {
     if (spi != null) {
       _ref.read(serversProvider.notifier).clearManualDisconnected(spi.id);
+      TryLimiter.reset(spi.id);
       final serverNotifier = _ref.read(serverProvider(spi.id).notifier);
       await serverNotifier.refresh(interactive: true);
       return;

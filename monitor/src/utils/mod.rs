@@ -1,4 +1,5 @@
 pub mod error;
+pub mod http;
 #[cfg(windows)]
 pub mod job;
 pub mod lock;

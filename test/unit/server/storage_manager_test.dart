@@ -133,7 +133,7 @@ void main() {
       ),
       throwsA(
         isA<StorageRefused>()
-            .having((error) => error.refusal.error, 'error', 'inUse')
+            .having((error) => error.refusal.error, 'error', RefusalCode.inUse)
             .having((error) => error.refusal.device, 'device', '/dev/sda1'),
       ),
     );

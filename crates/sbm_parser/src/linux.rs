@@ -487,7 +487,10 @@ fn df_size_kib(s: &str) -> Option<u64> {
 
 /// /proc/net/dev (Dart `NetSpeed.parse`): skip two header lines, `iface: rx ... tx ...`
 pub fn parse_net(raw: &str) -> Vec<NetIface> {
-    let lines: Vec<&str> = raw.split('\n').collect();
+    let body = raw
+        .split_once(crate::common::LINK_SPEED_MARKER)
+        .map_or(raw, |(head, _)| head);
+    let lines: Vec<&str> = body.split('\n').collect();
     if lines.len() < 4 {
         return Vec::new();
     }
@@ -543,7 +546,10 @@ pub fn parse_temps(types_raw: &str, values_raw: &str, divisor: f64) -> Temperatu
 /// Tcp lines of /proc/net/snmp (Dart `Conn.parse`):
 /// take the last `Tcp:` line; MaxConn is column 4, AttemptFails column 7
 pub fn parse_conn(raw: &str) -> Option<Conn> {
-    let line = raw.split('\n').rfind(|l| l.starts_with("Tcp:"))?;
+    let snmp = raw
+        .split_once(crate::common::TCP_STATES_MARKER)
+        .map_or(raw, |(head, _)| head);
+    let line = snmp.split('\n').rfind(|l| l.starts_with("Tcp:"))?;
     let fields: Vec<&str> = line.split_whitespace().collect();
     if fields.len() <= 7 {
         return None;
@@ -701,9 +707,12 @@ pub fn parse_cpu_brand(raw: &str) -> Vec<(String, u32)> {
         u32::from_str_radix(value.strip_prefix("0x")?, 16).ok()
     }
 
+    let body = raw
+        .split_once(crate::common::FREQ_MARKER)
+        .map_or(raw, |(head, _)| head);
     let mut cores: Vec<Core> = Vec::new();
     let mut core = Core::default();
-    for line in raw.lines() {
+    for line in body.lines() {
         let Some((key, value)) = line.split_once(':') else {
             continue;
         };
@@ -749,6 +758,37 @@ pub fn parse_cpu_brand(raw: &str) -> Vec<(String, u32)> {
         }
     }
     brands
+}
+
+/// Average CPU frequency in MHz parsed from `/proc/cpuinfo` `cpu MHz` lines or
+/// fallback `scaling_cur_freq` (kHz) after [`crate::common::FREQ_MARKER`].
+pub fn parse_cpu_freq_mhz(raw: &str) -> Option<f64> {
+    let (body, freq_tail) = raw
+        .split_once(crate::common::FREQ_MARKER)
+        .unwrap_or((raw, ""));
+    let mut sum = 0.0;
+    let mut count = 0u32;
+    for line in body.lines() {
+        if let Some((key, value)) = line.split_once(':')
+            && key.trim() == "cpu MHz"
+            && let Ok(mhz) = value.trim().parse::<f64>()
+            && mhz.is_finite()
+            && mhz > 0.0
+        {
+            sum += mhz;
+            count += 1;
+        }
+    }
+    if count > 0 {
+        return Some(sum / count as f64);
+    }
+    // ARM / cpufreq fallback: `scaling_cur_freq` is in kHz.
+    freq_tail
+        .lines()
+        .map(str::trim)
+        .find_map(|l| l.parse::<f64>().ok())
+        .filter(|&khz| khz.is_finite() && khz > 0.0)
+        .map(|khz| khz / 1000.0)
 }
 
 /// The `model name` an ARM kernel makes up when it has none to give:

@@ -239,6 +239,13 @@ abstract final class TerminalLook {
     return theme.background;
   }
 
+  /// The app's own built light and dark themes, populated by `MyApp._buildApp`
+  /// (same pattern as `ServerFullScreenTheme.dark`). Reused by [chromeThemeOf]
+  /// so cross-brightness terminal chrome does not rebuild [ThemeData] per
+  /// frame and preserves opposite-brightness dynamic colors.
+  static ThemeData? appLightTheme;
+  static ThemeData? appDarkTheme;
+
   /// App chrome theme in [brightness], preserving `.fsbt` theme packages,
   /// component themes, and font fallbacks when the terminal is pinned opposite
   /// to the app's own brightness. Returns `Theme.of(context)` untouched when
@@ -249,6 +256,8 @@ abstract final class TerminalLook {
   }) {
     final appTheme = Theme.of(context);
     if (appTheme.brightness == brightness) return appTheme;
+    final cached = brightness == Brightness.dark ? appDarkTheme : appLightTheme;
+    if (cached != null && cached.brightness == brightness) return cached;
     return buildAppTheme(
       AppThemeSource.current(),
       seed: UIs.colorSeed,

@@ -15,12 +15,6 @@ import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/provider/ai/agent_scope.dart';
 import 'package:server_box/data/provider/app_container.dart';
 import 'package:server_box/data/provider/snippet.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/pve.dart';
-import 'package:server_box/data/store/remote_desktop.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
-import 'package:server_box/data/store/snippet.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/agent/host.dart';
 
@@ -161,12 +155,6 @@ void main() {
     await initRustLibForTest();
     (server, seen) = await _mockServer();
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
-    getIt.registerSingleton<SnippetStore>(SnippetStore());
-    getIt.registerSingleton<RemoteDesktopStore>(RemoteDesktopStore());
-    getIt.registerSingleton<PveStore>(PveStore());
     Stores.setting.serverStatusUpdateInterval.put(0);
     for (final store in LlmStores.all) {
       await store.init();

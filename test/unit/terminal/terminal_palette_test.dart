@@ -1,6 +1,5 @@
 import 'package:fl_lib/fl_lib.dart' show UIs;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/color/oklch.dart';
 import 'package:server_box/data/model/terminal/palette.dart';
@@ -8,6 +7,7 @@ import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/res/terminal_palettes.dart';
 import 'package:server_box/data/store/setting.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/widget/terminal_look_scope.dart';
 import 'package:xterm/ui.dart' hide TerminalThemes;
 import '../../helpers/test_db.dart';
@@ -90,12 +90,10 @@ void main() {
 
     setUp(() async {
       await openTestDb();
-      store = SettingStore();
-      GetIt.instance.registerSingleton<SettingStore>(store);
+      store = Stores.setting;
     });
 
     tearDown(() async {
-      await GetIt.instance.reset();
       await closeTestDb();
     });
 
@@ -257,7 +255,17 @@ void main() {
       'and evaluates look against the outer app brightness',
       (tester) async {
         const customSeed = Color(0xFF2E7D32);
+        final prevSeed = UIs.colorSeed;
+        final prevLight = TerminalLook.appLightTheme;
+        final prevDark = TerminalLook.appDarkTheme;
+        addTearDown(() {
+          UIs.colorSeed = prevSeed;
+          TerminalLook.appLightTheme = prevLight;
+          TerminalLook.appDarkTheme = prevDark;
+        });
         UIs.colorSeed = customSeed;
+        TerminalLook.appLightTheme = null;
+        TerminalLook.appDarkTheme = null;
         store.appCardRadius.put(22.0);
         store.termTheme.put(TerminalThemeMode.light);
         store.termPaletteLightId.put(TerminalPalettes.solarizedId);
@@ -293,6 +301,39 @@ void main() {
           capturedLook.opaqueBackground,
           TerminalPalettes.solarized.light.background,
         );
+
+        // When MyApp has cached the opposite-brightness theme, chromeThemeOf
+        // reuses it directly instead of rebuilding ThemeData each frame.
+        const dynamicPrimary = Color(0xFF6A1B9A);
+        final cachedLight = ThemeData(
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: dynamicPrimary,
+            brightness: Brightness.light,
+          ).copyWith(primary: dynamicPrimary),
+        );
+        TerminalLook.appLightTheme = cachedLight;
+        late ThemeData resolvedChrome;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData.dark(),
+            home: Builder(
+              builder: (outer) {
+                resolvedChrome = TerminalLook.chromeThemeOf(
+                  outer,
+                  brightness: Brightness.light,
+                );
+                return TerminalLookScope(
+                  builder: (context, _) {
+                    innerTheme = Theme.of(context);
+                    return const SizedBox.shrink();
+                  },
+                );
+              },
+            ),
+          ),
+        );
+        expect(identical(resolvedChrome, cachedLight), isTrue);
+        expect(innerTheme.colorScheme.primary, dynamicPrimary);
       },
     );
   });

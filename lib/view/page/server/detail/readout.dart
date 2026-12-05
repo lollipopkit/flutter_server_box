@@ -1,6 +1,7 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/widget/built_from.dart';
 
 /// What a card's chip says about the thing the card names.
@@ -58,9 +59,13 @@ class ServerDetailReadoutCard extends StatelessWidget {
     super.key,
     required this.icon,
     required this.title,
+    this.style = StatusLayoutStyle.bento,
+    this.showIcon = false,
+    this.meta,
     this.mark,
     this.verdict,
     this.headline,
+    this.header,
     this.rows = const [],
     this.extra = const [],
     this.footer = '',
@@ -73,6 +78,13 @@ class ServerDetailReadoutCard extends StatelessWidget {
 
   final IconData icon;
   final String title;
+  final StatusLayoutStyle style;
+
+  /// Whether to render the leading [icon] in Bento mode.
+  final bool showIcon;
+
+  /// Subtle right-aligned count/meta text on the header row (e.g. "3 mounts · 3 drives").
+  final String? meta;
 
   /// Drawn after [title], on its line — a [BetaTag], or whatever else says
   /// something about the name rather than about the card's reading.
@@ -88,6 +100,10 @@ class ServerDetailReadoutCard extends StatelessWidget {
 
   /// The conclusion under the title, and what it is out of.
   final ({String value, String note})? headline;
+
+  /// Optional column header rendered directly above [rows] when expanded,
+  /// excluded from [kReadoutCardRows] counting and Crisp row dividers.
+  final Widget? header;
 
   /// The detail, of which the first [kReadoutCardRows] are shown unless
   /// [full].
@@ -121,86 +137,190 @@ class ServerDetailReadoutCard extends StatelessWidget {
   /// is not a way to somewhere else.
   static bool expandable({
     VoidCallback? onTap,
+    Widget? header,
     List<Widget> rows = const [],
     List<Widget> extra = const [],
-  }) => onTap == null && (rows.isNotEmpty || extra.isNotEmpty);
+  }) =>
+      onTap == null && (header != null || rows.isNotEmpty || extra.isNotEmpty);
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final verdict = this.verdict;
     final headline = this.headline;
+    final isCrisp = style == StatusLayoutStyle.crisp;
+    final hairline = scheme.outlineVariant.withValues(alpha: 0.48);
     final expandable = ServerDetailReadoutCard.expandable(
       onTap: onTap,
+      header: header,
       rows: rows,
       extra: extra,
     );
-    final open = expandable && expanded;
+    final open =
+        (expandable && expanded) ||
+        (onTap != null && (header != null || extra.isNotEmpty));
 
+    final collapsedOnly = !open && headline == null && footer.isEmpty;
+    final hasTrailing =
+        (meta != null && meta!.isNotEmpty) ||
+        verdict != null ||
+        onTap != null ||
+        expandable;
     final head = Padding(
-      padding: EdgeInsets.fromLTRB(17, 13, 13, headline == null ? 13 : 9),
+      padding: isCrisp
+          ? EdgeInsets.fromLTRB(
+              4,
+              collapsedOnly ? 10 : 11,
+              4,
+              collapsedOnly ? 10 : (headline == null ? 9 : 7),
+            )
+          : EdgeInsets.fromLTRB(
+              16,
+              collapsedOnly ? 13 : 14,
+              14,
+              collapsedOnly ? 13 : (headline == null ? 10 : 8),
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Icon(icon, size: 18, color: scheme.primary),
-              const SizedBox(width: 9),
-              // One group taking the whole line rather than two flexible
-              // children beside a `Spacer`: three things sharing the room
-              // equally left the title ellipsised with the space still there.
-              Expanded(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
+          LayoutBuilder(
+            builder: (_, cons) => Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                if (!isCrisp && showIcon) ...[
+                  Icon(icon, size: 16, color: scheme.primary),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          isCrisp ? title.toUpperCase() : title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: isCrisp
+                              ? TextStyle(
+                                  fontSize: 11,
+                                  height: 1.2,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.7,
+                                  color: scheme.onSurface,
+                                )
+                              : const TextStyle(
+                                  fontSize: 13.5,
+                                  height: 1.2,
+                                  fontWeight: FontWeight.w600,
+                                ),
                         ),
                       ),
-                    ),
-                    if (mark case final mark?) ...[
-                      const SizedBox(width: 7),
-                      mark,
+                      if (mark case final mark?) ...[
+                        const SizedBox(width: 7),
+                        mark,
+                      ],
                     ],
-                    if (verdict != null) ...[
-                      const SizedBox(width: 9),
-                      Flexible(child: _verdictChip(verdict, scheme)),
-                    ],
-                  ],
-                ),
-              ),
-              if (onTap != null)
-                Icon(Icons.chevron_right, size: 17, color: UIs.textGrey.color)
-              else if (expandable)
-                // Turned rather than swapped, so the card says which way it is
-                // about to move as well as that it moves.
-                AnimatedRotation(
-                  turns: open ? 0.5 : 0,
-                  duration: context.motion(Durations.short3),
-                  child: Icon(
-                    Icons.expand_more,
-                    size: 17,
-                    color: UIs.textGrey.color,
                   ),
                 ),
-            ],
+                if (hasTrailing) ...[
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: cons.maxWidth.isFinite
+                          ? cons.maxWidth * 0.55
+                          : double.infinity,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        if (meta case final metaText?
+                            when metaText.isNotEmpty)
+                          Flexible(
+                            child: Text(
+                              metaText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.right,
+                              style: UIs.text11Grey.copyWith(
+                                height: 1.2,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        if (verdict != null) ...[
+                          if (meta != null && meta!.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: cons.maxWidth.isFinite
+                                    ? (cons.maxWidth * 0.55 - 28).clamp(
+                                        0.0,
+                                        cons.maxWidth * 0.36,
+                                      )
+                                    : double.infinity,
+                              ),
+                              child: _verdictChip(
+                                verdict,
+                                scheme,
+                                crisp: isCrisp,
+                              ),
+                            ),
+                          ] else
+                            Flexible(
+                              child: _verdictChip(
+                                verdict,
+                                scheme,
+                                crisp: isCrisp,
+                              ),
+                            ),
+                        ],
+                        if (onTap != null) ...[
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.chevron_right,
+                            size: 17,
+                            color: UIs.textGrey.color,
+                          ),
+                        ] else if (expandable) ...[
+                          const SizedBox(width: 4),
+                          AnimatedRotation(
+                            turns: open ? 0.5 : 0,
+                            duration: context.motion(Durations.short3),
+                            child: Icon(
+                              Icons.expand_more,
+                              size: 16,
+                              color: UIs.textGrey.color?.withValues(
+                                alpha: open ? 0.45 : 0.8,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
           if (headline != null) ...[
             const SizedBox(height: 5),
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(
-                  headline.value,
-                  style: const TextStyle(
-                    fontSize: 21,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                Flexible(
+                  flex: 2,
+                  child: Text(
+                    headline.value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: isCrisp ? 20 : 21,
+                      fontWeight: isCrisp ? FontWeight.w600 : FontWeight.w500,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
                 if (headline.note.isNotEmpty) ...[
@@ -224,53 +344,98 @@ class ServerDetailReadoutCard extends StatelessWidget {
       ),
     );
 
-    return CardX(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (onTap != null || expandable)
-            InkWell(
-              onTap: onTap ?? onToggle,
-              child: head,
-            )
-          else
-            head,
-          // The rows themselves are already laid out; what animates is how
-          // much of them the card shows.
-          AnimatedSize(
-            duration: context.motion(Durations.short4),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.topCenter,
-            child: open
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      ...full ? rows : rows.take(kReadoutCardRows),
-                      if (rows.length > kReadoutCardRows)
-                        InkWell(
-                          onTap: onFull,
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(17, 7, 17, 7),
-                            child: Text(
-                              full ? libL10n.fold : l10n.showAllFmt(rows.length),
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: scheme.primary,
-                              ),
+    final shownRows = full ? rows : rows.take(kReadoutCardRows).toList();
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (onTap != null || expandable)
+          InkWell(
+            onTap: onTap ?? onToggle,
+            borderRadius: isCrisp ? BorderRadius.circular(6) : null,
+            child: head,
+          )
+        else
+          head,
+        // The rows themselves are already laid out; what animates is how
+        // much of them the card shows.
+        AnimatedSize(
+          duration: context.motion(Durations.short4),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: open
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ?header,
+                    for (final (i, row) in shownRows.indexed) ...[
+                      if (isCrisp && i > 0)
+                        Divider(height: 1, thickness: 0.6, color: hairline),
+                      row,
+                    ],
+                    if (rows.length > kReadoutCardRows)
+                      InkWell(
+                        onTap: onFull,
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            isCrisp ? 4 : 17,
+                            7,
+                            isCrisp ? 4 : 17,
+                            7,
+                          ),
+                          child: Text(
+                            full ? libL10n.fold : l10n.showAllFmt(rows.length),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: scheme.primary,
                             ),
                           ),
                         ),
-                      ...extra,
-                    ],
-                  )
-                : const SizedBox(width: double.infinity),
-          ),
-          if (footer.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(17, 7, 17, 13),
-              child: Text(footer, style: UIs.text11Grey),
+                      ),
+                    ...extra,
+                  ],
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+        if (footer.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              isCrisp ? 4 : 17,
+              7,
+              isCrisp ? 4 : 17,
+              isCrisp ? 10 : 13,
             ),
-        ],
+            child: Text(footer, style: UIs.text11Grey),
+          ),
+      ],
+    );
+
+    if (isCrisp) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(color: hairline, width: 1),
+          ),
+        ),
+        child: content,
+      );
+    }
+
+    return CardX(
+      radius: BorderRadius.circular(14),
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: scheme.outlineVariant.withValues(alpha: 0.28),
+            width: 0.9,
+          ),
+        ),
+        child: Padding(
+          padding: EdgeInsets.only(bottom: footer.isEmpty && open ? 8 : 0),
+          child: content,
+        ),
       ),
     );
   }
@@ -278,9 +443,35 @@ class ServerDetailReadoutCard extends StatelessWidget {
 
 Widget _verdictChip(
   ({String text, ReadoutVerdict tone}) verdict,
-  ColorScheme scheme,
-) {
+  ColorScheme scheme, {
+  bool crisp = false,
+}) {
   final color = verdict.tone.color(scheme);
+  if (crisp) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 5),
+        Flexible(
+          child: Text(
+            verdict.text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
   return Container(
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
     decoration: BoxDecoration(
@@ -314,6 +505,7 @@ class ServerDetailReadoutRow extends StatelessWidget {
     this.sub,
     this.dot,
     this.onTap,
+    this.style = StatusLayoutStyle.bento,
   });
 
   final String k;
@@ -321,21 +513,28 @@ class ServerDetailReadoutRow extends StatelessWidget {
   final String? sub;
   final Color? dot;
   final VoidCallback? onTap;
+  final StatusLayoutStyle style;
 
   @override
   Widget build(BuildContext context) {
     final onTap = this.onTap;
     if (onTap != null) return _body(onTap);
     return BuiltFrom(
-      [k, v, sub, dot],
+      [k, v, sub, dot, style],
       builder: (_) => _body(null),
     );
   }
 
   Widget _body(VoidCallback? onTap) {
     final sub = this.sub;
+    final isCrisp = style == StatusLayoutStyle.crisp;
     final body = Padding(
-      padding: EdgeInsets.fromLTRB(17, 7, onTap == null ? 17 : 9, 7),
+      padding: EdgeInsets.fromLTRB(
+        isCrisp ? 4 : 17,
+        7,
+        isCrisp ? (onTap == null ? 4 : 2) : (onTap == null ? 17 : 9),
+        7,
+      ),
       child: Row(
         children: [
           if (dot != null) ...[

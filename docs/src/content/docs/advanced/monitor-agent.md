@@ -523,6 +523,9 @@ fields. Every type is listed in
   settings are not expanded. A credential entered in the App or the web panel
   is taken as typed, never as a reference: signing in does not give access to
   the Monitor's environment.
+- **ServerChan**: `sc_key` takes a Turbo (`SCT…`), ServerChan³ (`sctp<uid>t…`)
+  or Max (`scx-<uid>-…`) SendKey; each is sent to its own service. A malformed
+  `sctp` or `scx-` key is refused on save.
 - **Bark**: with `cipher_key` set, the notification is encrypted with AES-CBC
   (a 16, 24 or 32 character key for AES-128/192/256). Enter the same key and
   algorithm under Push Encryption in the Bark app. Only the device key and the
