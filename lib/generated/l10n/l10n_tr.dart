@@ -2758,7 +2758,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get densityGrid => 'Izgara';
 
   @override
-  String get statusLayoutStyle => 'Layout style';
+  String get statusLayoutStyle => 'Düzen stili';
 
   @override
   String get layoutStyleBento => 'Bento';
@@ -5458,66 +5458,80 @@ class AppLocalizationsTr extends AppLocalizations {
       'Bir yazı tipi dosyası seçilmediğinde terminal, sistemin eş aralıklı yazı tipini kullanır; eksik glifler için CJK ve emoji glifleri içeren yazı tiplerine başvurur.';
 
   @override
-  String get termPalette => 'Palette';
+  String get termPalette => 'Palet';
 
   @override
-  String get termPaletteLight => 'Light palette';
+  String get termPaletteLight => 'Açık palet';
 
   @override
-  String get termPaletteDark => 'Dark palette';
+  String get termPaletteDark => 'Koyu palet';
 
   @override
   String get termPaletteTip =>
-      'Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.';
+      'Windows Terminal, iTerm2 veya ServerBox JSON paletlerini içe aktarın. Tema paketleri (.fsbt) terminal renklerini değiştirmez.';
 
   @override
-  String get termPaletteFileTooLarge => 'Palette file is too large.';
+  String get termPaletteApplyBoth => 'Açık ve koyuya uygula';
 
   @override
-  String termPaletteLimitReached(int max) {
-    return 'Maximum number of imported palettes ($max) reached. Delete an existing custom palette first.';
+  String termPaletteShowAll(int count) {
+    return 'Tümünü göster ($count)';
   }
 
   @override
-  String get termPaletteEmptyFile => 'The palette file is empty.';
+  String get termPaletteCollapse => 'Daha az göster';
+
+  @override
+  String get termPaletteDragHere => 'Buraya sürükleyin';
+
+  @override
+  String get termPaletteFileTooLarge => 'Palet dosyası çok büyük.';
+
+  @override
+  String termPaletteLimitReached(int max) {
+    return 'Maksimum içe aktarılan palet sayısına ($max) ulaşıldı. Önce mevcut özel bir paleti silin.';
+  }
+
+  @override
+  String get termPaletteEmptyFile => 'Palet dosyası boş.';
 
   @override
   String get termPaletteBinaryUnsupported =>
-      'This file is not UTF-8 text. Binary .itermcolors files are not supported; export as XML .itermcolors or JSON.';
+      'Bu dosya UTF-8 metin değil. İkili .itermcolors dosyaları desteklenmez; XML .itermcolors veya JSON olarak dışa aktarın.';
 
   @override
   String get termPaletteUnsupportedFormat =>
-      'Not a ServerBox terminal palette, Windows Terminal scheme, or iTerm2 color file.';
+      'Geçerli bir ServerBox terminal paleti, Windows Terminal şeması veya iTerm2 renk dosyası değil.';
 
   @override
   String termPaletteUnsupportedVersion(String version) {
-    return 'Unsupported palette version ($version).';
+    return 'Desteklenmeyen palet sürümü ($version).';
   }
 
   @override
   String get termPaletteMissingLightDark =>
-      'A ServerBox palette must have dark and light color maps.';
+      'ServerBox paletinde koyu ve açık renk haritaları bulunmalıdır.';
 
   @override
   String get termPaletteNoWtSchemes =>
-      'No valid Windows Terminal schemes found in this file.';
+      'Bu dosyada geçerli Windows Terminal şeması bulunamadı.';
 
   @override
   String termPaletteInvalidColor(String key) {
-    return 'Missing or invalid color \"$key\".';
+    return 'Eksik veya geçersiz renk: \"$key\".';
   }
 
   @override
   String termPaletteUnsupportedColorSpace(String space) {
-    return 'Unsupported iTerm2 color space \"$space\". Only sRGB and Calibrated are supported.';
+    return 'Desteklenmeyen iTerm2 renk uzayı: \"$space\". Yalnızca sRGB ve Calibrated desteklenir.';
   }
 
   @override
-  String get termFollowAppBg => 'Follow app theme background';
+  String get termFollowAppBg => 'Uygulama teması arka planını izle';
 
   @override
   String get termFollowAppBgTip =>
-      'Use the app theme\'s background color instead of the palette\'s when both use the same light or dark mode.';
+      'Her ikisi de aynı açık veya koyu modu kullandığında palet yerine uygulama temasının arka plan rengini kullanır.';
 
   @override
   String get netSpeed => 'Ağ hızı';

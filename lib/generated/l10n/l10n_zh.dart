@@ -5138,6 +5138,20 @@ class AppLocalizationsZh extends AppLocalizations {
       '支持导入 Windows Terminal、iTerm2 或 ServerBox JSON 调色板，不受主题包（.fsbt）影响。';
 
   @override
+  String get termPaletteApplyBoth => '同步到亮暗双槽';
+
+  @override
+  String termPaletteShowAll(int count) {
+    return '展开全部（$count）';
+  }
+
+  @override
+  String get termPaletteCollapse => '收起';
+
+  @override
+  String get termPaletteDragHere => '拖到此处';
+
+  @override
   String get termPaletteFileTooLarge => '调色板文件过大。';
 
   @override
@@ -12656,6 +12670,20 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String get termPaletteTip =>
       '支援匯入 Windows Terminal、iTerm2 或 ServerBox JSON 調色盤，不受主題包（.fsbt）影響。';
+
+  @override
+  String get termPaletteApplyBoth => '同步到亮暗雙槽';
+
+  @override
+  String termPaletteShowAll(int count) {
+    return '展開全部（$count）';
+  }
+
+  @override
+  String get termPaletteCollapse => '收合';
+
+  @override
+  String get termPaletteDragHere => '拖到此處';
 
   @override
   String get termPaletteFileTooLarge => '調色盤檔案過大。';

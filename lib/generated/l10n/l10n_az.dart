@@ -2771,7 +2771,7 @@ class AppLocalizationsAz extends AppLocalizations {
   String get densityGrid => 'Tor';
 
   @override
-  String get statusLayoutStyle => 'Layout style';
+  String get statusLayoutStyle => 'Düzülüş üslubu';
 
   @override
   String get layoutStyleBento => 'Bento';
@@ -5466,66 +5466,80 @@ class AppLocalizationsAz extends AppLocalizations {
       'Şrift faylı seçilmədikdə terminal əvvəlcə sistemin sabit enli şriftindən, onda olmayan qliflər üçün isə CJK və emoji qliflərini dəstəkləyən şriftlərdən istifadə edir.';
 
   @override
-  String get termPalette => 'Palette';
+  String get termPalette => 'Palitra';
 
   @override
-  String get termPaletteLight => 'Light palette';
+  String get termPaletteLight => 'Açıq palitra';
 
   @override
-  String get termPaletteDark => 'Dark palette';
+  String get termPaletteDark => 'Tünd palitra';
 
   @override
   String get termPaletteTip =>
-      'Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.';
+      'Windows Terminal, iTerm2 və ya ServerBox JSON palitralarını idxal edin. Mövzu paketləri (.fsbt) terminal rənglərini dəyişmir.';
 
   @override
-  String get termPaletteFileTooLarge => 'Palette file is too large.';
+  String get termPaletteApplyBoth => 'Açıq və tünd üçün tətbiq et';
 
   @override
-  String termPaletteLimitReached(int max) {
-    return 'Maximum number of imported palettes ($max) reached. Delete an existing custom palette first.';
+  String termPaletteShowAll(int count) {
+    return 'Hamısını göstər ($count)';
   }
 
   @override
-  String get termPaletteEmptyFile => 'The palette file is empty.';
+  String get termPaletteCollapse => 'Daha az göstər';
+
+  @override
+  String get termPaletteDragHere => 'Buraya sürükləyin';
+
+  @override
+  String get termPaletteFileTooLarge => 'Palitra faylı çox böyükdür.';
+
+  @override
+  String termPaletteLimitReached(int max) {
+    return 'İdxal edilən palitraların maksimum sayına ($max) çatıldı. Əvvəlcə mövcud fərdi palitranı silin.';
+  }
+
+  @override
+  String get termPaletteEmptyFile => 'Palitra faylı boşdur.';
 
   @override
   String get termPaletteBinaryUnsupported =>
-      'This file is not UTF-8 text. Binary .itermcolors files are not supported; export as XML .itermcolors or JSON.';
+      'Bu fayl UTF-8 mətn deyil. Binar .itermcolors faylları dəstəklənmir; XML .itermcolors və ya JSON kimi ixrac edin.';
 
   @override
   String get termPaletteUnsupportedFormat =>
-      'Not a ServerBox terminal palette, Windows Terminal scheme, or iTerm2 color file.';
+      'Etibarlı ServerBox terminal palitrası, Windows Terminal sxemi və ya iTerm2 rəng faylı deyil.';
 
   @override
   String termPaletteUnsupportedVersion(String version) {
-    return 'Unsupported palette version ($version).';
+    return 'Dəstəklənməyən palitra versiyası ($version).';
   }
 
   @override
   String get termPaletteMissingLightDark =>
-      'A ServerBox palette must have dark and light color maps.';
+      'ServerBox palitrasında tünd və açıq rəng xəritələri olmalıdır.';
 
   @override
   String get termPaletteNoWtSchemes =>
-      'No valid Windows Terminal schemes found in this file.';
+      'Bu faylda etibarlı Windows Terminal sxemi tapılmadı.';
 
   @override
   String termPaletteInvalidColor(String key) {
-    return 'Missing or invalid color \"$key\".';
+    return 'Çatışmayan və ya yanlış rəng \"$key\".';
   }
 
   @override
   String termPaletteUnsupportedColorSpace(String space) {
-    return 'Unsupported iTerm2 color space \"$space\". Only sRGB and Calibrated are supported.';
+    return 'Dəstəklənməyən iTerm2 rəng məkanı \"$space\". Yalnız sRGB və Calibrated dəstəklənir.';
   }
 
   @override
-  String get termFollowAppBg => 'Follow app theme background';
+  String get termFollowAppBg => 'Tətbiq mövzusunun fonunu izlə';
 
   @override
   String get termFollowAppBgTip =>
-      'Use the app theme\'s background color instead of the palette\'s when both use the same light or dark mode.';
+      'Hər ikisi eyni açıq və ya tünd rejimdə olduqda palitranın deyil, tətbiq mövzusunun fon rəngindən istifadə edin.';
 
   @override
   String get netSpeed => 'Şəbəkə sürəti';

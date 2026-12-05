@@ -2776,7 +2776,7 @@ class AppLocalizationsFa extends AppLocalizations {
   String get densityGrid => 'شبکه‌ای';
 
   @override
-  String get statusLayoutStyle => 'Layout style';
+  String get statusLayoutStyle => 'سبک چیدمان';
 
   @override
   String get layoutStyleBento => 'Bento';
@@ -5511,66 +5511,80 @@ class AppLocalizationsFa extends AppLocalizations {
       'بدون فایل فونت، ترمینال از فونت monospace سیستم و سپس برای موارد ناموجود از فونت‌های دارای نویسه‌های CJK و ایموجی استفاده می‌کند.';
 
   @override
-  String get termPalette => 'Palette';
+  String get termPalette => 'پالت رنگ';
 
   @override
-  String get termPaletteLight => 'Light palette';
+  String get termPaletteLight => 'پالت روشن';
 
   @override
-  String get termPaletteDark => 'Dark palette';
+  String get termPaletteDark => 'پالت تیره';
 
   @override
   String get termPaletteTip =>
-      'Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.';
+      'پالت‌های Windows Terminal،‏ iTerm2 یا JSON‏ ServerBox را وارد کنید. بسته‌های پوسته (.fsbt) رنگ‌های ترمینال را تغییر نمی‌دهند.';
 
   @override
-  String get termPaletteFileTooLarge => 'Palette file is too large.';
+  String get termPaletteApplyBoth => 'اعمال برای روشن و تیره';
 
   @override
-  String termPaletteLimitReached(int max) {
-    return 'Maximum number of imported palettes ($max) reached. Delete an existing custom palette first.';
+  String termPaletteShowAll(int count) {
+    return 'نمایش همه ($count)';
   }
 
   @override
-  String get termPaletteEmptyFile => 'The palette file is empty.';
+  String get termPaletteCollapse => 'نمایش کمتر';
+
+  @override
+  String get termPaletteDragHere => 'به اینجا بکشید';
+
+  @override
+  String get termPaletteFileTooLarge => 'فایل پالت بیش از حد بزرگ است.';
+
+  @override
+  String termPaletteLimitReached(int max) {
+    return 'حداکثر تعداد پالت‌های واردشده ($max) پر شده است. ابتدا یک پالت سفارشی را حذف کنید.';
+  }
+
+  @override
+  String get termPaletteEmptyFile => 'فایل پالت خالی است.';
 
   @override
   String get termPaletteBinaryUnsupported =>
-      'This file is not UTF-8 text. Binary .itermcolors files are not supported; export as XML .itermcolors or JSON.';
+      'این فایل متن UTF-8 نیست. فایل‌های باینری .itermcolors پشتیبانی نمی‌شوند؛ به صورت XML .itermcolors یا JSON خروجی بگیرید.';
 
   @override
   String get termPaletteUnsupportedFormat =>
-      'Not a ServerBox terminal palette, Windows Terminal scheme, or iTerm2 color file.';
+      'فایل معتبر پالت ترمینال ServerBox، طرح Windows Terminal یا فایل رنگ iTerm2 نیست.';
 
   @override
   String termPaletteUnsupportedVersion(String version) {
-    return 'Unsupported palette version ($version).';
+    return 'نسخه پالت پشتیبانی نمی‌شود ($version).';
   }
 
   @override
   String get termPaletteMissingLightDark =>
-      'A ServerBox palette must have dark and light color maps.';
+      'پالت ServerBox باید شامل نگاشت رنگ تیره و روشن باشد.';
 
   @override
   String get termPaletteNoWtSchemes =>
-      'No valid Windows Terminal schemes found in this file.';
+      'هیچ طرح معتبر Windows Terminal در این فایل یافت نشد.';
 
   @override
   String termPaletteInvalidColor(String key) {
-    return 'Missing or invalid color \"$key\".';
+    return 'رنگ «$key» وجود ندارد یا نامعتبر است.';
   }
 
   @override
   String termPaletteUnsupportedColorSpace(String space) {
-    return 'Unsupported iTerm2 color space \"$space\". Only sRGB and Calibrated are supported.';
+    return 'فضای رنگی iTerm2 «$space» پشتیبانی نمی‌شود. فقط sRGB و Calibrated پشتیبانی می‌شوند.';
   }
 
   @override
-  String get termFollowAppBg => 'Follow app theme background';
+  String get termFollowAppBg => 'پیروی از پس‌زمینه پوسته برنامه';
 
   @override
   String get termFollowAppBgTip =>
-      'Use the app theme\'s background color instead of the palette\'s when both use the same light or dark mode.';
+      'وقتی هر دو در یک حالت روشن یا تیره هستند، به جای رنگ پس‌زمینه پالت از رنگ پس‌زمینه پوسته برنامه استفاده شود.';
 
   @override
   String get netSpeed => 'سرعت شبکه';

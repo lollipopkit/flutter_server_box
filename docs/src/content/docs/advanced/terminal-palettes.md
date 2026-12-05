@@ -7,12 +7,13 @@ The SSH terminal has its own color palettes, separate from [app theme
 packages](/docs/advanced/theme-packages/). A `.fsbt` theme styles the app; it
 does not change the terminal's foreground, background, or 16 ANSI colors.
 
-Settings are under **Settings → Terminal → General** in the **Theme** group. **Theme** (**Auto**,
-**Bright**, or **Dark**) picks whether the terminal renders in light or dark
-mode. When set to **Auto**, **Light palette** and **Dark palette** can be chosen
-independently (or set to the same palette to switch automatically between its
-light and dark halves); when fixed to **Bright** or **Dark**, the matching
-**Light palette** or **Dark palette** row is shown.
+Settings are under **Settings → Terminal → General** in the **Theme** group.
+The palette studio renders a live preview (with an inline **Dark / Bright**
+slot switcher when **Theme** is **Auto**) above a 1-tap palette grid, followed
+by **Theme** (**Auto**, **Bright**, or **Dark**) and **Follow app theme
+background**. Use **Import** (or drag and drop palette files onto the studio)
+to add palettes, and open any palette card's menu to export, apply to both
+light and dark slots, or delete custom palettes without leaving the page.
 
 ## Built-in palettes
 
@@ -42,18 +43,18 @@ palette's foreground and 16 ANSI colors.
   `brightPurple` are read as magenta. If a `profiles` entry pairs
   `colorScheme: { "dark": ..., "light": ... }` using scheme names from
   `schemes`, those two become the palette's two halves. If a file has multiple
-  unpaired schemes, you can pick which scheme to import. A single scheme
-  becomes the matching half (by background luminance) and the other half uses
-  the ServerBox default.
+  unpaired schemes, you can select one or more schemes to import at once. A
+  single scheme becomes the matching half (by background luminance) and the
+  other half uses the ServerBox default.
 - An XML **iTerm2** `.itermcolors` file (sRGB / Calibrated color space). The
   same single-scheme rule applies.
 
 **Export** always writes the native ServerBox format, including both halves of
 the current palette (built-in or imported).
 
-Imported palettes can be deleted from the same sheet. The built-in palettes
-cannot. Up to 32 imported palettes are stored in settings, and imported files
-are limited to 512 KiB.
+Imported palettes can be deleted from the palette card's menu. The built-in
+palettes cannot. Up to 32 imported palettes are stored in settings, and
+imported files are limited to 512 KiB.
 
 Imported palettes are part of the settings, so backups and sync carry them as
 one list: when two devices import different palettes before they sync, the

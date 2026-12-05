@@ -114,6 +114,9 @@ abstract final class TerminalPalettes {
   static TerminalTheme themeOf(SettingStore setting, {required bool isDark}) =>
       resolve(setting, isDark: isDark).half(isDark: isDark);
 
+  /// Number of valid custom palettes currently saved in [setting].
+  static int customCountOf(SettingStore setting) => _customOf(setting).length;
+
   /// Saves an imported [parsed] palette with a unique id and selects it, in
   /// one transaction: a failed write leaves the list and both slots as they
   /// were and throws.
@@ -126,14 +129,29 @@ abstract final class TerminalPalettes {
     SettingStore setting,
     TerminalPaletteParseResult parsed, {
     required bool targetIsDark,
+  }) => installImportedBatch(
+    setting,
+    [parsed],
+    targetIsDark: targetIsDark,
+  ).single;
+
+  /// Saves every palette in [results] with unique ids and updates active slots
+  /// in a single transaction: a failed write or exceeding [maxCustomPalettes]
+  /// changes nothing and throws.
+  static List<TerminalPalette> installImportedBatch(
+    SettingStore setting,
+    List<TerminalPaletteParseResult> results, {
+    required bool targetIsDark,
   }) {
+    if (results.isEmpty) return const [];
+
     final existingCustom = _customOf(setting);
-    if (existingCustom.length >= maxCustomPalettes) {
+    if (existingCustom.length + results.length > maxCustomPalettes) {
       throw FormatException(l10n.termPaletteLimitReached(maxCustomPalettes));
     }
 
-    final lightId = setting.termPaletteLightId.fetch();
-    final darkId = setting.termPaletteDarkId.fetch();
+    var lightId = setting.termPaletteLightId.fetch();
+    var darkId = setting.termPaletteDarkId.fetch();
     // A selected id whose palette is missing (deleted, or not synced here yet)
     // stays reserved: taking it would switch that slot to this import.
     final taken = {
@@ -142,31 +160,61 @@ abstract final class TerminalPalettes {
       lightId,
       darkId,
     };
-    final preferredId = parsed.palette.id;
-    final id = TerminalPaletteCodec.isValidId(preferredId) &&
-            !taken.contains(preferredId)
-        ? preferredId
-        : TerminalPaletteCodec.uniqueId(
-            preferredId.isNotEmpty ? preferredId : parsed.palette.name,
-            taken,
-          );
-    final palette = parsed.palette.copyWith(id: id, builtin: false);
+
+    final installed = <TerminalPalette>[];
+    var lightChanged = false;
+    var darkChanged = false;
+
+    for (final parsed in results) {
+      final preferredId = parsed.palette.id;
+      final id = TerminalPaletteCodec.isValidId(preferredId) &&
+              !taken.contains(preferredId)
+          ? preferredId
+          : TerminalPaletteCodec.uniqueId(
+              preferredId.isNotEmpty ? preferredId : parsed.palette.name,
+              taken,
+            );
+      taken.add(id);
+      installed.add(parsed.palette.copyWith(id: id, builtin: false));
+
+      if (parsed.filledOppositeHalf && parsed.filledHalfIsDark != null) {
+        if (parsed.filledHalfIsDark!) {
+          darkId = id;
+          darkChanged = true;
+        } else {
+          lightId = id;
+          lightChanged = true;
+        }
+      } else {
+        final shared = lightId == darkId;
+        if (targetIsDark || shared) {
+          darkId = id;
+          darkChanged = true;
+        }
+        if (!targetIsDark || shared) {
+          lightId = id;
+          lightChanged = true;
+        }
+      }
+    }
 
     SqliteStore.transact(() {
       setting.termPaletteCustom.putSync([
         for (final p in existingCustom) TerminalPaletteCodec.toJson(p),
-        TerminalPaletteCodec.toJson(palette),
+        for (final p in installed) TerminalPaletteCodec.toJson(p),
       ]);
-      if (parsed.filledOppositeHalf && parsed.filledHalfIsDark != null) {
-        idPropOf(setting, isDark: parsed.filledHalfIsDark!).putSync(id);
-      } else {
-        idPropOf(setting, isDark: targetIsDark).putSync(id);
-        if (lightId == darkId) {
-          idPropOf(setting, isDark: !targetIsDark).putSync(id);
-        }
-      }
+      if (lightChanged) setting.termPaletteLightId.putSync(lightId);
+      if (darkChanged) setting.termPaletteDarkId.putSync(darkId);
     });
-    return palette;
+    return installed;
+  }
+
+  /// Applies [paletteId] to both light and dark slots in one transaction.
+  static void selectBoth(SettingStore setting, String paletteId) {
+    SqliteStore.transact(() {
+      setting.termPaletteLightId.putSync(paletteId);
+      setting.termPaletteDarkId.putSync(paletteId);
+    });
   }
 
   /// Removes a custom [palette] and resets any light/dark slot using it back

@@ -260,6 +260,27 @@ abstract final class TerminalLook {
     return _ensureOpaque(theme.background, isDark: dark);
   }
 
+  /// Guaranteed-opaque background for previewing a specific [isDark] slot
+  /// (even when the user previews the opposite half in `followApp` mode).
+  static Color previewBackgroundOf(
+    BuildContext context,
+    TerminalTheme theme, {
+    required bool isDark,
+  }) {
+    if (Stores.setting.termFollowAppBg.fetch()) {
+      final appTheme = Theme.of(context);
+      final appIsDark = appTheme.brightness == Brightness.dark;
+      if (appIsDark == isDark) {
+        return _opaqueFrom(
+          appTheme,
+          appTheme.scaffoldBackgroundColor,
+          theme.background,
+        );
+      }
+    }
+    return _ensureOpaque(theme.background, isDark: isDark);
+  }
+
   /// The app's own built light and dark themes, populated by `MyApp._buildApp`
   /// (same pattern as `ServerFullScreenTheme.dark`). Reused by [chromeThemeOf]
   /// so cross-brightness terminal chrome does not rebuild [ThemeData] per

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_lib/theme.dart';
 import 'package:flutter/foundation.dart';
@@ -17,6 +18,7 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/agent/settings.dart';
 import 'package:server_box/view/page/private_key/list.dart';
 import 'package:server_box/view/page/setting/app_page.dart';
+import 'package:server_box/view/page/setting/entries/terminal_palette_studio.dart';
 import 'package:server_box/view/page/setting/entry.dart';
 import 'package:server_box/view/page/setting/menu.dart';
 import 'package:server_box/view/page/setting/nodes.dart';
@@ -1401,33 +1403,69 @@ void main() {
   );
 
   testWidgets(
-    'external termTheme change rebuilds visible SSH palette rows',
+    'terminal palette studio switches palettes inline and reacts to external termTheme updates',
     (tester) async {
-      Stores.setting.termTheme.put(TerminalThemeMode.light);
+      Stores.setting.termTheme.put(TerminalThemeMode.dark);
       await pump(tester, width: 1200, height: 1400);
       await tester.tap(menuRow(libL10n.terminal));
       await settle(tester, 10);
 
-      expect(find.text(l10n.termPaletteLight), findsOneWidget);
-      expect(find.text(l10n.termPaletteDark), findsNothing);
+      expect(find.byType(TerminalPaletteStudio), findsOneWidget);
+      // 1-tap palette switching directly on the inline grid.
+      await tester.tap(find.text('Solarized').last);
+      await settle(tester, 5);
+      expect(Stores.setting.termPaletteDarkId.fetch(), TerminalPalettes.solarizedId);
+      expect(Stores.setting.termPaletteLightId.fetch(), TerminalPalettes.serverBoxId);
 
-      // Simulate an external preference write (e.g. App MCP).
-      Stores.setting.termTheme.put(TerminalThemeMode.dark);
-      await settle(tester, 10);
-
-      expect(find.text(l10n.termPaletteLight), findsNothing);
-      expect(find.text(l10n.termPaletteDark), findsOneWidget);
+      // Fixed dark mode does not show the inline Dark/Light slot switcher inside
+      // the preview; switching externally to followApp reveals it immediately.
+      expect(
+        find.descendant(
+          of: find.byType(TerminalPaletteStudio),
+          matching: find.byIcon(Icons.light_mode_outlined),
+        ),
+        findsNothing,
+      );
 
       Stores.setting.termTheme.put(TerminalThemeMode.followApp);
       await settle(tester, 10);
 
-      expect(find.text(l10n.termPaletteLight), findsOneWidget);
-      expect(find.text(l10n.termPaletteDark), findsOneWidget);
+      final lightSlotIcon = find.descendant(
+        of: find.byType(TerminalPaletteStudio),
+        matching: find.byIcon(Icons.light_mode_outlined),
+      );
+      expect(lightSlotIcon, findsOneWidget);
+
+      // Switch preview/editing slot to light and pick Catppuccin in 1 tap.
+      await tester.tap(lightSlotIcon);
+      await settle(tester, 5);
+      await tester.tap(find.text('Catppuccin').last);
+      await settle(tester, 5);
+      expect(
+        Stores.setting.termPaletteLightId.fetch(),
+        TerminalPalettes.catppuccinId,
+      );
+      expect(
+        Stores.setting.termPaletteDarkId.fetch(),
+        TerminalPalettes.solarizedId,
+      );
+
+      // Per-card menu can apply a palette to both light and dark slots at once.
+      final solarizedMenu = find.descendant(
+        of: find.byType(TerminalPaletteStudio),
+        matching: find.byTooltip('Solarized'),
+      );
+      await tester.tap(solarizedMenu);
+      await settle(tester, 10);
+      await tester.tap(find.text(l10n.termPaletteApplyBoth));
+      await settle(tester, 10);
+      expect(Stores.setting.termPaletteLightId.fetch(), TerminalPalettes.solarizedId);
+      expect(Stores.setting.termPaletteDarkId.fetch(), TerminalPalettes.solarizedId);
     },
   );
 
   testWidgets(
-    'terminal palette sheet scrolls cleanly with 32 custom palettes',
+    'terminal palette studio collapses and expands 32 custom palettes without overflow',
     (tester) async {
       Stores.setting.termTheme.put(TerminalThemeMode.dark);
       Stores.setting.termPaletteCustom.put([
@@ -1441,16 +1479,261 @@ void main() {
           ),
       ]);
 
-      await pump(tester, width: 900, height: 600);
+      await pump(tester, width: 900, height: 700);
       await tester.tap(menuRow(libL10n.terminal));
       await settle(tester, 10);
 
-      await tester.tap(find.text(l10n.termPaletteDark));
-      await settle(tester, 15);
+      expect(tester.takeException(), isNull);
+      expect(find.text(l10n.termPaletteShowAll(35)), findsOneWidget);
+      expect(find.text('Custom Palette 31'), findsNothing);
+
+      await tester.ensureVisible(find.text(l10n.termPaletteShowAll(35)));
+      await tester.tap(find.text(l10n.termPaletteShowAll(35)));
+      await settle(tester, 10);
 
       expect(tester.takeException(), isNull);
-      expect(find.byType(SingleChildScrollView), findsWidgets);
-      expect(find.text('Custom Palette 0'), findsOneWidget);
+      expect(find.text(l10n.termPaletteCollapse), findsOneWidget);
+      expect(find.text('Custom Palette 31'), findsOneWidget);
+    },
+  );
+
+  Future<void> waitUntil(
+    WidgetTester tester,
+    bool Function() predicate, {
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (!predicate()) {
+      if (DateTime.now().isAfter(deadline)) {
+        fail('Timed out waiting for expected state');
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+  }
+
+  testWidgets(
+    'terminal palette studio imports dropped palette files including queued drops',
+    (tester) async {
+      Stores.setting.termTheme.put(TerminalThemeMode.dark);
+      await pump(tester, width: 900, height: 700);
+      await tester.tap(menuRow(libL10n.terminal));
+      await settle(tester, 10);
+
+      final firstDrop = File('${tempDir.path}/dropped-nord.json');
+      final secondDrop = File('${tempDir.path}/dropped-dracula.json');
+      await tester.runAsync(() async {
+        await firstDrop.writeAsString(
+          TerminalPaletteCodec.toJsonString(
+            TerminalPalettes.solarized.copyWith(
+              id: 'dropped-nord',
+              name: 'Dropped Nord',
+              builtin: false,
+            ),
+          ),
+        );
+        await secondDrop.writeAsString(
+          TerminalPaletteCodec.toJsonString(
+            TerminalPalettes.catppuccin.copyWith(
+              id: 'dropped-dracula',
+              name: 'Dropped Dracula',
+              builtin: false,
+            ),
+          ),
+        );
+      });
+
+      final target = tester.widget<DropTarget>(
+        find.descendant(
+          of: find.byType(TerminalPaletteStudio),
+          matching: find.byType(DropTarget),
+        ),
+      );
+      await tester.runAsync(() async {
+        target.onDragDone?.call(
+          DropDoneDetails(
+            files: [DropItemFile(firstDrop.path)],
+            localPosition: Offset.zero,
+            globalPosition: Offset.zero,
+          ),
+        );
+        // Second drop arrives immediately while the first import is still busy.
+        target.onDragDone?.call(
+          DropDoneDetails(
+            files: [DropItemFile(secondDrop.path)],
+            localPosition: Offset.zero,
+            globalPosition: Offset.zero,
+          ),
+        );
+      });
+      await waitUntil(
+        tester,
+        () =>
+            TerminalPalettes.customCountOf(Stores.setting) == 2 &&
+            Stores.setting.termPaletteDarkId.fetch() == 'dropped-dracula',
+      );
+      await settle(tester, 10);
+
+      expect(tester.takeException(), isNull);
+      expect(Stores.setting.termPaletteDarkId.fetch(), 'dropped-dracula');
+      expect(find.text('Dropped Nord'), findsWidgets);
+      expect(find.text('Dropped Dracula'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'terminal palette studio toolbar omits duplicate export and shows drag-here hover tooltip',
+    (tester) async {
+      Stores.setting.termTheme.put(TerminalThemeMode.dark);
+      await pump(tester, width: 900, height: 700);
+      await tester.tap(menuRow(libL10n.terminal));
+      await settle(tester, 10);
+
+      // Export lives in each card menu rather than duplicated in the toolbar.
+      expect(
+        find.descendant(
+          of: find.byType(TerminalPaletteStudio),
+          matching: find.text(libL10n.export),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(TerminalPaletteStudio),
+          matching: find.byTooltip(l10n.termPaletteDragHere),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'terminal palette studio multi-select imports multiple schemes from one JSON',
+    (tester) async {
+      Stores.setting.termTheme.put(TerminalThemeMode.dark);
+      await pump(tester, width: 900, height: 700);
+      await tester.tap(menuRow(libL10n.terminal));
+      await settle(tester, 10);
+
+      final multiFile = File('${tempDir.path}/wt-multi.json');
+      await tester.runAsync(() async {
+        await multiFile.writeAsString(
+          jsonEncode({
+            'schemes': [
+              {
+                'name': 'Dracula Multi',
+                'background': '#282A36',
+                'foreground': '#F8F8F2',
+                'black': '#21222C',
+                'red': '#FF5555',
+                'green': '#50FA7B',
+                'yellow': '#F1FA8C',
+                'blue': '#BD93F9',
+                'purple': '#FF79C6',
+                'cyan': '#8BE9FD',
+                'white': '#F8F8F2',
+                'brightBlack': '#6272A4',
+                'brightRed': '#FF6E6E',
+                'brightGreen': '#69FF94',
+                'brightYellow': '#FFFFA5',
+                'brightBlue': '#D6ACFF',
+                'brightPurple': '#FF92DF',
+                'brightCyan': '#A4FFFF',
+                'brightWhite': '#FFFFFF',
+              },
+              {
+                'name': 'Gruvbox Multi',
+                'background': '#282828',
+                'foreground': '#EBDBB2',
+                'black': '#282828',
+                'red': '#CC241D',
+                'green': '#98971A',
+                'yellow': '#D79921',
+                'blue': '#458588',
+                'purple': '#B16286',
+                'cyan': '#689D6A',
+                'white': '#A89984',
+                'brightBlack': '#928374',
+                'brightRed': '#FB4934',
+                'brightGreen': '#B8BB26',
+                'brightYellow': '#FABD2F',
+                'brightBlue': '#83A598',
+                'brightPurple': '#D3869B',
+                'brightCyan': '#8EC07C',
+                'brightWhite': '#EBDBB2',
+              },
+              {
+                'name': 'Paper Light',
+                'background': '#FAFAFA',
+                'foreground': '#383A42',
+                'black': '#383A42',
+                'red': '#E45649',
+                'green': '#50A14F',
+                'yellow': '#C18401',
+                'blue': '#4078F2',
+                'purple': '#A626A4',
+                'cyan': '#0184BC',
+                'white': '#A0A1A7',
+                'brightBlack': '#4F525E',
+                'brightRed': '#E06C75',
+                'brightGreen': '#98C379',
+                'brightYellow': '#E5C07B',
+                'brightBlue': '#61AFEF',
+                'brightPurple': '#C678DD',
+                'brightCyan': '#56B6C2',
+                'brightWhite': '#FFFFFF',
+              },
+            ],
+          }),
+        );
+      });
+
+      final target = tester.widget<DropTarget>(
+        find.descendant(
+          of: find.byType(TerminalPaletteStudio),
+          matching: find.byType(DropTarget),
+        ),
+      );
+      await tester.runAsync(() async {
+        target.onDragDone?.call(
+          DropDoneDetails(
+            files: [DropItemFile(multiFile.path)],
+            localPosition: Offset.zero,
+            globalPosition: Offset.zero,
+          ),
+        );
+      });
+      await waitUntil(
+        tester,
+        () => find.text('${libL10n.import} (3)').evaluate().isNotEmpty,
+      );
+      await settle(tester, 10);
+
+      // All 3 schemes are pre-selected by default.
+      expect(find.text('${libL10n.import} (3)'), findsOneWidget);
+
+      // Uncheck one scheme and import the remaining 2 at once.
+      await tester.tap(find.text('Gruvbox Multi'));
+      await settle(tester, 5);
+      expect(find.text('${libL10n.import} (2)'), findsOneWidget);
+
+      await tester.tap(find.text('${libL10n.import} (2)'));
+      await settle(tester, 10);
+      await waitUntil(
+        tester,
+        () => TerminalPalettes.customCountOf(Stores.setting) == 2,
+      );
+      await settle(tester, 5);
+
+      expect(tester.takeException(), isNull);
+      expect(TerminalPalettes.customCountOf(Stores.setting), 2);
+      final names = TerminalPalettes.installedOf(Stores.setting)
+          .map((p) => p.name)
+          .toList();
+      expect(names, containsAll(['Dracula Multi', 'Paper Light']));
+      expect(names, isNot(contains('Gruvbox Multi')));
     },
   );
 }

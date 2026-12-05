@@ -9425,6 +9425,30 @@ abstract class AppLocalizations {
   /// **'Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.'**
   String get termPaletteTip;
 
+  /// Action in a terminal palette card menu that assigns the palette to both light and dark appearance slots.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply to light & dark'**
+  String get termPaletteApplyBoth;
+
+  /// Button that expands a collapsed list of terminal palettes.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all ({count})'**
+  String termPaletteShowAll(int count);
+
+  /// Button that collapses an expanded list of terminal palettes.
+  ///
+  /// In en, this message translates to:
+  /// **'Show less'**
+  String get termPaletteCollapse;
+
+  /// Hover tooltip on the terminal palette Import button and label shown while dragging palette files over the studio.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag here'**
+  String get termPaletteDragHere;
+
   /// Error shown when an imported terminal palette file exceeds the size limit.
   ///
   /// In en, this message translates to:
