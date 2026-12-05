@@ -52,9 +52,9 @@ palette's foreground and 16 ANSI colors.
 **Export** always writes the native ServerBox format, including both halves of
 the current palette (built-in or imported).
 
-Imported palettes can be deleted from the same sheet. The built-in palettes
-cannot. Up to 32 imported palettes are stored in settings, and imported files
-are limited to 512 KiB.
+Imported palettes can be deleted from the palette card's menu. The built-in
+palettes cannot. Up to 32 imported palettes are stored in settings, and
+imported files are limited to 512 KiB.
 
 Imported palettes are part of the settings, so backups and sync carry them as
 one list: when two devices import different palettes before they sync, the

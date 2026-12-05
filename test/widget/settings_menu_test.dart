@@ -1497,21 +1497,48 @@ void main() {
     },
   );
 
+  Future<void> waitUntil(
+    WidgetTester tester,
+    bool Function() predicate, {
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (!predicate()) {
+      if (DateTime.now().isAfter(deadline)) {
+        fail('Timed out waiting for expected state');
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+  }
+
   testWidgets(
-    'terminal palette studio imports a dropped palette file directly',
+    'terminal palette studio imports dropped palette files including queued drops',
     (tester) async {
       Stores.setting.termTheme.put(TerminalThemeMode.dark);
       await pump(tester, width: 900, height: 700);
       await tester.tap(menuRow(libL10n.terminal));
       await settle(tester, 10);
 
-      final dropped = File('${tempDir.path}/dropped-nord.json');
+      final firstDrop = File('${tempDir.path}/dropped-nord.json');
+      final secondDrop = File('${tempDir.path}/dropped-dracula.json');
       await tester.runAsync(() async {
-        await dropped.writeAsString(
+        await firstDrop.writeAsString(
           TerminalPaletteCodec.toJsonString(
             TerminalPalettes.solarized.copyWith(
               id: 'dropped-nord',
               name: 'Dropped Nord',
+              builtin: false,
+            ),
+          ),
+        );
+        await secondDrop.writeAsString(
+          TerminalPaletteCodec.toJsonString(
+            TerminalPalettes.catppuccin.copyWith(
+              id: 'dropped-dracula',
+              name: 'Dropped Dracula',
               builtin: false,
             ),
           ),
@@ -1527,19 +1554,32 @@ void main() {
       await tester.runAsync(() async {
         target.onDragDone?.call(
           DropDoneDetails(
-            files: [DropItemFile(dropped.path)],
+            files: [DropItemFile(firstDrop.path)],
             localPosition: Offset.zero,
             globalPosition: Offset.zero,
           ),
         );
-        // Let the unawaited file stream + install finish on the real event loop.
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+        // Second drop arrives immediately while the first import is still busy.
+        target.onDragDone?.call(
+          DropDoneDetails(
+            files: [DropItemFile(secondDrop.path)],
+            localPosition: Offset.zero,
+            globalPosition: Offset.zero,
+          ),
+        );
       });
+      await waitUntil(
+        tester,
+        () =>
+            TerminalPalettes.customCountOf(Stores.setting) == 2 &&
+            Stores.setting.termPaletteDarkId.fetch() == 'dropped-dracula',
+      );
       await settle(tester, 10);
 
       expect(tester.takeException(), isNull);
-      expect(Stores.setting.termPaletteDarkId.fetch(), 'dropped-nord');
+      expect(Stores.setting.termPaletteDarkId.fetch(), 'dropped-dracula');
       expect(find.text('Dropped Nord'), findsWidgets);
+      expect(find.text('Dropped Dracula'), findsWidgets);
     },
   );
 
@@ -1664,8 +1704,11 @@ void main() {
             globalPosition: Offset.zero,
           ),
         );
-        await Future<void>.delayed(const Duration(milliseconds: 50));
       });
+      await waitUntil(
+        tester,
+        () => find.text('${libL10n.import} (3)').evaluate().isNotEmpty,
+      );
       await settle(tester, 10);
 
       // All 3 schemes are pre-selected by default.
@@ -1678,7 +1721,10 @@ void main() {
 
       await tester.tap(find.text('${libL10n.import} (2)'));
       await settle(tester, 10);
-      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await waitUntil(
+        tester,
+        () => TerminalPalettes.customCountOf(Stores.setting) == 2,
+      );
       await settle(tester, 5);
 
       expect(tester.takeException(), isNull);

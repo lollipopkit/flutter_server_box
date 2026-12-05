@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -39,6 +40,7 @@ final class _TerminalPaletteStudioState extends State<TerminalPaletteStudio> {
   bool _expanded = false;
   bool _ioBusy = false;
   bool _dragging = false;
+  final _pendingDrops = Queue<({List<DropItem> items, bool targetIsDark})>();
 
   @override
   void didChangeDependencies() {
@@ -54,7 +56,33 @@ final class _TerminalPaletteStudioState extends State<TerminalPaletteStudio> {
     if (_dragging) {
       DropZones.leave(this);
     }
+    _discardPendingDrops();
     super.dispose();
+  }
+
+  void _discardPendingDrops() {
+    if (_pendingDrops.isEmpty) return;
+    if (isAndroid) {
+      final paths = [
+        for (final drop in _pendingDrops)
+          for (final item in drop.items)
+            if (item.path.isNotEmpty) item.path,
+      ];
+      if (paths.isNotEmpty) {
+        unawaited(discardIncomingAfter(paths, null));
+      }
+    }
+    _pendingDrops.clear();
+  }
+
+  void _drainPendingDrops() {
+    if (_ioBusy || _pendingDrops.isEmpty) return;
+    if (!mounted) {
+      _discardPendingDrops();
+      return;
+    }
+    final next = _pendingDrops.removeFirst();
+    unawaited(_importDroppedItems(next.items, targetIsDark: next.targetIsDark));
   }
 
   bool _slotIsDark(TerminalThemeMode mode) => switch (mode) {
@@ -510,6 +538,7 @@ final class _TerminalPaletteStudioState extends State<TerminalPaletteStudio> {
       if (mounted) context.showErrSheet(e, s, l10n.termPalette);
     } finally {
       _ioBusy = false;
+      _drainPendingDrops();
     }
   }
 
@@ -517,16 +546,14 @@ final class _TerminalPaletteStudioState extends State<TerminalPaletteStudio> {
     List<DropItem> items, {
     required bool targetIsDark,
   }) async {
+    if (_ioBusy) {
+      _pendingDrops.add((items: items, targetIsDark: targetIsDark));
+      return;
+    }
     final paths = [
       for (final item in items)
         if (item.path.isNotEmpty) item.path,
     ];
-    if (_ioBusy) {
-      if (isAndroid && paths.isNotEmpty) {
-        unawaited(discardIncomingAfter(paths, null));
-      }
-      return;
-    }
     _ioBusy = true;
     try {
       for (final item in items) {
@@ -555,6 +582,7 @@ final class _TerminalPaletteStudioState extends State<TerminalPaletteStudio> {
       if (isAndroid && paths.isNotEmpty) {
         unawaited(discardIncomingAfter(paths, null));
       }
+      _drainPendingDrops();
     }
   }
 
@@ -731,6 +759,7 @@ final class _TerminalPaletteStudioState extends State<TerminalPaletteStudio> {
       if (mounted) context.showErrSheet(e, s, l10n.termPalette);
     } finally {
       _ioBusy = false;
+      _drainPendingDrops();
     }
   }
 
