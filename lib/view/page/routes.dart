@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:server_box/view/page/ssh/page/args.dart';
-import 'package:server_box/view/page/storage/args.dart';
+import 'package:server_box/view/page/file/args.dart';
 
 /// Peer-page navigation delegates registered at app startup (`installAppRoutes`).
 ///
@@ -12,7 +12,7 @@ abstract final class AppRoutes {
   _openSsh;
   static Future<String?> Function(BuildContext context, LocalFilePageArgs args)?
   _openLocalFiles;
-  static Future<String?> Function(BuildContext context, SftpPageArgs args)?
+  static Future<String?> Function(BuildContext context, ServerFilePageArgs args)?
   _openServerFiles;
 
   static void register({
@@ -23,7 +23,7 @@ abstract final class AppRoutes {
       LocalFilePageArgs args,
     )
     openLocalFiles,
-    required Future<String?> Function(BuildContext context, SftpPageArgs args)
+    required Future<String?> Function(BuildContext context, ServerFilePageArgs args)
     openServerFiles,
   }) {
     _openSsh = openSsh;
@@ -54,7 +54,7 @@ abstract final class AppRoutes {
 
   static Future<String?> openServerFiles(
     BuildContext context,
-    SftpPageArgs args,
+    ServerFilePageArgs args,
   ) {
     final fn = _openServerFiles;
     if (fn == null) {

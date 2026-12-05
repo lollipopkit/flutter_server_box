@@ -73,10 +73,10 @@ import 'package:server_box/view/page/ssh/page/page.dart';
 import 'package:server_box/view/page/ssh/proxy/edit.dart';
 import 'package:server_box/view/page/ssh/snippet_run.dart';
 import 'package:server_box/view/page/ssh/text_view.dart';
-import 'package:server_box/view/page/storage/local.dart';
-import 'package:server_box/view/page/storage/server_file.dart';
-import 'package:server_box/view/page/storage/sftp.dart';
-import 'package:server_box/view/page/storage/transfer_list.dart';
+import 'package:server_box/view/page/file/local.dart';
+import 'package:server_box/view/page/file/server_file.dart';
+import 'package:server_box/view/page/file/sftp.dart';
+import 'package:server_box/view/page/file/transfer_list.dart';
 import 'package:server_box/view/page/storage_admin/page.dart';
 import 'package:server_box/view/page/uptimer/common.dart';
 import 'package:server_box/view/page/uptimer/detail.dart';
@@ -319,7 +319,7 @@ void main() {
     'ServerDetailPage': (c) => ServerDetailPage.route.go(c, onServer()),
     'ServerEditPage': (c) => ServerEditPage.route.go(c),
     'ServerFilePage': (c) =>
-        ServerFilePage.route.go(c, SftpPageArgs(spi: stored())),
+        ServerFilePage.route.go(c, ServerFilePageArgs(spi: stored())),
     'ServerFuncBtnsOrderPage': (c) => ServerFuncBtnsOrderPage.route.go(c),
     'ServerListOrderPage': (c) => ServerListOrderPage.route.go(c),
     'ServerOrdersPage': (c) => ServerOrdersPage.route.go(c),
@@ -330,7 +330,7 @@ void main() {
     'ServicesPage': (c) => ServicesPage.route.go(c, onServer()),
     'SettingsSectionPage': (c) =>
         SettingsSectionPage.route.go(c, SettingsSection.app),
-    'SftpPage': (c) => SftpPage.route.go(c, SftpPageArgs(spi: stored())),
+    'SftpPage': (c) => SftpPage.route.go(c, ServerFilePageArgs(spi: stored())),
     'SharesPage': (c) => SharesPage.route.go(c, onServer()),
     'SnippetEditPage': (c) => SnippetEditPage.route.go(c),
     'SnippetRunPage': (c) => SnippetRunPage.route.go(

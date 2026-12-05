@@ -16,7 +16,7 @@ import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
-import 'package:server_box/view/page/storage/file_browser.dart';
+import 'package:server_box/view/page/file/file_browser.dart';
 
 import '../helpers/test_db.dart';
 

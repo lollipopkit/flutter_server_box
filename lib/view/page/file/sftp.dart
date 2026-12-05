@@ -31,12 +31,12 @@ import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/src/rust/api/files.dart' as files;
 import 'package:server_box/view/page/routes.dart';
 import 'package:server_box/view/page/ssh/page/args.dart';
-import 'package:server_box/view/page/storage/args.dart';
-import 'package:server_box/view/page/storage/file_browser.dart';
-import 'package:server_box/view/page/storage/file_edit.dart';
-import 'package:server_box/view/page/storage/show_transfers.dart';
+import 'package:server_box/view/page/file/args.dart';
+import 'package:server_box/view/page/file/file_browser.dart';
+import 'package:server_box/view/page/file/file_edit.dart';
+import 'package:server_box/view/page/file/show_transfers.dart';
 
-export 'package:server_box/view/page/storage/args.dart' show SftpPageArgs;
+export 'package:server_box/view/page/file/args.dart' show ServerFilePageArgs;
 
 /// A server's files.
 ///
@@ -46,14 +46,14 @@ export 'package:server_box/view/page/storage/args.dart' show SftpPageArgs;
 /// editor that has to fetch the file first, and a transfer queue. None of that
 /// depends on which protocol is underneath, which is why one page serves both.
 class SftpPage extends ConsumerStatefulWidget {
-  final SftpPageArgs args;
+  final ServerFilePageArgs args;
 
   const SftpPage({super.key, required this.args});
 
   @override
   ConsumerState<SftpPage> createState() => _SftpPageState();
 
-  static const route = AppRouteArg<String, SftpPageArgs>(
+  static const route = AppRouteArg<String, ServerFilePageArgs>(
     page: SftpPage.new,
     path: '/sftp',
   );

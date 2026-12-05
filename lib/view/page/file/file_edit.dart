@@ -6,7 +6,7 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/stores.dart';
-import 'package:server_box/view/page/storage/file_browser.dart';
+import 'package:server_box/view/page/file/file_browser.dart';
 
 /// The editor as a file page opens it, with the user's editor settings.
 EditorPageArgs fileEditorArgs({

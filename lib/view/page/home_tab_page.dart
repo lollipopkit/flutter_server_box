@@ -7,7 +7,7 @@ import 'package:server_box/view/page/remote_desktop/tab.dart';
 import 'package:server_box/view/page/server/tab/tab.dart';
 import 'package:server_box/view/page/snippet/list.dart';
 import 'package:server_box/view/page/ssh/tab.dart';
-import 'package:server_box/view/page/storage/tab.dart';
+import 'package:server_box/view/page/file/tab.dart';
 import 'package:server_box/view/page/virt/tab.dart';
 import 'package:server_box/view/page/workspace/tab.dart';
 

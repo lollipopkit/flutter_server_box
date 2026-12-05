@@ -11,7 +11,7 @@ import 'package:server_box/data/provider/server/selection.dart';
 import 'package:server_box/data/provider/workspace.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/view/page/ssh/page/args.dart';
-import 'package:server_box/view/page/storage/args.dart';
+import 'package:server_box/view/page/file/args.dart';
 
 /// What the user has on screen, said to the Agent before their next message
 /// whenever it changed (`LlmUi.appContext`): "this server" means the one they
@@ -127,7 +127,7 @@ abstract final class AgentScreen {
     final page = _paths[path] ?? (path == null ? 'a page' : 'the page "$path"');
     return switch (route.settings.arguments) {
       SpiRequiredArgs(:final spi) => '$page of ${_server(spi.id)}',
-      SftpPageArgs(:final spi) => '$page of ${_server(spi.id)}',
+      ServerFilePageArgs(:final spi) => '$page of ${_server(spi.id)}',
       SshPageArgs(:final source) => _terminalOf(source),
       _ => page,
     };

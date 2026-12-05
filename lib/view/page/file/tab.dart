@@ -6,11 +6,10 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/view/agent/screen.dart';
-import 'package:server_box/view/page/storage/file_pane.dart';
-import 'package:server_box/view/page/storage/local.dart';
-import 'package:server_box/view/page/storage/send_to.dart';
-import 'package:server_box/view/page/storage/server_file.dart';
-import 'package:server_box/view/page/storage/sftp.dart';
+import 'package:server_box/view/page/file/file_pane.dart';
+import 'package:server_box/view/page/file/local.dart';
+import 'package:server_box/view/page/file/send_to.dart';
+import 'package:server_box/view/page/file/server_file.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
 import 'package:server_box/view/widget/pane_settings.dart';
 import 'package:server_box/view/widget/status/server_side_tile.dart';
@@ -137,7 +136,7 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
 
     // What was asked for while this tab did not exist is about to be drained:
     // this page is not empty and has nothing to default to.
-    if (ref.read(sftpRequestsProvider).isNotEmpty) return;
+    if (ref.read(fileBrowserRequestsProvider).isNotEmpty) return;
 
     // Open on this device. Answering "which files" with a picker made the
     // common case — reach this device's own storage — cost a tap every time,
@@ -167,7 +166,7 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    ref.listen(sftpRequestsProvider, (_, _) => _drainRequests());
+    ref.listen(fileBrowserRequestsProvider, (_, _) => _drainRequests());
 
     return ListenBuilder(
       listenable: _sessions,
@@ -267,7 +266,7 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
             ),
             ServerFileSession(:final spi) => ServerFilePage(
               key: ValueKey(tab.id),
-              args: SftpPageArgs(
+              args: ServerFilePageArgs(
                 spi: spi,
                 actionsSink: session.actions,
                 onPathChanged: onPathChanged,
@@ -352,9 +351,9 @@ extension _Sessions on _FileTabPageState {
   }
 
   void _drainRequests() {
-    final pending = ref.read(sftpRequestsProvider);
+    final pending = ref.read(fileBrowserRequestsProvider);
     if (pending.isEmpty) return;
-    ref.read(sftpRequestsProvider.notifier).clear();
+    ref.read(fileBrowserRequestsProvider.notifier).clear();
     for (final spi in pending) {
       _openRemote(spi);
     }
