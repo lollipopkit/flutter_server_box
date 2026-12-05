@@ -69,7 +69,7 @@ class VirtConsoleView extends StatelessWidget {
 
   /// Graphical first where there is one: a VM's screen is what its console
   /// usually means, and its serial port is the fallback.
-  static VirtConsoleKind defaultKind(Set<VirtConsoleKind> consoles) =>
+  static VirtConsoleKind defaultKind(Iterable<VirtConsoleKind> consoles) =>
       consoles.contains(VirtConsoleKind.vnc)
       ? VirtConsoleKind.vnc
       : VirtConsoleKind.text;

@@ -190,8 +190,8 @@ class PveBackend implements VirtBackend {
   }
 
   @override
-  Future<VirtGuestDetail> detail(VirtGuest guest) async =>
-      (await _rust((s) => s.detail(guest: _ref(guest)))).virt;
+  Future<VirtGuestDetail> detail(VirtGuest guest) =>
+      _rust((s) => s.detail(guest: _ref(guest)));
 
   @override
   Future<PveConsole> console(VirtGuest guest, VirtConsoleKind kind) async {
@@ -251,7 +251,7 @@ class PveBackend implements VirtBackend {
   Future<List<VirtStats>> history(
     VirtGuest guest, {
     VirtHistoryWindow window = VirtHistoryWindow.hour,
-  }) async => (await _rust(
+  }) => _rust(
     (s) => s.history(
       guest: _ref(guest),
       window: switch (window) {
@@ -260,7 +260,7 @@ class PveBackend implements VirtBackend {
         VirtHistoryWindow.week => PveHistoryWindow.week,
       },
     ),
-  )).virt;
+  );
 
   // ---------------------------------------------------------------------------
   // Snapshots
@@ -364,8 +364,8 @@ class PveBackend implements VirtBackend {
   /// Every backup of the guest on its node's backup storages, newest first
   /// (`sbm_virt::pve::Client::backups`).
   @override
-  Future<List<VirtBackup>> backups(VirtGuest guest) async =>
-      (await _rust((s) => s.backups(guest: _ref(guest)))).virt;
+  Future<List<VirtBackup>> backups(VirtGuest guest) =>
+      _rust((s) => s.backups(guest: _ref(guest)));
 
   @override
   Future<List<VirtStoragePool>> backupStorages(VirtGuest guest) async =>
@@ -433,14 +433,14 @@ class PveBackend implements VirtBackend {
   @override
   Future<void> editBackup(VirtBackup backup, VirtBackupEdit edit) => _rust(
     (s) => s.editBackup(
-      backup: backup.ffi,
+      backup: backup,
       edit: edit.ffi,
     ),
   );
 
   @override
   Future<void> deleteBackup(VirtGuest guest, VirtBackup backup) =>
-      _rust((s) => s.deleteBackup(backup: backup.ffi));
+      _rust((s) => s.deleteBackup(backup: backup));
 
   // ---------------------------------------------------------------------------
   // Hardware

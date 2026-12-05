@@ -273,8 +273,8 @@ final class VirtReadTool extends ToolFunc {
         ? null
         : [
             if (s.cpu != null) 'cpu ${s.cpu!.toStringAsFixed(1)}%',
-            if (s.memUsed != null) 'mem ${s.memUsed!.bytes2Str}${s.memTotal == null ? '' : '/${s.memTotal!.bytes2Str}'}',
-            if (s.diskUsed != null) 'disk ${s.diskUsed!.bytes2Str}${s.diskTotal == null ? '' : '/${s.diskTotal!.bytes2Str}'}',
+            if (s.memUsedBytes != null) 'mem ${s.memUsedBytes!.bytes2Str}${s.memTotalBytes == null ? '' : '/${s.memTotalBytes!.bytes2Str}'}',
+            if (s.diskUsedBytes != null) 'disk ${s.diskUsedBytes!.bytes2Str}${s.diskTotalBytes == null ? '' : '/${s.diskTotalBytes!.bytes2Str}'}',
             if (s.netIn != null) 'net in ${s.netIn!.toInt().bytes2Str}/s',
             if (s.netOut != null) 'out ${s.netOut!.toInt().bytes2Str}/s',
           ].join(', ');

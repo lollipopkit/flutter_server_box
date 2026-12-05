@@ -4,171 +4,54 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
+part 'virt_view.freezed.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`
 
-class Capabilities {
-  final bool lxc;
-  final bool pause;
-  final bool snapshots;
-  final bool snapshotMemoryRequired;
-  final bool snapshotExternal;
-  final bool snapshotSupported;
-  final bool storage;
-  final bool network;
-  final bool backup;
-  final bool clone;
-  final bool linkedClone;
-  final bool template;
-  final bool cloneTarget;
-  final bool backupJobs;
-  final bool cluster;
-  final bool serialConsole;
-  final bool vncConsole;
-  final bool termConsole;
-  final bool storedHistory;
-  final bool create;
-  final bool deleteKeepsDisks;
-  final bool hardware;
-  final bool hardwareRevert;
-  final bool hardwareRevertPending;
-  final bool storageEdit;
-  final List<String> poolTypes;
-  final bool poolAutostart;
-  final bool poolDeleteStorage;
-  final bool volumeResize;
-  final bool volumeClone;
-  final bool upload;
-  final bool networkEdit;
-  final List<String> networkModes;
-  final bool networkStart;
-  final bool networkApply;
-  final bool networkEditExisting;
-  final bool networkRestart;
-
-  const Capabilities({
-    required this.lxc,
-    required this.pause,
-    required this.snapshots,
-    required this.snapshotMemoryRequired,
-    required this.snapshotExternal,
-    required this.snapshotSupported,
-    required this.storage,
-    required this.network,
-    required this.backup,
-    required this.clone,
-    required this.linkedClone,
-    required this.template,
-    required this.cloneTarget,
-    required this.backupJobs,
-    required this.cluster,
-    required this.serialConsole,
-    required this.vncConsole,
-    required this.termConsole,
-    required this.storedHistory,
-    required this.create,
-    required this.deleteKeepsDisks,
-    required this.hardware,
-    required this.hardwareRevert,
-    required this.hardwareRevertPending,
-    required this.storageEdit,
-    required this.poolTypes,
-    required this.poolAutostart,
-    required this.poolDeleteStorage,
-    required this.volumeResize,
-    required this.volumeClone,
-    required this.upload,
-    required this.networkEdit,
-    required this.networkModes,
-    required this.networkStart,
-    required this.networkApply,
-    required this.networkEditExisting,
-    required this.networkRestart,
-  });
-
-  @override
-  int get hashCode =>
-      lxc.hashCode ^
-      pause.hashCode ^
-      snapshots.hashCode ^
-      snapshotMemoryRequired.hashCode ^
-      snapshotExternal.hashCode ^
-      snapshotSupported.hashCode ^
-      storage.hashCode ^
-      network.hashCode ^
-      backup.hashCode ^
-      clone.hashCode ^
-      linkedClone.hashCode ^
-      template.hashCode ^
-      cloneTarget.hashCode ^
-      backupJobs.hashCode ^
-      cluster.hashCode ^
-      serialConsole.hashCode ^
-      vncConsole.hashCode ^
-      termConsole.hashCode ^
-      storedHistory.hashCode ^
-      create.hashCode ^
-      deleteKeepsDisks.hashCode ^
-      hardware.hashCode ^
-      hardwareRevert.hashCode ^
-      hardwareRevertPending.hashCode ^
-      storageEdit.hashCode ^
-      poolTypes.hashCode ^
-      poolAutostart.hashCode ^
-      poolDeleteStorage.hashCode ^
-      volumeResize.hashCode ^
-      volumeClone.hashCode ^
-      upload.hashCode ^
-      networkEdit.hashCode ^
-      networkModes.hashCode ^
-      networkStart.hashCode ^
-      networkApply.hashCode ^
-      networkEditExisting.hashCode ^
-      networkRestart.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is Capabilities &&
-          runtimeType == other.runtimeType &&
-          lxc == other.lxc &&
-          pause == other.pause &&
-          snapshots == other.snapshots &&
-          snapshotMemoryRequired == other.snapshotMemoryRequired &&
-          snapshotExternal == other.snapshotExternal &&
-          snapshotSupported == other.snapshotSupported &&
-          storage == other.storage &&
-          network == other.network &&
-          backup == other.backup &&
-          clone == other.clone &&
-          linkedClone == other.linkedClone &&
-          template == other.template &&
-          cloneTarget == other.cloneTarget &&
-          backupJobs == other.backupJobs &&
-          cluster == other.cluster &&
-          serialConsole == other.serialConsole &&
-          vncConsole == other.vncConsole &&
-          termConsole == other.termConsole &&
-          storedHistory == other.storedHistory &&
-          create == other.create &&
-          deleteKeepsDisks == other.deleteKeepsDisks &&
-          hardware == other.hardware &&
-          hardwareRevert == other.hardwareRevert &&
-          hardwareRevertPending == other.hardwareRevertPending &&
-          storageEdit == other.storageEdit &&
-          poolTypes == other.poolTypes &&
-          poolAutostart == other.poolAutostart &&
-          poolDeleteStorage == other.poolDeleteStorage &&
-          volumeResize == other.volumeResize &&
-          volumeClone == other.volumeClone &&
-          upload == other.upload &&
-          networkEdit == other.networkEdit &&
-          networkModes == other.networkModes &&
-          networkStart == other.networkStart &&
-          networkApply == other.networkApply &&
-          networkEditExisting == other.networkEditExisting &&
-          networkRestart == other.networkRestart;
+@freezed
+sealed class Capabilities with _$Capabilities {
+  const factory Capabilities({
+    @Default(false) bool lxc,
+    @Default(false) bool pause,
+    @Default(false) bool snapshots,
+    @Default(false) bool snapshotMemoryRequired,
+    @Default(false) bool snapshotExternal,
+    @Default(false) bool snapshotSupported,
+    @Default(false) bool storage,
+    @Default(false) bool network,
+    @Default(false) bool backup,
+    @Default(false) bool clone,
+    @Default(false) bool linkedClone,
+    @Default(false) bool template,
+    @Default(false) bool cloneTarget,
+    @Default(false) bool backupJobs,
+    @Default(false) bool cluster,
+    @Default(false) bool serialConsole,
+    @Default(false) bool vncConsole,
+    @Default(false) bool termConsole,
+    @Default(false) bool storedHistory,
+    @Default(false) bool create,
+    @Default(false) bool deleteKeepsDisks,
+    @Default(false) bool hardware,
+    @Default(false) bool hardwareRevert,
+    @Default(false) bool hardwareRevertPending,
+    @Default(false) bool storageEdit,
+    @Default(const <String>[]) List<String> poolTypes,
+    @Default(false) bool poolAutostart,
+    @Default(false) bool poolDeleteStorage,
+    @Default(false) bool volumeResize,
+    @Default(false) bool volumeClone,
+    @Default(false) bool upload,
+    @Default(false) bool networkEdit,
+    @Default(const <String>[]) List<String> networkModes,
+    @Default(false) bool networkStart,
+    @Default(false) bool networkApply,
+    @Default(false) bool networkEditExisting,
+    @Default(false) bool networkRestart,
+  }) = _Capabilities;
 }
 
 class Chain {
@@ -296,82 +179,28 @@ class Diff {
 
 enum DiffGroup { cpu, memory, disks, nics, firmware, boot, other }
 
-class Display {
-  final String uri;
-  final String protocol;
-  final String? host;
-  final int? port;
-  final int? tlsPort;
-  final String? socket;
-
-  const Display({
-    required this.uri,
-    required this.protocol,
-    this.host,
-    this.port,
-    this.tlsPort,
-    this.socket,
-  });
-
-  @override
-  int get hashCode =>
-      uri.hashCode ^
-      protocol.hashCode ^
-      host.hashCode ^
-      port.hashCode ^
-      tlsPort.hashCode ^
-      socket.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is Display &&
-          runtimeType == other.runtimeType &&
-          uri == other.uri &&
-          protocol == other.protocol &&
-          host == other.host &&
-          port == other.port &&
-          tlsPort == other.tlsPort &&
-          socket == other.socket;
+@freezed
+sealed class Display with _$Display {
+  const factory Display({
+    required String uri,
+    required String protocol,
+    String? host,
+    int? port,
+    int? tlsPort,
+    String? socket,
+  }) = _Display;
 }
 
-class Graphics {
-  final String kind;
-  final int? port;
-  final int? tlsPort;
-  final bool autoport;
-  final String? listen;
-  final String? socket;
-
-  const Graphics({
-    required this.kind,
-    this.port,
-    this.tlsPort,
-    required this.autoport,
-    this.listen,
-    this.socket,
-  });
-
-  @override
-  int get hashCode =>
-      kind.hashCode ^
-      port.hashCode ^
-      tlsPort.hashCode ^
-      autoport.hashCode ^
-      listen.hashCode ^
-      socket.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is Graphics &&
-          runtimeType == other.runtimeType &&
-          kind == other.kind &&
-          port == other.port &&
-          tlsPort == other.tlsPort &&
-          autoport == other.autoport &&
-          listen == other.listen &&
-          socket == other.socket;
+@freezed
+sealed class Graphics with _$Graphics {
+  const factory Graphics({
+    @Default(r"") String kind,
+    int? port,
+    int? tlsPort,
+    @Default(false) bool autoport,
+    String? listen,
+    String? socket,
+  }) = _Graphics;
 }
 
 enum GuestKind { qemu, lxc }
@@ -418,39 +247,15 @@ class Host {
 
 enum HostKind { pve, libvirt }
 
-class Nic {
-  final String kind;
-  final String? mac;
-  final String? source;
-  final String? model;
-  final String? target;
-
-  const Nic({
-    required this.kind,
-    this.mac,
-    this.source,
-    this.model,
-    this.target,
-  });
-
-  @override
-  int get hashCode =>
-      kind.hashCode ^
-      mac.hashCode ^
-      source.hashCode ^
-      model.hashCode ^
-      target.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is Nic &&
-          runtimeType == other.runtimeType &&
-          kind == other.kind &&
-          mac == other.mac &&
-          source == other.source &&
-          model == other.model &&
-          target == other.target;
+@freezed
+sealed class Nic with _$Nic {
+  const factory Nic({
+    @Default(r"") String kind,
+    String? mac,
+    String? source,
+    String? model,
+    String? target,
+  }) = _Nic;
 }
 
 class Node {
@@ -569,155 +374,50 @@ class SnapshotLayer {
           external_ == other.external_;
 }
 
-class Stats {
-  final PlatformInt64 at;
-  final double? cpu;
-  final BigInt? memUsed;
-  final BigInt? memTotal;
-  final BigInt? diskUsed;
-  final BigInt? diskTotal;
-  final double? diskRead;
-  final double? diskWrite;
-  final double? netIn;
-  final double? netOut;
-
-  const Stats({
-    required this.at,
-    this.cpu,
-    this.memUsed,
-    this.memTotal,
-    this.diskUsed,
-    this.diskTotal,
-    this.diskRead,
-    this.diskWrite,
-    this.netIn,
-    this.netOut,
-  });
-
-  @override
-  int get hashCode =>
-      at.hashCode ^
-      cpu.hashCode ^
-      memUsed.hashCode ^
-      memTotal.hashCode ^
-      diskUsed.hashCode ^
-      diskTotal.hashCode ^
-      diskRead.hashCode ^
-      diskWrite.hashCode ^
-      netIn.hashCode ^
-      netOut.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is Stats &&
-          runtimeType == other.runtimeType &&
-          at == other.at &&
-          cpu == other.cpu &&
-          memUsed == other.memUsed &&
-          memTotal == other.memTotal &&
-          diskUsed == other.diskUsed &&
-          diskTotal == other.diskTotal &&
-          diskRead == other.diskRead &&
-          diskWrite == other.diskWrite &&
-          netIn == other.netIn &&
-          netOut == other.netOut;
+@freezed
+sealed class Stats with _$Stats {
+  const factory Stats({
+    required PlatformInt64 at,
+    double? cpu,
+    BigInt? memUsed,
+    BigInt? memTotal,
+    BigInt? diskUsed,
+    BigInt? diskTotal,
+    double? diskRead,
+    double? diskWrite,
+    double? netIn,
+    double? netOut,
+  }) = _Stats;
 }
 
 /// `sbm_virt::model::Disk`, under a name no other mirror has.
-class VirtDiskReport {
-  final String device;
-  final String? sourceType;
-  final String? source;
-  final String? target;
-  final String? bus;
-  final String? format;
-  final bool readonly;
-  final BigInt? size;
-
-  const VirtDiskReport({
-    required this.device,
-    this.sourceType,
-    this.source,
-    this.target,
-    this.bus,
-    this.format,
-    required this.readonly,
-    this.size,
-  });
-
-  @override
-  int get hashCode =>
-      device.hashCode ^
-      sourceType.hashCode ^
-      source.hashCode ^
-      target.hashCode ^
-      bus.hashCode ^
-      format.hashCode ^
-      readonly.hashCode ^
-      size.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is VirtDiskReport &&
-          runtimeType == other.runtimeType &&
-          device == other.device &&
-          sourceType == other.sourceType &&
-          source == other.source &&
-          target == other.target &&
-          bus == other.bus &&
-          format == other.format &&
-          readonly == other.readonly &&
-          size == other.size;
+@freezed
+sealed class VirtDiskReport with _$VirtDiskReport {
+  const factory VirtDiskReport({
+    @Default(r"disk") String device,
+    String? sourceType,
+    String? source,
+    String? target,
+    String? bus,
+    String? format,
+    @Default(false) bool readonly,
+    BigInt? size,
+  }) = _VirtDiskReport;
 }
 
 /// `sbm_virt::model::GuestDetail`; its consoles in their set's order.
-class VirtGuestDetailReport {
-  final List<VirtDiskReport> disks;
-  final List<Nic> nics;
-  final List<Graphics> graphics;
-  final Display? display;
-  final List<ConsoleKind> consoles;
-  final String? description;
-  final String? arch;
-  final String? machine;
-
-  const VirtGuestDetailReport({
-    required this.disks,
-    required this.nics,
-    required this.graphics,
-    this.display,
-    required this.consoles,
-    this.description,
-    this.arch,
-    this.machine,
-  });
-
-  @override
-  int get hashCode =>
-      disks.hashCode ^
-      nics.hashCode ^
-      graphics.hashCode ^
-      display.hashCode ^
-      consoles.hashCode ^
-      description.hashCode ^
-      arch.hashCode ^
-      machine.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is VirtGuestDetailReport &&
-          runtimeType == other.runtimeType &&
-          disks == other.disks &&
-          nics == other.nics &&
-          graphics == other.graphics &&
-          display == other.display &&
-          consoles == other.consoles &&
-          description == other.description &&
-          arch == other.arch &&
-          machine == other.machine;
+@freezed
+sealed class VirtGuestDetailReport with _$VirtGuestDetailReport {
+  const factory VirtGuestDetailReport({
+    @Default(const <VirtDiskReport>[]) List<VirtDiskReport> disks,
+    @Default(const <Nic>[]) List<Nic> nics,
+    @Default(const <Graphics>[]) List<Graphics> graphics,
+    Display? display,
+    @Default(const <ConsoleKind>[]) List<ConsoleKind> consoles,
+    String? description,
+    String? arch,
+    String? machine,
+  }) = _VirtGuestDetailReport;
 }
 
 /// `sbm_virt::model::Guest`; what may be done to it in its set's order.

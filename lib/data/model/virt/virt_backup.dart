@@ -22,40 +22,22 @@ enum VirtBackupMode {
       values.firstWhereOrNull((m) => m.name == name);
 }
 
-@freezed
-abstract class VirtBackup with _$VirtBackup {
-  const VirtBackup._();
+/// One backup of a guest (PVE `vzdump`), as a backup storage lists it.
+typedef VirtBackup = vm.Backup;
 
-  const factory VirtBackup({
-    /// PVE's volid: `local:backup/vzdump-qemu-100-2026_09_24-02_00_00.vma.zst`.
-    required String id,
-
-    /// The storage it is on, and the node that lists it.
-    required String storage,
-    required String node,
-    int? vmid,
-    DateTime? createdAt,
-
-    /// Bytes.
-    int? size,
-
-    /// `vma.zst`, `tar.zst`, ... — what PVE calls the archive's format.
-    String? format,
-    String? notes,
-
-    /// Kept from pruning and deletion until unprotected.
-    @Default(false) bool protected,
-
-    /// `ok` or `failed`, where a verification job has run on it.
-    String? verification,
-    VirtGuestKind? kind,
-  }) = _VirtBackup;
-
+extension VirtBackupX on VirtBackup {
   /// The archive's file name, what the design's File row shows.
   String get fileName {
     final path = id.contains(':') ? id.substring(id.indexOf(':') + 1) : id;
     return path.split('/').last;
   }
+
+  DateTime? get createdAtTime => createdAt?.unixTime;
+
+  /// Bytes.
+  int? get sizeBytes => size?.toInt();
+
+  VirtGuestKind? get guestKind => kind?.virt;
 }
 
 /// A scheduled backup job (`/cluster/backup`), as the datacenter's Backup
@@ -234,41 +216,6 @@ String? virtBackupIssueText(BackupIssue? issue) => switch (issue) {
 };
 
 // --- FFI: `sbm_virt::backup` ---
-
-extension BackupsVirt on List<vm.Backup> {
-  List<VirtBackup> get virt => [
-    for (final b in this)
-      VirtBackup(
-        id: b.id,
-        storage: b.storage,
-        node: b.node,
-        vmid: b.vmid,
-        createdAt: b.createdAt?.unixTime,
-        size: b.size?.toInt(),
-        format: b.format,
-        notes: b.notes,
-        protected: b.protected,
-        verification: b.verification,
-        kind: b.kind?.virt,
-      ),
-  ];
-}
-
-extension VirtBackupFfi on VirtBackup {
-  vm.Backup get ffi => vm.Backup(
-    id: id,
-    storage: storage,
-    node: node,
-    vmid: vmid,
-    createdAt: createdAt?.unixSeconds,
-    size: size?.big,
-    format: format,
-    notes: notes,
-    protected: this.protected,
-    verification: verification,
-    kind: kind?.ffi,
-  );
-}
 
 extension BackupJobsVirt on List<vm.BackupJob> {
   List<VirtBackupJob> get virt => [

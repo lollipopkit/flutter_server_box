@@ -318,7 +318,7 @@ final class VirtHostNotifierProvider
   }
 }
 
-String _$virtHostNotifierHash() => r'a52e0da6014daccc657407121fdd13c612981a78';
+String _$virtHostNotifierHash() => r'621f897fc7102c8bb3a598aa0d4868b8a7073076';
 
 /// One virtualization host: its backend, periodic refresh, actions in flight
 /// and the answers the user gives (TOTP, certificate, sudo password).
@@ -421,8 +421,9 @@ abstract class _$VirtHostNotifier extends $Notifier<VirtHostState> {
 }
 
 /// A count the host's notifier moves on after it changed what one of the
-/// providers below read — [storage], [network], or one guest's hardware
-/// (`hw:<guest id>`) — which they watch and so read again.
+/// providers below read — [storage], [network], [backupJobs], or one guest's
+/// hardware ([hw]), cloud-init ([ci]), or snapshots ([snap]) — which they
+/// watch and so read again.
 ///
 /// The notifier cannot invalidate them itself: they watch it (for its
 /// backend), and Riverpod refuses a provider invalidating one that depends
@@ -432,16 +433,18 @@ abstract class _$VirtHostNotifier extends $Notifier<VirtHostState> {
 final virtRevisionProvider = VirtRevisionFamily._();
 
 /// A count the host's notifier moves on after it changed what one of the
-/// providers below read — [storage], [network], or one guest's hardware
-/// (`hw:<guest id>`) — which they watch and so read again.
+/// providers below read — [storage], [network], [backupJobs], or one guest's
+/// hardware ([hw]), cloud-init ([ci]), or snapshots ([snap]) — which they
+/// watch and so read again.
 ///
 /// The notifier cannot invalidate them itself: they watch it (for its
 /// backend), and Riverpod refuses a provider invalidating one that depends
 /// on it as a cycle (`CircularDependencyError`, in debug builds).
 final class VirtRevisionProvider extends $NotifierProvider<VirtRevision, int> {
   /// A count the host's notifier moves on after it changed what one of the
-  /// providers below read — [storage], [network], or one guest's hardware
-  /// (`hw:<guest id>`) — which they watch and so read again.
+  /// providers below read — [storage], [network], [backupJobs], or one guest's
+  /// hardware ([hw]), cloud-init ([ci]), or snapshots ([snap]) — which they
+  /// watch and so read again.
   ///
   /// The notifier cannot invalidate them itself: they watch it (for its
   /// backend), and Riverpod refuses a provider invalidating one that depends
@@ -490,11 +493,12 @@ final class VirtRevisionProvider extends $NotifierProvider<VirtRevision, int> {
   }
 }
 
-String _$virtRevisionHash() => r'8f90a5988ff932a9c1aeb2165ccb9255bf6c50d0';
+String _$virtRevisionHash() => r'eb99c0870ddfbe0c6bd0c317ab683a55bc26925c';
 
 /// A count the host's notifier moves on after it changed what one of the
-/// providers below read — [storage], [network], or one guest's hardware
-/// (`hw:<guest id>`) — which they watch and so read again.
+/// providers below read — [storage], [network], [backupJobs], or one guest's
+/// hardware ([hw]), cloud-init ([ci]), or snapshots ([snap]) — which they
+/// watch and so read again.
 ///
 /// The notifier cannot invalidate them itself: they watch it (for its
 /// backend), and Riverpod refuses a provider invalidating one that depends
@@ -512,8 +516,9 @@ final class VirtRevisionFamily extends $Family
       );
 
   /// A count the host's notifier moves on after it changed what one of the
-  /// providers below read — [storage], [network], or one guest's hardware
-  /// (`hw:<guest id>`) — which they watch and so read again.
+  /// providers below read — [storage], [network], [backupJobs], or one guest's
+  /// hardware ([hw]), cloud-init ([ci]), or snapshots ([snap]) — which they
+  /// watch and so read again.
   ///
   /// The notifier cannot invalidate them itself: they watch it (for its
   /// backend), and Riverpod refuses a provider invalidating one that depends
@@ -527,8 +532,9 @@ final class VirtRevisionFamily extends $Family
 }
 
 /// A count the host's notifier moves on after it changed what one of the
-/// providers below read — [storage], [network], or one guest's hardware
-/// (`hw:<guest id>`) — which they watch and so read again.
+/// providers below read — [storage], [network], [backupJobs], or one guest's
+/// hardware ([hw]), cloud-init ([ci]), or snapshots ([snap]) — which they
+/// watch and so read again.
 ///
 /// The notifier cannot invalidate them itself: they watch it (for its
 /// backend), and Riverpod refuses a provider invalidating one that depends
@@ -749,12 +755,14 @@ final class VirtBackupStoragesFamily extends $Family
   String toString() => r'virtBackupStoragesProvider';
 }
 
-/// The snapshots of one guest. Invalidated by the view after each operation.
+/// The snapshots of one guest. Read again through [VirtRevision.snap] after
+/// each snapshot operation.
 
 @ProviderFor(virtSnapshots)
 final virtSnapshotsProvider = VirtSnapshotsFamily._();
 
-/// The snapshots of one guest. Invalidated by the view after each operation.
+/// The snapshots of one guest. Read again through [VirtRevision.snap] after
+/// each snapshot operation.
 
 final class VirtSnapshotsProvider
     extends
@@ -766,7 +774,8 @@ final class VirtSnapshotsProvider
     with
         $FutureModifier<List<VirtGuestSnapshot>>,
         $FutureProvider<List<VirtGuestSnapshot>> {
-  /// The snapshots of one guest. Invalidated by the view after each operation.
+  /// The snapshots of one guest. Read again through [VirtRevision.snap] after
+  /// each snapshot operation.
   VirtSnapshotsProvider._({
     required VirtSnapshotsFamily super.from,
     required (String, String) super.argument,
@@ -811,9 +820,10 @@ final class VirtSnapshotsProvider
   }
 }
 
-String _$virtSnapshotsHash() => r'83a2db4c1d51eeb17908fe3be6cbdcfdd740c0e3';
+String _$virtSnapshotsHash() => r'64a6f7656b0d3983f2374b69e939bfd0039e07d1';
 
-/// The snapshots of one guest. Invalidated by the view after each operation.
+/// The snapshots of one guest. Read again through [VirtRevision.snap] after
+/// each snapshot operation.
 
 final class VirtSnapshotsFamily extends $Family
     with
@@ -830,7 +840,8 @@ final class VirtSnapshotsFamily extends $Family
         isAutoDispose: true,
       );
 
-  /// The snapshots of one guest. Invalidated by the view after each operation.
+  /// The snapshots of one guest. Read again through [VirtRevision.snap] after
+  /// each snapshot operation.
 
   VirtSnapshotsProvider call(String serverId, String guestId) =>
       VirtSnapshotsProvider._(argument: (serverId, guestId), from: this);
@@ -840,15 +851,15 @@ final class VirtSnapshotsFamily extends $Family
 }
 
 /// The disk chain of one guest: its own provider rather than part of the
-/// snapshot listing, which is one round trip of its own. Invalidated by the
-/// view after a snapshot operation, as the listing is.
+/// snapshot listing, which is one round trip of its own. Read again through
+/// [VirtRevision.snap] after each snapshot operation.
 
 @ProviderFor(virtSnapChain)
 final virtSnapChainProvider = VirtSnapChainFamily._();
 
 /// The disk chain of one guest: its own provider rather than part of the
-/// snapshot listing, which is one round trip of its own. Invalidated by the
-/// view after a snapshot operation, as the listing is.
+/// snapshot listing, which is one round trip of its own. Read again through
+/// [VirtRevision.snap] after each snapshot operation.
 
 final class VirtSnapChainProvider
     extends
@@ -859,8 +870,8 @@ final class VirtSnapChainProvider
         >
     with $FutureModifier<VirtSnapChain>, $FutureProvider<VirtSnapChain> {
   /// The disk chain of one guest: its own provider rather than part of the
-  /// snapshot listing, which is one round trip of its own. Invalidated by the
-  /// view after a snapshot operation, as the listing is.
+  /// snapshot listing, which is one round trip of its own. Read again through
+  /// [VirtRevision.snap] after each snapshot operation.
   VirtSnapChainProvider._({
     required VirtSnapChainFamily super.from,
     required (String, String) super.argument,
@@ -905,11 +916,11 @@ final class VirtSnapChainProvider
   }
 }
 
-String _$virtSnapChainHash() => r'c86e7fbddb198ae32ff72e6c45a028db60c1be91';
+String _$virtSnapChainHash() => r'd8ee156a7ee0c84e8e27a9ccc639afd88456c246';
 
 /// The disk chain of one guest: its own provider rather than part of the
-/// snapshot listing, which is one round trip of its own. Invalidated by the
-/// view after a snapshot operation, as the listing is.
+/// snapshot listing, which is one round trip of its own. Read again through
+/// [VirtRevision.snap] after each snapshot operation.
 
 final class VirtSnapChainFamily extends $Family
     with $FunctionalFamilyOverride<FutureOr<VirtSnapChain>, (String, String)> {
@@ -923,8 +934,8 @@ final class VirtSnapChainFamily extends $Family
       );
 
   /// The disk chain of one guest: its own provider rather than part of the
-  /// snapshot listing, which is one round trip of its own. Invalidated by the
-  /// view after a snapshot operation, as the listing is.
+  /// snapshot listing, which is one round trip of its own. Read again through
+  /// [VirtRevision.snap] after each snapshot operation.
 
   VirtSnapChainProvider call(String serverId, String guestId) =>
       VirtSnapChainProvider._(argument: (serverId, guestId), from: this);
@@ -994,7 +1005,7 @@ final class VirtSnapshotRefusalProvider
 }
 
 String _$virtSnapshotRefusalHash() =>
-    r'82052fcb1d7ca16cda17f05f0ff14f18ff5148e7';
+    r'264753be32f806b546062bdab17593871bcc0613';
 
 /// Whether a snapshot of one guest can be taken, and why not: read before the
 /// form offers one, so a storage that does not support snapshots is said
@@ -1022,8 +1033,8 @@ final class VirtSnapshotRefusalFamily extends $Family
   String toString() => r'virtSnapshotRefusalProvider';
 }
 
-/// The hardware of one guest. Invalidated by the view after each change, by
-/// [VirtHostNotifier.power] and by snapshot operations.
+/// The hardware of one guest. Read again through [VirtRevision.hw] after
+/// hardware changes, power actions, cloud-init edits, and snapshot operations.
 ///
 /// Disposed with its last listener, as the host is: kept alive, it would keep
 /// the host it watches alive with it — its refresh timer and its session —
@@ -1034,8 +1045,8 @@ final class VirtSnapshotRefusalFamily extends $Family
 @ProviderFor(virtHardware)
 final virtHardwareProvider = VirtHardwareFamily._();
 
-/// The hardware of one guest. Invalidated by the view after each change, by
-/// [VirtHostNotifier.power] and by snapshot operations.
+/// The hardware of one guest. Read again through [VirtRevision.hw] after
+/// hardware changes, power actions, cloud-init edits, and snapshot operations.
 ///
 /// Disposed with its last listener, as the host is: kept alive, it would keep
 /// the host it watches alive with it — its refresh timer and its session —
@@ -1051,8 +1062,8 @@ final class VirtHardwareProvider
           FutureOr<VirtHardware>
         >
     with $FutureModifier<VirtHardware>, $FutureProvider<VirtHardware> {
-  /// The hardware of one guest. Invalidated by the view after each change, by
-  /// [VirtHostNotifier.power] and by snapshot operations.
+  /// The hardware of one guest. Read again through [VirtRevision.hw] after
+  /// hardware changes, power actions, cloud-init edits, and snapshot operations.
   ///
   /// Disposed with its last listener, as the host is: kept alive, it would keep
   /// the host it watches alive with it — its refresh timer and its session —
@@ -1103,10 +1114,10 @@ final class VirtHardwareProvider
   }
 }
 
-String _$virtHardwareHash() => r'b948966c9fce4ce24351eeab6ed29b7f24c0ae52';
+String _$virtHardwareHash() => r'ef6ed867aca5c8b5039e111a0d1ee85f41b3d9c7';
 
-/// The hardware of one guest. Invalidated by the view after each change, by
-/// [VirtHostNotifier.power] and by snapshot operations.
+/// The hardware of one guest. Read again through [VirtRevision.hw] after
+/// hardware changes, power actions, cloud-init edits, and snapshot operations.
 ///
 /// Disposed with its last listener, as the host is: kept alive, it would keep
 /// the host it watches alive with it — its refresh timer and its session —
@@ -1125,8 +1136,8 @@ final class VirtHardwareFamily extends $Family
         isAutoDispose: true,
       );
 
-  /// The hardware of one guest. Invalidated by the view after each change, by
-  /// [VirtHostNotifier.power] and by snapshot operations.
+  /// The hardware of one guest. Read again through [VirtRevision.hw] after
+  /// hardware changes, power actions, cloud-init edits, and snapshot operations.
   ///
   /// Disposed with its last listener, as the host is: kept alive, it would keep
   /// the host it watches alive with it — its refresh timer and its session —
@@ -1209,7 +1220,7 @@ final class VirtCloudInitProvider
   }
 }
 
-String _$virtCloudInitHash() => r'f852dc4e146b72b52045bae5b964f55aed87958c';
+String _$virtCloudInitHash() => r'3b3db68fe87cbbb24c89322980a1d6b08e96e9f9';
 
 /// The cloud-init settings of one guest with a cloud-init drive. Read again
 /// after each change through [VirtHostNotifier.setCloudInit], and by the view

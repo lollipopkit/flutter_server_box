@@ -510,7 +510,7 @@ VirtGuestViewKind.overview => _buildOverview(st, guest, state),
   /// Terminal and Graphical, when the guest has both. Only while it is
   /// running: a stopped guest's console view offers to start it instead.
   SegmentedSub<VirtConsoleKind>? _consoleSub(
-    Set<VirtConsoleKind>? consoles,
+    Iterable<VirtConsoleKind>? consoles,
     VirtGuestState state,
   ) {
     if (!state.isActive || consoles == null || consoles.length < 2) {

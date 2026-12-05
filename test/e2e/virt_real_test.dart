@@ -321,9 +321,9 @@ Future<void> _libvirt() async {
       final second = await virt.load();
       final s = second.stats[id]!;
       expect(s.cpu, inInclusiveRange(0, 100));
-      expect(s.memUsed, greaterThan(0));
-      expect(s.memTotal, greaterThanOrEqualTo(s.memUsed!));
-      expect(s.diskTotal, greaterThan(0));
+      expect(s.memUsedBytes, greaterThan(0));
+      expect(s.memTotalBytes, greaterThanOrEqualTo(s.memUsedBytes!));
+      expect(s.diskTotalBytes, greaterThan(0));
       for (final rate in [s.diskRead, s.diskWrite, s.netIn, s.netOut]) {
         expect(rate, isNotNull);
         expect(rate, greaterThanOrEqualTo(0));

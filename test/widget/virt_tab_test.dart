@@ -104,10 +104,10 @@ final _pveSnapshot = VirtSnapshot(
   ],
   stats: {
     'qemu/100': VirtStats(
-      at: DateTime(2026, 9, 25, 12),
+      at: DateTime(2026, 9, 25, 12).millisecondsSinceEpoch,
       cpu: 12,
-      memUsed: 1 << 30,
-      memTotal: 2 << 30,
+      memUsed: BigInt.from(1 << 30),
+      memTotal: BigInt.from(2 << 30),
     ),
   },
   capabilities: const VirtCapabilities(lxc: true, pause: true),
@@ -370,7 +370,7 @@ void main() {
       tester,
     ) async {
       _details['qemu/100'] = const VirtGuestDetail(
-        consoles: {VirtConsoleKind.vnc},
+        consoles: [VirtConsoleKind.vnc],
       );
       final pages = PageController();
       addTearDown(pages.dispose);
@@ -479,7 +479,7 @@ void main() {
       tester,
     ) async {
       _details['qemu/100'] = const VirtGuestDetail(
-        consoles: {VirtConsoleKind.text, VirtConsoleKind.vnc},
+        consoles: [VirtConsoleKind.text, VirtConsoleKind.vnc],
       );
       await pump(tester, wide: true);
       await tester.tap(find.text('web-01'));
@@ -977,7 +977,7 @@ void main() {
       tester,
     ) async {
       _details['uuid-db'] = const VirtGuestDetail(
-        consoles: {VirtConsoleKind.text},
+        consoles: [VirtConsoleKind.text],
       );
       await openConsole(tester, host: _kvm, guest: 'db-01');
 
@@ -1002,7 +1002,7 @@ void main() {
       expect(find.textContaining('connection reset'), findsOneWidget);
 
       _details['qemu/100'] = const VirtGuestDetail(
-        consoles: {VirtConsoleKind.vnc},
+        consoles: [VirtConsoleKind.vnc],
       );
       final before = _calls.where((c) => c.contains('.detail ')).length;
       await tester.tap(find.text(libL10n.retry));
@@ -1020,7 +1020,7 @@ void main() {
       // Never is the default; this is about what closing looks like.
       Stores.setting.remoteSessionIdleTimeout.put(60);
       _details['qemu/100'] = const VirtGuestDetail(
-        consoles: {VirtConsoleKind.vnc},
+        consoles: [VirtConsoleKind.vnc],
       );
       final container = await openConsole(tester).then(
         (_) => ProviderScope.containerOf(
@@ -1074,7 +1074,7 @@ void main() {
       tester,
     ) async {
       _details['qemu/100'] = const VirtGuestDetail(
-        consoles: {VirtConsoleKind.vnc},
+        consoles: [VirtConsoleKind.vnc],
       );
       await openConsole(tester);
       final container = ProviderScope.containerOf(
@@ -1123,7 +1123,7 @@ void main() {
       tester,
     ) async {
       _details['qemu/100'] = const VirtGuestDetail(
-        consoles: {VirtConsoleKind.text},
+        consoles: [VirtConsoleKind.text],
       );
       await openConsole(tester);
       final container = ProviderScope.containerOf(
@@ -1201,7 +1201,7 @@ void main() {
       tester,
     ) async {
       _details['qemu/100'] = const VirtGuestDetail(
-        consoles: {VirtConsoleKind.text},
+        consoles: [VirtConsoleKind.text],
       );
       await pump(tester, wide: true);
       await tester.tap(find.text('web-01'));
@@ -1254,7 +1254,7 @@ void main() {
       tester,
     ) async {
       _details['qemu/100'] = const VirtGuestDetail(
-        consoles: {VirtConsoleKind.text},
+        consoles: [VirtConsoleKind.text],
       );
       await openConsole(tester);
       final container = ProviderScope.containerOf(

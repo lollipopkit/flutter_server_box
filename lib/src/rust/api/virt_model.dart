@@ -4,68 +4,28 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
+
 import 'virt_view.dart';
 part 'virt_model.freezed.dart';
 
-class Backup {
-  final String id;
-  final String storage;
-  final String node;
-  final int? vmid;
-  final PlatformInt64? createdAt;
-  final BigInt? size;
-  final String? format;
-  final String? notes;
-  final bool protected;
-  final String? verification;
-  final GuestKind? kind;
-
-  const Backup({
-    required this.id,
-    required this.storage,
-    required this.node,
-    this.vmid,
-    this.createdAt,
-    this.size,
-    this.format,
-    this.notes,
-    required this.protected,
-    this.verification,
-    this.kind,
-  });
-
-  @override
-  int get hashCode =>
-      id.hashCode ^
-      storage.hashCode ^
-      node.hashCode ^
-      vmid.hashCode ^
-      createdAt.hashCode ^
-      size.hashCode ^
-      format.hashCode ^
-      notes.hashCode ^
-      protected.hashCode ^
-      verification.hashCode ^
-      kind.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is Backup &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          storage == other.storage &&
-          node == other.node &&
-          vmid == other.vmid &&
-          createdAt == other.createdAt &&
-          size == other.size &&
-          format == other.format &&
-          notes == other.notes &&
-          protected == other.protected &&
-          verification == other.verification &&
-          kind == other.kind;
+@freezed
+sealed class Backup with _$Backup {
+  const factory Backup({
+    required String id,
+    required String storage,
+    required String node,
+    int? vmid,
+    PlatformInt64? createdAt,
+    BigInt? size,
+    String? format,
+    String? notes,
+    @Default(false) bool protected,
+    String? verification,
+    GuestKind? kind,
+  }) = _Backup;
 }
 
 class BackupEdit {

@@ -1,6 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:server_box/data/model/virt/ffi_num.dart';
 import 'package:server_box/data/model/virt/version.dart';
+import 'package:server_box/src/rust/api/virt_view.dart' show $CapabilitiesCopyWith;
 import 'package:server_box/src/rust/api/virt_view.dart' as vv;
 
 part 'virt.freezed.dart';
@@ -210,173 +211,22 @@ abstract class VirtGuest with _$VirtGuest {
 ///
 /// Null means "not measured": a stopped guest, a first sample with nothing to
 /// diff against, a counter the host does not report. Never read as zero.
-@freezed
-abstract class VirtStats with _$VirtStats {
-  const factory VirtStats({
-    required DateTime at,
+typedef VirtStats = vv.Stats;
 
-    /// Percent of the guest's own vCPUs, 0..100.
-    double? cpu,
-    int? memUsed,
-    int? memTotal,
-    int? diskUsed,
-    int? diskTotal,
-    double? diskRead,
-    double? diskWrite,
-    double? netIn,
-    double? netOut,
-  }) = _VirtStats;
-
+extension VirtStatsX on VirtStats {
+  DateTime get atTime => DateTime.fromMillisecondsSinceEpoch(at);
+  int? get memUsedBytes => memUsed?.toInt();
+  int? get memTotalBytes => memTotal?.toInt();
+  int? get diskUsedBytes => diskUsed?.toInt();
+  int? get diskTotalBytes => diskTotal?.toInt();
 }
 
 /// What the app can do with a host. The UI shows or hides by these, never by
 /// [VirtHostKind].
 ///
 /// They describe this build's support, not the hypervisor's in general:
-/// PVE has backups, but until the app manages them [backup] is false.
-@freezed
-abstract class VirtCapabilities with _$VirtCapabilities {
-  const factory VirtCapabilities({
-    @Default(false) bool lxc,
-    @Default(false) bool pause,
-
-    /// Snapshots can be listed, taken, reverted to and deleted.
-    @Default(false) bool snapshots,
-
-    /// A snapshot of an active guest always holds its memory, with no way to
-    /// leave it out (libvirt's internal snapshots: QEMU refuses one without).
-    /// Otherwise it is the user's choice, where the guest is not a container.
-    @Default(false) bool snapshotMemoryRequired,
-
-    /// A disk-only external snapshot can be taken while the guest runs,
-    /// leaving it on a qcow2 chain (libvirt). The form offers it beside the
-    /// internal one, and the snapshot view shows the chain.
-    @Default(false) bool snapshotExternal,
-
-    /// Taking a snapshot can be refused before it is asked for, with the
-    /// host's own answer about the guest's storage (PVE `feature`): the form
-    /// says so rather than starting a task that fails.
-    @Default(false) bool snapshotSupported,
-
-    /// Storage pools and their volumes can be listed.
-    @Default(false) bool storage,
-
-    /// Networks and the guests on them can be listed.
-    @Default(false) bool network,
-
-    /// Guests can be backed up now, their backups listed, restored and
-    /// deleted, and the backup jobs that take them read (PVE `vzdump`).
-    @Default(false) bool backup,
-
-    /// Guests can be cloned: libvirt copying each disk or making it empty,
-    /// PVE a full clone.
-    @Default(false) bool clone,
-
-    /// A template can be cloned as a linked clone, sharing its disks (PVE).
-    @Default(false) bool linkedClone,
-
-    /// A stopped guest can be turned into a template, and a template cannot
-    /// be turned back (PVE). libvirt has no such thing: a domain is a domain.
-    @Default(false) bool template,
-
-    /// A clone's disks can be sent to a storage the source's are not on, and
-    /// a clone can be made on another node of the cluster (PVE `storage` and
-    /// `target`; libvirt `vol-create-from` into another pool).
-    @Default(false) bool cloneTarget,
-
-    /// Backup jobs are the datacenter's and can be listed, made, edited,
-    /// deleted and run from the app (PVE `/cluster/backup`).
-    @Default(false) bool backupJobs,
-
-    /// More than one node: guests are grouped by node.
-    @Default(false) bool cluster,
-
-    /// A serial console in a terminal session (`virsh console`).
-    @Default(false) bool serialConsole,
-
-    /// A graphical (VNC) console.
-    @Default(false) bool vncConsole,
-
-    /// A text console through PVE's `termproxy`.
-    @Default(false) bool termConsole,
-
-    /// The host keeps a usage history, so a chart can show the last hour at
-    /// once (PVE `rrddata`). Without it the chart fills from this session's
-    /// samples.
-    @Default(false) bool storedHistory,
-
-    /// Guests can be created (VMs; containers too where [lxc]) and deleted.
-    @Default(false) bool create,
-
-    /// Deleting a guest can keep its disks. PVE's cannot: a guest's own
-    /// volumes go with it.
-    @Default(false) bool deleteKeepsDisks,
-
-    /// A guest's hardware can be read and changed (the Hardware view).
-    @Default(false) bool hardware,
-
-    /// Pending changes can be dropped before they apply (PVE `revert`).
-    /// libvirt keeps no such list: what is pending is the difference between
-    /// two definitions.
-    @Default(false) bool hardwareRevert,
-
-    /// Every pending change can be discarded at once, by writing the
-    /// definition again from the running one (libvirt; see
-    /// [VirtHwRevertPending]). PVE drops them item by item instead.
-    @Default(false) bool hardwareRevertPending,
-
-    /// Pools (PVE: storages) can be added, stopped or disabled, started or
-    /// enabled, and removed; volumes created and deleted in them.
-    @Default(false) bool storageEdit,
-
-    /// The pool types a new pool can be: libvirt `dir`, `netfs`, `logical`;
-    /// PVE `dir`, `lvmthin`, `nfs`, `zfspool`. Empty where none can be made.
-    @Default(<String>[]) List<String> poolTypes,
-
-    /// A pool starts with the host or not (libvirt `pool-autostart`).
-    @Default(false) bool poolAutostart,
-
-    /// Removing a pool can delete what it is on too (libvirt `pool-delete`:
-    /// an empty directory, a mount point).
-    @Default(false) bool poolDeleteStorage,
-
-    /// A volume can be grown and copied in its pool (libvirt `vol-resize`,
-    /// `vol-clone`). PVE grows a disk only as a guest's.
-    @Default(false) bool volumeResize,
-    @Default(false) bool volumeClone,
-
-    /// A file from this device can be uploaded into a pool: PVE's upload,
-    /// or libvirt's `vol-upload` over a channel that carries bytes (SSH, or
-    /// this device), which a monitor agent's `/exec` does not.
-    @Default(false) bool upload,
-
-    /// Networks can be created and deleted.
-    @Default(false) bool networkEdit,
-
-    /// What a new network can be: libvirt `nat`, `route`, `isolated`,
-    /// `bridge`; PVE `bridge` (a Linux bridge).
-    @Default(<String>[]) List<String> networkModes,
-
-    /// A network can be started and stopped, and marked to start with the
-    /// host (libvirt).
-    @Default(false) bool networkStart,
-
-    /// Network changes are written as pending and take effect when applied,
-    /// or are dropped (PVE's `/etc/network/interfaces.new`).
-    @Default(false) bool networkApply,
-
-    /// An existing network's configuration can be edited (phase 10).
-    /// libvirt: the mode, the address, the DHCP range and the static hosts.
-    /// PVE: a bridge's ports, address, VLAN awareness and autostart.
-    @Default(false) bool networkEditExisting,
-
-    /// Editing a network takes a restart of the running one to apply
-    /// (libvirt: `net-define` writes the definition; `net-destroy` and
-    /// `net-start` make it what is running, and cut off the guests on it).
-    @Default(false) bool networkRestart,
-  }) = _VirtCapabilities;
-
-}
+/// PVE has backups, but until the app manages them `backup` is false.
+typedef VirtCapabilities = vv.Capabilities;
 
 /// What one load of a host yields.
 @freezed
@@ -427,8 +277,8 @@ extension VirtHostReportVirt on vv.VirtHostReport {
       nodes: [for (final n in host.nodes) n.virt],
     ),
     guests: [for (final g in guests) g.virt],
-    stats: {for (final (id, s) in stats) id: s.virt},
-    capabilities: capabilities.virt,
+    stats: {for (final (id, s) in stats) id: s},
+    capabilities: capabilities,
   );
 }
 
@@ -493,67 +343,5 @@ extension VirtGuestFfi on VirtGuest {
     template: template,
     autostart: autostart,
     actions: [for (final a in actions) vv.PowerAction.values.byName(a.name)],
-  );
-}
-
-extension StatsVirt on vv.Stats {
-  VirtStats get virt => VirtStats(
-    at: DateTime.fromMillisecondsSinceEpoch(at),
-    cpu: cpu,
-    memUsed: memUsed?.toInt(),
-    memTotal: memTotal?.toInt(),
-    diskUsed: diskUsed?.toInt(),
-    diskTotal: diskTotal?.toInt(),
-    diskRead: diskRead,
-    diskWrite: diskWrite,
-    netIn: netIn,
-    netOut: netOut,
-  );
-}
-
-extension StatsListVirt on List<vv.Stats> {
-  /// Oldest first.
-  List<VirtStats> get virt => [for (final s in this) s.virt];
-}
-
-extension CapabilitiesVirt on vv.Capabilities {
-  VirtCapabilities get virt => VirtCapabilities(
-    lxc: lxc,
-    pause: pause,
-    snapshots: snapshots,
-    snapshotMemoryRequired: snapshotMemoryRequired,
-    snapshotExternal: snapshotExternal,
-    snapshotSupported: snapshotSupported,
-    storage: storage,
-    network: network,
-    backup: backup,
-    clone: clone,
-    linkedClone: linkedClone,
-    template: template,
-    cloneTarget: cloneTarget,
-    backupJobs: backupJobs,
-    cluster: cluster,
-    serialConsole: serialConsole,
-    vncConsole: vncConsole,
-    termConsole: termConsole,
-    storedHistory: storedHistory,
-    create: create,
-    deleteKeepsDisks: deleteKeepsDisks,
-    hardware: hardware,
-    hardwareRevert: hardwareRevert,
-    hardwareRevertPending: hardwareRevertPending,
-    storageEdit: storageEdit,
-    poolTypes: poolTypes,
-    poolAutostart: poolAutostart,
-    poolDeleteStorage: poolDeleteStorage,
-    volumeResize: volumeResize,
-    volumeClone: volumeClone,
-    upload: upload,
-    networkEdit: networkEdit,
-    networkModes: networkModes,
-    networkStart: networkStart,
-    networkApply: networkApply,
-    networkEditExisting: networkEditExisting,
-    networkRestart: networkRestart,
   );
 }
