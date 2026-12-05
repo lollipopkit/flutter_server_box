@@ -84,7 +84,9 @@ const _catppuccinMocha = TerminalTheme(
   selection: Color(0xFF585B70),
   foreground: Color(0xFFCDD6F4),
   background: Color(0xFF1E1E2E),
-  black: Color(0xFF45475A),
+  // Catppuccin Surface2 / Overlay0 instead of Surface1 / Surface2 so ANSI 30
+  // stays legible over Mocha's Base background.
+  black: Color(0xFF585B70),
   red: Color(0xFFF38BA8),
   green: Color(0xFFA6E3A1),
   yellow: Color(0xFFF9E2AF),
@@ -92,7 +94,7 @@ const _catppuccinMocha = TerminalTheme(
   magenta: Color(0xFFF5C2E7),
   cyan: Color(0xFF94E2D5),
   white: Color(0xFFBAC2DE),
-  brightBlack: Color(0xFF585B70),
+  brightBlack: Color(0xFF6C7086),
   brightRed: Color(0xFFF38BA8),
   brightGreen: Color(0xFFA6E3A1),
   brightYellow: Color(0xFFF9E2AF),
@@ -119,7 +121,9 @@ const _catppuccinLatte = TerminalTheme(
   blue: Color(0xFF1E66F5),
   magenta: Color(0xFFEA76CB),
   cyan: Color(0xFF179299),
-  white: Color(0xFFACB0BE),
+  // Catppuccin Overlay1 / Overlay2 instead of Surface2 / Surface1 so ANSI 37
+  // and 97 stay legible over Latte's Base background.
+  white: Color(0xFF8C8FA1),
   brightBlack: Color(0xFF6C6F85),
   brightRed: Color(0xFFD20F39),
   brightGreen: Color(0xFF40A02B),
@@ -127,7 +131,7 @@ const _catppuccinLatte = TerminalTheme(
   brightBlue: Color(0xFF1E66F5),
   brightMagenta: Color(0xFFEA76CB),
   brightCyan: Color(0xFF179299),
-  brightWhite: Color(0xFFBCC0CC),
+  brightWhite: Color(0xFF7C7F93),
   searchHitBackground: TerminalPaletteDefaults.searchHitBackground,
   searchHitBackgroundCurrent:
       TerminalPaletteDefaults.searchHitBackgroundCurrent,
@@ -142,7 +146,9 @@ const _solarizedDark = TerminalTheme(
   selection: Color(0x59268BD2),
   foreground: Color(0xFF839496),
   background: Color(0xFF002B36),
-  black: Color(0xFF073642),
+  // Stepped above base02 (#073642, 1.15:1 on base03) so ANSI 30 is readable on
+  // the dark background while staying dimmer than brightBlack (#586E75).
+  black: Color(0xFF48626B),
   red: Color(0xFFDC322F),
   green: Color(0xFF859900),
   yellow: Color(0xFFB58900),
@@ -181,7 +187,9 @@ const _solarizedLight = TerminalTheme(
   blue: Color(0xFF268BD2),
   magenta: Color(0xFFD33682),
   cyan: Color(0xFF2AA198),
-  white: Color(0xFFEEE8D5),
+  // Solarized base0 instead of base2 (#EEE8D5, 1.14:1 on base3) so ANSI 37
+  // stays legible over the light background.
+  white: Color(0xFF839496),
   brightBlack: Color(0xFF002B36),
   brightRed: Color(0xFFCB4B16),
   brightGreen: Color(0xFF586E75),

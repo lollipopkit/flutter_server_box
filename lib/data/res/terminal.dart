@@ -33,7 +33,7 @@ abstract final class TerminalThemes {
     brightMagenta: Color.fromARGB(255, 249, 53, 248),
     brightCyan: Color.fromARGB(255, 20, 240, 240),
     brightWhite: Color.fromARGB(255, 233, 235, 235),
-    black: Colors.black,
+    black: Color(0xFF4A4D50),
   );
   static const light = TerminalTheme(
     cursor: Color.fromARGB(153, 174, 175, 173),

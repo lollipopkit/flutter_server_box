@@ -84,13 +84,13 @@ void main() {
       }
     });
 
-    test('no built-in palette ANSI color collides with its background', () {
+    test('every built-in palette ANSI color is legible against its background', () {
       for (final palette in TerminalPalettes.builtin) {
         for (final isDark in const [true, false]) {
           final half = palette.half(isDark: isDark);
           final label = '${palette.id}/${isDark ? 'dark' : 'light'}';
           final ansi = <String, Color>{
-            if (!isDark) 'black': half.black,
+            'black': half.black,
             'red': half.red,
             'green': half.green,
             'yellow': half.yellow,
@@ -109,9 +109,9 @@ void main() {
           };
           for (final entry in ansi.entries) {
             expect(
-              entry.value,
-              isNot(half.background),
-              reason: '$label ${entry.key} matches background',
+              contrastRatio(entry.value, half.background),
+              greaterThanOrEqualTo(2.2),
+              reason: '$label ${entry.key} has too little contrast on background',
             );
           }
         }
