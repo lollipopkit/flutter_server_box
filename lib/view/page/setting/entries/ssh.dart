@@ -7,9 +7,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
+import 'package:server_box/data/model/terminal/palette.dart';
+import 'package:server_box/data/model/terminal/palette_codec.dart';
 import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/res/setting_range.dart';
 import 'package:server_box/data/res/terminal.dart';
+import 'package:server_box/data/res/terminal_palettes.dart';
 import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/page/setting/helpers.dart';
 import 'package:server_box/view/page/setting/tiles.dart';
@@ -37,6 +40,8 @@ extension SshSettingEntries on AppSettingsHost {
       ]),
       SettingsGroup(libL10n.theme, [
         _buildTermTheme(),
+        ..._buildTermPaletteRows(),
+        _buildTermFollowAppBg(),
         _buildFont(),
         _buildTermFontSize(),
         _buildTermLineHeight(),
@@ -285,10 +290,254 @@ extension SshSettingEntries on AppSettingsHost {
           );
           if (selected != null) {
             setting.termTheme.put(selected);
+            setStateSafe(() {});
+            _refreshApp();
           }
         },
       ),
     );
+  }
+
+  SettingsRow _buildTermFollowAppBg() {
+    final label = l10n.termFollowAppBg;
+    return SettingsRow(
+      label,
+      () => ListTile(
+        leading: const Icon(Icons.layers_outlined),
+        title: TipText(label, l10n.termFollowAppBgTip),
+        trailing: StoreSwitch(
+          prop: setting.termFollowAppBg,
+          callback: (_) => _refreshApp(),
+        ),
+      ),
+      keywords: l10n.termFollowAppBgTip,
+    );
+  }
+
+  List<SettingsRow> _buildTermPaletteRows() {
+    final lightRow = _buildTermPaletteRow(
+      label: l10n.termPaletteLight,
+      isDark: false,
+      icon: Icons.light_mode_outlined,
+    );
+    final darkRow = _buildTermPaletteRow(
+      label: l10n.termPaletteDark,
+      isDark: true,
+      icon: Icons.dark_mode_outlined,
+    );
+    return switch (setting.termTheme.fetch()) {
+      TerminalThemeMode.followApp => [lightRow, darkRow],
+      TerminalThemeMode.light => [lightRow],
+      TerminalThemeMode.dark => [darkRow],
+    };
+  }
+
+  SettingsRow _buildTermPaletteRow({
+    required String label,
+    required bool isDark,
+    required IconData icon,
+  }) {
+    final idProp = TerminalPalettes.idPropOf(setting, isDark: isDark);
+    return SettingsRow(
+      label,
+      () => ListTile(
+        leading: Icon(icon),
+        title: TipText(label, l10n.termPaletteTip),
+        trailing: ListenableBuilder(
+          listenable: Listenable.merge([
+            idProp.listenable(),
+            setting.termPaletteCustom.listenable(),
+          ]),
+          builder: (_, _) {
+            final palette = TerminalPalettes.resolve(setting, isDark: isDark);
+            return ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 130),
+              child: Text(
+                palette.name,
+                style: UIs.text15,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+              ),
+            );
+          },
+        ),
+        onTap: () => _openTermPaletteSheet(title: label, isDark: isDark),
+      ),
+      keywords: '${l10n.termPalette} ${l10n.termPaletteTip}',
+    );
+  }
+
+  Future<void> _openTermPaletteSheet({
+    required String title,
+    required bool isDark,
+  }) async {
+    final idProp = TerminalPalettes.idPropOf(setting, isDark: isDark);
+    await context.showSheet(
+      title: title,
+      child: SizedBox(
+        width: double.infinity,
+        child: ListenableBuilder(
+          listenable: Listenable.merge([
+            idProp.listenable(),
+            setting.termPaletteCustom.listenable(),
+          ]),
+          builder: (_, _) {
+            final palettes = TerminalPalettes.installedOf(setting);
+            final current = TerminalPalettes.resolve(
+              setting,
+              isDark: isDark,
+            ).id;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final palette in palettes)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: _termPaletteSwatches(palette, isDark: isDark),
+                    title: Text(
+                      palette.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (current == palette.id) const Icon(Icons.check),
+                        if (!palette.builtin)
+                          IconButton(
+                            tooltip: libL10n.delete,
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () => _deleteTermPalette(palette),
+                          ),
+                      ],
+                    ),
+                    onTap: () {
+                      idProp.put(palette.id);
+                      _refreshApp(closeDialog: true);
+                    },
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+      actions: [
+        Btn.text(
+          text: libL10n.import,
+          onTap: () => _importTermPalette(isDark: isDark),
+        ),
+        Btn.text(
+          text: libL10n.export,
+          onTap: () => _exportTermPalette(isDark: isDark),
+        ),
+      ],
+    );
+  }
+
+  Widget _termPaletteSwatches(
+    TerminalPalette palette, {
+    required bool isDark,
+  }) {
+    final theme = palette.half(isDark: isDark);
+    final colors = [
+      theme.red,
+      theme.green,
+      theme.yellow,
+      theme.blue,
+      theme.magenta,
+      theme.cyan,
+    ];
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      decoration: BoxDecoration(
+        color: theme.background,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: Theme.of(context).colorScheme.outlineVariant,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Aa',
+            style: TextStyle(
+              color: theme.foreground,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              height: 1.0,
+            ),
+          ),
+          const SizedBox(width: 5),
+          for (final color in colors)
+            Container(
+              width: 6,
+              height: 12,
+              margin: const EdgeInsets.only(left: 1.5),
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(1.5),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _importTermPalette({required bool isDark}) async {
+    final path = await Pfs.pickFilePath();
+    if (path == null) return;
+    try {
+      final file = File(path);
+      if (await file.length() > TerminalPalettes.maxImportBytes) {
+        throw const FormatException('Palette file is too large.');
+      }
+      final source = await file.readAsString();
+      final parsed = TerminalPaletteCodec.parse(
+        source,
+        fileName: path.getFileName(),
+      );
+      final installed = TerminalPalettes.installImported(
+        setting,
+        parsed,
+        targetIsDark: isDark,
+      );
+      final appliedToCurrent =
+          TerminalPalettes.idPropOf(setting, isDark: isDark).fetch() ==
+          installed.id;
+      _refreshApp(closeDialog: appliedToCurrent);
+      if (!appliedToCurrent) {
+        Toast.success(installed.name);
+      }
+    } catch (e, s) {
+      if (mounted) context.showErrSheet(e, s, l10n.termPalette);
+    }
+  }
+
+  Future<void> _exportTermPalette({required bool isDark}) async {
+    final palette = TerminalPalettes.resolve(setting, isDark: isDark);
+    try {
+      final dir = await Directory.systemTemp.createTemp('sbx-palette-');
+      final file = File(dir.path.joinPath('${palette.id}.json'));
+      await file.writeAsString(TerminalPaletteCodec.toJsonString(palette));
+      await Pfs.sharePaths(paths: [file.path], title: palette.name);
+    } catch (e, s) {
+      if (mounted) context.showErrSheet(e, s, l10n.termPalette);
+    }
+  }
+
+  Future<void> _deleteTermPalette(TerminalPalette palette) async {
+    if (palette.builtin) return;
+    final ok = await context.showSheet<bool>(
+      title: libL10n.attention,
+      child: Text(libL10n.askContinue('${libL10n.delete} ${palette.name}')),
+      actions: Btnx.cancelRedOk,
+    );
+    if (ok != true) return;
+    TerminalPalettes.removeCustom(setting, palette);
+    _refreshApp();
   }
 
   SettingsRow _buildSSHWakeLock() {

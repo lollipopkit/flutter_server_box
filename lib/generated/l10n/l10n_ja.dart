@@ -5208,6 +5208,26 @@ class AppLocalizationsJa extends AppLocalizations {
       'フォントファイルを選択していない場合、端末はシステムの等幅フォントを使用し、不足する文字には CJK と emoji のグリフを含むフォントを使用します。';
 
   @override
+  String get termPalette => 'Palette';
+
+  @override
+  String get termPaletteLight => 'Light palette';
+
+  @override
+  String get termPaletteDark => 'Dark palette';
+
+  @override
+  String get termPaletteTip =>
+      'Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.';
+
+  @override
+  String get termFollowAppBg => 'Follow app theme background';
+
+  @override
+  String get termFollowAppBgTip =>
+      'Use the app theme\'s background color instead of the palette\'s when both use the same light or dark mode.';
+
+  @override
   String get netSpeed => '通信速度';
 
   @override

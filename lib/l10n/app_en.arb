@@ -7070,6 +7070,30 @@
   "@termFontTip": {
     "description": "Explains which font the terminal uses when no font file is chosen."
   },
+  "termPalette": "Palette",
+  "@termPalette": {
+    "description": "Setting: the color palette used by the SSH terminal."
+  },
+  "termPaletteLight": "Light palette",
+  "@termPaletteLight": {
+    "description": "Setting: the color palette used by the SSH terminal in light appearance."
+  },
+  "termPaletteDark": "Dark palette",
+  "@termPaletteDark": {
+    "description": "Setting: the color palette used by the SSH terminal in dark appearance."
+  },
+  "termPaletteTip": "Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.",
+  "@termPaletteTip": {
+    "description": "Explains the terminal palette setting."
+  },
+  "termFollowAppBg": "Follow app theme background",
+  "@termFollowAppBg": {
+    "description": "Setting switch: use the app theme's background color instead of the terminal palette's background when brightness matches."
+  },
+  "termFollowAppBgTip": "Use the app theme's background color instead of the palette's when both use the same light or dark mode.",
+  "@termFollowAppBgTip": {
+    "description": "Explains when the terminal background follows the app theme background."
+  },
   "netSpeed": "Net speed",
   "@netSpeed": {
     "description": "Label of the server detail row for network throughput per second."

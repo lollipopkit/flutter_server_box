@@ -9383,6 +9383,42 @@ abstract class AppLocalizations {
   /// **'Without a font file, the terminal uses the system\'s monospace font, then fonts with CJK and emoji glyphs for what it lacks.'**
   String get termFontTip;
 
+  /// Setting: the color palette used by the SSH terminal.
+  ///
+  /// In en, this message translates to:
+  /// **'Palette'**
+  String get termPalette;
+
+  /// Setting: the color palette used by the SSH terminal in light appearance.
+  ///
+  /// In en, this message translates to:
+  /// **'Light palette'**
+  String get termPaletteLight;
+
+  /// Setting: the color palette used by the SSH terminal in dark appearance.
+  ///
+  /// In en, this message translates to:
+  /// **'Dark palette'**
+  String get termPaletteDark;
+
+  /// Explains the terminal palette setting.
+  ///
+  /// In en, this message translates to:
+  /// **'Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.'**
+  String get termPaletteTip;
+
+  /// Setting switch: use the app theme's background color instead of the terminal palette's background when brightness matches.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow app theme background'**
+  String get termFollowAppBg;
+
+  /// Explains when the terminal background follows the app theme background.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the app theme\'s background color instead of the palette\'s when both use the same light or dark mode.'**
+  String get termFollowAppBgTip;
+
   /// Label of the server detail row for network throughput per second.
   ///
   /// In en, this message translates to:

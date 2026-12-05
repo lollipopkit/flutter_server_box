@@ -5116,6 +5116,25 @@ class AppLocalizationsZh extends AppLocalizations {
       '未选择字体文件时，终端会使用系统等宽字体；对于缺少的字形，则使用包含 CJK 和 emoji 字形的字体。';
 
   @override
+  String get termPalette => '调色板';
+
+  @override
+  String get termPaletteLight => '亮色调色板';
+
+  @override
+  String get termPaletteDark => '暗色调色板';
+
+  @override
+  String get termPaletteTip =>
+      '支持导入 Windows Terminal、iTerm2 或 ServerBox JSON 调色板，不受主题包（.fsbt）影响。';
+
+  @override
+  String get termFollowAppBg => '跟随应用主题背景';
+
+  @override
+  String get termFollowAppBgTip => '终端与应用的亮暗模式一致时，使用应用主题背景色代替调色板自带背景色。';
+
+  @override
   String get netSpeed => '网速';
 
   @override
@@ -12565,6 +12584,25 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String get termFontTip =>
       '未選擇字型檔案時，終端機會使用系統等寬字型；對於缺少的字形，則使用包含 CJK 和 emoji 字形的字型。';
+
+  @override
+  String get termPalette => '調色盤';
+
+  @override
+  String get termPaletteLight => '亮色調色盤';
+
+  @override
+  String get termPaletteDark => '暗色調色盤';
+
+  @override
+  String get termPaletteTip =>
+      '支援匯入 Windows Terminal、iTerm2 或 ServerBox JSON 調色盤，不受主題包（.fsbt）影響。';
+
+  @override
+  String get termFollowAppBg => '跟隨應用主題背景';
+
+  @override
+  String get termFollowAppBgTip => '終端機與應用的亮暗模式一致時，使用應用主題背景色取代調色盤自帶背景色。';
 
   @override
   String get netSpeed => '網速';

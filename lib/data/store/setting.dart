@@ -718,6 +718,37 @@ class SettingStore extends SqliteStore with ThemeSettings {
     toObj: (v) => v?.name,
   );
 
+  /// The selected terminal palette id for light terminal appearance.
+  ///
+  /// Unknown ids fall back to the built-in ServerBox palette at use time.
+  late final termPaletteLightId = propertyDefault(
+    'termPaletteLightId',
+    'serverbox',
+  );
+
+  /// The selected terminal palette id for dark terminal appearance.
+  ///
+  /// Unknown ids fall back to the built-in ServerBox palette at use time.
+  late final termPaletteDarkId = propertyDefault(
+    'termPaletteDarkId',
+    'serverbox',
+  );
+
+  /// When true and the terminal's light/dark mode matches the app's, paint
+  /// the terminal on the app's scaffold background instead of the palette's
+  /// own background color.
+  late final termFollowAppBg = propertyDefault('termFollowAppBg', false);
+
+  /// Imported terminal palettes, stored as ServerBox palette JSON objects.
+  ///
+  /// Theme packages (`.fsbt`) do not carry or change these: they style the
+  /// app, not the terminal's ANSI colors.
+  late final termPaletteCustom = propertyDefault<List<Map<String, Object?>>>(
+    'termPaletteCustom',
+    const [],
+    fromObj: _mapList,
+  );
+
   late final lastVer = propertyDefault('lastVer', 0);
 
   /// Layout version of this device's local storage — see [SchemaVersion].

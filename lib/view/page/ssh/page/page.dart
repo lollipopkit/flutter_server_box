@@ -34,6 +34,7 @@ import 'package:server_box/data/provider/snippet.dart';
 import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/provider/virtual_keyboard.dart';
 import 'package:server_box/data/res/terminal.dart';
+import 'package:server_box/data/res/terminal_palettes.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/persistent_shell.dart';
 import 'package:server_box/data/terminal/session_manager.dart';
@@ -591,6 +592,8 @@ class SSHPageState extends ConsumerState<SSHPage>
     _updateVirtKeysHeight();
   }
 
+  late final _paletteListenable = TerminalPalettes.listenableOf(Stores.setting);
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -605,51 +608,83 @@ class SSHPageState extends ConsumerState<SSHPage>
     );
     if (floating) return _buildFloatedAway();
 
-    final bgFile = _bgFileFor(Stores.setting.sshBgImage.fetch());
-    final hasBg = bgFile != null;
+    return ListenableBuilder(
+      listenable: _paletteListenable,
+      builder: (context, _) {
+        _isDark = TerminalLook.isDark(context);
+        _terminalTheme = TerminalLook.themeOf(context);
+        final bgColor = TerminalLook.backgroundOf(context, _terminalTheme);
 
-    Widget child = PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        _handleEscKeyOrBackButton();
+        final bgFile = _bgFileFor(Stores.setting.sshBgImage.fetch());
+        final hasBg = bgFile != null;
+
+        Widget child = PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            _handleEscKeyOrBackButton();
+          },
+          child: Scaffold(
+            // One background for the whole page. Transparent over a picture,
+            // and otherwise the resolved terminal background (palette or app
+            // surface) — which both the terminal and virtual keys are drawn
+            // on, since [TerminalView] is given `backgroundOpacity: 0`.
+            backgroundColor: hasBg ? Colors.transparent : bgColor,
+            appBar: widget.args.notFromTab
+                ? CustomAppBar(
+                    leading: BackButton(onPressed: context.pop),
+                    title: Text(widget.args.source.label),
+                    centerTitle: false,
+                    backgroundColor: Colors.transparent,
+                    actions: _buildAppBarActions(),
+                  )
+                : null,
+            body: _buildBody(hasBg),
+            bottomNavigationBar: isDesktop ? null : _buildBottom(),
+          ),
+        );
+
+        // Behind the `Scaffold` and not inside the body: the virtual keys are a
+        // bar under it, and a picture that stops where the terminal does leaves
+        // them on a colour of their own.
+        if (hasBg) {
+          child = Stack(
+            fit: StackFit.expand,
+            children: [..._buildBackground(bgFile, bgColor), child],
+          );
+        }
+
+        if (isIOS) {
+          child = AnnotatedRegion(
+            value:
+                _isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+            child: child,
+          );
+        }
+
+        // When the terminal is pinned opposite to the app's own brightness
+        // (e.g. light terminal inside a dark app), match the page chrome's
+        // Theme brightness so the mobile AppBar, tmux bar, metrics bar, and
+        // virtual key indicators stay readable on `bgColor`.
+        final terminalBrightness = _isDark ? Brightness.dark : Brightness.light;
+        final appTheme = Theme.of(context);
+        if (appTheme.brightness != terminalBrightness) {
+          final scheme = ColorScheme.fromSeed(
+            seedColor: UIs.primaryColor,
+            brightness: terminalBrightness,
+          );
+          child = Theme(
+            data: ThemeData(
+              useMaterial3: true,
+              colorScheme: scheme,
+              fontFamily: appTheme.textTheme.bodyMedium?.fontFamily,
+            ),
+            child: child,
+          );
+        }
+        return child;
       },
-      child: Scaffold(
-        // One background for the whole page. Transparent over a picture, and
-        // otherwise the `Scaffold`'s own colour — which is what the terminal
-        // is drawn on either way, since [TerminalView] is given
-        // `backgroundOpacity: 0` and paints none of its own.
-        backgroundColor: hasBg ? Colors.transparent : null,
-        appBar: widget.args.notFromTab
-            ? CustomAppBar(
-                leading: BackButton(onPressed: context.pop),
-                title: Text(widget.args.source.label),
-                centerTitle: false,
-                actions: _buildAppBarActions(),
-              )
-            : null,
-        body: _buildBody(hasBg),
-        bottomNavigationBar: isDesktop ? null : _buildBottom(),
-      ),
     );
-
-    // Behind the `Scaffold` and not inside the body: the virtual keys are a bar
-    // under it, and a picture that stops where the terminal does leaves them on
-    // a colour of their own.
-    if (hasBg) {
-      child = Stack(
-        fit: StackFit.expand,
-        children: [..._buildBackground(bgFile), child],
-      );
-    }
-
-    if (isIOS) {
-      child = AnnotatedRegion(
-        value: _isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-        child: child,
-      );
-    }
-    return child;
   }
 
   /// Back to the bottom, where the view follows what arrives.
@@ -704,7 +739,7 @@ class SSHPageState extends ConsumerState<SSHPage>
   ///
   /// Only called when there is one — see [build], which is also where it is
   /// put in the tree.
-  List<Widget> _buildBackground(File file) {
+  List<Widget> _buildBackground(File file, Color tint) {
     final opacity = Stores.setting.sshBgOpacity.fetch();
     final blur = Stores.setting.sshBlurRadius.fetch();
     return [
@@ -724,7 +759,7 @@ class SSHPageState extends ConsumerState<SSHPage>
         ),
       Positioned.fill(
         child: ColoredBox(
-          color: _terminalTheme.background.withValues(alpha: opacity),
+          color: tint.withValues(alpha: opacity),
         ),
       ),
     ];
