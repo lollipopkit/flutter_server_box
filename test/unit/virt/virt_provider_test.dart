@@ -19,6 +19,7 @@ import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/virt/virt.dart';
+import 'package:server_box/data/model/virt/virt_hardware.dart';
 import 'package:server_box/data/model/virt/virt_manage.dart';
 import 'package:server_box/data/model/virt/virt_resources.dart';
 import 'package:server_box/data/provider/server/single.dart';
@@ -414,10 +415,12 @@ void main() {
     expect(c.read(provider).snapshotOps, isEmpty);
   });
 
-  test('a snapshot operation has the hardware read again', () async {
+  test('a snapshot operation has the hardware and snapshots read again', () async {
     Stores.server.put(_spi('kvm'));
+    var failCreate = false;
     final exec = _Exec((call) async {
       if (call.script.contains('V snapshot-create-as')) {
+        if (failCreate) return _fail('error: failed');
         return _ok(_section('virt.action', 'Domain snapshot snap-1 created'));
       }
       return _ok(_overview());
@@ -426,16 +429,71 @@ void main() {
     final provider = virtHostProvider('kvm');
     final sub = c.listen(provider, (_, _) {});
     addTearDown(sub.close);
-    final hw = virtRevisionProvider('kvm', 'hw:$_run');
+    final hw = virtRevisionProvider('kvm', VirtRevision.hw(_run));
     final hwSub = c.listen(hw, (_, _) {});
     addTearDown(hwSub.close);
+    final snap = virtRevisionProvider('kvm', VirtRevision.snap(_run));
+    final snapSub = c.listen(snap, (_, _) {});
+    addTearDown(snapSub.close);
     await _until(() => c.read(provider).data != null);
 
-    final before = c.read(hw);
+    final hwBefore = c.read(hw);
+    final snapBefore = c.read(snap);
     // An external snapshot moves the writable disks; a revert brings back
-    // another configuration. Either way the read before is out of date.
+    // another configuration. Either way the reads before are out of date.
     await c.read(provider.notifier).createSnapshot(_run, name: 'snap-1');
-    expect(c.read(hw), greaterThan(before));
+    expect(c.read(hw), greaterThan(hwBefore));
+    expect(c.read(snap), greaterThan(snapBefore));
+
+    // A failed operation still bumps both revisions.
+    failCreate = true;
+    final hwBeforeFail = c.read(hw);
+    final snapBeforeFail = c.read(snap);
+    await expectLater(
+      c.read(provider.notifier).createSnapshot(_run, name: 'snap-2'),
+      throwsA(isA<VirtErr>()),
+    );
+    expect(c.read(hw), greaterThan(hwBeforeFail));
+    expect(c.read(snap), greaterThan(snapBeforeFail));
+  });
+
+  test('changeHardware bumps hw and storage revisions even on failure', () async {
+    Stores.server.put(_spi('kvm'));
+    final exec = _Exec((call) async {
+      if (call.script.contains('setvcpus') || call.script.contains('virt.hw')) {
+        return _fail('error: failed');
+      }
+      return _ok(_overview());
+    });
+    final c = container({'kvm': exec});
+    final provider = virtHostProvider('kvm');
+    final sub = c.listen(provider, (_, _) {});
+    addTearDown(sub.close);
+    final hw = virtRevisionProvider('kvm', VirtRevision.hw(_run));
+    final hwSub = c.listen(hw, (_, _) {});
+    addTearDown(hwSub.close);
+    final storage = virtRevisionProvider('kvm', VirtRevision.storage);
+    final storageSub = c.listen(storage, (_, _) {});
+    addTearDown(storageSub.close);
+    await _until(() => c.read(provider).data != null);
+
+    final hwBefore = c.read(hw);
+    final storageBefore = c.read(storage);
+    await expectLater(
+      c.read(provider.notifier).changeHardware(
+        _run,
+        const VirtHardware(
+          kind: VirtGuestKind.qemu,
+          running: true,
+          cpu: VirtHwCpu(sockets: 1, cores: 1),
+          memory: VirtHwMemory(mib: 512),
+        ),
+        const VirtHwSetCpu(sockets: 1, cores: 2),
+      ),
+      throwsA(isA<VirtErr>()),
+    );
+    expect(c.read(hw), greaterThan(hwBefore));
+    expect(c.read(storage), greaterThan(storageBefore));
   });
 
   group('restart to apply (libvirt)', () {

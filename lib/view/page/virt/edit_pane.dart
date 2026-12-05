@@ -1023,19 +1023,17 @@ mixin VirtEditPane<W extends ConsumerStatefulWidget>
       } else {
         Toast.error(e.title, body: e.detail);
       }
-      if (mounted) ref.invalidate(editHwProvider);
       return conflict ? VirtApplied.conflict : VirtApplied.failed;
     } catch (e, s) {
       Loggers.app.warning('Virtualization hardware', e, s);
       Toast.error(libL10n.fail, body: '$e');
-      if (mounted) ref.invalidate(editHwProvider);
       return VirtApplied.failed;
     }
     if (!mounted) return VirtApplied.done;
     final before = {for (final p in hw.pending) p.key};
     VirtHardware? after;
     try {
-      after = await ref.refresh(editHwProvider.future);
+      after = await ref.read(editHwProvider.future);
     } catch (_) {
       // The view shows why it cannot read.
     }

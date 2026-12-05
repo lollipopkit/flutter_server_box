@@ -505,9 +505,6 @@ VirtGuestViewKind.overview => _buildOverview(st, guest, state),
     } catch (e, s) {
       toastVirtError(e, s, 'Reverting pending changes');
     }
-    if (mounted) {
-      ref.invalidate(virtHardwareProvider(widget.serverId, guest.id));
-    }
   }
 
   /// Terminal and Graphical, when the guest has both. Only while it is
