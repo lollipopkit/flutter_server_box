@@ -677,7 +677,22 @@ class MonitorHttpClient {
           message: 'Empty /api/v1/fs/read response',
         );
       }
-      return body.stream.map((chunk) => chunk.toList());
+      // A body cut short fails as the request would have. Once [cancel] has
+      // fired, whatever ends the body is that: a last lease's close drops the
+      // connection before Dio reports the cancel.
+      return body.stream
+          .map((chunk) => chunk.toList())
+          .transform(
+            StreamTransformer<List<int>, List<int>>.fromHandlers(
+              handleError: (e, s, sink) => sink.addError(switch (e) {
+                _ when cancel?.isCancelled ?? false => const MonitorHttpErr(
+                  type: MonitorHttpErrType.cancelled,
+                ),
+                final DioException e => _toMonitorHttpErr(e),
+                _ => e,
+              }, s),
+            ),
+          );
     });
   }
 

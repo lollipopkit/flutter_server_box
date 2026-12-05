@@ -138,6 +138,40 @@ void main() {
     }
   });
 
+  test('closing a backend mid-download ends it, reported as cancelled', () async {
+    final server = await _serve((request) async {
+      if (request.uri.path == '/api/v1/login') {
+        return _json(request.response, {'token': 'token'});
+      }
+      if (request.uri.path == '/api/v1/fs/read') {
+        request.response.add(List.filled(1 << 16, 0x61));
+        await request.response.flush();
+        // The rest never comes: only the cancel ends the body.
+        return;
+      }
+      request.response.statusCode = HttpStatus.notFound;
+      await request.response.close();
+    });
+    final backend = MonitorFileBackend(_credential(server));
+    try {
+      final chunks = StreamIterator(backend.read('/srv/a.txt'));
+      expect(await chunks.moveNext(), isTrue);
+      await backend.close();
+      await expectLater(
+        chunks.moveNext(),
+        throwsA(
+          isA<MonitorHttpErr>().having(
+            (e) => e.type,
+            'type',
+            MonitorHttpErrType.cancelled,
+          ),
+        ),
+      );
+    } finally {
+      await server.close(force: true);
+    }
+  });
+
   test('failed roots probes can be retried', () async {
     var probes = 0;
     final server = await _serve((request) async {
