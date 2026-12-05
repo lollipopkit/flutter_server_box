@@ -317,6 +317,12 @@ class KvToTablesMigration extends SchemaMigration {
       .select('PRAGMA table_info(server);')
       .any((row) => row['name'] == 'ssh_key_path');
 
+  bool get _hasServerIdentityFileTable => _db
+      .select(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'server_identity_file';",
+      )
+      .isNotEmpty;
+
   ({String id, String? storedId, List<String> jumps})? _migrateServerRow(
     ({String key, Map<String, dynamic> value, int updatedAt}) row,
     Map<String, String> keyIds,
@@ -373,6 +379,7 @@ class KvToTablesMigration extends SchemaMigration {
     final pveInServer = _serverHasPveColumns;
     final ignoreCertInServer = _serverHasMonitorIgnoreCert;
     final keyPathInServer = _serverHasSshKeyPath;
+    final identityTableReady = _hasServerIdentityFileTable;
     final pveAddr = custom['pveAddr'] as String?;
     final pvePwd = custom['pvePwd'] as String?;
     _db.execute(
@@ -402,7 +409,7 @@ class KvToTablesMigration extends SchemaMigration {
         hasSsh ? ((ssh?['user'] as String?) ?? 'root') : null,
         ssh?['pwd'] as String?,
         newKeyId,
-        if (keyPathInServer) keyPath,
+        if (keyPathInServer) identityTableReady ? null : keyPath,
         ssh?['alterUrl'] as String?,
         ssh?['proxyCommand'] as String?,
         hasMonitor ? monitorAddr : null,
@@ -426,7 +433,7 @@ class KvToTablesMigration extends SchemaMigration {
         row.updatedAt,
       ],
     );
-    if (!keyPathInServer && keyPath != null && keyPath.isNotEmpty) {
+    if (identityTableReady && keyPath != null && keyPath.isNotEmpty) {
       for (final (ord, path) in IdentityFilesMigration.decode(keyPath).indexed) {
         _db.execute(
           'INSERT OR IGNORE INTO server_identity_file VALUES (?, ?, ?);',

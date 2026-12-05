@@ -1,4 +1,5 @@
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/data/store/migrations/m034_identity_files.dart';
 import 'package:server_box/data/store/schema.dart';
 
 /// Drops the dead `server.ssh_key_path` column whose data moved into
@@ -16,8 +17,8 @@ class DropSshKeyPathMigration extends SchemaMigration {
         .select('PRAGMA table_info(server);')
         .map((row) => row['name'] as String)
         .toSet();
-    if (columns.contains('ssh_key_path')) {
-      db.execute('ALTER TABLE server DROP COLUMN ssh_key_path;');
-    }
+    if (!columns.contains('ssh_key_path')) return;
+    IdentityFilesMigration.migrateFromServerColumn(db);
+    db.execute('ALTER TABLE server DROP COLUMN ssh_key_path;');
   }
 }
