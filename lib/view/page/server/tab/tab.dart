@@ -66,7 +66,9 @@ import 'package:server_box/view/page/server/detail/view.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/server/full_screen.dart';
 import 'package:server_box/view/page/server/state_ui.dart';
+import 'package:server_box/view/page/server/tab/card_height_cache.dart';
 import 'package:server_box/view/page/server/tab/empty.dart';
+import 'package:server_box/view/page/server/tab/full_screen_controller.dart';
 import 'package:server_box/view/page/server/tab/func_bar.dart';
 import 'package:server_box/view/page/server/tab/group_heading.dart';
 import 'package:server_box/view/page/server/tab/selection_bar.dart';
@@ -86,7 +88,6 @@ import 'package:server_box/view/widget/status/server_side_tile.dart';
 import 'package:server_box/view/widget/status/sizes.dart';
 import 'package:server_box/view/widget/tag_manager_sheet.dart';
 import 'package:server_box/view/widget/tag_switcher.dart';
-import 'package:window_manager/window_manager.dart';
 
 part 'bar.dart';
 part 'bulk.dart';
@@ -179,44 +180,20 @@ Widget _viewSwapLayout(Widget? current, List<Widget> previous) => Stack(
   ],
 );
 
-/// How far burn-in protection moves full screen's content, each way.
-const _kBurnInShift = 7.0;
-
 class _ServerPageState extends ConsumerState<ServerPage>
     with AutomaticKeepAliveClientMixin, TickerProviderStateMixin {
-  final _offsetNotifier = ValueNotifier(Offset.zero);
-  PageController? _landscapeController;
-  String? _landscapeSeenId;
-  Window? _window;
-  ListenerId? _windowListenerId;
-
-  /// Full screen asked for by the bar's button rather than by turning the
-  /// device.
-  final _fsManual = ValueNotifier(false);
-
-  /// Whether full screen shows every server, or null for what the window
-  /// suits — see [_FullScreen._fsShowsAll].
-  bool? _fsAll;
-
-  /// Whether full screen's controls are showing.
-  final _fsBar = ValueNotifier(false);
-
-  /// Full screen's key bindings, focused on entering it.
-  final _fsKeys = FocusNode(debugLabel: 'server full screen');
-
-  /// Whether the window was full screen before the button made it so, and so
-  /// stays that way after.
-  bool _fsWindowWasFull = false;
-
-  /// What [ServerFullScreen] has last been told.
-  bool _fsPublished = false;
-
-  /// Between [deactivate] and [activate]: no timer is started.
-  bool _inactive = false;
+  late final _fullScreen = FullScreenController(
+    isMounted: () => mounted,
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
+    onPublish: (on) {
+      if (on) _elementFlight.end();
+      ref.read(serverFullScreenProvider.notifier).set(on);
+    },
+  );
 
   late final ValueNotifier<List<String>> _tags;
-
-  Timer? _timer;
 
   final _tag = ''.vn;
 
@@ -225,24 +202,10 @@ class _ServerPageState extends ConsumerState<ServerPage>
 
   final _scrollController = ScrollController();
 
-  /// What [ServerListDensity.auto] last came to in the grid, for the bar over
-  /// it to say.
-  ///
-  /// Null until a grid has been laid out, or while empty/globe. See [_publishAuto].
-  final _autoDensity = ValueNotifier<ServerListDensity?>(null);
-  ServerListDensity? _pendingAuto;
-  bool _autoPublishScheduled = false;
-
-  /// Actual laid-out `cards`-density height per `StatusCardItem.cardKey`,
-  /// paired with a signature of the card's height-affecting state so cached
-  /// measurements are reused only while that state is unchanged.
-  final _cardHeights = <String, ({Object state, double height})>{};
-  final _pendingCardHeights = <String, ({Object state, double height})>{};
-  int _cardHeightsEpoch = 0;
-  double? _cardHeightsTextScale;
-  double? _cardHeightsColWidth;
-  Size? _lastGridViewport;
-  Timer? _cardHeightCommitTimer;
+  late final _heightCache = CardHeightCache(
+    isMounted: () => mounted,
+    onCommit: _commitPendingCardHeights,
+  );
 
   /// Bumped when the sort or the density changes, which are views over the
   /// list rather than anything the providers hold — so nothing else would
@@ -306,61 +269,8 @@ class _ServerPageState extends ConsumerState<ServerPage>
   /// page, so nothing else would tell it: the cards stayed as they were until
   /// something unrelated happened to build the grid.
   void _uiFoldListener() {
-    _invalidateCardHeights();
+    _heightCache.invalidate();
     _sortVersion.notify();
-  }
-
-  /// Burn-in protection, switched: the shift starts or stops, and full screen
-  /// changes colour.
-  void _burnInListener() {
-    _timer?.cancel();
-    _timer = null;
-    if (!mounted) return;
-    if (Stores.setting.fullScreenJitter.fetch()) {
-      _updateOffset();
-      if (!_inactive) _startAvoidJitterTimer();
-    } else {
-      _offsetNotifier.value = Offset.zero;
-    }
-    setState(() {});
-  }
-
-  Window? _ensureWindow() {
-    if (!isDesktop) return null;
-    final existing = _window;
-    if (existing != null) return existing;
-    try {
-      final window = WindowManager.instance.getCurrent();
-      if (window == null) return null;
-      _window = window;
-      _windowListenerId = window.addListener(_onWindowEvent);
-      return window;
-    } catch (e, s) {
-      Loggers.app.warning('Window listener', e, s);
-      return null;
-    }
-  }
-
-  void _detachWindow() {
-    final listenerId = _windowListenerId;
-    final window = _window;
-    _windowListenerId = null;
-    _window = null;
-    if (listenerId != null && window != null) {
-      window.removeListener(listenerId);
-    }
-  }
-
-  /// The window left full screen some other way: the page follows it.
-  void _onWindowEvent(WindowEvent event) {
-    switch (event) {
-      case WindowExitedFullScreenEvent():
-        _exitFullScreen(window: false);
-      case WindowClosedEvent():
-        _detachWindow();
-      default:
-        break;
-    }
   }
 
   /// What the globe guide points at: the globe button in the tag bar's
@@ -437,10 +347,6 @@ class _ServerPageState extends ConsumerState<ServerPage>
   /// travelled up — a second movement after the first. See [MasonryMemory].
   final _gridMemory = MasonryMemory();
 
-  /// What the list is drawn as while a card is out of it — see
-  /// [_Grid._buildGrid], which holds it.
-  ServerListDensity? _heroDensity;
-
   /// Whether the detail's own chrome is up: the facts beside the readings and
   /// the row of things to do under them.
   ///
@@ -494,7 +400,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
 
   int? _startItemFlight(StatusCardItem item, {required bool opening}) {
     final density =
-        _heroDensity ??
+        _heightCache.heroDensity ??
         _resolvedDensity(ServerDensityPref.of(_tag.value), _lastFiltered);
     return switch (item) {
       ServerCardItem(:final id) when density == ServerListDensity.cards => () {
@@ -730,12 +636,12 @@ class _ServerPageState extends ConsumerState<ServerPage>
   @override
   void dispose() {
     _elementFlight.dispose();
-    _cardHeightCommitTimer?.cancel();
+    _closeTimer?.cancel();
+    _heightCache.dispose();
     _funcBarVisible.dispose();
     _keys.dispose();
     _open.dispose();
     _openCtrl.dispose();
-    _timer?.cancel();
     _globeGuideTimer?.cancel();
     _scrollController.dispose();
     Stores.setting.globeEnabled.listenable().removeListener(
@@ -757,29 +663,12 @@ class _ServerPageState extends ConsumerState<ServerPage>
       _sortVersion.notify,
     );
     _sortVersion.dispose();
-    _autoDensity.dispose();
     _search.dispose();
     _globe.dispose();
     _tag.dispose();
     _kinds.dispose();
     _tags.dispose();
-    Stores.setting.fullScreenJitter.listenable().removeListener(
-      _burnInListener,
-    );
-    final window = _window;
-    _detachWindow();
-    if (_fsManual.value && isDesktop && !_fsWindowWasFull) {
-      try {
-        (window ?? WindowManager.instance.getCurrent())?.isFullScreen = false;
-      } catch (e, s) {
-        Loggers.app.warning('Window full screen', e, s);
-      }
-    }
-    _fsKeys.dispose();
-    _fsManual.dispose();
-    _fsBar.dispose();
-    _offsetNotifier.dispose();
-    _landscapeController?.dispose();
+    _fullScreen.dispose();
     super.dispose();
   }
 
@@ -818,23 +707,19 @@ class _ServerPageState extends ConsumerState<ServerPage>
     Stores.setting.serverCardMetric.listenable().addListener(
       _sortVersion.notify,
     );
-    Stores.setting.fullScreenJitter.listenable().addListener(_burnInListener);
-    _ensureWindow();
-    _startAvoidJitterTimer();
+    _fullScreen.init();
     _scheduleGlobeGuide();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _updateOffset();
+    _fullScreen.onDependenciesChanged();
   }
 
   @override
   void deactivate() {
-    _inactive = true;
-    _timer?.cancel();
-    _timer = null;
+    _fullScreen.deactivate();
     _elementFlight.end(null, false);
     super.deactivate();
   }
@@ -842,8 +727,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
   @override
   void activate() {
     super.activate();
-    _inactive = false;
-    _startAvoidJitterTimer();
+    _fullScreen.activate();
   }
 
   void _onTagRegistryChanged(TagRegistryState? prev, TagRegistryState next) {
@@ -870,14 +754,14 @@ class _ServerPageState extends ConsumerState<ServerPage>
     ref.listen(tagRegistryProvider(TagScope.server), _onTagRegistryChanged);
     return OrientationBuilder(
       builder: (_, orientation) => ValueListenableBuilder(
-        valueListenable: _fsManual,
+        valueListenable: _fullScreen.manual,
         builder: (_, manual, _) {
           // A phone turned to landscape, with the setting on.
           final turned =
               isMobile &&
               orientation == Orientation.landscape &&
               Stores.setting.fullScreen.fetch();
-          _publishFullScreen(manual || turned);
+          _fullScreen.publish(manual || turned);
           if (manual || turned) return _buildFullScreen(manual: manual);
           return _buildPortrait();
         },
@@ -1052,8 +936,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
     required StatusCardItem? openItem,
   }) {
     if (globe || filtered.isEmpty) {
-      _lastGridViewport = null;
-      _publishAuto(null);
+      _heightCache.clearViewport();
     }
     return AnimatedSwitcher(
       duration: context.motion(_kViewSwapDuration),
