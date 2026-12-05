@@ -1,8 +1,8 @@
 import 'package:server_box/core/utils/privileged_exec.dart';
 import 'package:server_box/data/admin/command_output.dart';
+import 'package:server_box/data/model/admin/storage.dart';
+import 'package:server_box/data/model/admin/sudo_error.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
-import 'package:server_box/data/model/server/storage.dart';
-import 'package:server_box/data/model/server/sudo_error.dart';
 import 'package:server_box/src/rust/api/storage.dart' as ffi;
 
 /// Why a storage read or change did not happen. Sudo refusing the password

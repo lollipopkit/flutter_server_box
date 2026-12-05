@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/route.dart';
-import 'package:server_box/data/model/server/service.dart';
+import 'package:server_box/data/model/admin/service.dart';
 import 'package:server_box/data/provider/services.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_zh.dart';

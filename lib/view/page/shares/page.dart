@@ -9,13 +9,13 @@ import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/admin/shares_manager.dart';
 import 'package:server_box/data/admin/storage_manager.dart';
 import 'package:server_box/data/admin/user_manager.dart';
+import 'package:server_box/data/model/admin/shares.dart';
+import 'package:server_box/data/model/admin/storage.dart';
+import 'package:server_box/data/model/admin/sudo_error.dart';
+import 'package:server_box/data/model/admin/system_user.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/shares.dart';
-import 'package:server_box/data/model/server/storage.dart';
-import 'package:server_box/data/model/server/sudo_error.dart';
 import 'package:server_box/data/model/server/system.dart';
-import 'package:server_box/data/model/server/system_user.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/view/widget/pullable_issue.dart';
 

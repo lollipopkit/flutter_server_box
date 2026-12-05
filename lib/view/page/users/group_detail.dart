@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/admin/user_manager.dart';
+import 'package:server_box/data/model/admin/system_user.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/system_user.dart';
 import 'package:server_box/view/page/users/widgets.dart';
 
 /// Everything the detail page needs, including the two flows the list already

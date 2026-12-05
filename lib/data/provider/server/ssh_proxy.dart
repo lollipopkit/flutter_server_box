@@ -4,10 +4,10 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
-import 'package:server_box/data/model/server/try_limiter.dart';
 import 'package:server_box/data/provider/entity_helpers.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
+import 'package:server_box/data/provider/server/try_limiter.dart';
 import 'package:server_box/data/store/stores.dart';
 
 part 'ssh_proxy.freezed.dart';

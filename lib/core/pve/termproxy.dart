@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:server_box/core/pve/console.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/server/shell_backend.dart';
+import 'package:server_box/data/model/terminal/shell_backend.dart';
 
 /// A PVE `termproxy` console as a [ShellBackend], so the terminal page shows
 /// it the way it shows any shell.

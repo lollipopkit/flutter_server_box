@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route.dart';
-import 'package:server_box/data/model/server/service.dart';
+import 'package:server_box/data/model/admin/service.dart';
 import 'package:server_box/data/provider/services.dart';
 import 'package:server_box/view/page/services/detail.dart';
 import 'package:server_box/view/widget/actions_sink.dart';

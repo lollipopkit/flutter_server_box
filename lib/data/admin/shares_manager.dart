@@ -1,8 +1,8 @@
 import 'package:server_box/core/utils/privileged_exec.dart';
 import 'package:server_box/data/admin/command_output.dart';
+import 'package:server_box/data/model/admin/shares.dart';
+import 'package:server_box/data/model/admin/sudo_error.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
-import 'package:server_box/data/model/server/shares.dart';
-import 'package:server_box/data/model/server/sudo_error.dart';
 import 'package:server_box/src/rust/api/shares.dart' as ffi;
 
 /// Why a shares read or change did not happen. Sudo refusing the password
