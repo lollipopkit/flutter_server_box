@@ -25,6 +25,7 @@ import 'package:server_box/data/terminal/terminal_output_buffer.dart';
 import 'package:server_box/data/terminal/terminal_platform.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/data/terminal/terminal_status.dart';
+import 'package:server_box/data/terminal/tmux/terminal_tmux_state.dart';
 import 'package:server_box/data/terminal/tmux/tmux_control_shell_session.dart';
 import 'package:xterm/core.dart';
 import 'package:xterm/ui.dart' show TerminalPredictionOverlay;
@@ -135,6 +136,9 @@ class TerminalSession {
   /// What the programs in this terminal report about themselves. Outlives a
   /// reconnect: a tmux pane's programs are still running behind it.
   final status = TerminalStatus();
+
+  /// The live tmux control client and restore metadata owned by this session.
+  final tmux = TerminalTmuxState();
 
   /// Typed into every shell a reconnect opens for this session: what makes a
   /// shell this session's. A guest's `virsh console` — without it, the fresh
@@ -774,6 +778,7 @@ class TerminalSession {
     _flushTimer?.cancel();
     _flushTimer = null;
     _cancelOutputSubscriptions();
+    unawaited(tmux.disposeClient());
   }
 
   // — Output ————————————————————————————————————————————————————————
