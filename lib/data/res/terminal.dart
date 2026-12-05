@@ -210,6 +210,11 @@ abstract final class TerminalLook {
     );
   }
 
+  static Color _ensureOpaque(Color color, {required bool isDark}) {
+    if (color.a >= 0.999) return color;
+    return Color.alphaBlend(color, isDark ? Colors.black : Colors.white);
+  }
+
   static Color _opaqueFrom(
     ThemeData appTheme,
     Color scaffoldBg,
@@ -217,11 +222,10 @@ abstract final class TerminalLook {
   ) {
     if (scaffoldBg.a >= 0.999) return scaffoldBg;
     final rawSurface = appTheme.colorScheme.surface;
-    final opaqueBase = fallbackBg.a >= 0.999
-        ? fallbackBg
-        : (appTheme.brightness == Brightness.dark
-              ? Colors.black
-              : Colors.white);
+    final opaqueBase = _ensureOpaque(
+      fallbackBg,
+      isDark: appTheme.brightness == Brightness.dark,
+    );
     final surface = rawSurface.a >= 0.999
         ? rawSurface
         : Color.alphaBlend(rawSurface, opaqueBase);
@@ -234,23 +238,26 @@ abstract final class TerminalLook {
   ///
   /// When [opaque] is true (the default), a transparent or translucent
   /// `scaffoldBackgroundColor` (app wallpaper/gradient or translucent `.fsbt`
-  /// surface) falls back to an opaque color derived from `colorScheme.surface`.
+  /// surface) falls back to an opaque color derived from `colorScheme.surface`,
+  /// and a translucent imported palette background is composited onto an opaque
+  /// base.
   static Color backgroundOf(
     BuildContext context,
     TerminalTheme theme, {
     bool opaque = true,
   }) {
+    final dark = isDark(context);
     if (Stores.setting.termFollowAppBg.fetch()) {
       final appTheme = Theme.of(context);
       final appIsDark = appTheme.brightness == Brightness.dark;
-      if (appIsDark == isDark(context)) {
+      if (appIsDark == dark) {
         final scaffoldBg = appTheme.scaffoldBackgroundColor;
         return opaque
             ? _opaqueFrom(appTheme, scaffoldBg, theme.background)
             : scaffoldBg;
       }
     }
-    return theme.background;
+    return _ensureOpaque(theme.background, isDark: dark);
   }
 
   /// The app's own built light and dark themes, populated by `MyApp._buildApp`
@@ -285,15 +292,16 @@ abstract final class TerminalLook {
     final dark = isDark(context);
     final theme = _themeFor(isDark: dark);
 
-    Color background = theme.background;
-    Color opaqueBackground = theme.background;
+    final paletteBg = _ensureOpaque(theme.background, isDark: dark);
+    Color background = paletteBg;
+    Color opaqueBackground = paletteBg;
     if (Stores.setting.termFollowAppBg.fetch()) {
       final appTheme = Theme.of(context);
       final appIsDark = appTheme.brightness == Brightness.dark;
       if (appIsDark == dark) {
         final scaffoldBg = appTheme.scaffoldBackgroundColor;
         background = scaffoldBg;
-        opaqueBackground = _opaqueFrom(appTheme, scaffoldBg, theme.background);
+        opaqueBackground = _opaqueFrom(appTheme, scaffoldBg, paletteBg);
       }
     }
 

@@ -79,6 +79,25 @@ const _kCpuScale = 1000;
 /// time lands in `user` because monitor carries no user/sys/nice/iowait/irq/
 /// softirq breakdown; those stay 0, as they already do on the Windows path.
 void _applyCpu(ServerStatus ss, MonitorMetrics m) {
+  // Frequency and the process table are readings of their own: the agent
+  // measures them beside the CPU delta, not from it. A cycle whose per-core
+  // percentages are still missing (the first one, before the agent has a
+  // baseline) carries both, and returning first dropped them for that cycle.
+  if (m.cpuFreqMhz case final mhz? when mhz.isFinite && mhz > 0) {
+    ss.cpuFreqMhz = mhz;
+  }
+  if (m.topProcs case final procs?) {
+    ss.topProcs = [
+      for (final p in procs)
+        TopProcessEntry(
+          pid: p.pid,
+          command: p.command,
+          cpuPercent: p.cpuPercent,
+          memPercent: p.memPercent,
+        ),
+    ];
+  }
+
   final percents = _cpuPercents(m);
   if (percents == null) return;
 
@@ -104,20 +123,6 @@ void _applyCpu(ServerStatus ss, MonitorMetrics m) {
   if (brand != null && brand.isNotEmpty) {
     ss.cpu.brand.clear();
     ss.cpu.brand[brand] = percents.length;
-  }
-  if (m.cpuFreqMhz case final mhz? when mhz.isFinite && mhz > 0) {
-    ss.cpuFreqMhz = mhz;
-  }
-  if (m.topProcs case final procs?) {
-    ss.topProcs = [
-      for (final p in procs)
-        TopProcessEntry(
-          pid: p.pid,
-          command: p.command,
-          cpuPercent: p.cpuPercent,
-          memPercent: p.memPercent,
-        ),
-    ];
   }
 }
 

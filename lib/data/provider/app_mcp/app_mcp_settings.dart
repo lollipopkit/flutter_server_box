@@ -91,9 +91,20 @@ Map<String, McpPreference> mcpPreferences(ProviderContainer container) {
     (v) => v is String ? TerminalThemeMode.fromStored(v) : null,
     encode: (m) => m.name,
   );
-  final paletteIds = [for (final p in TerminalPalettes.builtin) p.id];
-  string(s.termPaletteLightId, paletteIds);
-  string(s.termPaletteDarkId, paletteIds);
+  void paletteId(StorePropDefault<String> prop) => add(
+    prop,
+    {
+      'type': 'string',
+      'description':
+          'Built-in palette id (${TerminalPalettes.builtin.map((p) => p.id).join(', ')}) or any installed custom palette id.',
+    },
+    (v) => v is String &&
+            TerminalPalettes.installedOf(s).any((p) => p.id == v)
+        ? v
+        : null,
+  );
+  paletteId(s.termPaletteLightId);
+  paletteId(s.termPaletteDarkId);
   add(s.termFollowAppBg, {'type': 'boolean'}, (v) => v is bool ? v : null);
   for (final prop in [s.sshPageSortBy, s.remoteDesktopSortBy]) {
     add(

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:icons_plus/icons_plus.dart';
@@ -8,6 +9,7 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/terminal/palette.dart';
+import 'package:server_box/data/model/terminal/palette_codec.dart';
 import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/res/setting_range.dart';
 import 'package:server_box/data/res/terminal.dart';
@@ -15,6 +17,8 @@ import 'package:server_box/data/res/terminal_palettes.dart';
 import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/page/setting/helpers.dart';
 import 'package:server_box/view/page/setting/tiles.dart';
+
+bool _paletteIoBusy = false;
 
 extension SshSettingEntries on AppSettingsHost {
   void _refreshApp({bool closeDialog = false}) {
@@ -338,9 +342,12 @@ extension SshSettingEntries on AppSettingsHost {
       () => ListTile(
         leading: Icon(icon),
         title: TipText(label, l10n.termPaletteTip),
-        trailing: ValBuilder(
-          listenable: idProp.listenable(),
-          builder: (_) {
+        trailing: ListenableBuilder(
+          listenable: Listenable.merge([
+            idProp.listenable(),
+            setting.termPaletteCustom.listenable(),
+          ]),
+          builder: (_, _) {
             final palette = TerminalPalettes.resolve(setting, isDark: isDark);
             return ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 130),
@@ -365,33 +372,73 @@ extension SshSettingEntries on AppSettingsHost {
     required bool isDark,
   }) async {
     final idProp = TerminalPalettes.idPropOf(setting, isDark: isDark);
-    final current = TerminalPalettes.resolve(setting, isDark: isDark).id;
+    VoidCallback? closeSheet;
     await context.showSheet(
       title: title,
+      onShown: (close) => closeSheet = close,
       child: SizedBox(
         width: double.infinity,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final palette in TerminalPalettes.builtin)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: _termPaletteSwatches(palette, isDark: isDark),
-                title: Text(
-                  palette.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: current == palette.id ? const Icon(Icons.check) : null,
-                onTap: () {
-                  idProp.put(palette.id);
-                  if (mounted) context.popSheet();
-                },
+        child: ListenableBuilder(
+          listenable: Listenable.merge([
+            idProp.listenable(),
+            setting.termPaletteCustom.listenable(),
+          ]),
+          builder: (_, _) {
+            final palettes = TerminalPalettes.installedOf(setting);
+            final current = TerminalPalettes.resolve(
+              setting,
+              isDark: isDark,
+            ).id;
+            return SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final palette in palettes)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: _termPaletteSwatches(palette, isDark: isDark),
+                      title: Text(
+                        palette.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (current == palette.id) const Icon(Icons.check),
+                          if (!palette.builtin)
+                            IconButton(
+                              tooltip: libL10n.delete,
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () => _deleteTermPalette(palette),
+                            ),
+                        ],
+                      ),
+                      onTap: () {
+                        idProp.put(palette.id);
+                        closeSheet?.call();
+                      },
+                    ),
+                ],
               ),
-          ],
+            );
+          },
         ),
       ),
+      actions: [
+        Btn.text(
+          text: libL10n.import,
+          onTap: () => _importTermPalette(
+            isDark: isDark,
+            closeSheet: () => closeSheet?.call(),
+          ),
+        ),
+        Btn.text(
+          text: libL10n.export,
+          onTap: () => _exportTermPalette(isDark: isDark),
+        ),
+      ],
     );
   }
 
@@ -443,6 +490,89 @@ extension SshSettingEntries on AppSettingsHost {
         ],
       ),
     );
+  }
+
+  Future<void> _importTermPalette({
+    required bool isDark,
+    required VoidCallback closeSheet,
+  }) async {
+    if (_paletteIoBusy) return;
+    _paletteIoBusy = true;
+    try {
+      final path = await Pfs.pickFilePath();
+      if (path == null) return;
+      final file = File(path);
+      final bytes = await _readBoundedBytes(file, TerminalPalettes.maxImportBytes);
+      final candidates = TerminalPaletteCodec.parseCandidatesBytes(
+        bytes,
+        fileName: path.getFileName(),
+      );
+      final TerminalPaletteParseResult parsed;
+      if (candidates.length == 1) {
+        parsed = candidates.first;
+      } else {
+        if (!mounted) return;
+        final selected = await context.showPickSingleSheet(
+          title: l10n.termPalette,
+          items: candidates,
+          display: (it) => it.palette.name,
+        );
+        if (selected == null) return;
+        parsed = selected;
+      }
+      final installed = TerminalPalettes.installImported(
+        setting,
+        parsed,
+        targetIsDark: isDark,
+      );
+      final appliedToCurrent =
+          TerminalPalettes.idPropOf(setting, isDark: isDark).fetch() ==
+          installed.id;
+      if (appliedToCurrent) {
+        closeSheet();
+      } else {
+        final targetLabel = (parsed.filledHalfIsDark ?? !isDark)
+            ? l10n.termPaletteDark
+            : l10n.termPaletteLight;
+        Toast.success('${installed.name} · $targetLabel');
+      }
+    } catch (e, s) {
+      if (mounted) context.showErrSheet(e, s, l10n.termPalette);
+    } finally {
+      _paletteIoBusy = false;
+    }
+  }
+
+  Future<void> _exportTermPalette({required bool isDark}) async {
+    if (_paletteIoBusy) return;
+    _paletteIoBusy = true;
+    final palette = TerminalPalettes.resolve(setting, isDark: isDark);
+    try {
+      await exportTerminalPaletteFile(
+        palette,
+        share: (path) => Pfs.sharePaths(paths: [path], title: palette.name),
+        cleanup: isMobile,
+      );
+    } catch (e, s) {
+      if (mounted) context.showErrSheet(e, s, l10n.termPalette);
+    } finally {
+      _paletteIoBusy = false;
+    }
+  }
+
+  Future<void> _deleteTermPalette(TerminalPalette palette) async {
+    if (palette.builtin) return;
+    final ok = await context.showSheet<bool>(
+      title: libL10n.attention,
+      child: Text(libL10n.askContinue('${libL10n.delete} ${palette.name}')),
+      actions: Btnx.cancelRedOk,
+    );
+    if (ok != true) return;
+    try {
+      TerminalPalettes.removeCustom(setting, palette);
+    } catch (e, s) {
+      if (mounted) context.showErrSheet(e, s, l10n.termPalette);
+    }
   }
 
   SettingsRow _buildSSHWakeLock() {
@@ -835,5 +965,44 @@ extension SshSettingEntries on AppSettingsHost {
         disposeAfterExit(hostsCtrl);
       }
     });
+  }
+}
+
+Future<Uint8List> _readBoundedBytes(File file, int maxBytes) async {
+  final builder = BytesBuilder(copy: false);
+  await for (final chunk in file.openRead(0, maxBytes + 1)) {
+    builder.add(chunk);
+    if (builder.length > maxBytes) {
+      throw FormatException(l10n.termPaletteFileTooLarge);
+    }
+  }
+  return builder.takeBytes();
+}
+
+/// Writes [palette] to a temporary directory, invokes [share] with the file
+/// path, and deletes the temporary directory in `finally` when [cleanup] is
+/// true (mobile, where the share sheet is finished by the time `sharePaths`
+/// returns; on desktop the file manager reveals the file so it must outlive
+/// the call) or when writing/sharing fails.
+Future<void> exportTerminalPaletteFile(
+  TerminalPalette palette, {
+  required Future<void> Function(String path) share,
+  required bool cleanup,
+  Directory? tempRoot,
+}) async {
+  Directory? dir;
+  var succeeded = false;
+  try {
+    dir = await (tempRoot ?? Directory.systemTemp).createTemp('sbx-palette-');
+    final file = File(dir.path.joinPath('${palette.id}.json'));
+    await file.writeAsString(TerminalPaletteCodec.toJsonString(palette));
+    await share(file.path);
+    succeeded = true;
+  } finally {
+    if ((cleanup || !succeeded) && dir != null) {
+      try {
+        await dir.delete(recursive: true);
+      } catch (_) {}
+    }
   }
 }
