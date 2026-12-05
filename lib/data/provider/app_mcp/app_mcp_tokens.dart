@@ -7,6 +7,9 @@ import 'package:server_box/src/rust/api/app_mcp.dart' as ffi;
 export 'package:server_box/src/rust/api/app_mcp.dart'
     show AppMcpRegistry, AppMcpToken, appMcpScopes;
 
+/// App-only MCP scope for reading and writing app preferences.
+const appMcpScopeSettings = 'settings';
+
 /// The registry as it is on disk; empty when there is none yet.
 ///
 /// Its format and every check on it are `sbm_ffi::api::app_mcp`'s. The file

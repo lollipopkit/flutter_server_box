@@ -1,6 +1,6 @@
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/core/utils/serial_wake.dart';
+import 'package:server_box/view/page/virt/serial_wake.dart';
 import 'package:xterm/xterm.dart';
 
 /// What the two consoles print on connecting, as captured: PVE 9.2's

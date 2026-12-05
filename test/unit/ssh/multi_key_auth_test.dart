@@ -5,7 +5,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh/identities.dart';
 import 'package:server_box/core/sync/backup_restore.dart';
-import 'package:server_box/core/utils/server_share.dart';
+import 'package:server_box/core/utils/server_share_codec.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/app/share/server_share.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';

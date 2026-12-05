@@ -1,6 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
-import 'package:server_box/core/utils/version.dart';
 import 'package:server_box/data/model/virt/ffi_num.dart';
+import 'package:server_box/data/model/virt/version.dart';
 import 'package:server_box/src/rust/api/virt_view.dart' as vv;
 
 part 'virt.freezed.dart';

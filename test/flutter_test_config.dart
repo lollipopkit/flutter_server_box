@@ -5,7 +5,7 @@ import 'package:fl_lib/theme.dart';
 import 'package:fl_pi_llm/fl_pi_llm.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/app.dart';
-import 'package:server_box/core/service/monitor_login_devices.dart';
+import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/service/theme_host.dart';
 
 /// Runs before every test file.

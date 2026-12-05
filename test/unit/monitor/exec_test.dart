@@ -6,7 +6,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/exec.dart';
 import 'package:server_box/core/monitor/http.dart';
-import 'package:server_box/core/service/monitor_login_devices.dart';
+import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 
 import '../../helpers/fake_agent_health.dart';

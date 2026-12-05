@@ -5,8 +5,10 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/core/service/app_mcp.dart';
-import 'package:server_box/core/service/app_mcp_tokens.dart';
+import 'package:server_box/core/utils/app_auth.dart';
+import 'package:server_box/data/model/server/monitor/monitor_api_token.dart';
+import 'package:server_box/data/provider/app_mcp/app_mcp.dart';
+import 'package:server_box/data/provider/app_mcp/app_mcp_tokens.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/page/setting/helpers.dart';
@@ -27,6 +29,8 @@ extension McpSettingEntries on AppSettingsHost {
               title: Text(l10n.enable),
               value: server != null,
               onChanged: (enabled) async {
+                if (enabled && !await AppAuth.confirm()) return;
+                if (!context.mounted) return;
                 try {
                   await configureAppMcp(
                     ProviderScope.containerOf(context, listen: false),
@@ -103,6 +107,7 @@ extension McpSettingEntries on AppSettingsHost {
         ),
       };
       if (listen == null || !mounted) return;
+      if (!await AppAuth.confirm() || !mounted) return;
       await configureAppMcp(
         ProviderScope.containerOf(context, listen: false),
         enabled: appMcpListener.value != null,
@@ -175,12 +180,12 @@ class _McpEndpoints extends StatelessWidget {
 }
 
 String _mcpScopeName(String scope) => switch (scope) {
-  'read' => l10n.monitorMcpScopeRead,
-  'exec' => l10n.monitorMcpScopeExec,
-  'process' => l10n.monitorMcpScopeProcess,
-  'service' => l10n.monitorMcpScopeService,
-  'container' => l10n.monitorMcpScopeContainer,
-  'settings' => libL10n.setting,
+  MonitorApiToken.scopeRead => l10n.monitorMcpScopeRead,
+  MonitorApiToken.scopeExec => l10n.monitorMcpScopeExec,
+  MonitorApiToken.scopeProcess => l10n.monitorMcpScopeProcess,
+  MonitorApiToken.scopeService => l10n.monitorMcpScopeService,
+  MonitorApiToken.scopeContainer => l10n.monitorMcpScopeContainer,
+  appMcpScopeSettings => libL10n.setting,
   _ => scope,
 };
 
@@ -266,6 +271,7 @@ class _McpTokensState extends State<_McpTokens> {
   }
 
   Future<void> _add() async {
+    if (!await AppAuth.confirm() || !mounted) return;
     final name = await context.showInputSheet(
       title: l10n.monitorMcpNewToken,
       label: libL10n.name,
