@@ -30,6 +30,7 @@ Flutter app for managing servers, in a Rust workspace monorepo. Feature notes li
   - iOS: `ios/`, `third_party/`, `crates/sbm_ffi/`, `packages/{fl_tty,fl_pi_llm}`, `plain_notification_token`, `watch_connectivity`.
   - macOS / Windows: `macos/`, `windows/`, `hook/`, `crates/`, `Cargo.{toml,lock}`, `packages/{fl_tty,fl_pi_llm}`.
   - All three: `pubspec.{yaml,lock}`, `.github/actions/`, `analysis.yml`. Not on its own: `lib/`, `test/`, a pure-Dart submodule bump, a `pubspec` change that only names a pure-Dart package already in the lock (the lock's diff is `transitive` → `direct main`, no version or package change).
+- A pull request runs only the tests its change reaches (`scripts/ci/plan_tests.py`): Dart test files whose own imports (not `flutter_test_config.dart`'s) reach a changed file, the ones loading `sbm_ffi` for a Rust change, the ones naming a changed fixture path; Rust workspace packages holding a change and their dependents. Main runs all of them, and the Dart shards are split by main's per-file timings. A test that reads a file without naming its path in a string literal may be missed.
 - Caches save from main only. A job's own `cargo` uses `Swatinem/rust-cache`; `flutter build`/`test` build `sbm_ffi` through the hook into `.dart_tool/hooks_runner` (env allowlist: no `RUSTC_WRAPPER`/`RUSTUP_TOOLCHAIN`), cached by `.github/actions/build-hook-cache`.
 
 ### Rust / FFI
