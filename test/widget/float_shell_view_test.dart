@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/data/provider/ai/agent_scope.dart';
 import 'package:server_box/data/provider/ai/agent_shell.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/agent/shell.dart';
@@ -21,7 +20,6 @@ void main() {
     // In memory rather than on disk: the shell persists its mode the moment it
     // changes, so every test here writes, and none of them should leave a
     // database behind.
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
     // A run that has had a chat: before one, the window stays away whatever
     // its mode — see `AgentChats.engaged`.
     AgentChats.engaged.value = true;

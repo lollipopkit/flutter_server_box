@@ -19,10 +19,6 @@ import 'package:server_box/data/model/server/dist.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/server_sort.dart';
 import 'package:server_box/data/provider/server/sort.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/server_dist.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
@@ -40,11 +36,7 @@ void main() {
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('server-box-picker-');
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
     // `DistIcon` reads the cache through `Stores.serverDist`.
-    getIt.registerSingleton<ServerDistStore>(ServerDistStore());
     Stores.setting.serverStatusUpdateInterval.put(0);
 
     Stores.server.put(

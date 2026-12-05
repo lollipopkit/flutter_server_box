@@ -9,7 +9,6 @@ import 'package:server_box/core/ssh/key_unlock.dart';
 import 'package:server_box/core/ssh/keygen.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/store/secret.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/digest.dart';
 
@@ -46,7 +45,6 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<KeyPassphraseStore>(KeyPassphraseStore());
     PrivateKeyUnlock.forgetAll();
     // Off unless a test is about it: the rest is the policy of one run.
     KeyPassphrases.enabled = () => false;

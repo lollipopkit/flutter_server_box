@@ -22,11 +22,6 @@ import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
-import 'package:server_box/data/store/bmc_credential.dart';
-import 'package:server_box/data/store/bmc_target.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/pve.dart';
-import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/test_db.dart';
@@ -60,21 +55,6 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    if (!getIt.isRegistered<ServerStore>()) {
-      getIt.registerSingleton<ServerStore>(ServerStore());
-    }
-    if (!getIt.isRegistered<PrivateKeyStore>()) {
-      getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
-    }
-    if (!getIt.isRegistered<PveStore>()) {
-      getIt.registerSingleton<PveStore>(PveStore());
-    }
-    if (!getIt.isRegistered<BmcCredentialStore>()) {
-      getIt.registerSingleton<BmcCredentialStore>(BmcCredentialStore());
-    }
-    if (!getIt.isRegistered<BmcTargetStore>()) {
-      getIt.registerSingleton<BmcTargetStore>(BmcTargetStore());
-    }
     Stores.server.dropCache();
     Stores.key.dropCache();
     Stores.bmcCredential.dropCache();

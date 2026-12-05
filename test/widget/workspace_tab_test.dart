@@ -9,12 +9,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/workspace/tree.dart';
 import 'package:server_box/data/model/workspace/workspace.dart';
-import 'package:server_box/data/store/connection_stats.dart';
-import 'package:server_box/data/store/history.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
-import 'package:server_box/data/store/snippet.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/workspace/tab.dart';
@@ -51,12 +45,6 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
-    getIt.registerSingleton<HistoryStore>(HistoryStore('history_test'));
-    getIt.registerSingleton<SnippetStore>(SnippetStore());
-    getIt.registerSingleton<ConnectionStatsStore>(ConnectionStatsStore());
     // Not connected at launch: its tabs come back asleep, which is what these
     // tests look at, and nothing here opens a real connection.
     Stores.server.put(

@@ -11,8 +11,6 @@ import 'package:server_box/data/model/server/geo_source.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
-import 'package:server_box/data/store/self_addr.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/geo_fixture.dart';
@@ -43,8 +41,6 @@ void main() {
 
   setUp(() async {
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<SelfAddrStore>(SelfAddrStore('self_addr_test'));
     data = GeoData();
     lookup = InternetAddress.lookup;
     geo = IpGeo(data, (host) => lookup(host));

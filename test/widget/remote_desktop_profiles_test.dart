@@ -21,10 +21,6 @@ import 'package:server_box/core/route.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/remote_desktop.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/remote_desktop.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
@@ -91,10 +87,6 @@ void main() {
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('server-box-rdp-');
     await openTestDb();
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
-    getIt.registerSingleton<RemoteDesktopStore>(RemoteDesktopStore());
     Stores.server.put(spi);
     Stores.remoteDesktop.put(
       const RemoteDesktopProfile(

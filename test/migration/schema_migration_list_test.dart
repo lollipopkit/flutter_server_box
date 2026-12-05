@@ -106,7 +106,6 @@ void main() {
   group('and the migrator itself', () {
     setUp(() async {
       await openTestDb();
-      getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
     });
 
     tearDown(() async {

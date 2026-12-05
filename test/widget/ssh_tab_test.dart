@@ -6,11 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
-import 'package:server_box/data/store/history.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/server_dist.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/setting/app_page.dart';
@@ -31,12 +26,7 @@ void main() {
     await openTestDb();
     // In memory: this tree writes as it builds, and a test has no
     // business leaving a database behind.
-    getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
     // The rail draws each server's distribution mark, which reads this.
-    getIt.registerSingleton<ServerDistStore>(ServerDistStore());
-    getIt.registerSingleton<ServerStore>(ServerStore());
-    getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
-    getIt.registerSingleton<HistoryStore>(HistoryStore('history_test'));
   });
 
   tearDown(() async {

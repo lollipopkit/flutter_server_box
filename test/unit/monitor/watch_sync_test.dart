@@ -6,8 +6,6 @@ import 'package:server_box/core/service/scoped_token.dart';
 import 'package:server_box/core/service/watch_sync.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/spi_fixture.dart';
@@ -389,8 +387,6 @@ void main() {
   group('per-server revoke/issue coordination', () {
     setUp(() async {
       await openTestDb();
-      getIt.registerSingleton<SettingStore>(SettingStore('setting_test'));
-      getIt.registerSingleton<ServerStore>(ServerStore());
     });
 
     tearDown(() async {

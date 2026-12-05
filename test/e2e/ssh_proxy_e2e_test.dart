@@ -20,10 +20,6 @@ import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
-import 'package:server_box/data/store/private_key.dart';
-import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/setting.dart';
-import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../helpers/rust_lib_helper.dart';
@@ -523,18 +519,6 @@ void main() {
 
     setUp(() async {
       await openTestDb();
-      if (!getIt.isRegistered<SettingStore>()) {
-        getIt.registerSingleton<SettingStore>(SettingStore());
-      }
-      if (!getIt.isRegistered<ServerStore>()) {
-        getIt.registerSingleton<ServerStore>(ServerStore());
-      }
-      if (!getIt.isRegistered<PrivateKeyStore>()) {
-        getIt.registerSingleton<PrivateKeyStore>(PrivateKeyStore());
-      }
-      if (!getIt.isRegistered<SshProxyStore>()) {
-        getIt.registerSingleton<SshProxyStore>(SshProxyStore());
-      }
       await Stores.setting.init();
       Stores.server.dropCache();
       Stores.key.dropCache();
