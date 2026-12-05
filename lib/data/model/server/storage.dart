@@ -12,6 +12,7 @@ export 'package:server_box/src/rust/api/storage.dart'
         PoolLayoutChoice,
         RaidLevelChoice,
         Refusal,
+        RefusalCode,
         SelfTest,
         SmartAttribute,
         StorageAction,

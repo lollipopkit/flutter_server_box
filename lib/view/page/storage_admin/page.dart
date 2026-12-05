@@ -12,6 +12,7 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/storage.dart';
 import 'package:server_box/data/model/server/sudo_error.dart';
 import 'package:server_box/data/model/server/system.dart';
+import 'package:server_box/data/provider/server/agent_poll.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/view/page/storage_admin/helpers.dart';
@@ -684,10 +685,10 @@ extension on _StoragePageState {
       _healthPoll = null;
       return;
     }
-    _healthPoll = Timer.periodic(
-      const Duration(seconds: 30),
-      (_) => _readHealth(quiet: true),
-    );
+    _healthPoll = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!isAppForeground()) return;
+      unawaited(_readHealth(quiet: true));
+    });
   }
 
   void _syncPoll() {
@@ -696,7 +697,12 @@ extension on _StoragePageState {
         (view.arrays.any((array) => array.sync_ != null) ||
             view.pools.any((pool) => pool.scanning));
     _poll?.cancel();
-    _poll = active ? Timer.periodic(const Duration(seconds: 3), (_) => _refresh()) : null;
+    _poll = active
+        ? Timer.periodic(const Duration(seconds: 3), (_) {
+            if (!isAppForeground()) return;
+            unawaited(_refresh());
+          })
+        : null;
   }
 
   Future<void> _readHealth({bool quiet = false}) async {
@@ -806,15 +812,14 @@ extension on _StoragePageState {
   void _showActionError(Exception error) {
     final message = switch (error) {
       StorageRefused(:final refusal) => switch (refusal.error) {
-        'inUse' => l10n.storageInUse(refusal.device ?? ''),
-        'busy' => l10n.storageBusy,
-        'systemMount' => l10n.storageSystemMount,
-        'notMounted' => l10n.storageNotMounted,
-        'mounted' => l10n.storageMountedInside,
-        'notRemovable' => l10n.storageNotRemovable,
-        'notGrowable' => l10n.storageNotGrowable,
-        'overlapping' => l10n.storageOverlapping,
-        final code => code,
+        RefusalCode.inUse => l10n.storageInUse(refusal.device ?? ''),
+        RefusalCode.systemMount => l10n.storageSystemMount,
+        RefusalCode.notMounted => l10n.storageNotMounted,
+        RefusalCode.mounted => l10n.storageMountedInside,
+        RefusalCode.notFound => l10n.storageInvalidDevice,
+        RefusalCode.notRemovable => l10n.storageNotRemovable,
+        RefusalCode.notGrowable => l10n.storageNotGrowable,
+        RefusalCode.overlapping => l10n.storageOverlapping,
       },
       StorageInvalid(:final error) => switch (error) {
         StorageError.invalidDevice => l10n.storageInvalidDevice,

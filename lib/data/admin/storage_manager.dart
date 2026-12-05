@@ -28,7 +28,7 @@ final class StorageRefused extends StorageFailure {
   final Refusal refusal;
 
   @override
-  String toString() => refusal.error;
+  String toString() => refusal.error.name;
 }
 
 /// lsblk answered nothing the view could be read from.
