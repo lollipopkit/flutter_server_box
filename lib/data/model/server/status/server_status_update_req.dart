@@ -268,6 +268,13 @@ SingleCpuCore _core(ffi.CpuCore c) => SingleCpuCore(
 );
 
 void _applyCpu(ServerStatus ss, ffi.StatusReport status, SystemType system) {
+  // The frequency is a reading of its own: it comes from the CPU brand
+  // command, not from the delta below. A poll whose `cpu` lines did not parse
+  // still carries it, and returning first dropped it for that poll.
+  if (status.cpuFreqMhz case final mhz? when mhz.isFinite && mhz > 0) {
+    ss.cpuFreqMhz = mhz;
+  }
+
   var cores = status.cpu.map(_core).toList();
   if (cores.isEmpty) return;
 
@@ -295,9 +302,12 @@ void _applyCpu(ServerStatus ss, ffi.StatusReport status, SystemType system) {
       ss.cpu.brand[name] = count;
     }
   }
-  if (status.cpuFreqMhz case final mhz? when mhz.isFinite && mhz > 0) {
-    ss.cpuFreqMhz = mhz;
-  }
+  // The process table stays behind the guard, unlike the frequency: a figure
+  // is the difference between two samples, and a sample carrying no CPU ticks
+  // must not become the one the next poll measures against — it would make
+  // that poll divide one interval's ticks by the whole boot's and report
+  // every process at ~0%. The rows a platform precomputes ride with it: a
+  // platform sends one or the other, never both.
   if (status.procSample case final cur?) {
     // A figure is the difference between two polls: the first only records.
     if (ss.procSample case final prev?) {
