@@ -116,7 +116,7 @@ void main() {
     // otherwise silently become the subject.
     expect(find.text('coretemp'), findsOneWidget);
     final card = find.ancestor(
-      of: find.text(libL10n.sensors),
+      of: find.text('Thermal & Fan Sensors'),
       matching: find.byType(CardX),
     );
 
