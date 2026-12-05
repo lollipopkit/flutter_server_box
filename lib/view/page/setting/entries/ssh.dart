@@ -7,9 +7,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
+import 'package:server_box/data/model/terminal/palette.dart';
 import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/res/setting_range.dart';
 import 'package:server_box/data/res/terminal.dart';
+import 'package:server_box/data/res/terminal_palettes.dart';
 import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/page/setting/helpers.dart';
 import 'package:server_box/view/page/setting/tiles.dart';
@@ -37,6 +39,8 @@ extension SshSettingEntries on AppSettingsHost {
       ]),
       SettingsGroup(libL10n.theme, [
         _buildTermTheme(),
+        ..._buildTermPaletteRows(),
+        _buildTermFollowAppBg(),
         _buildFont(),
         _buildTermFontSize(),
         _buildTermLineHeight(),
@@ -285,8 +289,158 @@ extension SshSettingEntries on AppSettingsHost {
           );
           if (selected != null) {
             setting.termTheme.put(selected);
+            setStateSafe(() {});
           }
         },
+      ),
+    );
+  }
+
+  SettingsRow _buildTermFollowAppBg() {
+    final label = l10n.termFollowAppBg;
+    return SettingsRow(
+      label,
+      () => ListTile(
+        leading: const Icon(Icons.layers_outlined),
+        title: TipText(label, l10n.termFollowAppBgTip),
+        trailing: StoreSwitch(prop: setting.termFollowAppBg),
+      ),
+      keywords: l10n.termFollowAppBgTip,
+    );
+  }
+
+  List<SettingsRow> _buildTermPaletteRows() {
+    final lightRow = _buildTermPaletteRow(
+      label: l10n.termPaletteLight,
+      isDark: false,
+      icon: Icons.light_mode_outlined,
+    );
+    final darkRow = _buildTermPaletteRow(
+      label: l10n.termPaletteDark,
+      isDark: true,
+      icon: Icons.dark_mode_outlined,
+    );
+    return switch (setting.termTheme.fetch()) {
+      TerminalThemeMode.followApp => [lightRow, darkRow],
+      TerminalThemeMode.light => [lightRow],
+      TerminalThemeMode.dark => [darkRow],
+    };
+  }
+
+  SettingsRow _buildTermPaletteRow({
+    required String label,
+    required bool isDark,
+    required IconData icon,
+  }) {
+    final idProp = TerminalPalettes.idPropOf(setting, isDark: isDark);
+    return SettingsRow(
+      label,
+      () => ListTile(
+        leading: Icon(icon),
+        title: TipText(label, l10n.termPaletteTip),
+        trailing: ValBuilder(
+          listenable: idProp.listenable(),
+          builder: (_) {
+            final palette = TerminalPalettes.resolve(setting, isDark: isDark);
+            return ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 130),
+              child: Text(
+                palette.name,
+                style: UIs.text15,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+              ),
+            );
+          },
+        ),
+        onTap: () => _openTermPaletteSheet(title: label, isDark: isDark),
+      ),
+      keywords: '${l10n.termPalette} ${l10n.termPaletteTip}',
+    );
+  }
+
+  Future<void> _openTermPaletteSheet({
+    required String title,
+    required bool isDark,
+  }) async {
+    final idProp = TerminalPalettes.idPropOf(setting, isDark: isDark);
+    final current = TerminalPalettes.resolve(setting, isDark: isDark).id;
+    await context.showSheet(
+      title: title,
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final palette in TerminalPalettes.builtin)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: _termPaletteSwatches(palette, isDark: isDark),
+                title: Text(
+                  palette.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: current == palette.id ? const Icon(Icons.check) : null,
+                onTap: () {
+                  idProp.put(palette.id);
+                  if (mounted) context.popSheet();
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _termPaletteSwatches(
+    TerminalPalette palette, {
+    required bool isDark,
+  }) {
+    final theme = palette.half(isDark: isDark);
+    final colors = [
+      theme.red,
+      theme.green,
+      theme.yellow,
+      theme.blue,
+      theme.magenta,
+      theme.cyan,
+    ];
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+      decoration: BoxDecoration(
+        color: theme.background,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: Theme.of(context).colorScheme.outlineVariant,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Aa',
+            style: TextStyle(
+              color: theme.foreground,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              height: 1.0,
+            ),
+          ),
+          const SizedBox(width: 5),
+          for (final color in colors)
+            Container(
+              width: 6,
+              height: 12,
+              margin: const EdgeInsets.only(left: 1.5),
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(1.5),
+              ),
+            ),
+        ],
       ),
     );
   }

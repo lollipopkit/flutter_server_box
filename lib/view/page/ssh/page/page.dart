@@ -62,6 +62,7 @@ import 'package:server_box/view/page/ssh/widget/tmux_window_bar.dart';
 import 'package:server_box/view/page/ssh/widget/virtual_key_semantics.dart';
 import 'package:server_box/view/page/storage/args.dart';
 import 'package:server_box/view/page/storage/server_file.dart';
+import 'package:server_box/view/widget/terminal_look_scope.dart';
 import 'package:xterm/core.dart';
 import 'package:xterm/ui.dart' hide TerminalThemes;
 
@@ -205,7 +206,6 @@ class SSHPageState extends ConsumerState<SSHPage>
 
   late MediaQueryData _media;
   late TerminalStyle _terminalStyle;
-  late TerminalTheme _terminalTheme;
   double _virtKeysHeight = 0;
 
   /// How many rows of keys to show at once, 0 for all of them. The rest go on
@@ -259,7 +259,6 @@ class SSHPageState extends ConsumerState<SSHPage>
     setState(() {});
   }
 
-  bool _isDark = false;
   Timer? _virtKeyLongPressTimer;
 
   ShellBackend? get _backend => _sess.backend;
@@ -561,10 +560,7 @@ class SSHPageState extends ConsumerState<SSHPage>
     super.didChangeDependencies();
     _initStoredCfg();
     _syncAnnouncer();
-    _isDark = TerminalLook.isDark(context);
     _media = context.mediaQuery;
-
-    _terminalTheme = TerminalLook.themeOf(context);
 
     // Because the virtual keyboard only displayed on mobile devices
     _updateVirtKeysHeight();
@@ -584,51 +580,61 @@ class SSHPageState extends ConsumerState<SSHPage>
     );
     if (floating) return _buildFloatedAway();
 
-    final bgFile = _bgFileFor(Stores.setting.sshBgImage.fetch());
-    final hasBg = bgFile != null;
+    return TerminalLookScope(
+      builder: (context, look) {
+        final bgFile = _bgFileFor(Stores.setting.sshBgImage.fetch());
+        final hasBg = bgFile != null;
 
-    Widget child = PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        _handleEscKeyOrBackButton();
+        Widget child = PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            _handleEscKeyOrBackButton();
+          },
+          child: Scaffold(
+            // One background for the whole page. Transparent over a picture,
+            // and otherwise the resolved terminal background (palette or app
+            // scaffold, letting an app wallpaper/gradient show through when
+            // `termFollowAppBg` is on) — which both the terminal and virtual
+            // keys are drawn on, since [TerminalView] is given
+            // `backgroundOpacity: 0`.
+            backgroundColor: hasBg ? Colors.transparent : look.background,
+            appBar: widget.args.notFromTab
+                ? CustomAppBar(
+                    leading: BackButton(onPressed: context.pop),
+                    title: Text(widget.args.source.label),
+                    centerTitle: false,
+                    backgroundColor: Colors.transparent,
+                    actions: _buildAppBarActions(),
+                  )
+                : null,
+            body: _buildBody(look, hasBg),
+            bottomNavigationBar: isDesktop ? null : _buildBottom(look),
+          ),
+        );
+
+        // Behind the `Scaffold` and not inside the body: the virtual keys are a
+        // bar under it, and a picture that stops where the terminal does leaves
+        // them on a colour of their own.
+        if (hasBg) {
+          child = Stack(
+            fit: StackFit.expand,
+            children: [..._buildBackground(bgFile, look.opaqueBackground), child],
+          );
+        }
+
+        if (isIOS) {
+          child = AnnotatedRegion(
+            value: look.isDark
+                ? SystemUiOverlayStyle.light
+                : SystemUiOverlayStyle.dark,
+            child: child,
+          );
+        }
+
+        return child;
       },
-      child: Scaffold(
-        // One background for the whole page. Transparent over a picture, and
-        // otherwise the `Scaffold`'s own colour — which is what the terminal
-        // is drawn on either way, since [TerminalView] is given
-        // `backgroundOpacity: 0` and paints none of its own.
-        backgroundColor: hasBg ? Colors.transparent : null,
-        appBar: widget.args.notFromTab
-            ? CustomAppBar(
-                leading: BackButton(onPressed: context.pop),
-                title: Text(widget.args.source.label),
-                centerTitle: false,
-                actions: _buildAppBarActions(),
-              )
-            : null,
-        body: _buildBody(hasBg),
-        bottomNavigationBar: isDesktop ? null : _buildBottom(),
-      ),
     );
-
-    // Behind the `Scaffold` and not inside the body: the virtual keys are a bar
-    // under it, and a picture that stops where the terminal does leaves them on
-    // a colour of their own.
-    if (hasBg) {
-      child = Stack(
-        fit: StackFit.expand,
-        children: [..._buildBackground(bgFile), child],
-      );
-    }
-
-    if (isIOS) {
-      child = AnnotatedRegion(
-        value: _isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-        child: child,
-      );
-    }
-    return child;
   }
 
   /// Back to the bottom, where the view follows what arrives.
@@ -683,7 +689,7 @@ class SSHPageState extends ConsumerState<SSHPage>
   ///
   /// Only called when there is one — see [build], which is also where it is
   /// put in the tree.
-  List<Widget> _buildBackground(File file) {
+  List<Widget> _buildBackground(File file, Color tint) {
     final opacity = Stores.setting.sshBgOpacity.fetch();
     final blur = Stores.setting.sshBlurRadius.fetch();
     return [
@@ -703,7 +709,7 @@ class SSHPageState extends ConsumerState<SSHPage>
         ),
       Positioned.fill(
         child: ColoredBox(
-          color: _terminalTheme.background.withValues(alpha: opacity),
+          color: tint.withValues(alpha: opacity),
         ),
       ),
     ];
@@ -745,11 +751,11 @@ class SSHPageState extends ConsumerState<SSHPage>
   String? _bgPath;
   File? _bgFile;
 
-  Widget _buildBody(bool hasBg) {
+  Widget _buildBody(TerminalLookData look, bool hasBg) {
     final letterCache = Stores.setting.letterCache.fetch();
     final theme = hasBg
-        ? _terminalTheme.copyWith(background: Colors.transparent)
-        : _terminalTheme;
+        ? look.theme.copyWith(background: Colors.transparent)
+        : look.theme;
     final terminal = SizedBox(
       height: double.infinity,
       child: Padding(
@@ -771,7 +777,7 @@ class SSHPageState extends ConsumerState<SSHPage>
           theme: theme,
           deleteDetection: isMobile,
           autofocus: false,
-          keyboardAppearance: _isDark ? Brightness.dark : Brightness.light,
+          keyboardAppearance: look.brightness,
           showToolbar: true,
           viewOffset: Offset(
             2 * _horizonPadding,
@@ -884,7 +890,7 @@ class SSHPageState extends ConsumerState<SSHPage>
     );
   }
 
-  Widget _buildBottom() {
+  Widget _buildBottom(TerminalLookData look) {
     if (_virtKeysHeight == 0) {
       return const SizedBox.shrink();
     }
@@ -914,7 +920,12 @@ class SSHPageState extends ConsumerState<SSHPage>
                 // Keep physical and virtual keyboard state in one notifier.
                 _terminal.inputHandler = virtKeyNotifier;
 
-                return _buildVirtualKey(virtKeyState, virtKeyNotifier);
+                return _buildVirtualKey(
+                  context,
+                  virtKeyState,
+                  virtKeyNotifier,
+                  isDark: look.isDark,
+                );
               },
             ),
           ),
@@ -1056,9 +1067,11 @@ class SSHPageState extends ConsumerState<SSHPage>
   }
 
   Widget _buildVirtualKey(
+    BuildContext context,
     VirtKeyState virtKeyState,
-    VirtualKeyboard virtKeyNotifier,
-  ) {
+    VirtualKeyboard virtKeyNotifier, {
+    required bool isDark,
+  }) {
     final count = _virtKeysList.firstOrNull?.length ?? 0;
     if (count == 0) return UIs.placeholder;
     final pages = _virtKeyPages;
@@ -1079,6 +1092,7 @@ class SSHPageState extends ConsumerState<SSHPage>
                       virtKeyWidth,
                       virtKeyState,
                       virtKeyNotifier,
+                      isDark: isDark,
                     ),
                 ],
               ),
@@ -1099,7 +1113,7 @@ class SSHPageState extends ConsumerState<SSHPage>
                 children: [for (final page in pages) pageOf(page)],
               ),
             ),
-            _buildVirtKeyDots(pages.length),
+            _buildVirtKeyDots(context, pages.length),
           ],
         );
       },
@@ -1110,8 +1124,9 @@ class SSHPageState extends ConsumerState<SSHPage>
     VirtualKey item,
     double virtKeyWidth,
     VirtKeyState virtKeyState,
-    VirtualKeyboard virtKeyNotifier,
-  ) {
+    VirtualKeyboard virtKeyNotifier, {
+    required bool isDark,
+  }) {
     var selected = false;
     switch (item.key) {
       case TerminalKey.control:
@@ -1131,14 +1146,14 @@ class SSHPageState extends ConsumerState<SSHPage>
         ? Icon(
             item.icon,
             size: 17,
-            color: _isDark ? Colors.white : Colors.black,
+            color: isDark ? Colors.white : Colors.black,
           )
         : Text(
             item.text,
             style: TextStyle(
               color: selected
                   ? UIs.primaryColor
-                  : (_isDark ? Colors.white : Colors.black),
+                  : (isDark ? Colors.white : Colors.black),
               fontSize: 15,
             ),
           );
@@ -1194,7 +1209,7 @@ class SSHPageState extends ConsumerState<SSHPage>
   ///
   /// A row of keys says nothing about there being another row behind it, and
   /// the strip is too short to spend on anything wordier than this.
-  Widget _buildVirtKeyDots(int count) {
+  Widget _buildVirtKeyDots(BuildContext context, int count) {
     final scheme = Theme.of(context).colorScheme;
     return SizedBox(
       height: _kVirtKeyDotsHeight,

@@ -9,6 +9,8 @@ library;
 import 'package:fl_lib/fl_lib.dart' show Pfs;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/data/model/terminal/theme_mode.dart';
+import 'package:server_box/data/res/terminal_palettes.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/benchmark/log_view.dart';
 import 'package:xterm/xterm.dart';
@@ -216,4 +218,55 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byType(TerminalView), findsOneWidget);
   });
+
+  testWidgets(
+    'reacts live to palette/theme/background settings without app rebuild',
+    (tester) async {
+      const darkSurface = Color(0xFF1A1C20);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: Colors.blue,
+              brightness: Brightness.dark,
+            ).copyWith(surface: darkSurface),
+            scaffoldBackgroundColor: Colors.transparent,
+          ),
+          home: const Scaffold(body: BenchmarkLogView(log: 'hello\n')),
+        ),
+      );
+      await tester.pump();
+
+      Color bgOf() => tester
+          .widget<ColoredBox>(
+            find
+                .ancestor(
+                  of: find.byType(TerminalView),
+                  matching: find.byType(ColoredBox),
+                )
+                .first,
+          )
+          .color;
+
+      expect(bgOf(), TerminalPalettes.serverBox.dark.background);
+
+      // Change palette without pumping a new MaterialApp.
+      Stores.setting.termPaletteDarkId.put(TerminalPalettes.catppuccinId);
+      await tester.pump();
+      expect(bgOf(), TerminalPalettes.catppuccin.dark.background);
+
+      // Pin to light mode + solarized light.
+      Stores.setting.termTheme.put(TerminalThemeMode.light);
+      Stores.setting.termPaletteLightId.put(TerminalPalettes.solarizedId);
+      await tester.pump();
+      expect(bgOf(), TerminalPalettes.solarized.light.background);
+
+      // Follow app background when scaffoldBackgroundColor is transparent:
+      // must fall back to opaque colorScheme.surface.
+      Stores.setting.termTheme.put(TerminalThemeMode.followApp);
+      Stores.setting.termFollowAppBg.put(true);
+      await tester.pump();
+      expect(bgOf(), darkSurface);
+    },
+  );
 }

@@ -10,6 +10,7 @@ import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/provider/app/keybindings.dart';
 import 'package:server_box/data/res/setting_range.dart';
 import 'package:server_box/data/res/terminal.dart';
+import 'package:server_box/data/res/terminal_palettes.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 
@@ -76,6 +77,11 @@ Map<String, McpPreference> mcpPreferences(ProviderContainer container) {
   }, (v) => v is int && choices.contains(v) ? v : null);
   integer(s.maxRetryCount, List.generate(10, (i) => i));
   integer(s.serverStatusUpdateInterval, [0, for (int i = 2; i <= 10; i++) i]);
+  void string(StorePropDefault<String> prop, [List<String>? options]) => add(
+    prop,
+    {'type': 'string', 'enum': ?options},
+    (v) => v is String && (options == null || options.contains(v)) ? v : null,
+  );
   add(
     s.termTheme,
     {
@@ -85,6 +91,10 @@ Map<String, McpPreference> mcpPreferences(ProviderContainer container) {
     (v) => v is String ? TerminalThemeMode.fromStored(v) : null,
     encode: (m) => m.name,
   );
+  final paletteIds = [for (final p in TerminalPalettes.builtin) p.id];
+  string(s.termPaletteLightId, paletteIds);
+  string(s.termPaletteDarkId, paletteIds);
+  add(s.termFollowAppBg, {'type': 'boolean'}, (v) => v is bool ? v : null);
   for (final prop in [s.sshPageSortBy, s.remoteDesktopSortBy]) {
     add(
       prop,
@@ -123,11 +133,6 @@ Map<String, McpPreference> mcpPreferences(ProviderContainer container) {
         : null,
   );
 
-  void string(StorePropDefault<String> prop, [List<String>? options]) => add(
-    prop,
-    {'type': 'string', 'enum': ?options},
-    (v) => v is String && (options == null || options.contains(v)) ? v : null,
-  );
   string(s.locale, [
     '',
     ...AppLocalizations.supportedLocales.map((l) => l.code),
