@@ -86,8 +86,9 @@ void main() {
 
     for (final file in [plainFile, v4]) {
       final restored = await bakSync.fromFile(file.path);
-      expect(restored, isA<BackupV2>(), reason: file.path);
-      expect((restored as BackupV2).settings['timeOut'], 17, reason: file.path);
+      final payload = restored.payload;
+      expect(payload, isA<BackupV2>(), reason: file.path);
+      expect((payload as BackupV2).settings['timeOut'], 17, reason: file.path);
     }
   });
 }

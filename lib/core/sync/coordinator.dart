@@ -133,6 +133,11 @@ final class SyncStatusIdle extends SyncStatus {
 /// Coordinates destination enabling, manual sync, and aggregated status so UI
 /// code never mutates sync internals directly.
 abstract final class SyncCoordinator {
+  /// Last failure returned by [enableDestination] before rolling back shared
+  /// sync state, exposed for tests verifying error classification.
+  @visibleForTesting
+  static Object? lastEnableFailure;
+
   /// Whether any sync channel currently reports a password mismatch.
   static bool get hasPasswordMismatch =>
       SyncKeyring.passwordMismatch.value.isNotEmpty ||
@@ -160,6 +165,7 @@ abstract final class SyncCoordinator {
   /// written-tag verification (LK Cloud), and rollback of failure/keyring state
   /// if enabling does not succeed.
   static Future<SyncEnableResult> enableDestination(SyncDestination dest) async {
+    lastEnableFailure = null;
     if (dest == SyncDestination.off) return const SyncEnableOk();
 
     final prevFailure = bakSync.lastFailure.value;
@@ -211,17 +217,19 @@ abstract final class SyncCoordinator {
     }
   }
 
-  static SyncEnableResult _classify(Object error, [StackTrace? stackTrace]) =>
-      switch (error) {
-        SyncPasswordMismatch() ||
-        SyncKeyNotHere() ||
-        WrongPasswordException() ||
-        SyncPasswordMissing() ||
-        RemoteBackupPasswordMissing() => SyncEnablePasswordMismatch(error),
-        SchemaTooNewException() ||
-        SyncLogTooNew() => SyncEnableRemoteTooNew(error),
-        _ => SyncEnableFailed(error, stackTrace),
-      };
+  static SyncEnableResult _classify(Object error, [StackTrace? stackTrace]) {
+    lastEnableFailure = error;
+    return switch (error) {
+      SyncPasswordMismatch() ||
+      SyncKeyNotHere() ||
+      WrongPasswordException() ||
+      SyncPasswordMissing() ||
+      RemoteBackupPasswordMissing() => SyncEnablePasswordMismatch(error),
+      SchemaTooNewException() ||
+      SyncLogTooNew() => SyncEnableRemoteTooNew(error),
+      _ => SyncEnableFailed(error, stackTrace),
+    };
+  }
 
   /// Computes the current [SyncStatus] for [dest].
   static SyncStatus statusFor(SyncDestination dest, {bool running = false}) {
