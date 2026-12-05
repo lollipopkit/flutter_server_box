@@ -67,7 +67,7 @@ zeroize = "1.9"
 
 # Settings backups (`agent_backup`): age encryption, and WebDAV listings
 # read with the XML parser `sbm_parser` already uses.
-age = { version = "0.11", features = ["armor"] }
+age = { version = "0.13", features = ["armor"] }
 roxmltree = "0.21"
 # Agent mode's chat key, derived from the credentials key (`sealed::Sealer::derive_key`).
 blake3 = "1"
