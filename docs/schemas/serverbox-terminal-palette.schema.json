@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/docs/schemas/serverbox-terminal-palette.schema.json",
+  "title": "ServerBox terminal palette",
+  "description": "A terminal color palette used by ServerBox. Not a .fsbt theme package: those style the app, not the terminal.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "name", "dark", "light"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "format": "uri",
+      "description": "Optional JSON Schema reference."
+    },
+    "format": {
+      "const": "serverbox-terminal-palette",
+      "description": "Identifies this object as a ServerBox terminal palette file."
+    },
+    "version": {
+      "const": 1,
+      "description": "Format version. This schema describes version 1."
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+      "description": "Optional stable id. The app assigns one on import if this is missing or already used."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Display name shown in Settings."
+    },
+    "dark": { "$ref": "#/$defs/colors" },
+    "light": { "$ref": "#/$defs/colors" }
+  },
+  "$defs": {
+    "hexColor": {
+      "type": "string",
+      "pattern": "^#?(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$",
+      "description": "#RGB, #RRGGBB, or #AARRGGBB."
+    },
+    "colors": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "foreground",
+        "background",
+        "black",
+        "red",
+        "green",
+        "yellow",
+        "blue",
+        "magenta",
+        "cyan",
+        "white",
+        "brightBlack",
+        "brightRed",
+        "brightGreen",
+        "brightYellow",
+        "brightBlue",
+        "brightMagenta",
+        "brightCyan",
+        "brightWhite"
+      ],
+      "properties": {
+        "foreground": { "$ref": "#/$defs/hexColor" },
+        "background": { "$ref": "#/$defs/hexColor" },
+        "cursor": { "$ref": "#/$defs/hexColor" },
+        "selection": { "$ref": "#/$defs/hexColor" },
+        "black": { "$ref": "#/$defs/hexColor" },
+        "red": { "$ref": "#/$defs/hexColor" },
+        "green": { "$ref": "#/$defs/hexColor" },
+        "yellow": { "$ref": "#/$defs/hexColor" },
+        "blue": { "$ref": "#/$defs/hexColor" },
+        "magenta": { "$ref": "#/$defs/hexColor" },
+        "cyan": { "$ref": "#/$defs/hexColor" },
+        "white": { "$ref": "#/$defs/hexColor" },
+        "brightBlack": { "$ref": "#/$defs/hexColor" },
+        "brightRed": { "$ref": "#/$defs/hexColor" },
+        "brightGreen": { "$ref": "#/$defs/hexColor" },
+        "brightYellow": { "$ref": "#/$defs/hexColor" },
+        "brightBlue": { "$ref": "#/$defs/hexColor" },
+        "brightMagenta": { "$ref": "#/$defs/hexColor" },
+        "brightCyan": { "$ref": "#/$defs/hexColor" },
+        "brightWhite": { "$ref": "#/$defs/hexColor" }
+      }
+    }
+  }
+}

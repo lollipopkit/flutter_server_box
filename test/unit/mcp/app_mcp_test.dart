@@ -12,9 +12,11 @@ import 'package:server_box/data/model/server/monitor/monitor_http_credential.dar
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/terminal/palette_codec.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
+import 'package:server_box/data/res/terminal_palettes.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 
@@ -423,6 +425,31 @@ void main() {
         'value': 'nonexistent',
       }))['isError'],
       true,
+    );
+    // Custom palettes imported after MCP starts must be accepted dynamically.
+    final customRaw = TerminalPaletteCodec.toJson(TerminalPalettes.solarized)
+      ..['id'] = 'my-custom'
+      ..['name'] = 'My Custom';
+    Stores.setting.termPaletteCustom.put([customRaw]);
+    expect(
+      (await call('app_setting_set', {
+        'key': 'termPaletteDarkId',
+        'value': 'my-custom',
+      }))['isError'],
+      false,
+    );
+    expect(
+      ((await call('app_settings'))['structuredContent']
+          as Map)['termPaletteDarkId'],
+      'my-custom',
+    );
+    // Restore built-in dark palette for subsequent assertions.
+    expect(
+      (await call('app_setting_set', {
+        'key': 'termPaletteDarkId',
+        'value': 'catppuccin',
+      }))['isError'],
+      false,
     );
     expect(
       (await call('app_setting_set', {

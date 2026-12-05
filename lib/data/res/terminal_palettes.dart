@@ -1,8 +1,11 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/terminal/palette.dart';
+import 'package:server_box/data/model/terminal/palette_codec.dart';
 import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/store/setting.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:xterm/ui.dart' hide TerminalThemes;
 
 /// Built-in terminal palettes and resolution for the active light/dark slot.
@@ -17,6 +20,7 @@ abstract final class TerminalPalettes {
   static const serverBox = TerminalPalette(
     id: serverBoxId,
     name: 'ServerBox',
+    builtin: true,
     dark: TerminalThemes.dark,
     light: TerminalThemes.light,
   );
@@ -28,6 +32,7 @@ abstract final class TerminalPalettes {
   static const catppuccin = TerminalPalette(
     id: catppuccinId,
     name: 'Catppuccin',
+    builtin: true,
     dark: _catppuccinMocha,
     light: _catppuccinLatte,
   );
@@ -36,6 +41,7 @@ abstract final class TerminalPalettes {
   static const solarized = TerminalPalette(
     id: solarizedId,
     name: 'Solarized',
+    builtin: true,
     dark: _solarizedDark,
     light: _solarizedLight,
   );
@@ -46,13 +52,41 @@ abstract final class TerminalPalettes {
     solarized,
   ];
 
-  /// Fires whenever the active terminal theme mode, palette selection, or
-  /// background preference changes.
+  static const Set<String> builtinIds = {
+    serverBoxId,
+    catppuccinId,
+    solarizedId,
+  };
+
+  /// Maximum number of imported custom palettes kept in
+  /// [SettingStore.termPaletteCustom].
+  static const maxCustomPalettes = 32;
+
+  /// Maximum palette file size accepted by import (512 KiB).
+  static const maxImportBytes = 512 * 1024;
+
+  /// Built-in palettes followed by validated custom palettes (capped at
+  /// [maxCustomPalettes]).
+  static List<TerminalPalette> installedOf(SettingStore setting) => [
+    ...builtin,
+    ..._customOf(setting),
+  ];
+
+  static List<TerminalPalette> _customOf(SettingStore setting) =>
+      TerminalPaletteCodec.decodeStored(
+        setting.termPaletteCustom.fetch(),
+        reservedIds: builtinIds,
+        maxCount: maxCustomPalettes,
+      );
+
+  /// Fires whenever the active terminal theme mode, palette selection,
+  /// background preference, or imported palette list changes.
   static Listenable listenableOf(SettingStore setting) => Listenable.merge([
     setting.termTheme.listenable(),
     setting.termPaletteLightId.listenable(),
     setting.termPaletteDarkId.listenable(),
     setting.termFollowAppBg.listenable(),
+    setting.termPaletteCustom.listenable(),
   ]);
 
   /// The setting property holding the selected palette id for [isDark].
@@ -71,11 +105,87 @@ abstract final class TerminalPalettes {
     for (final palette in builtin) {
       if (palette.id == want) return palette;
     }
+    for (final palette in _customOf(setting)) {
+      if (palette.id == want) return palette;
+    }
     return serverBox;
   }
 
   static TerminalTheme themeOf(SettingStore setting, {required bool isDark}) =>
       resolve(setting, isDark: isDark).half(isDark: isDark);
+
+  /// Saves an imported [parsed] palette with a unique id and selects it, in
+  /// one transaction: a failed write leaves the list and both slots as they
+  /// were and throws.
+  /// - Throws a [FormatException] when [maxCustomPalettes] is already reached.
+  /// - Single-scheme imports update only the half matching their background
+  ///   luminance, leaving the other appearance mode unchanged.
+  /// - Paired imports update [targetIsDark], and also update the opposite slot
+  ///   when both slots previously shared the same palette.
+  static TerminalPalette installImported(
+    SettingStore setting,
+    TerminalPaletteParseResult parsed, {
+    required bool targetIsDark,
+  }) {
+    final existingCustom = _customOf(setting);
+    if (existingCustom.length >= maxCustomPalettes) {
+      throw FormatException(l10n.termPaletteLimitReached(maxCustomPalettes));
+    }
+
+    final lightId = setting.termPaletteLightId.fetch();
+    final darkId = setting.termPaletteDarkId.fetch();
+    // A selected id whose palette is missing (deleted, or not synced here yet)
+    // stays reserved: taking it would switch that slot to this import.
+    final taken = {
+      ...builtinIds,
+      for (final p in existingCustom) p.id,
+      lightId,
+      darkId,
+    };
+    final preferredId = parsed.palette.id;
+    final id = TerminalPaletteCodec.isValidId(preferredId) &&
+            !taken.contains(preferredId)
+        ? preferredId
+        : TerminalPaletteCodec.uniqueId(
+            preferredId.isNotEmpty ? preferredId : parsed.palette.name,
+            taken,
+          );
+    final palette = parsed.palette.copyWith(id: id, builtin: false);
+
+    SqliteStore.transact(() {
+      setting.termPaletteCustom.putSync([
+        for (final p in existingCustom) TerminalPaletteCodec.toJson(p),
+        TerminalPaletteCodec.toJson(palette),
+      ]);
+      if (parsed.filledOppositeHalf && parsed.filledHalfIsDark != null) {
+        idPropOf(setting, isDark: parsed.filledHalfIsDark!).putSync(id);
+      } else {
+        idPropOf(setting, isDark: targetIsDark).putSync(id);
+        if (lightId == darkId) {
+          idPropOf(setting, isDark: !targetIsDark).putSync(id);
+        }
+      }
+    });
+    return palette;
+  }
+
+  /// Removes a custom [palette] and resets any light/dark slot using it back
+  /// to [serverBoxId], in one transaction: a failed write changes nothing and
+  /// throws.
+  static void removeCustom(SettingStore setting, TerminalPalette palette) {
+    if (palette.builtin) return;
+    final custom = [
+      for (final p in _customOf(setting))
+        if (p.id != palette.id) TerminalPaletteCodec.toJson(p),
+    ];
+    SqliteStore.transact(() {
+      setting.termPaletteCustom.putSync(custom);
+      for (final isDark in const [false, true]) {
+        final slot = idPropOf(setting, isDark: isDark);
+        if (slot.fetch() == palette.id) slot.putSync(serverBoxId);
+      }
+    });
+  }
 }
 
 const _catppuccinMocha = TerminalTheme(

@@ -7094,9 +7094,69 @@
   "@termPaletteDark": {
     "description": "Setting: the color palette used by the SSH terminal in dark appearance."
   },
-  "termPaletteTip": "Terminal text, background, and 16 ANSI colors. Theme packages (.fsbt) do not change terminal colors.",
+  "termPaletteTip": "Import Windows Terminal, iTerm2, or ServerBox JSON palettes. Theme packages (.fsbt) do not change terminal colors.",
   "@termPaletteTip": {
     "description": "Explains the terminal palette setting."
+  },
+  "termPaletteFileTooLarge": "Palette file is too large.",
+  "@termPaletteFileTooLarge": {
+    "description": "Error shown when an imported terminal palette file exceeds the size limit."
+  },
+  "termPaletteLimitReached": "Maximum number of imported palettes ({max}) reached. Delete an existing custom palette first.",
+  "@termPaletteLimitReached": {
+    "description": "Error shown when importing a terminal palette past the stored limit.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "termPaletteEmptyFile": "The palette file is empty.",
+  "@termPaletteEmptyFile": {
+    "description": "Error shown when an imported terminal palette file is empty."
+  },
+  "termPaletteBinaryUnsupported": "This file is not UTF-8 text. Binary .itermcolors files are not supported; export as XML .itermcolors or JSON.",
+  "@termPaletteBinaryUnsupported": {
+    "description": "Error shown when an imported terminal palette file cannot be decoded as UTF-8 text, such as a binary plist .itermcolors file."
+  },
+  "termPaletteUnsupportedFormat": "Not a ServerBox terminal palette, Windows Terminal scheme, or iTerm2 color file.",
+  "@termPaletteUnsupportedFormat": {
+    "description": "Error shown when an imported terminal palette file does not match any supported format."
+  },
+  "termPaletteUnsupportedVersion": "Unsupported palette version ({version}).",
+  "@termPaletteUnsupportedVersion": {
+    "description": "Error shown when a ServerBox terminal palette file has an invalid or unsupported version.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "termPaletteMissingLightDark": "A ServerBox palette must have dark and light color maps.",
+  "@termPaletteMissingLightDark": {
+    "description": "Error shown when a ServerBox terminal palette file lacks its dark or light color map."
+  },
+  "termPaletteNoWtSchemes": "No valid Windows Terminal schemes found in this file.",
+  "@termPaletteNoWtSchemes": {
+    "description": "Error shown when a Windows Terminal file has no readable color schemes."
+  },
+  "termPaletteInvalidColor": "Missing or invalid color \"{key}\".",
+  "@termPaletteInvalidColor": {
+    "description": "Error shown when a required color entry in a palette file is missing or malformed.",
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "termPaletteUnsupportedColorSpace": "Unsupported iTerm2 color space \"{space}\". Only sRGB and Calibrated are supported.",
+  "@termPaletteUnsupportedColorSpace": {
+    "description": "Error shown when an iTerm2 palette uses an unsupported color space such as P3.",
+    "placeholders": {
+      "space": {
+        "type": "String"
+      }
+    }
   },
   "termFollowAppBg": "Follow app theme background",
   "@termFollowAppBg": {

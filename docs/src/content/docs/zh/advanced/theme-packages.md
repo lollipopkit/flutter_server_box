@@ -8,6 +8,8 @@ Server Box 内置 Default 和 AMOLED 两款主题，也支持从主题商店或�
 **设置 → 外观**。Monitor 面板使用同样的主题包，见
 [在 Monitor 面板中使用](#在-monitor-面板中使用)。
 
+主题包不会改 SSH 终端的颜色。终端配色使用单独的[终端调色板](/docs/zh/advanced/terminal-palettes/)。
+
 ## 选择主题
 
 打开 **主题预设**，即可选择内置主题、已安装的主题或 **自定义**。在列表中移动焦点

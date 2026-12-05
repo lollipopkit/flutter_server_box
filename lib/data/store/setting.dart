@@ -742,6 +742,15 @@ class SettingStore extends SqliteStore with ThemeSettings {
   /// own background color.
   late final termFollowAppBg = propertyDefault('termFollowAppBg', false);
 
+  /// Imported terminal palettes, stored as ServerBox palette JSON objects.
+  ///
+  /// Theme packages (`.fsbt`) do not carry or change these: they style the
+  /// app, not the terminal's ANSI colors.
+  late final termPaletteCustom = propertyDefault<List<Map<String, Object?>>>(
+    'termPaletteCustom',
+    const [],
+    fromObj: _mapList,
+  );
   late final lastVer = propertyDefault('lastVer', 0);
 
   /// Layout version of this device's local storage — see [SchemaVersion].
