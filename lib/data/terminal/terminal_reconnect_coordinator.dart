@@ -330,14 +330,21 @@ final class TerminalReconnectCoordinator {
 
     final alive = await answers(backend);
     if (_disposed) return;
-    // Ended or cancelled during the ping: nothing has been torn down yet, and
-    // a cancelled one goes back to watching the link it kept.
+    // Ended or cancelled during the ping: nothing has been torn down yet. A
+    // cancelled one reports what the ping found and goes back to watching the
+    // link, whose next answer restores it.
     if (_reconnectAborted) {
-      _phase = ReconnectPhase.idle;
-      if (!_endRequested) {
-        _emit(const ReconnectStatusChanged(TermSessionStatus.connected));
-        startHealthTimer();
+      if (_endRequested) {
+        _phase = ReconnectPhase.idle;
+        return;
       }
+      _phase = alive ? ReconnectPhase.idle : ReconnectPhase.disconnected;
+      _emit(
+        ReconnectStatusChanged(
+          alive ? TermSessionStatus.connected : TermSessionStatus.disconnected,
+        ),
+      );
+      startHealthTimer();
       return;
     }
     final restored = await _tryReconnect(

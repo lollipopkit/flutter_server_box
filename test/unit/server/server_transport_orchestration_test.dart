@@ -366,16 +366,23 @@ void main() {
       container.read(serversProvider);
 
       final notifier = container.read(serverProvider(spi.id).notifier);
-      // Written before any poll, for the platform not yet detected.
+      // Written before any poll, which has not yet detected the platform.
       await notifier.ensureScriptExec();
       expect(client.installCount, 1);
       expect(container.read(serverProvider(spi.id)).status.system, isNot(SystemType.bsd));
 
       await notifier.refresh();
-
       expect(container.read(serverProvider(spi.id)).status.system, SystemType.bsd);
-      expect(client.installCount, 2, reason: 'rewritten for the detected platform');
+      expect(client.installCount, 1, reason: 'already written for the override');
+
+      // An override edited on the open connection is written and detected again.
+      final linux = spi.copyWith(customSystemType: SystemType.linux);
+      Stores.server.put(linux);
+      notifier.updateSpi(linux);
+      await pumpEventQueue();
+      expect(client.installCount, 2);
       await notifier.refresh();
+      expect(container.read(serverProvider(spi.id)).status.system, SystemType.linux);
       expect(client.installCount, 2);
     });
 

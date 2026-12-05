@@ -356,6 +356,42 @@ void _abortTests(ServerSource source) {
       session.dispose();
     });
 
+    test('a reconnect cancelled during a failing ping reports the link down', () async {
+      final backend = _FakeBackend()..pingGate = Completer<void>();
+      final session = _TestTerminalSession(source: source, backend: backend);
+      session.bindForeground(_FakeShell());
+      final events = <TerminalReconnectEvent>[];
+      final coordinator = TerminalReconnectCoordinator(
+        session: session,
+        isAdopted: false,
+        connectBackend: () async => backend,
+        reattachTmux: (_, {required isCurrent}) async => TmuxReattachResult.missing,
+        canReconnect: () => true,
+        isOpeningTerminal: () => false,
+        isInitialConnectionReady: () => true,
+        isMoshFallbackAvailable: () => false,
+        confirmUserReconnect: () async => true,
+        onEvent: events.add,
+      );
+
+      final reconnect = coordinator.reconnectUser();
+      await Future<void>.delayed(Duration.zero);
+      coordinator.cancelReconnect();
+      backend.isClosed = true;
+      backend.pingGate!.complete();
+      await reconnect;
+
+      expect(coordinator.phase, ReconnectPhase.disconnected);
+      expect(
+        events.whereType<ReconnectStatusChanged>().last.status,
+        TermSessionStatus.disconnected,
+      );
+      expect(coordinator.isHealthTimerActive, isTrue);
+
+      coordinator.dispose();
+      session.dispose();
+    });
+
     test('an aborted reattach leaves a client the session took since', () async {
       final backend = _FakeBackend();
       final session = _TestTerminalSession(source: source, backend: backend);

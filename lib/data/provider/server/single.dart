@@ -435,6 +435,8 @@ class ServerNotifier extends _$ServerNotifier
         !listEquals(spi.disabledCmdTypes, old.disabledCmdTypes);
 
     if (rewrite) _forgetInstalledScript(extended: true);
+    // An override, or one taken away, is a different answer to detection.
+    if (spi.customSystemType != old.customSystemType) _systemDetected = false;
 
     if (!reconnect) {
       state = state.copyWith(spi: spi);
@@ -757,7 +759,7 @@ class ServerNotifier extends _$ServerNotifier
     }
     if (_scriptWritten) return exec;
 
-    final system = state.status.system;
+    final system = origSpi.customSystemType ?? state.status.system;
     final result = await exec.run(
       ShellFuncManager.installPayload(
         ShellFuncManager.allScript(
