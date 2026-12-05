@@ -41,6 +41,7 @@ final class TerminalTmuxState extends ChangeNotifier {
   void attach(TmuxControlClient client) {
     if (_disposed) return;
     if (identical(_client, client)) return;
+    _client?.onClosed = null;
     _cancelSnapshotSubscription();
     _client = client;
     client.onClosed = (cleanExit) {
@@ -57,6 +58,7 @@ final class TerminalTmuxState extends ChangeNotifier {
   /// Drops the client reference without clearing restore state or disposing it.
   void detach() {
     if (_disposed || _client == null) return;
+    _client?.onClosed = null;
     _cancelSnapshotSubscription();
     _client = null;
     notifyListeners();
@@ -71,6 +73,7 @@ final class TerminalTmuxState extends ChangeNotifier {
         _currentWindowIndex != null ||
         _restorableSessionName != null ||
         _restorableWindowIndex != null;
+    _client?.onClosed = null;
     _cancelSnapshotSubscription();
     _client = null;
     _currentSessionName = null;
@@ -105,19 +108,32 @@ final class TerminalTmuxState extends ChangeNotifier {
         : '$label · ${shown.index}:${shown.displayName}';
   }
 
+  Future<void>? _disposeFuture;
+
   /// Disposes the owned client and cancels subscriptions. Only called when
   /// the owning [TerminalSession] is disposed.
-  Future<void> disposeClient() async {
-    if (_disposed) return;
+  Future<void> disposeClient() {
+    final existing = _disposeFuture;
+    if (existing != null) return existing;
     _disposed = true;
     onClientClosed = null;
     final sub = _snapshotSubscription;
     _snapshotSubscription = null;
     final client = _client;
     _client = null;
-    await sub?.cancel();
-    await client?.dispose();
+    client?.onClosed = null;
     super.dispose();
+    final future = () async {
+      await sub?.cancel();
+      await client?.dispose();
+    }();
+    _disposeFuture = future;
+    return future;
+  }
+
+  @override
+  void dispose() {
+    unawaited(disposeClient());
   }
 
   void _cancelSnapshotSubscription() {

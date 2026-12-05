@@ -9,6 +9,7 @@ import 'package:server_box/data/terminal/session_manager.dart';
 import 'package:server_box/data/terminal/terminal_reconnect_coordinator.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
+import 'package:server_box/data/terminal/tmux/tmux_export.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -200,6 +201,84 @@ void main() {
       wrapped.dispose();
       session.dispose();
     });
+
+    test(
+      'failed reconnect of a tmux session detaches the disposed client while keeping restore metadata',
+      () async {
+        final backend = _FakeBackend();
+        final session = _TestTerminalSession(source: source, backend: backend);
+        final rawShell = _FakeShell();
+        final client = TmuxControlClient(rawShell);
+        final tmuxShell = TmuxControlShellSession(client, rawShell);
+        session.tmux.attach(client);
+        session.tmux.saveState(sessionName: 'dev', windowIndex: 1);
+        session.bindForeground(tmuxShell);
+
+        final coordinator = TerminalReconnectCoordinator(
+          session: session,
+          isAdopted: false,
+          connectBackend: () async => throw StateError('offline'),
+          reattachTmux: (name) async => false,
+          canReconnect: () => true,
+          isOpeningTerminal: () => false,
+          isInitialConnectionReady: () => true,
+          isMoshFallbackAvailable: () => false,
+          confirmUserReconnect: () async => true,
+          onEvent: (_) {},
+          maxReconnectAttempts: 1,
+          reconnectBaseInterval: const Duration(milliseconds: 1),
+        );
+
+        await coordinator.reconnectUser();
+
+        expect(coordinator.phase, ReconnectPhase.disconnected);
+        expect(session.tmux.client, isNull);
+        expect(session.tmux.currentSessionName, 'dev');
+        expect(session.tmux.restoreState.sessionName, 'dev');
+
+        coordinator.dispose();
+        session.dispose();
+      },
+    );
+
+    test(
+      'reconnectUser ignores re-entrant calls while confirmUserReconnect is pending',
+      () async {
+        final backend = _FakeBackend();
+        final session = _TestTerminalSession(source: source, backend: backend);
+        final confirmGate = Completer<bool>();
+        var confirmCalls = 0;
+
+        final coordinator = TerminalReconnectCoordinator(
+          session: session,
+          isAdopted: false,
+          connectBackend: () async => _FakeBackend(),
+          reattachTmux: (_) async => false,
+          canReconnect: () => true,
+          isOpeningTerminal: () => false,
+          isInitialConnectionReady: () => true,
+          isMoshFallbackAvailable: () => false,
+          confirmUserReconnect: () {
+            confirmCalls++;
+            return confirmGate.future;
+          },
+          onEvent: (_) {},
+          maxReconnectAttempts: 1,
+          reconnectBaseInterval: const Duration(milliseconds: 1),
+        );
+
+        final first = coordinator.reconnectUser();
+        final second = coordinator.reconnectUser();
+        expect(confirmCalls, 1);
+
+        confirmGate.complete(false);
+        await Future.wait([first, second]);
+        expect(coordinator.phase, ReconnectPhase.idle);
+
+        coordinator.dispose();
+        session.dispose();
+      },
+    );
   });
 }
 

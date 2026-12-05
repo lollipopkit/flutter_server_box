@@ -730,6 +730,9 @@ class TerminalSession {
   /// still answers keeps serving the poller and other tabs (#1782).
   void dropBackend({required bool alive, ShellSession? unbound}) {
     for (final shell in [_foreground, unbound]) {
+      if (shell is TmuxControlShellSession && identical(tmux.client, shell.client)) {
+        tmux.detach();
+      }
       try {
         shell?.close();
       } catch (e, st) {

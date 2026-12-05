@@ -123,6 +123,7 @@ final class TerminalReconnectCoordinator {
   ReconnectPhase _phase = ReconnectPhase.idle;
   bool _reconnectCancelled = false;
   bool _endRequested = false;
+  bool _confirmingUserReconnect = false;
   bool _disposed = false;
 
   ReconnectPhase get phase => _phase;
@@ -280,7 +281,7 @@ final class TerminalReconnectCoordinator {
   /// Manual reconnect requested by the user.
   Future<void> reconnectUser() async {
     if (_disposed || !canReconnect()) return;
-    if (isBusy || isOpeningTerminal()) return;
+    if (isBusy || _confirmingUserReconnect || isOpeningTerminal()) return;
     _endRequested = false;
 
     if (!isInitialConnectionReady()) {
@@ -292,7 +293,13 @@ final class TerminalReconnectCoordinator {
     final backend = session.backend;
     final tmux = session.tmux.currentSessionName;
     if (tmux == null || tmux.isEmpty) {
-      final confirmed = await confirmUserReconnect();
+      final bool confirmed;
+      _confirmingUserReconnect = true;
+      try {
+        confirmed = await confirmUserReconnect();
+      } finally {
+        _confirmingUserReconnect = false;
+      }
       if (!confirmed || _disposed) return;
       if (isBusy ||
           isOpeningTerminal() ||
