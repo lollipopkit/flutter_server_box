@@ -109,6 +109,8 @@ _FakeScp _source(String contents, {String name = 'hosts', String mode = '0644'})
   return remote;
 }
 
+/// Never reached: the write under test is still spooling its input when the
+/// backend is closed, which is before any channel is asked for.
 final class _UnusedClient implements SSHClient {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -463,8 +465,6 @@ void main() {
     });
   });
 
-  // Never reached: the write under test is still spooling its input when the
-  // backend is closed, which is before any channel is asked for.
   group('close', () {
     test('close ends an unsized write that is still spooling', () async {
       final cancelled = Completer<void>();

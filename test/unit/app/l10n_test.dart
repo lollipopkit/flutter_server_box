@@ -17,8 +17,9 @@ void main() {
     expect(unsupported, isEmpty);
   });
 
+  // The translation itself is what is checked, so its text is written out.
   group('French', () {
-    test('French process count uses the singular only for one', () {
+    test('process count uses the singular only for one', () {
       final l10n = AppLocalizationsFr();
 
       expect(l10n.processCount(0), '0 processus');
