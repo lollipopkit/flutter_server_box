@@ -3976,8 +3976,8 @@ class DetailPveGuestsTable extends StatelessWidget {
     };
 
     String memText(VirtGuest g, VirtStats? st) {
-      final used = st?.memUsed;
-      final total = st?.memTotal ?? g.memBytes;
+      final used = st?.memUsedBytes;
+      final total = st?.memTotalBytes ?? g.memBytes;
       if (used != null && total != null && total > 0) {
         return '${used.bytes2Str} / ${total.bytes2Str}';
       }
