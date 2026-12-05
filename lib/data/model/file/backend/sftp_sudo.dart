@@ -9,12 +9,13 @@ import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/sudo_error.dart';
 import 'package:server_box/src/rust/api/files.dart' as files;
+import 'package:server_box/src/rust/api/script.dart' as script_ffi;
 
 final class SftpSudoHelper {
   final Spi spi;
 
-  /// Runs a script on the server's stdin as this user (`SshExec.runSudo`).
-  final Future<SudoExecResult> Function(String script) exec;
+  /// Command transport used to pipe scripts on stdin via `cat | sh`.
+  final CommandExec exec;
 
   /// Asks for the sudo password; null when the user declines.
   final Future<String?> Function() askPassword;
@@ -64,7 +65,7 @@ final class SftpSudoHelper {
 
   /// Whether this user, without sudo, may create files in [dir].
   Future<bool> canWrite(String dir) async =>
-      (await exec(files.filesWritableCommand(dir: dir))).exitCode == 0;
+      (await _runStdinScript(files.filesWritableCommand(dir: dir))).exitCode == 0;
 
   Future<int> getFileSize(
     String remotePath, {
@@ -136,8 +137,8 @@ final class SftpSudoHelper {
     );
   }
 
-  /// Atomic staged write as root. [exec] (`SshExec.runSudo`) sends the whole
-  /// script over SSH `stdin` to `cat | sh`, keeping the base64 payload out of
+  /// Atomic staged write as root. Sends the whole script over stdin to
+  /// `cat | sh`, keeping the base64 payload out of
   /// both the remote login shell's and `sudo`'s `argv` (`MAX_ARG_STRLEN`),
   /// resolving symlinks (failing when symlink resolution fails or the target's
   /// parent directory does not exist; creating the target file and keeping the
@@ -230,7 +231,7 @@ final class SftpSudoHelper {
   /// for a password.
   Future<void> _discard(String staging) async {
     try {
-      final result = await exec(
+      final result = await _runStdinScript(
         files.filesRemoveCommand(
           path: staging,
           isDir: false,
@@ -264,13 +265,13 @@ final class SftpSudoHelper {
     if (pwd == null) throw const SudoCancelled();
 
     var acceptedPassword = pwd;
-    var result = await exec(scriptFor(pwd));
+    var result = await _runStdinScript(scriptFor(pwd));
     if (result.rejected) {
       forgetPassword?.call();
       final retryPwd = await ensurePassword(force: true);
       if (retryPwd == null) throw const SudoCancelled();
       acceptedPassword = retryPwd;
-      result = await exec(scriptFor(retryPwd));
+      result = await _runStdinScript(scriptFor(retryPwd));
       if (result.rejected) {
         forgetPassword?.call();
         throw const SudoRejected();
@@ -282,6 +283,14 @@ final class SftpSudoHelper {
       throw SftpSudoFailed(output.isEmpty ? null : output);
     }
     return result.stdout;
+  }
+
+  Future<SudoExecResult> _runStdinScript(String script) async {
+    final result = await exec.run(script, entry: 'cat | sh');
+    return SudoExecResult(
+      result,
+      rejected: script_ffi.sudoPasswordRejected(stderr: result.stderr),
+    );
   }
 
   static String _buildSudoCommand(String command, String password) =>

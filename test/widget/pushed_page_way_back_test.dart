@@ -561,6 +561,6 @@ class _OfflineServer extends ServerNotifier {
       throw StateError('offline');
 
   @override
-  Future<SSHClient> ensureShellClient({VoidCallback? onDial}) async =>
+  Future<SSHClient> ensureShellClient({VoidCallback? onSshDial}) async =>
       throw StateError('offline');
 }

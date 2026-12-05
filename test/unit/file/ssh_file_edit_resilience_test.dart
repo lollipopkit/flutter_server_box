@@ -130,9 +130,8 @@ void main() {
     sudoHelper: SftpSudoHelper(
       spi: spiFixture(name: 'box', id: 'box', ip: '10.0.0.1', user: 'alice'),
       askPassword: () async => null,
-      exec: (_) async => SudoExecResult(
-        const ExecResult(exitCode: 1, stdout: '', stderr: ''),
-        rejected: false,
+      exec: _FnExec(
+        (_) async => const ExecResult(exitCode: 1, stdout: '', stderr: ''),
       ),
     ),
     sudoMode: sudoMode,
@@ -357,7 +356,7 @@ void main() {
           onAskPassword();
           return 'secret-pwd';
         },
-        exec: (script) async {
+        exec: _FnExec((script) async {
           if (script.contains('__SB_SUDO_B64_EOF__')) {
             final b64 = RegExp(
               r"<<'__SB_SUDO_B64_EOF__' > [^\n]+\n([A-Za-z0-9+/=]*)\n__SB_SUDO_B64_EOF__",
@@ -366,27 +365,21 @@ void main() {
             backend.mtimeSecs = (backend.mtimeSecs ?? 1000) + 10;
             final record =
                 'f\x00644\x00f\x00${backend.content.length}\x00${backend.mtimeSecs}\x00';
-            return SudoExecResult(
-              ExecResult(
-                exitCode: 0,
-                stdout: '__sb_out__${record}__sb_ok__',
-                stderr: '',
-              ),
-              rejected: false,
+            return ExecResult(
+              exitCode: 0,
+              stdout: '__sb_out__${record}__sb_ok__',
+              stderr: '',
             );
           }
           sudoStatCalls++;
           final record =
               'app.conf\x00644\x00f\x00${backend.content.length}\x00${backend.mtimeSecs}\x00';
-          return SudoExecResult(
-            ExecResult(
-              exitCode: 0,
-              stdout: '__sb_out__${record}__sb_ok__',
-              stderr: '',
-            ),
-            rejected: false,
+          return ExecResult(
+            exitCode: 0,
+            stdout: '__sb_out__${record}__sb_ok__',
+            stderr: '',
           );
-        },
+        }),
       );
       final coord = SshFileEdit(
         backend: backend,
@@ -451,26 +444,20 @@ void main() {
       final deletedHelper = SftpSudoHelper(
         spi: spiFixture(name: 'box', id: 'box', ip: '10.0.0.1', user: 'alice'),
         askPassword: () async => 'secret-pwd',
-        exec: (script) async {
+        exec: _FnExec((script) async {
           if (script.contains('__SB_SUDO_B64_EOF__')) {
             sudoSeesAbsent = false;
-            return SudoExecResult(
-              const ExecResult(
-                exitCode: 0,
-                stdout: '__sb_out__f\x00644\x00f\x004\x003000\x00__sb_ok__',
-                stderr: '',
-              ),
-              rejected: false,
+            return const ExecResult(
+              exitCode: 0,
+              stdout: '__sb_out__f\x00644\x00f\x004\x003000\x00__sb_ok__',
+              stderr: '',
             );
           }
           final out = sudoSeesAbsent
               ? '__sb_out____sb_absent____sb_ok__'
               : '__sb_out__app.conf\x00644\x00f\x004\x003000\x00__sb_ok__';
-          return SudoExecResult(
-            ExecResult(exitCode: 0, stdout: out, stderr: ''),
-            rejected: false,
-          );
-        },
+          return ExecResult(exitCode: 0, stdout: out, stderr: '');
+        }),
       );
       final deletedCoord = SshFileEdit(
         backend: backend,
@@ -499,4 +486,21 @@ void main() {
       expect(prompts, 1);
     },
   );
+}
+
+final class _FnExec implements CommandExec {
+  const _FnExec(this._run);
+
+  final Future<ExecResult> Function(String script) _run;
+
+  @override
+  Future<ExecResult> run(
+    String script, {
+    String? entry,
+    Map<String, String>? env,
+    String? stdin,
+    OnExecOutput? onStdout,
+    OnExecOutput? onStderr,
+    Future<void>? cancel,
+  }) => _run(script);
 }

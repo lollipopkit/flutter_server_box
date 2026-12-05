@@ -69,11 +69,13 @@ mixin _SshStatus on _ScriptStatus {
     final spi = state.spi;
     if (!_beginRefresh(spi)) return;
 
-    if (state.conn < ServerConn.connecting || (state.client?.isClosed ?? true)) {
+    if (state.client?.isClosed ?? true) {
       updateConnection(ServerConn.connecting);
       if (!await _connectSsh(spi, interactive: interactive, operation: operation)) return;
       updateConnection(ServerConn.connected);
       TermSessionManager.updateStatus(_statusSessionId, TermSessionStatus.connected);
+    }
+    if (!_scriptWritten) {
       if (!await _installScriptSsh(spi, operation: operation)) return;
     }
 
@@ -91,6 +93,7 @@ mixin _SshStatus on _ScriptStatus {
     if (!_isRefreshCurrent(operation, spi)) return;
     // A successful refresh leaves the connection ready for the next poll.
     updateConnection(ServerConn.finished);
+    TermSessionManager.updateStatus(_statusSessionId, TermSessionStatus.connected);
     // Reset retries only after status preparation succeeds.
     TryLimiter.reset(spi.id);
   }
@@ -118,7 +121,7 @@ mixin _SshStatus on _ScriptStatus {
     final startedAt = DateTime.now();
     final elapsed = Stopwatch()..start();
     try {
-      final client = await genClient(
+      final client = await _sshClientFactory(
         spi,
         timeout: _timeout,
         onKeyboardInteractive: (server, request) {
@@ -176,7 +179,7 @@ mixin _SshStatus on _ScriptStatus {
       _setFailedState(
         _copyStatus(
           state.status,
-          err: SSHErr(type: errType, message: e.toString()),
+          err: SSHErr(type: errType, message: e.toString(), cause: e),
           setErr: true,
         ),
         closeClient: true,
@@ -405,7 +408,7 @@ mixin _SshStatus on _ScriptStatus {
       updateStatus(
         _copyStatus(
           state.status,
-          err: SSHErr(type: SSHErrType.getStatus, message: e.toString()),
+          err: SSHErr(type: SSHErrType.getStatus, message: e.toString(), cause: e),
           setErr: true,
         ),
       );

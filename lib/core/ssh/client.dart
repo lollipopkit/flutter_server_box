@@ -51,10 +51,32 @@ Future<SSHClient> genClient(
   /// Preferred in isolate mode; otherwise from [Stores.setting].
   List<HostCertAuthority>? hostCertAuthorities,
   HostKeyPersistCallback? onHostKeyAccepted,
+
+  /// Ignored when [unattended] is non-null: unattended connections always
+  /// decline host-key prompts.
   Future<bool> Function(HostKeyPromptInfo info)? onHostKeyPrompt,
   NonInteractiveSsh? unattended,
+}) => _genClient(
+  spi,
+  onStatus: onStatus,
+  privateKeysByKeyId: privateKeysByKeyId,
+  jumpSpisById: jumpSpisById,
+  proxiesById: proxiesById,
+  timeout: timeout,
+  onKeyboardInteractive: onKeyboardInteractive,
+  knownHostFingerprints: knownHostFingerprints,
+  hostCertAuthorities: hostCertAuthorities,
+  onHostKeyAccepted: onHostKeyAccepted,
+  onHostKeyPrompt: onHostKeyPrompt,
+  unattended: unattended,
+);
+
+/// Validates [spi] has an SSH credential and adds its server id and address
+/// to a copy of [visitedServerIds], throwing [SSHErr] on a jump-chain cycle.
+({SshCredential ssh, Set<String> visited}) _enterJumpChain(
+  Spi spi,
   Set<String>? visitedServerIds,
-}) async {
+) {
   // Bound once, up front: everything below needs SSH, and a server reached
   // only over monitor's HTTP API has no credential to connect with
   final ssh = spi.ssh;
@@ -65,9 +87,9 @@ Future<SSHClient> genClient(
     );
   }
 
-  final chainVisitedServerIds = visitedServerIds ?? <String>{};
+  final visited = visitedServerIds == null ? <String>{} : {...visitedServerIds};
   final currentServerId = hostKeyServerId(spi);
-  if (!chainVisitedServerIds.add(currentServerId)) {
+  if (!visited.add(currentServerId)) {
     throw SSHErr(
       type: SSHErrType.connect,
       message:
@@ -76,12 +98,34 @@ Future<SSHClient> genClient(
   }
   // Also detect address-level cycles for cloned servers.
   final addrKey = 'addr:${ssh.ip}:${ssh.port}';
-  if (!chainVisitedServerIds.add(addrKey)) {
+  if (!visited.add(addrKey)) {
     throw SSHErr(
       type: SSHErrType.connect,
       message: 'Invalid jump chain: address cycle at ${ssh.ip}:${ssh.port}',
     );
   }
+  return (ssh: ssh, visited: visited);
+}
+
+Future<SSHClient> _genClient(
+  Spi spi, {
+  void Function(GenSSHClientStatus)? onStatus,
+  Map<String, String>? privateKeysByKeyId,
+  Map<String, Spi>? jumpSpisById,
+  Map<String, SshProxy>? proxiesById,
+  Duration timeout = const Duration(seconds: 5),
+  SSHKeyboardInteractiveHandler? onKeyboardInteractive,
+  Map<String, String>? knownHostFingerprints,
+  List<HostCertAuthority>? hostCertAuthorities,
+  HostKeyPersistCallback? onHostKeyAccepted,
+  Future<bool> Function(HostKeyPromptInfo info)? onHostKeyPrompt,
+  NonInteractiveSsh? unattended,
+  Set<String>? visitedServerIds,
+}) async {
+  final (:ssh, visited: chainVisitedServerIds) = _enterJumpChain(
+    spi,
+    visitedServerIds,
+  );
 
   // Where the byte stream comes from is the axis that decides which half of
   // this function runs, and a failure looks the same from the outside whichever
@@ -183,7 +227,7 @@ Future<SSHClient> genClient(
               );
               if (viaMaster != null) return viaMaster;
 
-              jumpClient = await genClient(
+              jumpClient = await _genClient(
                 jumpSpi_,
                 privateKeysByKeyId: privateKeysByKeyId,
                 jumpSpisById: jumpSpisById,
@@ -195,7 +239,7 @@ Future<SSHClient> genClient(
                 onHostKeyAccepted: hostKeyPersist,
                 onHostKeyPrompt: hostKeyPrompt,
                 unattended: unattended,
-                visitedServerIds: {...chainVisitedServerIds},
+                visitedServerIds: chainVisitedServerIds,
               );
 
               await jumpClient.authenticated;
@@ -594,6 +638,7 @@ Future<SSHClient> _clientWith({
         privateKeyDisplayName(keyRefs.first),
         '$e',
       ),
+      cause: e,
     );
   }
   return finish(SSHClient(
@@ -688,34 +733,26 @@ Future<void> ensureKnownHostKey(
   SSHKeyboardInteractiveHandler? onKeyboardInteractive,
   Map<String, Spi>? jumpSpisById,
   Map<String, SshProxy>? proxiesById,
+}) => _ensureKnownHostKey(
+  spi,
+  timeout: timeout,
+  onKeyboardInteractive: onKeyboardInteractive,
+  jumpSpisById: jumpSpisById,
+  proxiesById: proxiesById,
+);
+
+Future<void> _ensureKnownHostKey(
+  Spi spi, {
+  Duration timeout = const Duration(seconds: 5),
+  SSHKeyboardInteractiveHandler? onKeyboardInteractive,
+  Map<String, Spi>? jumpSpisById,
+  Map<String, SshProxy>? proxiesById,
   Set<String>? visitedServerIds,
 }) async {
-  // Bound once, up front: everything below needs SSH, and a server reached
-  // only over monitor's HTTP API has no credential to connect with
-  final ssh = spi.ssh;
-  if (ssh == null) {
-    throw SSHErr(
-      type: SSHErrType.connect,
-      message: 'No SSH credential configured for ${spi.name}',
-    );
-  }
-
-  final chainVisitedServerIds = visitedServerIds ?? <String>{};
-  final currentServerId = hostKeyServerId(spi);
-  if (!chainVisitedServerIds.add(currentServerId)) {
-    throw SSHErr(
-      type: SSHErrType.connect,
-      message:
-          'Invalid jump chain: cycle detected at ${spi.name} ($currentServerId)',
-    );
-  }
-  final addrKey2 = 'addr:${ssh.ip}:${ssh.port}';
-  if (!chainVisitedServerIds.add(addrKey2)) {
-    throw SSHErr(
-      type: SSHErrType.connect,
-      message: 'Invalid jump chain: address cycle at ${ssh.ip}:${ssh.port}',
-    );
-  }
+  final (ssh: _, visited: chainVisitedServerIds) = _enterJumpChain(
+    spi,
+    visitedServerIds,
+  );
 
   final cache = loadKnownHostFingerprints();
 
@@ -724,13 +761,13 @@ Future<void> ensureKnownHostKey(
     jumpSpisById: jumpSpisById,
   )) {
     if (!hasKnownHostFingerprint(jumpSpi, cache)) {
-      await ensureKnownHostKey(
+      await _ensureKnownHostKey(
         jumpSpi,
         timeout: timeout,
         onKeyboardInteractive: onKeyboardInteractive,
         jumpSpisById: jumpSpisById,
         proxiesById: proxiesById,
-        visitedServerIds: {...chainVisitedServerIds},
+        visitedServerIds: chainVisitedServerIds,
       );
       cache.addAll(loadKnownHostFingerprints());
     }

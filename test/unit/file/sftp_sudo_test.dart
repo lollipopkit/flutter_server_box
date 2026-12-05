@@ -8,7 +8,7 @@ import '../../helpers/spi_fixture.dart';
 
 /// Sudo as the server would run it: [good] is the password it accepts, and a
 /// script carrying it prints [stdout] and exits with [exitCode].
-final class _Server {
+final class _Server implements CommandExec {
   _Server({this.stdout = '', this.exitCode = 0});
 
   static const good = 'good';
@@ -16,16 +16,22 @@ final class _Server {
   final int exitCode;
   final scripts = <String>[];
 
-  Future<SudoExecResult> exec(String script) async {
+  @override
+  Future<ExecResult> run(
+    String script, {
+    String? entry,
+    Map<String, String>? env,
+    String? stdin,
+    OnExecOutput? onStdout,
+    OnExecOutput? onStderr,
+    Future<void>? cancel,
+  }) async {
     scripts.add(script);
     final accepted = script.contains(good);
-    return SudoExecResult(
-      ExecResult(
-        exitCode: accepted ? exitCode : 1,
-        stdout: accepted ? stdout : '',
-        stderr: accepted ? '' : 'Sorry, try again.',
-      ),
-      rejected: !accepted,
+    return ExecResult(
+      exitCode: accepted ? exitCode : 1,
+      stdout: accepted ? stdout : '',
+      stderr: accepted ? '' : 'Sorry, try again.',
     );
   }
 }
@@ -41,7 +47,7 @@ void main() {
 
   SftpSudoHelper helper() => SftpSudoHelper(
     spi: spiFixture(name: 'box', id: 'box', ip: '10.0.0.1', user: 'alice'),
-    exec: server.exec,
+    exec: server,
     askPassword: () async {
       asked++;
       return answers.isEmpty ? null : answers.removeAt(0);

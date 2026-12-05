@@ -132,6 +132,14 @@ abstract class ServerState with _$ServerState {
       capabilities.persistentSession && (client?.isClosed ?? true);
 }
 
+/// Factory for opening an [SSHClient] for [spi], defaulting to [genClient].
+typedef SshClientFactory = Future<SSHClient> Function(
+  Spi spi, {
+  required Duration timeout,
+  SSHKeyboardInteractiveHandler? onKeyboardInteractive,
+  NonInteractiveSsh? unattended,
+});
+
 /// What the status mixins (`single_*.dart`) take from [ServerNotifier]: the
 /// connection state and the generation every refresh checks against.
 mixin _ServerCore on _$ServerNotifier {
@@ -140,6 +148,7 @@ mixin _ServerCore on _$ServerNotifier {
 
   int get _operationGeneration;
   Duration get _timeout;
+  SshClientFactory get _sshClientFactory;
   bool _isRefreshCurrent(int operation, Spi spi);
   bool _beginRefresh(Spi spi);
   void updateConnection(ServerConn conn);
@@ -175,6 +184,24 @@ class ServerNotifier extends _$ServerNotifier
         _History,
         _LocalStatus,
         _SshStatus {
+  ServerNotifier({SshClientFactory? sshClientFactory})
+      : _sshClientFactory = sshClientFactory ?? _defaultSshClientFactory;
+
+  @override
+  final SshClientFactory _sshClientFactory;
+
+  static Future<SSHClient> _defaultSshClientFactory(
+    Spi spi, {
+    required Duration timeout,
+    SSHKeyboardInteractiveHandler? onKeyboardInteractive,
+    NonInteractiveSsh? unattended,
+  }) => genClient(
+    spi,
+    timeout: timeout,
+    onKeyboardInteractive: onKeyboardInteractive,
+    unattended: unattended,
+  );
+
   @override
   int _operationGeneration = 0;
 
@@ -662,7 +689,7 @@ class ServerNotifier extends _$ServerNotifier
         // Connecting *is* the probe here, and it always happens.
         return SshExec(
           unattended == null
-              ? await ensureShellClient(onDial: onSshDial)
+              ? await ensureShellClient(onSshDial: onSshDial)
               : await _ensureShellClient(unattended: unattended),
           sudoPassword: () => SudoPassword.known(state.spi.id),
         );
@@ -714,10 +741,10 @@ class ServerNotifier extends _$ServerNotifier
   /// Throws a [ScriptErr] when the script cannot be written, since the
   /// alternative is a page reporting an empty list on a server that has plenty
   /// of processes. [onSshDial] as for [ensureExec].
-  @override
   ///
   /// [unattended]: connecting asks the person nothing, as
   /// [ensureUnattendedExec].
+  @override
   Future<CommandExec> ensureScriptExec({VoidCallback? onSshDial, bool unattended = false}) async {
     // Before the connect: a server edited or reconnected while it is pending
     // must not have this one's script written for it.
@@ -772,9 +799,16 @@ class ServerNotifier extends _$ServerNotifier
   ///
   /// Throws [SSHErr] when the server has no SSH configuration, or when the
   /// retry limiter has given up on it.
-  Future<SSHClient> ensureShellClient({VoidCallback? onDial}) => _ensureShellClient(onDial: onDial);
+  ///
+  /// Throws [ServerChangedConcurrently] when the server is edited or
+  /// disconnected while the connection is being established.
+  Future<SSHClient> ensureShellClient({VoidCallback? onSshDial}) =>
+      _ensureShellClient(onSshDial: onSshDial);
 
-  Future<SSHClient> _ensureShellClient({VoidCallback? onDial, NonInteractiveSsh? unattended}) async {
+  Future<SSHClient> _ensureShellClient({
+    VoidCallback? onSshDial,
+    NonInteractiveSsh? unattended,
+  }) async {
     final existing = state.client;
     if (existing != null && !existing.isClosed) return existing;
 
@@ -801,14 +835,14 @@ class ServerNotifier extends _$ServerNotifier
     // connection is going to be made — which is what raises the host key and
     // keyboard-interactive prompts, and so what a caller wanting to show them
     // somewhere is waiting for.
-    onDial?.call();
+    onSshDial?.call();
 
     // Held so the `catch` can close it. Authentication is awaited before
     // `_setClient`, so a failure there would otherwise leak a connected client
     // that nothing holds a reference to.
     SSHClient? client;
     try {
-      client = await genClient(
+      client = await _sshClientFactory(
         spi,
         timeout: _timeout,
         unattended: unattended,
@@ -825,7 +859,7 @@ class ServerNotifier extends _$ServerNotifier
         try {
           client.close();
         } catch (_) {}
-        throw StateError('superseded shell connect for ${origSpi.name}');
+        throw const ServerChangedConcurrently();
       }
       TryLimiter.reset(_shellTryId);
       return _adoptConnectedClient(client);
