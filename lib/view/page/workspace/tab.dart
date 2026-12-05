@@ -92,6 +92,14 @@ class _WorkspaceTabState extends ConsumerState<WorkspaceTabPage>
 
   @override
   void dispose() {
+    // The tabs' holder is going: their shells end with it, after the frame
+    // that takes their pages down.
+    final held = [for (final rt in _runtimes.values) ?rt.heldSession];
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final session in held) {
+        session.close();
+      }
+    });
     for (final rt in _runtimes.values) {
       rt.dispose();
     }
@@ -120,8 +128,7 @@ class _WorkspaceTabState extends ConsumerState<WorkspaceTabPage>
       final rt = _runtimes.remove(id)!;
       // A closed tab's shell ends with it: its page leaves the session to the
       // tab, and a closed tab has nobody to hand it to.
-      final session =
-          rt.sshKey.currentState?.session ?? rt.session.value ?? rt.handoff;
+      final session = rt.heldSession;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         session?.close();
         rt.dispose();
