@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/data/model/file/backend/scp.dart';
 import 'package:server_box/data/model/file/backend/scp_protocol.dart';
 
 /// A scripted `scp`, so the protocol can be exercised without a server.
@@ -105,6 +107,12 @@ _FakeScp _source(String contents, {String name = 'hosts', String mode = '0644'})
     }
   };
   return remote;
+}
+
+final class _UnusedClient implements SSHClient {
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw StateError('no channel should be opened');
 }
 
 void main() {
@@ -452,6 +460,27 @@ void main() {
           ),
         ),
       );
+    });
+  });
+
+  // Never reached: the write under test is still spooling its input when the
+  // backend is closed, which is before any channel is asked for.
+  group('close', () {
+    test('close ends an unsized write that is still spooling', () async {
+      final cancelled = Completer<void>();
+      final producer = StreamController<List<int>>(
+        onCancel: () => cancelled.complete(),
+      );
+      producer.add([1, 2, 3]);
+
+      final backend = ScpFileBackend(_UnusedClient());
+      final write = backend.write('/tmp/x', () => producer.stream);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      await backend.close();
+
+      await expectLater(write, throwsA(isA<ScpShellException>()));
+      await cancelled.future.timeout(const Duration(seconds: 5));
     });
   });
 }

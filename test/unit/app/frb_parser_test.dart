@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/src/rust/api/parser.dart';
 import 'package:server_box/src/rust/api/script.dart' as script;
+import 'package:server_box/src/rust/frb_generated.dart';
 
 import '../../helpers/rust_lib_helper.dart';
 
@@ -348,5 +349,14 @@ __SBM_GPU_END__
         reason: '$system manifest and enum should have the same entries',
       );
     }
+  });
+
+  group('loader', () {
+    test('the FRB loader stem is the cargo cdylib name', () {
+      // flutter_rust_bridge_codegen 2.13 fills this from `cargo metadata`.
+      // When that fails it writes UNKNOWN; Android then dlopens libUNKNOWN.so
+      // and the app never starts.
+      expect(RustLib.kDefaultExternalLibraryLoaderConfig.stem, 'sbm_ffi');
+    });
   });
 }
