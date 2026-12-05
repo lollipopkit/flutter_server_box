@@ -9,12 +9,16 @@ import 'package:server_box/core/service/watch_sync.dart';
 import 'package:server_box/core/service/widget_sync.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
+import 'package:server_box/data/model/bmc/bmc_cfg.dart';
+import 'package:server_box/data/model/bmc/bmc_target.dart';
+import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/ai/agent_scope.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/server/lifecycle.dart';
 import 'package:server_box/data/provider/server/selection.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
+import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/provider/workspace.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -39,6 +43,16 @@ class ServerChangedConcurrently implements Exception {
 
   @override
   String toString() => '${libL10n.server}: ${libL10n.retry}';
+}
+
+/// A server with [id] already exists when attempting to add a new server.
+class DuplicateServerIdException implements Exception {
+  final String id;
+
+  const DuplicateServerIdException(this.id);
+
+  @override
+  String toString() => 'DuplicateServerIdException($id)';
 }
 
 @Riverpod(keepAlive: true)
@@ -168,6 +182,210 @@ class ServersNotifier extends _$ServersNotifier {
     state = state.copyWith(manualDisconnectedIds: const <String>{});
   }
 
+  /// Atomically persists a server edit together with its PVE config, linked
+  /// BMC target, and optional sudo password override, then reloads dependent
+  /// providers unconditionally.
+  Future<void> save(
+    Spi? old,
+    Spi spi, {
+    PveConfig? pve,
+    BmcCfg? bmc,
+    String? sudoPassword,
+    bool updateSudoPassword = false,
+  }) => _mutate(
+    () => _save(
+      old,
+      spi,
+      pve: pve,
+      bmc: bmc,
+      sudoPassword: sudoPassword,
+      updateSudoPassword: updateSudoPassword,
+    ),
+  );
+
+  Future<void> _save(
+    Spi? old,
+    Spi spi, {
+    PveConfig? pve,
+    BmcCfg? bmc,
+    String? sudoPassword,
+    bool updateSudoPassword = false,
+  }) async {
+    spi.validateOrThrow();
+
+    if (old == null) {
+      if (Stores.server.keys().contains(spi.id)) {
+        throw DuplicateServerIdException(spi.id);
+      }
+    } else {
+      if (state.servers[old.id] != old) {
+        throw const ServerChangedConcurrently();
+      }
+      if (old != spi && spi.id != old.id) {
+        await ref.read(serverLifecycleProvider).beforeRename(old.id, spi.id);
+        if (state.servers.containsKey(spi.id)) {
+          throw DuplicateNameException(spi.name);
+        }
+      }
+    }
+
+    final newOrder = _nextOrderForSave(old, spi);
+    try {
+      SqliteStore.transact(() {
+        if (old == null) {
+          Stores.server.put(spi);
+          Stores.setting.serverOrder.put(newOrder);
+        } else if (old != spi) {
+          if (spi.id != old.id) {
+            Stores.server.rename(old, spi);
+            Stores.setting.serverOrder.put(newOrder);
+          } else {
+            Stores.server.update(old, spi);
+          }
+        }
+        Stores.pve.put(spi.id, pve);
+        _writeLinkedBmcInTx(spi, bmc);
+      });
+    } catch (_) {
+      Stores.server.dropCache();
+      Stores.bmcTarget.dropCache();
+      rethrow;
+    }
+
+    if (old == null) {
+      _applyAddedState(spi, newOrder);
+    } else if (old != spi) {
+      await _applyUpdatedState(old, spi, newOrder);
+    }
+
+    ref.read(bmcTargetsProvider.notifier).reload();
+    if (spi.tags case final savedTags? when savedTags.isNotEmpty) {
+      ref
+          .read(tagRegistryProvider(TagScope.server).notifier)
+          .ensureRegistered(savedTags);
+    }
+    bakSync.syncSoon();
+
+    if (updateSudoPassword) {
+      SudoPassword.forget(spi.id);
+      SudoPassword.save(spi.id, sudoPassword ?? '');
+    }
+  }
+
+  List<String> _nextOrderForSave(Spi? old, Spi spi) {
+    final newOrder = List<String>.from(state.serverOrder);
+    if (old == null) {
+      if (!state.servers.containsKey(spi.id)) {
+        newOrder.add(spi.id);
+      }
+    } else if (spi.id != old.id) {
+      newOrder.update(old.id, spi.id);
+    }
+    return newOrder;
+  }
+
+  void _writeLinkedBmcInTx(Spi spi, BmcCfg? bmc) {
+    final existing = Stores.bmcTarget.forServer(spi.id);
+    if (bmc == null) {
+      if (existing != null) Stores.bmcTarget.deleteById(existing.id);
+      return;
+    }
+    final next = BmcTarget(
+      id: existing?.id ?? ShortId.generate(),
+      name: existing?.name.isNotEmpty == true ? existing!.name : spi.name,
+      addr: bmc.addr,
+      credId: bmc.credId,
+      certSha256: bmc.certSha256,
+      serverId: spi.id,
+      // Keep existing BMC tags intact when editing the host; only seed
+      // from the host's tags when creating a new linked target.
+      tags: existing != null ? existing.tags : spi.tags,
+    );
+    if (existing != null) {
+      Stores.bmcTarget.update(existing, next);
+    } else {
+      Stores.bmcTarget.put(next);
+    }
+  }
+
+  void _applyAddedState(Spi spi, List<String> newOrder) {
+    final newServers = Map<String, Spi>.from(state.servers)..[spi.id] = spi;
+    final newTags = _calculateTags(newServers);
+    final newManualDisconnected = Set<String>.from(state.manualDisconnectedIds)
+      ..remove(spi.id);
+    state = state.copyWith(
+      servers: newServers,
+      serverOrder: newOrder,
+      tags: newTags,
+      manualDisconnectedIds: newManualDisconnected,
+    );
+    unawaited(ref.read(serverLifecycleProvider).requestRefresh(spi: spi));
+  }
+
+  Future<void> _applyUpdatedState(
+    Spi old,
+    Spi newSpi,
+    List<String> newOrder,
+  ) async {
+    // Both surfaces revoke in the background with the old credential
+    // snapshot, ahead of their next mint for this server.
+    revokeScopedTokensLeftBehind(
+      old,
+      newSpi,
+      queueWatchRevoke: WatchSync.instance.revokeEditedServer,
+      queueWidgetRevoke: WidgetSync.instance.revokeEditedServer,
+    );
+
+    final newServers = Map<String, Spi>.from(state.servers);
+    final newManualDisconnected = Set<String>.from(
+      state.manualDisconnectedIds,
+    );
+
+    if (newSpi.id != old.id) {
+      newServers[newSpi.id] = newSpi;
+      newServers.remove(old.id);
+      if (newManualDisconnected.remove(old.id)) {
+        newManualDisconnected.add(newSpi.id);
+      }
+      ref.read(workspacesProvider.notifier).renameServer(old.id, newSpi.id);
+      if (!Stores.selfAddr.rename(old.id, newSpi.id)) {
+        Loggers.app.warning(
+          'Failed to move the self-reported address from ${old.id} '
+          'to ${newSpi.id}',
+        );
+      }
+    } else {
+      newServers[old.id] = newSpi;
+    }
+
+    final newTags = _calculateTags(newServers);
+    state = state.copyWith(
+      servers: newServers,
+      serverOrder: newOrder,
+      tags: newTags,
+      manualDisconnectedIds: newManualDisconnected,
+    );
+
+    if (newSpi.id != old.id) {
+      if (ref.read(serverSelectionProvider) == old.id) {
+        ref.read(serverSelectionProvider.notifier).select(newSpi.id);
+      }
+      TermSessionManager.remove(TermSessionManager.statusSessionId(old.id));
+      _clearSudoPasswordOverrideBestEffort(old.id);
+    } else {
+      // The login may be another account now, whose sudo password the one
+      // typed this session is not.
+      SudoPassword.forget(old.id);
+    }
+
+    if (newSpi.shouldReconnect(old)) {
+      TryLimiter.reset(newSpi.id);
+      unawaited(
+        ref.read(serverLifecycleProvider).requestRefresh(spi: newSpi),
+      );
+    }
+  }
+
   Future<void> addServer(Spi spi) => _mutate(() => _addServer(spi));
 
   /// Adds [spi] unless another configured server with a different id already
@@ -188,9 +406,6 @@ class ServersNotifier extends _$ServersNotifier {
     spi.validateOrThrow();
 
     final exists = state.servers.containsKey(spi.id);
-    final newServers = Map<String, Spi>.from(state.servers);
-    newServers[spi.id] = spi;
-
     final newOrder = List<String>.from(state.serverOrder);
     if (!exists) {
       newOrder.add(spi.id);
@@ -199,19 +414,10 @@ class ServersNotifier extends _$ServersNotifier {
         'addServer: id ${spi.id} already exists, updating in place',
       );
     }
-    final newTags = _calculateTags(newServers);
-    final newManualDisconnected = Set<String>.from(state.manualDisconnectedIds)
-      ..remove(spi.id);
 
     Stores.server.put(spi);
     Stores.setting.serverOrder.put(newOrder);
-    state = state.copyWith(
-      servers: newServers,
-      serverOrder: newOrder,
-      tags: newTags,
-      manualDisconnectedIds: newManualDisconnected,
-    );
-    unawaited(ref.read(serverLifecycleProvider).requestRefresh(spi: spi));
+    _applyAddedState(spi, newOrder);
   }
 
   Future<void> delServer(String id) => _mutate(() => _delServer(id));
@@ -328,6 +534,7 @@ class ServersNotifier extends _$ServersNotifier {
     }
 
     if (old != newSpi) {
+      final newOrder = _nextOrderForSave(old, newSpi);
       if (newSpi.id != old.id) {
         await ref.read(serverLifecycleProvider).beforeRename(old.id, newSpi.id);
         // `EntityStore.update` explicitly rejects id changes; renaming must
@@ -336,78 +543,12 @@ class ServersNotifier extends _$ServersNotifier {
           throw DuplicateNameException(newSpi.name);
         }
         Stores.server.rename(old, newSpi);
+        Stores.setting.serverOrder.put(newOrder);
         ref.read(bmcTargetsProvider.notifier).reload();
       } else {
         Stores.server.update(old, newSpi);
       }
-      // Both surfaces revoke in the background with the old credential
-      // snapshot, ahead of their next mint for this server.
-      revokeScopedTokensLeftBehind(
-        old,
-        newSpi,
-        queueWatchRevoke: WatchSync.instance.revokeEditedServer,
-        queueWidgetRevoke: WidgetSync.instance.revokeEditedServer,
-      );
-
-      final newServers = Map<String, Spi>.from(state.servers);
-      final newOrder = List<String>.from(state.serverOrder);
-      final newManualDisconnected = Set<String>.from(
-        state.manualDisconnectedIds,
-      );
-
-      if (newSpi.id != old.id) {
-        newServers[newSpi.id] = newSpi;
-        newServers.remove(old.id);
-        newOrder.update(old.id, newSpi.id);
-        if (newManualDisconnected.remove(old.id)) {
-          newManualDisconnected.add(newSpi.id);
-        }
-        Stores.setting.serverOrder.put(newOrder);
-        ref.read(workspacesProvider.notifier).renameServer(old.id, newSpi.id);
-        // Device-local derived state follows the same stable server identity.
-        // Keeping the old key would retain an orphan and make the renamed
-        // server wait for another extended poll before it can be placed.
-        if (!Stores.selfAddr.rename(old.id, newSpi.id)) {
-          Loggers.app.warning(
-            'Failed to move the self-reported address from ${old.id} '
-            'to ${newSpi.id}',
-          );
-        }
-      } else {
-        newServers[old.id] = newSpi;
-      }
-
-      final newTags = _calculateTags(newServers);
-      state = state.copyWith(
-        servers: newServers,
-        serverOrder: newOrder,
-        tags: newTags,
-        manualDisconnectedIds: newManualDisconnected,
-      );
-
-      if (newSpi.id != old.id) {
-        // Publish the replacement before selection or async cleanup can make
-        // consumers rebuild against the deleted id.
-        if (ref.read(serverSelectionProvider) == old.id) {
-          ref.read(serverSelectionProvider.notifier).select(newSpi.id);
-        }
-
-        TermSessionManager.remove(TermSessionManager.statusSessionId(old.id));
-        _clearSudoPasswordOverrideBestEffort(old.id);
-      } else {
-        // The login may be another account now, whose sudo password the one
-        // typed this session is not.
-        SudoPassword.forget(old.id);
-      }
-
-      // Only reconnect if neccessary
-      if (newSpi.shouldReconnect(old)) {
-        // Use [newSpi.id] instead of [old.id] because [old.id] may be changed
-        TryLimiter.reset(newSpi.id);
-        unawaited(
-          ref.read(serverLifecycleProvider).requestRefresh(spi: newSpi),
-        );
-      }
+      await _applyUpdatedState(old, newSpi, newOrder);
     }
   }
 }
