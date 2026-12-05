@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
 """Which tests a pull request runs, and how the Dart ones are sharded.
 
-    plan_tests.py dart  --changed FILE --relevant REGEX [--timings FILE]
-    plan_tests.py rust  --changed FILE --relevant REGEX [--exclude REGEX]
+    plan_tests.py dart  [--changed FILE] [--timings FILE]
+    plan_tests.py rust  [--changed FILE]
     plan_tests.py timings [--base FILE] REPORT... > timings.json
 
-`--changed` is the `changes` job's list, one path per line (`gone:<path>` for
-one the pull request removes); without it, or with `-`, everything runs, as
-on main. Only paths matching `--relevant` (the job's path filter) count.
+`--changed` is the `changes` job's list for the job, already filtered, one
+path per line (`gone:<path>` for one the pull request removes); without it, or
+with `-`, everything runs, as on main.
 
 A path decides what runs as follows, and one it cannot place runs everything:
 
 - Dart: a test runs when its own import closure (the file and what it imports
-  under `lib/` and `test/`) holds a changed Dart file, a Rust binding
-  (`lib/src/rust/`) when Rust changed, or a file that names a changed non-Dart
-  path or one of its directories in a string literal (the fixtures, schemas
-  and plists tests read). `test/flutter_test_config.dart` is not followed: it
-  imports the whole app. Compile errors are `flutter analyze`'s.
-- Rust: the workspace package a path is in, or whose path dependency it is in,
-  and every workspace package that depends on that one.
+  under `lib/` and `test/`) holds a changed Dart file, when it loads `sbm_ffi`
+  and Rust changed, or when the closure names a changed non-Dart path in a
+  string literal (the fixtures, schemas and plists tests read).
+  `test/flutter_test_config.dart` imports the whole app and is not followed;
+  a change to it or to what it imports itself runs everything. Compile errors
+  are `flutter analyze`'s.
+- Rust: the workspace package a path is in, whose path dependency it is in or
+  whose sources name it, and every workspace package that depends on those.
 """
 
 from __future__ import annotations
@@ -40,15 +41,15 @@ COMPILE_SECONDS = 1.5
 SHARD_SECONDS = 240
 MAX_SHARDS = 4
 
+TEST_CONFIG = "test/flutter_test_config.dart"
 DART_ALL = re.compile(
-    r"^(\.github/|pubspec\.(yaml|lock)$|analysis_options\.yaml$|l10n\.yaml$|build\.yaml$"
-    r"|test/flutter_test_config\.dart$|scripts/ci/)"
+    r"^(\.github/|pubspec\.(yaml|lock)$|analysis_options\.yaml$|l10n\.yaml$|build\.yaml$|scripts/ci/)"
 )
 NATIVE = re.compile(r"^(crates/|third_party/|Cargo\.(toml|lock)$)")
 # What a test does to call into sbm_ffi: one that only names its types runs
 # none of it.
 LOADS_NATIVE = re.compile(r"RustLib\.init|ExternalLibrary\.open")
-SUBMODULE = re.compile(r"^packages/([^/]+)")
+SUBMODULE = re.compile(r"^packages/[^/]+")
 # Tests read UI text from the localization, so new or reworded text breaks
 # none of them, and a key removed or retyped fails `flutter analyze`: only a
 # test that imports one locale itself, or reads the files, is asked.
@@ -58,6 +59,8 @@ RUST_ALL = re.compile(
 )
 # Matched by the shared filter, read by no cargo build.
 RUST_IGNORED = re.compile(r"^pubspec\.(yaml|lock)$")
+# What has doctests: every library kind but the C ones.
+DOC_KINDS = {"lib", "rlib", "dylib", "proc-macro"}
 
 DIRECTIVE = re.compile(r"^\s*(?:import|export|part)\s+([^;]+);", re.M)
 QUOTED = re.compile(r"""['"]([^'"]+\.dart)['"]""")
@@ -70,17 +73,33 @@ def git_files(*pathspecs: str) -> list[str]:
     return sorted(out.split())
 
 
-def changed_paths(args) -> list[str] | None:
-    """The relevant changed paths, or None for everything."""
-    if not args.changed or args.changed == "-":
+def changed_paths(changed: str | None) -> list[str] | None:
+    """The changed paths, or None for everything. A path removed or renamed
+    away is listed once more as `gone:`; only that entry is kept."""
+    if not changed or changed == "-":
         return None
-    lines = [l.strip() for l in Path(args.changed).read_text().splitlines() if l.strip()]
-    relevant = re.compile(args.relevant)
-    exclude = re.compile(args.exclude) if getattr(args, "exclude", None) else None
-    return [
-        l for l in lines
-        if relevant.search(l) and not (exclude and exclude.search(l.removeprefix("gone:")))
-    ]
+    lines = [l.strip() for l in Path(changed).read_text().splitlines() if l.strip()]
+    gone = {l.removeprefix("gone:") for l in lines if l.startswith("gone:")}
+    return [l for l in lines if l.startswith("gone:") or l not in gone]
+
+
+def names(text: str, path: str) -> bool:
+    """Whether [text] names [path] or a directory of it in a literal (`'a/b`,
+    `"../a/b/c"`); a top-level directory only as the whole literal (`'store'`),
+    since `'lib/` or `'ios/` begins any number of unrelated ones."""
+    patterns = []
+    if "/" in path:
+        patterns.append(r"""['"]""" + re.escape(path.split("/", 1)[0]) + r"""['"]""")
+    while True:
+        patterns.append(r"""['"/]""" + re.escape(path) + r"""['"/]""")
+        if path.count("/") < 2:
+            break
+        path = path.rsplit("/", 1)[0]
+    return any(re.search(p, text) for p in patterns)
+
+
+def under(path: str, directory: str) -> bool:
+    return path == directory or path.startswith(directory.rstrip("/") + "/")
 
 
 # --- Dart -------------------------------------------------------------------
@@ -94,8 +113,8 @@ def dart_imports(path: str, text: str) -> set[str]:
             if target.startswith("package:server_box/"):
                 deps.add("lib/" + target.removeprefix("package:server_box/"))
             elif not target.startswith(("package:", "dart:")):
-                deps.add((base / target).as_posix())
-    return {_normalize(d) for d in deps}
+                deps.add(_normalize((base / target).as_posix()))
+    return deps
 
 
 def _normalize(path: str) -> str:
@@ -118,39 +137,30 @@ def dart_packages(directory: str) -> set[str]:
     }
 
 
-def names(text: str, path: str) -> bool:
-    """Whether [text] names [path] or one of its directories in a literal."""
-    candidates = [path]
-    while "/" in path:
-        path = path.rsplit("/", 1)[0]
-        candidates.append(path)
-    return any(
-        re.search(r"""['"]""" + re.escape(c) + r"""['"/]""", text) for c in candidates
-    )
-
-
-def plan_dart(args) -> dict:
+def plan_dart(changed: str | None, timings_file: str | None) -> dict:
     tests = [
         t for t in git_files("test/*_test.dart")
         if not t.startswith("test/e2e/") and not t.endswith("_e2e_test.dart")
     ]
-    changed = changed_paths(args)
-    selected, reason = select_dart(tests, changed)
-    timings = json.loads(Path(args.timings).read_text()) if args.timings and Path(args.timings).exists() else {}
+    selected, reason = select_dart(tests, changed_paths(changed))
+    timings = {}
+    if timings_file and Path(timings_file).exists():
+        timings = json.loads(Path(timings_file).read_text())
     return {"reason": reason, "count": len(selected), "shards": shard(selected, timings)}
 
 
 def select_dart(tests: list[str], changed: list[str] | None) -> tuple[list[str], str]:
     if changed is None:
         return tests, "not a pull request"
-    for path in changed:
-        if DART_ALL.search(path.removeprefix("gone:")):
-            return tests, f"{path} changes every test"
-
     sources = {f: (ROOT / f).read_text(errors="replace") for f in git_files("lib/*.dart", "test/*.dart")}
     graph = {f: dart_imports(f, text) for f, text in sources.items()}
-    native = {f for f, text in sources.items() if f.startswith("test/") and LOADS_NATIVE.search(text)}
+    # What runs before every test file.
+    everywhere = {TEST_CONFIG} | graph.get(TEST_CONFIG, set())
+    for path in changed:
+        if DART_ALL.search(path.removeprefix("gone:")) or path in everywhere:
+            return tests, f"{path} changes every test"
 
+    native = {f for f, text in sources.items() if f.startswith("test/") and LOADS_NATIVE.search(text)}
     touched: set[str] = set()
     for path in changed:
         if path.startswith("gone:"):
@@ -219,7 +229,7 @@ def shard(files: list[str], timings: dict[str, float]) -> list[dict]:
 # --- Rust -------------------------------------------------------------------
 
 
-def plan_rust(args) -> dict:
+def plan_rust(changed_file: str | None) -> dict:
     meta = json.loads(subprocess.run(
         ["cargo", "metadata", "--no-deps", "--format-version", "1"],
         cwd=ROOT, check=True, capture_output=True, text=True,
@@ -233,13 +243,15 @@ def plan_rust(args) -> dict:
             "dir": Path(p["manifest_path"]).parent.relative_to(root).as_posix(),
             "deps": {d["name"] for d in p["dependencies"]},
             "paths": [Path(d["path"]).relative_to(root).as_posix() for d in p["dependencies"] if d.get("path")],
-            "lib": any("lib" in t["kind"] for t in p["targets"]),
+            "doc": any(DOC_KINDS & set(t["kind"]) for t in p["targets"]),
         }
     everything = sorted(members)
-    changed = changed_paths(args)
+    changed = changed_paths(changed_file)
     if changed is None:
         return rust_result("not a pull request", members, everything)
 
+    manifest = (ROOT / "Cargo.toml").read_text()
+    sources: dict[str, str] | None = None
     hit: set[str] = set()
     for path in changed:
         path = path.removeprefix("gone:")
@@ -247,21 +259,19 @@ def plan_rust(args) -> dict:
             continue
         if RUST_ALL.search(path):
             return rust_result(f"{path} changes every package", members, everything)
-        owner = max(
-            (n for n, m in members.items() if under(path, m["dir"])),
-            key=lambda n: len(members[n]["dir"]), default=None,
-        )
-        if owner:
-            hit.add(owner)
-            continue
-        users = {
+        owners = {
             n for n, m in members.items()
-            if under(m["dir"], path) or any(under(path, p) or under(p, path) for p in m["paths"])
+            if under(path, m["dir"]) or under(m["dir"], path)
+            or any(under(path, p) or under(p, path) for p in m["paths"])
         }
-        if users:
-            hit |= users
-        elif SUBMODULE.search(path) and not any((ROOT / path).rglob("Cargo.toml")):
-            continue  # a Dart or npm package
+        if sources is None:
+            sources = rust_sources(members)
+        # A file read from outside its crate: fixtures, the app's clients.
+        owners |= {n for n, text in sources.items() if names(text, path)}
+        if owners:
+            hit |= owners
+        elif SUBMODULE.search(path) and SUBMODULE.search(path)[0] not in manifest:
+            continue  # no member builds it: a Dart or npm package, fl_tty's own crate
         else:
             return rust_result(f"no package holds {path}", members, everything)
 
@@ -274,13 +284,20 @@ def plan_rust(args) -> dict:
     return rust_result(f"{len(changed)} changed paths", members, sorted(hit))
 
 
+def rust_sources(members: dict) -> dict[str, str]:
+    """Each member's Rust sources, as one text."""
+    return {
+        name: "\n".join(
+            p.read_text(errors="replace")
+            for p in (ROOT / m["dir"]).rglob("*.rs") if "target" not in p.parts
+        )
+        for name, m in members.items()
+    }
+
+
 def rust_result(reason: str, members: dict, packages: list[str]) -> dict:
-    """`doc`: those with a library, the only targets with doctests."""
-    return {"reason": reason, "packages": packages, "doc": [p for p in packages if members[p]["lib"]]}
-
-
-def under(path: str, directory: str) -> bool:
-    return path == directory or path.startswith(directory.rstrip("/") + "/")
+    """`doc`: whether any of them has doctests."""
+    return {"reason": reason, "packages": packages, "doc": any(members[p]["doc"] for p in packages)}
 
 
 # --- Timings ----------------------------------------------------------------
@@ -292,8 +309,7 @@ def merge_timings(reports: list[str], base: str | None) -> dict[str, float]:
     that still exist are kept."""
     out: dict[str, float] = json.loads(Path(base).read_text()) if base else {}
     for report in reports:
-        suites, loaded, last = {}, {}, {}
-        tests = {}
+        suites, loaded, last, tests = {}, {}, {}, {}
         for line in Path(report).read_text().splitlines():
             try:
                 e = json.loads(line)
@@ -322,21 +338,18 @@ def merge_timings(reports: list[str], base: str | None) -> dict[str, float]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("dart", "rust"):
-        p = sub.add_parser(name)
-        p.add_argument("--changed")
-        p.add_argument("--relevant", default=".")
-        p.add_argument("--exclude")
-        if name == "dart":
-            p.add_argument("--timings")
+    dart = sub.add_parser("dart")
+    dart.add_argument("--changed")
+    dart.add_argument("--timings")
+    sub.add_parser("rust").add_argument("--changed")
     timings = sub.add_parser("timings")
     timings.add_argument("--base")
     timings.add_argument("reports", nargs="+")
     args = parser.parse_args()
     if args.command == "dart":
-        result = plan_dart(args)
+        result = plan_dart(args.changed, args.timings)
     elif args.command == "rust":
-        result = plan_rust(args)
+        result = plan_rust(args.changed)
     else:
         result = merge_timings(args.reports, args.base)
     json.dump(result, sys.stdout, separators=(",", ":"))

@@ -35,9 +35,10 @@ jobs:
   # nothing. The native app builds are not filtered here: they run only on
   # `workflow_dispatch`.
   #
-  # Asks GitHub for the file list rather than diffing refs: no checkout, no
-  # fetch depth to get wrong, and no merge-base to compute against a base
-  # branch that may have moved since. A pull request has one of its own.
+  # Asks GitHub for the file list rather than diffing refs: no fetch depth to
+  # get wrong, and no merge-base to compute against a base branch that may
+  # have moved since. A pull request has one of its own. The checkout below is
+  # only what `plan_tests.py` reads.
   #
   # Anything else — a push to main, a manual run — answers "everything": main is
   # the ref releases are cut from, and narrowing what runs there trades away the
@@ -101,11 +102,16 @@ jobs:
 
           # emit <filter> <pattern> [exclude]
           emit() {
+            decide "$1" "$(covered "$2" "${3:-}")"
+          }
+
+          # decide <filter> <the files it answers for>
+          decide() {
             if [[ "$strict" != *" $1 "* ]]; then
               echo "$1=true" >> "$GITHUB_OUTPUT"
               return
             fi
-            if [[ -n "$(covered "$2" "${3:-}")" ]]; then
+            if [[ -n "$2" ]]; then
               echo "$1=true" >> "$GITHUB_OUTPUT"
             else
               echo "$1=false" >> "$GITHUB_OUTPUT"
@@ -128,12 +134,17 @@ jobs:
 
           # Not the panel and its SDK under `monitor/`: the agent reads only the
           # panel's build output, at run time, and the tests build none of it.
-          # `third_party/` for IronRDP, which `sbm_ffi` takes by path.
+          # `third_party/` for IronRDP, which `sbm_ffi` takes by path. Then the
+          # files the crates read from outside themselves: the catalogs and
+          # themes the agent embeds or tests, sbm_virt's fixtures, and the
+          # clients `protocol_clients.rs` holds to the protocol number.
           rust="$shared|^crates/|^third_party/|^monitor/|^Cargo\.(toml|lock)$|^\.config/nextest\.toml$"
           rust_exclude='^monitor/(frontend|sdk)/'
-          emit rust "$rust" "$rust_exclude"
+          rust_reads='^store/|^test/fixtures/(pve|virt_tls)/|^assets/(yabs\.b64$|catalog/)|^docs/examples/|^ios/(StatusWidget|WatchApp)/|^android/app/src/main/kotlin/tech/lolli/toolbox/widget/|^monitor/frontend/src/lib/protocol\.ts$'
+          rust_files="$({ covered "$rust" "$rust_exclude"; covered "$rust_reads"; } | sort -u)"
+          decide rust "$rust_files"
           if [[ -n "$strict" ]]; then
-            echo "rust_files=$(covered "$rust" "$rust_exclude" | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+            echo "rust_files=$(jq -Rnc '[inputs | select(length > 0)]' <<< "$rust_files")" >> "$GITHUB_OUTPUT"
           fi
           # The two submodules' own Rust workspaces (`Rust package tests`).
           emit rust_packages '^\.github/(workflows/analysis\.yml$|actions/)|^packages/(fl_lib|fl_pi_llm)$|^\.config/nextest\.toml$'
@@ -272,11 +283,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [tests, package tests, clippy, tests (Windows)]
-        # Not one the pull request leaves alone. `exclude` removes from the
-        # `part` list above; it cannot remove an `include` entry.
-        exclude:
-          - part: ${{ needs.changes.outputs.rust_packages == 'true' && 'none' || 'package tests' }}
         include:
           - part: tests
             os: ubuntu-latest
@@ -317,22 +323,34 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      # The workspace packages a change reaches (`scripts/ci/plan_tests.py
-      # rust`): those it is in and everything that depends on them. On
-      # Windows, only of the crates with code of their own there: the native
-      # sampler, the agent (ConPTY, paths, services) and the script's
-      # PowerShell side; that `sbm_ffi` builds for Windows is the manual
-      # `Windows build` job's to show.
+      # What this part has to do. `tests`: the workspace packages a change
+      # reaches (`scripts/ci/plan_tests.py rust`), those it is in and
+      # everything that depends on them. Built with `--workspace` all the
+      # same, and only the tests run narrowed: a package built alone gets its
+      # dependencies' features unified with no other's, so it may compile
+      # where the workspace does not, and it misses main's cache.
+      # `tests (Windows)`: the crates with code of their own there (the native
+      # sampler, the agent's ConPTY, paths and services, the script's
+      # PowerShell side), all three when the change reaches one, for the same
+      # reason; that `sbm_ffi` builds for Windows is the manual `Windows
+      # build` job's to show. `package tests`: only when either submodule
+      # moved, the one `include` entry cannot be dropped by an `exclude`.
       #
-      # Before the toolchain: with nothing to test, nothing else runs.
+      # Before the toolchain: with nothing to do, nothing else runs.
       # `cargo metadata` is the runner's own.
       - id: plan
-        if: matrix.part == 'tests' || matrix.part == 'tests (Windows)'
         shell: bash
         env:
           FILES: ${{ needs.changes.outputs.rust_files }}
+          SUBMODULES: ${{ needs.changes.outputs.rust_packages }}
         run: |
           set -euo pipefail
+          case "${{ matrix.part }}" in
+            clippy) exit 0 ;;
+            'package tests')
+              [[ "$SUBMODULES" == true ]] || echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0 ;;
+          esac
           changed=-
           if [[ -n "$FILES" ]]; then
             changed="$RUNNER_TEMP/rust-files.txt"
@@ -341,14 +359,15 @@ jobs:
           python=python3
           [[ "$RUNNER_OS" == Windows ]] && python=python
           plan="$("$python" scripts/ci/plan_tests.py rust --changed "$changed")"
-          if [[ "${{ matrix.part }}" == 'tests (Windows)' ]]; then
-            plan="$(jq -c '.packages -= (.packages - ["sbm_parser", "sbm_native", "server_box_monitor"])
-              | .doc = []' <<< "$plan")"
-          fi
           jq -r '"\(.reason): \(.packages | join(" "))"' <<< "$plan"
-          echo "packages=$(jq -r '[.packages[] | "-p", .] | join(" ")' <<< "$plan")" >> "$GITHUB_OUTPUT"
-          echo "doc=$(jq -r '[.doc[] | "-p", .] | join(" ")' <<< "$plan")" >> "$GITHUB_OUTPUT"
+          if [[ "${{ matrix.part }}" == 'tests (Windows)' ]]; then
+            jq -e '.packages | any(. == "sbm_parser" or . == "sbm_native" or . == "server_box_monitor")' \
+              <<< "$plan" > /dev/null || echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           jq -e '.packages != []' <<< "$plan" > /dev/null || echo "skip=true" >> "$GITHUB_OUTPUT"
+          echo "filter=$(jq -r '[.packages[] | "package(\(.))"] | join(" | ")' <<< "$plan")" >> "$GITHUB_OUTPUT"
+          echo "doc=$(jq -r .doc <<< "$plan")" >> "$GITHUB_OUTPUT"
 
       - if: steps.plan.outputs.skip != 'true'
         uses: ./.github/actions/setup-rust-pinned
@@ -386,34 +405,27 @@ jobs:
       - name: Test Rust workspace
         if: matrix.part == 'tests' && steps.plan.outputs.skip != 'true'
         env:
-          PACKAGES: ${{ steps.plan.outputs.packages }}
+          FILTER: ${{ steps.plan.outputs.filter }}
           DOC: ${{ steps.plan.outputs.doc }}
         run: |
-          read -ra packages <<< "$PACKAGES"
-          read -ra doc <<< "$DOC"
-          cargo nextest run "${packages[@]}" --no-fail-fast
-          if (( ${#doc[@]} )); then cargo test "${doc[@]}" --doc --no-fail-fast; fi
+          cargo nextest run --workspace -E "$FILTER" --no-fail-fast
+          if [[ "$DOC" == true ]]; then cargo test --workspace --doc --no-fail-fast; fi
 
       - name: Test fl_lib's Rust
-        if: matrix.part == 'package tests'
+        if: matrix.part == 'package tests' && steps.plan.outputs.skip != 'true'
         run: |
           cargo nextest run --manifest-path packages/fl_lib/rust/Cargo.toml --workspace --no-fail-fast
           cargo test --manifest-path packages/fl_lib/rust/Cargo.toml --workspace --doc --no-fail-fast
 
       - name: Test fl_pi_llm's Rust host
-        if: matrix.part == 'package tests'
+        if: matrix.part == 'package tests' && steps.plan.outputs.skip != 'true'
         run: |
           cargo nextest run --manifest-path packages/fl_pi_llm/fl_pi_llm/rust/Cargo.toml --no-default-features --features reqwest --no-fail-fast
           cargo test --manifest-path packages/fl_pi_llm/fl_pi_llm/rust/Cargo.toml --no-default-features --features reqwest --doc --no-fail-fast
 
       - name: Test Windows-specific crates
         if: matrix.part == 'tests (Windows)' && steps.plan.outputs.skip != 'true'
-        shell: bash
-        env:
-          PACKAGES: ${{ steps.plan.outputs.packages }}
-        run: |
-          read -ra packages <<< "$PACKAGES"
-          cargo test "${packages[@]}" --no-fail-fast
+        run: cargo test -p sbm_parser -p sbm_native -p server_box_monitor --no-fail-fast
 
       - name: Clippy
         if: matrix.part == 'clippy'
@@ -1044,9 +1056,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          shopt -s nullglob
+          reports=("$RUNNER_TEMP"/reports/*/test-report.json)
+          if (( ${#reports[@]} == 0 )); then
+            echo "::warning::no shard wrote a report"
+            exit 0
+          fi
           base=()
           [[ -f test-timings.json ]] && base=(--base test-timings.json)
-          python3 scripts/ci/plan_tests.py timings "${base[@]}" "$RUNNER_TEMP"/reports/*/test-report.json > "$RUNNER_TEMP/timings.json"
+          python3 scripts/ci/plan_tests.py timings "${base[@]}" "${reports[@]}" > "$RUNNER_TEMP/timings.json"
           mv "$RUNNER_TEMP/timings.json" test-timings.json
           jq -r 'length | "\(.) files timed"' test-timings.json
 
