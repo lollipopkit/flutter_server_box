@@ -258,7 +258,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
   }
 
   void _layoutStyleListener() {
-    _invalidateCardHeights();
+    _heightCache.invalidate();
     _sortVersion.notify();
   }
 
@@ -418,7 +418,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
         final stale = serverCardStaleSince(srv) != null;
         final isCrisp = StatusLayoutPref.current == StatusLayoutStyle.crisp;
         final outerWidth =
-            _lastGridViewport?.width ?? MediaQuery.sizeOf(context).width;
+            _heightCache.lastViewport?.width ?? MediaQuery.sizeOf(context).width;
         final roomForTwo = outerWidth >= AdaptivePanes.kSplitWidth;
         final paneWidth = Stores.setting.paneListWidth.fetch();
         final collapsed = Stores.setting.paneListCollapsed.fetch();
@@ -636,7 +636,6 @@ class _ServerPageState extends ConsumerState<ServerPage>
   @override
   void dispose() {
     _elementFlight.dispose();
-    _closeTimer?.cancel();
     _heightCache.dispose();
     _funcBarVisible.dispose();
     _keys.dispose();

@@ -20,11 +20,11 @@ import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
 import 'package:server_box/src/rust/api/bmc.dart';
 import 'package:server_box/view/page/server/card/card.dart';
-import 'package:server_box/view/page/server/card/density.dart';
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/card/style_picker.dart';
 import 'package:server_box/view/page/server/chart.dart';
 import 'package:server_box/view/page/server/tab/tab.dart';
+import 'package:server_box/view/widget/status/density.dart';
 
 import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';

@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/view/page/server/card/style.dart';
-import 'package:server_box/view/page/server/card/title.dart';
 import 'package:server_box/view/widget/status/density.dart';
 import 'package:server_box/view/widget/status/metric_row.dart';
 import 'package:server_box/view/widget/status/server_side_tile.dart';

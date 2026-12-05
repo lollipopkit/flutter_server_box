@@ -33,7 +33,6 @@ import 'package:server_box/view/page/server/detail/detail_parts.dart';
 import 'package:server_box/view/page/server/detail/focus_parts.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
-import 'package:server_box/view/widget/status/metric_row.dart';
 
 import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';

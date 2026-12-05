@@ -95,7 +95,7 @@ extension _Grid on _ServerPageState {
                     ids: serverIds,
                     openId: openItem?.cardKey,
                     open: _open,
-                    style: style,
+                    style: spec.style,
                   )
                 : UIs.placeholder,
           ),
@@ -112,7 +112,7 @@ extension _Grid on _ServerPageState {
             filtered: filtered,
             openItem: openItem,
             heroItem: heroItem,
-            grid: (_) => _buildGridLayout(spec),
+            grid: () => _buildGridLayout(spec),
           ),
         ),
       ],

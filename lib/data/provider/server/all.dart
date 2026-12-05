@@ -264,7 +264,6 @@ class ServersNotifier extends _$ServersNotifier {
           .read(tagRegistryProvider(TagScope.server).notifier)
           .ensureRegistered(savedTags);
     }
-    bakSync.syncSoon();
 
     if (updateSudoPassword) {
       SudoPassword.forget(spi.id);

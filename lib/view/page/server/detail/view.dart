@@ -57,13 +57,12 @@ import 'package:server_box/view/page/server/detail/readout.dart';
 import 'package:server_box/view/page/server/detail/window_gaps.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/server/state_ui.dart';
-import 'package:server_box/view/page/server/tab/element_flight.dart';
 import 'package:server_box/view/page/server/text_scale.dart';
 import 'package:server_box/view/page/server/trust_cert.dart';
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
 import 'package:server_box/view/page/web_apps/status.dart';
 import 'package:server_box/view/widget/built_from.dart';
-import 'package:server_box/view/widget/status/metric_row.dart';
+import 'package:server_box/view/widget/status/element_flight.dart';
 import 'package:server_box/view/widget/status/sizes.dart';
 
 part 'bmc.dart';

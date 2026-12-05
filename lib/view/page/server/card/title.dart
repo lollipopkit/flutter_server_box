@@ -23,6 +23,7 @@ import 'package:server_box/view/page/server/state_ui.dart';
 import 'package:server_box/view/page/server/trust_cert.dart';
 import 'package:server_box/view/widget/built_from.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
+import 'package:server_box/view/widget/status/metric_row.dart';
 import 'package:server_box/view/widget/status/sizes.dart';
 import 'package:server_box/view/widget/status/status_shell.dart';
 
