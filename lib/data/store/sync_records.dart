@@ -1,13 +1,12 @@
 import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
-import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/benchmark.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/picked_files.dart';
 import 'package:server_box/data/store/server.dart';
-import 'package:server_box/data/store/store_reload.dart';
+import 'package:server_box/data/store/store_invalidation.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_skills.dart';
 import 'package:server_box/data/store/sync_themes.dart';
@@ -54,42 +53,19 @@ abstract final class ServerSyncRecords {
     // The preset may have come before or after its theme.
     if (won.any((op) => op.c == SyncThemes.c) || written.contains('kv:${Stores.setting.name}')) SyncThemes.reselect();
     final servers = written.contains(Stores.server.table);
-    final keys = written.contains(Stores.key.table);
-    if (keys) {
-      Stores.key.invalidate();
-      if (keysBefore != null) KeyPassphrases.forgetGone(keysBefore, Stores.key.fetch().map((e) => e.key));
-    }
-    final bmcCreds = written.contains(Stores.bmcCredential.table);
-    final bmcTargets = written.contains(Stores.bmcTarget.table);
-    final sshProxies = written.contains(Stores.sshProxy.table);
-    if (bmcCreds) Stores.bmcCredential.invalidate();
-    if (sshProxies) Stores.sshProxy.invalidate();
-    if (servers) {
-      Stores.server.invalidate();
-      // A server's delete cascades or unlinks these rows.
-      Stores.portForward.invalidate();
-      Stores.remoteDesktop.invalidate();
-      Stores.snippet.invalidate();
-      Stores.pve.invalidate();
-      Stores.bmcTarget.invalidate();
-    } else if (keys || sshProxies) {
-      // A deleted private key or proxy cascades/unlinks `server_key`,
-      // `server.ssh_key_id`, or `server.ssh_proxy_id`.
-      Stores.server.invalidate();
-    }
-    if (bmcTargets || bmcCreds) Stores.bmcTarget.invalidate();
-    if (written.contains(Stores.snippet.table)) Stores.snippet.invalidate();
-    if (written.contains(Stores.portForward.table)) Stores.portForward.invalidate();
-    if (written.contains(Stores.remoteDesktop.table)) Stores.remoteDesktop.invalidate();
-    StoreReload.after({
-      if (servers) ...{ReloadedStore.servers, ReloadedStore.containers},
-      if (!servers && (keys || sshProxies)) ReloadedStore.servers,
-      if (written.contains(Stores.snippet.table)) ReloadedStore.snippets,
-      if (keys) ReloadedStore.keys,
-      if (sshProxies) ReloadedStore.sshProxies,
-      if (bmcCreds) ReloadedStore.bmcCredentials,
-      if (bmcTargets || servers || bmcCreds) ReloadedStore.bmcTargets,
-    });
+    StoreInvalidation.after(
+      servers: servers,
+      keys: written.contains(Stores.key.table),
+      proxies: written.contains(Stores.sshProxy.table),
+      creds: written.contains(Stores.bmcCredential.table),
+      bmcTargets: written.contains(Stores.bmcTarget.table),
+      snippets: written.contains(Stores.snippet.table),
+      forwards: written.contains(Stores.portForward.table),
+      remoteDesktops: written.contains(Stores.remoteDesktop.table),
+      containers: servers,
+      keysBefore: keysBefore,
+      fromSync: true,
+    );
   }
 }
 

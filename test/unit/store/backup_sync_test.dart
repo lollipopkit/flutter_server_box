@@ -6,6 +6,7 @@ import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/core/sync/category.dart';
 import 'package:server_box/core/sync/failure.dart';
 import 'package:server_box/core/sync/sync.dart';
@@ -35,7 +36,7 @@ void main() {
   late MemoryKeyFile keyFile;
 
   /// The backup as the sync writes it, sealed to the remote's key.
-  Future<String> write(String name) async => BackupV2.backup(name, null, key: await keyOf(keyFile));
+  Future<String> write(String name) async => BackupArchive.backup(name, null, key: await keyOf(keyFile));
 
   /// [remote] opened as a device holding the key does.
   Future<BackupV2> uploaded() async =>
@@ -226,7 +227,7 @@ void main() {
         ssh: SshCredential(ip: '10.0.0.2', proxyId: 'p-bak-auth'),
       ),
     );
-    final plain = await BackupV2.backup('plain.json', null);
+    final plain = await BackupArchive.backup('plain.json', null);
     final unencrypted = BackupV2.fromJsonString(await File(plain).readAsString());
     expect(unencrypted.stores.keys, isNot(contains(Stores.sudoPassword.name)));
     expect(unencrypted.stores.keys, contains('tool'));
@@ -240,7 +241,7 @@ void main() {
       'p-bak-auth',
     );
 
-    final sealed = await BackupV2.backup('sealed.age', 'remote-password');
+    final sealed = await BackupArchive.backup('sealed.age', 'remote-password');
     final opened = await BackupV2.open(await File(sealed).readAsBytes(), 'remote-password');
     final synced = await write('synced.age');
     final key = await keyOf(keyFile);
@@ -255,7 +256,7 @@ void main() {
     expect(syncedProxy['pwd'], 'proxy-secret');
 
     // Nor carried into one from another device's.
-    final carried = await BackupV2.backup('carried.json', null, only: {SyncCategory.ai}, carry: opened);
+    final carried = await BackupArchive.backup('carried.json', null, only: {SyncCategory.ai}, carry: opened);
     final clear = BackupV2.fromJsonString(await File(carried).readAsString());
     expect(clear.stores.keys, isNot(contains(Stores.sudoPassword.name)));
     final carriedProxy = clear.sshProxies['p-bak-auth'] as Map<String, dynamic>;

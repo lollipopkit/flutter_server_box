@@ -140,10 +140,14 @@ abstract class EntityStore<T extends Object> {
   Database get db => SqliteDb.instance;
 
   final _changes = StreamController<void>.broadcast();
+  final _edits = StreamController<void>.broadcast();
   List<T>? _cache;
 
   /// Fires after any write through this store.
   Stream<void> watch() => _changes.stream;
+
+  /// Fires after a local edit through this store (not an incoming sync).
+  Stream<void> watchEdits() => _edits.stream;
 
   /// The id of [item], which is never something the user typed.
   String idOf(T item);
@@ -523,7 +527,10 @@ abstract class EntityStore<T extends Object> {
     });
     if (changed) {
       _cache = null;
-      if (notify && !_changes.isClosed) _changes.add(null);
+      if (notify) {
+        if (!_changes.isClosed) _changes.add(null);
+        if (force && !_edits.isClosed) _edits.add(null);
+      }
     }
     return changed;
   }
@@ -586,8 +593,9 @@ abstract class EntityStore<T extends Object> {
   /// re-read because one of them chose to would be a loop.
   void dropCache() => _cache = null;
 
-  void invalidate() {
+  void invalidate({bool fromSync = false}) {
     _cache = null;
     if (!_changes.isClosed) _changes.add(null);
+    if (!fromSync && !_edits.isClosed) _edits.add(null);
   }
 }

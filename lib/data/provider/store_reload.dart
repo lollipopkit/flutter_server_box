@@ -7,7 +7,6 @@ import 'package:server_box/data/provider/container.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/ssh_proxy.dart';
-import 'package:server_box/data/provider/snippet.dart';
 import 'package:server_box/data/store/store_reload.dart';
 
 /// The providers reading stores a restore or a sync just rewrote, told to
@@ -25,8 +24,6 @@ void _reload(Set<ReloadedStore> rewritten) {
       // reason to wait for.
       case ReloadedStore.servers:
         unawaited(providers.read(serversProvider.notifier).reload());
-      case ReloadedStore.snippets:
-        providers.read(snippetProvider.notifier).reload();
       case ReloadedStore.keys:
         providers.read(privateKeyProvider.notifier).reload();
       case ReloadedStore.sshProxies:

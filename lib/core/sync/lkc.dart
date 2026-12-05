@@ -16,9 +16,23 @@ import 'package:server_box/data/res/misc.dart';
 /// once, and homebase never learns which theme it holds. The backup's entry
 /// names it.
 final class LkcThemeBlobs implements ThemeBlobStore {
-  LkcThemeBlobs._();
+  LkcThemeBlobs._()
+    : _syncFactory = (() => Lkc.client.sync(Lkc.app)),
+      _keyProvider = (({bool create = true}) => lkcLog.key(create: create)),
+      _now = DateTime.now;
+
+  @visibleForTesting
+  LkcThemeBlobs.forTest({
+    required this._syncFactory,
+    required this._keyProvider,
+    this._now = DateTime.now,
+  });
 
   static final shared = LkcThemeBlobs._();
+
+  final Future<LkcSync> Function() _syncFactory;
+  final Future<SyncKeyHandle> Function({bool create}) _keyProvider;
+  final DateTime Function() _now;
 
   /// Where a restore can fetch a kept package from: signed in, whatever the
   /// backup came from.
@@ -40,14 +54,13 @@ final class LkcThemeBlobs implements ThemeBlobStore {
   /// The blobs the backup being written names.
   final _used = <String>{};
 
-  Future<LkcSync> get _client async => _sync ??= await Lkc.client.sync(Lkc.app);
+  Future<LkcSync> get _client async => _sync ??= await _syncFactory();
 
   /// Before a backup is written.
   void begin() {
     _listed = null;
     _used.clear();
   }
-
 
   Future<Map<String, DateTime?>> _list() async {
     final files = await (await _client).list();
@@ -61,7 +74,7 @@ final class LkcThemeBlobs implements ThemeBlobStore {
   Future<String> put(String id, Uint8List bytes) async {
     final listed = _listed ??= await _list();
     final client = await _client;
-    final key = await lkcLog.key();
+    final key = await _keyProvider();
     final name = '$_prefix${key.nameOf(data: bytes)}.age';
     _used.add(name);
     if (listed.containsKey(name)) return name;
@@ -77,7 +90,7 @@ final class LkcThemeBlobs implements ThemeBlobStore {
     } finally {
       await dir.delete(recursive: true);
     }
-    listed[name] = DateTime.now();
+    listed[name] = _now();
     return name;
   }
 
@@ -89,7 +102,9 @@ final class LkcThemeBlobs implements ThemeBlobStore {
       final fetched = await (await _client).download(name: name, to: path);
       if (fetched.missing) throw ThemeBlobMissingException(name);
       // A restore: a key file is not made for it on an account that never synced.
-      return await (await lkcLog.key(create: false)).open(sealed: await File(path).readAsBytes());
+      return await (await _keyProvider(create: false)).open(
+        sealed: await File(path).readAsBytes(),
+      );
     } finally {
       await dir.delete(recursive: true);
     }
@@ -112,7 +127,7 @@ final class LkcThemeBlobs implements ThemeBlobStore {
       final sync = await _client;
       // What [put] listed is enough: a blob written since is within [_grace].
       final listed = _listed ?? await _list();
-      final before = DateTime.now().subtract(_grace);
+      final before = _now().subtract(_grace);
       final unused = [
         for (final MapEntry(key: name, value: at) in listed.entries)
           if (!_used.contains(name) && at != null && at.isBefore(before)) name,
@@ -132,7 +147,7 @@ final class LkcThemeBlobs implements ThemeBlobStore {
   /// be read, so nothing is removed that one of them might name.
   Future<Set<String>> _keptByVersions(LkcSync sync) async {
     final names = <String>{};
-    final key = await lkcLog.key();
+    final key = await _keyProvider();
     final dir = await Directory.systemTemp.createTemp('sb-theme-blob-');
     try {
       final path = '${dir.path}/version';
@@ -154,11 +169,7 @@ final class LkcThemeBlobs implements ThemeBlobStore {
     }
     return names;
   }
-
 }
-
-/// Restores fetch the theme packages a backup keeps apart from LK Cloud.
-void installThemeBlobs() => BackupThemeBlobs.source = () => LkcThemeBlobs.available;
 
 /// Thrown when a theme blob referenced by a backup is no longer present on LK Cloud.
 class ThemeBlobMissingException implements Exception {

@@ -3,26 +3,41 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:fl_lib/fl_lib.dart';
-import 'package:material_ui/material_ui.dart';
 
 /// Reads and writes backup content through a user-selected destination.
-abstract class BackupSource {
+sealed class BackupSource {
+  const BackupSource();
+
+  /// Stable telemetry label (never localized or subject to obfuscation).
+  String get diagKind;
+
+  /// Whether saving to this destination should show a success toast.
+  bool get toastsOnSave;
+
+  /// Whether an empty read should show an empty toast.
+  bool get toastsOnEmpty;
+
   /// Reads backup content for a restore: as bytes, since an age file from
   /// the `age` CLI is binary unless armored.
   Future<Uint8List?> getContent();
 
   /// Writes the backup at [filePath] to this destination.
   Future<void> saveContent(String filePath);
-
-  /// Localized name shown for this destination.
-  String get displayName;
-
-  /// Icon shown for this destination.
-  IconData get icon;
 }
 
 /// Shares backup files and reads files selected by the user.
-class FileBackupSource implements BackupSource {
+final class FileBackupSource extends BackupSource {
+  const FileBackupSource();
+
+  @override
+  String get diagKind => 'file';
+
+  @override
+  bool get toastsOnSave => false;
+
+  @override
+  bool get toastsOnEmpty => false;
+
   @override
   Future<Uint8List?> getContent() => Pfs.pickFileBytes();
 
@@ -30,16 +45,21 @@ class FileBackupSource implements BackupSource {
   Future<void> saveContent(String filePath) async {
     await Pfs.sharePaths(paths: [filePath]);
   }
-
-  @override
-  String get displayName => libL10n.file;
-
-  @override
-  IconData get icon => Icons.file_open;
 }
 
 /// Copies backups to and restores backups from the clipboard.
-class ClipboardBackupSource implements BackupSource {
+final class ClipboardBackupSource extends BackupSource {
+  const ClipboardBackupSource();
+
+  @override
+  String get diagKind => 'clipboard';
+
+  @override
+  bool get toastsOnSave => true;
+
+  @override
+  bool get toastsOnEmpty => true;
+
   @override
   Future<Uint8List?> getContent() async {
     final text = await Pfs.paste();
@@ -54,10 +74,4 @@ class ClipboardBackupSource implements BackupSource {
     final content = await File(filePath).readAsString();
     Pfs.copy(content);
   }
-
-  @override
-  String get displayName => libL10n.clipboard;
-
-  @override
-  IconData get icon => Icons.content_paste;
 }

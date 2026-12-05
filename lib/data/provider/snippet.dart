@@ -1,7 +1,6 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:server_box/core/sync/sync.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/provider/entity_helpers.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -101,6 +100,5 @@ class SnippetNotifier extends _$SnippetNotifier {
     if (old == newOne) return;
     Stores.snippet.renameTag(old, newOne);
     state = _load();
-    bakSync.syncSoon();
   }
 }
