@@ -48,6 +48,39 @@ void main() {
       expect(status.topProcs.first.cpuPercent, 100);
     });
 
+    test('a poll with no CPU lines still reports the frequency', () async {
+      // The frequency comes from the CPU brand command, not from the CPU
+      // delta: a poll whose `cpu` lines did not parse still carries it, and
+      // returning on the missing cores dropped it for that poll.
+      //
+      // The process table is the other way round: a figure is the difference
+      // between two samples, so a sample carrying no CPU ticks must not
+      // become the baseline — the next poll would divide one interval's ticks
+      // by the whole boot's. It stays empty here, on purpose.
+      Future<ServerStatus> poll(String cpuLines) => getStatus(
+        ServerStatusUpdateReq(
+          system: SystemType.linux,
+          ss: InitStatus.status,
+          parsedOutput: {
+            StatusCmdType.time.name: '1710000000',
+            StatusCmdType.cpu.name:
+                '${cpuLines}__SBM_PROCS__ 4096\n10 900 0 old\n20 205 0 java\n',
+            StatusCmdType.cpuBrand.name: 'cpu MHz : 2400.000\n',
+          },
+        ),
+      );
+
+      final withoutCores = await poll('');
+      expect(withoutCores.cpu.now, isEmpty, reason: 'nothing parsed as CPU');
+      expect(withoutCores.cpuFreqMhz, 2400);
+      expect(withoutCores.topProcs, isEmpty);
+
+      // With the cores, both arrive.
+      final withCores = await poll('cpu  200 0 0 1200 0 0 0 0 0 0\ncpu0 100 0 0 600 0 0 0 0 0 0\n');
+      expect(withCores.cpu.now, isNotEmpty);
+      expect(withCores.cpuFreqMhz, 2400);
+    });
+
     test(
       'invalid linux payload does not reuse previous disk and metadata state',
       () async {

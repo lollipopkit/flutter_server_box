@@ -627,4 +627,42 @@ void main() {
       expect(point.temps, isEmpty);
     });
   });
+
+  group('a cycle with no CPU baseline', () {
+    test('still reports the processes and frequency it carries', () {
+      // The agent's first Linux cycle has no per-core baseline yet, so it
+      // sends `usage_percent: null` — and still sends the process table and
+      // the frequency it measured beside it. Returning on the missing
+      // percentages dropped both for that cycle.
+      final metrics = MonitorMetrics.fromJson({
+        'timestamp': '2026-08-22T00:00:00Z',
+        'extended_updated_at': '2026-08-22T00:00:00Z',
+        'server_name': 'test-server',
+        'cpu_usage': 0.0,
+        'cpu_cores': const [
+          {'used': 0, 'total': 0},
+        ],
+        'cpu_freq_mhz': 2400.0,
+        'top_procs': const [
+          {
+            'pid': 20,
+            'command': 'java',
+            'cpu_percent': 100.0,
+            'mem_percent': 25.0,
+          },
+        ],
+        'memory': const {'total': 1024, 'used': 512, 'free': 512, 'usage_percent': 50.0},
+        'swap': const {'total': 0, 'used': 0, 'usage_percent': 0.0},
+        'disk': const {'total': 2048, 'used': 1024, 'free': 1024, 'usage_percent': 50.0},
+        'network': const {'rx_bytes': 10, 'tx_bytes': 20},
+      });
+
+      final status = applyMonitorMetrics(InitStatus.status, metrics);
+
+      expect(status.cpu.now, isEmpty, reason: 'no percentages to accumulate');
+      expect(status.cpuFreqMhz, 2400);
+      expect(status.topProcs.single.command, 'java');
+      expect(status.topProcs.single.cpuPercent, 100);
+    });
+  });
 }
