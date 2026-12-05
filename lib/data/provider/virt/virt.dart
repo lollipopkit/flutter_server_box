@@ -874,14 +874,14 @@ class VirtHostNotifier extends _$VirtHostNotifier {
     clearBusy: (s) =>
         s.copyWith(snapshotOps: {...s.snapshotOps}..remove(guestId)),
     run: run,
-    after: () {
+    after: () async {
       // A revert brings back the snapshot's CPU, memory and disks, and an
       // external snapshot moves the writable disks onto new overlays: the
       // hardware read before says otherwise, whether or not the operation
       // got all the way.
       _bump(VirtRevision.hw(guestId));
       _bump(VirtRevision.snap(guestId));
-      unawaited(refresh());
+      await refresh();
     },
   );
 
@@ -905,10 +905,10 @@ class VirtHostNotifier extends _$VirtHostNotifier {
     markBusy: (s) => s.copyWith(editing: {...s.editing, guestId}),
     clearBusy: (s) => s.copyWith(editing: {...s.editing}..remove(guestId)),
     run: (guest) => _backend.changeHardware(guest, base, change),
-    after: () {
+    after: () async {
       _bump(VirtRevision.hw(guestId));
       _bump(VirtRevision.storage);
-      unawaited(refresh());
+      await refresh();
     },
   );
 
@@ -1066,10 +1066,10 @@ class VirtHostNotifier extends _$VirtHostNotifier {
     markBusy: (s) => s.copyWith(copyOps: {...s.copyOps, guestId: op}),
     clearBusy: (s) => s.copyWith(copyOps: {...s.copyOps}..remove(guestId)),
     run: run,
-    after: () {
+    after: () async {
       _bump(VirtRevision.hw(guestId));
       _bump(VirtRevision.storage);
-      unawaited(refresh());
+      await refresh();
     },
   );
 

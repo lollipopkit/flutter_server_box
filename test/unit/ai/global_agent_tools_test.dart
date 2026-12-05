@@ -241,7 +241,7 @@ void main() {
     });
 
     test('reading a file on an ad-hoc host is not auto-runnable either', () {
-      const onAdHoc = AgentCommand(
+      final onAdHoc = AgentCommand(
         id: 'call-1',
         command: '',
         kind: AgentToolKind.readFile,
@@ -252,7 +252,7 @@ void main() {
         },
         modelSafeToRun: true,
       );
-      const onServer = AgentCommand(
+      final onServer = AgentCommand(
         id: 'call-2',
         command: '',
         kind: AgentToolKind.readFile,
@@ -360,7 +360,7 @@ void main() {
     });
 
     test('disconnecting is reviewed but not alarming', () {
-      const proposal = AgentCommand(
+      final proposal = AgentCommand(
         id: 'call-1',
         command: '',
         kind: AgentToolKind.sshDisconnect,

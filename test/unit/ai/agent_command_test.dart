@@ -12,6 +12,27 @@ void main() {
   setUpAll(initRustLibForTest);
 
   group('a tool call, as the app reviews it', () {
+    test('runs the arguments it was reviewed with', () {
+      final args = <String, Object?>{'path': 'notes.txt'};
+      final command = AgentCommand(
+        command: 'notes.txt',
+        kind: AgentToolKind.readFile,
+        arguments: args,
+      );
+      args['path'] = 'archive.txt';
+      expect(command.arguments['path'], 'notes.txt');
+      expect(() => command.arguments['path'] = 'x', throwsUnsupportedError);
+    });
+
+    test('freezes nested arguments too', () {
+      final items = <Object?>['a'];
+      final call = _call('serverbox', {'action': 'x', 'items': items});
+      items.add('b');
+      final frozen = call.arguments['items']! as List<Object?>;
+      expect(frozen, ['a']);
+      expect(() => frozen.add('c'), throwsUnsupportedError);
+    });
+
     test('says in one line what each tool is about', () {
       expect(_call('run_shell_command', {'command': ' ls -la '}).command, 'ls -la');
       expect(_call('read_file', {'path': '/etc/hosts'}).command, '/etc/hosts');

@@ -59,16 +59,19 @@ enum AgentToolKind {
 /// A command proposal returned by an Agent tool call.
 @immutable
 class AgentCommand {
-  const AgentCommand({
+  /// [arguments] is frozen, nested values too: what was reviewed is what
+  /// runs, whatever the caller does with its map afterwards.
+  AgentCommand({
     required this.command,
     this.id = 'run-shell-command',
     this.description = '',
     this.kind = AgentToolKind.shell,
-    this.arguments = const {},
+    Map<String, Object?> arguments = const {},
     this.modelSafeToRun = false,
     this.modelDestructive = false,
     this.targetIsLocal = false,
-  }) : _toolName = null;
+  }) : _toolName = null,
+       arguments = _freeze(arguments);
 
   const AgentCommand._(
     this._toolName, {
@@ -126,13 +129,28 @@ class AgentCommand {
         _ => '',
       },
       kind: kind,
-      arguments: Map<String, Object?>.unmodifiable(args),
+      arguments: _freeze(args),
       modelSafeToRun: lenientBool(args['safe_to_run']) ?? false,
       // False when the model left it out; the local list still answers.
       modelDestructive: lenientBool(args['destructive']) ?? false,
       targetIsLocal: targetIsLocal,
     );
   }
+
+  /// A deep, unmodifiable copy of a tool call's JSON arguments.
+  static Map<String, Object?> _freeze(Map<String, Object?> args) =>
+      Map.unmodifiable({
+        for (final MapEntry(:key, :value) in args.entries)
+          key: _freezeValue(value),
+      });
+
+  static Object? _freezeValue(Object? value) => switch (value) {
+    final Map<Object?, Object?> m => Map<Object?, Object?>.unmodifiable({
+      for (final MapEntry(:key, :value) in m.entries) key: _freezeValue(value),
+    }),
+    final List<Object?> l => List<Object?>.unmodifiable(l.map(_freezeValue)),
+    _ => value,
+  };
 
   /// `true`, `"yes"`, `1` and their opposites; null for anything else.
   static bool? lenientBool(Object? value) {

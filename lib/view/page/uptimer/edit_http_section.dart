@@ -30,6 +30,9 @@ final class UptimerHttpOptionalSection extends StatelessWidget {
   final ValueChanged<UptimerKeywordMode> onForbiddenKeywordModeChanged;
   final VoidCallback onValidationChanged;
 
+  /// Shown, and kept, in place of the choice it has none for.
+  final UptimerUnknownWire unknown;
+
   const UptimerHttpOptionalSection({
     super.key,
     required this.hydratedConfig,
@@ -54,10 +57,13 @@ final class UptimerHttpOptionalSection extends StatelessWidget {
     required this.forbiddenKeywordMode,
     required this.onForbiddenKeywordModeChanged,
     required this.onValidationChanged,
+    this.unknown = const UptimerUnknownWire(),
   });
 
+  String get _methodLabel => unknown.httpMethod ?? httpMethod.wire;
+
   String _httpRequestSummary() {
-    final parts = <String>[httpMethod.wire];
+    final parts = <String>[_methodLabel];
     if (followRedirects) parts.add(l10n.uptimerFollowRedirects);
     if (headers.isNotEmpty) parts.add('${headers.length}');
     return parts.join(' · ');
@@ -98,11 +104,11 @@ final class UptimerHttpOptionalSection extends StatelessWidget {
                   for (final m in UptimerHttpMethod.values)
                     ContextMenuAction(
                       text: m.wire,
-                      checked: httpMethod == m,
+                      checked: unknown.httpMethod == null && httpMethod == m,
                       onTap: () => onHttpMethodChanged(m),
                     ),
                 ],
-                child: ContextMenuButton.value(Text(httpMethod.wire)),
+                child: ContextMenuButton.value(Text(_methodLabel)),
               ),
             ).cardx,
             ListTile(
@@ -126,7 +132,7 @@ final class UptimerHttpOptionalSection extends StatelessWidget {
               trailing: const Icon(Icons.keyboard_arrow_right),
               onTap: onEditHeaders,
             ).cardx,
-            if (httpMethod.hasBody)
+            if (httpMethod.hasBody || unknown.httpMethod != null)
               Input(
                 controller: bodyCtrl,
                 label: l10n.uptimerBody,
@@ -172,6 +178,7 @@ final class UptimerHttpOptionalSection extends StatelessWidget {
               onChanged: (_) => onValidationChanged(),
               suffix: _buildMatchModeButton(
                 value: keywordMode,
+                unknown: unknown.keywordMode,
                 onChanged: onKeywordModeChanged,
               ),
             ),
@@ -184,6 +191,7 @@ final class UptimerHttpOptionalSection extends StatelessWidget {
               onChanged: (_) => onValidationChanged(),
               suffix: _buildMatchModeButton(
                 value: forbiddenKeywordMode,
+                unknown: unknown.forbiddenKeywordMode,
                 onChanged: onForbiddenKeywordModeChanged,
               ),
             ),
@@ -195,9 +203,10 @@ final class UptimerHttpOptionalSection extends StatelessWidget {
 
   Widget _buildMatchModeButton({
     required UptimerKeywordMode value,
+    required String? unknown,
     required ValueChanged<UptimerKeywordMode> onChanged,
   }) {
-    final label = switch (value) {
+    final label = unknown ?? switch (value) {
       UptimerKeywordMode.regex => l10n.uptimerMatchRegex,
       UptimerKeywordMode.contains => l10n.uptimerMatchContains,
     };
@@ -207,12 +216,12 @@ final class UptimerHttpOptionalSection extends StatelessWidget {
         actions: () => [
           ContextMenuAction(
             text: l10n.uptimerMatchContains,
-            checked: value == UptimerKeywordMode.contains,
+            checked: unknown == null && value == UptimerKeywordMode.contains,
             onTap: () => onChanged(UptimerKeywordMode.contains),
           ),
           ContextMenuAction(
             text: l10n.uptimerMatchRegex,
-            checked: value == UptimerKeywordMode.regex,
+            checked: unknown == null && value == UptimerKeywordMode.regex,
             onTap: () => onChanged(UptimerKeywordMode.regex),
           ),
         ],

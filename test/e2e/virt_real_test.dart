@@ -1064,7 +1064,7 @@ Future<void> _pveTestVm() async {
         expect(disk.device, 'disk');
         expect(disk.bus, 'scsi');
         expect(disk.source, startsWith('local-lvm:'));
-        expect(disk.size, 8 << 30);
+        expect(disk.sizeBytes, 8 << 30);
         expect(disk.readonly, isFalse);
         final ci = d.disks.firstWhere(
           (x) => x.target == 'ide2',

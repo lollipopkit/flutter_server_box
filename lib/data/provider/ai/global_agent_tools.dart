@@ -394,9 +394,6 @@ class GlobalAgentToolService {
   Future<AgentShellHandle> _connectedServer(String serverId) async {
     final state = _server(serverId);
     final spi = state.spi;
-    if (spi.local) {
-      _requireLocalExecConsent();
-    }
     final existing = state.client;
     if (existing != null && !existing.isClosed) {
       final transport = spi.ssh?.fileTransport ?? SshFileTransport.sftp;
@@ -468,13 +465,17 @@ class GlobalAgentToolService {
     }
   }
 
+  /// A configured server the Agent may see: this device only while
+  /// [serverContexts] lists it, for every action that names it.
   ServerState _server(String? serverId) {
     if (serverId == null || serverId.isEmpty) {
       throw const LlmException('server_id is required');
     }
-    if (!_ref.read(serversProvider).servers.containsKey(serverId)) {
+    final spi = _ref.read(serversProvider).servers[serverId];
+    if (spi == null) {
       throw LlmException('Configured server not found: $serverId');
     }
+    if (spi.local) _requireLocalExecConsent();
     return _ref.read(serverProvider(serverId));
   }
 

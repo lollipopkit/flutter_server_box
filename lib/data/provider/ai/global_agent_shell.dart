@@ -142,19 +142,20 @@ extension GlobalAgentShellTools on GlobalAgentToolService {
       final stopSignal = Completer<void>();
       var timedOut = false;
       var cancelled = false;
-      unawaited(
-        cancel?.then((_) {
-          if (stopSignal.isCompleted) return;
-          cancelled = true;
-          stopSignal.complete();
-        }),
-      );
+      final command = proposal.argumentString('command');
+      if (command == null) throw const LlmException('command is required');
+      void stop() {
+        if (stopSignal.isCompleted) return;
+        cancelled = true;
+        stopSignal.complete();
+      }
+
+      // A cancel signal that fails still means stop.
+      cancel?.then((_) => stop(), onError: (Object _) => stop()).ignore();
 
       final handle = await _shellFor(proposal);
       final exec = handle.exec;
       final serverId = handle.serverId;
-      final command = proposal.argumentString('command');
-      if (command == null) throw const LlmException('command is required');
 
       if (cancelled) {
         return AgentToolExecutionResult(

@@ -97,6 +97,65 @@ void main() {
       expect(p.containsKey('is_active'), isFalse);
     });
 
+    test('sends back a method and mode the editor has no choice for', () {
+      final ctrls = UptimerEditControllers();
+      addTearDown(ctrls.dispose);
+      const cfg = UptimerMonitorConfig(
+        id: 8,
+        name: 'API',
+        type: UptimerMonitorType.http,
+        target: 'https://api.example.com/health',
+        intervalSec: 180,
+        timeoutMs: 5000,
+        showOnStatusPage: false,
+        isActive: true,
+        status: UptimerMonitorStatus.up,
+        httpMethod: 'OPTIONS',
+        followRedirects: true,
+        httpBody: 'probe',
+        responseKeyword: 'ok',
+        responseKeywordMode: 'glob',
+      );
+      ctrls.applyConfig(cfg);
+      final unknown = UptimerUnknownWire.of(cfg);
+      expect(unknown.httpMethod, 'OPTIONS');
+      expect(unknown.keywordMode, 'glob');
+      expect(unknown.forbiddenKeywordMode, isNull);
+
+      Map<String, dynamic> build(UptimerUnknownWire unknown) =>
+          (validateAndBuildUptimerPayload(
+                    isEditing: true,
+                    type: UptimerMonitorType.http,
+                    ctrls: ctrls,
+                    rawGroupName: '',
+                    minInterval: 60,
+                    showOnStatusPage: false,
+                    submittedActive: true,
+                    initialIsActive: true,
+                    initialWasPaused: false,
+                    httpMethod: UptimerHttpMethod.fromWire(cfg.httpMethod),
+                    followRedirects: true,
+                    rawHeaders: const {},
+                    keywordMode: UptimerKeywordMode.fromWire(
+                      cfg.responseKeywordMode,
+                    ),
+                    forbiddenKeywordMode: UptimerKeywordMode.contains,
+                    unknown: unknown,
+                  )
+                  as UptimerPayloadOk)
+              .payload;
+
+      final kept = build(unknown);
+      expect(kept['http_method'], 'OPTIONS');
+      expect(kept['http_body'], 'probe');
+      expect(kept['response_keyword_mode'], 'glob');
+
+      final picked = build(unknown.withoutHttpMethod().withoutKeywordMode());
+      expect(picked['http_method'], 'GET');
+      expect(picked['http_body'], isNull);
+      expect(picked['response_keyword_mode'], 'contains');
+    });
+
     test('distinguishes explicit HTTP clears on edit from omitted fields on create', () {
       final ctrls = UptimerEditControllers();
       addTearDown(ctrls.dispose);

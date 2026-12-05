@@ -632,7 +632,7 @@ extension on _BackupPageState {
     String? initialError,
   }) async {
     if (!context.mounted) return null;
-    Future<_WebdavEditOutcome>? commitInFlight;
+    Future<_WebdavEditOutcome?>? commitInFlight;
     final result = await showResizableSheet<_WebdavEditOutcome>(
       context,
       restLimit: SheetScaffold.restLimit,
@@ -761,7 +761,7 @@ final class _WebdavSettingSheet extends StatefulWidget {
 
   final String? initialError;
   final VoidCallback onEdited;
-  final ValueSetter<Future<_WebdavEditOutcome>> onCommitStarted;
+  final ValueSetter<Future<_WebdavEditOutcome?>> onCommitStarted;
 
   @override
   State<_WebdavSettingSheet> createState() => _WebdavSettingSheetState();
@@ -797,10 +797,17 @@ final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
     if (_error != null) setState(() => _error = null);
   }
 
-  Future<_WebdavEditOutcome> _commitSave(String url, String user, String pwd) async {
+  /// Null when the settings could not be written; the editor stays open with
+  /// the error.
+  Future<_WebdavEditOutcome?> _commitSave(String url, String user, String pwd) async {
     // Capture old store id BEFORE mutating SyncRemotes (webdavAccount reads live state).
     final oldId = fileLog.storeIdOf(SyncRemotes.webdav);
-    SyncRemotes.setWebdav(url: url, user: user, pwd: pwd);
+    try {
+      SyncRemotes.setWebdav(url: url, user: user, pwd: pwd);
+    } catch (e, s) {
+      _commitFailed(e, s);
+      return null;
+    }
     final newId = fileLog.storeIdOf(SyncRemotes.webdav);
     try {
       // The sync shortcut remembers a tag from *a* WebDAV server, and the
@@ -821,7 +828,9 @@ final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
     return _WebdavEditOutcome.saved;
   }
 
-  Future<_WebdavEditOutcome> _commitRemove() async {
+  /// As [_commitSave]. Sync may be off by the time the clear fails: the page
+  /// is told, and Delete stays for the retry.
+  Future<_WebdavEditOutcome?> _commitRemove() async {
     final oldId = fileLog.storeIdOf(SyncRemotes.webdav);
     try {
       if (PrefProps.webdavSync.get()) {
@@ -830,7 +839,13 @@ final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
     } catch (e, s) {
       Loggers.app.warning('WebDAV disable failed during removal', e, s);
     }
-    SyncRemotes.clearWebdav();
+    try {
+      SyncRemotes.clearWebdav();
+    } catch (e, s) {
+      widget.onEdited();
+      _commitFailed(e, s);
+      return null;
+    }
     try {
       await BakSyncer.forgetCheckpoint();
       await fileLog.forgetRemote(id: oldId);
@@ -840,6 +855,16 @@ final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
     bakSync.lastFailure.value = null;
     widget.onEdited();
     return _WebdavEditOutcome.removed;
+  }
+
+  void _commitFailed(Object e, StackTrace s) {
+    Loggers.app.warning('WebDAV settings write failed', e, s);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _committing = false;
+      _error = syncFailureText(e) ?? '$e';
+    });
   }
 
   Future<void> _submit() async {
@@ -881,10 +906,9 @@ final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
     final commit = _commitSave(url, user, pwd);
     widget.onCommitStarted(commit);
     final outcome = await commit;
-    if (mounted) {
-      setState(() => _committing = false);
-      context.popSheet(outcome);
-    }
+    if (outcome == null || !mounted) return;
+    setState(() => _committing = false);
+    context.popSheet(outcome);
   }
 
   Future<void> _remove() async {
@@ -903,10 +927,9 @@ final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
     final commit = _commitRemove();
     widget.onCommitStarted(commit);
     final outcome = await commit;
-    if (mounted) {
-      setState(() => _committing = false);
-      context.popSheet(outcome);
-    }
+    if (outcome == null || !mounted) return;
+    setState(() => _committing = false);
+    context.popSheet(outcome);
   }
 
   @override

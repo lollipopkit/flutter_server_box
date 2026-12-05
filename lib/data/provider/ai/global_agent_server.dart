@@ -169,64 +169,70 @@ extension GlobalAgentServerTools on GlobalAgentToolService {
       );
     }
 
-    _ref.read(agentShellProvider.notifier).show();
-    final saved = await promptSaveAdHocServer(
-      suggestedName: proposal.argumentString('name') ?? session.spi.name,
-      suggestedMonitorAddr: proposal.argumentString('monitor_addr'),
-    );
-    if (saved == null) {
+    // Held from here: a session closed while the save is pending must not
+    // take the key the saved server is about to use.
+    final sessions = _ref.read(adHocSshSessionsProvider.notifier)
+      ..hold(sessionId);
+    try {
+      _ref.read(agentShellProvider.notifier).show();
+      final saved = await promptSaveAdHocServer(
+        suggestedName: proposal.argumentString('name') ?? session.spi.name,
+        suggestedMonitorAddr: proposal.argumentString('monitor_addr'),
+      );
+      if (saved == null) {
+        return AgentToolExecutionResult(
+          toolName: proposal.toolName,
+          summary: 'The user chose not to save ${session.label}.',
+          succeeded: false,
+          cancelled: true,
+          duration: watch.elapsed,
+          data: {'session_id': sessionId},
+        );
+      }
+
+      final monitorAddr = saved.monitorAddr;
+      final spi = session.spi.copyWith(
+        name: saved.name,
+        monitorHttp: monitorAddr == null
+            ? null
+            : MonitorHttpCredential(addr: monitorAddr, pwd: saved.monitorPwd),
+      );
+
+      // Re-check connection equivalence inside the serialized commit so a
+      // concurrent save while the prompt was open cannot add a duplicate.
+      final duplicate = await _ref
+          .read(serversProvider.notifier)
+          .addServerIfUnique(spi);
+      if (duplicate != null) {
+        throw LlmException(
+          '${session.label} is already configured as "${duplicate.name}" '
+          '(id ${duplicate.id}). Use that server instead of adding it again.',
+        );
+      }
+
+      // The host key the user accepted stays: the saved server carries the same
+      // `Spi.id`, and asking about the same machine twice is the one thing this
+      // whole id arrangement exists to avoid.
+      sessions.commitHeld(sessionId);
+
       return AgentToolExecutionResult(
         toolName: proposal.toolName,
-        summary: 'The user chose not to save ${session.label}.',
-        succeeded: false,
-        cancelled: true,
+        serverId: spi.id,
+        summary: 'Saved ${session.label} as "${spi.name}".',
+        succeeded: true,
         duration: watch.elapsed,
-        data: {'session_id': sessionId},
+        // No credential of any kind: this is written into the conversation.
+        data: {
+          'id': spi.id,
+          'name': spi.name,
+          'session_id': sessionId,
+          'session_closed': true,
+          'has_monitor': monitorAddr != null,
+        },
       );
+    } finally {
+      sessions.releaseHeld(sessionId);
     }
-
-    final monitorAddr = saved.monitorAddr;
-    final spi = session.spi.copyWith(
-      name: saved.name,
-      monitorHttp: monitorAddr == null
-          ? null
-          : MonitorHttpCredential(addr: monitorAddr, pwd: saved.monitorPwd),
-    );
-
-    // Re-check connection equivalence inside the serialized commit so a
-    // concurrent save while the prompt was open cannot add a duplicate.
-    final duplicate = await _ref
-        .read(serversProvider.notifier)
-        .addServerIfUnique(spi);
-    if (duplicate != null) {
-      throw LlmException(
-        '${session.label} is already configured as "${duplicate.name}" '
-        '(id ${duplicate.id}). Use that server instead of adding it again.',
-      );
-    }
-
-    // The host key the user accepted stays: the saved server carries the same
-    // `Spi.id`, and asking about the same machine twice is the one thing this
-    // whole id arrangement exists to avoid.
-    _ref
-        .read(adHocSshSessionsProvider.notifier)
-        .close(sessionId, keepHostKey: true);
-
-    return AgentToolExecutionResult(
-      toolName: proposal.toolName,
-      serverId: spi.id,
-      summary: 'Saved ${session.label} as "${spi.name}".',
-      succeeded: true,
-      duration: watch.elapsed,
-      // No credential of any kind: this is written into the conversation.
-      data: {
-        'id': spi.id,
-        'name': spi.name,
-        'session_id': sessionId,
-        'session_closed': true,
-        'has_monitor': monitorAddr != null,
-      },
-    );
   }
 
   Future<AgentToolExecutionResult> runServerBox(AgentCommand proposal) async {

@@ -249,8 +249,9 @@ extension GlobalAgentFileTools on GlobalAgentToolService {
     // a write that fails halfway leaves the original file rather than half of
     // a new one.
     final temporary = File('$host.${ShortId.generate()}.tmp');
+    // An exclusive create that failed found someone else's file there.
+    await temporary.create(exclusive: true);
     try {
-      await temporary.create(exclusive: true);
       if (Platform.isLinux || Platform.isMacOS) {
         await _setPosixMode(temporary.path, 0x180); // 0600
       }
@@ -260,12 +261,11 @@ extension GlobalAgentFileTools on GlobalAgentToolService {
       }
       await temporary.rename(host);
     } catch (_) {
-      if (await temporary.exists()) {
-        try {
-          await temporary.delete();
-        } catch (_) {
-          // Best effort; the failure below is what the caller needs.
-        }
+      try {
+        await temporary.delete();
+      } catch (_) {
+        // Best effort (gone once renamed); the failure below is what the
+        // caller needs.
       }
       rethrow;
     }
@@ -337,13 +337,22 @@ extension GlobalAgentFileTools on GlobalAgentToolService {
         // The staging file, the mode carried onto it and the rename over it were
         // written out here; the backend does all three, and removes its own
         // leftovers when the write fails.
+        // Only this deadline, not a timeout inside the backend (one before
+        // any byte left): `close` below cancels the transfer, but the server
+        // may have committed it already.
         await backend
             .write(
               path,
               () => Stream<List<int>>.value(bytes),
               size: bytes.length,
             )
-            .timeout(GlobalAgentToolService._operationTimeout);
+            .timeout(
+              GlobalAgentToolService._operationTimeout,
+              onTimeout: () => throw LlmException(
+                'Writing $path timed out; it may or may not have been '
+                'written. Read it back before retrying.',
+              ),
+            );
         // After, not only before. The write is the long await here, and a server
         // edited while it ran is one whose result must not be reported under the
         // new name — `close` below still ends the channel either way.

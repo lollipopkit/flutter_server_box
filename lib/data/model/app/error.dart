@@ -191,6 +191,10 @@ class ContainerErr extends Err<ContainerErrType> {
 enum MonitorHttpErrType {
   unknown,
   net,
+
+  /// This side gave up on the request (a closed file backend), not the agent
+  /// or the network.
+  cancelled,
   loginFailed,
   auth,
   invalidResponse,

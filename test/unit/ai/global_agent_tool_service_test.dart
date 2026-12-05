@@ -281,6 +281,19 @@ void main() {
       expect(localNotifier.ensureExecCalls, 0);
     });
 
+    test('get_status refuses configured Spi.local when LocalDevice is not offered', () async {
+      await Stores.setting.agentLocalExec.set(false);
+      await expectLater(
+        service().execute(
+          AgentCommand.forTool(
+            kind: AgentToolKind.serverbox,
+            args: const {'action': 'get_status', 'server_id': 'srv-local'},
+          ),
+        ),
+        throwsA(isA<LlmException>()),
+      );
+    });
+
     test('read_file enforces maxReadBytes cap', () async {
       await Stores.setting.agentLocalExec.set(true);
       final target = File('${tempDir.path}/oversized_read.txt');
@@ -393,6 +406,52 @@ void main() {
         Stores.setting.sshKnownHostFingerprints.get()[key],
         'SHA256:keep-me',
       );
+    });
+
+    Future<(AdHocSshSessions, String)> heldSession(String id, String ip) async {
+      final spi = AdHocSshSession.spiFor(
+        host: ip,
+        port: 22,
+        user: 'root',
+        credential: const AdHocSshCredential.password('pw'),
+      );
+      final key = hostKeyStorageKey(spi, 'ssh-ed25519');
+      await persistHostKeyFingerprint(key, 'SHA256:held');
+      final notifier = container.read(adHocSshSessionsProvider.notifier)
+        ..add(AdHocSshSession(id: id, spi: spi, client: _FakeSshClient()))
+        ..hold(id)
+        ..close(id);
+      await forgetHostKeyFingerprints('noop-flush');
+      expect(Stores.setting.sshKnownHostFingerprints.get()[key], 'SHA256:held');
+      return (notifier, key);
+    }
+
+    test('a held session closed meanwhile keeps its key once committed', () async {
+      final (notifier, key) = await heldSession('s-commit', '10.0.0.23');
+      notifier
+        ..commitHeld('s-commit')
+        ..releaseHeld('s-commit');
+      await forgetHostKeyFingerprints('noop-flush');
+      expect(Stores.setting.sshKnownHostFingerprints.get()[key], 'SHA256:held');
+    });
+
+    test('one save ending leaves the hold another save still needs', () async {
+      final (notifier, key) = await heldSession('s-two', '10.0.0.25');
+      notifier
+        ..hold('s-two')
+        ..releaseHeld('s-two');
+      await forgetHostKeyFingerprints('noop-flush');
+      expect(Stores.setting.sshKnownHostFingerprints.get()[key], 'SHA256:held');
+      notifier.releaseHeld('s-two');
+      await forgetHostKeyFingerprints('noop-flush');
+      expect(Stores.setting.sshKnownHostFingerprints.get()[key], isNull);
+    });
+
+    test('a held session closed meanwhile loses its key once released', () async {
+      final (notifier, key) = await heldSession('s-release', '10.0.0.24');
+      notifier.releaseHeld('s-release');
+      await forgetHostKeyFingerprints('noop-flush');
+      expect(Stores.setting.sshKnownHostFingerprints.get()[key], isNull);
     });
   });
 }

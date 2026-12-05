@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart' show CancelToken;
+
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
@@ -27,6 +29,10 @@ class MonitorFileBackend implements FileBackend {
   final MonitorClientLease _lease;
   final bool _permissions;
   bool _closed = false;
+
+  /// Ends this backend's transfers at [close]: the session is shared, so
+  /// closing the lease alone leaves another holder's client carrying them.
+  final _cancel = CancelToken();
 
   MonitorHttpClient get _client => _lease.client;
 
@@ -98,7 +104,7 @@ class MonitorFileBackend implements FileBackend {
 
   @override
   Stream<List<int>> read(String path, {int offset = 0}) async* {
-    yield* await _client.fsRead(path, offset: offset);
+    yield* await _client.fsRead(path, offset: offset, cancel: _cancel);
   }
 
   @override
@@ -116,7 +122,7 @@ class MonitorFileBackend implements FileBackend {
       // Atomic on the agent's side: it stages beside the destination and
       // renames, which is the same contract the other two backends keep and
       // the reason this one does not have to stage anything itself.
-      _client.fsWrite(path, open, size: size).then((_) {});
+      _client.fsWrite(path, open, size: size, cancel: _cancel).then((_) {});
 
   /// The agent's `version` of [path], which [writeIfUnchanged] compares
   /// against. Null where it reports none: a link, or an agent older than it.
@@ -139,6 +145,7 @@ class MonitorFileBackend implements FileBackend {
       () => Stream.value(bytes),
       size: bytes.length,
       ifVersion: version,
+      cancel: _cancel,
     );
     return left ?? await versionOf(path);
   }
@@ -152,6 +159,7 @@ class MonitorFileBackend implements FileBackend {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    _cancel.cancel();
     _lease.release();
   }
 }

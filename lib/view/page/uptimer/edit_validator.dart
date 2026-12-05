@@ -20,12 +20,16 @@ enum UptimerHttpMethod {
   final String wire;
   final bool hasBody;
 
-  static UptimerHttpMethod fromWire(String? raw) {
+  static UptimerHttpMethod fromWire(String? raw) =>
+      tryWire(raw) ?? UptimerHttpMethod.get;
+
+  /// Null for a method this editor offers no choice for.
+  static UptimerHttpMethod? tryWire(String? raw) {
     final upper = raw?.toUpperCase();
     for (final v in values) {
       if (v.wire == upper) return v;
     }
-    return UptimerHttpMethod.get;
+    return null;
   }
 }
 
@@ -37,12 +41,61 @@ enum UptimerKeywordMode {
 
   final String wire;
 
-  static UptimerKeywordMode fromWire(String? raw) {
+  static UptimerKeywordMode fromWire(String? raw) =>
+      tryWire(raw) ?? UptimerKeywordMode.contains;
+
+  /// Null for a mode this editor offers no choice for.
+  static UptimerKeywordMode? tryWire(String? raw) {
     for (final v in values) {
       if (v.wire == raw) return v;
     }
-    return UptimerKeywordMode.contains;
+    return null;
   }
+}
+
+/// What a stored monitor names that no choice in the editor does: sent back
+/// as stored until the user picks a value of their own.
+final class UptimerUnknownWire {
+  const UptimerUnknownWire({
+    this.httpMethod,
+    this.keywordMode,
+    this.forbiddenKeywordMode,
+  });
+
+  factory UptimerUnknownWire.of(UptimerMonitorConfig cfg) {
+    String? unknown(String? raw, Object? Function(String?) tryWire) =>
+        raw != null && raw.isNotEmpty && tryWire(raw) == null ? raw : null;
+    return UptimerUnknownWire(
+      httpMethod: unknown(cfg.httpMethod, UptimerHttpMethod.tryWire),
+      keywordMode: unknown(
+        cfg.responseKeywordMode,
+        UptimerKeywordMode.tryWire,
+      ),
+      forbiddenKeywordMode: unknown(
+        cfg.responseForbiddenKeywordMode,
+        UptimerKeywordMode.tryWire,
+      ),
+    );
+  }
+
+  final String? httpMethod;
+  final String? keywordMode;
+  final String? forbiddenKeywordMode;
+
+  UptimerUnknownWire withoutHttpMethod() => UptimerUnknownWire(
+    keywordMode: keywordMode,
+    forbiddenKeywordMode: forbiddenKeywordMode,
+  );
+
+  UptimerUnknownWire withoutKeywordMode() => UptimerUnknownWire(
+    httpMethod: httpMethod,
+    forbiddenKeywordMode: forbiddenKeywordMode,
+  );
+
+  UptimerUnknownWire withoutForbiddenKeywordMode() => UptimerUnknownWire(
+    httpMethod: httpMethod,
+    keywordMode: keywordMode,
+  );
 }
 
 sealed class UptimerPayloadResult {
@@ -178,6 +231,7 @@ UptimerPayloadResult validateAndBuildUptimerPayload({
   required Map<String, String> rawHeaders,
   required UptimerKeywordMode keywordMode,
   required UptimerKeywordMode forbiddenKeywordMode,
+  UptimerUnknownWire unknown = const UptimerUnknownWire(),
 }) {
   final name = ctrls.name.text.trim();
   if (name.isEmpty) {
@@ -274,7 +328,7 @@ UptimerPayloadResult validateAndBuildUptimerPayload({
         (submittedActive || initialWasPaused))
       'is_active': submittedActive,
     if (type == UptimerMonitorType.http) ...{
-      'http_method': httpMethod.wire,
+      'http_method': unknown.httpMethod ?? httpMethod.wire,
       'follow_redirects': followRedirects,
       if (isEditing || expectedStatus != null)
         'expected_status_json': expectedStatus?.map((r) => r.toJson()).toList(),
@@ -283,20 +337,23 @@ UptimerPayloadResult validateAndBuildUptimerPayload({
             ?.map((r) => r.toJson())
             .toList(),
       if (isEditing || headers != null) 'http_headers_json': headers,
-      if (httpMethod.hasBody)
+      // A method this editor does not know keeps its body.
+      if (httpMethod.hasBody || unknown.httpMethod != null)
         'http_body': rawBody.isEmpty ? null : rawBody
       else if (isEditing)
         'http_body': null,
       if (isEditing || hasKeyword) ...{
         'response_keyword': hasKeyword ? rawKeyword : null,
-        'response_keyword_mode': hasKeyword ? keywordMode.wire : null,
+        'response_keyword_mode': hasKeyword
+            ? unknown.keywordMode ?? keywordMode.wire
+            : null,
       },
       if (isEditing || hasForbiddenKeyword) ...{
         'response_forbidden_keyword': hasForbiddenKeyword
             ? rawForbiddenKeyword
             : null,
         'response_forbidden_keyword_mode': hasForbiddenKeyword
-            ? forbiddenKeywordMode.wire
+            ? unknown.forbiddenKeywordMode ?? forbiddenKeywordMode.wire
             : null,
       },
     },
