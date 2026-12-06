@@ -12,7 +12,7 @@ import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/data/terminal/tmux/tmux_control_client.dart';
 import 'package:server_box/data/terminal/tmux/tmux_control_shell_session.dart';
 import 'package:server_box/data/terminal/tmux/tmux_ids.dart';
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 /// Runs the CC parser and command queue against the real tmux binary.
 ///

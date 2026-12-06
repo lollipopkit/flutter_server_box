@@ -19,8 +19,8 @@ import 'package:server_box/view/page/ssh/widget/mosh_status_banner.dart';
 import 'package:server_box/view/page/ssh/widget/virtual_key_semantics.dart';
 import 'package:server_box/view/widget/float_shell.dart';
 import 'package:server_box/view/widget/terminal_look_scope.dart';
-import 'package:xterm/core.dart';
-import 'package:xterm/ui.dart' hide TerminalThemes;
+import 'package:xterm_plus/core.dart';
+import 'package:xterm_plus/ui.dart' hide TerminalThemes;
 
 /// A terminal, over whatever else is on screen.
 ///

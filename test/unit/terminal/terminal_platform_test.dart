@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/terminal/terminal_platform.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 /// Which keyboard the terminal thinks it is being typed on.
 ///

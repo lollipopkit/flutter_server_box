@@ -10,8 +10,8 @@ import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
-import 'package:xterm/core.dart';
-import 'package:xterm/ui.dart';
+import 'package:xterm_plus/core.dart';
+import 'package:xterm_plus/ui.dart';
 
 import '../helpers/fake_shell.dart';
 import '../helpers/test_db.dart';

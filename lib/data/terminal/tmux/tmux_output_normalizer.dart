@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 /// Normalizes the terminal byte stream carried by tmux `%output`.
 ///

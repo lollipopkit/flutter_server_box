@@ -8,7 +8,7 @@ import 'package:server_box/data/terminal/tmux/tmux_control_client.dart';
 import 'package:server_box/data/terminal/tmux/tmux_control_models.dart';
 import 'package:server_box/data/terminal/tmux/tmux_ids.dart';
 import 'package:server_box/data/terminal/tmux/tmux_output_normalizer.dart';
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 /// Presents a `tmux -CC` client to [TerminalSession] as an ordinary shell.
 ///

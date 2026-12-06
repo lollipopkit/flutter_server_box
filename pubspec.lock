@@ -2229,13 +2229,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "7.0.1"
-  xterm:
+  xterm_plus:
     dependency: "direct main"
     description:
-      path: "packages/xterm"
-      relative: true
-    source: path
-    version: "4.0.0"
+      name: xterm_plus
+      sha256: "785d8d364b9e84c11d2cf48f3d61461c45a8bf9e3384a6477692e8a0c1e79ac1"
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.1.0"
   yaml:
     dependency: transitive
     description:

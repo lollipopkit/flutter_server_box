@@ -4,7 +4,7 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/terminal/session_manager.dart';
-import 'package:xterm/core.dart' show ProgramState;
+import 'package:xterm_plus/core.dart' show ProgramState;
 
 TermSessionInfo _info(String id) => TermSessionInfo(
   id: id,

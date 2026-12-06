@@ -13,7 +13,7 @@ import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/res/terminal_palettes.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/benchmark/log_view.dart';
-import 'package:xterm/xterm.dart';
+import 'package:xterm_plus/xterm_plus.dart';
 
 import '../helpers/test_db.dart';
 

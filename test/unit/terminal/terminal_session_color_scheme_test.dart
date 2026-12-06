@@ -8,7 +8,7 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/view/widget/terminal_look_scope.dart';
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 import '../../helpers/test_db.dart';
 

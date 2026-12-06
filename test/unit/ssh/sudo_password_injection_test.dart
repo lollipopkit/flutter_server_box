@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 bool hasPendingSudoPromptInOutputTail(String value) {
   final normalized = SudoPassword.normalizeOutput(value);

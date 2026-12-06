@@ -10,7 +10,7 @@ import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/data/terminal/terminal_status.dart';
 import 'package:server_box/data/terminal/tmux/tmux_ids.dart';
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 class _FakeShell implements ShellSession {
   final _stdout = StreamController<Uint8List>();

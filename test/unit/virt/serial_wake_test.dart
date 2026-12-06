@@ -1,7 +1,7 @@
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/view/page/virt/serial_wake.dart';
-import 'package:xterm/xterm.dart';
+import 'package:xterm_plus/xterm_plus.dart';
 
 /// What the two consoles print on connecting, as captured: PVE 9.2's
 /// termproxy for a QEMU serial port, and libvirt 11.3's `virsh console` typed

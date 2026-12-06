@@ -27,8 +27,8 @@ import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/data/terminal/terminal_status.dart';
 import 'package:server_box/data/terminal/tmux/terminal_tmux_state.dart';
 import 'package:server_box/data/terminal/tmux/tmux_control_shell_session.dart';
-import 'package:xterm/core.dart';
-import 'package:xterm/ui.dart' show TerminalPredictionOverlay;
+import 'package:xterm_plus/core.dart';
+import 'package:xterm_plus/ui.dart' show TerminalPredictionOverlay;
 
 /// Whether a server's shell comes from its agent rather than over SSH.
 ///

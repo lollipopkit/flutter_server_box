@@ -15,7 +15,7 @@ import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/setting/entries/ssh.dart';
 import 'package:server_box/view/widget/terminal_look_scope.dart';
-import 'package:xterm/ui.dart' hide TerminalThemes;
+import 'package:xterm_plus/ui.dart' hide TerminalThemes;
 import '../../helpers/test_db.dart';
 
 void main() {

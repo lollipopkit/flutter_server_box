@@ -13,7 +13,7 @@ import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/src/rust/api/mosh.dart' as mosh_ffi;
-import 'package:xterm/ui.dart' show TerminalPredictionOverlay;
+import 'package:xterm_plus/ui.dart' show TerminalPredictionOverlay;
 
 import '../helpers/rust_lib_helper.dart';
 

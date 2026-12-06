@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_status.dart';
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 /// The most urgent thing the programs in a terminal say about themselves, as
 /// a dot before its name. Nothing while they say nothing, or are only idle.

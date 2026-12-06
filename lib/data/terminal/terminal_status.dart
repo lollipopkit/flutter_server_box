@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:server_box/data/terminal/tmux/tmux_ids.dart';
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 /// What the programs of one terminal session say about themselves: OSC 7501
 /// reports, OSC 9;4 progress and OSC 133 marks, by the lifetime rules of

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/color/oklch.dart';
-import 'package:xterm/ui.dart';
+import 'package:xterm_plus/ui.dart';
 
 /// The documented identifier written into an exported ServerBox palette file.
 const kTerminalPaletteFormat = 'serverbox-terminal-palette';

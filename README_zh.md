@@ -114,42 +114,42 @@
 
 **连接**
 
-- 支持 SSH 直连、经跳板机连接或使用 `ProxyCommand`，内置 [SSH 主机密钥与 CA 证书校验](https://serverbox.lollipopkit.com/docs/zh/advanced/host-keys/)、私钥管理、局域网 SSH 发现、Wake-on-LAN 和 [JSON 批量导入](https://serverbox.lollipopkit.com/docs/zh/advanced/bulk-import/)。
-- 可通过 [Monitor](https://serverbox.lollipopkit.com/docs/zh/advanced/monitor-agent/) 使用 HTTP 连接，适用于不希望暴露 SSH 端口的主机；同一台服务器可同时配置 SSH 与 Monitor，并在其中一种方式不可用时自动回退。
+- 支持 SSH 直连、经跳板机、可复用 SSH 代理或 `ProxyCommand` 连接，以及带本地回显预测的 **Mosh** 传输。内置 [SSH 主机密钥与 CA 证书校验](https://serverbox.lollipopkit.com/docs/zh/advanced/host-keys/)、后量子 SSH（`mlkem768x25519-sha256`、`ssh-mldsa44-ed25519`）、`ssh-agent` 认证与转发、多密钥认证与私钥管理（含 ECDSA P-384/P-521）、主机发现（SSH config、Tailscale、Cloudflare Tunnel、局域网）、Wake-on-LAN 和 [JSON 批量导入](https://serverbox.lollipopkit.com/docs/zh/advanced/bulk-import/)。
+- 可通过 [Monitor](https://serverbox.lollipopkit.com/docs/zh/advanced/monitor-agent/) 使用 HTTP 连接（支持备用地址），适用于不希望暴露 SSH 端口的主机；同一台服务器可同时配置 SSH 与 Monitor，并在其中一种方式不可用时自动回退。
 - 在支持的平台上，可打开本机 shell，或安装 Linux 用户空间（[本机终端](https://serverbox.lollipopkit.com/docs/zh/advanced/local-terminal/)）。
 
 **查看状态**
 
 - CPU、内存、交换分区、磁盘、磁盘 I/O 和网络的实时与历史图表，以及传感器、GPU（NVIDIA、AMD）、电池、磁盘 S.M.A.R.T. 和[自定义命令](https://serverbox.lollipopkit.com/docs/zh/advanced/custom-commands/)。
-- 一览所有服务器，可按标签筛选，也可在[地球视图](https://serverbox.lollipopkit.com/docs/zh/advanced/globe/)中查看。
-- 推送提醒（支持自定义阈值规则与推送渠道）、[桌面小组件](https://serverbox.lollipopkit.com/docs/zh/advanced/widgets/)、watchOS App 和 macOS 菜单栏状态图标；App 关闭后，Monitor 仍会为告警、小组件和手表 App 提供支持。
+- 在可自定义布局的状态页一览所有服务器、独立 BMC 主机与 **Uptimer** 可用性卡片，支持标签管理与分类筛选、将状态分享为海报或文本，也可在[地球视图](https://serverbox.lollipopkit.com/docs/zh/advanced/globe/)中查看。
+- 推送提醒（支持自定义阈值规则与推送渠道）、[桌面小组件](https://serverbox.lollipopkit.com/docs/zh/advanced/widgets/)、watchOS App，以及桌面端系统托盘（macOS、Windows、Linux，支持开机自启与启动时最小化到托盘）；App 关闭后，Monitor 仍会为告警、小组件和手表 App 提供支持。
 
 **管理服务器**
 
-- 完整的终端，移动端提供虚拟按键，支持 tmux、终端[程序状态](https://serverbox.lollipopkit.com/docs/zh/advanced/program-status/)指示与通知，以及支持分屏和同步输入的[工作区](https://serverbox.lollipopkit.com/docs/zh/advanced/workspace/)。
+- 完整的终端，移动端提供虚拟按键，支持 **Mosh** 传输、tmux（含窗格缩放）、终端[程序状态](https://serverbox.lollipopkit.com/docs/zh/advanced/program-status/)指示与通知（`OSC 7501`、`OSC 9;4`、`OSC 133`）、终端配色与明暗模式上报（`OSC 4/10/11/12`、`CSI ? 996 n`、`DEC Mode 2031`）、内置与自定义[终端配色方案](https://serverbox.lollipopkit.com/docs/zh/advanced/terminal-palettes/)（含配色工作室与 JSON 导入/导出），以及支持分屏和同步输入的[工作区](https://serverbox.lollipopkit.com/docs/zh/advanced/workspace/)。
 - 通过 SFTP、SCP 或 Monitor 文件 API 浏览、上传、下载并直接编辑文件，Markdown 文件支持渲染预览。
 - [RDP 和 VNC](https://serverbox.lollipopkit.com/docs/zh/advanced/remote-desktop/)，可以连服务器本身，也可以连它能访问到的其他桌面。
 - Docker 与 Podman、进程、systemd 服务、用户与用户组、防火墙规则（`ufw`、`firewalld`）、存储管理（磁盘、RAID、ZFS）、网络共享（SMB、NFS）、定时任务、电源控制、端口转发和代码片段。
-- 管理 libvirt 和 Proxmox VE 上的虚拟机与容器（快照、硬件配置、备份、VNC 与串口控制台），以及通过 Redfish 管理服务器硬件（[BMC](https://serverbox.lollipopkit.com/docs/zh/advanced/bmc/)）。
+- 管理 libvirt 和 Proxmox VE 上的虚拟机与容器（快照、硬件配置、备份、VNC 与串口控制台），以及通过 Redfish 管理服务器硬件（[BMC](https://serverbox.lollipopkit.com/docs/zh/advanced/bmc/)：传感器、电源、日志、磁盘、启动项与虚拟介质）。
 - 基准测试（YABS）和 `iperf`。
 - **Monitor 网页面板：** 桌面风格 Web 界面，内置常用服务器管理工具，支持 Docker Compose [Monitor 应用](https://serverbox.lollipopkit.com/docs/zh/advanced/monitor-apps/)、沙箱化的第三方[桌面应用](https://serverbox.lollipopkit.com/docs/zh/advanced/monitor-desk-apps/)（`.fsba`）、加密的 [Monitor 配置备份](https://serverbox.lollipopkit.com/docs/zh/advanced/monitor-backup/) 以及 [Monitor Agent 模式](https://serverbox.lollipopkit.com/docs/zh/advanced/monitor-agent-mode/)。
 
 **AI 与自动化**
 
-- 内置 [AI Agent](https://serverbox.lollipopkit.com/docs/zh/advanced/agent/)，可协助管理服务器，并使用你选择的模型提供商、MCP server 和 skill。
-- 内置 [App MCP Server](https://serverbox.lollipopkit.com/docs/zh/advanced/app-mcp/)（支持 HTTP 与 stdio 桥接）和细粒度权限令牌，供外部 MCP 客户端访问 ServerBox 管理的服务器。
+- 内置 [AI Agent](https://serverbox.lollipopkit.com/docs/zh/advanced/agent/)，可协助管理服务器，并使用你选择的模型提供商、MCP server 和 skill，支持发送前自动脱敏敏感信息以及会话导入/导出。
+- 内置 [App MCP Server](https://serverbox.lollipopkit.com/docs/zh/advanced/app-mcp/)（支持 HTTP 与 stdio 桥接）以及 Monitor MCP 端点与细粒度 API 令牌，供外部 MCP 客户端访问 ServerBox 管理的服务器。
 - 支持 [`serverbox://` 链接](https://serverbox.lollipopkit.com/docs/zh/advanced/url-scheme/)，可在快捷指令、启动器和脚本中直接打开服务器、功能页或代码片段。
 
 **个性化**
 
-- 内置商店里的[主题和图标包](https://serverbox.lollipopkit.com/docs/zh/advanced/theme-packages/)，也可以自己制作。
+- 内置商店里的[主题和图标包](https://serverbox.lollipopkit.com/docs/zh/advanced/theme-packages/)与[终端配色方案](https://serverbox.lollipopkit.com/docs/zh/advanced/terminal-palettes/)，也可以自己制作或导入。
 - 生物识别应用锁；可通过 iCloud 或 WebDAV 加密备份与同步，使用你设置的密码加密。
 - 支持 iOS、watchOS、Android、macOS、Linux 和 Windows，17 种语言。
 
 ## 帮助
 
 - [ServerBox Monitor](https://github.com/lollipopkit/flutter_server_box/tree/main/monitor) 是安装在你服务器上的服务端组件。不打开 ServerBox app 时仍需工作的功能都依赖它 —— **推送通知**、**桌面小部件** 和 **手表 app**；它同时也是添加服务器的第二种方式：app 可以经 HTTP 而不是 SSH 访问它，适用于不便暴露 SSH 端口的主机，并且图表在 app 首次连接前就已有历史数据。Monitor 还提供网页面板。
-- **Agent skills：** 本仓库包含三份供 AI agent 使用的 skill。使用下面的命令添加：
+- **Agent skills：** 本仓库包含四份供 AI agent 使用的 skill。使用下面的命令添加：
 
   ```sh
   npx skills add lollipopkit/flutter_server_box
@@ -158,6 +158,7 @@
   - [`serverbox-help`](.claude/skills/serverbox-help)：使用 App，以及部署和配置 Monitor，例如添加服务器、某台服务器缺少某个功能的原因、权限、告警、小部件和备份。App 内置的 Agent 自带这份 skill。
   - [`serverbox-onboarding`](.claude/skills/serverbox-onboarding)：参与开发，包括搭建 Flutter + Rust + Node 开发环境、构建与测试，以及项目的工作原理。
   - [`serverbox-theme`](.claude/skills/serverbox-theme)：制作主题包（`.fsbt`），校验后发布到主题商店。
+  - [`serverbox-webapp`](.claude/skills/serverbox-webapp)：将自托管 Web 服务适配为 Docker Compose Monitor 网页应用（`store/apps/`），校验后提交到应用目录。
 
   它们的源文件都在本仓库中，安装前可以先读一读它们会告诉你的 Monitor 什么。
 

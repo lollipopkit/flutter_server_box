@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 /// Which keyboard the person at the terminal is typing on.
 ///

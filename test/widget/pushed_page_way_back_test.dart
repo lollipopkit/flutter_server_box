@@ -89,7 +89,7 @@ import 'package:server_box/view/page/virt/create.dart';
 import 'package:server_box/view/page/virt/guest.dart';
 import 'package:server_box/view/page/virt/resources.dart';
 import 'package:server_box/view/page/web_apps/detail.dart';
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 import '../helpers/fake_shell.dart';
 import '../helpers/rust_lib_helper.dart';

@@ -8,7 +8,7 @@ import 'package:server_box/core/ssh/direct_socket.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/src/rust/api/mosh.dart' as mosh_ffi;
-import 'package:xterm/ui.dart';
+import 'package:xterm_plus/ui.dart';
 
 /// Categories of Mosh bootstrap or UDP session failures.
 enum MoshErrType {
