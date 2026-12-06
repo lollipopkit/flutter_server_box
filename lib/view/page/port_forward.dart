@@ -308,6 +308,7 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
     final colorScheme = Theme.of(context).colorScheme;
 
     return ListTile(
+      onTap: () => _onEdit(config),
       leading: Container(
         width: 9,
         height: 9,
@@ -381,8 +382,21 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
     ).cardx.paddingSymmetric(horizontal: 13, vertical: 4);
   }
 
+  String _formatHostPort(String host, int port) {
+    final trimmed = host.trim();
+    if (trimmed.contains(':') && !trimmed.startsWith('[')) {
+      return '[$trimmed]:$port';
+    }
+    return '$trimmed:$port';
+  }
+
   Future<void> _copyLocalAddress(PortForwardConfig config) async {
-    final addr = '${config.localHost ?? '127.0.0.1'}:${config.localPort}';
+    final addr = config.type == PortForwardType.remote
+        ? _formatHostPort(
+            config.remoteHost ?? '127.0.0.1',
+            config.remotePort ?? config.localPort,
+          )
+        : _formatHostPort(config.localHost ?? '127.0.0.1', config.localPort);
     await Clipboard.setData(ClipboardData(text: addr));
     Toast.success(libL10n.success);
   }
@@ -488,7 +502,7 @@ final class _DirectionBadge extends StatelessWidget {
   }
 }
 
-class _PortForwardConfigSheet extends StatelessWidget {
+class _PortForwardConfigSheet extends StatefulWidget {
   final PortForwardConfig? existing;
   final String serverId;
   final ({bool relay, bool listen}) kinds;
@@ -504,24 +518,39 @@ class _PortForwardConfigSheet extends StatelessWidget {
   });
 
   @override
+  State<_PortForwardConfigSheet> createState() =>
+      _PortForwardConfigSheetState();
+}
+
+class _PortForwardConfigSheetState extends State<_PortForwardConfigSheet> {
+  final _formKey = GlobalKey<_PortForwardEditorFormState>();
+  bool _saving = false;
+
+  @override
   Widget build(BuildContext context) {
-    final formKey = GlobalKey<_PortForwardEditorFormState>();
     return SheetScaffold(
-      title: Text(existing == null ? libL10n.add : libL10n.edit),
+      title: Text(widget.existing == null ? libL10n.add : libL10n.edit),
       actions: [
         Btn.cancel(),
-        Btn.ok(onTap: () => formKey.currentState?.submit()),
+        Btn.ok(
+          onTap: _saving ? null : () => _formKey.currentState?.submit(),
+        ),
       ],
       child: SingleChildScrollView(
         child: _PortForwardEditorForm(
-          key: formKey,
-          existing: existing,
-          serverId: serverId,
-          kinds: kinds,
-          listenUnavailable: listenUnavailable,
+          key: _formKey,
+          existing: widget.existing,
+          serverId: widget.serverId,
+          kinds: widget.kinds,
+          listenUnavailable: widget.listenUnavailable,
           inline: false,
+          onSavingChanged: (saving) {
+            if (mounted && _saving != saving) {
+              setState(() => _saving = saving);
+            }
+          },
           onSave: (config) async {
-            await onSave(config);
+            await widget.onSave(config);
             if (context.mounted) context.popSheet();
           },
         ),
@@ -543,6 +572,7 @@ class _PortForwardEditorForm extends StatefulWidget {
   final String? listenUnavailable;
   final bool inline;
   final Future<void> Function(PortForwardConfig config) onSave;
+  final ValueChanged<bool>? onSavingChanged;
   final VoidCallback? onDelete;
   final VoidCallback? onCopyLocal;
   final VoidCallback? onToggle;
@@ -556,6 +586,7 @@ class _PortForwardEditorForm extends StatefulWidget {
     required this.listenUnavailable,
     required this.inline,
     required this.onSave,
+    this.onSavingChanged,
     this.onDelete,
     this.onCopyLocal,
     this.onToggle,
@@ -572,25 +603,59 @@ class _PortForwardEditorFormState extends State<_PortForwardEditorForm> {
   late final TextEditingController remoteHostController;
   late final TextEditingController remotePortController;
   late PortForwardType _selectedType;
+  late String _baselineName;
+  late String _baselineLocalHost;
+  late String _baselineLocalPort;
+  late String _baselineRemoteHost;
+  late String _baselineRemotePort;
+  late PortForwardType _baselineType;
   bool _saving = false;
+
+  bool get _hasUnsavedEdits =>
+      nameController.text != _baselineName ||
+      localHostController.text != _baselineLocalHost ||
+      localPortController.text != _baselineLocalPort ||
+      remoteHostController.text != _baselineRemoteHost ||
+      remotePortController.text != _baselineRemotePort ||
+      _selectedType != _baselineType;
+
+  void _recordBaseline(PortForwardConfig? cfg) {
+    _baselineName = cfg?.name ?? '';
+    _baselineLocalHost = cfg?.localHost ?? '127.0.0.1';
+    _baselineLocalPort = cfg?.localPort.toString() ?? '';
+    _baselineRemoteHost = cfg?.remoteHost ?? '';
+    _baselineRemotePort = cfg?.remotePort?.toString() ?? '';
+    _baselineType = cfg?.type ?? PortForwardType.local;
+  }
+
+  void _syncFromExisting(PortForwardConfig? cfg) {
+    _recordBaseline(cfg);
+    nameController.text = _baselineName;
+    localHostController.text = _baselineLocalHost;
+    localPortController.text = _baselineLocalPort;
+    remoteHostController.text = _baselineRemoteHost;
+    remotePortController.text = _baselineRemotePort;
+    _selectedType = _baselineType;
+  }
 
   @override
   void initState() {
     super.initState();
-    nameController = TextEditingController(text: widget.existing?.name ?? '');
-    localHostController = TextEditingController(
-      text: widget.existing?.localHost ?? '127.0.0.1',
-    );
-    localPortController = TextEditingController(
-      text: widget.existing?.localPort.toString() ?? '',
-    );
-    remoteHostController = TextEditingController(
-      text: widget.existing?.remoteHost ?? '',
-    );
-    remotePortController = TextEditingController(
-      text: widget.existing?.remotePort?.toString() ?? '',
-    );
-    _selectedType = widget.existing?.type ?? PortForwardType.local;
+    _recordBaseline(widget.existing);
+    nameController = TextEditingController(text: _baselineName);
+    localHostController = TextEditingController(text: _baselineLocalHost);
+    localPortController = TextEditingController(text: _baselineLocalPort);
+    remoteHostController = TextEditingController(text: _baselineRemoteHost);
+    remotePortController = TextEditingController(text: _baselineRemotePort);
+    _selectedType = _baselineType;
+  }
+
+  @override
+  void didUpdateWidget(covariant _PortForwardEditorForm oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.existing != oldWidget.existing && !_hasUnsavedEdits) {
+      _syncFromExisting(widget.existing);
+    }
   }
 
   @override
@@ -777,6 +842,7 @@ class _PortForwardEditorFormState extends State<_PortForwardEditorForm> {
 
   Widget _buildTypeSelector() {
     return SegmentedButton<PortForwardType>(
+      showSelectedIcon: false,
       segments: [
         ButtonSegment(
           value: PortForwardType.local,
@@ -809,6 +875,7 @@ class _PortForwardEditorFormState extends State<_PortForwardEditorForm> {
   Future<void> submit() async {
     if (_saving) return;
     setState(() => _saving = true);
+    widget.onSavingChanged?.call(true);
     try {
       final name = nameController.text.trim();
       final localHost = localHostController.text.trim();
@@ -847,11 +914,15 @@ class _PortForwardEditorFormState extends State<_PortForwardEditorForm> {
       );
 
       await widget.onSave(config);
+      if (mounted) {
+        _syncFromExisting(config);
+      }
     } catch (e, s) {
       Loggers.app.warning('PortForward save failed', e, s);
-      if (mounted) Toast.error(e.toString());
+      if (mounted) Toast.error(libL10n.fail);
     } finally {
       if (mounted) setState(() => _saving = false);
+      widget.onSavingChanged?.call(false);
     }
   }
 }

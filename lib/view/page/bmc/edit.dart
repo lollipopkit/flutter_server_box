@@ -52,6 +52,8 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
   String? _serverId;
   bool _testing = false;
   ({bool ok, String label})? _testResult;
+  BmcClient? _testClient;
+  int _testGen = 0;
 
   BmcTarget? get _existing => widget.args?.target;
 
@@ -76,8 +78,24 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
     }
   }
 
+  void _cancelTest({bool updateState = true}) {
+    _testGen++;
+    final client = _testClient;
+    _testClient = null;
+    if (client != null) {
+      unawaited(client.close().whenComplete(client.dispose));
+    }
+    if (updateState && mounted && (_testing || _testResult != null)) {
+      setState(() {
+        _testing = false;
+        _testResult = null;
+      });
+    }
+  }
+
   @override
   void dispose() {
+    _cancelTest(updateState: false);
     _nameCtrl.dispose();
     _addrCtrl.dispose();
     _tags.dispose();
@@ -117,7 +135,13 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
           icon: Icons.link,
           autoCorrect: false,
           type: TextInputType.url,
-          onChanged: (_) => setState(() => _testResult = null),
+          onChanged: (_) {
+            _cancelTest(updateState: false);
+            setState(() {
+              _testing = false;
+              _testResult = null;
+            });
+          },
         ),
         CardX(
           child: Column(
@@ -151,11 +175,15 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
                     ? Btn.icon(
                         text: libL10n.clear,
                         icon: const Icon(Icons.close, size: 18),
-                        onTap: () => setState(() {
-                          _certSha256 = null;
-                          _certAddr = null;
-                          _testResult = null;
-                        }),
+                        onTap: () {
+                          _cancelTest(updateState: false);
+                          setState(() {
+                            _certSha256 = null;
+                            _certAddr = null;
+                            _testing = false;
+                            _testResult = null;
+                          });
+                        },
                       )
                     : const Icon(Icons.chevron_right),
                 onTap: parsedUri == null ? null : _reviewCert,
@@ -203,7 +231,7 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
             ],
           ),
         ),
-        GroupTitle(l10n.uptimerTest),
+        const SizedBox(height: 6),
         CardX(
           child: Padding(
             padding: const EdgeInsets.all(13),
@@ -337,6 +365,8 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
     final addr = _addrCtrl.text.trim();
     final cert = _effectiveCertSha256;
     if (_testing || BmcCfg.parseUri(addr) == null || cert == null) return;
+    _cancelTest(updateState: false);
+    final gen = _testGen;
     setState(() {
       _testing = true;
       _testResult = null;
@@ -346,9 +376,10 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
       client = BmcClient(
         baseUrl: addr,
         user: cred.user,
-        password: cred.pwd ?? '',
+        password: cred.pwd,
         pinnedSha256: cert,
       );
+      _testClient = client;
       final topo = await client.discover();
       final parts = <String>[
         if (topo.root.version case final v? when v.isNotEmpty) 'Redfish $v',
@@ -358,7 +389,7 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
         else if (topo.root.product case final p? when p.isNotEmpty)
           p,
       ];
-      if (mounted) {
+      if (mounted && gen == _testGen) {
         setState(() {
           _testResult = (
             ok: true,
@@ -367,14 +398,17 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && gen == _testGen) {
         setState(() {
           _testResult = (ok: false, label: bmcErrorText(e));
         });
       }
     } finally {
-      await client?.close();
-      if (mounted) setState(() => _testing = false);
+      if (client != null && identical(_testClient, client)) {
+        _testClient = null;
+        await client.close().whenComplete(client.dispose);
+      }
+      if (mounted && gen == _testGen) setState(() => _testing = false);
     }
   }
 
@@ -403,10 +437,20 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
                     context,
                     args: BmcCredentialEditPageArgs(cred: cred),
                   );
+                  if (mounted && cred.id == _credId) {
+                    _cancelTest();
+                  }
                 },
               ),
               onTap: () {
-                setState(() => _credId = cred.id);
+                if (_credId != cred.id) {
+                  _cancelTest(updateState: false);
+                  setState(() {
+                    _credId = cred.id;
+                    _testing = false;
+                    _testResult = null;
+                  });
+                }
                 ctx.popSheet();
               },
             ),
@@ -418,7 +462,12 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
               ctx.popSheet();
               final created = await BmcCredentialEditPage.route.go(context);
               if (!mounted || created is! BmcCredential) return;
-              setState(() => _credId = created.id);
+              _cancelTest(updateState: false);
+              setState(() {
+                _credId = created.id;
+                _testing = false;
+                _testResult = null;
+              });
             },
           ),
         ],
@@ -434,9 +483,12 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
       pinned: _effectiveCertSha256,
     );
     if (fp == null || !mounted) return;
+    _cancelTest(updateState: false);
     setState(() {
       _certSha256 = fp;
       _certAddr = addr;
+      _testing = false;
+      _testResult = null;
     });
   }
 

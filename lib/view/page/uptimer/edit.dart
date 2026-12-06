@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:fl_lib/fl_lib.dart';
@@ -17,7 +19,6 @@ import 'package:server_box/view/page/uptimer/detail_sections.dart';
 import 'package:server_box/view/page/uptimer/edit_http_section.dart';
 import 'package:server_box/view/page/uptimer/edit_sections.dart';
 import 'package:server_box/view/page/uptimer/edit_validator.dart';
-import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/tag_manager_sheet.dart';
 
 /// Create / edit page for an Uptimer monitor, following [ServerEditPage]'s
@@ -41,8 +42,19 @@ final class UptimerEditPage extends ConsumerStatefulWidget {
   ConsumerState<UptimerEditPage> createState() => _UptimerEditPageState();
 }
 
+const _kProbeMaxRedirects = 5;
+const _kProbeMaxBodyBytes = 64 * 1024;
+const _kProbeSensitiveHeaders = {
+  'authorization',
+  'cookie',
+  'proxy-authorization',
+  'x-api-key',
+};
+
 final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
   final _ctrls = UptimerEditControllers();
+  late final Listenable _summaryListenable;
+  late final List<TextEditingController> _probeInputs;
 
   UptimerMonitorType _type = UptimerMonitorType.http;
   String _groupName = '';
@@ -63,10 +75,13 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
   bool _saving = false;
   bool _loadingConfig = false;
   bool _hydratedConfig = false;
+  bool _applyingConfig = false;
   Object? _loadError;
   bool _probing = false;
   ({bool ok, String label})? _probeResult;
+  int _probeGen = 0;
   CancelToken? _probeCancel;
+  ConnectionTask<Socket>? _probeSocketTask;
 
   int? get _editingId => widget.args?.config?.id ?? widget.args?.card?.id;
   bool get _isEditing => _editingId != null;
@@ -76,6 +91,26 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
   @override
   void initState() {
     super.initState();
+    _summaryListenable = Listenable.merge([
+      _ctrls.name,
+      _ctrls.target,
+      _ctrls.interval,
+      _ctrls.grace,
+      _ctrls.timeout,
+      _ctrls.expectedStatus,
+      _ctrls.forbiddenStatus,
+      _ctrls.keyword,
+      _ctrls.forbiddenKeyword,
+    ]);
+    _probeInputs = [
+      _ctrls.target,
+      _ctrls.timeout,
+      _ctrls.body,
+      _ctrls.expectedStatus,
+      _ctrls.forbiddenStatus,
+      _ctrls.keyword,
+      _ctrls.forbiddenKeyword,
+    ];
     final state = ref.read(uptimerProvider);
     final minInterval = state.quota?.minIntervalSec ?? 60;
     final card = widget.args?.card;
@@ -99,6 +134,9 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
     } else if (minInterval > 60) {
       _ctrls.interval.text = '$minInterval';
       _customInterval = !kUptimerIntervalPresets.contains(minInterval);
+    }
+    for (final ctrl in _probeInputs) {
+      ctrl.addListener(_onProbeInputChanged);
     }
     Future.microtask(_loadInitial);
   }
@@ -144,36 +182,62 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
   }
 
   void _applyConfig(UptimerMonitorConfig cfg, {required int minInterval}) {
-    _ctrls.applyConfig(cfg);
-    _type = cfg.type;
-    _groupName = cfg.groupName ?? '';
-    _customInterval =
-        cfg.intervalSec < minInterval ||
-        !kUptimerIntervalPresets.contains(cfg.intervalSec);
-    _httpMethod = UptimerHttpMethod.fromWire(cfg.httpMethod);
-    _unknown = UptimerUnknownWire.of(cfg);
-    _followRedirects = cfg.followRedirects;
-    _headers = cfg.httpHeaders == null
-        ? {}
-        : sanitizeUptimerHeaders(cfg.httpHeaders!);
-    _keywordMode = UptimerKeywordMode.fromWire(cfg.responseKeywordMode);
-    _forbiddenKeywordMode = UptimerKeywordMode.fromWire(
-      cfg.responseForbiddenKeywordMode,
-    );
-    _showOnStatusPage = cfg.showOnStatusPage;
-    _reconcileActiveBaseline(cfg);
-    _isActive = _initialIsActive && !_initialWasPaused;
-    _expandHttpReq =
-        _httpMethod != UptimerHttpMethod.get ||
-        _unknown.httpMethod != null ||
-        !cfg.followRedirects ||
-        _headers.isNotEmpty ||
-        (cfg.httpBody != null && cfg.httpBody!.isNotEmpty);
-    _expandHttpRule =
-        cfg.expectedStatus != null ||
-        cfg.forbiddenStatus != null ||
-        cfg.responseKeyword != null ||
-        cfg.responseForbiddenKeyword != null;
+    _applyingConfig = true;
+    try {
+      _ctrls.applyConfig(cfg);
+      _type = cfg.type;
+      _groupName = cfg.groupName ?? '';
+      _customInterval =
+          cfg.intervalSec < minInterval ||
+          !kUptimerIntervalPresets.contains(cfg.intervalSec);
+      _httpMethod = UptimerHttpMethod.fromWire(cfg.httpMethod);
+      _unknown = UptimerUnknownWire.of(cfg);
+      _followRedirects = cfg.followRedirects;
+      _headers = cfg.httpHeaders == null
+          ? {}
+          : sanitizeUptimerHeaders(cfg.httpHeaders!);
+      _keywordMode = UptimerKeywordMode.fromWire(cfg.responseKeywordMode);
+      _forbiddenKeywordMode = UptimerKeywordMode.fromWire(
+        cfg.responseForbiddenKeywordMode,
+      );
+      _showOnStatusPage = cfg.showOnStatusPage;
+      _reconcileActiveBaseline(cfg);
+      _isActive = _initialIsActive && !_initialWasPaused;
+      _expandHttpReq =
+          _httpMethod != UptimerHttpMethod.get ||
+          _unknown.httpMethod != null ||
+          !cfg.followRedirects ||
+          _headers.isNotEmpty ||
+          (cfg.httpBody != null && cfg.httpBody!.isNotEmpty);
+      _expandHttpRule =
+          cfg.expectedStatus != null ||
+          cfg.forbiddenStatus != null ||
+          cfg.responseKeyword != null ||
+          cfg.responseForbiddenKeyword != null;
+    } finally {
+      _applyingConfig = false;
+    }
+  }
+
+  void _onProbeInputChanged() {
+    if (_applyingConfig) return;
+    if (_probing || _probeResult != null) {
+      _cancelProbe();
+    }
+  }
+
+  void _cancelProbe({bool updateState = true}) {
+    _probeGen++;
+    _probeCancel?.cancel();
+    _probeCancel = null;
+    _probeSocketTask?.cancel();
+    _probeSocketTask = null;
+    if (updateState && mounted && (_probing || _probeResult != null)) {
+      setState(() {
+        _probing = false;
+        _probeResult = null;
+      });
+    }
   }
 
   void _reconcileActiveBaseline(UptimerMonitorConfig persisted) {
@@ -183,7 +247,10 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
 
   @override
   void dispose() {
-    _probeCancel?.cancel();
+    for (final ctrl in _probeInputs) {
+      ctrl.removeListener(_onProbeInputChanged);
+    }
+    _cancelProbe(updateState: false);
     _ctrls.dispose();
     super.dispose();
   }
@@ -305,10 +372,14 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
           saving: _saving,
           type: _type,
           targetCtrl: _ctrls.target,
-          onTypeChanged: (t) => setState(() {
-            _type = t;
-            _probeResult = null;
-          }),
+          onTypeChanged: (t) {
+            _cancelProbe(updateState: false);
+            setState(() {
+              _type = t;
+              _probing = false;
+              _probeResult = null;
+            });
+          },
           onRotatePushUrl: _onRotatePushUrl,
         ),
         UptimerScheduleSection(
@@ -356,15 +427,32 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
             onExpandHttpReqChanged: (v) => _expandHttpReq = v,
             onExpandHttpRuleChanged: (v) => _expandHttpRule = v,
             httpMethod: _httpMethod,
-            onHttpMethodChanged: (m) => setState(() {
-              _httpMethod = m;
-              _unknown = _unknown.withoutHttpMethod();
-            }),
+            onHttpMethodChanged: (m) {
+              _cancelProbe(updateState: false);
+              setState(() {
+                _httpMethod = m;
+                _unknown = _unknown.withoutHttpMethod();
+                _probing = false;
+                _probeResult = null;
+              });
+            },
             followRedirects: _followRedirects,
-            onFollowRedirectsChanged: (v) =>
-                setState(() => _followRedirects = v),
-            onToggleFollowRedirects: () =>
-                setState(() => _followRedirects = !_followRedirects),
+            onFollowRedirectsChanged: (v) {
+              _cancelProbe(updateState: false);
+              setState(() {
+                _followRedirects = v;
+                _probing = false;
+                _probeResult = null;
+              });
+            },
+            onToggleFollowRedirects: () {
+              _cancelProbe(updateState: false);
+              setState(() {
+                _followRedirects = !_followRedirects;
+                _probing = false;
+                _probeResult = null;
+              });
+            },
             headers: _headers,
             onEditHeaders: () => unawaited(_editHeaders()),
             bodyCtrl: _ctrls.body,
@@ -372,16 +460,26 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
             forbiddenStatusCtrl: _ctrls.forbiddenStatus,
             keywordCtrl: _ctrls.keyword,
             keywordMode: _keywordMode,
-            onKeywordModeChanged: (v) => setState(() {
-              _keywordMode = v;
-              _unknown = _unknown.withoutKeywordMode();
-            }),
+            onKeywordModeChanged: (v) {
+              _cancelProbe(updateState: false);
+              setState(() {
+                _keywordMode = v;
+                _unknown = _unknown.withoutKeywordMode();
+                _probing = false;
+                _probeResult = null;
+              });
+            },
             forbiddenKeywordCtrl: _ctrls.forbiddenKeyword,
             forbiddenKeywordMode: _forbiddenKeywordMode,
-            onForbiddenKeywordModeChanged: (v) => setState(() {
-              _forbiddenKeywordMode = v;
-              _unknown = _unknown.withoutForbiddenKeywordMode();
-            }),
+            onForbiddenKeywordModeChanged: (v) {
+              _cancelProbe(updateState: false);
+              setState(() {
+                _forbiddenKeywordMode = v;
+                _unknown = _unknown.withoutForbiddenKeywordMode();
+                _probing = false;
+                _probeResult = null;
+              });
+            },
             onValidationChanged: () => setState(() {}),
             unknown: _unknown,
           ),
@@ -433,27 +531,21 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
 
   Widget _buildSummaryCard(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final listenable = Listenable.merge([
-      _ctrls.name,
-      _ctrls.target,
-      _ctrls.interval,
-      _ctrls.grace,
-      _ctrls.timeout,
-      _ctrls.expectedStatus,
-      _ctrls.forbiddenStatus,
-      _ctrls.keyword,
-      _ctrls.forbiddenKeyword,
-    ]);
     return ListenableBuilder(
-      listenable: listenable,
+      listenable: _summaryListenable,
       builder: (context, _) {
         final target = _ctrls.target.text.trim();
         final intervalSec = int.tryParse(_ctrls.interval.text.trim());
         final timeoutMs = int.tryParse(_ctrls.timeout.text.trim());
         final graceSec = int.tryParse(_ctrls.grace.text.trim());
         final expected = _ctrls.expectedStatus.text.trim();
+        final forbidden = _ctrls.forbiddenStatus.text.trim();
         final keyword = _ctrls.keyword.text.trim();
+        final forbiddenKeyword = _ctrls.forbiddenKeyword.text.trim();
         final method = _unknown.httpMethod ?? _httpMethod.wire;
+        final keywordModeLabel = _unknown.keywordMode ?? _keywordMode.wire;
+        final forbiddenKeywordModeLabel =
+            _unknown.forbiddenKeywordMode ?? _forbiddenKeywordMode.wire;
 
         final stateLabel = _isActive
             ? l10n.uptimerActive
@@ -468,7 +560,11 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
           },
           if (_type == UptimerMonitorType.http) ...[
             '${l10n.uptimerExpectedStatus}: ${expected.isEmpty ? '200-299' : expected}',
-            if (keyword.isNotEmpty) 'Keyword (${_keywordMode.wire}): "$keyword"',
+            if (forbidden.isNotEmpty)
+              '${l10n.uptimerForbiddenStatus}: $forbidden',
+            if (keyword.isNotEmpty) 'Keyword ($keywordModeLabel): "$keyword"',
+            if (forbiddenKeyword.isNotEmpty)
+              '${l10n.uptimerForbiddenKeyword} ($forbiddenKeywordModeLabel): "$forbiddenKeyword"',
           ],
           if (_type == UptimerMonitorType.heartbeat)
             '${l10n.uptimerInterval}: ${intervalSec != null && intervalSec > 0 ? formatDurationSec(intervalSec) : '—'}'
@@ -476,7 +572,7 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
                 ' · $stateLabel'
           else
             '${l10n.uptimerInterval}: ${intervalSec != null && intervalSec > 0 ? formatDurationSec(intervalSec) : '—'}'
-                ' · ${l10n.uptimerTimeout}: ${timeoutMs != null && timeoutMs > 0 ? '${timeoutMs}ms' : '—'}'
+                ' · ${l10n.uptimerTimeout}: ${timeoutMs != null && timeoutMs > 0 ? formatLatencyMs(timeoutMs) : '—'}'
                 ' · $stateLabel',
         ];
 
@@ -485,159 +581,153 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
             _type != UptimerMonitorType.heartbeat &&
             target.isNotEmpty;
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            GroupTitle(l10n.uptimerTarget),
-            CardX(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+        return CardX(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Icon(
-                          uptimerTypeIcon(_type),
-                          size: 16,
-                          color: scheme.primary,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          _type.shortLabel,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const Spacer(),
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: _isActive
-                                ? StatePalette.running
-                                : scheme.outlineVariant,
-                          ),
-                        ),
-                      ],
+                    Icon(
+                      uptimerTypeIcon(_type),
+                      size: 16,
+                      color: scheme.primary,
                     ),
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: scheme.surface,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: Hairline.color(context),
-                          width: Hairline.thickness,
-                        ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _type.shortLabel,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
                       ),
-                      child: SelectableText(
-                        specLines.join('\n'),
+                    ),
+                    const Spacer(),
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _isActive
+                            ? StatePalette.running
+                            : scheme.outlineVariant,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: scheme.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: Hairline.color(context),
+                      width: Hairline.thickness,
+                    ),
+                  ),
+                  child: SelectableText(
+                    specLines.join('\n'),
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11.5,
+                      height: 1.55,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                ),
+                if (_showOnStatusPage || _groupName.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      if (_groupName.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: ShapeDecoration(
+                            shape: const StadiumBorder(),
+                            color: scheme.primaryContainer,
+                          ),
+                          child: Text(
+                            _groupName,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: scheme.onPrimaryContainer,
+                            ),
+                          ),
+                        ),
+                      if (_showOnStatusPage)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: ShapeDecoration(
+                            shape: const StadiumBorder(),
+                            color: scheme.surfaceContainerHigh,
+                          ),
+                          child: Text(
+                            l10n.uptimerPublic,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+                if (_type != UptimerMonitorType.heartbeat) ...[
+                  const SizedBox(height: 12),
+                  FilledButton.tonalIcon(
+                    onPressed: canProbe ? _runProbe : null,
+                    icon: _probing
+                        ? const SizedBox.square(
+                            dimension: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.bolt, size: 17),
+                    label: Text(l10n.uptimerTest),
+                  ),
+                  if (_probeResult case final res?) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: (res.ok
+                                ? StatePalette.running
+                                : StatePalette.failed)
+                            .withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        res.label,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontFamily: 'monospace',
                           fontSize: 11.5,
-                          height: 1.55,
-                          color: scheme.onSurface,
+                          fontWeight: FontWeight.w600,
+                          color: res.ok
+                              ? StatePalette.running
+                              : StatePalette.failed,
                         ),
                       ),
                     ),
-                    if (_showOnStatusPage || _groupName.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          if (_groupName.isNotEmpty)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: ShapeDecoration(
-                                shape: const StadiumBorder(),
-                                color: scheme.primaryContainer,
-                              ),
-                              child: Text(
-                                _groupName,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
-                                  color: scheme.onPrimaryContainer,
-                                ),
-                              ),
-                            ),
-                          if (_showOnStatusPage)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: ShapeDecoration(
-                                shape: const StadiumBorder(),
-                                color: scheme.surfaceContainerHigh,
-                              ),
-                              child: Text(
-                                l10n.uptimerPublic,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
-                    if (_type != UptimerMonitorType.heartbeat) ...[
-                      const SizedBox(height: 12),
-                      FilledButton.tonalIcon(
-                        onPressed: canProbe ? _runProbe : null,
-                        icon: _probing
-                            ? const SizedBox.square(
-                                dimension: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.bolt, size: 17),
-                        label: Text(l10n.uptimerTest),
-                      ),
-                      if (_probeResult case final res?) ...[
-                        const SizedBox(height: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: (res.ok
-                                    ? StatePalette.running
-                                    : StatePalette.failed)
-                                .withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            res.label,
-                            style: TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: res.ok
-                                  ? StatePalette.running
-                                  : StatePalette.failed,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
                   ],
-                ),
-              ),
+                ],
+              ],
             ),
-          ],
+          ),
         );
       },
     );
@@ -647,13 +737,15 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
     final target = _ctrls.target.text.trim();
     if (target.isEmpty || _probing) return;
 
-    _probeCancel?.cancel();
+    _cancelProbe(updateState: false);
+    final gen = _probeGen;
     final cancel = CancelToken();
     _probeCancel = cancel;
     final timeoutMs = (int.tryParse(_ctrls.timeout.text.trim()) ?? 10000).clamp(
       1000,
       15000,
     );
+    final timeout = Duration(milliseconds: timeoutMs);
 
     setState(() {
       _probing = true;
@@ -667,49 +759,61 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
         if (uri == null ||
             (uri.scheme != 'http' && uri.scheme != 'https') ||
             uri.host.isEmpty) {
-          if (mounted) {
+          if (mounted && gen == _probeGen) {
             setState(() => _probeResult = (ok: false, label: libL10n.invalid));
           }
           return;
         }
-        final dio = Dio(
-          BaseOptions(
-            connectTimeout: Duration(milliseconds: timeoutMs),
-            receiveTimeout: Duration(milliseconds: timeoutMs),
-            sendTimeout: Duration(milliseconds: timeoutMs),
-            followRedirects: _followRedirects,
-            validateStatus: (_) => true,
-            responseType: ResponseType.plain,
-          ),
-        );
+
+        final List<UptimerStatusRule>? expectedRules;
+        final List<UptimerStatusRule>? forbiddenRules;
+        final rawKeyword = _ctrls.keyword.text;
+        final rawForbiddenKeyword = _ctrls.forbiddenKeyword.text;
+        final hasKeyword = rawKeyword.trim().isNotEmpty;
+        final hasForbiddenKeyword = rawForbiddenKeyword.trim().isNotEmpty;
+        RegExp? keywordRegex;
+        RegExp? forbiddenKeywordRegex;
         try {
-          final method = _unknown.httpMethod ?? _httpMethod.wire;
-          final resp = await dio.request<String>(
-            target,
-            cancelToken: cancel,
-            data: _httpMethod.hasBody && _ctrls.body.text.isNotEmpty
-                ? _ctrls.body.text
-                : null,
-            options: Options(method: method, headers: _headers),
+          expectedRules = UptimerStatusRule.parseInput(
+            _ctrls.expectedStatus.text,
           );
-          sw.stop();
-          final code = resp.statusCode ?? 0;
-          final ok = code >= 200 && code < 400;
-          final status = '$code ${resp.statusMessage ?? ''}'.trim();
-          if (mounted) {
-            setState(() {
-              _probeResult = (
-                ok: ok,
-                label: '$status · ${sw.elapsedMilliseconds} ms',
-              );
-            });
+          forbiddenRules = UptimerStatusRule.parseInput(
+            _ctrls.forbiddenStatus.text,
+          );
+          if (hasKeyword && _keywordMode == UptimerKeywordMode.regex) {
+            keywordRegex = RegExp(rawKeyword);
           }
-        } finally {
-          dio.close();
+          if (hasForbiddenKeyword &&
+              _forbiddenKeywordMode == UptimerKeywordMode.regex) {
+            forbiddenKeywordRegex = RegExp(rawForbiddenKeyword);
+          }
+        } on FormatException catch (e) {
+          if (mounted && gen == _probeGen) {
+            setState(() => _probeResult = (ok: false, label: e.message));
+          }
+          return;
+        }
+
+        final res = await _runHttpProbe(
+          uri: uri,
+          cancel: cancel,
+          timeout: timeout,
+          expectedRules: expectedRules,
+          forbiddenRules: forbiddenRules,
+          hasKeyword: hasKeyword,
+          rawKeyword: rawKeyword,
+          keywordRegex: keywordRegex,
+          hasForbiddenKeyword: hasForbiddenKeyword,
+          rawForbiddenKeyword: rawForbiddenKeyword,
+          forbiddenKeywordRegex: forbiddenKeywordRegex,
+          sw: sw,
+        ).timeout(timeout);
+        if (mounted && gen == _probeGen) {
+          setState(() => _probeResult = res);
         }
       } else if (_type == UptimerMonitorType.tcp) {
         if (!isValidUptimerTcpTarget(target)) {
-          if (mounted) {
+          if (mounted && gen == _probeGen) {
             setState(() => _probeResult = (ok: false, label: libL10n.invalid));
           }
           return;
@@ -725,30 +829,240 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
           host = target.substring(0, colon);
           port = int.parse(target.substring(colon + 1));
         }
-        final socket = await Socket.connect(
-          host,
-          port,
-          timeout: Duration(milliseconds: timeoutMs),
-        );
+        final task = await Socket.startConnect(host, port).timeout(timeout);
+        if (!mounted || gen != _probeGen) {
+          task.cancel();
+          return;
+        }
+        _probeSocketTask = task;
+        final socket = await task.socket.timeout(timeout);
         sw.stop();
         socket.destroy();
-        if (mounted) {
+        if (mounted && gen == _probeGen) {
           setState(() {
             _probeResult = (
               ok: true,
-              label: 'TCP OK · ${sw.elapsedMilliseconds} ms',
+              label: 'TCP OK · ${formatLatencyMs(sw.elapsedMilliseconds)}',
             );
           });
         }
       }
     } catch (e) {
-      if (mounted && !cancel.isCancelled) {
-        final msg = e is DioException ? (e.message ?? '$e') : '$e';
-        setState(() => _probeResult = (ok: false, label: msg));
+      if (mounted && gen == _probeGen && !cancel.isCancelled) {
+        setState(
+          () => _probeResult = (
+            ok: false,
+            label: _probeErrorMessage(e, timeoutMs),
+          ),
+        );
       }
     } finally {
-      if (mounted) setState(() => _probing = false);
+      if (gen == _probeGen) {
+        _probeCancel = null;
+        _probeSocketTask = null;
+        if (mounted) setState(() => _probing = false);
+      }
     }
+  }
+
+  Future<({bool ok, String label})> _runHttpProbe({
+    required Uri uri,
+    required CancelToken cancel,
+    required Duration timeout,
+    required List<UptimerStatusRule>? expectedRules,
+    required List<UptimerStatusRule>? forbiddenRules,
+    required bool hasKeyword,
+    required String rawKeyword,
+    required RegExp? keywordRegex,
+    required bool hasForbiddenKeyword,
+    required String rawForbiddenKeyword,
+    required RegExp? forbiddenKeywordRegex,
+    required Stopwatch sw,
+  }) async {
+    final dio = Dio(
+      BaseOptions(
+        connectTimeout: timeout,
+        receiveTimeout: timeout,
+        sendTimeout: timeout,
+        followRedirects: false,
+        validateStatus: (_) => true,
+        responseType: ResponseType.stream,
+      ),
+    );
+    try {
+      var currentUri = uri;
+      var currentMethod = _unknown.httpMethod ?? _httpMethod.wire;
+      final currentHeaders = Map<String, String>.from(
+        sanitizeUptimerHeaders(_headers),
+      );
+      Object? currentData =
+          (_httpMethod.hasBody || _unknown.httpMethod != null) &&
+              _ctrls.body.text.isNotEmpty
+          ? _ctrls.body.text
+          : null;
+
+      for (var hop = 0; ; hop++) {
+        final resp = await dio.requestUri<ResponseBody>(
+          currentUri,
+          cancelToken: cancel,
+          data: currentData,
+          options: Options(
+            method: currentMethod,
+            headers: currentHeaders,
+            responseType: ResponseType.stream,
+          ),
+        );
+        final code = resp.statusCode ?? 0;
+        final location = resp.headers.value(HttpHeaders.locationHeader);
+        final isRedirect =
+            _followRedirects &&
+            location != null &&
+            location.isNotEmpty &&
+            (code == 301 ||
+                code == 302 ||
+                code == 303 ||
+                code == 307 ||
+                code == 308);
+        if (isRedirect) {
+          await _discardBody(resp.data);
+          if (hop >= _kProbeMaxRedirects) {
+            return (ok: false, label: 'Too many redirects');
+          }
+          final nextUri = currentUri.resolve(location);
+          if ((nextUri.scheme != 'http' && nextUri.scheme != 'https') ||
+              nextUri.host.isEmpty) {
+            return (ok: false, label: 'Invalid redirect target');
+          }
+          final crossOrigin =
+              nextUri.scheme != currentUri.scheme ||
+              nextUri.host.toLowerCase() != currentUri.host.toLowerCase() ||
+              nextUri.port != currentUri.port;
+          final downgrade =
+              currentUri.scheme == 'https' && nextUri.scheme == 'http';
+          if (crossOrigin || downgrade) {
+            currentHeaders.removeWhere(
+              (k, _) => _kProbeSensitiveHeaders.contains(k.toLowerCase()),
+            );
+          }
+          if (code == 303 ||
+              ((code == 301 || code == 302) &&
+                  currentMethod.toUpperCase() == 'POST')) {
+            currentMethod = 'GET';
+            currentData = null;
+            currentHeaders.removeWhere((k, _) {
+              final lower = k.toLowerCase();
+              return lower == 'content-type' || lower == 'content-length';
+            });
+          }
+          currentUri = nextUri;
+          continue;
+        }
+
+        final needBody = hasKeyword || hasForbiddenKeyword;
+        final String resolvedBody;
+        if (needBody) {
+          resolvedBody = await _readBoundedBody(resp.data, _kProbeMaxBodyBytes);
+        } else {
+          await _discardBody(resp.data);
+          resolvedBody = '';
+        }
+        sw.stop();
+
+        final latency = formatLatencyMs(sw.elapsedMilliseconds);
+        final status = '$code ${resp.statusMessage ?? ''}'.trim();
+        final statusAllowed = expectedRules != null
+            ? expectedRules.any((r) => code >= r.from && code <= r.to)
+            : (code >= 200 && code < 300);
+        if (!statusAllowed) {
+          return (ok: false, label: '$status · $latency');
+        }
+        if (forbiddenRules != null &&
+            forbiddenRules.any((r) => code >= r.from && code <= r.to)) {
+          return (ok: false, label: '$status (forbidden) · $latency');
+        }
+        if (hasKeyword) {
+          final matched = keywordRegex != null
+              ? keywordRegex.hasMatch(resolvedBody)
+              : resolvedBody.contains(rawKeyword);
+          if (!matched) {
+            return (ok: false, label: '$status (keyword mismatch) · $latency');
+          }
+        }
+        if (hasForbiddenKeyword) {
+          final matched = forbiddenKeywordRegex != null
+              ? forbiddenKeywordRegex.hasMatch(resolvedBody)
+              : resolvedBody.contains(rawForbiddenKeyword);
+          if (matched) {
+            return (ok: false, label: '$status (forbidden keyword) · $latency');
+          }
+        }
+        return (ok: true, label: '$status · $latency');
+      }
+    } finally {
+      dio.close(force: true);
+    }
+  }
+
+  Future<void> _discardBody(ResponseBody? body) async {
+    if (body == null) return;
+    final sub = body.stream.listen((_) {}, onError: (_) {});
+    await sub.cancel();
+  }
+
+  Future<String> _readBoundedBody(ResponseBody? body, int maxBytes) async {
+    if (body == null) return '';
+    final builder = BytesBuilder(copy: false);
+    final done = Completer<String>();
+    late final StreamSubscription<Uint8List> sub;
+    sub = body.stream.listen(
+      (chunk) {
+        final remaining = maxBytes - builder.length;
+        if (remaining <= 0) return;
+        if (chunk.length <= remaining) {
+          builder.add(chunk);
+        } else {
+          builder.add(Uint8List.sublistView(chunk, 0, remaining));
+        }
+        if (builder.length >= maxBytes && !done.isCompleted) {
+          done.complete(utf8.decode(builder.takeBytes(), allowMalformed: true));
+          unawaited(sub.cancel());
+        }
+      },
+      onDone: () {
+        if (!done.isCompleted) {
+          done.complete(utf8.decode(builder.takeBytes(), allowMalformed: true));
+        }
+      },
+      onError: (Object e, StackTrace s) {
+        if (!done.isCompleted) done.completeError(e, s);
+      },
+      cancelOnError: true,
+    );
+    return done.future;
+  }
+
+  String _probeErrorMessage(Object error, int timeoutMs) {
+    if (error is TimeoutException) {
+      return 'Timeout (${formatLatencyMs(timeoutMs)})';
+    }
+    if (error is DioException) {
+      return switch (error.type) {
+        DioExceptionType.connectionTimeout ||
+        DioExceptionType.sendTimeout ||
+        DioExceptionType.receiveTimeout =>
+          'Timeout (${formatLatencyMs(timeoutMs)})',
+        DioExceptionType.badCertificate => 'TLS certificate error',
+        DioExceptionType.connectionError => 'Connection failed',
+        DioExceptionType.cancel => libL10n.cancel,
+        _ => libL10n.fail,
+      };
+    }
+    if (error is SocketException) {
+      final osMsg = error.osError?.message.trim();
+      return (osMsg != null && osMsg.isNotEmpty) ? osMsg : 'Connection failed';
+    }
+    if (error is FormatException) return error.message;
+    return libL10n.fail;
   }
 
   Future<void> _pickGroup() async {
@@ -770,7 +1084,12 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
       KvEditorArgs(data: Map<String, String>.from(_headers)),
     );
     if (res == null || !mounted) return;
-    setState(() => _headers = sanitizeUptimerHeaders(res));
+    _cancelProbe(updateState: false);
+    setState(() {
+      _headers = sanitizeUptimerHeaders(res);
+      _probing = false;
+      _probeResult = null;
+    });
   }
 
   Future<void> _showPushUrl(String name, String? token) async {
