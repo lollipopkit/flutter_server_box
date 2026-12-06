@@ -3978,10 +3978,9 @@ mod tests {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(encoded)
             .expect("valid base64");
-        let units: Vec<u16> = bytes
-            .chunks_exact(2)
-            .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
-            .collect();
+        let (chunks, remainder) = bytes.as_chunks::<2>();
+        assert!(remainder.is_empty(), "utf-16le must have even byte length");
+        let units: Vec<u16> = chunks.iter().map(|&chunk| u16::from_le_bytes(chunk)).collect();
         String::from_utf16(&units).expect("valid utf-16le")
     }
 
