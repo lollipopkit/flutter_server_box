@@ -91,7 +91,7 @@ class _MapBackend implements FileBackend {
       removed.add(path);
 
   @override
-  Future<void> rename(String from, String to) async => renamed.add((from, to));
+  Future<void> rename(String from, String to, {bool replace = true}) async => renamed.add((from, to));
 
   @override
   Future<FileEntry?> stat(String path, {bool followLinks = false}) async =>
@@ -110,6 +110,7 @@ class _MapBackend implements FileBackend {
     int? size,
     void Function(String staging)? onStaging,
     void Function(FileEntry entry)? onWrittenEntry,
+    bool replace = true,
   }) async {}
 }
 

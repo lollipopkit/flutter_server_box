@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/data/file/backend/monitor.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 
 import '../../helpers/fake_agent_health.dart';
@@ -319,6 +320,97 @@ void main() {
       await backend.close();
       await server.close(force: true);
     }
+  });
+
+  group('writing without replacing', () {
+    Future<(HttpServer, List<Map<String, String>>)> agent({
+      required bool noReplace,
+      required bool taken,
+    }) async {
+      final writes = <Map<String, String>>[];
+      final server = await _serve((request) async {
+        switch (request.uri.path) {
+          case '/api/v1/login':
+            return _json(request.response, {'token': 'token'});
+          case '/api/v1/capabilities':
+            return _json(request.response, {
+              'features': [if (noReplace) 'fs_no_replace'],
+            });
+          case '/api/v1/fs/list':
+            // A dangling link: what a `stat` would resolve to nothing.
+            request.response.headers.contentType = ContentType.json;
+            request.response.write(
+              jsonEncode([
+                if (taken) {'name': 'f', 'kind': 'link'},
+              ]),
+            );
+            return request.response.close();
+          case '/api/v1/fs/write':
+            await request.drain<void>();
+            writes.add(request.uri.queryParameters);
+            if (taken && request.uri.queryParameters['no_replace'] == 'true') {
+              request.response.statusCode = HttpStatus.conflict;
+              return _json(request.response, {'error': 'exists'});
+            }
+            return _json(request.response, {'bytes': 0});
+        }
+        request.response.statusCode = HttpStatus.notFound;
+        await request.response.close();
+      });
+      return (server, writes);
+    }
+
+    Future<void> write(MonitorFileBackend backend) => backend.write(
+      '/srv/f',
+      () => Stream.value(utf8.encode('x')),
+      size: 1,
+      replace: false,
+    );
+
+    test('an agent that can refuses atomically', () async {
+      final (server, writes) = await agent(noReplace: true, taken: true);
+      final backend = MonitorFileBackend(_credential(server));
+      try {
+        await expectLater(
+          write(backend),
+          throwsA(isA<DestinationExistsException>()),
+        );
+        expect(writes.single['no_replace'], 'true');
+      } finally {
+        await backend.close();
+        await server.close(force: true);
+      }
+    });
+
+    test('an older agent is asked first, and nothing is sent', () async {
+      final (server, writes) = await agent(noReplace: false, taken: true);
+      final backend = MonitorFileBackend(_credential(server));
+      try {
+        await expectLater(
+          write(backend),
+          throwsA(isA<DestinationExistsException>()),
+        );
+        expect(writes, isEmpty);
+      } finally {
+        await backend.close();
+        await server.close(force: true);
+      }
+    });
+
+    test('a free name is written on either', () async {
+      for (final noReplace in [true, false]) {
+        final (server, writes) = await agent(noReplace: noReplace, taken: false);
+        final backend = MonitorFileBackend(_credential(server));
+        try {
+          await write(backend);
+          expect(writes, hasLength(1));
+          expect(writes.single['no_replace'], noReplace ? 'true' : isNull);
+        } finally {
+          await backend.close();
+          await server.close(force: true);
+        }
+      }
+    });
   });
 }
 

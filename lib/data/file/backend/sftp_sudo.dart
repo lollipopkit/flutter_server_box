@@ -177,11 +177,12 @@ final class SftpSudoHelper {
     String oldPath,
     String newPath, {
     String? password,
+    bool replace = true,
   }) async {
     // Refusing a destination that is a directory, as every other rename in
     // the browser does: a plain `mv` filed the source away inside it.
     await _runAndRead(
-      files.filesRenameCommand(from: oldPath, to: newPath),
+      files.filesRenameCommand(from: oldPath, to: newPath, replace: replace),
       password: password,
     );
   }
@@ -210,13 +211,14 @@ final class SftpSudoHelper {
     String staging,
     String remote, {
     required Future<bool> staged,
+    required bool replace,
     String? password,
   }) async {
     try {
       // Renaming after a failed or cancelled transfer would put a partial
       // file, or nothing at all, over the destination as root.
       if (await staged) {
-        await rename(staging, remote, password: password);
+        await rename(staging, remote, password: password, replace: replace);
         return true;
       }
     } catch (_) {

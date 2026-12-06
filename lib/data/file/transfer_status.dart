@@ -65,6 +65,10 @@ class FileTransferStatus {
   /// transfer reported it. Null before it opens one and after it renames.
   String? stagingPath;
 
+  /// A replaced tree moved aside while its replacement is renamed in, as
+  /// `commitStagedTree` reported it. Null outside that window.
+  TransferAside? aside;
+
   String get fileName => job.name;
 
   double? progress;
@@ -126,16 +130,48 @@ class FileTransferStatus {
   /// reach without opening the connection again. It is at least visible in the
   /// browser, beside the file it was going to become.
   void _discardStaging() {
+    if (job.to is! LocalFileRef) return;
     final staging = stagingPath;
-    if (staging == null || job.to is! LocalFileRef) return;
+    final aside = this.aside;
     stagingPath = null;
-    unawaited(_remove(staging));
+    this.aside = null;
+    unawaited(() async {
+      // First: a replaced tree whose target is missing goes back before its
+      // would-be replacement is removed.
+      if (aside != null) await _restoreAside(aside);
+      if (staging != null) await _remove(staging);
+    }());
+  }
+
+  static Future<void> _restoreAside(TransferAside aside) async {
+    try {
+      final target = LocalFileBackend.nativePath(aside.target);
+      final from = LocalFileBackend.nativePath(aside.aside);
+      if (await FileSystemEntity.type(target, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        // The replacement landed; the old tree stays where it is, by a name
+        // that says what it is, rather than be deleted on a guess.
+        Loggers.app.warning('Replaced ${aside.target}; the old one is kept at ${aside.aside}');
+        return;
+      }
+      if (await Directory(from).exists()) await Directory(from).rename(target);
+    } catch (e, s) {
+      Loggers.app.warning('Failed to put ${aside.target} back', e, s);
+    }
   }
 
   static Future<void> _remove(String staging) async {
     try {
-      final file = File(LocalFileBackend.nativePath(staging));
-      if (await file.exists()) await file.delete();
+      final native = LocalFileBackend.nativePath(staging);
+      // A tree's staging directory, or one file's staged copy.
+      switch (await FileSystemEntity.type(native, followLinks: false)) {
+        case FileSystemEntityType.directory:
+          await Directory(native).delete(recursive: true);
+        case FileSystemEntityType.notFound:
+          break;
+        default:
+          await File(native).delete();
+      }
     } catch (e, s) {
       Loggers.app.warning(
         'Failed to clean up after a cancelled transfer',
@@ -182,7 +218,7 @@ class FileTransferStatus {
       onNotify(FileTransferStage.preparing);
       final watch = Stopwatch()..start();
       final moveSnapshot = job.move
-          ? await snapshotSourceTree(source, job.from.path, isDir: job.isDir)
+          ? await snapshotSourceTree(source, job.from.path)
           : null;
       final plan = await planCopy(
         source,
@@ -198,12 +234,14 @@ class FileTransferStatus {
         plan,
         source,
         dest,
+        replace: job.replace,
         // As the isolate path reports it, and for the same reason: `write`
         // cleans up after its own failures, and a cancellation is not one of
         // them. Without this a local copy stopped part-way left its
         // `.sb-part-…` beside the destination, which is the thing staging was
         // introduced to avoid.
         onStaging: (path) => onNotify(TransferStaging(path)),
+        onAside: (aside, target) => onNotify(TransferAside(aside, target)),
         cancelled: () => _cancelled,
         onProgress: (transferred) => onNotify(
           FileTransferProgress(
@@ -218,7 +256,6 @@ class FileTransferStatus {
         await removeMovedSource(
           source,
           job.from.path,
-          isDir: job.isDir,
           snapshot: moveSnapshot,
           // Cancelling during the copy's last await must not start deleting.
           cancelled: () => _cancelled,
@@ -297,6 +334,8 @@ class FileTransferStatus {
       case final TransferStaging val:
         // An empty path means "renamed into place, nothing left to clean up".
         stagingPath = val.path.isEmpty ? null : val.path;
+      case final TransferAside val:
+        aside = val.aside.isEmpty ? null : val;
       default:
         error = event is Exception ? event : Exception('transfer event: $event');
         Loggers.app.warning(error);

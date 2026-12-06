@@ -355,9 +355,44 @@ mod shell {
         let to = dir.path().join("d");
         std::fs::write(&from, b"x").unwrap();
         std::fs::create_dir(&to).unwrap();
-        let (code, _) = sh(&rename_command(from.to_str().unwrap(), to.to_str().unwrap()));
+        let (code, _) = sh(&rename_command(from.to_str().unwrap(), to.to_str().unwrap(), true));
         assert_ne!(code, Some(0));
         assert!(from.exists(), "the file was filed away inside the directory");
+    }
+
+    #[test]
+    fn rename_without_replace_refuses_an_occupied_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("f");
+        let taken = dir.path().join("taken");
+        let free = dir.path().join("free");
+        std::fs::write(&from, b"new").unwrap();
+        std::fs::write(&taken, b"old").unwrap();
+        let (code, _) = sh(&rename_command(from.to_str().unwrap(), taken.to_str().unwrap(), false));
+        assert_ne!(code, Some(0));
+        assert_eq!(std::fs::read(&taken).unwrap(), b"old");
+        assert_eq!(std::fs::read(&from).unwrap(), b"new");
+
+        let (code, _) = sh(&rename_command(from.to_str().unwrap(), free.to_str().unwrap(), false));
+        assert_eq!(code, Some(0));
+        assert_eq!(std::fs::read(&free).unwrap(), b"new");
+        assert!(!from.exists());
+
+        let to_null = dir.path().join("to_null");
+        std::os::unix::fs::symlink("/dev/null", &to_null).unwrap();
+        let (code, _) = sh(&rename_command(from.to_str().unwrap(), to_null.to_str().unwrap(), false));
+        assert_ne!(code, Some(0));
+        assert!(std::fs::symlink_metadata(&to_null).unwrap().file_type().is_symlink());
+
+        let src_dir = dir.path().join("sd");
+        std::fs::create_dir(&src_dir).unwrap();
+        std::fs::write(src_dir.join("x"), b"x").unwrap();
+        let (code, _) = sh(&rename_command(src_dir.to_str().unwrap(), taken.to_str().unwrap(), false));
+        assert_ne!(code, Some(0));
+        assert_eq!(std::fs::read(&taken).unwrap(), b"old");
+        let (code, _) = sh(&rename_command(src_dir.to_str().unwrap(), dir.path().join("moved").to_str().unwrap(), false));
+        assert_eq!(code, Some(0));
+        assert!(dir.path().join("moved/x").exists());
     }
 
     #[test]

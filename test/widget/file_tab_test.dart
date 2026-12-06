@@ -419,7 +419,8 @@ void main() {
     expect(backend.renamed, hasLength(1));
     expect(container.read(fileTransferProvider).transfers, hasLength(1));
 
-    // Replacing a directory removes the one there instead of merging into it.
+    // Replacing a directory removes nothing up front: the transfer stages its
+    // copy and swaps it in, keeping the old tree until then.
     // The click above opened `dest` in pane-2, which now lists its own `sub`.
     final dirDrag = await tester.startGesture(
       tester.getCenter(find.text('sub').first),
@@ -438,8 +439,12 @@ void main() {
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
-    expect(backend.removed, ['/b/dest/sub']);
-    expect(container.read(fileTransferProvider).transfers, hasLength(2));
+    expect(backend.removed, isEmpty);
+    final queued = container.read(fileTransferProvider).transfers;
+    expect(queued, hasLength(2));
+    expect(queued.last.job.to.path, '/b/dest/sub');
+    expect(queued.last.job.replace, isTrue);
+    expect(transfers.first.job.replace, isTrue);
 
     // Drain `announceQueued`'s 500ms timer before teardown.
     await tester.pump(const Duration(seconds: 1));
@@ -488,7 +493,7 @@ final class _InMemoryBackend implements FileBackend {
   Future<List<FileEntry>> list(String path) async => tree[path] ?? const [];
 
   @override
-  Future<void> rename(String from, String to) async => renamed.add((from, to));
+  Future<void> rename(String from, String to, {bool replace = true}) async => renamed.add((from, to));
 
   @override
   Future<void> chmod(String path, int mode) async {}
@@ -530,5 +535,6 @@ final class _InMemoryBackend implements FileBackend {
     int? size,
     void Function(String staging)? onStaging,
     void Function(FileEntry entry)? onWrittenEntry,
+    bool replace = true,
   }) async {}
 }

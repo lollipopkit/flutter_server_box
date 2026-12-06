@@ -204,15 +204,84 @@ class SftpFileBackend implements FileBackend {
   }
 
   @override
-  Future<void> rename(String from, String to) => runWithEscalation(
-    escalation: escalation,
-    normal: () => _bounded('rename', _sftp.rename(from, to)),
-    // The same guard the SCP backend needs, for the same reason and only on
-    // this path: `SSH_FXP_RENAME` refuses a destination that is a directory,
-    // and `mv` files the source away inside it instead. Escalating a rename
-    // must not quietly change what the rename does.
-    sudoCommand: () => shellRenameCommand(from, to),
-  );
+  Future<void> rename(String from, String to, {bool replace = true}) =>
+      !replace && isCaseOnlyRename(from, to)
+      ? renameCaseOnly(this, from, to)
+      : runWithEscalation(
+        escalation: escalation,
+        normal: () async {
+          if (replace) return _bounded('rename', _sftp.rename(from, to));
+          final source = await _bounded(
+            'stat',
+            _sftp.stat(from, followLink: false),
+          );
+          if (source.isDirectory) {
+            // `rename(2)` refuses a file or a non-empty directory in the way,
+            // and an empty one holds nothing to lose.
+            if (await withoutEscalation().stat(to) != null) {
+              throw DestinationExistsException(to);
+            }
+            return _bounded('rename', _sftp.rename(from, to));
+          }
+          await _ontoReserved(to, () => _replace(from, to));
+        },
+        // The same guard the SCP backend needs, for the same reason and only on
+        // this path: `SSH_FXP_RENAME` refuses a destination that is a
+        // directory, and `mv` files the source away inside it instead.
+        // Escalating a rename must not quietly change what the rename does.
+        sudoCommand: () => shellRenameCommand(from, to, replace: replace),
+      );
+
+  /// [commit] onto [path], created first with `SSH_FXF_EXCL`: a file that
+  /// appears there after any check makes this fail rather than be replaced.
+  /// [commit] replaces the reservation, which [_replace] does on servers
+  /// without `posix-rename` too.
+  Future<void> _ontoReserved(
+    String path,
+    Future<void> Function() commit,
+  ) async {
+    final SftpFile reserved;
+    try {
+      reserved = await _openFile(
+        'reserve',
+        _sftp.open(
+          path,
+          mode:
+              SftpFileOpenMode.create |
+              SftpFileOpenMode.exclusive |
+              SftpFileOpenMode.write,
+        ),
+        lateCleanup: (file) async {
+          await file.close();
+          try {
+            await _sftp.remove(path);
+          } catch (_) {}
+        },
+      );
+    } on TimeoutException {
+      rethrow;
+    } catch (e, s) {
+      FileEntry? there;
+      try {
+        there = await withoutEscalation().stat(path);
+      } catch (_) {}
+      if (there != null) throw DestinationExistsException(path);
+      Error.throwWithStackTrace(e, s);
+    }
+    try {
+      await _bounded('close file', reserved.close());
+      await commit();
+    } on TimeoutException {
+      // The channel is closed by now (`_bounded`), and whether the rename
+      // landed on the reservation is unknown: nothing more can be asked.
+      rethrow;
+    } catch (_) {
+      try {
+        await _bounded('remove', _sftp.remove(path));
+      } catch (_) {}
+      rethrow;
+    }
+  }
 
   @override
   Future<void> chmod(String path, int mode) => runWithEscalation(
@@ -256,6 +325,7 @@ class SftpFileBackend implements FileBackend {
     int? size,
     void Function(String staging)? onStaging,
     void Function(FileEntry entry)? onWrittenEntry,
+    bool replace = true,
   }) async {
     // Opened once: a timed-out rename has an unknown outcome, so an SFTP write
     // is never replayed.
@@ -321,7 +391,11 @@ class SftpFileBackend implements FileBackend {
           ? null
           : await statStagedFile(this, staging);
       try {
-        await _replace(staging, path);
+        if (replace) {
+          await _replace(staging, path);
+        } else {
+          await _ontoReserved(path, () => _replace(staging, path));
+        }
       } on TimeoutException {
         replacementOutcomeUnknown = true;
         rethrow;

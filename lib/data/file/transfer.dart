@@ -16,6 +16,7 @@ class FileTransfer {
     required this.to,
     this.isDir = false,
     this.move = false,
+    this.replace = false,
   }) {
     // Where each end is, which is what says whether this is an upload, a
     // download, or a copy between two servers — and never a path or a name.
@@ -57,6 +58,11 @@ class FileTransfer {
   /// Whether [from] should be removed on the source backend once [to] has
   /// landed intact.
   final bool move;
+
+  /// Whether something already at [to] is to be replaced — asked of the user,
+  /// or a destination the app owns. Without it, a name taken by the time the
+  /// copy lands fails the transfer rather than being overwritten.
+  final bool replace;
 
   late final int timeoutSeconds;
   late final int progressUpdateIntervalSeconds;

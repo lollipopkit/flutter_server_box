@@ -358,11 +358,26 @@ fn number(field: &str, radix: u32, negative: bool, what: &str) -> Result<Option<
 /// `mv`, refusing a destination that is a directory: `mv a b` moves `a` into
 /// `b` when it is one, where SFTP's own rename refuses. The path reaches
 /// `printf` as its argument, never inside a double-quoted string.
-pub fn rename_command(from: &str, to: &str) -> String {
+///
+/// Without `replace`, an occupied destination is refused rather than replaced.
+/// A file or link is moved onto a name first created with `noclobber` (an
+/// `O_EXCL` open for a regular file), so one that appears after the check
+/// still wins; the check itself covers what `noclobber` lets `>` open (a FIFO,
+/// a device, a link to one). A directory is refused by `rename(2)` itself
+/// unless what appeared is an empty one.
+pub fn rename_command(from: &str, to: &str, replace: bool) -> String {
     let target = quote(to);
+    let source = quote(from);
+    let guard = format!("if [ -d {target} ]; then printf \"%s: is a directory\\n\" {target} >&2; exit 1; fi");
+    if replace {
+        return posix(&format!("{guard}; mv -- {source} {target}"));
+    }
     posix(&format!(
-        "if [ -d {target} ]; then printf \"%s: is a directory\\n\" {target} >&2; exit 1; fi; mv -- {} {target}",
-        quote(from)
+        "{guard}; if [ -d {source} ] && [ ! -L {source} ]; then \
+         if [ -e {target} ] || [ -L {target} ]; then printf \"%s: exists\\n\" {target} >&2; exit 1; fi; \
+         mv -- {source} {target}; \
+         else if [ -e {target} ] || [ -L {target} ]; then printf \"%s: exists\\n\" {target} >&2; exit 1; fi; \
+         (set -C; : > {target}) || exit 1; mv -f -- {source} {target} || {{ rm -f -- {target}; exit 1; }}; fi"
     ))
 }
 

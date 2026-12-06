@@ -249,13 +249,17 @@ class ScpFileBackend implements FileBackend {
   }
 
   @override
-  Future<void> rename(String from, String to) {
-    final command = shellRenameCommand(from, to);
-    return runWithEscalation(
+  Future<void> rename(String from, String to, {bool replace = true}) {
+    if (!replace && isCaseOnlyRename(from, to)) {
+      return renameCaseOnly(this, from, to);
+    }
+    final command = shellRenameCommand(from, to, replace: replace);
+    Future<void> run() => runWithEscalation(
       escalation: _escalation,
       normal: () => _run('rename', command),
       sudoCommand: () => command,
     );
+    return replace ? run() : refuseOccupied(this, to, run);
   }
 
   @override
@@ -287,6 +291,7 @@ class ScpFileBackend implements FileBackend {
     int? size,
     void Function(String staging)? onStaging,
     void Function(FileEntry entry)? onWrittenEntry,
+    bool replace = true,
   }) async {
     // Opened once: replaying would mean a second `scp -t` for a staging file
     // whose first writer may still be holding it.
@@ -326,12 +331,7 @@ class ScpFileBackend implements FileBackend {
       // write to is precisely what sudo is offered for. Without it an upload
       // into a root-owned directory staged its copy, carried the mode over and
       // then failed on the last step with no way forward.
-      final command = shellRenameCommand(staging, path);
-      await runWithEscalation(
-        escalation: _escalation,
-        normal: () => _run('rename', command),
-        sudoCommand: () => command,
-      );
+      await rename(staging, path, replace: replace);
       if (stagedEntry != null) onWrittenEntry?.call(stagedEntry);
     } catch (_) {
       try {

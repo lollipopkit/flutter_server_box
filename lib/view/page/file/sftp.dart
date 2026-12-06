@@ -32,6 +32,7 @@ import 'package:server_box/src/rust/api/files.dart' as files;
 import 'package:server_box/view/page/file/args.dart';
 import 'package:server_box/view/page/file/file_browser.dart';
 import 'package:server_box/view/page/file/file_edit.dart';
+import 'package:server_box/view/page/file/send_to.dart';
 import 'package:server_box/view/page/file/show_transfers.dart';
 import 'package:server_box/view/page/routes.dart';
 import 'package:server_box/view/page/ssh/page/args.dart';
@@ -475,6 +476,8 @@ extension _Actions on _SftpPageState {
                   FileTransfer(
                     from: _refOf(fullPath),
                     to: LocalFileRef(serverLocalPath(_spi.id, fullPath)),
+                    // This app's own copy of the server's file.
+                    replace: true,
                   ),
                 );
           },
@@ -517,6 +520,11 @@ extension _Actions on _SftpPageState {
     if (name == null || name.isEmpty) return;
     final remote = '${handle.path}/$name';
     Loggers.app.info('SFTP upload local: $local, remote: $remote');
+    final settled = await settleTakenNames(context, handle.backend, [
+      (name: name, isDir: false, path: remote),
+    ]);
+    if (settled == null || !settled.go.contains(remote) || !mounted) return;
+    final replace = settled.replacing.contains(remote);
 
     if (!_sudoMode.value) {
       // Asked before the transfer starts rather than after it fails: an upload
@@ -529,6 +537,7 @@ extension _Actions on _SftpPageState {
               FileTransfer(
                 from: LocalFileRef(local),
                 to: _refOf(remote),
+                replace: replace,
               ),
             );
         return;
@@ -536,7 +545,12 @@ extension _Actions on _SftpPageState {
       if (!mounted || !await _escalation.confirmRetry()) return;
     }
 
-    final ok = await _uploadViaSudo(local: local, remote: remote, name: name);
+    final ok = await _uploadViaSudo(
+      local: local,
+      remote: remote,
+      name: name,
+      replace: replace,
+    );
     if (ok) await handle.refresh();
   }
 
@@ -547,6 +561,7 @@ extension _Actions on _SftpPageState {
     required String local,
     required String remote,
     required String name,
+    required bool replace,
   }) async {
     final pwd = await _sudoHelper.ensurePassword();
     if (pwd == null || !mounted) return false;
@@ -572,6 +587,7 @@ extension _Actions on _SftpPageState {
         staging,
         remote,
         password: pwd,
+        replace: replace,
         // A failed transfer leaves its error on the row; a cancelled one takes
         // the row with it, and only the completer's own answer says so.
         staged: completer.future.then((finished) {

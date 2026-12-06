@@ -13,6 +13,7 @@ extension _Actions on _FileBrowserPageState {
       () => backend.rename(
         _fullPath(entry),
         BrowsePath.join(_path.path, name),
+        replace: false,
       ),
     );
   }
@@ -56,6 +57,7 @@ extension _Actions on _FileBrowserPageState {
         BrowsePath.join(_path.path, name),
         () => const Stream<List<int>>.empty(),
         size: 0,
+        replace: false,
       ),
     );
   }
@@ -96,6 +98,9 @@ extension _Actions on _FileBrowserPageState {
     _busy.value = true;
     try {
       await action();
+    } on DestinationExistsException catch (e) {
+      if (mounted) Toast.error(l10n.nameAlreadyExistsFmt(e.path.split('/').last));
+      return;
     } catch (e) {
       if (mounted) Toast.error(libL10n.fail, body: '$e');
       return;
@@ -310,13 +315,25 @@ extension _Actions on _FileBrowserPageState {
     if (refOf == null || files.isEmpty) return;
 
     final queue = ref.read(fileTransferProvider.notifier);
-    final queued = <int>[];
-    final ends = <Future<bool>>[];
+    final dropped = <({FileRef source, FileRef destination, bool isDir})>[];
     for (final file in files) {
       final source = LocalFileRef(file.path.replaceAll(r'\', '/'));
       final destination = refOf(BrowsePath.join(_path.path, source.name));
       final isDir = await FileSystemEntity.isDirectory(file.path);
       if (!canTransferEntry(source, destination, isDir: isDir)) continue;
+      dropped.add((source: source, destination: destination, isDir: isDir));
+    }
+    // Not returned from when gone: the Android copies below still go.
+    final settled = mounted
+        ? await settleTakenNames(context, backend, [
+            for (final d in dropped)
+              (name: d.source.name, isDir: d.isDir, path: d.destination.path),
+          ])
+        : null;
+    final queued = <int>[];
+    final ends = <Future<bool>>[];
+    for (final (:source, :destination, :isDir) in dropped) {
+      if (settled == null || !settled.go.contains(destination.path)) continue;
       final end = Completer<bool>();
       ends.add(end.future);
       queued.add(
@@ -325,6 +342,7 @@ extension _Actions on _FileBrowserPageState {
             from: source,
             to: destination,
             isDir: isDir,
+            replace: settled.replacing.contains(destination.path),
           ),
           completer: end,
         ),

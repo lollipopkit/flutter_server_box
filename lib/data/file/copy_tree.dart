@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 
 /// One file, resolved during a walk: where it is and where it goes.
@@ -20,7 +21,12 @@ class CopyPlan {
     required this.items,
     required this.dirs,
     required this.totalBytes,
+    this.staged,
   });
+
+  /// For a tree: [items] and [dirs] land under [StagedTree.staging], which
+  /// [runCopy] renames to [StagedTree.target] once all of it is there.
+  final StagedTree? staged;
 
   final List<CopyItem> items;
 
@@ -32,6 +38,9 @@ class CopyPlan {
   /// than progress that arrives early.
   final int totalBytes;
 }
+
+/// Where a tree is copied to before it takes its name.
+typedef StagedTree = ({String staging, String target});
 
 /// Raised when a moved source changed while its bytes were being copied, so
 /// the worker keeps the source intact instead of deleting uncopied changes.
@@ -53,6 +62,11 @@ typedef SourceEntrySig = ({
 
 /// Pre-copy metadata snapshot of a file or directory tree used to verify a
 /// moved source did not change before deleting it.
+///
+/// Read without following links: every backend lists that way, and the root
+/// goes through [entryWithoutFollowing], since a Monitor's `stat` resolves
+/// them. A link is then recorded as a link, never walked into, and a dangling
+/// one is still there.
 class SourceTreeSnapshot {
   const SourceTreeSnapshot({
     required this.entries,
@@ -70,96 +84,102 @@ SourceEntrySig _sigOf(FileEntry entry) => (
   mode: entry.mode,
 );
 
-/// Captures the metadata of [root] (and its subtree when [isDir] is true) so
-/// [removeMovedSource] deletes only what is still as it was copied.
+/// Whether [now] is still what [sig] recorded. A directory's own time and size
+/// change with its entries, which are compared one by one instead.
+bool _unchanged(SourceEntrySig sig, FileEntry now) => sig.kind == FileKind.dir
+    ? now.kind == FileKind.dir
+    : _sigOf(now) == sig;
+
+/// Captures the metadata of [root] and, when it is a directory (not a link to
+/// one), its subtree, so [removeMovedSource] deletes only what is still as it
+/// was copied.
 Future<SourceTreeSnapshot> snapshotSourceTree(
   FileBackend source,
-  String root, {
-  required bool isDir,
-}) async {
+  String root,
+) async {
   final entries = <String, SourceEntrySig>{};
   final dirChildren = <String, Set<String>>{};
-  if (!isDir) {
-    final entry = await source.stat(root);
-    if (entry != null) entries[root] = _sigOf(entry);
-    return SourceTreeSnapshot(entries: entries, dirChildren: dirChildren);
-  }
 
-  // Each entry through `stat`, the call [removeMovedSource] re-reads it with:
-  // backends answer `list` and `stat` differently for links.
   Future<void> walk(String dir) async {
     final names = <String>{};
     for (final child in await source.list(dir)) {
       names.add(child.name);
       final childPath = _join(dir, child.name);
-      final entry = await source.stat(childPath);
-      if (entry == null) continue;
-      entries[childPath] = _sigOf(entry);
-      if (entry.isDir) await walk(childPath);
+      entries[childPath] = _sigOf(child);
+      if (child.kind == FileKind.dir) await walk(childPath);
     }
     dirChildren[dir] = names;
   }
 
-  final rootEntry = await source.stat(root);
-  if (rootEntry != null) entries[root] = _sigOf(rootEntry);
-  await walk(root);
+  final rootEntry = await entryWithoutFollowing(source, root);
+  if (rootEntry != null) {
+    entries[root] = _sigOf(rootEntry);
+    if (rootEntry.kind == FileKind.dir) await walk(root);
+  }
   return SourceTreeSnapshot(entries: entries, dirChildren: dirChildren);
 }
 
-/// Deletes what a move copied, one entry at a time, instead of verifying the
-/// tree and then removing it recursively: a file is re-read right before its
-/// own removal and kept when it no longer matches [snapshot], and a directory
-/// is removed without `recursive`, so one that gained an entry since stays.
+/// Deletes what a move copied.
 ///
-/// What was removed had been copied as it was. What was kept is reported with
-/// [MoveConflictException] after the rest is gone. [cancelled] is asked once,
-/// before the first removal: stopping halfway would leave a partial source
-/// with nothing to report it.
+/// First the whole tree is compared with [snapshot]: anything changed or added
+/// keeps the entire source and raises [MoveConflictException], so a retry
+/// finds every entry where it was. Only an unchanged tree is then removed, one
+/// entry at a time, each re-read from a fresh listing of its directory: a file
+/// that changed in between is kept (and reported the same way), a directory is
+/// descended into only while it is still a directory rather than a link, and
+/// removed without `recursive`, so one that gained an entry stays.
+///
+/// What no backend offers is removal relative to an opened directory, so a
+/// directory swapped for a link between its listing and the removals under it
+/// is not detectable here; the window is one directory's worth of removals.
+///
+/// [cancelled] is asked before anything is removed: stopping halfway would
+/// leave a partial source with nothing to report it.
 Future<void> removeMovedSource(
   FileBackend source,
   String root, {
-  required bool isDir,
   required SourceTreeSnapshot snapshot,
   bool Function()? cancelled,
 }) async {
+  Future<bool> intact(String path, FileEntry? now) async {
+    // Gone already: whoever removed it took nothing the copy did not have.
+    if (now == null) return true;
+    final sig = snapshot.entries[path];
+    if (sig == null || !_unchanged(sig, now)) return false;
+    if (sig.kind != FileKind.dir) return true;
+    for (final child in await source.list(path)) {
+      if (!await intact(_join(path, child.name), child)) return false;
+    }
+    return true;
+  }
+
+  if (!await intact(root, await entryWithoutFollowing(source, root))) {
+    throw MoveConflictException(root);
+  }
   if (cancelled?.call() ?? false) throw const CopyCancelled();
 
   var keptAny = false;
 
-  Future<bool> removeFile(String path, SourceEntrySig? sig) async {
-    final now = await source.stat(path);
-    if (now == null) return true;
-    if (sig == null || _sigOf(now) != sig) {
+  Future<void> remove(String path, FileEntry? now) async {
+    if (now == null) return;
+    final sig = snapshot.entries[path];
+    if (sig == null || !_unchanged(sig, now)) {
       keptAny = true;
-      return false;
+      return;
+    }
+    if (sig.kind == FileKind.dir) {
+      for (final child in await source.list(path)) {
+        await remove(_join(path, child.name), child);
+      }
+      if ((await source.list(path)).isNotEmpty) {
+        keptAny = true;
+        return;
+      }
     }
     await source.remove(path);
-    return true;
   }
 
-  Future<bool> removeDir(String dir) async {
-    var emptied = true;
-    for (final name in snapshot.dirChildren[dir] ?? const <String>{}) {
-      final path = _join(dir, name);
-      final sig = snapshot.entries[path];
-      final removed = sig?.kind == FileKind.dir
-          ? await removeDir(path)
-          : await removeFile(path, sig);
-      emptied &= removed;
-    }
-    if (!emptied || (await source.list(dir)).isNotEmpty) {
-      keptAny = true;
-      return false;
-    }
-    await source.remove(dir);
-    return true;
-  }
-
-  if (isDir) {
-    await removeDir(root);
-  } else {
-    await removeFile(root, snapshot.entries[root]);
-  }
+  await remove(root, await entryWithoutFollowing(source, root));
   if (keptAny) throw MoveConflictException(root);
 }
 
@@ -167,6 +187,9 @@ Future<void> removeMovedSource(
 ///
 /// A pass of its own rather than copying as it goes, so that progress has a
 /// denominator from the first byte. Listing a tree is cheap next to moving it.
+///
+/// A tree is planned beside [to] under a staging name, so that whatever is at
+/// [to] stays until the whole copy is there to take its place.
 Future<CopyPlan> planCopy(
   FileBackend source,
   String from,
@@ -182,8 +205,9 @@ Future<CopyPlan> planCopy(
     );
   }
 
+  final staging = stagingNameFor(to);
   final items = <CopyItem>[];
-  final dirs = <String>[to];
+  final dirs = <String>[staging];
   var total = 0;
 
   Future<void> walk(String sourceDir, String destDir) async {
@@ -204,8 +228,13 @@ Future<CopyPlan> planCopy(
     }
   }
 
-  await walk(from, to);
-  return CopyPlan(items: items, dirs: dirs, totalBytes: total);
+  await walk(from, staging);
+  return CopyPlan(
+    items: items,
+    dirs: dirs,
+    totalBytes: total,
+    staged: (staging: staging, target: to),
+  );
 }
 
 /// Thrown out of [runCopy] when [runCopy]'s `cancelled` says to stop.
@@ -238,11 +267,132 @@ class CopyConflictException implements Exception {
 /// the stream rather than checking after each file is what stops a large one
 /// partway — and it throws through `write`, whose own cleanup then removes the
 /// staged copy.
+///
+/// Without [replace], whatever occupies the destination when the copy lands
+/// fails it, even when it appeared after the caller looked. With it, a file
+/// is replaced by `write` and a directory by [commitStagedTree].
+///
+/// [onStaging] gets the one path a killed process leaves behind: the file
+/// `write` stages, or a tree's staging directory (and '' once it has taken its
+/// name). [onAside] is [commitStagedTree]'s.
 Future<void> runCopy(
   CopyPlan plan,
   FileBackend source,
   FileBackend dest, {
   required void Function(int transferred) onProgress,
+  bool Function()? cancelled,
+  void Function(String path)? onStaging,
+  void Function(String aside, String target)? onAside,
+  bool replace = false,
+}) async {
+  final staged = plan.staged;
+  if (staged == null) {
+    return _copyItems(
+      plan,
+      source,
+      dest,
+      onProgress: onProgress,
+      cancelled: cancelled,
+      onStaging: onStaging,
+      replace: replace,
+    );
+  }
+  onStaging?.call(staged.staging);
+  try {
+    await _copyItems(
+      plan,
+      source,
+      dest,
+      onProgress: onProgress,
+      cancelled: cancelled,
+      // Fresh names under a fresh directory.
+      replace: true,
+    );
+    if (cancelled?.call() ?? false) throw const CopyCancelled();
+    await commitStagedTree(dest, staged, replace: replace, onAside: onAside);
+    onStaging?.call('');
+  } catch (_) {
+    try {
+      await dest.remove(staged.staging, recursive: true);
+    } catch (e, s) {
+      Loggers.app.warning('Failed to remove ${staged.staging}', e, s);
+    }
+    rethrow;
+  }
+}
+
+/// Raised when a replaced tree, moved aside for its replacement, could not be
+/// put back after the replacement failed: it is at [aside].
+class ReplacedTreeAsideException implements Exception {
+  const ReplacedTreeAsideException(this.target, this.aside, this.cause);
+
+  final String target;
+  final String aside;
+  final Object cause;
+
+  @override
+  String toString() => 'Replacing $target failed ($cause); the old one is at $aside';
+}
+
+/// Renames a copied tree onto its target.
+///
+/// Without [replace], an occupied target fails it (an empty directory may be
+/// replaced: it holds nothing to lose). With it, a directory there is renamed
+/// aside first and restored when the rename fails, so a failed replacement
+/// leaves the old tree in place; only then is the old tree removed.
+///
+/// [onAside] is told where the old tree is before it moves, and ('', '') once
+/// it is no longer needed, for the caller whose process may be killed between
+/// the two renames: whoever cleans up then puts it back if the target is
+/// missing.
+Future<void> commitStagedTree(
+  FileBackend dest,
+  StagedTree staged, {
+  required bool replace,
+  void Function(String aside, String target)? onAside,
+}) async {
+  final (:staging, :target) = staged;
+  final existing = replace ? await dest.stat(target) : null;
+  if (existing == null) {
+    await dest.rename(staging, target, replace: false);
+    return;
+  }
+  if (!existing.isDir) throw CopyConflictException(target);
+  final aside = stagingNameFor(target);
+  onAside?.call(aside, target);
+  await dest.rename(target, aside, replace: false);
+  try {
+    await dest.rename(staging, target, replace: false);
+  } catch (e, s) {
+    try {
+      await dest.rename(aside, target, replace: false);
+    } catch (restoreError, restoreStack) {
+      Loggers.app.warning(
+        'Failed to restore $target from $aside',
+        restoreError,
+        restoreStack,
+      );
+      Error.throwWithStackTrace(ReplacedTreeAsideException(target, aside, e), s);
+    }
+    onAside?.call('', '');
+    rethrow;
+  }
+  onAside?.call('', '');
+  try {
+    await dest.remove(aside, recursive: true);
+  } catch (e, s) {
+    // The new tree is in place; what is left is the old one, by a name that
+    // says what it is.
+    Loggers.app.warning('Failed to remove the replaced $aside', e, s);
+  }
+}
+
+Future<void> _copyItems(
+  CopyPlan plan,
+  FileBackend source,
+  FileBackend dest, {
+  required void Function(int transferred) onProgress,
+  required bool replace,
   bool Function()? cancelled,
   void Function(String path)? onStaging,
 }) async {
@@ -302,6 +452,7 @@ Future<void> runCopy(
       counted,
       size: item.size,
       onStaging: onStaging,
+      replace: replace,
     );
   }
 }

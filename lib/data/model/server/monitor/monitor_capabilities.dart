@@ -89,4 +89,7 @@ abstract final class MonitorFeature {
   static const update = 'update';
   static const agentMode = 'agent_mode';
   static const mcp = 'mcp';
+
+  /// `no_replace` on `/fs/write` and `/fs/rename`.
+  static const fsNoReplace = 'fs_no_replace';
 }

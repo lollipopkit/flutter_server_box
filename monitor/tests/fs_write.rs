@@ -33,7 +33,11 @@ async fn server() -> TestServer {
                     "/fs/write",
                     web::put().to(server_box_monitor::api::fs::write),
                 )
-                .route("/fs/stat", web::get().to(server_box_monitor::api::fs::stat)),
+                .route("/fs/stat", web::get().to(server_box_monitor::api::fs::stat))
+                .route(
+                    "/fs/rename",
+                    web::post().to(server_box_monitor::api::fs::rename),
+                ),
         ))
     })
 }
@@ -300,4 +304,62 @@ async fn an_abandoned_upload_leaves_no_staged_file() {
     }
     assert!(gone, "an abandoned upload left its staged file");
     assert!(!target.exists());
+}
+
+#[ntex::test]
+async fn no_replace_refuses_an_occupied_name_and_creates_a_free_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let taken = dir.path().join("taken.txt");
+    let free = dir.path().join("free.txt");
+    std::fs::write(&taken, "theirs").unwrap();
+    let srv = server().await;
+
+    let target = format!("/api/v1/fs/write?path={}&no_replace=true", urlencode(taken.to_str().unwrap()));
+    let (status, body) = call(&srv, Method::PUT, &target, Some("mine")).await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["error"], "exists");
+    assert_eq!(std::fs::read_to_string(&taken).unwrap(), "theirs");
+
+    let target = format!("/api/v1/fs/write?path={}&no_replace=true", urlencode(free.to_str().unwrap()));
+    let (status, body) = call(&srv, Method::PUT, &target, Some("mine")).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(std::fs::read_to_string(&free).unwrap(), "mine");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2, "a staged or reserved file was left");
+}
+
+#[ntex::test]
+async fn a_rename_with_no_replace_keeps_what_is_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = dir.path().join("from.txt");
+    let taken = dir.path().join("taken.txt");
+    std::fs::write(&from, "mine").unwrap();
+    std::fs::write(&taken, "theirs").unwrap();
+    let srv = server().await;
+
+    let rename = |to: &std::path::Path| {
+        serde_json::json!({ "from": from.to_str().unwrap(), "to": to.to_str().unwrap(), "no_replace": true })
+            .to_string()
+    };
+    let req = |body: String| {
+        let srv = &srv;
+        async move {
+            let resp = srv
+                .request(Method::POST, srv.url("/api/v1/fs/rename"))
+                .header("Authorization", format!("Bearer {}", generate_token(SECRET).unwrap()))
+                .header("content-type", "application/json")
+                .send_body(body.into_bytes())
+                .await
+                .unwrap();
+            resp.status().as_u16()
+        }
+    };
+
+    assert_eq!(req(rename(&taken)).await, 409);
+    assert_eq!(std::fs::read_to_string(&taken).unwrap(), "theirs");
+    assert_eq!(std::fs::read_to_string(&from).unwrap(), "mine");
+
+    let free = dir.path().join("free.txt");
+    assert_eq!(req(rename(&free)).await, 200);
+    assert_eq!(std::fs::read_to_string(&free).unwrap(), "mine");
+    assert!(!from.exists());
 }

@@ -212,6 +212,95 @@ Future<void> carryModeToStaging(
   }
 }
 
+/// Raised by [FileBackend.write] or [FileBackend.rename] without `replace`
+/// when something is already at [path].
+final class DestinationExistsException implements Exception {
+  const DestinationExistsException(this.path);
+
+  final String path;
+
+  @override
+  String toString() => 'Destination exists: $path';
+}
+
+/// [commit] for a backend whose refusal of an occupied name is not typed (a
+/// shell's exit status): when it fails and [path] is occupied, that is the
+/// reason given.
+Future<void> refuseOccupied(
+  FileBackend backend,
+  String path,
+  Future<void> Function() commit,
+) async {
+  try {
+    await commit();
+  } catch (e, s) {
+    FileEntry? there;
+    try {
+      there = await backend.stat(path);
+    } catch (_) {}
+    if (there != null) throw DestinationExistsException(path);
+    Error.throwWithStackTrace(e, s);
+  }
+}
+
+/// [path] itself, a link described rather than followed: `stat` where the
+/// backend can do that, else its parent's listing.
+///
+/// The parent rather than always: listing a large directory to learn about one
+/// entry is slow, and a parent may be searchable without being readable.
+Future<FileEntry?> entryWithoutFollowing(
+  FileBackend backend,
+  String path,
+) async {
+  if (!backend.traits.statFollowsLinks) return backend.stat(path);
+  final (parent, name) = splitFilePath(path);
+  for (final entry in await backend.list(parent)) {
+    if (entry.name == name) return entry;
+  }
+  return null;
+}
+
+/// The parent directory and last component of an absolute POSIX-shaped
+/// [path], keeping a Windows drive's root (`C:/`) a directory.
+(String, String) splitFilePath(String path) {
+  final trimmed = path.length > 1 && path.endsWith('/')
+      ? path.substring(0, path.length - 1)
+      : path;
+  final slash = trimmed.lastIndexOf('/');
+  final name = trimmed.substring(slash + 1);
+  if (slash <= 0) return ('/', name);
+  final parent = trimmed.substring(0, slash);
+  return (parent.endsWith(':') ? '$parent/' : parent, name);
+}
+
+/// A rename that changes only letter case: on a case-insensitive filesystem
+/// the destination already "exists" as the source itself.
+bool isCaseOnlyRename(String from, String to) =>
+    from != to && from.toLowerCase() == to.toLowerCase();
+
+/// [isCaseOnlyRename] without replacing anything: through a name of its own,
+/// so a case-insensitive filesystem sees the destination free, and a
+/// case-sensitive one holding both spellings still refuses. The source is put
+/// back when the second step fails.
+Future<void> renameCaseOnly(
+  FileBackend backend,
+  String from,
+  String to,
+) async {
+  final aside = stagingNameFor(from);
+  await backend.rename(from, aside, replace: false);
+  try {
+    await backend.rename(aside, to, replace: false);
+  } catch (_) {
+    try {
+      await backend.rename(aside, from, replace: false);
+    } catch (e, s) {
+      Loggers.app.warning('Failed to put $from back from $aside', e, s);
+    }
+    rethrow;
+  }
+}
+
 /// The bits [FileEntry.mode] keeps: `rwxrwxrwx` plus setuid, setgid and
 /// sticky, and nothing above them.
 const kFilePermMask = 0xFFF;
@@ -229,7 +318,13 @@ class FileBackendTraits {
     this.permissions = false,
     this.symlinks = false,
     this.sudoFallback = false,
+    this.statFollowsLinks = false,
   });
+
+  /// [FileBackend.stat] resolves links whatever `followLinks` says, so a link
+  /// is seen as its target and a dangling one as absent; only a listing of the
+  /// parent describes the link itself. See [entryWithoutFollowing].
+  final bool statFollowsLinks;
 
   /// Entries carry [FileEntry.mode], and it can be changed.
   final bool permissions;
@@ -294,7 +389,12 @@ abstract interface class FileBackend {
   /// walk the tree — SFTP's `rmdir` is the reason this parameter exists.
   Future<void> remove(String path, {bool recursive = false});
 
-  Future<void> rename(String from, String to);
+  /// Without [replace], an occupied [to] is refused rather than replaced, at
+  /// the rename itself: a name that appears after the caller looked must not
+  /// be overwritten. A directory may still replace an empty directory, which
+  /// holds nothing to lose. A backend that cannot refuse atomically checks
+  /// first and says so where it is implemented.
+  Future<void> rename(String from, String to, {bool replace = true});
 
   /// Sets the POSIX permission bits, as an octal value — `0x1ED` for `755`.
   ///
@@ -336,6 +436,9 @@ abstract interface class FileBackend {
   /// outcome is unknown, so another write could replace a destination that
   /// the first attempt already committed.
   ///
+  /// Without [replace], an occupied [path] fails the write at its commit, with
+  /// whatever is there left alone: as [rename].
+  ///
   /// [onWrittenEntry] gets the staged file's metadata, measured just before the
   /// rename (which keeps `mtime` and `size`), once the replacement succeeded:
   /// an edit session's baseline is its own upload, never a post-rename `stat`
@@ -347,6 +450,7 @@ abstract interface class FileBackend {
     int? size,
     void Function(String staging)? onStaging,
     void Function(FileEntry entry)? onWrittenEntry,
+    bool replace = true,
   });
 
   /// Releases whatever this holds. A backend may be used again afterwards only

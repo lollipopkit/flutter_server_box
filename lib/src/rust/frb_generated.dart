@@ -1127,6 +1127,7 @@ abstract class RustLibApi extends BaseApi {
   String crateApiFilesFilesRenameCommand({
     required String from,
     required String to,
+    required bool replace,
   });
 
   String crateApiFilesFilesResolvePathCommand({required String path});
@@ -10076,6 +10077,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   String crateApiFilesFilesRenameCommand({
     required String from,
     required String to,
+    required bool replace,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -10083,6 +10085,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(from, serializer);
           sse_encode_String(to, serializer);
+          sse_encode_bool(replace, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -10094,7 +10097,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiFilesFilesRenameCommandConstMeta,
-        argValues: [from, to],
+        argValues: [from, to, replace],
         apiImpl: this,
       ),
     );
@@ -10103,7 +10106,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiFilesFilesRenameCommandConstMeta =>
       const TaskConstMeta(
         debugName: "files_rename_command",
-        argNames: ["from", "to"],
+        argNames: ["from", "to", "replace"],
       );
 
   @override

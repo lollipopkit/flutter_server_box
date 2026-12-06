@@ -84,6 +84,16 @@ class TransferStaging {
   final String path;
 }
 
+/// Where a replaced tree waits while its replacement is renamed in
+/// (`commitStagedTree`); empty once that is settled. A cancelled transfer
+/// puts it back when [target] is missing.
+class TransferAside {
+  const TransferAside(this.aside, this.target);
+
+  final String aside;
+  final String target;
+}
+
 class TransferHostKeyAccepted {
   final String storageKey;
 
@@ -411,7 +421,8 @@ class FileTransferWorker {
                   data is! FileTransferProgress &&
                   data is! int &&
                   data is! Duration &&
-                  data is! TransferStaging)) {
+                  data is! TransferStaging &&
+                  data is! TransferAside)) {
             _terminalNotified = true;
           }
           onNotify(data as Object);
@@ -620,7 +631,11 @@ Future<void> _download(
       await localFile.close();
     }
 
-    await staging.rename(to.path);
+    await const LocalFileBackend().rename(
+      staging.path,
+      to.path,
+      replace: job.replace,
+    );
     staging = null;
     mainSendPort.send(const TransferStaging(''));
     if (job.move) {
@@ -835,7 +850,19 @@ Future<void> _upload(
       to.path,
     );
     try {
-      await _replaceRemote(openedSftp, staging, to.path, _prepareTimeout(job));
+      if (job.replace) {
+        await _replaceRemote(
+          openedSftp,
+          staging,
+          to.path,
+          _prepareTimeout(job),
+        );
+      } else {
+        await SftpFileBackend(
+          openedSftp,
+          timeout: _prepareTimeout(job),
+        ).rename(staging, to.path, replace: false);
+      }
     } on TimeoutException {
       replacementOutcomeUnknown = true;
       rethrow;
@@ -904,7 +931,7 @@ Future<void> _copy(FileTransfer job, SendPort mainSendPort) async {
     mainSendPort.send(FileTransferStage.connected);
 
     final moveSnapshot = job.move
-        ? await snapshotSourceTree(source, job.from.path, isDir: job.isDir)
+        ? await snapshotSourceTree(source, job.from.path)
         : null;
     final plan = await planCopy(
       source,
@@ -926,10 +953,13 @@ Future<void> _copy(FileTransfer job, SendPort mainSendPort) async {
       plan,
       source,
       dest,
+      replace: job.replace,
       // Reported per file, so a transfer killed mid-write leaves a name this
       // side can sweep. `write` cleans up after its own failures; being killed
       // is not one of them.
       onStaging: (path) => mainSendPort.send(TransferStaging(path)),
+      onAside: (aside, target) =>
+          mainSendPort.send(TransferAside(aside, target)),
       onProgress: (transferred) {
         final elapsedMs = progressWatch.elapsedMilliseconds;
         final done = total > 0 && transferred >= total;
@@ -953,7 +983,6 @@ Future<void> _copy(FileTransfer job, SendPort mainSendPort) async {
       await removeMovedSource(
         source,
         job.from.path,
-        isDir: job.isDir,
         snapshot: moveSnapshot,
       );
     }

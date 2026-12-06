@@ -75,6 +75,10 @@ pub struct WriteQuery {
     /// plain upload states nothing and overwrites.
     #[serde(default)]
     if_version: Option<String>,
+    /// Refuse, with 409 `exists`, a destination that is there when the write
+    /// lands, rather than replace it.
+    #[serde(default)]
+    no_replace: bool,
 }
 
 #[derive(Deserialize)]
@@ -93,6 +97,9 @@ pub struct RemoveBody {
 pub struct RenameBody {
     from: String,
     to: String,
+    /// As [`WriteQuery::no_replace`].
+    #[serde(default)]
+    no_replace: bool,
 }
 
 #[derive(Deserialize)]
@@ -378,19 +385,34 @@ pub async fn write(
         return Ok(HttpResponse::Conflict().json(&serde_json::json!({ "error": "modified" })));
     }
 
-    // The staged file was created with the process umask, and the rename
-    // carries that mode onto the destination — so overwriting a 0600 file
-    // would quietly leave it 0644. Whatever was there keeps its permissions,
-    // and a mode that cannot be carried over fails the write rather than
-    // replacing a restricted file with an open one.
-    if let Ok(existing) = tokio::fs::metadata(&path).await
-        && let Err(e) = tokio::fs::set_permissions(&staging, existing.permissions()).await
-    {
-        tracing::warn!("Could not carry {path:?}'s permissions over: {e}");
-        return Ok(failed(e));
-    }
-    if let Err(e) = tokio::fs::rename(&staging, &path).await {
-        return Ok(failed(e));
+    if query.no_replace {
+        // Reserved with `create_new` (`O_EXCL`), then replaced: a name another
+        // process creates after any check still makes this fail, never lose.
+        // A new name has no mode to carry over.
+        let mut reservation = match reserve(&path).await {
+            Ok(reservation) => reservation,
+            Err(res) => return Ok(res),
+        };
+        if let Err(e) = tokio::fs::rename(&staging, &path).await {
+            drop(reservation);
+            return Ok(failed(e));
+        }
+        reservation.keep();
+    } else {
+        // The staged file was created with the process umask, and the rename
+        // carries that mode onto the destination — so overwriting a 0600 file
+        // would quietly leave it 0644. Whatever was there keeps its
+        // permissions, and a mode that cannot be carried over fails the write
+        // rather than replacing a restricted file with an open one.
+        if let Ok(existing) = tokio::fs::metadata(&path).await
+            && let Err(e) = tokio::fs::set_permissions(&staging, existing.permissions()).await
+        {
+            tracing::warn!("Could not carry {path:?}'s permissions over: {e}");
+            return Ok(failed(e));
+        }
+        if let Err(e) = tokio::fs::rename(&staging, &path).await {
+            return Ok(failed(e));
+        }
     }
     staged.keep();
     // Read while the lock is still held, so it is this write's version and
@@ -508,9 +530,47 @@ pub async fn rename(
     }
     // Under the writers' lock, like a write's own rename.
     let _replacing = REPLACE.lock().await;
+    // A directory needs no reservation: `rename(2)` refuses a file or a
+    // non-empty directory in its way, and an empty one holds nothing to lose.
+    let reservation = if body.no_replace {
+        let is_dir = tokio::fs::symlink_metadata(&from).await.is_ok_and(|m| m.is_dir());
+        if is_dir {
+            if tokio::fs::symlink_metadata(&to).await.is_ok() {
+                return Ok(exists());
+            }
+            None
+        } else {
+            match reserve(&to).await {
+                Ok(reservation) => Some(reservation),
+                Err(res) => return Ok(res),
+            }
+        }
+    } else {
+        None
+    };
     match tokio::fs::rename(&from, &to).await {
-        Ok(()) => Ok(HttpResponse::Ok().build()),
+        Ok(()) => {
+            if let Some(mut reservation) = reservation {
+                reservation.keep();
+            }
+            Ok(HttpResponse::Ok().build())
+        }
         Err(e) => Ok(failed(e)),
+    }
+}
+
+fn exists() -> HttpResponse {
+    HttpResponse::Conflict().json(&serde_json::json!({ "error": "exists" }))
+}
+
+/// Creates `path` empty with `create_new`, for a rename to replace: answers
+/// 409 `exists` when anything is already there. Dropped without
+/// [`Staged::keep`], the reservation is removed again.
+async fn reserve(path: &Path) -> Result<Staged, HttpResponse> {
+    match tokio::fs::OpenOptions::new().write(true).create_new(true).open(path).await {
+        Ok(_) => Ok(Staged::new(path.to_path_buf())),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(exists()),
+        Err(e) => Err(failed(e)),
     }
 }
 

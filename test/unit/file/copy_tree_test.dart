@@ -44,12 +44,15 @@ void main() {
     final plan = await planCopy(backend, at('src'), at('dst'), isDir: true);
 
     expect(plan.totalBytes, 7);
+    // Staged beside the destination, which it takes once all of it is there.
+    final staging = plan.staged!.staging;
+    expect(plan.staged!.target, at('dst'));
+    expect(p.dirname(staging), tempDir.path);
     expect(
       plan.items.map((e) => e.to),
-      containsAll([at('dst/one.txt'), at('dst/deep/two.txt')]),
+      containsAll(['$staging/one.txt', '$staging/deep/two.txt']),
     );
-    // The destination itself, and every directory under it.
-    expect(plan.dirs, containsAll([at('dst'), at('dst/deep')]));
+    expect(plan.dirs, containsAll([staging, '$staging/deep']));
   });
 
   test('copying a tree reproduces it, contents and all', () async {
@@ -79,14 +82,20 @@ void main() {
   });
 
   test(
-    'a destination that already has the directory is not a failure',
+    'a confirmed destination directory is replaced',
     () async {
       await Directory(at('src')).create();
       await File(at('src/one.txt')).writeAsString('x');
       await Directory(at('dst')).create();
 
       final plan = await planCopy(backend, at('src'), at('dst'), isDir: true);
-      await runCopy(plan, backend, backend, onProgress: (_) {});
+      await runCopy(
+        plan,
+        backend,
+        backend,
+        onProgress: (_) {},
+        replace: true,
+      );
 
       expect(File(at('dst/one.txt')).readAsStringSync(), 'x');
     },
@@ -123,18 +132,13 @@ void main() {
       await File(at('src/one.txt')).writeAsString('one');
       await File(at('src/deep/two.txt')).writeAsString('two');
       await File(at('src/other/three.txt')).writeAsString('three');
-      return snapshotSourceTree(backend, at('src'), isDir: true);
+      return snapshotSourceTree(backend, at('src'));
     }
 
     test('an unchanged tree is removed', () async {
       final snapshot = await tree();
 
-      await removeMovedSource(
-        backend,
-        at('src'),
-        isDir: true,
-        snapshot: snapshot,
-      );
+      await removeMovedSource(backend, at('src'), snapshot: snapshot);
 
       expect(Directory(at('src')).existsSync(), isFalse);
     });
@@ -143,23 +147,53 @@ void main() {
       await Directory(at('src')).create();
       await File(at('src/one.txt')).writeAsString('one');
       await Link(at('src/link')).create(at('src/one.txt'));
-      final snapshot = await snapshotSourceTree(
-        backend,
-        at('src'),
-        isDir: true,
-      );
+      final snapshot = await snapshotSourceTree(backend, at('src'));
 
-      await removeMovedSource(
-        backend,
-        at('src'),
-        isDir: true,
-        snapshot: snapshot,
-      );
+      await removeMovedSource(backend, at('src'), snapshot: snapshot);
 
       expect(Directory(at('src')).existsSync(), isFalse);
     });
 
-    test('changed and added entries are kept, the rest removed', () async {
+    test('a link to a directory is removed, never walked into', () async {
+      await Directory(at('outside')).create();
+      await File(at('outside/keep.txt')).writeAsString('keep');
+      await Directory(at('src')).create();
+      await Link(at('src/link')).create(at('outside'));
+      final snapshot = await snapshotSourceTree(backend, at('src'));
+
+      expect(snapshot.dirChildren.keys, [at('src')]);
+      await removeMovedSource(backend, at('src'), snapshot: snapshot);
+
+      expect(Directory(at('src')).existsSync(), isFalse);
+      expect(File(at('outside/keep.txt')).readAsStringSync(), 'keep');
+    });
+
+    test('a dangling link is removed', () async {
+      await Directory(at('src')).create();
+      await Link(at('src/dangling')).create(at('nowhere'));
+      final snapshot = await snapshotSourceTree(backend, at('src'));
+
+      await removeMovedSource(backend, at('src'), snapshot: snapshot);
+
+      expect(Directory(at('src')).existsSync(), isFalse);
+    });
+
+    test('a directory swapped for a link is not descended into', () async {
+      final snapshot = await tree();
+      await Directory(at('outside')).create();
+      await File(at('outside/three.txt')).writeAsString('three');
+      await Directory(at('src/other')).delete(recursive: true);
+      await Link(at('src/other')).create(at('outside'));
+
+      await expectLater(
+        removeMovedSource(backend, at('src'), snapshot: snapshot),
+        throwsA(isA<MoveConflictException>()),
+      );
+      expect(File(at('outside/three.txt')).existsSync(), isTrue);
+    });
+
+    test('a change anywhere keeps the whole tree', () async {
+      // So a retry finds every entry where it was.
       final snapshot = await tree();
       await File(
         at('src/deep/two.txt'),
@@ -167,32 +201,37 @@ void main() {
       await File(at('src/other/new.txt')).writeAsString('new');
 
       await expectLater(
-        removeMovedSource(backend, at('src'), isDir: true, snapshot: snapshot),
+        removeMovedSource(backend, at('src'), snapshot: snapshot),
         throwsA(isA<MoveConflictException>()),
       );
 
-      expect(File(at('src/one.txt')).existsSync(), isFalse);
-      expect(File(at('src/other/three.txt')).existsSync(), isFalse);
+      expect(File(at('src/one.txt')).existsSync(), isTrue);
+      expect(File(at('src/other/three.txt')).existsSync(), isTrue);
       expect(File(at('src/deep/two.txt')).readAsStringSync(), 'two appended');
       expect(File(at('src/other/new.txt')).existsSync(), isTrue);
     });
 
+    test('a parent that can be searched but not read is enough', () async {
+      // Home directories are often 0711.
+      await Directory(at('home/me')).create(recursive: true);
+      await File(at('home/me/a.txt')).writeAsString('a');
+      final chmod = Process.runSync('chmod', ['711', at('home')]);
+      expect(chmod.exitCode, 0);
+      addTearDown(() => Process.runSync('chmod', ['755', at('home')]));
+
+      final snapshot = await snapshotSourceTree(backend, at('home/me/a.txt'));
+      await removeMovedSource(backend, at('home/me/a.txt'), snapshot: snapshot);
+
+      expect(File(at('home/me/a.txt')).existsSync(), isFalse);
+    }, skip: Platform.isWindows);
+
     test('a changed single file is kept', () async {
       await File(at('a.txt')).writeAsString('a');
-      final snapshot = await snapshotSourceTree(
-        backend,
-        at('a.txt'),
-        isDir: false,
-      );
+      final snapshot = await snapshotSourceTree(backend, at('a.txt'));
       await File(at('a.txt')).writeAsString('ab');
 
       await expectLater(
-        removeMovedSource(
-          backend,
-          at('a.txt'),
-          isDir: false,
-          snapshot: snapshot,
-        ),
+        removeMovedSource(backend, at('a.txt'), snapshot: snapshot),
         throwsA(isA<MoveConflictException>()),
       );
       expect(File(at('a.txt')).readAsStringSync(), 'ab');
@@ -205,7 +244,6 @@ void main() {
         removeMovedSource(
           backend,
           at('src'),
-          isDir: true,
           snapshot: snapshot,
           cancelled: () => true,
         ),
@@ -213,6 +251,131 @@ void main() {
       );
       expect(File(at('src/one.txt')).existsSync(), isTrue);
       expect(File(at('src/deep/two.txt')).existsSync(), isTrue);
+    });
+  });
+
+  group('committing without replacing', () {
+    test('a file taken since is not overwritten', () async {
+      await File(at('a.txt')).writeAsString('mine');
+      await File(at('b.txt')).writeAsString('theirs');
+      final plan = await planCopy(
+        backend,
+        at('a.txt'),
+        at('b.txt'),
+        isDir: false,
+      );
+
+      await expectLater(
+        runCopy(plan, backend, backend, onProgress: (_) {}),
+        throwsA(isA<DestinationExistsException>()),
+      );
+      expect(File(at('b.txt')).readAsStringSync(), 'theirs');
+      expect(Directory(tempDir.path).listSync(), hasLength(2));
+    });
+
+    test('a tree onto a directory taken since is refused', () async {
+      await Directory(at('src')).create();
+      await File(at('src/one.txt')).writeAsString('mine');
+      await Directory(at('dst')).create();
+      await File(at('dst/one.txt')).writeAsString('theirs');
+      final plan = await planCopy(backend, at('src'), at('dst'), isDir: true);
+
+      await expectLater(
+        runCopy(plan, backend, backend, onProgress: (_) {}),
+        throwsA(anything),
+      );
+      expect(File(at('dst/one.txt')).readAsStringSync(), 'theirs');
+      // The staged tree is gone with the failure.
+      expect(
+        Directory(tempDir.path).listSync().map((e) => p.basename(e.path)),
+        unorderedEquals(['src', 'dst']),
+      );
+    });
+
+    test('a confirmed replacement swaps the whole tree', () async {
+      await Directory(at('src')).create();
+      await File(at('src/one.txt')).writeAsString('new');
+      await Directory(at('dst')).create();
+      await File(at('dst/old.txt')).writeAsString('old');
+      final plan = await planCopy(backend, at('src'), at('dst'), isDir: true);
+
+      await runCopy(plan, backend, backend, onProgress: (_) {}, replace: true);
+
+      expect(File(at('dst/one.txt')).readAsStringSync(), 'new');
+      expect(File(at('dst/old.txt')).existsSync(), isFalse);
+      expect(
+        Directory(tempDir.path).listSync().map((e) => p.basename(e.path)),
+        unorderedEquals(['src', 'dst']),
+      );
+    });
+
+    test('a failed copy leaves the replaced tree in place', () async {
+      await Directory(at('dst')).create();
+      await File(at('dst/old.txt')).writeAsString('old');
+      final plan = CopyPlan(
+        items: [CopyItem(from: at('missing.txt'), to: '${at('dst')}.staged/x')],
+        dirs: ['${at('dst')}.staged'],
+        totalBytes: 0,
+        staged: (staging: '${at('dst')}.staged', target: at('dst')),
+      );
+
+      await expectLater(
+        runCopy(plan, backend, backend, onProgress: (_) {}, replace: true),
+        throwsA(anything),
+      );
+      expect(File(at('dst/old.txt')).readAsStringSync(), 'old');
+      expect(Directory('${at('dst')}.staged').existsSync(), isFalse);
+    });
+
+    test('a rename that only changes letter case goes through', () async {
+      await File(at('readme.md')).writeAsString('mine');
+
+      await backend.rename(at('readme.md'), at('README.md'), replace: false);
+
+      expect(
+        Directory(tempDir.path).listSync().map((e) => p.basename(e.path)),
+        ['README.md'],
+      );
+      expect(File(at('README.md')).readAsStringSync(), 'mine');
+    });
+
+    test('a replacement reports the old tree while it is aside', () async {
+      await Directory(at('src')).create();
+      await File(at('src/one.txt')).writeAsString('new');
+      await Directory(at('dst')).create();
+      final plan = await planCopy(backend, at('src'), at('dst'), isDir: true);
+      final asides = <(String, String)>[];
+      final staged = <String>[];
+
+      await runCopy(
+        plan,
+        backend,
+        backend,
+        onProgress: (_) {},
+        replace: true,
+        onStaging: staged.add,
+        onAside: (aside, target) => asides.add((aside, target)),
+      );
+
+      expect(asides, hasLength(2));
+      expect(asides.first.$2, at('dst'));
+      expect(asides.last, ('', ''));
+      expect(staged, [plan.staged!.staging, '']);
+    });
+
+    test('a rename onto a name taken since is refused', () async {
+      await File(at('a.txt')).writeAsString('mine');
+      await File(at('b.txt')).writeAsString('theirs');
+
+      await expectLater(
+        backend.rename(at('a.txt'), at('b.txt'), replace: false),
+        throwsA(isA<DestinationExistsException>()),
+      );
+      expect(File(at('a.txt')).readAsStringSync(), 'mine');
+      expect(File(at('b.txt')).readAsStringSync(), 'theirs');
+
+      await backend.rename(at('a.txt'), at('c.txt'), replace: false);
+      expect(File(at('c.txt')).readAsStringSync(), 'mine');
     });
   });
 
@@ -270,7 +433,7 @@ abstract class _TestBackend implements FileBackend {
   Future<void> remove(String path, {bool recursive = false}) async {}
 
   @override
-  Future<void> rename(String from, String to) async {}
+  Future<void> rename(String from, String to, {bool replace = true}) async {}
 
   @override
   Future<FileEntry?> stat(String path, {bool followLinks = false}) async =>
@@ -301,6 +464,7 @@ final class _ReplaySource extends _TestBackend {
     int? size,
     void Function(String staging)? onStaging,
     void Function(FileEntry entry)? onWrittenEntry,
+    bool replace = true,
   }) => throw UnsupportedError('source only');
 }
 
@@ -318,6 +482,7 @@ final class _ReplayDestination extends _TestBackend {
     int? size,
     void Function(String staging)? onStaging,
     void Function(FileEntry entry)? onWrittenEntry,
+    bool replace = true,
   }) async {
     attempts.add(await open().expand((chunk) => chunk).toList());
     attempts.add(await open().expand((chunk) => chunk).toList());

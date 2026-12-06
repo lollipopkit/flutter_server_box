@@ -157,6 +157,7 @@ void main() {
       final moved = await helper().finishUploadAsRoot(
         '/tmp/staged',
         '/etc/x',
+        replace: true,
         staged: Future.value(true),
         password: 'good',
       );
@@ -169,6 +170,7 @@ void main() {
       final moved = await helper().finishUploadAsRoot(
         '/tmp/staged',
         '/etc/x',
+        replace: true,
         staged: Future.value(false),
         password: 'good',
       );
@@ -184,6 +186,7 @@ void main() {
       final moved = await helper().finishUploadAsRoot(
         '/tmp/staged',
         '/etc/x',
+        replace: true,
         staged: Future.value(false),
       );
 
@@ -198,6 +201,7 @@ void main() {
         helper().finishUploadAsRoot(
           '/tmp/staged',
           '/etc/x',
+          replace: true,
           staged: Future.error(StateError('dropped')),
           password: 'good',
         ),

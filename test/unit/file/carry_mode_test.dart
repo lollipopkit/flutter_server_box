@@ -49,7 +49,7 @@ final class _FakeBackend implements FileBackend {
   @override
   Future<void> remove(String path, {bool recursive = false}) async {}
   @override
-  Future<void> rename(String from, String to) async {}
+  Future<void> rename(String from, String to, {bool replace = true}) async {}
   @override
   Stream<List<int>> read(String path, {int offset = 0}) => const Stream.empty();
   @override
@@ -59,6 +59,7 @@ final class _FakeBackend implements FileBackend {
     int? size,
     void Function(String staging)? onStaging,
     void Function(FileEntry entry)? onWrittenEntry,
+    bool replace = true,
   }) async {}
   @override
   Future<void> close() async {}

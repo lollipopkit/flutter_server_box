@@ -88,6 +88,9 @@ pub const FEATURES: &[&str] = &[
     "lkc",
     // API tokens and the MCP endpoint (`/api-tokens`, `/mcp`, `api::mcp`).
     "mcp",
+    // `no_replace` on `/fs/write` and `/fs/rename`: an older agent ignores the
+    // field and replaces whatever is there.
+    "fs_no_replace",
 ];
 
 /// [`FEATURES`], as `/capabilities` lists them: `lkc` only while it is on

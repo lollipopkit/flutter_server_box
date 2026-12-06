@@ -70,6 +70,10 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
   int _pwdRevision = 0;
   bool _lastReportedDirty = false;
 
+  /// Set while [_syncFromProxy] fills the fields, whose listeners would
+  /// otherwise report each half-filled state.
+  bool _syncing = false;
+
   late final _notifier = ref.read(sshProxyProvider.notifier);
 
   SshProxy? get proxy => widget.args?.proxy;
@@ -84,6 +88,7 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
       _pwdCtrl.text != _baselinePwd;
 
   void _notifyDirty() {
+    if (_syncing) return;
     final dirty = _hasUnsavedEdits;
     if (dirty == _lastReportedDirty) return;
     _lastReportedDirty = dirty;
@@ -91,6 +96,16 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
   }
 
   void _syncFromProxy(SshProxy? existing) {
+    _syncing = true;
+    try {
+      _fillFrom(existing);
+    } finally {
+      _syncing = false;
+    }
+    _notifyDirty();
+  }
+
+  void _fillFrom(SshProxy? existing) {
     _baselineProxy = existing;
     _baselineName = existing?.name ?? '';
     _baselineType = existing?.type ?? SshProxyType.socks5;
@@ -113,7 +128,6 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
       _userFromOrigin = false;
       _pwdEndpoint = null;
       _pwdFromOrigin = false;
-      _notifyDirty();
       return;
     }
     final endpoint = (
@@ -135,7 +149,6 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
       _pwdEndpoint = null;
       _pwdFromOrigin = false;
     }
-    _notifyDirty();
   }
 
   void _applySaved(SshProxy saved) => setState(() => _syncFromProxy(saved));
@@ -552,6 +565,8 @@ extension on _SshProxyEditPageState {
 
   Future<void> _onSave() async {
     _applyUriIfValid(_hostCtrl.text);
+    // One snapshot of the form: the sheet below can outlast an edit of it.
+    final type = _type.value;
     final host = SshProxy.stripBrackets(_hostCtrl.text);
     final name = _nameCtrl.text.trim();
     final port = int.tryParse(_portCtrl.text.trim());
@@ -570,7 +585,7 @@ extension on _SshProxyEditPageState {
     // Refuse stale credentials belonging to a previous saved/URI endpoint when
     // the user changed type, host (including plain non-URI edits), or port
     // without updating or clearing each credential.
-    final effectiveEndpoint = (_type.value, host.toLowerCase(), port);
+    final effectiveEndpoint = (type, host.toLowerCase(), port);
     final staleUser =
         user != null &&
         _userFromOrigin &&
@@ -586,7 +601,7 @@ extension on _SshProxyEditPageState {
       return;
     }
 
-    switch (_type.value) {
+    switch (type) {
       case SshProxyType.socks5:
         if (!SshProxy.isValidSocks5Auth(user, pwd)) {
           Toast.error(libL10n.fail, body: libL10n.invalid);
@@ -603,6 +618,9 @@ extension on _SshProxyEditPageState {
     // (another editor of the same proxy, a sync) is overwritten only once
     // confirmed — and checked again after the sheet, which it can outlast.
     var existing = proxy;
+    // What this form was loaded from when the save began: `_baselineProxy`
+    // moves if the page re-syncs while the sheet is open.
+    final loaded = _baselineProxy;
     // Deleted elsewhere since it opened: saving brings it back, id and all,
     // so the servers naming it reach it again.
     var stored = existing != null;
@@ -618,7 +636,7 @@ extension on _SshProxyEditPageState {
         break;
       }
       existing = latest;
-      if (latest == _baselineProxy || latest == confirmed) break;
+      if (latest == loaded || latest == confirmed) break;
       final overwrite = await context.showSheet<bool>(
         title: libL10n.attention,
         child: Text(l10n.changedElsewhereOverwrite(latest.name)),
@@ -630,7 +648,7 @@ extension on _SshProxyEditPageState {
     final saved =
         existing?.copyWith(
           name: name,
-          type: _type.value,
+          type: type,
           host: host,
           port: port,
           user: () => user,
@@ -639,7 +657,7 @@ extension on _SshProxyEditPageState {
         SshProxy(
           id: ShortId.generate(),
           name: name,
-          type: _type.value,
+          type: type,
           host: host,
           port: port,
           user: user,

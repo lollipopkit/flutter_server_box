@@ -489,11 +489,13 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
       peers: peers,
       onActivate: () => _activateTabById(tab.id),
       onRegister: (reg) {
-        final hadRef = session.registration?.refOf != null;
-        final hasRef = reg?.refOf != null;
+        final prev = session.registration;
         session.registration = reg;
-        // Re-notify peers once a newly opened pane reports its `refOf`.
-        if (hadRef != hasRef) {
+        // Re-notify peers once a pane reports or loses its `refOf`, or opens
+        // another backend: a peer holding the old one would act on a closed
+        // connection.
+        if ((prev?.refOf != null) != (reg?.refOf != null) ||
+            !identical(prev?.backend, reg?.backend)) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) setState(() {});
           });

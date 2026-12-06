@@ -27,14 +27,14 @@
 
 // Section: imports
 
-use crate::api::remote_desktop::*;
 use crate::api::agent_pipe::*;
 use crate::api::ssh_crypto::*;
 use crate::api::virt::*;
+use crate::api::control_master::*;
 use crate::api::mosh::*;
+use crate::api::remote_desktop::*;
 use crate::api::pve::*;
-use crate::api::bmc::*;
-use crate::api::control_master::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::bmc::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};
 
@@ -3095,9 +3095,10 @@ let api_force = <bool>::sse_decode(&mut deserializer);deserializer.end();
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_from = <String>::sse_decode(&mut deserializer);
-let api_to = <String>::sse_decode(&mut deserializer);deserializer.end();
+let api_to = <String>::sse_decode(&mut deserializer);
+let api_replace = <bool>::sse_decode(&mut deserializer);deserializer.end();
                 transform_result_sse::<_, ()>((move || {
-                     let output_ok = Ok::<_, ()>(crate::api::files::files_rename_command(api_from, api_to))?;   std::result::Result::Ok(output_ok)
+                     let output_ok = Ok::<_, ()>(crate::api::files::files_rename_command(api_from, api_to, api_replace))?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__files__files_resolve_path_command_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "files_resolve_path_command", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
@@ -26958,14 +26959,14 @@ crate::api::virt_libvirt::VirtResourceOp::NetDelete{name} => { <i32>::sse_encode
 
 // Section: imports
 
-use crate::api::remote_desktop::*;
 use crate::api::agent_pipe::*;
 use crate::api::ssh_crypto::*;
 use crate::api::virt::*;
+use crate::api::control_master::*;
 use crate::api::mosh::*;
+use crate::api::remote_desktop::*;
 use crate::api::pve::*;
-use crate::api::bmc::*;
-use crate::api::control_master::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::bmc::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
 
@@ -27132,14 +27133,14 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 
 // Section: imports
 
-use crate::api::remote_desktop::*;
 use crate::api::agent_pipe::*;
 use crate::api::ssh_crypto::*;
 use crate::api::virt::*;
+use crate::api::control_master::*;
 use crate::api::mosh::*;
+use crate::api::remote_desktop::*;
 use crate::api::pve::*;
-use crate::api::bmc::*;
-use crate::api::control_master::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::bmc::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
                 use flutter_rust_bridge::for_generated::wasm_bindgen;

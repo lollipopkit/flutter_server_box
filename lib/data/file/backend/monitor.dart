@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:dio/dio.dart' show CancelToken;
 
 import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
+import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 
 /// [FileBackend] over a `monitor` agent's `/api/v1/fs/*`.
@@ -40,6 +42,8 @@ class MonitorFileBackend implements FileBackend {
   FileBackendTraits get traits => FileBackendTraits(
     permissions: _permissions,
     symlinks: true,
+    // The agent canonicalises every path it is asked to `stat`.
+    statFollowsLinks: true,
     // Nowhere to escalate to. The agent runs as one account and offers no way
     // to ask for another; what it will not do, it will not do.
     sudoFallback: false,
@@ -92,7 +96,50 @@ class MonitorFileBackend implements FileBackend {
       _client.fsRemove(path, recursive: recursive);
 
   @override
-  Future<void> rename(String from, String to) => _client.fsRename(from, to);
+  Future<void> rename(String from, String to, {bool replace = true}) =>
+      replace
+      ? _client.fsRename(from, to)
+      : isCaseOnlyRename(from, to)
+      ? renameCaseOnly(this, from, to)
+      : _withoutReplacing(
+          to,
+          (noReplace) => _client.fsRename(from, to, noReplace: noReplace),
+        );
+
+  /// [commit] refusing an occupied [path]: atomically on an agent listing
+  /// `fs_no_replace`, after a `stat` on an older one, which ignores the field.
+  Future<void> _withoutReplacing(
+    String path,
+    Future<void> Function(bool noReplace) commit,
+  ) async {
+    if (!await _noReplace()) {
+      // TODO: remove once every supported agent lists `fs_no_replace`.
+      // Not `stat`, which resolves links: a dangling one would read as free.
+      if (await entryWithoutFollowing(this, path) != null) {
+        throw DestinationExistsException(path);
+      }
+      return commit(false);
+    }
+    try {
+      await commit(true);
+    } on MonitorHttpErr catch (e) {
+      if (e.type == MonitorHttpErrType.conflict) {
+        throw DestinationExistsException(path);
+      }
+      rethrow;
+    }
+  }
+
+  Future<bool> _noReplace() =>
+      _noReplaceFeature ??= _client
+          .capabilities()
+          .then((c) => c.features.contains(MonitorFeature.fsNoReplace))
+          .onError((Object e, StackTrace s) {
+            _noReplaceFeature = null;
+            Error.throwWithStackTrace(e, s);
+          });
+
+  Future<bool>? _noReplaceFeature;
 
   @override
   Future<void> chmod(String path, int mode) {
@@ -118,11 +165,20 @@ class MonitorFileBackend implements FileBackend {
     // Never called either: the agent answers a version, not the staged file's
     // metadata; [writeIfUnchanged] is how an edit keeps its baseline here.
     void Function(FileEntry entry)? onWrittenEntry,
-  }) =>
-      // Atomic on the agent's side: it stages beside the destination and
-      // renames, which is the same contract the other two backends keep and
-      // the reason this one does not have to stage anything itself.
-      _client.fsWrite(path, open, size: size, cancel: _cancel).then((_) {});
+    bool replace = true,
+  }) {
+    // Atomic on the agent's side: it stages beside the destination and
+    // renames, which is the same contract the other two backends keep and the
+    // reason this one does not have to stage anything itself.
+    Future<void> commit(bool noReplace) => _client.fsWrite(
+      path,
+      open,
+      size: size,
+      noReplace: noReplace,
+      cancel: _cancel,
+    );
+    return replace ? commit(false) : _withoutReplacing(path, commit);
+  }
 
   /// The agent's `version` of [path], which [writeIfUnchanged] compares
   /// against. Null where it reports none: a link, or an agent older than it.

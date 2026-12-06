@@ -137,17 +137,53 @@ class LocalFileBackend implements FileBackend {
   }
 
   @override
-  Future<void> rename(String from, String to) async {
+  Future<void> rename(String from, String to, {bool replace = true}) async {
+    if (!replace && isCaseOnlyRename(from, to)) {
+      return renameCaseOnly(this, from, to);
+    }
     final native = _native(from);
     final target = _native(to);
     final type = await FileSystemEntity.type(native, followLinks: false);
-    switch (type) {
-      case FileSystemEntityType.directory:
-        await Directory(native).rename(target);
-      case FileSystemEntityType.link:
-        await Link(native).rename(target);
-      default:
-        await File(native).rename(target);
+    if (type == FileSystemEntityType.directory) {
+      // `rename(2)` refuses a file or a non-empty directory in the way, and an
+      // empty one holds nothing to lose.
+      if (!replace &&
+          await FileSystemEntity.type(target, followLinks: false) !=
+              FileSystemEntityType.notFound) {
+        throw DestinationExistsException(to);
+      }
+      await Directory(native).rename(target);
+      return;
+    }
+    Future<void> move() => type == FileSystemEntityType.link
+        ? Link(native).rename(target)
+        : File(native).rename(target);
+    if (replace) {
+      await move();
+    } else {
+      await _ontoReserved(to, move);
+    }
+  }
+
+  /// [commit] onto [path], created empty and exclusively first: a file that
+  /// appears there after any check makes this fail rather than be replaced.
+  static Future<void> _ontoReserved(
+    String path,
+    Future<void> Function() commit,
+  ) async {
+    final reserved = File(_native(path));
+    try {
+      await reserved.create(exclusive: true);
+    } on PathExistsException {
+      throw DestinationExistsException(path);
+    }
+    try {
+      await commit();
+    } catch (_) {
+      try {
+        await reserved.delete();
+      } catch (_) {}
+      rethrow;
     }
   }
 
@@ -177,6 +213,7 @@ class LocalFileBackend implements FileBackend {
     int? size,
     void Function(String staging)? onStaging,
     void Function(FileEntry entry)? onWrittenEntry,
+    bool replace = true,
   }) async {
     final data = open();
     final native = _native(path);
@@ -202,7 +239,11 @@ class LocalFileBackend implements FileBackend {
       final stagedEntry = onWrittenEntry == null
           ? null
           : await statStagedFile(this, stagingPosix);
-      await staging.rename(native);
+      if (replace) {
+        await staging.rename(native);
+      } else {
+        await _ontoReserved(path, () => staging.rename(native));
+      }
       if (stagedEntry != null) onWrittenEntry?.call(stagedEntry);
     } catch (_) {
       // A failed write leaves nothing behind, including its own leftovers.
