@@ -34,7 +34,7 @@ extension _Pane on _ServerPageState {
             splitEnabled && outer.maxWidth >= AdaptivePanes.kSplitWidth;
         final maxList = (outer.maxWidth / 2).clamp(160.0, 520.0);
         final restingInset = roomForTwo && !collapsed
-            ? width.clamp(160.0, maxList) + PaneDivider.hitWidth
+            ? width.clamp(160.0, maxList) + Hairline.thickness
             : 0.0;
 
         return AdaptivePanes.surface(
