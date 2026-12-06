@@ -1070,7 +1070,18 @@ extension _Widgets on _FileBrowserPageState {
       isLink: entry.kind == FileKind.link,
     );
     final built = ThemeFileIcon.builtIn(key);
-    final material = Icon(built.$1, color: built.$2);
+    final isGeneric =
+        key == ThemeFileIcon.dir ||
+        key == ThemeFileIcon.link ||
+        built.$1 == Icons.insert_drive_file;
+    final Widget material = isGeneric
+        ? Icon(built.$1, color: built.$2)
+        : _ScaledFileTypeIcon(
+            scale: built.$1.fontFamily == Icons.insert_drive_file.fontFamily
+                ? 0.85
+                : 0.75,
+            child: Icon(built.$1, color: built.$2),
+          );
     if (key == ThemeFileIcon.dir || key == ThemeFileIcon.link) {
       return ThemeIconAsset(keyName: key, fallback: material);
     }
@@ -1084,6 +1095,25 @@ extension _Widgets on _FileBrowserPageState {
         ? generic
         : ThemeIconAsset(keyName: aliased, fallback: generic);
     return ThemeIconAsset(keyName: key, fallback: next);
+  }
+}
+
+/// Optically scales built-in file-type glyphs (such as full-bleed FontAwesome
+/// icons) relative to the ambient [IconTheme] without affecting generic dir,
+/// link, or fallback file icons.
+final class _ScaledFileTypeIcon extends StatelessWidget {
+  const _ScaledFileTypeIcon({required this.scale, required this.child});
+
+  final double scale;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = IconTheme.of(context).size ?? 24;
+    return IconTheme.merge(
+      data: IconThemeData(size: base * scale),
+      child: child,
+    );
   }
 }
 
