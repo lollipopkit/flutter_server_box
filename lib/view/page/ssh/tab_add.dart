@@ -634,6 +634,7 @@ class _SideBarState extends ConsumerState<_SideBar> {
         title: SearchPill(
           controller: widget.search.text,
           hint: libL10n.search,
+          compact: true,
           onChanged: (v) => widget.search.value = v.isEmpty ? null : v,
         ),
         actions: [widget.sortAction.button(), const SizedBox(width: 4)],

@@ -500,6 +500,7 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
             child: SearchPill(
               controller: _search.text,
               hint: libL10n.search,
+              compact: true,
               onChanged: (v) => _search.value = v.isEmpty ? null : v,
             ),
           ),

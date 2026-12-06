@@ -9,6 +9,7 @@ class SearchPill extends StatelessWidget {
     required this.controller,
     required this.hint,
     required this.onChanged,
+    this.compact = false,
   });
 
   final TextEditingController controller;
@@ -17,24 +18,34 @@ class SearchPill extends StatelessWidget {
   /// Also called with `''` when the field is cleared.
   final ValueChanged<String> onChanged;
 
+  /// Slimmer height and icon metrics for embedding inside a 46px toolbar.
+  final bool compact;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final style = ComponentStyles.of(context).search;
     final iconColor = style.iconColor ?? UIs.textGrey.color;
-    final text = TextStyle(fontSize: 13, color: style.textColor);
+    final text = TextStyle(
+      fontSize: compact ? 12.5 : 13,
+      color: style.textColor,
+    );
 
     return Container(
-      height: style.height ?? 36,
-      padding: style.padding ?? const EdgeInsets.only(left: 11, right: 4),
+      constraints: BoxConstraints(
+        minHeight: style.height ?? (compact ? 30 : 36),
+      ),
+      padding:
+          style.padding ??
+          EdgeInsets.only(left: compact ? 10 : 11, right: 4),
       decoration: ShapeDecoration(
         shape: style.shape(const StadiumBorder()),
         color: style.backgroundColor ?? scheme.surfaceContainer,
       ),
       child: Row(
         children: [
-          Icon(Icons.search, size: 17, color: iconColor),
-          UIs.width7,
+          Icon(Icons.search, size: compact ? 15 : 17, color: iconColor),
+          SizedBox(width: compact ? 6 : 7),
           Expanded(
             child: TextField(
               controller: controller,
@@ -44,7 +55,9 @@ class SearchPill extends StatelessWidget {
               decoration: bareInputDecoration(
                 isCollapsed: true,
                 hintText: hint,
-                hintStyle: text.copyWith(color: style.hintColor ?? UIs.textGrey.color),
+                hintStyle: text.copyWith(
+                  color: style.hintColor ?? UIs.textGrey.color,
+                ),
               ),
             ),
           ),
@@ -54,7 +67,12 @@ class SearchPill extends StatelessWidget {
                 ? UIs.placeholder
                 : Btn.icon(
                     text: libL10n.clear,
-                    icon: Icon(Icons.close, size: 16, color: iconColor),
+                    padding: compact ? const EdgeInsets.all(4) : null,
+                    icon: Icon(
+                      Icons.close,
+                      size: compact ? 14 : 16,
+                      color: iconColor,
+                    ),
                     onTap: () {
                       controller.clear();
                       onChanged('');
