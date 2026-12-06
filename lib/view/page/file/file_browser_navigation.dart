@@ -78,6 +78,10 @@ extension _Navigation on _FileBrowserPageState {
       if (transfer.status != FileTransferStage.finished) continue;
       if (!_landed.add(transfer.id)) continue;
       if (here.child(transfer.job.to.name) == transfer.job.to) arrived = true;
+      if (transfer.job.move &&
+          here.child(transfer.job.from.name) == transfer.job.from) {
+        arrived = true;
+      }
     }
     if (arrived) refresh();
   }

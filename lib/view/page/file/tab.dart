@@ -1,26 +1,35 @@
+import 'dart:async';
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/extension/context/inset.dart';
+import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/model/app/tab.dart';
+import 'package:server_box/data/model/app/tag_entry.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
+import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/provider/server/all.dart';
+import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/view/agent/screen.dart';
 import 'package:server_box/view/page/file/file_pane.dart';
+import 'package:server_box/view/page/file/file_workspace_scope.dart';
 import 'package:server_box/view/page/file/local.dart';
 import 'package:server_box/view/page/file/send_to.dart';
 import 'package:server_box/view/page/file/server_file.dart';
+import 'package:server_box/view/page/file/show_transfers.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
+import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/pane_settings.dart';
+import 'package:server_box/view/widget/search_pill.dart';
 import 'package:server_box/view/widget/status/server_side_tile.dart';
+import 'package:server_box/view/widget/tag_manager_sheet.dart';
 
-/// Every open file browser, one tab each, plus a picker at the head of the
-/// strip.
-///
-/// Browsing used to be a page pushed over whatever was on screen, so opening
-/// two servers meant losing the first, and going back to compare meant
-/// reconnecting. Sessions here behave like the terminal's: they stay open, and
-/// the strip says what is open.
+/// Every open file browser, one session each, shown either as a single-column
+/// tab strip on narrow screens or a multi-pane workspace beside a Scheme A
+/// server rail on wide screens.
 class FileTabPage extends ConsumerStatefulWidget {
   const FileTabPage({super.key});
 
@@ -34,36 +43,56 @@ class FileTabPage extends ConsumerStatefulWidget {
 /// nothing else the tab cares about, which is why they are two shapes of one
 /// session rather than two kinds of tab.
 sealed class FileSession {
+  FileSession({this.initPath});
+
+  /// Optional directory to open at when spawned via "Open in new pane".
+  final String? initPath;
+
+  /// Stable subtree key so a session's browser keeps its connection and state
+  /// when moving between visible split panes and background slots.
+  final pageKey = GlobalKey();
+
   /// Where the browser is now, reported as it moves. Null until the first
   /// listing lands.
-  String? currentPath;
+  String? get currentPath => pathNotifier.value;
+  set currentPath(String? value) {
+    if (pathNotifier.value == value) return;
+    pathNotifier.value = value;
+  }
+
+  final pathNotifier = ValueNotifier<String?>(null);
+
+  /// Live hooks reported by the mounted `FileBrowserPage` for cross-pane
+  /// transfers and peer menu entries.
+  FileWorkspacePaneRegistration? registration;
 
   /// The page's toolbar, which it hands over rather than drawing, so the tab
-  /// strip is the only bar on screen.
-  ///
-  /// One per session: every page is built, including the ones off screen, and
-  /// a shared sink would have them overwriting each other.
+  /// strip / pane header is the only bar on screen.
   final actions = ValueNotifier<List<BarAction>>(const []);
 
-  void dispose() => actions.dispose();
+  void dispose() {
+    actions.dispose();
+    pathNotifier.dispose();
+  }
 }
 
 /// This device's own files.
-final class LocalFileSession extends FileSession {}
+final class LocalFileSession extends FileSession {
+  LocalFileSession({super.initPath});
+}
 
 /// A server's files, however they are reached.
-///
-/// Not `SftpSession`: which transport carries the bytes is resolved by
-/// capability when the page opens, and a server that gains sshd later changes
-/// backend without changing what kind of tab it is.
 final class ServerFileSession extends FileSession {
-  ServerFileSession({required this.spi});
+  ServerFileSession({required this.spi, super.initPath});
 
   final Spi spi;
 }
 
 class _FileTabPageState extends ConsumerState<FileTabPage>
     with AutomaticKeepAliveClientMixin {
+  static const _kMaxSplitPanes = 3;
+  static const _kMinPaneFlex = 0.45;
+
   // A list to pick from, as the terminal tab's is (#1808).
   late final _sessions = SessionTabsController<FileSession>(
     leadingName: libL10n.select,
@@ -71,58 +100,52 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
 
   late final VoidCallback _hideFromAgent;
 
-  /// The bar's search: what is typed, and whether the bar is a field at all.
-  ///
-  /// It is for "which server do I open", which is what the picker and the rail
-  /// are both a list of — so it narrows that list where it is, in the column
-  /// or the tab holding it.
+  /// The bar's search: narrows the rail and narrow picker server lists.
   final _search = InlineSearchController();
 
-  /// What the right column is showing instead of the browsers, if anything.
-  ///
-  /// Null is the ordinary state. Set by [FilePaneHost.open] — the transfers,
-  /// the one thing it shows — and cleared by the way back this page draws for
-  /// it.
+  /// Active tag filter on the wide server rail.
+  final _tag = TagSwitcher.kDefaultTag.vn;
+
+  /// Ordered tab IDs currently shown side-by-side in the wide multi-pane
+  /// workspace (1..[_kMaxSplitPanes]).
+  final _paneIds = <String>[];
+
+  /// Relative horizontal weights of visible panes keyed by tab ID.
+  final _paneFlex = <String, double>{};
+
+  /// What the right column is showing instead of the browsers, if anything
+  /// (e.g. `TransferListPage`).
   WidgetBuilder? _paneView;
 
-  /// Whether the last build had a column beside the rail, which is where
-  /// [_paneView] is drawn.
+  /// Whether the last build had a column beside the rail.
   var _split = false;
 
   late final _picker = _PickPage(
     search: _search,
-    onLocal: _openLocal,
-    onServer: _openRemote,
+    onLocal: () => _openLocal(),
+    onServer: (spi) => _openRemote(spi),
   );
 
   @override
   bool get wantKeepAlive => true;
 
-  /// Whether this page has already chosen what to open with. Once, on the way
-  /// to the first frame; an empty tab after that is one the user emptied.
   bool _chosenInitial = false;
 
   @override
   void initState() {
     super.initState();
-    _hideFromAgent = AgentScreen.files(
-      () {
-        final at = switch (_sessions.current?.data) {
-          final ServerFileSession s =>
-            'the files of ${AgentScreen.server(s.spi)}${_at(s.currentPath)}',
-          final s? => "this device's files${_at(s.currentPath)}",
-          null => null,
-        };
-        // The column is drawn only while split, and left set when it stops.
-        if (!_split || _paneView == null) return at;
-        return at == null
-            ? 'the transfer list'
-            : 'the transfer list, over $at';
-      },
-    );
-    // Anything queued before this tab existed — tabs are built when first
-    // visited, so a request from the server list arrives before there is
-    // anything here to receive it.
+    _hideFromAgent = AgentScreen.files(() {
+      final at = switch (_sessions.current?.data) {
+        final ServerFileSession s =>
+          'the files of ${AgentScreen.server(s.spi)}${_at(s.currentPath)}',
+        final s? => "this device's files${_at(s.currentPath)}",
+        null => null,
+      };
+      if (!_split || _paneView == null) return at;
+      return at == null
+          ? 'the transfer list'
+          : 'the transfer list, over $at';
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _drainRequests();
     });
@@ -134,53 +157,53 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
     if (_chosenInitial) return;
     _chosenInitial = true;
 
-    // What was asked for while this tab did not exist is about to be drained:
-    // this page is not empty and has nothing to default to.
     if (ref.read(fileBrowserRequestsProvider).isNotEmpty) return;
-
-    // Open on this device. Answering "which files" with a picker made the
-    // common case — reach this device's own storage — cost a tap every time,
-    // to choose the one place that is always reachable and where downloads
-    // land.
-    //
-    // Here rather than in a callback after the first frame: a session added
-    // later shows the full-width picker for a frame before replacing it.
-    // Nothing is listening to the controller yet, which is what makes adding
-    // one this early safe.
     _openLocal();
   }
 
   @override
   void dispose() {
-    // The controller disposes what it created — focus, visibility — but the
-    // session data is ours.
     for (final tab in _sessions.tabs) {
       tab.data.dispose();
     }
     _hideFromAgent();
     _sessions.dispose();
     _search.dispose();
+    _tag.dispose();
     super.dispose();
+  }
+
+  void _onTagRegistryChanged(TagRegistryState? prev, TagRegistryState next) {
+    final rename = next.lastRename;
+    if (rename != null &&
+        rename != prev?.lastRename &&
+        _tag.value == rename.from) {
+      _tag.value = next.resolveFilter(rename.to);
+      return;
+    }
+    final resolved = next.resolveFilter(_tag.value);
+    if (resolved != _tag.value) _tag.value = resolved;
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
     ref.listen(fileBrowserRequestsProvider, (_, _) => _drainRequests());
+    ref.listen(tagRegistryProvider(TagScope.server), _onTagRegistryChanged);
 
     return ListenBuilder(
       listenable: _sessions,
       builder: () => SbPaneList(
-        // As on the terminal tab: the rail stays whether or not anything is
-        // open, so closing the last browser does not fold the page into a
-        // different layout.
-        sideBuilder: (_) => _SideBar(
+        sideBuilder: (_) => _FileSideRail(
           sessions: _sessions,
+          visiblePaneIds: _paneIds,
           search: _search,
-          actions: [_searchAction],
-          onLocal: _openLocal,
-          onServer: _openRemote,
-          onSelect: _sessions.select,
+          tag: _tag,
+          canSplitMore: _paneIds.length < _kMaxSplitPanes,
+          onLocal: (newPane) => _openLocal(newPane: newPane),
+          onServer: (spi, newPane) => _openRemote(spi, newPane: newPane),
+          onFocusTab: _focusSessionTab,
+          onShowInNewPane: _showExistingInNewPane,
           onClose: _close,
         ),
         builder: (_, split) => _buildBrowsers(split),
@@ -189,40 +212,38 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
   }
 
   Widget _buildBrowsers(bool split) {
+    final enteringSplit = split && !_split;
     _split = split;
-    // Selected here rather than left where it was: page 0 is the picker's,
-    // and once the rail is drawing that list nothing in it can reach page 0
-    // again, so a layout that turns split while the picker was current left an
-    // empty surface beside a rail with no way back. Deferred, because this
-    // runs during a build.
     if (split && _sessions.index == 0 && _sessions.tabs.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _sessions.index == 0) _sessions.select(1);
       });
     }
+    // Preserve the narrow-screen selection when widening into split mode.
+    if (enteringSplit) {
+      final cur = _sessions.current;
+      if (cur != null && !_paneIds.contains(cur.id)) {
+        if (_paneIds.isEmpty) {
+          _paneIds.add(cur.id);
+        } else {
+          _paneIds[0] = cur.id;
+        }
+        _paneFlex.putIfAbsent(cur.id, () => 1.0);
+      }
+    }
 
-    // Only while there is a column to lend. Without it `FilePaneHost.of`
-    // answers null and every caller pushes a page, which is what a narrow
-    // window has always done and the only thing it can do.
-    if (!split) return _buildSessions(split);
+    if (!split) return _buildNarrowSessions();
 
     final view = _paneView;
-    // Installed around whichever of the two is showing, so that what is *in*
-    // the column can close itself — a search ends by picking something, not by
-    // pressing back.
     return FilePaneHost(
       open: (body) => setStateSafe(() => _paneView = body),
       close: () => setStateSafe(() => _paneView = null),
-      // Stacked, not swapped. The browsers stay mounted underneath: what the
-      // search shows is built by the browser's own state — its entries, its
-      // rows — and replacing it left that state defunct and the column red.
-      //
-      // So the switcher carries only the layer on top, and the layer below is
-      // never rebuilt out of existence. Ignoring pointers while something is
-      // over it, because it is still there to be tapped otherwise.
       child: Stack(
         children: [
-          IgnorePointer(ignoring: view != null, child: _buildSessions(split)),
+          IgnorePointer(
+            ignoring: view != null,
+            child: _buildWideWorkspace(context),
+          ),
           AnimatedSwitcher(
             duration: Durations.short4,
             child: view == null
@@ -234,58 +255,254 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
     );
   }
 
-  Widget _buildSessions(bool split) {
+  Widget _buildWideWorkspace(BuildContext context) {
+    final tabs = _sessions.tabs;
+    final byId = {for (final t in tabs) t.id: t};
+    final visibleTabs = <SessionTab<FileSession>>[
+      for (final id in _paneIds) ?byId[id],
+    ];
+    if (visibleTabs.isEmpty && tabs.isNotEmpty) {
+      final fallback = _sessions.current ?? tabs.first;
+      visibleTabs.add(fallback);
+    }
+
+    final visibleIdSet = {for (final t in visibleTabs) t.id};
+    final hiddenTabs = [
+      for (final t in tabs)
+        if (!visibleIdSet.contains(t.id)) t,
+    ];
+    final activeId = switch (_sessions.current?.id) {
+      final id? when visibleIdSet.contains(id) => id,
+      _ => visibleTabs.firstOrNull?.id,
+    };
+    final multiPane = visibleTabs.length > 1;
+    final pathListenables = [for (final t in visibleTabs) t.data.pathNotifier];
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+
+    return Column(
+      children: [
+        Expanded(
+          child: visibleTabs.isEmpty
+              ? Scaffold(
+                  appBar: CustomAppBar(
+                    title: Text(
+                      libL10n.file,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    bottom: PreferredSize(
+                      preferredSize: const Size.fromHeight(Hairline.thickness),
+                      child: Divider(
+                        height: Hairline.thickness,
+                        thickness: Hairline.thickness,
+                        color: Hairline.color(context),
+                      ),
+                    ),
+                  ),
+                  body: const EmptyPane(icon: Icons.folder_open),
+                )
+              : Stack(
+                  children: [
+                    // Keep background open sessions mounted offstage so active
+                    // SFTP connections survive switching pane contents, while
+                    // isolating focus, tickers, and external drop hit-testing.
+                    for (final hidden in hiddenTabs)
+                      Offstage(
+                        key: ValueKey('hidden-${hidden.id}'),
+                        offstage: true,
+                        child: ExcludeFocus(
+                          child: TickerMode(
+                            enabled: false,
+                            child: _buildSessionPage(hidden),
+                          ),
+                        ),
+                      ),
+                    ListenBuilder(
+                      listenable: Listenable.merge(pathListenables),
+                      builder: () => LayoutBuilder(
+                        builder: (context, cons) {
+                          final totalFlex = visibleTabs.fold<double>(
+                            0,
+                            (sum, t) => sum + (_paneFlex[t.id] ?? 1.0),
+                          );
+                          return Row(
+                            children: [
+                              for (var i = 0; i < visibleTabs.length; i++) ...[
+                                Expanded(
+                                  flex: ((_paneFlex[visibleTabs[i].id] ?? 1.0) *
+                                          1000)
+                                      .round(),
+                                  child: _buildPaneColumn(
+                                    context,
+                                    tab: visibleTabs[i],
+                                    slot: i + 1,
+                                    multiPane: multiPane,
+                                    isActive: visibleTabs[i].id == activeId,
+                                    peers: _peersFor(
+                                      visibleTabs,
+                                      excludeId: visibleTabs[i].id,
+                                    ),
+                                  ),
+                                ),
+                                if (i < visibleTabs.length - 1)
+                                  _PaneSplitHandle(
+                                    onDragDelta: (dx) => _resizeSplit(
+                                      leftId: visibleTabs[i].id,
+                                      rightId: visibleTabs[i + 1].id,
+                                      deltaPx: isRtl ? -dx : dx,
+                                      totalWidth: cons.maxWidth,
+                                      totalFlex: totalFlex,
+                                    ),
+                                  ),
+                              ],
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+        const _TransferFooterBar(),
+      ],
+    );
+  }
+
+  List<FileWorkspacePeer> _peersFor(
+    List<SessionTab<FileSession>> visibleTabs, {
+    required String excludeId,
+  }) {
+    final peers = <FileWorkspacePeer>[];
+    for (var i = 0; i < visibleTabs.length; i++) {
+      final tab = visibleTabs[i];
+      if (tab.id == excludeId) continue;
+      final reg = tab.data.registration;
+      final refOf = reg?.refOf;
+      final path = tab.data.currentPath ?? reg?.pathOf();
+      if (refOf == null || path == null || path.isEmpty) continue;
+      peers.add(
+        FileWorkspacePeer(
+          paneId: tab.id,
+          slot: i + 1,
+          label: tab.name,
+          currentPath: path,
+          refOf: refOf,
+          refresh: reg!.refresh,
+        ),
+      );
+    }
+    return peers;
+  }
+
+  Widget _buildPaneColumn(
+    BuildContext context, {
+    required SessionTab<FileSession> tab,
+    required int slot,
+    required bool multiPane,
+    required bool isActive,
+    required List<FileWorkspacePeer> peers,
+  }) {
+    final session = tab.data;
+    final canSplitMore = _paneIds.length < _kMaxSplitPanes;
+    final scheme = Theme.of(context).colorScheme;
+
+    return FileWorkspaceScope(
+      paneId: tab.id,
+      paneLabel: tab.name,
+      isActive: isActive,
+      allowExternalDrop: _paneView == null,
+      peers: peers,
+      onActivate: () => _activateTabById(tab.id),
+      onRegister: (reg) {
+        final hadRef = session.registration?.refOf != null;
+        final hasRef = reg?.refOf != null;
+        session.registration = reg;
+        // Re-notify peers once a newly opened pane reports its `refOf`.
+        if (hadRef != hasRef) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) setState(() {});
+          });
+        }
+      },
+      onOpenFolderInNewPane: canSplitMore
+          ? (dirPath) => _openFolderInNewPane(session, dirPath)
+          : null,
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => _activateTabById(tab.id),
+        child: Column(
+          children: [
+            _FilePaneHeader(
+              tab: tab,
+              slot: multiPane ? slot : null,
+              isActive: isActive,
+              showActiveRule: multiPane,
+              canSplit: canSplitMore,
+              canClosePane: multiPane,
+              onTapHeader: () => _activateTabById(tab.id),
+              onSplitDuplicate: () =>
+                  _openFolderInNewPane(session, session.currentPath),
+              onSplitLocal: () => _openLocal(newPane: true),
+              onSplitServer: (spi) => _openRemote(spi, newPane: true),
+              onClosePane: () => _unsplitPane(tab.id),
+            ),
+            Expanded(
+              child: DecoratedBox(
+                decoration: BoxDecoration(color: scheme.surface),
+                child: _buildSessionPage(tab),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSessionPage(SessionTab<FileSession> tab) {
+    final session = tab.data;
+    void onPathChanged(String path) {
+      session.currentPath = path;
+    }
+
+    return switch (session) {
+      LocalFileSession() => LocalFilePage(
+        key: session.pageKey,
+        args: LocalFilePageArgs(
+          initDir: session.initPath,
+          actionsSink: session.actions,
+          onPathChanged: onPathChanged,
+        ),
+      ),
+      ServerFileSession(:final spi) => ServerFilePage(
+        key: session.pageKey,
+        args: ServerFilePageArgs(
+          spi: spi,
+          initPath: session.initPath,
+          actionsSink: session.actions,
+          onPathChanged: onPathChanged,
+        ),
+      ),
+    };
+  }
+
+  Widget _buildNarrowSessions() {
     return Scaffold(
-      // With a rail beside it there is nothing left for a strip to do: the
-      // rail switches sessions and starts them, so all the bar has to say is
-      // which one is on screen.
-      appBar: split ? _sessionBar : _tabBar,
+      appBar: _tabBar,
       body: SessionTabsView<FileSession>(
         controller: _sessions,
-        // Sessions can open while another tab is the one on screen.
         mayFocus: () => ref.read(currentHomeTabProvider) == AppTab.file,
-        // Page 0 is the picker's on one column. Beside a rail it is the empty
-        // surface, and not the picker: the rail is already that list.
-        leading: split
-            ? const EmptyPane(icon: Icons.folder_open)
-            : _picker,
-        builder: (_, tab) {
-          final session = tab.data;
-          void onPathChanged(String path) {
-            if (session.currentPath == path) return;
-            session.currentPath = path;
-          }
-
-          return switch (session) {
-            LocalFileSession() => LocalFilePage(
-              key: ValueKey(tab.id),
-              args: LocalFilePageArgs(
-                actionsSink: session.actions,
-                onPathChanged: onPathChanged,
-              ),
-            ),
-            ServerFileSession(:final spi) => ServerFilePage(
-              key: ValueKey(tab.id),
-              args: ServerFilePageArgs(
-                spi: spi,
-                actionsSink: session.actions,
-                onPathChanged: onPathChanged,
-              ),
-            ),
-          };
-        },
+        leading: _picker,
+        builder: (_, tab) => _buildSessionPage(tab),
       ),
     );
   }
 
   PreferredSizeWidget get _tabBar => PreferredSizeListenBuilder(
     listenable: _sessions,
-    // The wrapper is what the `Scaffold` measures, so it has to be told;
-    // its own default is a full toolbar.
     preferSize: const Size.fromHeight(SessionTabBar.height),
     builder: () {
-      // The page's own, handed over through its sink — see
-      // [FileSession.actions].
       final actions = _sessions.current?.data.actions ?? _noActions;
       return ListenBuilder(
         listenable: actions,
@@ -298,33 +515,9 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
           detailOf: _sessionPath,
           leadingOf: _sessions.markOf,
           sessionActions: actions.value,
-          // The same one the rail carries. On one screen the picker is a tab
-          // rather than a column, and this acts on what it lists.
           leadingActions: [_searchAction],
-          // In place of the strip, as on the terminal tab: what is searched is
-          // the picker, and the tabs beside it are open browsers.
           search: _search,
         ),
-      );
-    },
-  );
-
-  PreferredSizeWidget get _sessionBar => PreferredSizeListenBuilder(
-    listenable: _sessions,
-    builder: () {
-      final actions = _sessions.current?.data.actions ?? _noActions;
-      return CustomAppBar(
-        title: Text(_sessions.current?.name ?? libL10n.file),
-        actions: [
-          ListenBuilder(
-            listenable: actions,
-            builder: () => Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [for (final action in actions.value) action.button()],
-            ),
-          ),
-          const SizedBox(width: 7),
-        ],
       );
     },
   );
@@ -332,22 +525,144 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
   static String _at(String? path) =>
       path == null || path.isEmpty ? '' : ' at $path';
 
-  /// What a session's row in the sheet says under the name: where that browser
-  /// is. Two tabs on one server are told apart by this and by nothing else.
   String? _sessionPath(int index) =>
       _sessions.tabs.elementAtOrNull(index - 1)?.data.currentPath;
 }
 
 extension _Sessions on _FileTabPageState {
-  void _openLocal() =>
-      _add(preferred: libL10n.device, session: LocalFileSession());
+  void _openLocal({bool newPane = false, String? initDir}) => _add(
+    preferred: libL10n.device,
+    session: LocalFileSession(initPath: initDir),
+    newPane: newPane,
+  );
 
-  void _openRemote(Spi spi) =>
-      _add(preferred: spi.name, session: ServerFileSession(spi: spi));
+  void _openRemote(Spi spi, {bool newPane = false, String? initPath}) => _add(
+    preferred: spi.name,
+    session: ServerFileSession(spi: spi, initPath: initPath),
+    newPane: newPane,
+  );
 
-  void _add({required String preferred, required FileSession session}) {
+  void _openFolderInNewPane(FileSession source, String? dirPath) {
+    switch (source) {
+      case LocalFileSession():
+        _openLocal(newPane: true, initDir: dirPath);
+      case ServerFileSession(:final spi):
+        _openRemote(spi, newPane: true, initPath: dirPath);
+    }
+  }
+
+  void _add({
+    required String preferred,
+    required FileSession session,
+    bool newPane = false,
+  }) {
+    if (_paneView != null) setStateSafe(() => _paneView = null);
+    final activeId = _sessions.current?.id;
     final tab = _sessions.add(preferred: preferred, build: (_, _, _) => session);
+
+    if (newPane && _paneIds.length < _FileTabPageState._kMaxSplitPanes) {
+      _paneIds.add(tab.id);
+      _paneFlex[tab.id] = 1.0;
+    } else if (_paneIds.isEmpty) {
+      _paneIds.add(tab.id);
+      _paneFlex[tab.id] = 1.0;
+    } else if (_split && activeId != null) {
+      final slotIdx = _paneIds.indexOf(activeId);
+      if (slotIdx >= 0) {
+        final prevFlex = _paneFlex[activeId] ?? 1.0;
+        _paneIds[slotIdx] = tab.id;
+        _paneFlex[tab.id] = prevFlex;
+      } else {
+        final prevFlex = _paneFlex[_paneIds[0]] ?? 1.0;
+        _paneIds[0] = tab.id;
+        _paneFlex[tab.id] = prevFlex;
+      }
+    } else if (!_paneIds.contains(tab.id)) {
+      _paneIds[0] = tab.id;
+      _paneFlex[tab.id] = 1.0;
+    }
+
     _sessions.select(_sessions.names.indexOf(tab.name));
+  }
+
+  void _activateTabById(String tabId) {
+    final idx = _sessions.tabs.indexWhere((t) => t.id == tabId);
+    if (idx < 0) return;
+    final targetIndex = idx + 1;
+    if (_sessions.index != targetIndex) {
+      _sessions.select(targetIndex);
+    }
+  }
+
+  void _focusSessionTab(int sessionIndex) {
+    if (_paneView != null) setStateSafe(() => _paneView = null);
+    final tab = _sessions.tabs.elementAtOrNull(sessionIndex - 1);
+    if (tab == null) return;
+    if (_split && !_paneIds.contains(tab.id)) {
+      final activeId = _sessions.current?.id;
+      final slotIdx = activeId == null ? -1 : _paneIds.indexOf(activeId);
+      if (slotIdx >= 0) {
+        _paneIds[slotIdx] = tab.id;
+      } else if (_paneIds.isEmpty) {
+        _paneIds.add(tab.id);
+      } else {
+        _paneIds[0] = tab.id;
+      }
+      _paneFlex.putIfAbsent(tab.id, () => 1.0);
+    }
+    _sessions.select(sessionIndex);
+  }
+
+  void _showExistingInNewPane(int sessionIndex) {
+    if (_paneView != null) setStateSafe(() => _paneView = null);
+    final tab = _sessions.tabs.elementAtOrNull(sessionIndex - 1);
+    if (tab == null) return;
+    if (_paneIds.contains(tab.id)) {
+      _sessions.select(sessionIndex);
+      return;
+    }
+    if (_paneIds.length >= _FileTabPageState._kMaxSplitPanes) return;
+    setStateSafe(() {
+      _paneIds.add(tab.id);
+      _paneFlex[tab.id] = 1.0;
+    });
+    _sessions.select(sessionIndex);
+  }
+
+  void _unsplitPane(String tabId) {
+    if (_paneIds.length <= 1) return;
+    final idx = _paneIds.indexOf(tabId);
+    if (idx < 0) return;
+    setStateSafe(() {
+      _paneIds.removeAt(idx);
+      _paneFlex.remove(tabId);
+    });
+    if (_sessions.current?.id == tabId && _paneIds.isNotEmpty) {
+      final nextId = _paneIds[idx > 0 ? idx - 1 : 0];
+      _activateTabById(nextId);
+    }
+  }
+
+  void _resizeSplit({
+    required String leftId,
+    required String rightId,
+    required double deltaPx,
+    required double totalWidth,
+    required double totalFlex,
+  }) {
+    if (totalWidth <= 0 || totalFlex <= 0) return;
+    final left = _paneFlex[leftId] ?? 1.0;
+    final right = _paneFlex[rightId] ?? 1.0;
+    final pair = left + right;
+    final df = (deltaPx / totalWidth) * totalFlex;
+    final nextLeft = (left + df).clamp(
+      _FileTabPageState._kMinPaneFlex,
+      pair - _FileTabPageState._kMinPaneFlex,
+    );
+    setStateSafe(() {
+      _paneFlex[leftId] = nextLeft;
+      _paneFlex[rightId] = pair - nextLeft;
+    });
   }
 
   void _drainRequests() {
@@ -360,7 +675,6 @@ extension _Sessions on _FileTabPageState {
   }
 
   Future<void> _close(int index) async {
-    // Resolved now, while the position still means what the bar drew.
     final tab = _sessions.tabs.elementAtOrNull(index - 1);
     if (tab == null) return;
 
@@ -369,11 +683,22 @@ extension _Sessions on _FileTabPageState {
       child: Text('${libL10n.close} ${tab.name} ?'),
       actions: Btnx.okReds,
     );
-    if (confirm != true) return;
+    if (confirm != true || !mounted) return;
+    if (!_sessions.tabs.any((t) => t.id == tab.id)) return;
     final session = tab.data;
+    _paneIds.remove(tab.id);
+    _paneFlex.remove(tab.id);
     _sessions.remove(tab.id);
-    // After the controller has let go of it, and after the frame in which the
-    // page view still has the page that writes to it.
+    if (_paneIds.isEmpty && _sessions.tabs.isNotEmpty) {
+      final fallback = _sessions.current ?? _sessions.tabs.first;
+      _paneIds.add(fallback.id);
+      _paneFlex[fallback.id] = 1.0;
+    } else if (_split && _paneIds.isNotEmpty) {
+      final cur = _sessions.current;
+      if (cur == null || !_paneIds.contains(cur.id)) {
+        _activateTabById(_paneIds.first);
+      }
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => session.dispose());
   }
 }
@@ -381,31 +706,825 @@ extension _Sessions on _FileTabPageState {
 /// What the bar listens to while no browser is open.
 final _noActions = ValueNotifier<List<BarAction>>(const []);
 
-/// What acts on the list of places rather than on one browser in it.
 extension _Actions on _FileTabPageState {
   BarAction get _searchAction => BarAction(
     icon: Icons.search,
     label: libL10n.search,
     onTap: _search.start,
   );
-
 }
 
-/// Whether a file browser can be opened on [spi] at all.
-///
-/// One question, asked in one place: [canTransferTo] is the same call, so the
-/// list of servers you can browse and the list you can send a file to cannot
-/// drift apart.
-///
-/// Depends on what the agent grants, which is why it needs a [ref]: a monitor
-/// server serves files only where its operator switched the endpoint on, and
-/// that answer arrives on `/capabilities` rather than from the credential.
 bool _canBrowse(WidgetRef ref, Spi spi) => canTransferTo(ref, spi);
 
-/// The first tab: pick somewhere to browse.
+/// Header for one visible pane in the wide multi-pane workspace.
 ///
-/// This device is first because it is always reachable, and because it is
-/// where downloads land.
+/// Exact [CustomAppBar.appBarHeight] + 1px bottom [Hairline] so the top rule
+/// runs continuously from the left rail across all open panes, while preserving
+/// every backend action published through [FileSession.actions].
+final class _FilePaneHeader extends ConsumerWidget {
+  const _FilePaneHeader({
+    required this.tab,
+    required this.slot,
+    required this.isActive,
+    required this.showActiveRule,
+    required this.canSplit,
+    required this.canClosePane,
+    required this.onTapHeader,
+    required this.onSplitDuplicate,
+    required this.onSplitLocal,
+    required this.onSplitServer,
+    required this.onClosePane,
+  });
+
+  final SessionTab<FileSession> tab;
+  final int? slot;
+  final bool isActive;
+  final bool showActiveRule;
+  final bool canSplit;
+  final bool canClosePane;
+  final VoidCallback onTapHeader;
+  final VoidCallback onSplitDuplicate;
+  final VoidCallback onSplitLocal;
+  final void Function(Spi spi) onSplitServer;
+  final VoidCallback onClosePane;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final hairline = Hairline.color(context);
+    final servers = ref.watch(serversProvider);
+    final browsable = [
+      for (final id in servers.serverOrder)
+        if (servers.servers[id] case final spi? when _canBrowse(ref, spi)) spi,
+    ];
+
+    final leadingMark = SideRowMark(
+      selected: isActive,
+      size: 22,
+      child: switch (tab.data) {
+        LocalFileSession() => const Icon(Icons.smartphone, size: 13),
+        ServerFileSession(:final spi) =>
+          distIcon(spi.id, size: 14) ?? SideInitialMark(label: spi.name),
+      },
+    );
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTapHeader,
+      child: SafeArea(
+        bottom: false,
+        child: WindowControlsInset(
+          child: Stack(
+            children: [
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    height: CustomAppBar.appBarHeight,
+                    child: LayoutBuilder(
+                      builder: (context, cons) {
+                        final maxInline = cons.maxWidth >= 440
+                            ? 99
+                            : cons.maxWidth >= 300
+                            ? 2
+                            : 0;
+                        return Padding(
+                          padding: const EdgeInsetsDirectional.fromSTEB(
+                            11,
+                            0,
+                            6,
+                            0,
+                          ),
+                          child: Row(
+                            children: [
+                              if (slot case final s?) ...[
+                                _SlotPill(slot: s, active: isActive),
+                                const SizedBox(width: 6),
+                              ],
+                              leadingMark,
+                              const SizedBox(width: 7),
+                              Expanded(
+                                child: Text(
+                                  tab.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: isActive
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                              ListenBuilder(
+                                listenable: tab.data.actions,
+                                builder: () => _buildActionsRow(
+                                  context,
+                                  tab.data.actions.value,
+                                  maxInline: maxInline,
+                                ),
+                              ),
+                              if (canSplit)
+                                ContextMenuButton(
+                                  tooltip: l10n.workspaceSplitRight,
+                                  actions: () => [
+                                    ContextMenuAction(
+                                      icon: Icons.vertical_split_outlined,
+                                      text:
+                                          '${l10n.workspaceNewPane} · ${tab.name}',
+                                      note: tab.data.currentPath,
+                                      onTap: onSplitDuplicate,
+                                    ),
+                                    ContextMenuAction(
+                                      icon: Icons.smartphone,
+                                      text: libL10n.device,
+                                      onTap: onSplitLocal,
+                                    ),
+                                    for (final spi in browsable)
+                                      ContextMenuAction(
+                                        icon: Icons.dns_outlined,
+                                        text: spi.name,
+                                        onTap: () => onSplitServer(spi),
+                                      ),
+                                  ],
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(6),
+                                    child: Icon(
+                                      Icons.vertical_split_outlined,
+                                      size: 17,
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              if (canClosePane)
+                                Btn.icon(
+                                  text: l10n.workspaceClosePane,
+                                  icon: const Icon(Icons.close, size: 17),
+                                  onTap: onClosePane,
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  Divider(
+                    height: Hairline.thickness,
+                    thickness: Hairline.thickness,
+                    color: hairline,
+                  ),
+                ],
+              ),
+              if (showActiveRule && isActive)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: 2,
+                  child: ColoredBox(color: scheme.primary),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActionsRow(
+    BuildContext context,
+    List<BarAction> actions, {
+    required int maxInline,
+  }) {
+    if (actions.length <= maxInline) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [for (final action in actions) action.button()],
+      );
+    }
+
+    final inline = actions.take(maxInline);
+    final overflow = actions.skip(maxInline);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final action in inline) action.button(),
+        ContextMenuButton(
+          tooltip: libL10n.more,
+          actions: () => [
+            for (final action in overflow) ?action.menuItem(context),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.all(6),
+            child: Icon(
+              Icons.more_horiz,
+              size: 18,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Zero-gap 1px vertical seam between split panes with an 11px drag hit area.
+final class _PaneSplitHandle extends StatefulWidget {
+  const _PaneSplitHandle({required this.onDragDelta});
+
+  final ValueChanged<double> onDragDelta;
+
+  @override
+  State<_PaneSplitHandle> createState() => _PaneSplitHandleState();
+}
+
+class _PaneSplitHandleState extends State<_PaneSplitHandle> {
+  var _hovered = false;
+  var _dragging = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = _hovered || _dragging;
+    final color = active
+        ? Theme.of(context).colorScheme.primary
+        : Hairline.color(context);
+    return SizedBox(
+      width: Hairline.thickness,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(child: ColoredBox(color: color)),
+          Positioned(
+            left: -5,
+            right: -5,
+            top: 0,
+            bottom: 0,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.resizeColumn,
+              onEnter: (_) => setState(() => _hovered = true),
+              onExit: (_) => setState(() => _hovered = false),
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onHorizontalDragStart: (_) => setState(() => _dragging = true),
+                onHorizontalDragUpdate: (d) => widget.onDragDelta(d.delta.dx),
+                onHorizontalDragEnd: (_) => setState(() => _dragging = false),
+                onHorizontalDragCancel: () => setState(() => _dragging = false),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Compact live transfer status bar at the foot of the wide workspace.
+///
+/// Hidden when no transfers are queued so it costs zero vertical space at rest.
+final class _TransferFooterBar extends ConsumerWidget {
+  const _TransferFooterBar();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final transfers = ref.watch(fileTransferProvider).transfers;
+    if (transfers.isEmpty) return const SizedBox.shrink();
+
+    final scheme = Theme.of(context).colorScheme;
+    final hairline = Hairline.color(context);
+    final active = [
+      for (final t in transfers)
+        if (t.status != FileTransferStage.finished && t.error == null) t,
+    ];
+    final hasActive = active.isNotEmpty;
+    final hasError = transfers.any((t) => t.error != null);
+    final dotColor = hasActive
+        ? scheme.primary
+        : hasError
+        ? scheme.error
+        : Colors.green;
+    final avgProgress = hasActive
+        ? active.fold<double>(
+                0,
+                (sum, t) => sum + ((t.progress ?? 0) / 100.0),
+              ) /
+              active.length
+        : 1.0;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Divider(
+          height: Hairline.thickness,
+          thickness: Hairline.thickness,
+          color: hairline,
+        ),
+        Material(
+          color: scheme.surfaceContainerLow,
+          child: InkWell(
+            onTap: () => showTransfers(context),
+            child: SizedBox(
+              height: 32,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: dotColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        hasActive
+                            ? '${libL10n.mission} · ${active.length}/${transfers.length}'
+                            : '${libL10n.mission} · ${transfers.length}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: UIs.text12Grey.copyWith(
+                          fontWeight: FontWeight.w500,
+                          color: hasError && !hasActive
+                              ? scheme.error
+                              : scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    if (hasActive) ...[
+                      const SizedBox(width: 10),
+                      SizedBox(
+                        width: 96,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(99),
+                          child: LinearProgressIndicator(
+                            value: avgProgress.clamp(0.0, 1.0),
+                            minHeight: 4,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const Spacer(),
+                    Icon(
+                      Icons.open_in_new,
+                      size: 14,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Scheme A left sidebar matching the Terminal and Snippet tabs: compact
+/// `SearchPill` bar + 1px hairline, `Browsing` open-pane list with slot badges,
+/// horizontal `TagOptionChip` strip, and `StatusSideTile` server list with
+/// privacy-preserving hover address and 1-click split button.
+final class _FileSideRail extends ConsumerWidget {
+  const _FileSideRail({
+    required this.sessions,
+    required this.visiblePaneIds,
+    required this.search,
+    required this.tag,
+    required this.canSplitMore,
+    required this.onLocal,
+    required this.onServer,
+    required this.onFocusTab,
+    required this.onShowInNewPane,
+    required this.onClose,
+  });
+
+  final SessionTabsController<FileSession> sessions;
+  final List<String> visiblePaneIds;
+  final InlineSearchController search;
+  final ValueNotifier<String> tag;
+  final bool canSplitMore;
+  final void Function(bool newPane) onLocal;
+  final void Function(Spi spi, bool newPane) onServer;
+  final void Function(int index) onFocusTab;
+  final void Function(int index) onShowInNewPane;
+  final void Function(int index) onClose;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(serversProvider);
+    final tagRegistry = ref.watch(tagRegistryProvider(TagScope.server));
+    final browsable = [
+      for (final id in state.serverOrder)
+        if (state.servers[id] case final spi? when _canBrowse(ref, spi)) spi,
+    ];
+
+    return ListenBuilder(
+      listenable: Listenable.merge([sessions, search, tag]),
+      builder: () {
+        final needle = search.needle;
+        final activeTag = tagRegistry.resolveFilter(tag.value);
+
+        final tagCounts = <String, int>{};
+        var ungroupedCount = 0;
+        for (final spi in browsable) {
+          final itemTags = spi.tags;
+          if (itemTags == null || itemTags.isEmpty) {
+            ungroupedCount++;
+          } else {
+            for (final t in itemTags.toSet()) {
+              tagCounts[t] = (tagCounts[t] ?? 0) + 1;
+            }
+          }
+        }
+        final visibleTags = <String>[
+          ...tagRegistry.enabledNames,
+          for (final t in tagCounts.keys)
+            if (tagRegistry.isEnabled(t) &&
+                !tagRegistry.enabledNames.contains(t))
+              t,
+          if (!isAllTagFilter(activeTag) &&
+              !isUngroupedTagFilter(activeTag) &&
+              !tagRegistry.enabledNames.contains(activeTag) &&
+              !tagCounts.containsKey(activeTag))
+            activeTag,
+        ];
+        final showUngrouped =
+            tagRegistry.hasUngroupedFilter &&
+            (isUngroupedTagFilter(activeTag) ||
+                (ungroupedCount > 0 &&
+                    (visibleTags.isNotEmpty ||
+                        ungroupedCount < browsable.length)));
+        final showTagStrip =
+            visibleTags.isNotEmpty ||
+            showUngrouped ||
+            tagRegistry.entries.isNotEmpty;
+
+        final filtered = [
+          for (final spi in browsable)
+            if (matchesTagFilter(activeTag, spi.tags))
+              if (needle.isEmpty ||
+                  spi.name.toLowerCase().contains(needle) ||
+                  spi.displayAddr.toLowerCase().contains(needle))
+                spi,
+        ];
+        final scheme = Theme.of(context).colorScheme;
+        final multiPane = visiblePaneIds.length > 1;
+        final showDevice = needle.isEmpty && isAllTagFilter(activeTag);
+
+        return Scaffold(
+          appBar: CustomAppBar(
+            title: SearchPill(
+              controller: search.text,
+              hint: libL10n.search,
+              compact: true,
+              onChanged: (v) => search.value = v.isEmpty ? null : v,
+            ),
+            actions: [
+              if (!showTagStrip)
+                Btn.icon(
+                  text: l10n.tagManage,
+                  icon: Icon(
+                    Icons.tune_rounded,
+                    size: 17,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  onTap: () => unawaited(
+                    showTagManagerSheet(context, scope: TagScope.server),
+                  ),
+                ),
+              if (canSplitMore)
+                ContextMenuButton(
+                  tooltip: l10n.workspaceSplitRight,
+                  actions: () => [
+                    ContextMenuAction(
+                      icon: Icons.smartphone,
+                      text: libL10n.device,
+                      onTap: () => onLocal(true),
+                    ),
+                    for (final spi in browsable)
+                      ContextMenuAction(
+                        icon: Icons.dns_outlined,
+                        text: spi.name,
+                        onTap: () => onServer(spi, true),
+                      ),
+                  ],
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: Icon(
+                      Icons.vertical_split_outlined,
+                      size: 17,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              const SizedBox(width: 4),
+            ],
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(Hairline.thickness),
+              child: Divider(
+                height: Hairline.thickness,
+                thickness: Hairline.thickness,
+                color: Hairline.color(context),
+              ),
+            ),
+          ),
+          body: ListView(
+            padding: context.padBottom(const EdgeInsets.fromLTRB(8, 8, 8, 16)),
+            children: [
+              if (sessions.tabs.isNotEmpty) ...[
+                GroupTitle(
+                  libL10n.browsing,
+                  right: '${sessions.tabs.length}',
+                  padding: const EdgeInsets.fromLTRB(8, 2, 8, 6),
+                ),
+                for (var i = 0; i < sessions.tabs.length; i++)
+                  _buildOpenSessionTile(
+                    context,
+                    tab: sessions.tabs[i],
+                    sessionIndex: i + 1,
+                    multiPane: multiPane,
+                  ),
+              ],
+              if (showDevice) ...[
+                GroupTitle(
+                  libL10n.device,
+                  padding: EdgeInsets.fromLTRB(
+                    8,
+                    sessions.tabs.isEmpty ? 2 : 12,
+                    8,
+                    6,
+                  ),
+                ),
+                StatusSideTile(
+                  title: libL10n.device,
+                  leadingWidth: 24,
+                  leading: const SideRowMark(
+                    child: Icon(Icons.smartphone, size: 14),
+                  ),
+                  trailingAction: canSplitMore
+                      ? SideHoverButton(
+                          icon: Icons.vertical_split_outlined,
+                          tooltip: l10n.workspaceSplitRight,
+                          onTap: () => onLocal(true),
+                        )
+                      : null,
+                  showTrailingActionOnHover: true,
+                  outerPadding: const EdgeInsets.only(bottom: 2),
+                  contentPadding: const EdgeInsetsDirectional.fromSTEB(
+                    9,
+                    7,
+                    6,
+                    7,
+                  ),
+                  useSidebarTheme: true,
+                  onTap: () => onLocal(false),
+                  onMenu: (pos) => showContextMenu(
+                    context,
+                    [
+                      ContextMenuAction(
+                        icon: Icons.folder_open_outlined,
+                        text: l10n.workspaceIntoFocused,
+                        onTap: () => onLocal(false),
+                      ),
+                      if (canSplitMore)
+                        ContextMenuAction(
+                          icon: Icons.vertical_split_outlined,
+                          text: l10n.workspaceNewPane,
+                          onTap: () => onLocal(true),
+                        ),
+                    ],
+                    title: pos == null ? libL10n.device : null,
+                    at: pos,
+                  ),
+                ),
+              ],
+              GroupTitle(
+                libL10n.servers,
+                right: '${filtered.length}',
+                padding: EdgeInsets.fromLTRB(
+                  8,
+                  (sessions.tabs.isEmpty && !showDevice) ? 2 : 12,
+                  8,
+                  6,
+                ),
+              ),
+              if (showTagStrip)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      spacing: 6,
+                      children: [
+                        TagOptionChip(
+                          label: libL10n.all,
+                          showHashPrefix: false,
+                          compact: true,
+                          selected: isAllTagFilter(activeTag),
+                          onTap: () => tag.value = TagSwitcher.kDefaultTag,
+                        ),
+                        for (final t in visibleTags)
+                          TagOptionChip(
+                            label: t,
+                            showHashPrefix: false,
+                            compact: true,
+                            selected: t == activeTag,
+                            onTap: () => tag.value = t,
+                          ),
+                        if (showUngrouped)
+                          TagOptionChip(
+                            label: l10n.ungrouped,
+                            leadingIcon: Icons.label_off_outlined,
+                            showHashPrefix: false,
+                            compact: true,
+                            selected: isUngroupedTagFilter(activeTag),
+                            onTap: () => tag.value = kUngroupedTag,
+                          ),
+                        Btn.icon(
+                          text: l10n.tagManage,
+                          icon: Icon(
+                            Icons.tune_rounded,
+                            size: 15,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          onTap: () => unawaited(
+                            showTagManagerSheet(
+                              context,
+                              scope: TagScope.server,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              if (filtered.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: EmptyPane(
+                    icon: needle.isEmpty ? Icons.dns_outlined : Icons.search_off,
+                    label: needle.isEmpty ? null : needle,
+                  ),
+                )
+              else
+                for (final spi in filtered) _buildServerRow(context, spi),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildOpenSessionTile(
+    BuildContext context, {
+    required SessionTab<FileSession> tab,
+    required int sessionIndex,
+    required bool multiPane,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final selected = sessions.index == sessionIndex;
+    final slotIdx = visiblePaneIds.indexOf(tab.id);
+    final isVisible = slotIdx >= 0;
+
+    final mark = switch (tab.data) {
+      LocalFileSession() => const Icon(Icons.smartphone, size: 14),
+      ServerFileSession(:final spi) =>
+        distIcon(spi.id, size: 15) ?? SideInitialMark(label: spi.name),
+    };
+    final ok = scheme.brightness == Brightness.dark
+        ? const Color(0xFF34D399)
+        : const Color(0xFF15803D);
+
+    return ValBuilder(
+      listenable: tab.data.pathNotifier,
+      builder: (path) => StatusSideTile(
+        key: ValueKey('open-${tab.id}'),
+        title: tab.name,
+        subtitle: path,
+        monoSubtitle: true,
+        leadingWidth: 24,
+        leading: SideRowMark(
+          selected: selected,
+          badge: SideMarkDot(color: ok, ringed: false),
+          child: mark,
+        ),
+        inlineBadge: multiPane && isVisible
+            ? _SlotPill(slot: slotIdx + 1, active: selected)
+            : null,
+        trailingAction: SideHoverButton(
+          icon: Icons.close,
+          tooltip: libL10n.close,
+          destructive: true,
+          onTap: () => onClose(sessionIndex),
+        ),
+        showTrailingActionOnHover: true,
+        showTrailingActionWhenSelected: true,
+        liveBarColor: selected ? scheme.primary : null,
+        outerPadding: const EdgeInsets.only(bottom: 2),
+        contentPadding: const EdgeInsetsDirectional.fromSTEB(9, 7, 6, 7),
+        useSidebarTheme: true,
+        selected: selected,
+        onTap: () => onFocusTab(sessionIndex),
+        onMenu: (pos) => showContextMenu(
+          context,
+          [
+            if (!isVisible && canSplitMore)
+              ContextMenuAction(
+                icon: Icons.vertical_split_outlined,
+                text: l10n.workspaceNewPane,
+                onTap: () => onShowInNewPane(sessionIndex),
+              ),
+            ContextMenuAction(
+              icon: Icons.close,
+              text: libL10n.close,
+              destructive: true,
+              onTap: () => onClose(sessionIndex),
+            ),
+          ],
+          title: pos == null ? tab.name : null,
+          at: pos,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildServerRow(BuildContext context, Spi spi) {
+    return StatusSideTile(
+      key: ValueKey('srv-${spi.id}'),
+      title: spi.name,
+      subtitle: spi.displayAddr,
+      monoSubtitle: true,
+      revealSubtitleOnHover: !spi.local,
+      leadingWidth: 24,
+      leading: SideRowMark(
+        child: distIcon(spi.id, size: 15) ?? SideInitialMark(label: spi.name),
+      ),
+      trailingAction: canSplitMore
+          ? SideHoverButton(
+              icon: Icons.vertical_split_outlined,
+              tooltip: l10n.workspaceSplitRight,
+              onTap: () => onServer(spi, true),
+            )
+          : null,
+      showTrailingActionOnHover: true,
+      outerPadding: const EdgeInsets.only(bottom: 2),
+      contentPadding: const EdgeInsetsDirectional.fromSTEB(9, 7, 6, 7),
+      useSidebarTheme: true,
+      onTap: () => onServer(spi, false),
+      onMenu: (pos) => showContextMenu(
+        context,
+        [
+          ContextMenuAction(
+            icon: Icons.folder_open_outlined,
+            text: l10n.workspaceIntoFocused,
+            onTap: () => onServer(spi, false),
+          ),
+          if (canSplitMore)
+            ContextMenuAction(
+              icon: Icons.vertical_split_outlined,
+              text: l10n.workspaceNewPane,
+              onTap: () => onServer(spi, true),
+            ),
+        ],
+        title: pos == null ? spi.name : null,
+        at: pos,
+      ),
+    );
+  }
+}
+
+final class _SlotPill extends StatelessWidget {
+  const _SlotPill({required this.slot, required this.active});
+
+  final int slot;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: active ? scheme.primaryContainer : scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        '#$slot',
+        maxLines: 1,
+        softWrap: false,
+        style: TextStyle(
+          fontFamily: 'monospace',
+          fontSize: 9.5,
+          fontWeight: FontWeight.w700,
+          color: active ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
+/// The first tab on narrow viewports: pick somewhere to browse.
 class _PickPage extends ConsumerWidget {
   const _PickPage({
     required this.search,
@@ -413,9 +1532,7 @@ class _PickPage extends ConsumerWidget {
     required this.onServer,
   });
 
-  /// The bar's search, shared with the rail beside this picker.
   final InlineSearchController search;
-
   final VoidCallback onLocal;
   final void Function(Spi spi) onServer;
 
@@ -443,9 +1560,6 @@ class _PickPage extends ConsumerWidget {
         return MasonryList(
           columnWidth: _kColumnWidth,
           children: [
-            // Dropped while a search is on: it is a card with a fixed name,
-            // and leaving it under a query that does not match it makes it
-            // read as a result.
             if (needle.isEmpty)
               CardTile(
                 icon: Icons.smartphone,
@@ -456,9 +1570,6 @@ class _PickPage extends ConsumerWidget {
             for (final spi in found)
               CardTile(
                 key: ValueKey(spi.id),
-                // No generic icon behind the mark: `distIcon` answers null
-                // when marks are off, and the same icon on every server row
-                // would tell them apart from nothing.
                 leading: distIcon(spi.id, size: 24),
                 title: spi.name,
                 subtitle: spi.displayAddr,
@@ -471,12 +1582,8 @@ class _PickPage extends ConsumerWidget {
   }
 }
 
-/// Wide enough for a name and the chevron beside it, and narrow enough that a
-/// desktop window gets more than one column.
 const _kColumnWidth = 300.0;
 
-/// The same two things as [_PickPage], in a column too narrow for cards: the
-/// browsers that are open, and the places another could be opened on.
 extension on SessionTabsController<FileSession> {
   String? _serverIdAt(int index) =>
       switch (tabs.elementAtOrNull(index - 1)?.data) {
@@ -484,101 +1591,8 @@ extension on SessionTabsController<FileSession> {
         _ => null,
       };
 
-  /// The server's mark before a browser's name in the strip's sheet, where it
-  /// has one.
   Widget? markOf(int index) => switch (_serverIdAt(index)) {
     final id? => distIcon(id, size: kSideMarkSize),
     null => null,
   };
-
-  /// The browser at [index] as a row of the rail — see [railRow].
-  RailRow railOf(int index) => railRow(
-    serverId: _serverIdAt(index),
-    live: true,
-    selected: index == this.index,
-  );
 }
-
-class _SideBar extends ConsumerWidget {
-  const _SideBar({
-    required this.sessions,
-    required this.search,
-    required this.actions,
-    required this.onLocal,
-    required this.onServer,
-    required this.onSelect,
-    required this.onClose,
-  });
-
-  final SessionTabsController<FileSession> sessions;
-
-  /// The bar's search, shared with the picker beside this rail.
-  final InlineSearchController search;
-
-  /// What acts on the rail rather than on one session in it.
-  final List<BarAction> actions;
-
-  final VoidCallback onLocal;
-  final void Function(Spi spi) onServer;
-  final void Function(int index) onSelect;
-  final void Function(int index) onClose;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return _buildSessionList(context, ref);
-  }
-
-  Widget _buildSessionList(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(serversProvider);
-
-    return ListenBuilder(
-      listenable: Listenable.merge([sessions, search]),
-      builder: () {
-        // Read inside, or it is the query from whenever this method last ran:
-        // a notification rebuilds the builder, not the widget around it, so a
-        // value captured out here never changes.
-        final needle = search.needle;
-        return SessionSideBar(
-        names: sessions.names,
-        index: sessions.index,
-        onTap: onSelect,
-        onClose: onClose,
-        leadingOf: (i) => sessions.railOf(i).leading,
-        liveOf: (i) => sessions.railOf(i).live,
-        actions: actions,
-        search: search,
-        // Nothing here is running. A browser is a place you are looking at,
-        // and the default heading — written for terminals, where a session can
-        // have a command still going — said otherwise.
-        runningLabel: libL10n.browsing,
-        targets: [
-          // Under a heading of its own, short as the group is. Without one it
-          // ran straight on from the browsers above, and since this device is
-          // now always one of them, the rail read as the same name twice with
-          // nothing between to say that one goes there and the other opens
-          // another.
-          // Dropped while a search is on: it is a row with a fixed name, and
-          // leaving it under a query that does not match it makes it read as a
-          // result.
-          if (needle.isEmpty) ...[
-            SideBarSection(libL10n.open),
-            SideBarTile(title: libL10n.device, onTap: onLocal),
-          ],
-          SideBarSection(libL10n.servers),
-          for (final id in state.serverOrder)
-            if (state.servers[id] case final spi? when _canBrowse(ref, spi))
-              if (needle.isEmpty ||
-                  spi.name.toLowerCase().contains(needle) ||
-                  spi.displayAddr.toLowerCase().contains(needle))
-              ServerSideTile(
-                key: ValueKey(id),
-                spi: spi,
-                onTap: () => onServer(spi),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-

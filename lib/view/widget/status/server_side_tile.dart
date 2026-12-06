@@ -505,3 +505,151 @@ class StatusSideTile extends StatelessWidget {
     );
   }
 }
+
+/// Shared 24x24 rounded square icon container for sidebar tiles (Terminal,
+/// File, Snippet tabs), optionally carrying a ringed status dot in the corner.
+final class SideRowMark extends StatelessWidget {
+  const SideRowMark({
+    super.key,
+    required this.child,
+    this.size = 24,
+    this.selected = false,
+    this.badge,
+    this.ringColor,
+  });
+
+  final Widget child;
+  final double size;
+  final bool selected;
+  final Widget? badge;
+  final Color? ringColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final box = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: selected
+            ? scheme.surfaceContainerHighest
+            : scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(7),
+      ),
+      alignment: Alignment.center,
+      child: IconTheme.merge(
+        data: IconThemeData(
+          color: selected ? scheme.primary : scheme.onSurfaceVariant,
+        ),
+        child: child,
+      ),
+    );
+
+    if (badge == null) return box;
+    final ring = ringColor ?? Theme.of(context).scaffoldBackgroundColor;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          box,
+          PositionedDirectional(
+            end: -2,
+            bottom: -2,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: ring,
+                border: Border.all(color: ring, width: 2),
+              ),
+              child: Padding(padding: const EdgeInsets.all(0.5), child: badge),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Initial-letter fallback inside [SideRowMark] when no distro icon is cached.
+final class SideInitialMark extends StatelessWidget {
+  const SideInitialMark({super.key, required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmed = label.trim();
+    final letter = trimmed.isEmpty
+        ? 'S'
+        : trimmed.characters.first.toUpperCase();
+    return Text(
+      letter,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    );
+  }
+}
+
+/// Compact 24x24 hover action button inside desktop sidebar tiles.
+final class SideHoverButton extends StatelessWidget {
+  const SideHoverButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.iconSize = 14,
+    this.destructive = false,
+    this.primary = false,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final double iconSize;
+  final bool destructive;
+  final bool primary;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: tooltip,
+      child: Hover(
+        builder: (hovered) {
+          final bg = !hovered
+              ? Colors.transparent
+              : destructive
+              ? scheme.errorContainer
+              : primary
+              ? scheme.primaryContainer
+              : scheme.surfaceContainerHighest;
+          final fg = !hovered
+              ? scheme.onSurfaceVariant
+              : destructive
+              ? scheme.error
+              : primary
+              ? scheme.onPrimaryContainer
+              : scheme.onSurface;
+          return Material(
+            color: bg,
+            borderRadius: BorderRadius.circular(6),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: SizedBox(
+                width: 24,
+                height: 24,
+                child: Icon(icon, size: iconSize, color: fg),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

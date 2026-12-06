@@ -211,6 +211,9 @@ class FileTransferStatus {
           ),
         ),
       );
+      if (job.move) {
+        await source.remove(job.from.path, recursive: job.isDir);
+      }
 
       spentTime = watch.elapsed;
     } on CopyCancelled {

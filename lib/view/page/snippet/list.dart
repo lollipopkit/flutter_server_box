@@ -491,25 +491,16 @@ class _SnippetListPageState extends ConsumerState<SnippetListPage>
       subtitle: preview,
       monoSubtitle: snippet.script.trim().isNotEmpty,
       leadingWidth: 24,
-      leading: Container(
-        width: 24,
-        height: 24,
-        decoration: BoxDecoration(
-          color: selected
-              ? scheme.surfaceContainerHighest
-              : scheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(7),
-        ),
-        alignment: Alignment.center,
-        child: Icon(
-          Icons.terminal,
-          size: 14,
-          color: selected ? scheme.primary : scheme.onSurfaceVariant,
-        ),
+      leading: SideRowMark(
+        selected: selected,
+        child: const Icon(Icons.terminal, size: 14),
       ),
       inlineBadge: autoCount > 0 ? _AutoRunPill(count: autoCount) : null,
-      trailingAction: _RunIconButton(
+      trailingAction: SideHoverButton(
+        icon: Icons.play_arrow_rounded,
+        iconSize: 16,
         tooltip: libL10n.run,
+        primary: true,
         onTap: () => unawaited(_runSnippet(snippet)),
       ),
       showTrailingActionOnHover: true,
@@ -649,44 +640,6 @@ final class _AutoRunPill extends StatelessWidget {
   }
 }
 
-final class _RunIconButton extends StatelessWidget {
-  const _RunIconButton({required this.tooltip, required this.onTap});
-
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: tooltip,
-      child: Hover(
-        builder: (hovered) => Material(
-          color: hovered ? scheme.primaryContainer : Colors.transparent,
-          borderRadius: BorderRadius.circular(6),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: SizedBox(
-              width: 24,
-              height: 24,
-              child: Icon(
-                Icons.play_arrow_rounded,
-                size: 16,
-                color: hovered
-                    ? scheme.onPrimaryContainer
-                    : scheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Empty detail state shown beside the snippet rail before a snippet is
-/// opened, keeping the header hairline continuous across both panes.
 final class _SnippetEmptyCanvas extends StatelessWidget {
   const _SnippetEmptyCanvas({required this.onCreate});
 

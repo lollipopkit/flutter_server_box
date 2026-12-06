@@ -622,6 +622,15 @@ Future<void> _download(
     await staging.rename(to.path);
     staging = null;
     mainSendPort.send(const TransferStaging(''));
+    if (job.move) {
+      await openedRemoteFile.close();
+      remoteFile = null;
+      await withSftpOpTimeout(
+        'remove moved source',
+        openedSftp.remove(from.path),
+        _prepareTimeout(job),
+      );
+    }
 
     spentTime = watch.elapsed;
   } catch (e, s) {
@@ -816,6 +825,9 @@ Future<void> _upload(
       rethrow;
     }
     staging = null;
+    if (job.move) {
+      await File(from.path).delete();
+    }
 
     spentTime = watch.elapsed;
   } catch (e, s) {
@@ -908,6 +920,9 @@ Future<void> _copy(FileTransfer job, SendPort mainSendPort) async {
         );
       },
     );
+    if (job.move) {
+      await source.remove(job.from.path, recursive: job.isDir);
+    }
 
     spentTime = watch.elapsed;
   } catch (e, s) {

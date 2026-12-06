@@ -1,16 +1,25 @@
 import 'dart:io';
 
+import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/data/model/file/file_backend.dart';
+import 'package:server_box/data/model/file/file_ref.dart';
+import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
+import 'package:server_box/view/page/file/file_browser.dart';
+import 'package:server_box/view/page/file/file_workspace_scope.dart';
 import 'package:server_box/view/page/file/local.dart';
+import 'package:server_box/view/page/file/send_to.dart';
 import 'package:server_box/view/page/file/tab.dart';
 
 import '../helpers/test_db.dart';
 
-/// What the file tab opens with on a cold start.
+/// What the file tab opens with on a cold start, plus multi-pane workspace
+/// splitting and cross-pane right-click / drag-and-drop operations.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -19,8 +28,6 @@ void main() {
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('server-box-filetab-');
     await openTestDb();
-    // In memory: this tree writes as it builds, and a test has no
-    // business leaving a database behind.
   });
 
   tearDown(() async {
@@ -38,7 +45,13 @@ void main() {
         child: MaterialApp(
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: const Scaffold(body: FileTabPage()),
+          home: Builder(
+            builder: (context) {
+              l10n = AppLocalizations.of(context)!;
+              context.setLibL10n();
+              return const Scaffold(body: FileTabPage());
+            },
+          ),
         ),
       ),
     );
@@ -49,10 +62,348 @@ void main() {
   }
 
   testWidgets('a cold start opens on this device', (tester) async {
-    // The picker would cost a tap to choose the one place that is always
-    // reachable, so the device opens instead.
     await pump(tester);
 
     expect(find.byType(LocalFilePage), findsOneWidget);
   });
+
+  testWidgets('splitting opens a second pane side-by-side and closing restores', (
+    tester,
+  ) async {
+    await pump(tester);
+    expect(find.byType(LocalFilePage), findsOneWidget);
+
+    // Open split menu in the pane header and pick This Device.
+    await tester.tap(find.byIcon(Icons.vertical_split_outlined).last);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.tap(find.text(libL10n.device).last);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(find.byType(LocalFilePage), findsNWidgets(2));
+    // Shown in both the left rail `Browsing` row and the pane header.
+    expect(find.text('#1'), findsNWidgets(2));
+    expect(find.text('#2'), findsNWidgets(2));
+
+    // Close the second pane from its header button.
+    await tester.tap(find.byTooltip(l10n.workspaceClosePane).last);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byType(LocalFilePage), findsOneWidget);
+  });
+
+  testWidgets('cross-pane right-click menu copies/moves and opens folder in new pane', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final backend = _InMemoryBackend({
+      '/a': [
+        const FileEntry(name: 'notes.txt', kind: FileKind.file, size: 12),
+        const FileEntry(name: 'sub', kind: FileKind.dir),
+      ],
+      '/b': [],
+    });
+
+    String? openedFolder;
+    var targetRefreshed = false;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) {
+              l10n = AppLocalizations.of(context)!;
+              context.setLibL10n();
+              return Scaffold(
+                body: Row(
+                  children: [
+                    Expanded(
+                      child: FileWorkspaceScope(
+                        paneId: 'pane-1',
+                        paneLabel: 'Left',
+                        isActive: true,
+                        peers: [
+                          FileWorkspacePeer(
+                            paneId: 'pane-2',
+                            slot: 2,
+                            label: 'Right',
+                            currentPath: '/b',
+                            refOf: LocalFileRef.new,
+                            refresh: () => targetRefreshed = true,
+                          ),
+                        ],
+                        onActivate: () {},
+                        onRegister: (_) {},
+                        onOpenFolderInNewPane: (dir) => openedFolder = dir,
+                        child: FileBrowserPage(
+                          args: FileBrowserArgs(
+                            backend: backend,
+                            root: '/',
+                            initialPath: '/a',
+                            refOf: LocalFileRef.new,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: FileWorkspaceScope(
+                        paneId: 'pane-2',
+                        paneLabel: 'Right',
+                        isActive: false,
+                        peers: const [],
+                        onActivate: () {},
+                        onRegister: (_) {},
+                        child: FileBrowserPage(
+                          args: FileBrowserArgs(
+                            backend: backend,
+                            root: '/',
+                            initialPath: '/b',
+                            refOf: LocalFileRef.new,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    // Right-click folder -> Open in new pane.
+    final subCenter = tester.getCenter(find.text('sub'));
+    await tester.tapAt(subCenter, buttons: kSecondaryMouseButton);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text(l10n.workspaceNewPane), findsOneWidget);
+    await tester.tap(find.text(l10n.workspaceNewPane));
+    await tester.pump();
+    expect(openedFolder, '/a/sub');
+
+    // Right-click file -> Move -> #2 Right (same filesystem atomic rename).
+    final fileCenter = tester.getCenter(find.text('notes.txt'));
+    await tester.tapAt(fileCenter, buttons: kSecondaryMouseButton);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('${libL10n.copy} → #2 Right'), findsOneWidget);
+    expect(find.text('${l10n.move} → #2 Right'), findsOneWidget);
+    await tester.tap(find.text('${l10n.move} → #2 Right'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(backend.renamed, [('/a/notes.txt', '/b/notes.txt')]);
+    expect(targetRefreshed, isTrue);
+
+    addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+  });
+
+  testWidgets('dragging a file drops onto a subfolder and across panes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final backend = _InMemoryBackend({
+      '/a': [
+        const FileEntry(name: 'notes.txt', kind: FileKind.file, size: 12),
+        const FileEntry(name: 'sub', kind: FileKind.dir),
+      ],
+      '/b': [
+        const FileEntry(name: 'dest', kind: FileKind.dir),
+      ],
+    });
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) {
+              l10n = AppLocalizations.of(context)!;
+              context.setLibL10n();
+              return Scaffold(
+                body: Row(
+                  children: [
+                    Expanded(
+                      child: FileWorkspaceScope(
+                        paneId: 'pane-1',
+                        paneLabel: 'Left',
+                        isActive: true,
+                        peers: const [],
+                        onActivate: () {},
+                        onRegister: (_) {},
+                        child: FileBrowserPage(
+                          args: FileBrowserArgs(
+                            backend: backend,
+                            root: '/',
+                            initialPath: '/a',
+                            refOf: LocalFileRef.new,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: FileWorkspaceScope(
+                        paneId: 'pane-2',
+                        paneLabel: 'Right',
+                        isActive: false,
+                        peers: const [],
+                        onActivate: () {},
+                        onRegister: (_) {},
+                        child: FileBrowserPage(
+                          args: FileBrowserArgs(
+                            backend: backend,
+                            root: '/',
+                            initialPath: '/b',
+                            refOf: LocalFileRef.new,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    // Drag `notes.txt` onto `sub` in the same pane (defaults to Move).
+    final from = tester.getCenter(find.text('notes.txt'));
+    final intoSub = tester.getCenter(find.text('sub'));
+    final g1 = await tester.startGesture(from, kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 150));
+    await g1.moveTo(intoSub);
+    await tester.pump(const Duration(milliseconds: 50));
+    await g1.up();
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(backend.renamed, [('/a/notes.txt', '/a/sub/notes.txt')]);
+
+    // Drag `notes.txt` across panes onto `dest` in pane-2 (defaults to Copy -> queues FileTransfer).
+    final intoRight = tester.getCenter(find.text('dest'));
+    final g2 = await tester.startGesture(from, kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 150));
+    await g2.moveTo(intoRight);
+    await tester.pump(const Duration(milliseconds: 50));
+    await g2.up();
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    final transfers = container.read(fileTransferProvider).transfers;
+    expect(transfers, hasLength(1));
+    expect(transfers.first.job.from.path, '/a/notes.txt');
+    expect(transfers.first.job.to.path, '/b/dest/notes.txt');
+
+    // Drain `announceQueued`'s 500ms timer before teardown.
+    await tester.pump(const Duration(seconds: 1));
+    addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+  });
+
+  test('canTransferEntry allows cross-host identical paths and blocks self/descendant', () {
+    expect(
+      canTransferEntry(
+        const LocalFileRef('/a/sub'),
+        const LocalFileRef('/a/sub'),
+        isDir: true,
+      ),
+      isFalse,
+    );
+    expect(
+      canTransferEntry(
+        const LocalFileRef('/a/sub'),
+        const LocalFileRef('/a/sub/nested/sub'),
+        isDir: true,
+      ),
+      isFalse,
+    );
+    expect(
+      canTransferEntry(
+        const LocalFileRef('/a/notes.txt'),
+        const LocalFileRef('/b/notes.txt'),
+        isDir: false,
+      ),
+      isTrue,
+    );
+  });
+}
+
+final class _InMemoryBackend implements FileBackend {
+  _InMemoryBackend(this.tree);
+
+  final Map<String, List<FileEntry>> tree;
+  final renamed = <(String, String)>[];
+
+  @override
+  FileBackendTraits get traits => const FileBackendTraits();
+
+  @override
+  Future<List<FileEntry>> list(String path) async => tree[path] ?? const [];
+
+  @override
+  Future<void> rename(String from, String to) async => renamed.add((from, to));
+
+  @override
+  Future<void> chmod(String path, int mode) async {}
+
+  @override
+  Future<void> close() async {}
+
+  @override
+  Future<void> mkdir(String path) async {}
+
+  @override
+  Future<List<String>> reachableRoots() async => const [];
+
+  @override
+  Stream<List<int>> read(String path, {int offset = 0}) => const Stream.empty();
+
+  @override
+  Future<void> remove(String path, {bool recursive = false}) async {}
+
+  @override
+  Future<String> resolvePath(String path) async => path;
+
+  @override
+  Future<FileEntry?> stat(String path, {bool followLinks = false}) async =>
+      null;
+
+  @override
+  FileBackend withoutEscalation() => this;
+
+  @override
+  Future<void> write(
+    String path,
+    Stream<List<int>> Function() open, {
+    int? size,
+    void Function(String staging)? onStaging,
+    void Function(FileEntry entry)? onWrittenEntry,
+  }) async {}
 }

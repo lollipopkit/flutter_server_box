@@ -5,6 +5,7 @@ import 'package:cross_file/cross_file.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_lib/theme.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
@@ -20,6 +21,7 @@ import 'package:server_box/data/model/file/file_issue.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/view/page/file/file_workspace_scope.dart';
 import 'package:server_box/view/page/file/send_to.dart';
 import 'package:server_box/view/page/file/transfer_announce.dart';
 import 'package:server_box/view/widget/delayed_loading.dart';
@@ -240,6 +242,40 @@ class _FileBrowserPageState extends ConsumerState<FileBrowserPage>
 
   final _listFocus = FocusNode(debugLabel: 'file browser');
 
+  /// The workspace pane this browser last registered its live hooks with.
+  FileWorkspaceScope? _workspaceScope;
+
+  void _registerWithWorkspace() {
+    final next = FileWorkspaceScope.readOf(context);
+    if (_workspaceScope != null && _workspaceScope!.paneId != next?.paneId) {
+      _workspaceScope!.onRegister(null);
+    }
+    _workspaceScope = next;
+    next?.onRegister(
+      FileWorkspacePaneRegistration(
+        refOf: widget.args.refOf,
+        refresh: () {
+          if (mounted) unawaited(refresh());
+        },
+        pathOf: () => _path.path,
+      ),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _registerWithWorkspace();
+  }
+
+  @override
+  void didUpdateWidget(covariant FileBrowserPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.args.refOf != widget.args.refOf) {
+      _registerWithWorkspace();
+    }
+  }
+
   /// Whether anything *still in the listing* is selected.
   ///
   /// Not `_selected.isNotEmpty`. That set holds names, and a name outlives the
@@ -265,6 +301,8 @@ class _FileBrowserPageState extends ConsumerState<FileBrowserPage>
 
   @override
   void dispose() {
+    _workspaceScope?.onRegister(null);
+    _workspaceScope = null;
     _sort.dispose();
     _search.dispose();
     _pathFocus.removeListener(_onPathFocusChange);
@@ -556,7 +594,10 @@ class _FileBrowserPageState extends ConsumerState<FileBrowserPage>
               // that a pointer went down, and a tap recogniser here would
               // compete in the arena with the row's own — losing it, and with
               // it the focus that makes the arrow keys work.
-              onPointerDown: (_) => _listFocus.requestFocus(),
+              onPointerDown: (_) {
+                _listFocus.requestFocus();
+                FileWorkspaceScope.readOf(context)?.onActivate();
+              },
               child: _wrapDropTarget(
             (isMobile
                     ? RefreshIndicator(onRefresh: refresh, child: _buildList())

@@ -1,14 +1,18 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/file/transfer.dart';
+import 'package:server_box/data/model/file/browse_path.dart';
+import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/view/page/file/args.dart';
+import 'package:server_box/view/page/file/file_workspace_scope.dart';
 import 'package:server_box/view/page/file/transfer_announce.dart';
 import 'package:server_box/view/page/routes.dart';
 import 'package:server_box/view/widget/server_picker.dart';
@@ -64,6 +68,18 @@ FileRef _destinationOf(WidgetRef ref, _Destination chosen, FileRef source) =>
         serverFileRef(ref, spi, chosen.dir).child(source.name),
     };
 
+/// Pure validation of whether [source] can be copied or moved to [destination]
+/// without clobbering itself or nesting a directory inside its own descendant.
+bool canTransferEntry(
+  FileRef source,
+  FileRef destination, {
+  required bool isDir,
+}) {
+  if (destination == source) return false;
+  if (isDir && _isInside(destination, source)) return false;
+  return true;
+}
+
 /// Refuses, with a toast, what would destroy or nest [source].
 bool _canSend(FileRef source, FileRef destination, {required bool isDir}) {
   // Copying a file onto itself truncates it to nothing: the write opens the
@@ -73,11 +89,98 @@ bool _canSend(FileRef source, FileRef destination, {required bool isDir}) {
   // `planCopy` walks before it copies, so this does not run away — it just
   // leaves a nested duplicate of everything under a folder the user was
   // putting something *into*, which nobody means to ask for.
-  if (destination == source || (isDir && _isInside(destination, source))) {
+  if (!canTransferEntry(source, destination, isDir: isDir)) {
     Toast.error(libL10n.fail);
     return false;
   }
   return true;
+}
+
+/// Whether [a] and [b] live on the same underlying filesystem (local device or
+/// the same server ID over the same transport).
+bool sameFileSystem(FileRef a, FileRef b) => switch ((a, b)) {
+  (LocalFileRef(), LocalFileRef()) => true,
+  (SshFileRef(spi: final x), SshFileRef(spi: final y)) => x.id == y.id,
+  (MonitorFileRef(spi: final x), MonitorFileRef(spi: final y)) => x.id == y.id,
+  _ => false,
+};
+
+/// Whether [error] is a cross-device rename error (POSIX EXDEV = 18,
+/// Windows ERROR_NOT_SAME_DEVICE = 17), where copy-then-delete is the right
+/// fallback. All other rename errors (existing target, permission denied,
+/// cancelled sudo, network failure) must surface rather than silently
+/// downloading, overwriting, and deleting.
+bool _isCrossDeviceError(Object error) {
+  if (error is! FileSystemException) return false;
+  final code = error.osError?.errorCode;
+  return code == 18 || code == 17;
+}
+
+/// Copies or moves [entries] from [sourceBackend]/[sourceRefOf] into
+/// [targetDir] on [targetRefOf].
+///
+/// For same-filesystem moves, attempts an atomic [FileBackend.rename] first
+/// and falls back to a native [FileTransfer] move only on cross-device link
+/// errors. Cross-host moves run natively inside [FileTransfer] so source
+/// deletion does not depend on the originating pane staying mounted.
+Future<void> transferEntriesToDirectory(
+  BuildContext context,
+  WidgetRef ref, {
+  required List<FileDragEntry> entries,
+  required FileRef Function(String path) sourceRefOf,
+  required FileBackend sourceBackend,
+  required VoidCallback refreshSource,
+  required FileRef Function(String path) targetRefOf,
+  required String targetDir,
+  required VoidCallback refreshTarget,
+  required bool move,
+  bool samePane = false,
+}) async {
+  if (entries.isEmpty) return;
+
+  final queue = ref.read(fileTransferProvider.notifier);
+  final queuedIds = <int>[];
+  var renamedAny = false;
+
+  for (final entry in entries) {
+    final source = sourceRefOf(entry.fullPath);
+    final destPath = BrowsePath.join(targetDir, entry.name);
+    final destination = targetRefOf(destPath);
+    if (!_canSend(source, destination, isDir: entry.isDir)) continue;
+
+    if (move && sameFileSystem(source, destination)) {
+      try {
+        await sourceBackend.rename(entry.fullPath, destPath);
+        renamedAny = true;
+        continue;
+      } catch (e) {
+        if (!_isCrossDeviceError(e)) {
+          Toast.error(libL10n.fail, body: '$e');
+          continue;
+        }
+      }
+    }
+
+    queuedIds.add(
+      queue.add(
+        FileTransfer(
+          from: source,
+          to: destination,
+          isDir: entry.isDir,
+          move: move,
+        ),
+      ),
+    );
+  }
+
+  if (renamedAny) {
+    refreshSource();
+    if (!samePane) refreshTarget();
+    if (queuedIds.isEmpty) Toast.success(libL10n.success);
+  }
+  if (queuedIds.isNotEmpty && context.mounted) {
+    await announceQueued(context, ref, queuedIds);
+  }
 }
 
 /// Whether [inner] names somewhere at or under [outer], on the same filesystem.
@@ -86,13 +189,7 @@ bool _canSend(FileRef source, FileRef destination, {required bool isDir}) {
 /// compare: `/etc` on this device and `/etc` on a server are two directories
 /// that happen to be spelled the same.
 bool _isInside(FileRef inner, FileRef outer) {
-  final sameFilesystem = switch ((inner, outer)) {
-    (LocalFileRef(), LocalFileRef()) => true,
-    (SshFileRef(spi: final a), SshFileRef(spi: final b)) => a.id == b.id,
-    (MonitorFileRef(spi: final a), MonitorFileRef(spi: final b)) => a.id == b.id,
-    _ => false,
-  };
-  if (!sameFilesystem) return false;
+  if (!sameFileSystem(inner, outer)) return false;
 
   String normalize(String path) {
     final slashed = path.replaceAll(r'\', '/');

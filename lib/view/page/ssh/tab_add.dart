@@ -363,7 +363,7 @@ class _LaunchpadState extends ConsumerState<_Launchpad> {
       children: [
         if (LocalShellBackend.isSupported)
           ListTile(
-            leading: const _RowMark(
+            leading: const SideRowMark(
               size: 26,
               child: Icon(Icons.terminal, size: 15),
             ),
@@ -389,7 +389,7 @@ class _LaunchpadState extends ConsumerState<_Launchpad> {
               onRemove: () => widget.onRootfsRemove(profile),
             ),
           ListTile(
-            leading: _RowMark(
+            leading: SideRowMark(
               size: 26,
               child: Icon(
                 Rootfs.profiles.isEmpty ? Icons.add : Icons.tune,
@@ -435,7 +435,7 @@ class _LaunchpadState extends ConsumerState<_Launchpad> {
             key: ValueKey(profile.id),
             leading:
                 linuxDistIcon(profile.distro, size: 16) ??
-                _InitialMark(label: profile.label),
+                SideInitialMark(label: profile.label),
             title: profile.label,
             subtitle: _describeRootfs(profile),
             badge: Rootfs.isOutdated(profile)
@@ -469,7 +469,7 @@ class _LaunchpadState extends ConsumerState<_Launchpad> {
           _QuickLaunchCard(
             key: ValueKey(spi.id),
             leading:
-                distIcon(spi.id, size: 16) ?? _InitialMark(label: spi.name),
+                distIcon(spi.id, size: 16) ?? SideInitialMark(label: spi.name),
             title: spi.name,
             subtitle: _shortServerAddr(spi),
             revealSubtitleOnHover: !spi.local,
@@ -697,7 +697,7 @@ class _SideBarState extends ConsumerState<_SideBar> {
                     key: ValueKey('rf-${profile.id}'),
                     leading:
                         linuxDistIcon(profile.distro, size: 15) ??
-                        _InitialMark(label: profile.label),
+                        SideInitialMark(label: profile.label),
                     title: profile.label,
                     subtitle: _describeRootfs(profile),
                     inlineBadge: Rootfs.isOutdated(profile)
@@ -765,7 +765,7 @@ class _SideBarState extends ConsumerState<_SideBar> {
                     key: ValueKey('srv-${spi.id}'),
                     leading:
                         distIcon(spi.id, size: 15) ??
-                        _InitialMark(label: spi.name),
+                        SideInitialMark(label: spi.name),
                     title: spi.name,
                     subtitle: _shortServerAddr(spi),
                     revealSubtitleOnHover: !spi.local,
@@ -819,7 +819,7 @@ class _SideBarState extends ConsumerState<_SideBar> {
             : null);
     final mark = switch (tab.data.source) {
       ServerSource(:final spi) =>
-        distIcon(spi.id, size: 15) ?? _InitialMark(label: spi.name),
+        distIcon(spi.id, size: 15) ?? SideInitialMark(label: spi.name),
       LocalSource(rootfs: true) => const Icon(Icons.memory, size: 14),
       _ => const Icon(Icons.terminal, size: 14),
     };
@@ -900,7 +900,7 @@ class _SideBarState extends ConsumerState<_SideBar> {
       monoSubtitle: monoSubtitle,
       revealSubtitleOnHover: revealSubtitleOnHover,
       leadingWidth: 24,
-      leading: _RowMark(
+      leading: SideRowMark(
         selected: selected,
         ringColor: bg ?? Theme.of(context).scaffoldBackgroundColor,
         badge: statusBadge,
@@ -909,7 +909,7 @@ class _SideBarState extends ConsumerState<_SideBar> {
       inlineBadge: inlineBadge,
       trailingBadge: badge,
       trailingAction: hoverActionIcon != null && onHoverAction != null
-          ? _RailHoverButton(
+          ? SideHoverButton(
               icon: hoverActionIcon,
               tooltip: hoverActionTooltip ?? title,
               destructive: hoverActionDestructive,
@@ -926,56 +926,6 @@ class _SideBarState extends ConsumerState<_SideBar> {
       onTap: onTap,
       onLongPress: onLongPress,
       onMenu: onMenu,
-    );
-  }
-}
-
-/// Compact 24x24 hover action button inside desktop sidebar rows.
-final class _RailHoverButton extends StatelessWidget {
-  const _RailHoverButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-    this.destructive = false,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-  final bool destructive;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: tooltip,
-      child: Hover(
-        builder: (hovered) {
-          final bg = !hovered
-              ? Colors.transparent
-              : destructive
-              ? scheme.errorContainer
-              : scheme.surfaceContainerHighest;
-          final fg = !hovered
-              ? scheme.onSurfaceVariant
-              : destructive
-              ? scheme.error
-              : scheme.onSurface;
-          return Material(
-            color: bg,
-            borderRadius: BorderRadius.circular(6),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap,
-              child: SizedBox(
-                width: 24,
-                height: 24,
-                child: Icon(icon, size: 14, color: fg),
-              ),
-            ),
-          );
-        },
-      ),
     );
   }
 }
@@ -1000,14 +950,14 @@ final class _RunningLaunchTile extends StatelessWidget {
     final sub = (rawSub != null && !rawSub.isPrivate) ? rawSub : null;
     final mark = switch (tab.data.source) {
       ServerSource(:final spi) =>
-        distIcon(spi.id, size: 16) ?? _InitialMark(label: spi.name),
+        distIcon(spi.id, size: 16) ?? SideInitialMark(label: spi.name),
       LocalSource(rootfs: true) => const Icon(Icons.memory, size: 15),
       _ => const Icon(Icons.terminal, size: 15),
     };
 
     return ListTile(
       contentPadding: const EdgeInsets.fromLTRB(13, 0, 6, 0),
-      leading: _RowMark(
+      leading: SideRowMark(
         size: 26,
         ringColor: CardTheme.of(context).color ?? scheme.surfaceContainerLow,
         badge: TerminalStatusDot(
@@ -1073,11 +1023,11 @@ final class _LinuxLaunchTile extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final outdated = Rootfs.isOutdated(profile);
     return ListTile(
-      leading: _RowMark(
+      leading: SideRowMark(
         size: 26,
         child:
             linuxDistIcon(profile.distro, size: 16) ??
-            _InitialMark(label: profile.label),
+            SideInitialMark(label: profile.label),
       ),
       title: Row(
         children: [
@@ -1169,9 +1119,9 @@ final class _ServerLaunchTileState extends State<_ServerLaunchTile> {
         final showAddr = spi.local || hovered || _revealAddress;
         return ListTile(
           contentPadding: const EdgeInsets.fromLTRB(13, 0, 4, 0),
-          leading: _RowMark(
+          leading: SideRowMark(
             size: 26,
-            child: distIcon(spi.id, size: 16) ?? _InitialMark(label: spi.name),
+            child: distIcon(spi.id, size: 16) ?? SideInitialMark(label: spi.name),
           ),
           title: Row(
             children: [
@@ -1288,7 +1238,7 @@ final class _QuickLaunchCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
               child: Row(
                 children: [
-                  _RowMark(size: 28, selected: hovered, child: leading),
+                  SideRowMark(size: 28, selected: hovered, child: leading),
                   const SizedBox(width: 11),
                   Expanded(
                     child: Column(
@@ -1348,94 +1298,6 @@ final class _QuickLaunchCard extends StatelessWidget {
     return onLongPress == null
         ? card
         : card.onSecondary(asSecondary(onLongPress!));
-  }
-}
-
-/// Rounded square icon container matching `.row-mark`, optionally carrying a
-/// ringed status dot in the bottom-right corner.
-final class _RowMark extends StatelessWidget {
-  const _RowMark({
-    required this.child,
-    this.size = 24,
-    this.selected = false,
-    this.badge,
-    this.ringColor,
-  });
-
-  final Widget child;
-  final double size;
-  final bool selected;
-  final Widget? badge;
-  final Color? ringColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final box = Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: selected
-            ? scheme.surfaceContainerHighest
-            : scheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(7),
-      ),
-      alignment: Alignment.center,
-      child: IconTheme.merge(
-        data: IconThemeData(color: scheme.onSurfaceVariant),
-        child: child,
-      ),
-    );
-
-    if (badge == null) return box;
-    return SizedBox(
-      width: size,
-      height: size,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          box,
-          Positioned(
-            right: -2,
-            bottom: -2,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: ringColor ?? Theme.of(context).scaffoldBackgroundColor,
-                border: Border.all(
-                  color: ringColor ?? Theme.of(context).scaffoldBackgroundColor,
-                  width: 2,
-                ),
-              ),
-              child: Padding(padding: const EdgeInsets.all(0.5), child: badge),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Initial-letter fallback inside [_RowMark] when no distro icon is cached.
-final class _InitialMark extends StatelessWidget {
-  const _InitialMark({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final trimmed = label.trim();
-    final letter = trimmed.isEmpty
-        ? 'S'
-        : trimmed.characters.first.toUpperCase();
-    return Text(
-      letter,
-      style: TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w700,
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
-      ),
-    );
   }
 }
 
