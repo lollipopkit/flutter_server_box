@@ -371,9 +371,11 @@ fn number(field: &str, radix: u32, negative: bool, what: &str) -> Result<Option<
 /// `ln` and `mv` both treat a directory at the destination as a container. So
 /// what is inside one there under the source's name is compared with the
 /// source's inode afterwards: what this command put there is taken back out
-/// and refused as occupied. Otherwise a link made is the commit, and a move
-/// is one when the source is gone and the destination there (an inode a move
-/// across filesystems or a FUSE mount does not keep).
+/// and refused as occupied. Otherwise a link made is the commit once the old
+/// name is unlinked (when it cannot be, the link made is taken back and the
+/// command fails), and a move is one when the source is gone and the
+/// destination there (an inode a move across filesystems or a FUSE mount does
+/// not keep).
 pub fn rename_command(from: &str, to: &str, replace: bool) -> String {
     let target = quote(to);
     let source = quote(from);
@@ -393,7 +395,8 @@ pub fn rename_command(from: &str, to: &str, replace: bool) -> String {
          else mv -n -- {source} {target} || [ -e {source} ] || [ -L {source} ] || exit 1; fi; \
          set -- $(ls -di -- {inside} 2>/dev/null); \
          if [ \"$1\" = \"$ino\" ]; then if [ -n \"$linked\" ]; then rm -f -- {inside}; else mv -n -- {inside} {source}; fi; {exists}; fi; \
-         if [ -n \"$linked\" ]; then rm -f -- {source}; exit 0; fi; \
+         if [ -n \"$linked\" ]; then if rm -f -- {source}; then exit 0; fi; \
+         set -- $(ls -di -- {target} 2>/dev/null); if [ \"$1\" = \"$ino\" ]; then rm -f -- {target}; fi; exit 1; fi; \
          if {{ [ -e {target} ] || [ -L {target} ]; }} && [ ! -e {source} ] && [ ! -L {source} ]; then exit 0; fi; \
          {exists}"
     ))

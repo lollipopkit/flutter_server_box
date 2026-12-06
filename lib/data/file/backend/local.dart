@@ -156,9 +156,9 @@ class LocalFileBackend implements FileBackend {
         : File(native).rename(target));
   }
 
-  /// [from] to [to] unless anything is at [to], decided by the filesystem in
-  /// the same step (`sbm_fs::rename_no_replace`): nothing is created at [to]
-  /// first, so there is nothing of anyone else's to clean up after a failure.
+  /// [from] to [to] unless anything is at [to] via `sbm_fs::rename_no_replace`
+  /// (atomic where the filesystem supports exclusive rename; falls back to
+  /// non-atomic check-then-rename on filesystems that reject the flag).
   static Future<void> _renameNoReplace(String from, String to) async {
     try {
       await native_file.renameNoReplace(from: _native(from), to: _native(to));

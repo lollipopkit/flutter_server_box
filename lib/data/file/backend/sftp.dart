@@ -220,14 +220,24 @@ class SftpFileBackend implements FileBackend {
       );
 
   /// `SSH_FXP_RENAME` itself, never `posix-rename`: the protocol has it fail
-  /// on an existing [to], and OpenSSH links a file and unlinks the old name,
-  /// so a name taken by another session is refused in the same step. Nothing
-  /// is created at [to] beforehand.
-  Future<void> _renameNoReplace(String from, String to) => refuseOccupied(
-    this,
-    to,
-    () => _bounded('rename', _sftp.rename(from, to, replace: false)),
-  );
+  /// on an existing [to]. Nothing is created at [to] beforehand.
+  ///
+  /// Refused in the same step only where the server links a regular file and
+  /// unlinks the old name (OpenSSH, on a filesystem with hard links). For
+  /// anything else OpenSSH checks with a `stat` that follows links and then
+  /// renames, which a dangling link at [to] gets past, so [to] is first
+  /// checked here without following: a guard that a name taken between the
+  /// check and the rename still gets past.
+  Future<void> _renameNoReplace(String from, String to) async {
+    if (await withoutEscalation().stat(to) != null) {
+      throw DestinationExistsException(to);
+    }
+    await refuseOccupied(
+      this,
+      to,
+      () => _bounded('rename', _sftp.rename(from, to, replace: false)),
+    );
+  }
 
   @override
   Future<void> chmod(String path, int mode) => runWithEscalation(

@@ -397,6 +397,63 @@ void main() {
       }
     });
 
+    test('an older agent is not sent a name it hides from listings', () async {
+      final (server, writes) = await agent(noReplace: false, taken: false);
+      final backend = MonitorFileBackend(_credential(server));
+      try {
+        await expectLater(
+          backend.write(
+            '/srv/f.sbm-part-1-1',
+            () => Stream.value(utf8.encode('x')),
+            size: 1,
+            replace: false,
+          ),
+          throwsA(isA<DestinationExistsException>()),
+        );
+        expect(writes, isEmpty);
+      } finally {
+        await backend.close();
+        await server.close(force: true);
+      }
+    });
+
+    test('the agent is asked before every commit', () async {
+      // An agent replaced by an older one mid-session must not be taken at
+      // its earlier word.
+      var noReplace = true;
+      final writes = <Map<String, String>>[];
+      final server = await _serve((request) async {
+        switch (request.uri.path) {
+          case '/api/v1/login':
+            return _json(request.response, {'token': 'token'});
+          case '/api/v1/capabilities':
+            return _json(request.response, {
+              'features': [if (noReplace) 'fs_no_replace'],
+            });
+          case '/api/v1/fs/list':
+            request.response.headers.contentType = ContentType.json;
+            request.response.write('[]');
+            return request.response.close();
+          case '/api/v1/fs/write':
+            await request.drain<void>();
+            writes.add(request.uri.queryParameters);
+            return _json(request.response, {'bytes': 0});
+        }
+        request.response.statusCode = HttpStatus.notFound;
+        await request.response.close();
+      });
+      final backend = MonitorFileBackend(_credential(server));
+      try {
+        await write(backend);
+        noReplace = false;
+        await write(backend);
+        expect(writes.map((w) => w['no_replace']), ['true', null]);
+      } finally {
+        await backend.close();
+        await server.close(force: true);
+      }
+    });
+
     test('a free name is written on either', () async {
       for (final noReplace in [true, false]) {
         final (server, writes) = await agent(noReplace: noReplace, taken: false);

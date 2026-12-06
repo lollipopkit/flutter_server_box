@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/file/transfer.dart';
+import 'package:server_box/data/file/transfer_worker.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -78,6 +79,41 @@ void main() {
 
     expect(notifier.get(id), isNull);
     expect(container.read(fileTransferProvider).transfers, isEmpty);
+    expect(await done.future, isFalse);
+  });
+
+  test('cancel during commit keeps row visible and retains error if commit fails', () async {
+    final src = File('${tempDir.path}/commit-src.bin');
+    final dst = File('${tempDir.path}/commit-dst.bin');
+    await src.writeAsBytes(List<int>.filled(2 * 1024 * 1024, 9));
+
+    final notifier = container.read(fileTransferProvider.notifier);
+    final done = Completer<bool>();
+    final id = notifier.add(
+      FileTransfer(from: LocalFileRef(src.path), to: LocalFileRef(dst.path)),
+      completer: done,
+    );
+    final status = notifier.get(id)!;
+
+    expect(
+      status.onAside(
+        TransferAside('${tempDir.path}/dst.sb-part-1', '${tempDir.path}/dst'),
+      ),
+      isTrue,
+    );
+
+    notifier.cancel(id);
+
+    expect(notifier.get(id), same(status));
+    expect(status.cancelling, isTrue);
+    expect(done.isCompleted, isFalse);
+
+    final failure = Exception('commit failed');
+    status.onNotify(failure);
+
+    expect(notifier.get(id), same(status));
+    expect(status.error, same(failure));
+    expect(status.cancelling, isFalse);
     expect(await done.future, isFalse);
   });
 

@@ -442,6 +442,97 @@ void main() {
       );
     });
 
+    test(
+      'commitStagedTree restores aside and refuses commit if moved tree no longer matches approved',
+      () async {
+        final approved = FileEntry(
+          name: 'dst',
+          kind: FileKind.dir,
+          modified: DateTime.utc(2026, 1, 1, 0, 0, 1),
+          mode: 0x1ed,
+        );
+        final changed = FileEntry(
+          name: 'dst',
+          kind: FileKind.dir,
+          modified: DateTime.utc(2026, 1, 1, 0, 0, 2),
+          mode: 0x1ed,
+        );
+        final dest = _MutatingAsideBackend(
+          initialTarget: approved,
+          asideAfterMove: changed,
+        );
+        final asides = <(String, String)>[];
+
+        await expectLater(
+          commitStagedTree(
+            dest,
+            (staging: '/parent/dst.sb-part-1', target: '/parent/dst'),
+            replace: true,
+            approved: approved,
+            onAside: (aside, target) async {
+              asides.add((aside, target));
+              return true;
+            },
+          ),
+          throwsA(isA<DestinationExistsException>()),
+        );
+
+        expect(dest.renames, [
+          (from: '/parent/dst', to: asides.first.$1, replace: false),
+          (from: asides.first.$1, to: '/parent/dst', replace: false),
+        ]);
+        expect(dest.removed, isEmpty);
+        expect(asides, hasLength(2));
+        expect(asides.last, ('', ''));
+      },
+    );
+
+    test(
+      'commitStagedTree inspects aside without following symlinks on statFollowsLinks backends',
+      () async {
+        final approved = FileEntry(
+          name: 'dst',
+          kind: FileKind.dir,
+          modified: DateTime.utc(2026, 1, 1, 0, 0, 1),
+          mode: 0x1ed,
+        );
+        final danglingLink = FileEntry(
+          name: 'placeholder',
+          kind: FileKind.link,
+          modified: DateTime.utc(2026, 1, 1, 0, 0, 1),
+          mode: 0x1ed,
+          linkTarget: '/nowhere',
+        );
+        final dest = _FollowLinksAsideBackend(
+          initialTarget: approved,
+          asideEntryInListing: danglingLink,
+        );
+        final asides = <(String, String)>[];
+
+        await expectLater(
+          commitStagedTree(
+            dest,
+            (staging: '/parent/dst.sb-part-1', target: '/parent/dst'),
+            replace: true,
+            approved: approved,
+            onAside: (aside, target) async {
+              asides.add((aside, target));
+              return true;
+            },
+          ),
+          throwsA(isA<DestinationExistsException>()),
+        );
+
+        // Must restore the dangling link back to target instead of dropping it
+        // because stat(aside) returned null.
+        expect(dest.renames, [
+          (from: '/parent/dst', to: asides.first.$1, replace: false),
+          (from: asides.first.$1, to: '/parent/dst', replace: false),
+        ]);
+        expect(asides.last, ('', ''));
+      },
+    );
+
     test('a rename onto a name taken since is refused', () async {
       await File(at('a.txt')).writeAsString('mine');
       await File(at('b.txt')).writeAsString('theirs');
@@ -566,4 +657,118 @@ final class _ReplayDestination extends _TestBackend {
     attempts.add(await open().expand((chunk) => chunk).toList());
     attempts.add(await open().expand((chunk) => chunk).toList());
   }
+}
+
+final class _MutatingAsideBackend extends _TestBackend {
+  _MutatingAsideBackend({
+    required this.initialTarget,
+    required this.asideAfterMove,
+  });
+
+  final FileEntry initialTarget;
+  final FileEntry asideAfterMove;
+  final renames = <({String from, String to, bool replace})>[];
+  final removed = <String>[];
+  String? _asidePath;
+
+  @override
+  Future<FileEntry?> stat(String path, {bool followLinks = false}) async {
+    if (path == '/parent/dst' && _asidePath == null) return initialTarget;
+    if (path == _asidePath) return asideAfterMove;
+    return null;
+  }
+
+  @override
+  Future<void> rename(String from, String to, {bool replace = true}) async {
+    renames.add((from: from, to: to, replace: replace));
+    if (from == '/parent/dst') {
+      _asidePath = to;
+    } else if (from == _asidePath && to == '/parent/dst') {
+      _asidePath = null;
+    }
+  }
+
+  @override
+  Future<void> remove(String path, {bool recursive = false}) async {
+    removed.add(path);
+  }
+
+  @override
+  Stream<List<int>> read(String path, {int offset = 0}) =>
+      throw UnsupportedError('unused');
+
+  @override
+  Future<void> write(
+    String path,
+    Stream<List<int>> Function() open, {
+    int? size,
+    void Function(String staging)? onStaging,
+    void Function(FileEntry entry)? onWrittenEntry,
+    bool replace = true,
+  }) => throw UnsupportedError('unused');
+}
+
+final class _FollowLinksAsideBackend extends _TestBackend {
+  _FollowLinksAsideBackend({
+    required this.initialTarget,
+    required this.asideEntryInListing,
+  });
+
+  final FileEntry initialTarget;
+  final FileEntry asideEntryInListing;
+  final renames = <({String from, String to, bool replace})>[];
+  String? _asidePath;
+
+  @override
+  FileBackendTraits get traits =>
+      const FileBackendTraits(statFollowsLinks: true);
+
+  @override
+  Future<FileEntry?> stat(String path, {bool followLinks = false}) async {
+    // Dangling symlinks vanish from a following stat().
+    if (path == _asidePath) return null;
+    if (path == '/parent/dst' && _asidePath == null) return initialTarget;
+    return null;
+  }
+
+  @override
+  Future<List<FileEntry>> list(String path) async {
+    if (path != '/parent') return const [];
+    if (_asidePath case final aside?) {
+      return [
+        FileEntry(
+          name: p.basename(aside),
+          kind: asideEntryInListing.kind,
+          modified: asideEntryInListing.modified,
+          mode: asideEntryInListing.mode,
+          linkTarget: asideEntryInListing.linkTarget,
+        ),
+      ];
+    }
+    return [initialTarget];
+  }
+
+  @override
+  Future<void> rename(String from, String to, {bool replace = true}) async {
+    renames.add((from: from, to: to, replace: replace));
+    if (from == '/parent/dst') {
+      _asidePath = to;
+    } else if (from == _asidePath && to == '/parent/dst') {
+      _asidePath = null;
+    }
+  }
+
+  @override
+  Stream<List<int>> read(String path, {int offset = 0}) =>
+      throw UnsupportedError('unused');
+
+  @override
+  Future<void> write(
+    String path,
+    Stream<List<int>> Function() open, {
+    int? size,
+    void Function(String staging)? onStaging,
+    void Function(FileEntry entry)? onWrittenEntry,
+    bool replace = true,
+  }) => throw UnsupportedError('unused');
 }

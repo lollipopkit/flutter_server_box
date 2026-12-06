@@ -411,6 +411,28 @@ mod shell {
     }
 
     #[test]
+    fn a_link_whose_source_cannot_be_unlinked_is_taken_back() {
+        use std::os::unix::fs::PermissionsExt;
+        if sh("id -u").1.trim() == "0" {
+            eprintln!("skipped: root unlinks anything");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let locked = dir.path().join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        let from = locked.join("f");
+        std::fs::write(&from, b"mine").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let to = dir.path().join("to");
+
+        let (code, _) = sh(&rename_command(from.to_str().unwrap(), to.to_str().unwrap(), false));
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_ne!(code, Some(0));
+        assert!(!to.exists(), "the link made was left behind");
+        assert_eq!(std::fs::read(&from).unwrap(), b"mine");
+    }
+
+    #[test]
     fn capped_read_and_atomic_write_run() {
         if !has_stat_c() {
             eprintln!("skipped: this host's stat has no -c (BSD)");

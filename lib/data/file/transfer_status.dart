@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:server_box/core/service/in_flight_work.dart';
 import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/file/backend/monitor.dart';
@@ -101,6 +102,23 @@ class FileTransferStatus {
   @override
   int get hashCode => id.hashCode;
 
+  /// Stops this transfer: at once, unless a replaced tree is being swapped
+  /// in ([_committing]), which then runs to its end and is reported as it
+  /// ended. Answers whether it stopped now.
+  bool cancel() {
+    if (_disposed) return true;
+    if (_committing) {
+      _cancelRequested = true;
+      notifyListeners();
+      return false;
+    }
+    dispose();
+    return true;
+  }
+
+  /// A cancellation waiting for a commit to end.
+  bool get cancelling => _cancelRequested && !_disposed;
+
   void dispose() {
     if (_disposed) return;
     if (_committing) {
@@ -128,6 +146,9 @@ class FileTransferStatus {
 
   /// Answers [TransferAside]: a tree is moved aside only while this transfer
   /// is still wanted, and once it is, cancelling waits for it to settle.
+  @visibleForTesting
+  bool onAside(TransferAside val) => _onAside(val);
+
   bool _onAside(TransferAside val) {
     if (val.aside.isEmpty) {
       aside = null;

@@ -358,7 +358,7 @@ Future<void> commitStagedTree(
   AsideHook? onAside,
 }) async {
   final (:staging, :target) = staged;
-  final existing = replace ? await dest.stat(target) : null;
+  final existing = replace ? await entryWithoutFollowing(dest, target) : null;
   if (cancelled?.call() ?? false) throw const CopyCancelled();
   if (existing == null) {
     await dest.rename(staging, target, replace: false);
@@ -381,7 +381,16 @@ Future<void> commitStagedTree(
     await onAside?.call('', '');
     rethrow;
   }
+  // What moved is what was checked a moment ago only if nothing changed in
+  // between: compared again now that it is out of reach of other writers'
+  // names, and put back untouched when it is not the tree approved.
   try {
+    if (approved != null) {
+      final moved = await entryWithoutFollowing(dest, aside);
+      if (moved == null || !_stillApproved(approved, moved)) {
+        throw DestinationExistsException(target);
+      }
+    }
     await dest.rename(staging, target, replace: false);
   } catch (e, s) {
     await _putBack(dest, target, aside, e, s);
@@ -417,7 +426,7 @@ Future<void> _putBack(
   StackTrace stack,
 ) async {
   try {
-    if (await dest.stat(aside) == null) return;
+    if (await entryWithoutFollowing(dest, aside) == null) return;
     await dest.rename(aside, target, replace: false);
   } catch (e, s) {
     Loggers.app.warning('Failed to restore $target from $aside', e, s);

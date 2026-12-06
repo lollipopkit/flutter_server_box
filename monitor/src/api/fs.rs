@@ -539,8 +539,9 @@ fn exists() -> HttpResponse {
     HttpResponse::Conflict().json(&serde_json::json!({ "error": "exists" }))
 }
 
-/// `from` to `to` unless anything is at `to`, refused by the filesystem in the
-/// same step (`sbm_fs::rename_no_replace`), with 409 `exists` when it is.
+/// `from` to `to` unless anything is at `to` via `sbm_fs::rename_no_replace`
+/// (atomic where the filesystem supports exclusive rename; check-then-rename
+/// fallback otherwise), returning 409 `exists` when occupied.
 async fn rename_no_replace(from: &Path, to: &Path) -> Result<(), HttpResponse> {
     let (from, to) = (from.to_path_buf(), to.to_path_buf());
     match tokio::task::spawn_blocking(move || sbm_fs::rename_no_replace(&from, &to)).await {

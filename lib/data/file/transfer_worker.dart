@@ -236,8 +236,8 @@ final class TransferWorkerException implements Exception {
   String toString() => 'TransferWorkerException: $message';
 }
 
-/// The worker isolate could not load the app's native library, which every
-/// transfer needs to commit.
+/// The worker isolate could not load the app's native library, which
+/// native-dependent transfers (SCP and local non-replacing/tree commits) need.
 final class TransferNativeLibraryMissing implements Exception {
   const TransferNativeLibraryMissing();
 
@@ -501,9 +501,8 @@ Future<void> isolateMessageHandler(
         // AES-GCM in pointycastle runs at 1.9 MiB/s (lollipopkit/dartssh2#19),
         // and a transfer is this isolate's whole job.
         await installNativeSshCrypto();
-        // Every transfer commits through it (`LocalFileBackend`'s no-replace
-        // rename, the SCP commands): said now rather than after the bytes.
-        if (!RustLib.instance.initialized) {
+        // Said now rather than after the bytes, and only where it is needed.
+        if (transferNeedsNativeLibrary(job) && !RustLib.instance.initialized) {
           mainSendPort.send(const TransferNativeLibraryMissing());
           return;
         }
@@ -545,6 +544,16 @@ Future<void> isolateMessageHandler(
       throw TransferWorkerException('unknown event: $data');
   }
 }
+
+/// Whether [job] reaches `sbm_ffi`: an SCP end runs its commands, and a
+/// commit onto this device without replacing (a tree's always is) is its
+/// no-replace rename.
+@visibleForTesting
+bool transferNeedsNativeLibrary(FileTransfer job) =>
+    [job.from, job.to].any(
+      (ref) => ref is SshFileRef && ref.transport == SshFileTransport.scp,
+    ) ||
+    (job.to is LocalFileRef && (!job.replace || job.isDir));
 
 /// A server to this device.
 Future<void> _download(

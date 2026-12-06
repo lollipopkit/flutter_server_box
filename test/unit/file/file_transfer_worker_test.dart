@@ -5,8 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/file/transfer_worker.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/stores.dart';
 
+import '../../helpers/spi_fixture.dart';
 import '../../helpers/test_db.dart';
 
 void _silentReadyEntryPoint(SendPort mainSendPort) {
@@ -224,6 +226,65 @@ void main() {
 
       expect(event, isA<TransferWorkerException>());
       expect(event.toString(), contains('unknown event'));
+    },
+  );
+
+  test(
+    'transferNeedsNativeLibrary allows local-to-SFTP uploads without RustLib and guards native-dependent jobs',
+    () async {
+      final sftpSpi = spiFixture(name: 'srv', id: 'srv', ip: '10.0.0.1');
+      final scpSpi = sftpSpi.copyWith(
+        ssh: sftpSpi.ssh!.copyWith(fileTransport: SshFileTransport.scp),
+      );
+      final sftpRef = SshFileRef.forServer(sftpSpi, '/remote/file.txt');
+      final scpRef = SshFileRef.forServer(scpSpi, '/remote/file.txt');
+      const localRef = LocalFileRef('/tmp/file.txt');
+
+      expect(
+        transferNeedsNativeLibrary(
+          FileTransfer(from: localRef, to: sftpRef, replace: false),
+        ),
+        isFalse,
+      );
+      expect(
+        transferNeedsNativeLibrary(
+          FileTransfer(from: localRef, to: sftpRef, replace: true),
+        ),
+        isFalse,
+      );
+      expect(
+        transferNeedsNativeLibrary(
+          FileTransfer(from: sftpRef, to: localRef, replace: true),
+        ),
+        isFalse,
+      );
+      expect(
+        transferNeedsNativeLibrary(
+          FileTransfer(from: sftpRef, to: localRef, replace: false),
+        ),
+        isTrue,
+      );
+      expect(
+        transferNeedsNativeLibrary(
+          FileTransfer(from: sftpRef, to: localRef, isDir: true, replace: true),
+        ),
+        isTrue,
+      );
+      expect(
+        transferNeedsNativeLibrary(
+          FileTransfer(from: localRef, to: scpRef, replace: true),
+        ),
+        isTrue,
+      );
+
+      final replies = ReceivePort();
+      addTearDown(replies.close);
+      await isolateMessageHandler(
+        FileTransfer(from: sftpRef, to: localRef, replace: false),
+        replies.sendPort,
+      );
+      final first = await replies.first.timeout(const Duration(seconds: 5));
+      expect(first, isA<TransferNativeLibraryMissing>());
     },
   );
 }

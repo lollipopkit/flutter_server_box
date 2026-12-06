@@ -106,16 +106,26 @@ class MonitorFileBackend implements FileBackend {
           (noReplace) => _client.fsRename(from, to, noReplace: noReplace),
         );
 
-  /// [commit] refusing an occupied [path]: atomically on an agent listing
-  /// `fs_no_replace`. An older one ignores the field, so [path] is checked
-  /// first: a partial guard, since a name taken between the check and the
-  /// commit is still replaced.
+  /// [commit] refusing an occupied [path]: by the agent in the same step when
+  /// it lists `fs_no_replace`. An older one ignores the field, so [path] is
+  /// checked first: a partial guard, since a name taken between the check and
+  /// the commit is still replaced.
+  ///
+  /// Asked of the agent before every commit rather than remembered: the agent
+  /// behind this session may be replaced by an older one, which would take
+  /// the field it does not know as a plain replacing commit.
   Future<void> _withoutReplacing(
     String path,
     Future<void> Function(bool noReplace) commit,
   ) async {
-    if (!await _noReplace()) {
+    final caps = await _client.capabilities();
+    if (!caps.features.contains(MonitorFeature.fsNoReplace)) {
       // TODO: remove once every supported agent lists `fs_no_replace`.
+      // A name the agent keeps out of its listings (its own staging names)
+      // cannot be checked, so it is refused outright.
+      if (splitFilePath(path).$2.contains(_agentStagingMark)) {
+        throw DestinationExistsException(path);
+      }
       // `stat` resolves links and answers in the filesystem's own case
       // rules; the parent's listing is what still names a dangling link.
       if (await stat(path) != null ||
@@ -134,16 +144,9 @@ class MonitorFileBackend implements FileBackend {
     }
   }
 
-  Future<bool> _noReplace() =>
-      _noReplaceFeature ??= _client
-          .capabilities()
-          .then((c) => c.features.contains(MonitorFeature.fsNoReplace))
-          .onError((Object e, StackTrace s) {
-            _noReplaceFeature = null;
-            Error.throwWithStackTrace(e, s);
-          });
-
-  Future<bool>? _noReplaceFeature;
+  /// What the agent names a write in progress (`STAGING_MARK` in
+  /// `monitor/src/api/fs.rs`), which its listings leave out.
+  static const _agentStagingMark = '.sbm-part-';
 
   @override
   Future<void> chmod(String path, int mode) {
