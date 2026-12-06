@@ -13630,6 +13630,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'All tags are hidden'**
   String get tagAllHidden;
+
+  /// Compact pill showing how many terminal sessions are running on a server.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} live'**
+  String termLiveSessions(int count);
+
+  /// Menu action that opens an additional terminal session on the same server.
+  ///
+  /// In en, this message translates to:
+  /// **'New shell here'**
+  String get termNewShellHere;
 }
 
 class _AppLocalizationsDelegate

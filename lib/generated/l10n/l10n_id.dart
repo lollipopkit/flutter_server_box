@@ -7963,4 +7963,12 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get tagAllHidden => 'Semua tag disembunyikan';
+
+  @override
+  String termLiveSessions(int count) {
+    return '$count aktif';
+  }
+
+  @override
+  String get termNewShellHere => 'Terminal baru di sini';
 }

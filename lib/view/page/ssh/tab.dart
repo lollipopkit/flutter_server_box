@@ -4,15 +4,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/inset.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/monitor/terminal.dart';
+import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/data/model/app/feature.dart';
 import 'package:server_box/data/model/app/tab.dart';
+import 'package:server_box/data/model/app/tag_entry.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/app/terminal_shell.dart';
 import 'package:server_box/data/provider/server/all.dart';
+import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/provider/workspace.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/terminal/session_manager.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/view/agent/screen.dart';
@@ -23,10 +28,13 @@ import 'package:server_box/view/page/ssh/page/page.dart';
 import 'package:server_box/view/page/ssh/widget/terminal_status_dot.dart';
 import 'package:server_box/view/page/ssh/widget/terminal_status_sheet.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
+import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/marked_title.dart';
 import 'package:server_box/view/widget/pane_settings.dart';
 import 'package:server_box/view/widget/rootfs_install.dart';
+import 'package:server_box/view/widget/search_pill.dart';
 import 'package:server_box/view/widget/server_picker_sort.dart';
+import 'package:server_box/view/widget/tag_manager_sheet.dart';
 
 part 'tab_add.dart';
 
@@ -35,12 +43,42 @@ ServerPickerSortPref get _sshSortPref => ServerPickerSortPref(
   sortAsc: Stores.setting.sshPageSortAsc,
 );
 
-/// Every open terminal, one tab each, plus a picker at the head of the strip.
+/// Every open terminal, one tab each, plus a launchpad at the head of the strip.
 class SSHTabPage extends ConsumerStatefulWidget {
   const SSHTabPage({super.key});
 
   @override
   ConsumerState<SSHTabPage> createState() => _SSHTabPageState();
+}
+
+/// A [ValueNotifier] that ignores late writes once closed and disposes as soon
+/// as the last listener (such as an exiting bottom sheet) detaches.
+final class _SafeValueNotifier<T> extends ValueNotifier<T> {
+  _SafeValueNotifier(super.value);
+
+  bool _closed = false;
+  bool _disposed = false;
+
+  void updateIfOpen(T next) {
+    if (!_closed) value = next;
+  }
+
+  void closeWhenIdle() {
+    _closed = true;
+    if (!_disposed && !hasListeners) {
+      _disposed = true;
+      dispose();
+    }
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (_closed && !_disposed && !hasListeners) {
+      _disposed = true;
+      dispose();
+    }
+  }
 }
 
 /// What a terminal tab is, beyond the name, focus and visibility that
@@ -54,6 +92,7 @@ class _SshSession {
     required this.page,
     required this.pageKey,
     required this.session,
+    required this.lifecycle,
   });
 
   final SSHPage page;
@@ -61,11 +100,111 @@ class _SshSession {
 
   /// The page's terminal session, once the page has been built: a tab is
   /// built when first visited.
-  final ValueNotifier<TerminalSession?> session;
+  final _SafeValueNotifier<TerminalSession?> session;
+
+  /// Latest live lifecycle status and handoff readiness reported by [page].
+  final _SafeValueNotifier<TermSessionLifecycle> lifecycle;
+
+  void disposeNotifiers() {
+    session.closeWhenIdle();
+    lifecycle.closeWhenIdle();
+  }
 
   /// The page's own first: [session] is filled in after the first frame.
   TerminalSession? get held => pageKey.currentState?.session ?? session.value;
 
+  TerminalSource get source => page.args.source;
+
+  Spi? get spi => page.args.spi;
+
+  /// Whether this tab is currently live (connecting, recovering, or connected).
+  bool get isLive => lifecycle.value.status != TermSessionStatus.disconnected;
+
+  /// Whether this tab's initial shell is bound, startup input has finished, and
+  /// the session can be safely handed off to a workspace.
+  bool get isReadyForHandOff => pageKey.currentState?.isReadyForHandOff ?? false;
+
+  /// Short transport/mode badge for headers, rail rows, and session cards.
+  String get protocolLabel {
+    final s = held;
+    if (s?.tmux.client != null) return 'tmux';
+    final backend = s?.backend;
+    if (backend is MoshShellBackend) return 'Mosh';
+    if (backend is MonitorShellBackend) return 'Agent';
+    if (backend is LocalShellBackend ||
+        source is LocalSource ||
+        (spi?.local ?? false)) {
+      return 'Local';
+    }
+    return 'SSH';
+  }
+
+  /// Accent color for [protocolLabel], or null for neutral chip styling.
+  Color? protocolColor(ColorScheme scheme) {
+    final dark = scheme.brightness == Brightness.dark;
+    return switch (protocolLabel) {
+      'tmux' => dark ? const Color(0xFF7DD3FC) : const Color(0xFF0369A1),
+      'Mosh' => dark ? const Color(0xFF34D399) : const Color(0xFF15803D),
+      'Agent' => scheme.primary,
+      _ => null,
+    };
+  }
+
+  /// Address or local shell path shown when no program status headline is set.
+  String? get addressLabel => switch (source) {
+    ServerSource(:final spi) => spi.displayAddr,
+    LocalSource(rootfs: true, :final profileId) => () {
+      final profile = profileId == null
+          ? Rootfs.selected
+          : Rootfs.profiles.firstWhereOrNull((e) => e.id == profileId);
+      final name = profile?.distro.label ?? Rootfs.nextDistro.label;
+      return '$name · rootfs';
+    }(),
+    LocalSource() => LocalShellBackend.shellPath,
+    ConsoleSource() => null,
+  };
+
+  /// Compact address label for narrow sidebar rows and phone cards.
+  String? get shortAddressLabel => switch (source) {
+    ServerSource(:final spi) => _shortServerAddr(spi),
+    LocalSource(rootfs: false) => _shortShellLabel(LocalShellBackend.shellPath),
+    _ => addressLabel,
+  };
+
+  /// Whether this session's address is a remote server host/IP that should stay
+  /// hidden at rest and reveal only on hover.
+  bool get isAddressPrivate => source is ServerSource && !(spi?.local ?? false);
+
+  /// Non-private detail text for sheets: program status, local shell, or Linux
+  /// rootfs, omitting remote server IPs.
+  String? get publicDetail {
+    final headline = held?.status.headline;
+    if (headline != null) return headline.describe();
+    return isAddressPrivate ? null : addressLabel;
+  }
+
+  /// Live program status headline when reported, otherwise [addressLabel] (or
+  /// [shortAddressLabel] when [compact] is true).
+  ///
+  /// [isPrivate] is true only for remote server addresses without an active
+  /// status headline so callers can hide them at rest and reveal them on hover.
+  ({String text, Color? color, bool mono, bool isPrivate})? subtitleOf(
+    ColorScheme scheme, {
+    bool compact = false,
+  }) {
+    final headline = held?.status.headline;
+    if (headline != null) {
+      return (
+        text: headline.describe(),
+        color: headline.colorIn(scheme),
+        mono: false,
+        isPrivate: false,
+      );
+    }
+    final addr = compact ? shortAddressLabel : addressLabel;
+    if (addr == null || addr.isEmpty) return null;
+    return (text: addr, color: null, mono: true, isPrivate: isAddressPrivate);
+  }
 }
 
 extension on SessionTabsController<_SshSession> {
@@ -74,44 +213,48 @@ extension on SessionTabsController<_SshSession> {
   Widget? statusOf(int index) {
     final tab = tabs.elementAtOrNull(index - 1);
     if (tab == null) return null;
-    final serverId = tab.data.page.args.spi?.id;
+    final serverId = tab.data.spi?.id;
     return sideMark(
       mark: serverId == null ? null : distIcon(serverId, size: kSideMarkSize),
       badge: TerminalStatusDot(tab.data.session, ringed: serverId != null),
     );
   }
 
-  /// The session at [index] as a row of the rail — see [railRow]. Read again
-  /// whenever a session's programs report something: the bar's colour is
-  /// taken from them here, not listened for.
-  RailRow railOf(int index, ColorScheme scheme) {
-    final tab = tabs[index - 1];
-    final selected = index == this.index;
-    return railRow(
-      serverId: tab.data.page.args.spi?.id,
-      live: true,
-      color: tab.data.session.value?.status.headline?.colorIn(scheme),
-      selected: selected,
-      badge: TerminalStatusDot(
-        tab.data.session,
-        ringed: true,
-        idle: SideMarkDot(selected: selected),
-      ),
-    );
+  /// Live session counts grouped by server ID in a single pass.
+  Map<String, int> liveCountsByServer() {
+    final counts = <String, int>{};
+    for (final tab in tabs) {
+      final serverId = tab.data.spi?.id;
+      if (serverId != null && tab.data.isLive) {
+        counts[serverId] = (counts[serverId] ?? 0) + 1;
+      }
+    }
+    return counts;
   }
 
-  /// Rebuilds [builder] whenever what [railOf] reads changes: the tabs, the
-  /// session each one has once its page is built, and what that session's
-  /// programs report. Nested, so each layer subscribes to what the layer
-  /// above has just found — a merge taken once would miss a tab opened, or a
-  /// session started, after it.
-  Widget listenRail(Widget Function() builder) => ListenBuilder(
+  /// 1-based tab index of the first live session on [serverId], or null.
+  int? firstIndexForServer(String serverId) {
+    for (var i = 0; i < tabs.length; i++) {
+      final data = tabs[i].data;
+      if (data.spi?.id == serverId && data.isLive) return i + 1;
+    }
+    return null;
+  }
+
+  /// Rebuilds [builder] whenever the tab list, any tab's session/lifecycle,
+  /// or any session's program status/tmux state changes.
+  Widget listenSessions(Widget Function() builder) => ListenBuilder(
     listenable: this,
     builder: () => ListenBuilder(
-      listenable: Listenable.merge([for (final tab in tabs) tab.data.session]),
+      listenable: Listenable.merge([
+        for (final tab in tabs) ...[tab.data.session, tab.data.lifecycle],
+      ]),
       builder: () => ListenBuilder(
         listenable: Listenable.merge([
-          for (final tab in tabs) ?tab.data.session.value?.status,
+          for (final tab in tabs) ...[
+            ?tab.data.session.value?.status,
+            ?tab.data.session.value?.tmux,
+          ],
         ]),
         builder: builder,
       ),
@@ -137,28 +280,16 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
   /// The bar's search: what is typed, and whether the bar is a field at all.
   final _search = InlineSearchController();
 
+  /// Cached listenable for the server pickers so rebuilds do not churn
+  /// listener subscriptions in `didUpdateWidget`.
+  late final _pickerVersion = Listenable.merge([_sortVersion, _search]);
+
+  /// Active server tag filter shared between the wide rail and the launchpad.
+  final _tag = ValueNotifier<String>(TagSwitcher.kDefaultTag);
+
   /// The session floating over the tabs, mirrored out of the provider for the
   /// bar's float button, which is drawn from a listenable.
   late final ValueNotifier<TerminalSession?> _floating;
-
-  /// The picker, and the button for adding a server to pick from.
-  ///
-  /// A scaffold of its own so the button belongs to the page it acts on,
-  /// wherever that page is shown — the first tab on one screen, the column
-  /// beside the terminals on two.
-  late final _picker = Scaffold(
-    body: _AddPage(
-      sortVersion: Listenable.merge([_sortVersion, _search]),
-      search: _search,
-      onTap: _openServer,
-      onLocal: () => _open(const LocalSource()),
-      onRootfsOpen: _openRootfs,
-      onRootfsAdd: _addRootfs,
-      onRootfsRemove: _removeRootfs,
-      onLongPress: (spi) =>
-          ServerEditPage.route.go(context, args: ServerEditArgs(spi)),
-    ),
-  );
 
   @override
   bool get wantKeepAlive => true;
@@ -168,7 +299,7 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
     super.initState();
     _hideFromAgent = AgentScreen.terminal(
       () => switch (_sessions.current) {
-        final tab? => tab.data.page.args.source,
+        final tab? => tab.data.source,
         null => null,
       },
     );
@@ -177,14 +308,6 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
     Rootfs.removed.addListener(_onRootfsRemoved);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      // Here and not only from the listener: a flag set before this tab was
-      // ever built is not a *change* by the time the listener exists, so
-      // nothing would fire and the request would stand for good — after which
-      // asking again would set a value it already had, and change nothing.
-      //
-      // Before the queue, not after it. Both can be standing at once — close
-      // every terminal, then open one from a server's row — and draining them
-      // the other way round closed the terminal that was just asked for.
       _drainCloseAll();
       _drainRequests();
     });
@@ -195,9 +318,13 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
     // The tabs' holder is going: their shells end with it, after the frame
     // that takes their pages down.
     final held = [for (final tab in _sessions.tabs) ?tab.data.held];
+    final sessions = [for (final tab in _sessions.tabs) tab.data];
     WidgetsBinding.instance.addPostFrameCallback((_) {
       for (final session in held) {
         session.close();
+      }
+      for (final s in sessions) {
+        s.disposeNotifiers();
       }
     });
     Rootfs.removed.removeListener(_onRootfsRemoved);
@@ -205,30 +332,18 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
     _sessions.dispose();
     _sortVersion.dispose();
     _search.dispose();
+    _tag.dispose();
     _floating.dispose();
     super.dispose();
   }
 
   /// Closes the terminals that were running in a system that has been deleted.
-  ///
-  /// Their shells went with the files they were running from, so leaving the
-  /// tabs up leaves dead terminals nobody asked to keep. Driven by
-  /// `Rootfs.removed` rather than by the delete here, because the settings page
-  /// deletes too and only this page has the tabs.
-  ///
-  /// A member of the class, not of an extension: an extension method's
-  /// tear-off is a new closure each time, so `removeListener` in [dispose]
-  /// matched nothing and every disposed tab stayed on this static notifier.
   void _onRootfsRemoved() {
     final id = Rootfs.removed.value;
     if (id == null || !mounted) return;
     for (final tab in [..._sessions.tabs]) {
-      final source = tab.data.page.args.source;
+      final source = tab.data.source;
       if (source is! LocalSource || !source.rootfs) continue;
-      // A tab that names no profile was opened in whichever was selected then.
-      // With that one gone the selection has moved, so it cannot be recovered
-      // here — such a tab is left alone rather than closed on a guess, and its
-      // shell reports what it finds.
       if (source.profileId == id) _closeTab(tab.id);
     }
   }
@@ -242,19 +357,26 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
       terminalShellProvider.select((shell) => shell?.session),
       (_, session) => _floating.value = session,
     );
+    ref.listen(tagRegistryProvider(TagScope.server), (prev, next) {
+      final rename = next.lastRename;
+      if (rename != null &&
+          rename != prev?.lastRename &&
+          _tag.value == rename.from) {
+        _tag.value = next.isEnabled(rename.to)
+            ? rename.to
+            : TagSwitcher.kDefaultTag;
+      }
+    });
     return ListenBuilder(
       listenable: _sessions,
       builder: () => SbPaneList(
-        // The rail is there from the start, empty surface or not. Folding it
-        // away until the first terminal opened meant this tab greeted a wide
-        // window with a full-width grid of cards, and then rearranged itself
-        // into a rail and a surface the moment one was opened — two layouts
-        // for one page, the first of which is not what the page looks like.
+        hasContent: _sessions.tabs.isNotEmpty,
         sideBuilder: (_) => _SideBar(
           sessions: _sessions,
-          sortVersion: Listenable.merge([_sortVersion, _search]),
+          sortVersion: _pickerVersion,
           search: _search,
-          actions: [_sortAction, _searchAction],
+          tag: _tag,
+          sortAction: _sortAction,
           onOpen: _openServer,
           onLocal: () => _open(const LocalSource()),
           onRootfsOpen: _openRootfs,
@@ -263,7 +385,11 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
           onEdit: (spi) =>
               ServerEditPage.route.go(context, args: ServerEditArgs(spi)),
           onSelect: _sessions.select,
-          onClose: _confirmClose,
+          onCloseId: _confirmCloseById,
+          onDuplicate: (spi) => _openServer(spi, skipAutoTmux: true),
+          isFloating: _isTabFloating,
+          onFloatTab: _toggleFloatTab,
+          onMoveTab: _moveTabToWorkspace,
         ),
         builder: (_, split) => _buildTerminals(split),
       ),
@@ -271,11 +397,6 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
   }
 
   Widget _buildTerminals(bool split) {
-    // Selected here rather than left where it was: page 0 is the picker's,
-    // and once the rail is drawing that list nothing in it can reach page 0
-    // again, so a layout that turns split while the picker was current left an
-    // empty surface beside a rail with no way back. Deferred, because this
-    // runs during a build.
     final landOn = _firstTabToStart();
     if (split && _sessions.index == 0 && landOn != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -283,93 +404,427 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
       });
     }
 
-    return Scaffold(
-      // With a rail beside it there is nothing left for a strip to do: the
-      // rail switches sessions and starts them, so all the bar has to say is
-      // which one is on screen.
-      appBar: split ? _sessionBar : _tabBar,
-      body: SessionTabsView<_SshSession>(
-        controller: _sessions,
-        // Sessions can open while another tab is the one on screen.
-        mayFocus: () => ref.read(currentHomeTabProvider) == AppTab.ssh,
-        // Page 0 is the picker's on one column. Beside a rail it is what the
-        // surface shows before anything is opened — and nothing else, because
-        // the rail is already that list and drawing it twice is what the grid
-        // of cards was.
-        leading: split
-            ? const EmptyPane(icon: Icons.terminal_outlined)
-            : _picker,
-        builder: (_, tab) => tab.data.page,
-      ),
+    return LayoutBuilder(
+      builder: (_, cons) {
+        final wide = cons.maxWidth >= AdaptivePanes.kSplitWidth;
+        final launchpad = _Launchpad(
+          compact: !wide,
+          sessions: _sessions,
+          sortVersion: _pickerVersion,
+          search: _search,
+          tag: _tag,
+          onOpen: _openServer,
+          onLocal: () => _open(const LocalSource()),
+          onRootfsOpen: _openRootfs,
+          onRootfsAdd: _addRootfs,
+          onRootfsRemove: _removeRootfs,
+          onEdit: (spi) =>
+              ServerEditPage.route.go(context, args: ServerEditArgs(spi)),
+          onSelectSession: _sessions.select,
+          onCloseSessionId: _confirmCloseById,
+        );
+
+        final tabsView = SessionTabsView<_SshSession>(
+          controller: _sessions,
+          mayFocus: () => ref.read(currentHomeTabProvider) == AppTab.ssh,
+          leading: launchpad,
+          builder: (_, tab) => tab.data.page,
+        );
+
+        return Scaffold(
+          appBar: split
+              ? _sessionBar
+              : (wide && _sessions.index == 0)
+              ? _launchpadBar
+              : _tabBar,
+          // Keep the same Column tree across split/narrow transitions so
+          // SessionTabsView (and its PageView keep-alive shells) is never
+          // unmounted when resizing across the breakpoint.
+          body: Column(
+            children: [
+              if (!split && _sessions.index > 0)
+                _QuickSessionStrip(
+                  sessions: _sessions,
+                  onSelect: _sessions.select,
+                  onOpenLaunchpad: () => _sessions.select(0),
+                ),
+              Expanded(child: tabsView),
+            ],
+          ),
+        );
+      },
     );
   }
 
   PreferredSizeWidget get _tabBar {
-    // Read here, in the page's build, so a screen reader turned on or off
-    // builds the bar again.
     final reader = MediaQuery.accessibleNavigationOf(context);
     return PreferredSizeListenBuilder(
-      // Both: the bar shows which tab is current *and* how the picker behind it
-      // is sorted.
       listenable: Listenable.merge([_sessions, _sortVersion]),
-      // The wrapper is what the `Scaffold` measures, so it has to be told;
-      // its own default is a full toolbar.
       preferSize: const Size.fromHeight(SessionTabBar.height),
       builder: () => SessionTabBar(
         names: _sessions.names,
         index: _sessions.index,
-        // The name alone: an icon beside it read as a button.
         leadingIcon: null,
         onTap: _sessions.select,
         onClose: _confirmClose,
         detailOf: _sessionAddr,
         leadingOf: _sessions.statusOf,
-        // A button of its own for a screen reader, which has no other way to
-        // the output; behind ⋮ otherwise, so on a phone it never takes a slot
-        // from a button that is used more.
         sessionActions: _serverActions(textView: reader, onBar: true),
         sessionMenu: reader ? null : () => [_textViewMenuItem],
         sessionMenuActions: _serverActions(textView: reader, onBar: false),
         leadingActions: [_sortAction, _searchAction, _settingsAction],
-        // In place of the strip, not over it. Only on the picker: a search here
-        // narrows that list, and the tabs beside it are open terminals rather
-        // than anything to find.
         search: _search,
       ),
     );
   }
 
-  /// What a session's row in the sheet says under the name: the machine the
-  /// shell is on. Nothing for a shell on this device — its name already says
-  /// so, and it has no address to give.
   String? _sessionAddr(int index) {
     final tab = _sessions.tabs.elementAtOrNull(index - 1);
-    return switch (tab?.data.page.args.source) {
-      ServerSource(:final spi) => spi.displayAddr,
-      _ => null,
-    };
+    return tab?.data.publicDetail;
   }
 
-  PreferredSizeWidget get _sessionBar => PreferredSizeListenBuilder(
-    listenable: _sessions,
-    builder: () {
-      final current = _sessions.current;
-      return CustomAppBar(
-        title: Text(current?.name ?? libL10n.terminal),
-        // Both act on the terminal that is showing, and now that the rail
-        // stays up with none of them open there may be no such terminal. A
-        // button that looks tappable and does nothing is worse than no button.
+  PreferredSizeWidget get _launchpadBar {
+    return PreferredSizeListenBuilder(
+      listenable: _sortVersion,
+      preferSize: const Size.fromHeight(
+        CustomAppBar.appBarHeight + Hairline.thickness,
+      ),
+      builder: () => CustomAppBar(
+        title: Text(
+          libL10n.terminal,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        ),
         actions: [
-          // Wide, there is room for every button.
-          for (final action in current == null
-              ? [_settingsAction]
-              : _serverActions(textView: true))
-            action.button(),
+          SizedBox(
+            width: 220,
+            child: SearchPill(
+              controller: _search.text,
+              hint: libL10n.search,
+              onChanged: (v) => _search.value = v.isEmpty ? null : v,
+            ),
+          ),
+          const SizedBox(width: 6),
+          _sortAction.button(),
+          _settingsAction.button(),
           const SizedBox(width: 7),
         ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(Hairline.thickness),
+          child: Divider(
+            height: Hairline.thickness,
+            thickness: Hairline.thickness,
+            color: Hairline.color(context),
+          ),
+        ),
+      ),
+    );
+  }
+
+  PreferredSizeWidget get _sessionBar {
+    final reader = MediaQuery.accessibleNavigationOf(context);
+    return PreferredSizeListenBuilder(
+      listenable: _sessions,
+      preferSize: const Size.fromHeight(
+        CustomAppBar.appBarHeight + Hairline.thickness,
+      ),
+      builder: () {
+        final current = _sessions.current;
+        final hairline = Hairline.color(context);
+        final divider = PreferredSize(
+          preferredSize: const Size.fromHeight(Hairline.thickness),
+          child: Divider(
+            height: Hairline.thickness,
+            thickness: Hairline.thickness,
+            color: hairline,
+          ),
+        );
+        if (current == null) {
+          return CustomAppBar(
+            title: Text(
+              libL10n.terminal,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            ),
+            actions: [_settingsAction.button(), const SizedBox(width: 7)],
+            bottom: divider,
+          );
+        }
+
+        final primary = _wideBarActions(textView: reader);
+        return CustomAppBar(
+          title: _WideSessionTitle(tab: current),
+          actions: [
+            for (final action in primary) action.button(),
+            ContextMenuButton(
+              tooltip: libL10n.more,
+              actions: () =>
+                  _wideOverflowMenu(current, includeTextView: !reader),
+            ),
+            const SizedBox(width: 7),
+          ],
+          bottom: divider,
+        );
+      },
+    );
+  }
+}
+
+/// Active session title for the wide desktop header: shows a second line at
+/// rest for program status, local shells, and Linux userland; hides private
+/// remote server addresses until hovered.
+final class _WideSessionTitle extends StatelessWidget {
+  const _WideSessionTitle({required this.tab});
+
+  final SessionTab<_SshSession> tab;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenBuilder(
+      listenable: Listenable.merge([tab.data.session, tab.data.lifecycle]),
+      builder: () {
+        final session = tab.data.session.value;
+        Widget buildContent() {
+          final scheme = Theme.of(context).colorScheme;
+          final dark = scheme.brightness == Brightness.dark;
+          final liveColor = tab.data.isLive
+              ? (dark ? const Color(0xFF34D399) : const Color(0xFF15803D))
+              : scheme.error;
+          final proto = tab.data.protocolLabel;
+          final protoColor = tab.data.protocolColor(scheme);
+          final sub = tab.data.subtitleOf(scheme);
+          final scale = MediaQuery.textScalerOf(context).scale(1);
+          final canShowSub = sub != null && scale <= 1.35;
+          final duration = context.motion(Durations.short3);
+
+          return Hover(
+            builder: (hovered) {
+              final showSub = canShowSub && (!sub.isPrivate || hovered);
+              return Row(
+                children: [
+                  TerminalStatusDot(
+                    tab.data.session,
+                    idle: SideMarkDot(color: liveColor, ringed: false),
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                tab.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  height: 1.2,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            _ProtoPill(label: proto, color: protoColor),
+                          ],
+                        ),
+                        AnimatedSize(
+                          duration: duration,
+                          curve: Curves.easeOutCubic,
+                          alignment: AlignmentDirectional.topStart,
+                          child: showSub
+                              ? Text(
+                                  sub.text,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: UIs.text11Grey.copyWith(
+                                    color: sub.color,
+                                    fontFamily: sub.mono ? 'monospace' : null,
+                                    fontWeight: sub.color != null
+                                        ? FontWeight.w500
+                                        : null,
+                                    height: 1.15,
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          );
+        }
+
+        if (session == null) return buildContent();
+        return ListenBuilder(
+          listenable: Listenable.merge([session.status, session.tmux]),
+          builder: buildContent,
+        );
+      },
+    );
+  }
+}
+
+/// Compact 1-tap horizontal session switcher shown below the narrow `SessionTabBar`
+/// while a terminal is active so switching between live sessions stays one tap away
+/// and the launchpad trigger remains pinned at the trailing edge.
+final class _QuickSessionStrip extends StatelessWidget {
+  const _QuickSessionStrip({
+    required this.sessions,
+    required this.onSelect,
+    required this.onOpenLaunchpad,
+  });
+
+  final SessionTabsController<_SshSession> sessions;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onOpenLaunchpad;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final hairline = Hairline.color(context);
+    final textHeight = MediaQuery.textScalerOf(context).scale(16);
+    final barHeight = (textHeight + 24).clamp(40.0, 56.0);
+    return sessions.listenSessions(() {
+      final tabs = sessions.tabs;
+      if (tabs.isEmpty) return const SizedBox.shrink();
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerLow,
+          border: Border(
+            bottom: BorderSide(color: hairline, width: Hairline.thickness),
+          ),
+        ),
+        child: SizedBox(
+          height: barHeight,
+          child: Row(
+            children: [
+              Expanded(
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  itemCount: tabs.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 6),
+                  itemBuilder: (context, i) {
+                    final tab = tabs[i];
+                    final selected = sessions.index == i + 1;
+                    final dark = scheme.brightness == Brightness.dark;
+                    final liveColor = tab.data.isLive
+                        ? (dark
+                              ? const Color(0xFF34D399)
+                              : const Color(0xFF15803D))
+                        : scheme.error;
+                    return Semantics(
+                      button: true,
+                      selected: selected,
+                      child: Material(
+                        key: ValueKey('strip-${tab.id}'),
+                        color: selected
+                            ? scheme.primaryContainer
+                            : Theme.of(context).cardColor,
+                        shape: StadiumBorder(
+                          side: selected
+                              ? BorderSide.none
+                              : BorderSide(
+                                  color: hairline,
+                                  width: Hairline.thickness,
+                                ),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => onSelect(i + 1),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                TerminalStatusDot(
+                                  tab.data.session,
+                                  idle: SideMarkDot(
+                                    color: liveColor,
+                                    ringed: false,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 132,
+                                  ),
+                                  child: Text(
+                                    tab.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: UIs.text12.copyWith(
+                                      color: selected
+                                          ? scheme.onPrimaryContainer
+                                          : scheme.onSurfaceVariant,
+                                      fontWeight: selected
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              VerticalDivider(
+                width: Hairline.thickness,
+                thickness: Hairline.thickness,
+                indent: 8,
+                endIndent: 8,
+                color: hairline,
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                child: Tooltip(
+                  message: libL10n.select,
+                  child: Semantics(
+                    button: true,
+                    label: libL10n.select,
+                    child: Material(
+                      color: Colors.transparent,
+                      shape: StadiumBorder(
+                        side: BorderSide(
+                          color: hairline,
+                          width: Hairline.thickness,
+                        ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: onOpenLaunchpad,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          child: Center(
+                            child: Icon(
+                              Icons.add,
+                              size: 16,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       );
-    },
-  );
+    });
+  }
 }
 
 /// Opening and closing terminals.
@@ -379,38 +834,48 @@ extension _Sessions on _SSHTabPageState {
     Spi spi, {
     Snippet? snippet,
     TerminalSession? session,
-  }) => _open(ServerSource(spi), snippet: snippet, session: session);
+    bool skipAutoTmux = false,
+  }) => _open(
+    ServerSource(spi),
+    snippet: snippet,
+    session: session,
+    skipAutoTmux: skipAutoTmux,
+  );
 
   /// Opens a shell wherever [source] says.
   void _open(
     TerminalSource source, {
     Snippet? snippet,
     TerminalSession? session,
+    bool skipAutoTmux = false,
   }) {
-    // Assigned once `add` returns. Only the callback below reads it, and only
-    // after the session it names has run for a while — the tab's own name is
-    // what anything evaluated *during* the build has to use.
     late final String id;
     final tab = _sessions.add(
       preferred: source.label,
       build: (name, focus, visible) {
         final key = GlobalKey<SSHPageState>(debugLabel: name);
-        final live = ValueNotifier<TerminalSession?>(session);
+        final live = _SafeValueNotifier<TerminalSession?>(session);
+        final lifecycle = _SafeValueNotifier<TermSessionLifecycle>((
+          status: session != null
+              ? TermSessionStatus.connected
+              : TermSessionStatus.connecting,
+          handOffReady: session?.foreground != null,
+        ));
         return _SshSession(
           pageKey: key,
           session: live,
+          lifecycle: lifecycle,
           page: SSHPage(
             key: key,
             args: SshPageArgs(
               source: source,
               initSnippet: snippet,
               session: session,
-              onSession: (session) => live.value = session,
+              skipAutoTmux: skipAutoTmux,
+              onSession: live.updateIfOpen,
+              onLifecycleChanged: lifecycle.updateIfOpen,
               onReveal: () => _reveal(id),
               notFromTab: false,
-              // The tab's id, not its name: a connection can end long after
-              // its tab was closed, by which time the name may belong to a
-              // newer session on the same server.
               onSessionEnd: () => _closeTab(id),
               focusNode: focus,
               visibleListenable: visible,
@@ -420,38 +885,12 @@ extension _Sessions on _SSHTabPageState {
       },
     );
     id = tab.id;
-    _sessions.select(_sessions.names.indexOf(tab.name));
+    _reveal(id);
   }
 
-  /// Opens a shell in the system a chip names.
-  ///
-  /// Which one is picked on the page rather than asked for here: they can all
-  /// run at once, so it is a tap on the one wanted and not a question in the
-  /// way.
   void _openRootfs(String profileId) =>
       _open(LocalSource(rootfs: true, profileId: profileId));
 
-  /// Installs another system and opens a shell in it.
-  ///
-  /// The install is where the tap may stop: it downloads, and it can be
-  /// cancelled or fail. Only a system that is actually there gets a tab, which
-  /// is why the id comes back from the install rather than from the settings.
-  /// Opens the Linux settings rather than installing something.
-  ///
-  /// It used to install straight away: one tap fetched a fixed distribution at
-  /// a fixed version and opened a shell in it. That is a download of a hundred
-  /// megabytes and a choice of distribution, both made on the user's behalf by
-  /// a `+` on a list of servers. The settings page is where the choice
-  /// actually lives — which release, which mirror, which shell — so this is
-  /// the way there.
-  /// [SettingsSectionPage], which is the group with a bar and a surface round
-  /// it — [AppSettingsPage] on its own is the rows, and a route holding those
-  /// alone is a black screen.
-  ///
-  /// On the root navigator, not this tab's. The settings are not part of the
-  /// terminal tab, and pushed inside it they replaced its contents with the
-  /// navigation still on screen — and from the side bar, which is a pane, they
-  /// would open in the narrow column beside the terminals.
   void _addRootfs() {
     SettingsSectionPage.route.go(
       context,
@@ -460,38 +899,30 @@ extension _Sessions on _SSHTabPageState {
     );
   }
 
-  /// Deletes one Linux system, and the terminals that were inside it.
-  ///
-  /// Their shells are already gone with the files they were running from, so
-  /// leaving the tabs up would leave dead terminals nobody asked to keep. Tabs
-  /// in the *other* systems are untouched — that is the point of them being
-  /// separate.
   Future<void> _removeRootfs(LinuxProfile target) async {
     await removeRootfs(context, profile: target);
   }
 
   Future<void> _confirmClose(int index) async {
-    // Resolved now, while the position still means what the bar drew.
     final tab = _sessions.tabs.elementAtOrNull(index - 1);
+    if (tab == null) return;
+    await _confirmCloseById(tab.id);
+  }
+
+  Future<void> _confirmCloseById(String id) async {
+    final tab = _sessions.byId(id);
     if (tab == null) return;
 
     final confirm = await contextSafe?.showSheet(
       title: libL10n.attention,
-      // Not "SSH": this strip also carries a shell on this device and one
-      // inside the Linux userland, neither of which is a connection to
-      // anything.
       child: Text('${libL10n.close} ${libL10n.terminal}(${tab.name}) ?'),
       actions: Btnx.okReds,
     );
     if (confirm != true) return;
-    // Only once the tab is actually going. Dropping focus on the way out of a
-    // cancelled dialog took the keyboard from a terminal the user had just
-    // decided to keep.
     if (mounted) FocusScope.of(context).unfocus();
-    _closeTab(tab.id);
+    _closeTab(id);
   }
 
-  /// Opens everything queued for this tab and empties the queue.
   void _drainRequests() {
     final pending = ref.read(terminalRequestsProvider);
     if (pending.isEmpty) return;
@@ -505,50 +936,37 @@ extension _Sessions on _SSHTabPageState {
     }
   }
 
-  /// The first open tab worth landing on, or null when there is none.
-  ///
-  /// Local shells are passed over. Showing a terminal starts it, and on iOS
-  /// starting the local one boots the Linux guest — too much to happen because
-  /// a tab came into view. They are still in the rail, one tap away, and a
-  /// server reconnects on sight as it always did.
   int? _firstTabToStart() {
     final tabs = _sessions.tabs;
     for (var i = 0; i < tabs.length; i++) {
-      if (tabs[i].data.page.args.source is! LocalSource) return i + 1;
+      if (tabs[i].data.source is! LocalSource) return i + 1;
     }
     return null;
   }
 
-  /// Selects the tab [id], if it is still open: a tapped notification.
   void _reveal(String id) {
     if (!mounted) return;
     final at = _sessions.tabs.indexWhere((tab) => tab.id == id);
     if (at >= 0) _sessions.select(at + 1);
   }
 
-  /// Closes the tab and ends what runs in it.
-  ///
-  /// The page leaves its session running when it goes, because the tab holds
-  /// it; a closed tab has nobody to hand it to. Left running, its shell kept a
-  /// Linux system busy until the app restarted.
   void _closeTab(String id) {
-    _sessions.byId(id)?.data.held?.close();
+    final tab = _sessions.byId(id);
+    if (tab == null) return;
+    tab.data.held?.close();
     _sessions.remove(id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      tab.data.disposeNotifiers();
+    });
   }
 }
 
-/// The buttons on the tab bar.
+/// The buttons on the tab bar and overflow menus.
 extension _Actions on _SSHTabPageState {
-  /// Closes every terminal, when something has asked for it.
-  ///
-  /// No confirmation here. The ask comes from the tab strip's own menu, which
-  /// confirms before it gets this far; this end only knows that the answer was
-  /// yes.
   void _drainCloseAll() {
     if (!ref.read(terminalCloseAllRequestProvider)) return;
     ref.read(terminalCloseAllRequestProvider.notifier).done();
 
-    // Copied, because closing a tab is what mutates the list being walked.
     final ids = [for (final tab in _sessions.tabs) tab.id];
     if (ids.isEmpty) return;
     if (mounted) FocusScope.of(context).unfocus();
@@ -557,23 +975,6 @@ extension _Actions on _SSHTabPageState {
     }
   }
 
-  /// The buttons for whichever terminal is showing.
-  ///
-  /// The agent's tools all name a server, so it is offered only on one.
-  /// Snippets are offered everywhere: the picker leaves out the ones that
-  /// mention a server when there is none.
-  ///
-  /// Read from the tab's arguments rather than its live state: a tab that has
-  /// not been looked at yet has no state, and the buttons would flicker in as
-  /// it built.
-  ///
-  /// [_floatBtn] is last, which puts it in the corner of the window — the
-  /// place a control over the window itself belongs.
-  ///
-  /// [onBar] picks a half for the narrow bar: true for what stays on it —
-  /// the state, the agent, the metrics and the floating window — and false
-  /// for the rest, which lives behind ⋮. Null is every button, for a bar
-  /// wide enough for them all.
   List<BarAction> _serverActions({required bool textView, bool? onBar}) {
     final current = _sessions.current;
     if (current == null) return const [];
@@ -589,12 +990,10 @@ extension _Actions on _SSHTabPageState {
       if (args.canReconnect) (_reconnectAction, false),
       if (onServer) (_agentAction, true),
       (_snippetAction, false),
-      // On the bar: only asked for by a screen reader, which has no other
-      // way to the output.
       if (textView) (_textViewAction, true),
-      if (onServer) (_metricsAction, true),
+      if (onServer) (_duplicateAction, false),
       (_settingsAction, false),
-      if (onServer) (_moveAction, false),
+      if (onServer) (_moveActionFor(current), false),
       (_floatAction, true),
     ];
     return [
@@ -603,15 +1002,77 @@ extension _Actions on _SSHTabPageState {
     ];
   }
 
-  /// Sends the terminal on screen into the window that floats over every tab,
-  /// and brings it back.
-  ///
-  /// On the tab and not on the page inside it, beside the other buttons that
-  /// act on whichever terminal is showing — and because a terminal opened as a
-  /// route rather than as a tab has nowhere to come back to.
-  ///
-  /// Its own [Consumer] so that only the button rebuilds when the window opens
-  /// or closes; the bar around it is driven by the session list.
+  /// Primary actions placed directly on the wide session header.
+  List<BarAction> _wideBarActions({required bool textView}) {
+    final current = _sessions.current;
+    if (current == null) return const [];
+    final onServer = current.data.spi != null;
+    final status = terminalStatusAction(
+      session: current.data.session,
+      paneLabel: (pane) =>
+          current.data.pageKey.currentState?.tmuxPaneLabel(pane),
+    );
+    return [
+      status,
+      if (onServer) _agentAction,
+      _snippetAction,
+      if (textView) _textViewAction,
+      _floatAction,
+    ];
+  }
+
+  /// Secondary actions grouped behind `⋮` on the wide session header.
+  List<ContextMenuAction> _wideOverflowMenu(
+    SessionTab<_SshSession> tab, {
+    required bool includeTextView,
+  }) {
+    final args = tab.data.page.args;
+    final spi = args.spi;
+    final canMove = tab.data.isReadyForHandOff;
+    return [
+      if (args.canReconnect)
+        ContextMenuAction(
+          icon: Icons.refresh,
+          text: l10n.reconnect,
+          onTap: () => tab.data.pageKey.currentState?.reconnect(),
+        ),
+      if (spi != null)
+        ContextMenuAction(
+          icon: Icons.add,
+          text: l10n.termNewShellHere,
+          onTap: () => _openServer(spi, skipAutoTmux: true),
+        ),
+      if (includeTextView) _textViewMenuItem,
+      if (spi != null)
+        ContextMenuAction(
+          icon: Icons.space_dashboard_outlined,
+          text: l10n.workspaceMoveTo,
+          enabled: canMove,
+          onTap: () => _moveTabToWorkspace(tab),
+        ),
+      ContextMenuAction(
+        icon: Icons.settings_outlined,
+        text: libL10n.setting,
+        onTap: () => SettingsSectionPage.route.go(
+          context,
+          SettingsSection.ssh,
+          target: NavTarget.root,
+        ),
+      ),
+      ContextMenuAction(
+        icon: Icons.close,
+        text: libL10n.close,
+        destructive: true,
+        onTap: () => _confirmCloseById(tab.id),
+      ),
+    ];
+  }
+
+  bool _isTabFloating(SessionTab<_SshSession> tab) {
+    final session = tab.data.held;
+    return session != null && identical(_floating.value, session);
+  }
+
   BarAction get _floatAction => BarAction.listen(
     listenable: _floating,
     build: (_) {
@@ -629,64 +1090,50 @@ extension _Actions on _SSHTabPageState {
 
   void _toggleFloat() {
     final tab = _sessions.current;
-    // Null until the page has been built once, which is a tab restored but
-    // never looked at. There is no session to float yet, and the tap that
-    // brought it on screen is what makes one.
-    final state = tab?.data.pageKey.currentState;
-    if (tab == null || state == null) return;
+    if (tab != null) _toggleFloatTab(tab);
+  }
+
+  void _toggleFloatTab(SessionTab<_SshSession> tab) {
+    final state = tab.data.pageKey.currentState;
+    if (state == null) return;
 
     final shell = ref.read(terminalShellProvider.notifier);
     if (shell.isFloating(state.session)) {
       shell.hide();
       return;
     }
-    // The tab's name, not the server's: two shells on one machine are told
-    // apart by exactly that, and the window's title bar has the same job the
-    // tab strip does.
     shell.float(state.session, title: tab.name);
   }
 
-  /// Opens the agent on the terminal that is on screen, the same way the
-  /// snippet picker beside it works.
   BarAction get _agentAction => BarAction(
     icon: Icons.auto_awesome,
     label: l10n.askAi,
-    onTap: () =>
-        _sessions.current?.data.pageKey.currentState?.openAgent(),
+    onTap: () => _sessions.current?.data.pageKey.currentState?.openAgent(),
   );
 
-  /// Shows and hides the server's readings under the terminal: the setting,
-  /// reachable from where it takes effect.
-  BarAction get _metricsAction => BarAction.listen(
-    listenable: Stores.setting.termMetricsBar.listenable(),
-    build: (_) {
-      final on = Stores.setting.termMetricsBar.fetch();
-      return BarAction(
-        icon: on ? Icons.speed : Icons.speed_outlined,
-        label: l10n.termMetricsBar,
-        onTap: () => Stores.setting.termMetricsBar.put(!on),
-      );
+  BarAction get _duplicateAction => BarAction(
+    icon: Icons.add,
+    label: l10n.termNewShellHere,
+    onTap: () {
+      final spi = _sessions.current?.data.spi;
+      if (spi != null) _openServer(spi, skipAutoTmux: true);
     },
   );
 
-  /// Carries the terminal on screen into a workspace, still connected.
-  ///
-  /// A server's only: a workspace's tabs are views of servers.
-  BarAction get _moveAction => BarAction(
-    icon: Icons.space_dashboard_outlined,
-    label: l10n.workspaceMoveTo,
-    onTap: _moveToWorkspace,
+  BarAction _moveActionFor(SessionTab<_SshSession> tab) => BarAction.listen(
+    listenable: tab.data.lifecycle,
+    build: (_) => BarAction(
+      icon: Icons.space_dashboard_outlined,
+      label: l10n.workspaceMoveTo,
+      onTap: tab.data.isReadyForHandOff ? () => _moveTabToWorkspace(tab) : null,
+    ),
   );
 
-  Future<void> _moveToWorkspace() async {
-    final tab = _sessions.current;
-    final state = tab?.data.pageKey.currentState;
-    final spi = tab?.data.page.args.spi;
-    // Not yet built: there is no session to carry, only a server to open
-    // one on, which the workspace can do itself.
-    if (tab == null || state == null || spi == null) return;
+  Future<void> _moveTabToWorkspace(SessionTab<_SshSession> tab) async {
+    final state = tab.data.pageKey.currentState;
+    final spi = tab.data.spi;
+    if (state == null || spi == null || !state.isReadyForHandOff) return;
     final workspaces = ref.read(workspacesProvider).all;
-    // The id of the workspace, `''` for a new one, null for no answer.
     final target = await showRowsSheet<String>(
       context,
       title: l10n.workspaceMoveTo,
@@ -708,21 +1155,26 @@ extension _Actions on _SSHTabPageState {
       ],
     );
     if (target == null || !mounted) return;
-    // Still this tab: the sheet was up, and the strip did not move under it.
-    if (!identical(_sessions.current, tab)) return;
-    final session = state.handOff();
+    final liveState = tab.data.pageKey.currentState;
+    if (_sessions.byId(tab.id) == null ||
+        liveState == null ||
+        !liveState.mounted ||
+        !liveState.isReadyForHandOff) {
+      return;
+    }
+    final session = liveState.handOff();
     final notifier = ref.read(workspacesProvider.notifier);
     notifier.adoptSession(target.isEmpty ? null : target, spi.id, session);
-    // Not [_closeTab]: the session lives on in the workspace.
     _sessions.remove(tab.id);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      tab.data.disposeNotifiers();
+    });
     ref.read(homeTabRequestProvider.notifier).go(AppTab.workspace);
     Toast.show(
       l10n.workspaceMoved(spi.name, ref.read(workspacesProvider).current.name),
     );
   }
 
-  /// Re-establishes the link of the terminal on screen, for one that looks
-  /// alive and is not; see [SSHPageState.reconnect].
   BarAction get _reconnectAction => BarAction(
     icon: Icons.refresh,
     label: l10n.reconnect,
@@ -732,8 +1184,7 @@ extension _Actions on _SSHTabPageState {
   BarAction get _snippetAction => BarAction(
     icon: Icons.code,
     label: libL10n.snippet,
-    onTap: () =>
-        _sessions.current?.data.pageKey.currentState?.pickSnippet(),
+    onTap: () => _sessions.current?.data.pageKey.currentState?.pickSnippet(),
   );
 
   BarAction get _textViewAction => BarAction(
@@ -751,10 +1202,13 @@ extension _Actions on _SSHTabPageState {
   void _openTextView() =>
       _sessions.current?.data.pageKey.currentState?.openTextView();
 
-  BarAction get _sortAction => BarAction(
-    icon: _sshSortPref.read().icon,
-    label: libL10n.sort,
-    onTap: _showSortMenu,
+  BarAction get _sortAction => BarAction.listen(
+    listenable: _sortVersion,
+    build: (_) => BarAction(
+      icon: _sshSortPref.read().icon,
+      label: libL10n.sort,
+      onTap: _showSortMenu,
+    ),
   );
 
   BarAction get _searchAction => BarAction(
@@ -774,10 +1228,6 @@ extension _Actions on _SSHTabPageState {
     ),
   );
 
-  /// A sheet rather than a dialog, which is what every other list of choices
-  /// in the app is now — see `showRowsSheet`. A dialog for this put a box in
-  /// the middle of the screen over the list it was about, and was raised from
-  /// a button in the top corner, as far from it as the window allows.
   Future<void> _showSortMenu() async {
     final current = _sshSortPref.read();
     await showRowsSheet<void>(

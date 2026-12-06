@@ -2248,5 +2248,7 @@
   "termPaletteInvalidColor": "Warna \"{key}\" tidak ada atau tidak valid.",
   "termPaletteUnsupportedColorSpace": "Ruang warna iTerm2 \"{space}\" tidak didukung. Hanya sRGB dan Calibrated yang didukung.",
   "termFollowAppBg": "Ikuti latar belakang tema aplikasi",
-  "termFollowAppBgTip": "Gunakan warna latar belakang tema aplikasi alih-alih palet saat keduanya menggunakan mode terang atau gelap yang sama."
+  "termFollowAppBgTip": "Gunakan warna latar belakang tema aplikasi alih-alih palet saat keduanya menggunakan mode terang atau gelap yang sama.",
+  "termLiveSessions": "{count} aktif",
+  "termNewShellHere": "Terminal baru di sini"
 }

@@ -76,29 +76,54 @@ final class TerminalMetricsBarView extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final all = serverCardReadings(srv).all;
-    final style = TextStyle(
-      fontSize: 11.5,
-      color: scheme.onSurfaceVariant,
+    final wide = MediaQuery.sizeOf(context).width >= AdaptivePanes.kSplitWidth;
+    final valueStyle = TextStyle(
+      fontSize: 11,
+      fontFamily: 'monospace',
+      fontWeight: FontWeight.w500,
+      color: scheme.onSurface,
       fontFeatures: kTabularFigures,
     );
-    return Padding(
-      padding: EdgeInsets.fromLTRB(10, 4, 10, 4 + bottomInset),
-      // Scaled down rather than wrapped or clipped when a phone is too narrow
-      // for all four: a bar that is one line is the point of it.
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final (i, (kind, card)) in _slots.indexed) ...[
-              if (i > 0) const SizedBox(width: 16),
-              _Reading(
-                icon: card.icon,
-                metric: all.firstWhereOrNull((m) => m.kind == kind),
-                style: style,
+    final iconColor = scheme.onSurfaceVariant;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        border: Border(
+          top: BorderSide(
+            color: Hairline.color(context),
+            width: Hairline.thickness,
+          ),
+        ),
+      ),
+      child: SizedBox(
+        width: double.infinity,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(12, 5, 12, 5 + bottomInset),
+          // Scaled down rather than wrapped or clipped when a phone is too
+          // narrow for all four: a bar that is one line is the point of it.
+          child: Align(
+            alignment: wide
+                ? AlignmentDirectional.centerStart
+                : Alignment.center,
+            heightFactor: 1,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (i, (kind, card)) in _slots.indexed) ...[
+                    if (i > 0) const SizedBox(width: 16),
+                    _Reading(
+                      icon: card.icon,
+                      iconColor: iconColor,
+                      metric: all.firstWhereOrNull((m) => m.kind == kind),
+                      style: valueStyle,
+                    ),
+                  ],
+                ],
               ),
-            ],
-          ],
+            ),
+          ),
         ),
       ),
     );
@@ -107,11 +132,13 @@ final class TerminalMetricsBarView extends StatelessWidget {
 
 final class _Reading extends StatelessWidget {
   final IconData icon;
+  final Color iconColor;
   final ServerMetric? metric;
   final TextStyle style;
 
   const _Reading({
     required this.icon,
+    required this.iconColor,
     required this.metric,
     required this.style,
   });
@@ -130,7 +157,7 @@ final class _Reading extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 13, color: over ? StatePalette.warn : style.color),
+        Icon(icon, size: 12.5, color: over ? StatePalette.warn : iconColor),
         const SizedBox(width: 4),
         Text(
           text,

@@ -7959,4 +7959,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tagAllHidden => 'All tags are hidden';
+
+  @override
+  String termLiveSessions(int count) {
+    return '$count live';
+  }
+
+  @override
+  String get termNewShellHere => 'New shell here';
 }

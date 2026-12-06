@@ -2248,5 +2248,7 @@
   "termPaletteInvalidColor": "Çatışmayan və ya yanlış rəng \"{key}\".",
   "termPaletteUnsupportedColorSpace": "Dəstəklənməyən iTerm2 rəng məkanı \"{space}\". Yalnız sRGB və Calibrated dəstəklənir.",
   "termFollowAppBg": "Tətbiq mövzusunun fonunu izlə",
-  "termFollowAppBgTip": "Hər ikisi eyni açıq və ya tünd rejimdə olduqda palitranın deyil, tətbiq mövzusunun fon rəngindən istifadə edin."
+  "termFollowAppBgTip": "Hər ikisi eyni açıq və ya tünd rejimdə olduqda palitranın deyil, tətbiq mövzusunun fon rəngindən istifadə edin.",
+  "termLiveSessions": "{count} aktiv",
+  "termNewShellHere": "Burada yeni terminal"
 }

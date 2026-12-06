@@ -8019,4 +8019,12 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get tagAllHidden => 'Все теги скрыты';
+
+  @override
+  String termLiveSessions(int count) {
+    return '$count актив.';
+  }
+
+  @override
+  String get termNewShellHere => 'Новый терминал здесь';
 }

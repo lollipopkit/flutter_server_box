@@ -8031,4 +8031,12 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get tagAllHidden => 'Alle tags zijn verborgen';
+
+  @override
+  String termLiveSessions(int count) {
+    return '$count actief';
+  }
+
+  @override
+  String get termNewShellHere => 'Nieuwe terminal hier';
 }

@@ -31,7 +31,7 @@ extension _Init on SSHPageState {
 
   void _bindForegroundSession(ShellSession session) {
     _sess.bindForeground(session);
-    TermSessionManager.updateStatus(_sessionId, TermSessionStatus.connected);
+    _reportSessionStatus(TermSessionStatus.connected);
   }
 
   void _detachSessionCallbacks(TerminalSession session) {
@@ -87,8 +87,7 @@ extension _Init on SSHPageState {
     if (_openingTerminal) return;
     _reconnectCoordinator.clearEndRequested();
     if (_adopted) {
-      TermSessionManager.updateStatus(
-        _sessionId,
+      _reportSessionStatus(
         _session != null
             ? TermSessionStatus.connected
             : TermSessionStatus.disconnected,
@@ -100,7 +99,7 @@ extension _Init on SSHPageState {
     _openingTerminal = true;
     _retryInitialConnectionOnResume = false;
     _setConnectionStep(TerminalConnectionStep.connecting);
-    TermSessionManager.updateStatus(_sessionId, TermSessionStatus.connecting);
+    _reportSessionStatus(TermSessionStatus.connecting);
     try {
       const retryDelays = [
         Duration.zero,
@@ -127,6 +126,7 @@ extension _Init on SSHPageState {
           final session = await _tmuxPageController.openForegroundSession(
             hasInitCommand:
                 widget.args.initCmd != null || widget.args.initSnippet != null,
+            skipAutoTmux: widget.args.skipAutoTmux,
           );
           if (!mounted) {
             session?.close();
@@ -138,10 +138,7 @@ extension _Init on SSHPageState {
             if (!mounted) return;
             _sess.dropBackend(alive: alive);
             _setConnectionStep(TerminalConnectionStep.shellFailed);
-            TermSessionManager.updateStatus(
-              _sessionId,
-              TermSessionStatus.disconnected,
-            );
+            _reportSessionStatus(TermSessionStatus.disconnected);
             return;
           }
 
@@ -171,10 +168,7 @@ extension _Init on SSHPageState {
             },
             moshFallback: error is MoshException,
           );
-          TermSessionManager.updateStatus(
-            _sessionId,
-            TermSessionStatus.disconnected,
-          );
+          _reportSessionStatus(TermSessionStatus.disconnected);
           return;
         }
       }
@@ -218,33 +212,44 @@ extension _Init on SSHPageState {
   /// Auto-run snippets, then `initCmd`, then `initSnippet`, one after another.
   Future<void> _runStartupInput() async {
     final shell = _session;
+    final runId = ++_startupInputRunSeq;
+    _activeStartupInputRunId = runId;
+    _notifyHostLifecycle();
     bool current() =>
         mounted &&
+        _activeStartupInputRunId == runId &&
         shell != null &&
         identical(_session, shell) &&
         _tmuxPageController.currentSessionName == null;
 
-    final spi = widget.args.spi;
-    final snippets = ref.read(snippetProvider.select((p) => p.snippets));
-    if (spi != null) {
-      for (final snippet in snippets) {
-        if (snippet.autoRunOn?.contains(spi.id) == true) {
-          if (!current()) return;
-          await _runStartupSnippet(snippet, spi, current);
+    try {
+      final spi = widget.args.spi;
+      final snippets = ref.read(snippetProvider.select((p) => p.snippets));
+      if (spi != null) {
+        for (final snippet in snippets) {
+          if (snippet.autoRunOn?.contains(spi.id) == true) {
+            if (!current()) return;
+            await _runStartupSnippet(snippet, spi, current);
+          }
         }
       }
-    }
 
-    if (!current()) return;
-    final initCmd = widget.args.initCmd;
-    if (initCmd != null) {
-      await _runAnsweringSudo(initCmd);
-    }
-
-    final initSnippet = widget.args.initSnippet;
-    if (initSnippet != null && (spi != null || !initSnippet.needsServer)) {
       if (!current()) return;
-      await _runStartupSnippet(initSnippet, spi, current);
+      final initCmd = widget.args.initCmd;
+      if (initCmd != null) {
+        await _runAnsweringSudo(initCmd);
+      }
+
+      final initSnippet = widget.args.initSnippet;
+      if (initSnippet != null && (spi != null || !initSnippet.needsServer)) {
+        if (!current()) return;
+        await _runStartupSnippet(initSnippet, spi, current);
+      }
+    } finally {
+      if (_activeStartupInputRunId == runId) {
+        _activeStartupInputRunId = null;
+        if (mounted) _notifyHostLifecycle();
+      }
     }
   }
 
@@ -264,7 +269,7 @@ extension _Init on SSHPageState {
   void _handleReconnectEvent(TerminalReconnectEvent event) {
     switch (event) {
       case ReconnectStatusChanged(:final status):
-        TermSessionManager.updateStatus(_sessionId, status);
+        _reportSessionStatus(status);
       case ReconnectTerminalNotice(:final notice):
         switch (notice) {
           case ReconnectNotice.disconnected:
@@ -411,7 +416,7 @@ extension _Init on SSHPageState {
 extension on SSHPageState {
   void _disconnectFromNotification() {
     _reconnectCoordinator.requestEnd();
-    TermSessionManager.updateStatus(_sessionId, TermSessionStatus.disconnected);
+    _reportSessionStatus(TermSessionStatus.disconnected);
 
     try {
       _session?.close();
