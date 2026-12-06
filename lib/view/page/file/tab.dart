@@ -1075,9 +1075,24 @@ class _PaneSplitOverlayHandleState extends State<_PaneSplitOverlayHandle> {
 
 /// Compact live transfer status bar at the foot of the wide workspace.
 ///
-/// Hidden when no transfers are queued so it costs zero vertical space at rest.
-final class _TransferFooterBar extends ConsumerWidget {
+/// Animated via [Reveal] so opening and clearing slide smoothly without jumping
+/// the pane layout, and unmounts completely once closed.
+final class _TransferFooterBar extends ConsumerStatefulWidget {
   const _TransferFooterBar();
+
+  @override
+  ConsumerState<_TransferFooterBar> createState() => _TransferFooterBarState();
+}
+
+final class _TransferFooterBarState extends ConsumerState<_TransferFooterBar> {
+  ({
+    bool hasActive,
+    bool hasError,
+    double avgProgress,
+    String fileName,
+    String routeLabel,
+    String countLabel,
+  })? _last;
 
   static String _endpointName(FileRef ref) => switch (ref) {
     LocalFileRef() => libL10n.device,
@@ -1086,40 +1101,55 @@ final class _TransferFooterBar extends ConsumerWidget {
   };
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final transfers = ref.watch(fileTransferProvider).transfers;
-    if (transfers.isEmpty) return const SizedBox.shrink();
+    final open = transfers.isNotEmpty;
+    if (open) {
+      final active = [
+        for (final t in transfers)
+          if (t.status != FileTransferStage.finished && t.error == null) t,
+      ];
+      final hasActive = active.isNotEmpty;
+      final hasError = transfers.any((t) => t.error != null);
+      final avgProgress = hasActive
+          ? (active.fold<double>(
+                      0,
+                      (sum, t) => sum + ((t.progress ?? 0) / 100.0),
+                    ) /
+                    active.length)
+                .clamp(0.0, 1.0)
+          : 1.0;
+      final featured = hasActive ? active.last : transfers.last;
+      _last = (
+        hasActive: hasActive,
+        hasError: hasError,
+        avgProgress: avgProgress,
+        fileName: featured.fileName,
+        routeLabel:
+            '${_endpointName(featured.job.from)} → ${_endpointName(featured.job.to)}',
+        countLabel: hasActive
+            ? '${active.length}/${transfers.length}'
+            : '${transfers.length}',
+      );
+    }
 
+    final snap = _last;
     final scheme = Theme.of(context).colorScheme;
-    final active = [
-      for (final t in transfers)
-        if (t.status != FileTransferStage.finished && t.error == null) t,
-    ];
-    final hasActive = active.isNotEmpty;
-    final hasError = transfers.any((t) => t.error != null);
+    final hasActive = snap?.hasActive ?? false;
+    final hasError = snap?.hasError ?? false;
+    final avgProgress = snap?.avgProgress ?? 1.0;
     final dotColor = hasActive
         ? scheme.primary
         : hasError
         ? scheme.error
         : Colors.green;
-    final avgProgress = hasActive
-        ? (active.fold<double>(
-                    0,
-                    (sum, t) => sum + ((t.progress ?? 0) / 100.0),
-                  ) /
-                  active.length)
-              .clamp(0.0, 1.0)
-        : 1.0;
-    final featured = hasActive ? active.last : transfers.last;
-    final routeLabel =
-        '${_endpointName(featured.job.from)} → ${_endpointName(featured.job.to)}';
-    final countLabel = hasActive
-        ? '${active.length}/${transfers.length}'
-        : '${transfers.length}';
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
+    return Reveal(
+      open: open,
+      duration: Durations.short4,
+      children: snap == null
+          ? const []
+          : [
         Divider(
           height: Hairline.thickness,
           thickness: Hairline.thickness,
@@ -1128,7 +1158,7 @@ final class _TransferFooterBar extends ConsumerWidget {
         Material(
           color: scheme.surface,
           child: InkWell(
-            onTap: () => showTransfers(context),
+            onTap: open ? () => showTransfers(context) : null,
             child: SizedBox(
               height: 36,
               child: Padding(
@@ -1169,7 +1199,7 @@ final class _TransferFooterBar extends ConsumerWidget {
                             : scheme.surfaceContainer,
                       ),
                       child: Text(
-                        countLabel,
+                        snap.countLabel,
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
@@ -1188,7 +1218,7 @@ final class _TransferFooterBar extends ConsumerWidget {
                         children: [
                           Flexible(
                             child: Text(
-                              featured.fileName,
+                              snap.fileName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -1200,7 +1230,7 @@ final class _TransferFooterBar extends ConsumerWidget {
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              routeLabel,
+                              snap.routeLabel,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -1246,9 +1276,11 @@ final class _TransferFooterBar extends ConsumerWidget {
                           size: 15,
                           color: scheme.onSurfaceVariant,
                         ),
-                        onTap: () => ref
-                            .read(fileTransferProvider.notifier)
-                            .clearFinished(),
+                        onTap: open
+                            ? () => ref
+                                  .read(fileTransferProvider.notifier)
+                                  .clearFinished()
+                            : null,
                       ),
                     ],
                     Icon(
