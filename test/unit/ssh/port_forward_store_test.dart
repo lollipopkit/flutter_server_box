@@ -26,7 +26,7 @@ void main() {
     store = PortForwardStore();
   });
 
-  tearDown(() async => SqliteDb.close());
+  tearDown(closeTestDb);
 
   const config = PortForwardConfig(
     id: 'pf-1',

@@ -26,10 +26,7 @@ void main() {
     await openTestDb();
   });
 
-  tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   /// In the editor, not elsewhere on the settings page.
   Finder inDialog(Finder finder) =>

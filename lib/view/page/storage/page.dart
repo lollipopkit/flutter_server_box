@@ -15,7 +15,7 @@ import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/server/agent_poll.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/server/single.dart';
-import 'package:server_box/view/page/storage_admin/helpers.dart';
+import 'package:server_box/view/page/storage/helpers.dart';
 import 'package:server_box/view/widget/pullable_issue.dart';
 
 enum _StorageTab { disks, raid, zfs }

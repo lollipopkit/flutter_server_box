@@ -140,7 +140,7 @@ extension _VirtualKey on SSHPageState {
         // swallow it.
         final initPath = _sess.workingDirectory ?? await _shellDirectory(fileSpi.id);
         if (!mounted) return;
-        final args = SftpPageArgs(spi: fileSpi, initPath: initPath);
+        final args = ServerFilePageArgs(spi: fileSpi, initPath: initPath);
         // `ServerFilePage`, not `SftpPage`: it is the one place that decides
         // how a server's files are reached, so this key now works on a server
         // reached through its monitor agent — which has files and no SFTP, and

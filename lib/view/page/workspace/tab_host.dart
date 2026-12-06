@@ -18,13 +18,12 @@ import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/view/agent/screen.dart';
 import 'package:server_box/view/page/agent/view.dart';
 import 'package:server_box/view/page/container/container.dart';
+import 'package:server_box/view/page/file/server_file.dart';
 import 'package:server_box/view/page/process/process.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 import 'package:server_box/view/page/services/services.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
 import 'package:server_box/view/page/ssh/snippet_run.dart';
-import 'package:server_box/view/page/storage/server_file.dart';
-import 'package:server_box/view/page/storage/sftp.dart';
 import 'package:server_box/view/page/workspace/view_meta.dart';
 import 'package:server_box/view/widget/actions_sink.dart';
 
@@ -199,7 +198,7 @@ class WsTabHost extends ConsumerWidget {
         child: ServerDetailPage(args: args, bare: true),
       ),
       WorkspaceView.files => ServerFilePage(
-        args: SftpPageArgs(spi: spi, actionsSink: runtime.actions),
+        args: ServerFilePageArgs(spi: spi, actionsSink: runtime.actions),
       ),
       WorkspaceView.agent => AgentConversationView(
         scope: AgentScope.terminal(spi.id),

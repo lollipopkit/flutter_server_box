@@ -17,7 +17,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
-import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/setting/app_page.dart';
 import 'package:server_box/view/page/setting/entry.dart';
@@ -116,10 +115,7 @@ void main() {
     await openTestDb();
   });
 
-  tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   /// A group reached from outside the settings tree — the terminal tab's "add
   /// a Linux system" is the one caller there is.

@@ -52,10 +52,7 @@ void main() {
     Stores.server.put(spi);
   });
 
-  tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   Future<ServerNotifier> pump(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1200, 900);

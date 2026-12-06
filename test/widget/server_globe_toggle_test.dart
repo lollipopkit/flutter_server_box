@@ -48,8 +48,7 @@ void main() {
 
   tearDown(() async {
     await removeGeoVectors();
-    await getIt.reset();
-    await SqliteDb.close();
+    await closeTestDb();
   });
 
   Future<void> pump(

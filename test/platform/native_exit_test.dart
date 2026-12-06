@@ -66,8 +66,7 @@ void main() {
     report = NativeExitReport();
     Diag.uninstall();
     await CrashLog.resetForTest();
-    await getIt.reset();
-    await SqliteDb.close();
+    await closeTestDb();
     if (await tmp.exists()) await tmp.delete(recursive: true);
   });
 

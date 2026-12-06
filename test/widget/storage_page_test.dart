@@ -9,7 +9,7 @@ import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/src/rust/api/storage.dart' as ffi;
-import 'package:server_box/view/page/storage_admin/page.dart';
+import 'package:server_box/view/page/storage/page.dart';
 
 import '../helpers/rust_lib_helper.dart';
 import '../helpers/spi_fixture.dart';

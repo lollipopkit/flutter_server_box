@@ -15,7 +15,7 @@ import 'package:server_box/data/model/terminal/shell_backend.dart';
 /// ```sh
 /// SBM_E2E_MONITOR_URL=http://127.0.0.1:3771 \
 /// SBM_E2E_MONITOR_PASSWORD=... \
-/// flutter test test/unit/terminal/monitor_terminal_e2e_test.dart
+/// flutter test test/e2e/monitor_terminal_e2e_test.dart
 /// ```
 ///
 /// Credentials come from the environment, never from the repo. Silently

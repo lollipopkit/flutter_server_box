@@ -8,12 +8,12 @@ import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/provider/server/all.dart';
-import 'package:server_box/view/page/storage/args.dart';
-import 'package:server_box/view/page/storage/file_browser.dart';
-import 'package:server_box/view/page/storage/file_edit.dart';
-import 'package:server_box/view/page/storage/show_transfers.dart';
+import 'package:server_box/view/page/file/args.dart';
+import 'package:server_box/view/page/file/file_browser.dart';
+import 'package:server_box/view/page/file/file_edit.dart';
+import 'package:server_box/view/page/file/show_transfers.dart';
 
-export 'package:server_box/view/page/storage/args.dart' show LocalFilePageArgs;
+export 'package:server_box/view/page/file/args.dart' show LocalFilePageArgs;
 
 /// This device's files.
 ///

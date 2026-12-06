@@ -396,6 +396,8 @@ fn check_passphrase(passphrase: &str) -> Result<(), Refusal> {
 
 /// A new key pair: `(recipient, the identity encrypted with [passphrase],
 /// armored)`. scrypt at age's own work factor for this machine.
+// TODO: migrate monitor backup keys from classic x25519 to age::pq once older clients are retired.
+#[allow(deprecated)]
 fn new_key(passphrase: &str) -> anyhow::Result<(String, Vec<u8>)> {
     let identity = age::x25519::Identity::generate();
     let recipient = identity.to_public().to_string();
@@ -818,6 +820,8 @@ async fn make(host: &Host<'_>, stored: &Row, recipient: &str, force: bool) -> Re
     Ok((Outcome::Made(name, pruned), digest))
 }
 
+// TODO: migrate monitor backup recipients from classic x25519 to age::pq once older clients are retired.
+#[allow(deprecated)]
 fn encrypt_file(input: &Path, output: &Path, recipient: &str) -> anyhow::Result<()> {
     let recipient: age::x25519::Recipient = recipient.parse().map_err(|e: &str| anyhow::anyhow!(e))?;
     let mut input = std::fs::File::open(input)?;

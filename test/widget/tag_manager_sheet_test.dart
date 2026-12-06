@@ -38,10 +38,7 @@ void main() {
     Stores.setting.serverStatusUpdateInterval.put(0);
   });
 
-  tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   Future<void> settleFrames(WidgetTester tester, [int count = 15]) async {
     for (var i = 0; i < count; i++) {

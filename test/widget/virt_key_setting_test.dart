@@ -16,10 +16,7 @@ void main() {
     await openTestDb();
   });
 
-  tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   testWidgets('an unconfigured virtual key remains available to enable', (
     tester,

@@ -19,6 +19,7 @@ import 'package:server_box/data/provider/snippet.dart';
 import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/container/container.dart';
+import 'package:server_box/view/page/file/server_file.dart';
 import 'package:server_box/view/page/firewall/firewall.dart';
 import 'package:server_box/view/page/iperf.dart';
 import 'package:server_box/view/page/port_forward.dart';
@@ -28,8 +29,7 @@ import 'package:server_box/view/page/server/widget/server_power.dart';
 import 'package:server_box/view/page/services/services.dart';
 import 'package:server_box/view/page/shares/page.dart';
 import 'package:server_box/view/page/ssh/snippet_run.dart';
-import 'package:server_box/view/page/storage/server_file.dart';
-import 'package:server_box/view/page/storage_admin/page.dart';
+import 'package:server_box/view/page/storage/page.dart';
 import 'package:server_box/view/page/users/users.dart';
 import 'package:server_box/view/widget/edge_fade_scroll.dart';
 
@@ -622,7 +622,7 @@ void runServerFunc(
         if (!context.mounted) return;
         // Into the file tab rather than over whatever is on screen, so two
         // servers can be open at once and neither is lost by opening the other.
-        ref.read(sftpRequestsProvider.notifier).add(spi);
+        ref.read(fileBrowserRequestsProvider.notifier).add(spi);
         ref.read(homeTabRequestProvider.notifier).go(AppTab.file);
         break;
       case ServerFuncBtn.snippet:

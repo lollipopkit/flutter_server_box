@@ -20,10 +20,7 @@ void main() {
     await openTestDb();
   });
 
-  tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   test('full becomes basic and its profile id is deleted', () async {
     Stores.setting.set('diagnosticsLevel', 'full');

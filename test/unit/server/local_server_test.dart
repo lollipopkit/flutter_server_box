@@ -9,7 +9,7 @@ import 'package:server_box/data/model/server/monitor/monitor_http_credential.dar
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
-import 'package:server_box/view/page/storage/server_file.dart';
+import 'package:server_box/view/page/file/server_file.dart';
 
 /// A server that is this device: what it dials, and what it keeps.
 void main() {

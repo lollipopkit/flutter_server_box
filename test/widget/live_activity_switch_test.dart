@@ -12,7 +12,6 @@
 /// these run, so the branch itself is only reachable on a device.
 library;
 
-import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
@@ -31,10 +30,7 @@ void main() {
     // The watch tile counts monitor-backed servers.
   });
 
-  tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   test('the switch is off out of the box', () {
     // The whole point. A default of true would opt every existing install into
