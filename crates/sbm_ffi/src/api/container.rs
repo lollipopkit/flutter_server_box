@@ -169,32 +169,65 @@ pub fn container_separator_prefix() -> String {
     container::SEPARATOR_PREFIX.to_owned()
 }
 
-/// `version`, `ps`, `stats`, `images` or `df` as one `sh -c`, their outputs
-/// told apart by `separator` — which carries the caller's freshness marker.
+/// `version`, `ps`, `stats`, `images` or `df` as one `sh -c` (or PowerShell
+/// snippet when `is_windows`), their outputs told apart by `separator` — which
+/// carries the caller's freshness marker.
 #[flutter_rust_bridge::frb(sync)]
-pub fn container_batch_command(runtime_name: String, kinds: Vec<String>, separator: String) -> Result<String, String> {
+pub fn container_batch_command(
+    runtime_name: String,
+    kinds: Vec<String>,
+    separator: String,
+    is_windows: Option<bool>,
+) -> Result<String, String> {
     let ty = runtime(&runtime_name)?;
     let cmds = kinds.iter().map(|k| command_kind(k)).collect::<Result<Vec<_>, _>>()?;
-    Ok(ContainerCmd::exec_selected(&cmds, ty, &separator))
+    Ok(ContainerCmd::exec_selected_for_os(
+        &cmds,
+        ty,
+        &separator,
+        is_windows.unwrap_or(false),
+    ))
 }
 
 /// One command (`version`, `ps`, ...) on its own.
 #[flutter_rust_bridge::frb(sync)]
-pub fn container_command(runtime_name: String, kind: String) -> Result<String, String> {
-    Ok(command_kind(&kind)?.exec(runtime(&runtime_name)?))
+pub fn container_command(
+    runtime_name: String,
+    kind: String,
+    is_windows: Option<bool>,
+) -> Result<String, String> {
+    Ok(command_kind(&kind)?.exec_for_os(runtime(&runtime_name)?, is_windows.unwrap_or(false)))
 }
 
 /// `command` with the runtime's environment, under `sudo -S` when asked. No
 /// password travels in it: `sudo -S` reads one from stdin.
 #[flutter_rust_bridge::frb(sync)]
-pub fn container_runtime_command(command: String, runtime_name: String, container_host: Option<String>, sudo: bool) -> Result<String, String> {
-    Ok(container::build_runtime_command(&command, runtime(&runtime_name)?, container_host.as_deref(), sudo))
+pub fn container_runtime_command(
+    command: String,
+    runtime_name: String,
+    container_host: Option<String>,
+    sudo: bool,
+    is_windows: Option<bool>,
+) -> Result<String, String> {
+    Ok(container::build_runtime_command_for_os(
+        &command,
+        runtime(&runtime_name)?,
+        container_host.as_deref(),
+        sudo,
+        is_windows.unwrap_or(false),
+    ))
 }
 
 /// `start`, `stop`, `restart` or `remove` (with `id`), `prune_containers` or
 /// `prune_volumes`.
 #[flutter_rust_bridge::frb(sync)]
-pub fn container_action_command(runtime_name: String, action: String, id: Option<String>, force: bool) -> Result<String, String> {
+pub fn container_action_command(
+    runtime_name: String,
+    action: String,
+    id: Option<String>,
+    force: bool,
+    is_windows: Option<bool>,
+) -> Result<String, String> {
     let ty = runtime(&runtime_name)?;
     let id = || id.clone().ok_or_else(|| format!("{action} needs a container"));
     let action = match action.as_str() {
@@ -206,38 +239,83 @@ pub fn container_action_command(runtime_name: String, action: String, id: Option
         "prune_volumes" => ContainerAction::PruneVolumes,
         other => return Err(format!("unknown action: {other}")),
     };
-    action.exec(ty).map_err(|e| e.to_string())
+    action
+        .exec_for_os(ty, is_windows.unwrap_or(false))
+        .map_err(|e| e.to_string())
 }
 
 #[flutter_rust_bridge::frb(sync)]
-pub fn container_image_prune_command(runtime_name: String, all_unused: bool) -> Result<String, String> {
-    Ok(format!("{} {}", runtime(&runtime_name)?.name(), container::build_image_prune_cmd(all_unused)))
-}
-
-#[flutter_rust_bridge::frb(sync)]
-pub fn container_system_prune_command(runtime_name: String, all_unused_images: bool, include_volumes: bool) -> Result<String, String> {
+pub fn container_image_prune_command(
+    runtime_name: String,
+    all_unused: bool,
+    is_windows: Option<bool>,
+) -> Result<String, String> {
+    let prefix = if is_windows.unwrap_or(false) { "& " } else { "" };
     Ok(format!(
-        "{} {}",
+        "{prefix}{} {}",
+        runtime(&runtime_name)?.name(),
+        container::build_image_prune_cmd(all_unused)
+    ))
+}
+
+#[flutter_rust_bridge::frb(sync)]
+pub fn container_system_prune_command(
+    runtime_name: String,
+    all_unused_images: bool,
+    include_volumes: bool,
+    is_windows: Option<bool>,
+) -> Result<String, String> {
+    let prefix = if is_windows.unwrap_or(false) { "& " } else { "" };
+    Ok(format!(
+        "{prefix}{} {}",
         runtime(&runtime_name)?.name(),
         container::build_system_prune_cmd(all_unused_images, include_volumes)
     ))
 }
 
 #[flutter_rust_bridge::frb(sync)]
-pub fn container_image_remove_command(runtime_name: String, id: String) -> Result<String, String> {
-    Ok(container::image_remove_command(runtime(&runtime_name)?, &id))
+pub fn container_image_remove_command(
+    runtime_name: String,
+    id: String,
+    is_windows: Option<bool>,
+) -> Result<String, String> {
+    Ok(container::image_remove_command_for_os(
+        runtime(&runtime_name)?,
+        &id,
+        is_windows.unwrap_or(false),
+    ))
 }
 
 #[flutter_rust_bridge::frb(sync)]
-pub fn container_image_pull_command(runtime_name: String, reference: String) -> Result<String, String> {
-    Ok(container::image_pull_command(runtime(&runtime_name)?, &reference))
+pub fn container_image_pull_command(
+    runtime_name: String,
+    reference: String,
+    is_windows: Option<bool>,
+) -> Result<String, String> {
+    Ok(container::image_pull_command_for_os(
+        runtime(&runtime_name)?,
+        &reference,
+        is_windows.unwrap_or(false),
+    ))
 }
 
 /// `run -itd`, every user-typed part quoted. `extra_args` is
 /// [`container_parse_run_args`]'s answer.
 #[flutter_rust_bridge::frb(sync)]
-pub fn container_run_command(runtime_name: String, image: String, name: String, extra_args: Vec<String>) -> Result<String, String> {
-    Ok(format!("{} {}", runtime(&runtime_name)?.name(), container::build_run_cmd(&image, &name, &extra_args)))
+pub fn container_run_command(
+    runtime_name: String,
+    image: String,
+    name: String,
+    extra_args: Vec<String>,
+    is_windows: Option<bool>,
+) -> Result<String, String> {
+    let win = is_windows.unwrap_or(false);
+    let prefix = if win { "& " } else { "" };
+    Ok(format!(
+        "{prefix}{} {}",
+        runtime(&runtime_name)?.name(),
+        container::build_run_cmd_for_os(&image, &name, &extra_args, win)
+    ))
 }
 
 /// What a user typed as `docker run` arguments, split the way a shell would
@@ -249,14 +327,30 @@ pub fn container_parse_run_args(raw: String) -> Result<Vec<String>, String> {
 
 /// Follow a container's log in a terminal.
 #[flutter_rust_bridge::frb(sync)]
-pub fn container_logs_command(runtime_name: String, id: String) -> Result<String, String> {
-    Ok(container::logs_command(runtime(&runtime_name)?, &id))
+pub fn container_logs_command(
+    runtime_name: String,
+    id: String,
+    is_windows: Option<bool>,
+) -> Result<String, String> {
+    Ok(container::logs_command_for_os(
+        runtime(&runtime_name)?,
+        &id,
+        is_windows.unwrap_or(false),
+    ))
 }
 
 /// A shell inside a container, the best one it has.
 #[flutter_rust_bridge::frb(sync)]
-pub fn container_shell_command(runtime_name: String, id: String) -> Result<String, String> {
-    Ok(container::shell_command(runtime(&runtime_name)?, &id))
+pub fn container_shell_command(
+    runtime_name: String,
+    id: String,
+    is_windows: Option<bool>,
+) -> Result<String, String> {
+    Ok(container::shell_command_for_os(
+        runtime(&runtime_name)?,
+        &id,
+        is_windows.unwrap_or(false),
+    ))
 }
 
 /// Which action, without which container: what [`container_menu_items`]

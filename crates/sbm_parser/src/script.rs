@@ -563,7 +563,7 @@ pub const WINDOWS_INSTALL_EOF: &str = "SrvBoxSep.__install_eof__";
 pub fn shell_quote_unix(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
-fn shell_quote_ps(s: &str) -> String {
+pub fn shell_quote_ps(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
