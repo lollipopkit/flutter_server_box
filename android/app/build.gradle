@@ -150,6 +150,10 @@ android {
             keyPassword releaseKeyPassword
             storeFile releaseStoreFilePath ? file(releaseStoreFilePath) : null
             storePassword releaseStorePassword
+            // AGP disables v1 signing by default for minSdk >= 24, but some OEM
+            // installers (e.g. realme UI) still check for META-INF v1 signatures.
+            enableV1Signing = true
+            enableV2Signing = true
         }
     }
 
