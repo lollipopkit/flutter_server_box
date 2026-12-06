@@ -313,7 +313,8 @@ extension _Actions on _FileBrowserPageState {
     for (final file in files) {
       final source = LocalFileRef(file.path.replaceAll(r'\', '/'));
       final destination = refOf(BrowsePath.join(_path.path, source.name));
-      if (destination == source) continue;
+      final isDir = await FileSystemEntity.isDirectory(file.path);
+      if (!canTransferEntry(source, destination, isDir: isDir)) continue;
       final end = Completer<bool>();
       ends.add(end.future);
       queued.add(
@@ -321,7 +322,7 @@ extension _Actions on _FileBrowserPageState {
           FileTransfer(
             from: source,
             to: destination,
-            isDir: await FileSystemEntity.isDirectory(file.path),
+            isDir: isDir,
           ),
           completer: end,
         ),

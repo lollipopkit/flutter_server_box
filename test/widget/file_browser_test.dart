@@ -528,8 +528,10 @@ final anySelected = find.textContaining(
     await gesture.up();
     await tester.pumpAndSettle();
 
-    expect(find.text(libL10n.folder), findsOneWidget);
-    expect(find.text(libL10n.file), findsOneWidget);
+    // Empty directory renders inline quick actions, and right-clicking opens
+    // the context menu with the same creation entries above it.
+    expect(find.text(libL10n.folder), findsNWidgets(2));
+    expect(find.text(libL10n.file), findsNWidgets(2));
     // Not an entry's menu: nothing was clicked on.
     expect(find.text(libL10n.rename), findsNothing);
   });
@@ -545,8 +547,11 @@ final anySelected = find.textContaining(
     await tester.pumpAndSettle();
 
     expect(find.byType(Dialog), findsNothing);
-    expect(find.text(libL10n.file), findsOneWidget);
-    expect(tester.getRect(find.text(libL10n.folder)).top, greaterThan(button.bottom));
+    expect(find.text(libL10n.file), findsNWidgets(2));
+    expect(
+      tester.getRect(find.text(libL10n.folder).last).top,
+      greaterThan(button.bottom),
+    );
   });
 
   group('picking several out', () {

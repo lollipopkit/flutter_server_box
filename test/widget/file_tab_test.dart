@@ -88,12 +88,68 @@ void main() {
     expect(find.text('#1'), findsNWidgets(2));
     expect(find.text('#2'), findsNWidgets(2));
 
-    // Close the second pane from its header button.
+    // Dragging the split seam resizes the two adjacent panes.
+    final beforeLeft = tester.getSize(find.byType(LocalFilePage).first).width;
+    final beforeRight = tester.getSize(find.byType(LocalFilePage).last).width;
+    final divider = find.byKey(const ValueKey('file-pane-divider-0'));
+    expect(divider, findsOneWidget);
+    await tester.drag(divider, const Offset(120, 0));
+    await tester.pump();
+    final afterLeft = tester.getSize(find.byType(LocalFilePage).first).width;
+    final afterRight = tester.getSize(find.byType(LocalFilePage).last).width;
+    expect(afterLeft, greaterThan(beforeLeft + 60));
+    expect(afterRight, lessThan(beforeRight - 60));
+
+    // Close the second pane from its header button: removes it from both the
+    // workspace and the left rail `Browsing` list.
     await tester.tap(find.byTooltip(l10n.workspaceClosePane).last);
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
     expect(find.byType(LocalFilePage), findsOneWidget);
+    expect(find.text('#1'), findsNothing);
+    expect(find.text('#2'), findsNothing);
+    // Only 1 open session remains in the rail (plus 1 in the Device section).
+    expect(find.byTooltip(libL10n.close), findsOneWidget);
+  });
+
+  testWidgets('empty directory displays quick create actions', (tester) async {
+    tester.view.physicalSize = const Size(900, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final backend = _InMemoryBackend({'/empty': const []});
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) {
+              l10n = AppLocalizations.of(context)!;
+              context.setLibL10n();
+              return Scaffold(
+                body: FileBrowserPage(
+                  args: FileBrowserArgs(
+                    backend: backend,
+                    root: '/empty',
+                    refOf: LocalFileRef.new,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(find.text(libL10n.folder), findsOneWidget);
+    expect(find.text(libL10n.file), findsOneWidget);
+    addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
   });
 
   testWidgets('cross-pane right-click menu copies/moves and opens folder in new pane', (

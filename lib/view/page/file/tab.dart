@@ -113,6 +113,9 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
   /// Relative horizontal weights of visible panes keyed by tab ID.
   final _paneFlex = <String, double>{};
 
+  /// Index of the split seam currently hovered or dragged, for highlight tint.
+  int? _activeDivider;
+
   /// What the right column is showing instead of the browsers, if anything
   /// (e.g. `TransferListPage`).
   WidgetBuilder? _paneView;
@@ -323,40 +326,90 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
                       listenable: Listenable.merge(pathListenables),
                       builder: () => LayoutBuilder(
                         builder: (context, cons) {
+                          final dividerCount = visibleTabs.length - 1;
                           final totalFlex = visibleTabs.fold<double>(
                             0,
                             (sum, t) => sum + (_paneFlex[t.id] ?? 1.0),
                           );
-                          return Row(
+                          final panesWidth =
+                              (cons.maxWidth - dividerCount * Hairline.thickness)
+                                  .clamp(0.0, double.infinity);
+                          final seamOffsets = <double>[];
+                          var cursor = 0.0;
+                          for (var i = 0; i < dividerCount; i++) {
+                            final f = _paneFlex[visibleTabs[i].id] ?? 1.0;
+                            cursor += totalFlex > 0
+                                ? panesWidth * (f / totalFlex)
+                                : 0;
+                            seamOffsets.add(cursor);
+                            cursor += Hairline.thickness;
+                          }
+                          final primary = Theme.of(context).colorScheme.primary;
+                          final hairline = Hairline.color(context);
+
+                          return Stack(
                             children: [
-                              for (var i = 0; i < visibleTabs.length; i++) ...[
-                                Expanded(
-                                  flex: ((_paneFlex[visibleTabs[i].id] ?? 1.0) *
-                                          1000)
-                                      .round(),
-                                  child: _buildPaneColumn(
-                                    context,
-                                    tab: visibleTabs[i],
-                                    slot: i + 1,
-                                    multiPane: multiPane,
-                                    isActive: visibleTabs[i].id == activeId,
-                                    peers: _peersFor(
-                                      visibleTabs,
-                                      excludeId: visibleTabs[i].id,
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (var i = 0; i < visibleTabs.length; i++) ...[
+                                    Expanded(
+                                      flex: ((_paneFlex[visibleTabs[i].id] ?? 1.0) *
+                                              1000)
+                                          .round(),
+                                      child: _buildPaneColumn(
+                                        context,
+                                        tab: visibleTabs[i],
+                                        slot: i + 1,
+                                        multiPane: multiPane,
+                                        isActive: visibleTabs[i].id == activeId,
+                                        peers: _peersFor(
+                                          visibleTabs,
+                                          excludeId: visibleTabs[i].id,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ),
-                                if (i < visibleTabs.length - 1)
-                                  _PaneSplitHandle(
+                                    if (i < dividerCount)
+                                      SizedBox(
+                                        width: Hairline.thickness,
+                                        child: ColoredBox(
+                                          color: _activeDivider == i
+                                              ? primary
+                                              : hairline,
+                                        ),
+                                      ),
+                                  ],
+                                ],
+                              ),
+                              for (var i = 0; i < dividerCount; i++)
+                                PositionedDirectional(
+                                  start: seamOffsets[i] - 5.5,
+                                  top: 0,
+                                  bottom: 0,
+                                  width: 11,
+                                  child: _PaneSplitOverlayHandle(
+                                    key: ValueKey('file-pane-divider-$i'),
+                                    onActiveChanged: (active) {
+                                      final next = active
+                                          ? i
+                                          : (_activeDivider == i
+                                                ? null
+                                                : _activeDivider);
+                                      if (next != _activeDivider) {
+                                        setStateSafe(
+                                          () => _activeDivider = next,
+                                        );
+                                      }
+                                    },
                                     onDragDelta: (dx) => _resizeSplit(
                                       leftId: visibleTabs[i].id,
                                       rightId: visibleTabs[i + 1].id,
                                       deltaPx: isRtl ? -dx : dx,
-                                      totalWidth: cons.maxWidth,
+                                      totalWidth: panesWidth,
                                       totalFlex: totalFlex,
                                     ),
                                   ),
-                              ],
+                                ),
                             ],
                           );
                         },
@@ -446,7 +499,7 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
                   _openFolderInNewPane(session, session.currentPath),
               onSplitLocal: () => _openLocal(newPane: true),
               onSplitServer: (spi) => _openRemote(spi, newPane: true),
-              onClosePane: () => _unsplitPane(tab.id),
+              onClosePane: () => _closePaneSession(tab.id),
             ),
             Expanded(
               child: DecoratedBox(
@@ -629,18 +682,31 @@ extension _Sessions on _FileTabPageState {
     _sessions.select(sessionIndex);
   }
 
-  void _unsplitPane(String tabId) {
-    if (_paneIds.length <= 1) return;
-    final idx = _paneIds.indexOf(tabId);
-    if (idx < 0) return;
-    setStateSafe(() {
-      _paneIds.removeAt(idx);
-      _paneFlex.remove(tabId);
-    });
-    if (_sessions.current?.id == tabId && _paneIds.isNotEmpty) {
-      final nextId = _paneIds[idx > 0 ? idx - 1 : 0];
-      _activateTabById(nextId);
+  void _closePaneSession(String tabId) {
+    final tab = _sessions.tabs.firstWhereOrNull((t) => t.id == tabId);
+    if (tab == null) return;
+    final paneIdx = _paneIds.indexOf(tabId);
+    final session = tab.data;
+    _paneIds.remove(tabId);
+    _paneFlex.remove(tabId);
+    _activeDivider = null;
+    _sessions.remove(tabId);
+    if (_paneIds.isEmpty && _sessions.tabs.isNotEmpty) {
+      final fallback = _sessions.current ?? _sessions.tabs.first;
+      _paneIds.add(fallback.id);
+      _paneFlex[fallback.id] = 1.0;
     }
+    if (_paneIds.isNotEmpty) {
+      final cur = _sessions.current;
+      if (cur == null || !_paneIds.contains(cur.id)) {
+        final nextIdx = paneIdx > 0
+            ? (paneIdx - 1).clamp(0, _paneIds.length - 1)
+            : 0;
+        _activateTabById(_paneIds[nextIdx]);
+      }
+    }
+    setStateSafe(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) => session.dispose());
   }
 
   void _resizeSplit({
@@ -927,51 +993,57 @@ final class _FilePaneHeader extends ConsumerWidget {
   }
 }
 
-/// Zero-gap 1px vertical seam between split panes with an 11px drag hit area.
-final class _PaneSplitHandle extends StatefulWidget {
-  const _PaneSplitHandle({required this.onDragDelta});
+/// Interactive 11px drag strip laid out in a [Stack] overlay directly over a
+/// 1px pane seam so hit-testing works across the full 11px width without
+/// adding any gap between panes.
+final class _PaneSplitOverlayHandle extends StatefulWidget {
+  const _PaneSplitOverlayHandle({
+    super.key,
+    required this.onActiveChanged,
+    required this.onDragDelta,
+  });
 
+  final ValueChanged<bool> onActiveChanged;
   final ValueChanged<double> onDragDelta;
 
   @override
-  State<_PaneSplitHandle> createState() => _PaneSplitHandleState();
+  State<_PaneSplitOverlayHandle> createState() =>
+      _PaneSplitOverlayHandleState();
 }
 
-class _PaneSplitHandleState extends State<_PaneSplitHandle> {
+class _PaneSplitOverlayHandleState extends State<_PaneSplitOverlayHandle> {
   var _hovered = false;
   var _dragging = false;
 
+  void _sync() => widget.onActiveChanged(_hovered || _dragging);
+
   @override
   Widget build(BuildContext context) {
-    final active = _hovered || _dragging;
-    final color = active
-        ? Theme.of(context).colorScheme.primary
-        : Hairline.color(context);
-    return SizedBox(
-      width: Hairline.thickness,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(child: ColoredBox(color: color)),
-          Positioned(
-            left: -5,
-            right: -5,
-            top: 0,
-            bottom: 0,
-            child: MouseRegion(
-              cursor: SystemMouseCursors.resizeColumn,
-              onEnter: (_) => setState(() => _hovered = true),
-              onExit: (_) => setState(() => _hovered = false),
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onHorizontalDragStart: (_) => setState(() => _dragging = true),
-                onHorizontalDragUpdate: (d) => widget.onDragDelta(d.delta.dx),
-                onHorizontalDragEnd: (_) => setState(() => _dragging = false),
-                onHorizontalDragCancel: () => setState(() => _dragging = false),
-              ),
-            ),
-          ),
-        ],
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeColumn,
+      onEnter: (_) {
+        _hovered = true;
+        _sync();
+      },
+      onExit: (_) {
+        _hovered = false;
+        _sync();
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (_) {
+          _dragging = true;
+          _sync();
+        },
+        onHorizontalDragUpdate: (d) => widget.onDragDelta(d.delta.dx),
+        onHorizontalDragEnd: (_) {
+          _dragging = false;
+          _sync();
+        },
+        onHorizontalDragCancel: () {
+          _dragging = false;
+          _sync();
+        },
       ),
     );
   }

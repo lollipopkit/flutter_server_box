@@ -322,18 +322,53 @@ extension _Widgets on _FileBrowserPageState {
         _dropping.value = false;
         DropZones.leave(this);
       },
-      child: _dropping.listenVal(
-        (active) => !active
-            ? withInAppDrop
-            : DecoratedBox(
-                position: DecorationPosition.foreground,
-                decoration: BoxDecoration(
-                  border: Border.all(color: UIs.primaryColor, width: 2),
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: withInAppDrop,
+      child: _dropping.listenVal((active) {
+        if (!active) return withInAppDrop;
+        final scheme = Theme.of(context).colorScheme;
+        return Stack(
+          children: [
+            DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                color: scheme.primary.withValues(alpha: 0.06),
+                border: Border.all(color: scheme.primary, width: 2),
+                borderRadius: BorderRadius.circular(11),
               ),
-      ),
+              child: withInAppDrop,
+            ),
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 12,
+              child: IgnorePointer(
+                child: Center(
+                  child: Material(
+                    color: scheme.primary,
+                    borderRadius: BorderRadius.circular(999),
+                    elevation: 4,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 6,
+                      ),
+                      child: Text(
+                        '${libL10n.add} → ${_displayPath(_path.path)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: scheme.onPrimary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      }),
     );
   }
 
@@ -458,6 +493,8 @@ extension _Widgets on _FileBrowserPageState {
     }
 
     if (items.isEmpty) {
+      final quickActions =
+          _isPicking ? const <ContextMenuAction>[] : _createActions;
       return FadeIn(
         key: ValueKey(_path.path),
         child: CustomScrollView(
@@ -471,9 +508,11 @@ extension _Widgets on _FileBrowserPageState {
                   child: upTile(tableMode: useTable),
                 ),
               ),
-            const SliverFillRemaining(
+            SliverFillRemaining(
               hasScrollBody: false,
-              child: Center(child: EmptyMark(icon: Icons.folder_open)),
+              child: Center(
+                child: _EmptyDirView(actions: quickActions),
+              ),
             ),
           ],
         ),
@@ -1060,4 +1099,173 @@ class _PaneDropOverlayState extends State<_PaneDropOverlay> {
       ],
     );
   }
+}
+
+/// Restrained empty-directory canvas with subtle dashed drop-zone framing and
+/// cohesive hover action chips matching ServerBox's hairline design language.
+final class _EmptyDirView extends StatelessWidget {
+  const _EmptyDirView({required this.actions});
+
+  final List<ContextMenuAction> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final hairline = Hairline.color(context);
+
+    if (actions.isEmpty) {
+      return const EmptyMark(icon: Icons.folder_open);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 340),
+        child: CustomPaint(
+          painter: _DashedRRectPainter(
+            color: hairline,
+            radius: 16,
+            strokeWidth: 1,
+            dash: 5,
+            gap: 4,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Semantics(
+                  label: libL10n.empty,
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      Icons.folder_open_outlined,
+                      size: 22,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    for (final action in actions) _EmptyActionChip(action),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+final class _EmptyActionChip extends StatelessWidget {
+  const _EmptyActionChip(this.action);
+
+  final ContextMenuAction action;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final hairline = Hairline.color(context);
+    return Hover(
+      builder: (hovered) => Material(
+        color: hovered
+            ? scheme.surfaceContainerHigh
+            : scheme.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(
+            color: hovered ? scheme.primary.withValues(alpha: 0.45) : hairline,
+            width: Hairline.thickness,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: action.onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7.5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (action.icon case final icon?) ...[
+                  Icon(
+                    icon,
+                    size: 15,
+                    color: hovered ? scheme.primary : scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                Text(
+                  action.text,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: hovered ? scheme.onSurface : scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+final class _DashedRRectPainter extends CustomPainter {
+  const _DashedRRectPainter({
+    required this.color,
+    required this.radius,
+    required this.strokeWidth,
+    required this.dash,
+    required this.gap,
+  });
+
+  final Color color;
+  final double radius;
+  final double strokeWidth;
+  final double dash;
+  final double gap;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(
+      rect.deflate(strokeWidth / 2),
+      Radius.circular(radius),
+    );
+    final path = Path()..addRRect(rrect);
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        final next = (distance + dash).clamp(0.0, metric.length);
+        canvas.drawPath(metric.extractPath(distance, next), paint);
+        distance += dash + gap;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedRRectPainter old) =>
+      old.color != color ||
+      old.radius != radius ||
+      old.strokeWidth != strokeWidth ||
+      old.dash != dash ||
+      old.gap != gap;
 }
