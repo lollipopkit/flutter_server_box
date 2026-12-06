@@ -92,6 +92,85 @@ void main() {
     expect(normalizer(utf8.encode(input)), isEmpty);
   });
 
+  test('suppresses color, scheme and mode queries', () {
+    final normalizer = TmuxOutputNormalizer();
+    final input =
+        'a\x1b]10;?;?;?\x1b\\'
+        'b\x1b]10;;?\x07'
+        'c\x1b]11;?;?\x07'
+        'd\x1b]4;1;?;2;?\x07'
+        'e\x1b[?996n'
+        'f\x1b[?2031\$p'
+        'g\x1b[4\$p'
+        'h\x1b]12\x07'
+        'i\x1b]11;\x1b\\'
+        'j';
+
+    expect(utf8.decode(normalizer(utf8.encode(input))), 'abcdefghij');
+  });
+
+  test('reads query parameters as numbers', () {
+    final normalizer = TmuxOutputNormalizer();
+    const input =
+        'a\x1b[?0996n'
+        'b\x1b[006n'
+        'c\x1b[00c'
+        'd\x1b[014t'
+        'e';
+
+    expect(utf8.decode(normalizer(utf8.encode(input))), 'abcde');
+  });
+
+  test('filters queries and mode 2031 inside tmux passthrough', () {
+    final normalizer = TmuxOutputNormalizer();
+    const input =
+        '\x1bPtmux;\x1b\x1b[?996n\x1b\\'
+        '\x1bPtmux;\x1b\x1b[?2031;2004h\x1b\\';
+
+    expect(utf8.decode(normalizer(utf8.encode(input))), '\x1b[?2004h');
+  });
+
+  test('keeps color sets and other DSR and \$ sequences', () {
+    final normalizer = TmuxOutputNormalizer();
+    const input =
+        '\x1b]10;rgb:ff/ff/ff\x07'
+        '\x1b]4;1;#ff0000\x07'
+        '\x1b[?997;1n'
+        '\x1b[?2031;2\$y'
+        '\x1b[1;1;2;2\$z';
+
+    expect(utf8.decode(normalizer(utf8.encode(input))), input);
+  });
+
+  test('takes mode 2031 out of DECSET and DECRST', () {
+    final normalizer = TmuxOutputNormalizer();
+
+    expect(
+      utf8.decode(normalizer(utf8.encode('a\x1b[?2031hb\x1b[?2031lc'))),
+      'abc',
+    );
+    expect(
+      utf8.decode(normalizer(utf8.encode('\x1b[?2004;2031;1049h'))),
+      '\x1b[?2004;1049h',
+    );
+    expect(
+      utf8.decode(normalizer(utf8.encode('\x1b[?2031;25l'))),
+      '\x1b[?25l',
+    );
+    expect(
+      utf8.decode(normalizer(utf8.encode('\x1b[?02031;;2031h'))),
+      '\x1b[?h',
+    );
+    // Not a DEC private mode.
+    expect(
+      utf8.decode(normalizer(utf8.encode('\x1b[2031h'))),
+      '\x1b[2031h',
+    );
+    // Split across chunks.
+    expect(normalizer(utf8.encode('\x1b[?20')), isEmpty);
+    expect(utf8.decode(normalizer(utf8.encode('31;7h'))), '\x1b[?7h');
+  });
+
   test('resets a partial sequence at a pane or replay boundary', () {
     final normalizer = TmuxOutputNormalizer();
 
@@ -161,6 +240,15 @@ void main() {
     final oversized = '\x1b]52;c;${'A' * 3 * 1024 * 1024}\x07';
 
     expect(normalizer(utf8.encode(oversized)), isEmpty);
+    expect(utf8.decode(normalizer(utf8.encode('after'))), 'after');
+  });
+
+  test('drops a CSI sequence whose final byte has no room left', () {
+    final normalizer = TmuxOutputNormalizer();
+    // ESC [ and parameters fill the limit exactly; `m` would be byte 4097.
+    final full = '\x1b[${'0' * (4 * 1024 - 2)}m';
+
+    expect(normalizer(utf8.encode(full)), isEmpty);
     expect(utf8.decode(normalizer(utf8.encode('after'))), 'after');
   });
 
