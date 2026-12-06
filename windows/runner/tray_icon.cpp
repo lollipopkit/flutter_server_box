@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <cwchar>
 #include <string>
 
 namespace {
@@ -160,6 +161,214 @@ struct UxThemeDarkApi {
     }
     return api;
   }
+};
+
+struct DwmApi {
+  using DwmSetWindowAttributeFn = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
+
+  DwmSetWindowAttributeFn set_window_attribute = nullptr;
+
+  static const DwmApi& Get() {
+    static const DwmApi api = Load();
+    return api;
+  }
+
+ private:
+  static DwmApi Load() {
+    DwmApi api;
+    HMODULE dwmapi = GetModuleHandleW(L"dwmapi.dll");
+    if (dwmapi == nullptr) {
+      dwmapi = LoadLibraryExW(L"dwmapi.dll", nullptr,
+                              LOAD_LIBRARY_SEARCH_SYSTEM32);
+    }
+    if (dwmapi != nullptr) {
+      api.set_window_attribute =
+          LoadModuleFunction<DwmSetWindowAttributeFn>(dwmapi,
+                                                      "DwmSetWindowAttribute");
+    }
+    return api;
+  }
+};
+
+constexpr DWORD kDwmwaUseImmersiveDarkModeBefore20H1 = 19;
+constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
+constexpr DWORD kDwmwaWindowCornerPreference = 33;
+constexpr DWORD kDwmwaBorderColor = 34;
+constexpr DWORD kDwmwcpRoundSmall = 3;
+constexpr COLORREF kDwmwaColorDefault = 0xFFFFFFFFu;
+
+void ApplyDwmWindowTheme(HWND hwnd, bool dark, bool high_contrast,
+                         bool is_popup, COLORREF border_colour) {
+  if (hwnd == nullptr) return;
+  const auto& dwm = DwmApi::Get();
+  if (dwm.set_window_attribute == nullptr) return;
+
+  const BOOL use_dark = (!high_contrast && dark) ? TRUE : FALSE;
+  if (FAILED(dwm.set_window_attribute(hwnd, kDwmwaUseImmersiveDarkMode,
+                                      &use_dark, sizeof(use_dark)))) {
+    dwm.set_window_attribute(hwnd, kDwmwaUseImmersiveDarkModeBefore20H1,
+                             &use_dark, sizeof(use_dark));
+  }
+
+  if (is_popup) {
+    const DWORD corner = kDwmwcpRoundSmall;
+    dwm.set_window_attribute(hwnd, kDwmwaWindowCornerPreference, &corner,
+                             sizeof(corner));
+  }
+
+  const COLORREF dwm_border =
+      high_contrast ? kDwmwaColorDefault
+                    : (dark ? border_colour : kDwmwaColorDefault);
+  dwm.set_window_attribute(hwnd, kDwmwaBorderColor, &dwm_border,
+                           sizeof(dwm_border));
+}
+
+constexpr wchar_t kPopupOrigProcProp[] = L"ServerBoxTrayOrigProc";
+constexpr wchar_t kPopupBgProp[] = L"ServerBoxTrayBg";
+constexpr wchar_t kPopupBorderProp[] = L"ServerBoxTrayBorder";
+
+void PaintPopupMenuBorder(HWND hwnd, HDC dc, COLORREF bg, COLORREF border) {
+  if (dc == nullptr) return;
+  RECT win_rc = {};
+  RECT client_rc = {};
+  if (!GetWindowRect(hwnd, &win_rc) || !GetClientRect(hwnd, &client_rc)) return;
+
+  POINT client_pts[2] = {{client_rc.left, client_rc.top},
+                         {client_rc.right, client_rc.bottom}};
+  MapWindowPoints(hwnd, nullptr, client_pts, 2);
+  const RECT local_client = {
+      client_pts[0].x - win_rc.left,
+      client_pts[0].y - win_rc.top,
+      client_pts[1].x - win_rc.left,
+      client_pts[1].y - win_rc.top,
+  };
+  const RECT local_win = {0, 0, win_rc.right - win_rc.left,
+                          win_rc.bottom - win_rc.top};
+
+  const int saved = SaveDC(dc);
+  ExcludeClipRect(dc, local_client.left, local_client.top, local_client.right,
+                  local_client.bottom);
+  const COLORREF prev_brush = SetDCBrushColor(dc, bg);
+  FillRect(dc, &local_win, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+  HBRUSH frame_brush = CreateSolidBrush(border);
+  if (frame_brush != nullptr) {
+    FrameRect(dc, &local_win, frame_brush);
+    DeleteObject(frame_brush);
+  }
+  if (prev_brush != CLR_INVALID) {
+    SetDCBrushColor(dc, prev_brush);
+  }
+  if (saved != 0) RestoreDC(dc, saved);
+}
+
+LRESULT CALLBACK PopupMenuSubclassProc(HWND hwnd, UINT msg, WPARAM wparam,
+                                       LPARAM lparam) {
+  auto* orig_proc = reinterpret_cast<WNDPROC>(
+      GetPropW(hwnd, kPopupOrigProcProp));
+  const COLORREF bg = static_cast<COLORREF>(
+      reinterpret_cast<ULONG_PTR>(GetPropW(hwnd, kPopupBgProp)));
+  const COLORREF border = static_cast<COLORREF>(
+      reinterpret_cast<ULONG_PTR>(GetPropW(hwnd, kPopupBorderProp)));
+
+  if (msg == WM_NCDESTROY) {
+    RemovePropW(hwnd, kPopupOrigProcProp);
+    RemovePropW(hwnd, kPopupBgProp);
+    RemovePropW(hwnd, kPopupBorderProp);
+    if (orig_proc != nullptr) {
+      SetWindowLongPtrW(hwnd, GWLP_WNDPROC,
+                        reinterpret_cast<LONG_PTR>(orig_proc));
+      return CallWindowProcW(orig_proc, hwnd, msg, wparam, lparam);
+    }
+    return DefWindowProcW(hwnd, msg, wparam, lparam);
+  }
+
+  if (msg == WM_NCPAINT) {
+    HDC dc = GetWindowDC(hwnd);
+    if (dc != nullptr) {
+      PaintPopupMenuBorder(hwnd, dc, bg, border);
+      ReleaseDC(hwnd, dc);
+      return 0;
+    }
+  }
+
+  if (msg == WM_PRINT && (lparam & PRF_NONCLIENT) != 0) {
+    const LRESULT result =
+        orig_proc != nullptr
+            ? CallWindowProcW(orig_proc, hwnd, msg, wparam, lparam)
+            : DefWindowProcW(hwnd, msg, wparam, lparam);
+    PaintPopupMenuBorder(hwnd, reinterpret_cast<HDC>(wparam), bg, border);
+    return result;
+  }
+
+  return orig_proc != nullptr
+             ? CallWindowProcW(orig_proc, hwnd, msg, wparam, lparam)
+             : DefWindowProcW(hwnd, msg, wparam, lparam);
+}
+
+struct PopupMenuThemeContext {
+  COLORREF background = 0;
+  COLORREF border = 0;
+  bool dark = false;
+  bool high_contrast = false;
+  HHOOK hook = nullptr;
+};
+
+thread_local PopupMenuThemeContext* g_popup_theme_ctx = nullptr;
+
+LRESULT CALLBACK PopupMenuCbtProc(int code, WPARAM wparam, LPARAM lparam) {
+  PopupMenuThemeContext* ctx = g_popup_theme_ctx;
+  if (code == HCBT_CREATEWND && ctx != nullptr) {
+    HWND hwnd = reinterpret_cast<HWND>(wparam);
+    wchar_t class_name[16] = {};
+    if (hwnd != nullptr && GetClassNameW(hwnd, class_name, 16) == 6 &&
+        std::wcscmp(class_name, L"#32768") == 0) {
+      ApplyDwmWindowTheme(hwnd, ctx->dark, ctx->high_contrast,
+                          /*is_popup=*/true, ctx->border);
+      if (!ctx->high_contrast &&
+          GetPropW(hwnd, kPopupOrigProcProp) == nullptr) {
+        const LONG_PTR prev = SetWindowLongPtrW(
+            hwnd, GWLP_WNDPROC,
+            reinterpret_cast<LONG_PTR>(PopupMenuSubclassProc));
+        if (prev != 0) {
+          SetPropW(hwnd, kPopupOrigProcProp, reinterpret_cast<HANDLE>(prev));
+          SetPropW(hwnd, kPopupBgProp,
+                   reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>(
+                       ctx->background)));
+          SetPropW(hwnd, kPopupBorderProp,
+                   reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>(
+                       ctx->border)));
+        }
+      }
+    }
+  }
+  return CallNextHookEx(ctx != nullptr ? ctx->hook : nullptr, code, wparam,
+                        lparam);
+}
+
+class ScopedPopupMenuBorderHook {
+ public:
+  ScopedPopupMenuBorderHook(COLORREF background, COLORREF border, bool dark,
+                            bool high_contrast)
+      : previous_(g_popup_theme_ctx) {
+    ctx_.background = background;
+    ctx_.border = border;
+    ctx_.dark = dark;
+    ctx_.high_contrast = high_contrast;
+    g_popup_theme_ctx = &ctx_;
+    ctx_.hook = SetWindowsHookExW(WH_CBT, PopupMenuCbtProc, nullptr,
+                                  GetCurrentThreadId());
+  }
+
+  ~ScopedPopupMenuBorderHook() {
+    if (ctx_.hook != nullptr) {
+      UnhookWindowsHookEx(ctx_.hook);
+    }
+    g_popup_theme_ctx = previous_;
+  }
+
+ private:
+  PopupMenuThemeContext ctx_;
+  PopupMenuThemeContext* previous_ = nullptr;
 };
 
 bool IsHighContrastEnabled() {
@@ -486,6 +695,11 @@ void TrayIcon::ApplyMenuTheme(bool force) {
     ApplyMenuBackground();
     if (previous_brush != nullptr) DeleteObject(previous_brush);
   }
+
+  // Keep the main window's DWM dark mode and outer border aligned with the
+  // app theme so Windows 11 does not draw a bright light-mode frame around it.
+  ApplyDwmWindowTheme(window_, dark_menu_, high_contrast_, /*is_popup=*/false,
+                      RGB(0x3A, 0x3A, 0x3A));
 }
 
 void TrayIcon::ApplyMenuBackground() {
@@ -809,9 +1023,15 @@ void TrayIcon::ShowMenu() {
   // a mouse-up and stays on screen after the pointer leaves it.
   SetForegroundWindow(window_);
   menu_open_ = true;
-  const UINT command = TrackPopupMenu(
-      menu_, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, cursor.x,
-      cursor.y, 0, window_, nullptr);
+  UINT command = 0;
+  {
+    ScopedPopupMenuBorderHook border_hook(palette_.background,
+                                          palette_.separator, dark_menu_,
+                                          high_contrast_);
+    command = TrackPopupMenu(
+        menu_, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, cursor.x,
+        cursor.y, 0, window_, nullptr);
+  }
   menu_open_ = false;
   PostMessage(window_, WM_NULL, 0, 0);
   if (destroy_pending_) {
