@@ -367,6 +367,15 @@ class AppLocalizationsAz extends AppLocalizations {
       'Pəncərəni bağladıqda tətbiq menyu sətrində və ya bildiriş sahəsində qalaraq serverlərini izləməyə davam edir. Bağlama düyməsinin tətbiqi sonlandırması üçün bunu söndür.';
 
   @override
+  String get desktopStartup => 'Başlanğıc';
+
+  @override
+  String get launchAtLogin => 'Girişdə avtomatik başlat';
+
+  @override
+  String get startMinimized => 'Sistem panelinə kiçildilmiş başlat';
+
+  @override
   String get bgRunNeedsNotification =>
       'Arxa planda işləmək üçün daimi bildiriş lazımdır, lakin tətbiqin bildiriş icazəsi yoxdur. Bildirişlərə icazə vermək üçün toxun.';
 

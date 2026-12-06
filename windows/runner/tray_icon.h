@@ -36,6 +36,7 @@ class TrayIcon {
   // Removes the native resources. If a popup is running its nested message
   // loop, cleanup is completed when that loop returns.
   void Destroy();
+  void NotifyOpen();
   bool IsMenuOpen() const { return menu_open_; }
 
   // The tray's own callback, and the two the owner-drawn items need. Kept
@@ -71,6 +72,9 @@ class TrayIcon {
   };
 
   bool AddIcon();
+  void ScheduleAddIconRetry();
+  void CancelAddIconRetry();
+  void RevealWindowFallback();
   bool OwnsRowItem(UINT id, ULONG_PTR data) const;
   void ApplyMenuTheme(bool force);
   void RefreshVisualResources();
@@ -104,6 +108,8 @@ class TrayIcon {
   bool menu_open_ = false;
   bool destroy_pending_ = false;
   bool refresh_visuals_pending_ = false;
+  bool add_icon_retry_scheduled_ = false;
+  int add_icon_retry_count_ = 0;
   std::optional<flutter::EncodableMap> pending_payload_;
 
   // Indexed by the command id a menu item was given, which is how a click

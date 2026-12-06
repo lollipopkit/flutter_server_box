@@ -763,6 +763,24 @@ abstract class AppLocalizations {
   /// **'Closing the window leaves the app in the menu bar or notification area, still watching your servers. Turn this off to have the close button end the app.'**
   String get trayKeepRunningTip;
 
+  /// Group heading for desktop startup settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Startup'**
+  String get desktopStartup;
+
+  /// Setting switch to start the desktop app when the user logs in.
+  ///
+  /// In en, this message translates to:
+  /// **'Launch at login'**
+  String get launchAtLogin;
+
+  /// Setting switch to start the desktop app hidden in the system tray.
+  ///
+  /// In en, this message translates to:
+  /// **'Start minimized to tray'**
+  String get startMinimized;
+
   /// User-facing label or message for bg run needs notification.
   ///
   /// In en, this message translates to:

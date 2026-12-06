@@ -346,6 +346,15 @@ class AppLocalizationsZh extends AppLocalizations {
       '关闭窗口后，App 会留在菜单栏或通知区域中，并继续监控服务器。关闭此选项后，关闭按钮会退出 App。';
 
   @override
+  String get desktopStartup => '启动';
+
+  @override
+  String get launchAtLogin => '登录时启动';
+
+  @override
+  String get startMinimized => '启动时最小化到托盘';
+
+  @override
   String get bgRunNeedsNotification => '后台运行需要显示常驻通知，但 App 尚未获得通知权限。点击授权。';
 
   @override
@@ -7887,6 +7896,15 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String get trayKeepRunningTip =>
       '關閉視窗後，App 會留在選單列或通知區域中，並繼續監控伺服器。關閉此選項後，關閉按鈕會結束 App。';
+
+  @override
+  String get desktopStartup => '啟動';
+
+  @override
+  String get launchAtLogin => '登入時啟動';
+
+  @override
+  String get startMinimized => '啟動時最小化到系統匣';
 
   @override
   String get bgRunNeedsNotification => '背景執行需要顯示常駐通知，但 App 尚未取得通知權限。點一下即可授權。';

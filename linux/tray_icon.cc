@@ -247,6 +247,8 @@ void tray_icon_init(GtkWindow* window, FlBinaryMessenger* messenger) {
                                             nullptr);
 }
 
+void tray_icon_notify_open() { SendMethod("open", nullptr); }
+
 void tray_icon_dispose() {
   if (g_menu != nullptr) {
     gtk_widget_destroy(g_menu);

@@ -297,8 +297,10 @@ class TrayService with WidgetsBindingObserver {
   void _showWindow() {
     try {
       final window = _ensureWindow();
-      window?.show();
-      window?.focus();
+      if (window == null) return;
+      window.isVisibleInTaskbar = true;
+      window.show();
+      window.focus();
     } catch (e, s) {
       Loggers.app.warning('Tray: showing the window', e, s);
     }

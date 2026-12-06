@@ -91,6 +91,10 @@ final class TrayIcon: NSObject, NSMenuDelegate {
         statusItem = nil
     }
 
+    func notifyOpen() {
+        channel?.invokeMethod("open", arguments: nil)
+    }
+
     // MARK: - Building
 
     private func update(_ root: [String: Any]) {

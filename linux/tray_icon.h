@@ -25,6 +25,9 @@ void tray_icon_init(GtkWindow* window, FlBinaryMessenger* messenger);
 // Takes the icon out of the panel. Called when the window goes.
 void tray_icon_dispose();
 
+// Tells Dart to reveal and focus the main window (e.g. second-instance launch).
+void tray_icon_notify_open();
+
 G_END_DECLS
 
 #endif  // RUNNER_TRAY_ICON_H_

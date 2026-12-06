@@ -367,6 +367,15 @@ class AppLocalizationsNl extends AppLocalizations {
       'Als je het venster sluit, blijft de app in de menubalk of het systeemvak actief en je servers bewaken. Schakel dit uit om de app met de sluitknop te beëindigen.';
 
   @override
+  String get desktopStartup => 'Opstarten';
+
+  @override
+  String get launchAtLogin => 'Starten bij aanmelden';
+
+  @override
+  String get startMinimized => 'Geminimaliseerd in het systeemvak starten';
+
+  @override
   String get bgRunNeedsNotification =>
       'Op de achtergrond draaien vereist een permanente melding, en deze app heeft geen meldingsrechten. Tik om ze toe te staan.';
 

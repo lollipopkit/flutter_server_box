@@ -370,6 +370,15 @@ class AppLocalizationsFr extends AppLocalizations {
       'La fermeture de la fenêtre laisse l’application dans la barre des menus ou la zone de notification, où elle continue de surveiller vos serveurs. Désactivez cette option pour que le bouton de fermeture quitte l’application.';
 
   @override
+  String get desktopStartup => 'Démarrage';
+
+  @override
+  String get launchAtLogin => 'Lancer à l’ouverture de session';
+
+  @override
+  String get startMinimized => 'Démarrer réduit dans la zone de notification';
+
+  @override
   String get bgRunNeedsNotification =>
       'Fonctionner en arrière-plan demande une notification permanente, et cette app n\'a pas la permission de notification. Touchez pour l\'accorder.';
 

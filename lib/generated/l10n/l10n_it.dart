@@ -367,6 +367,15 @@ class AppLocalizationsIt extends AppLocalizations {
       'Chiudendo la finestra, l’app rimane nella barra dei menu o nell’area di notifica e continua a monitorare i server. Disattiva questa opzione per fare in modo che il pulsante di chiusura termini l’app.';
 
   @override
+  String get desktopStartup => 'Avvio';
+
+  @override
+  String get launchAtLogin => 'Avvia all’accesso';
+
+  @override
+  String get startMinimized => 'Avvia ridotto a icona nell’area di notifica';
+
+  @override
   String get bgRunNeedsNotification =>
       'Restare in esecuzione in background richiede una notifica permanente, e questa app non ha il permesso per le notifiche. Tocca per concederlo.';
 

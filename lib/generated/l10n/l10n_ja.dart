@@ -353,6 +353,15 @@ class AppLocalizationsJa extends AppLocalizations {
       'ウィンドウを閉じてもアプリはメニューバーまたは通知領域に残り、サーバーの監視を続けます。オフにすると、閉じるボタンでアプリを終了します。';
 
   @override
+  String get desktopStartup => '起動';
+
+  @override
+  String get launchAtLogin => 'ログイン時に起動';
+
+  @override
+  String get startMinimized => 'トレイに最小化して起動';
+
+  @override
   String get bgRunNeedsNotification =>
       'バックグラウンド実行には常駐通知が必要ですが、このアプリには通知の許可がありません。タップして通知を許可してください。';
 

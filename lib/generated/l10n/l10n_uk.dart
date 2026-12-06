@@ -367,6 +367,15 @@ class AppLocalizationsUk extends AppLocalizations {
       'Після закриття вікна програма залишається в рядку меню або області сповіщень і продовжує стежити за серверами. Вимкніть цей параметр, щоб кнопка закриття завершувала роботу програми.';
 
   @override
+  String get desktopStartup => 'Запуск';
+
+  @override
+  String get launchAtLogin => 'Запускати під час входу в систему';
+
+  @override
+  String get startMinimized => 'Запускати згорнутим у трей';
+
+  @override
   String get bgRunNeedsNotification =>
       'Робота у фоні потребує постійного сповіщення, а застосунок не має дозволу на сповіщення. Натисніть, щоб дозволити.';
 
