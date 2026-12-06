@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/service/desktop_startup.dart';
 import 'package:server_box/data/model/app/tray.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/setting/group.dart';
@@ -86,6 +87,49 @@ List<SettingsGroup> buildDesktopSettingsGroups(
   }
 
   return [
+    SettingsGroup(l10n.desktopStartup, [
+      SettingsRow(
+        l10n.launchAtLogin,
+        () => ListTile(
+          leading: const Icon(Icons.power_settings_new),
+          title: Text(l10n.launchAtLogin),
+          trailing: StoreSwitch(
+            prop: setting.launchAtLogin,
+            validator: (v) async {
+              final ok = await DesktopStartup.setLaunchAtLogin(
+                enabled: v,
+                minimized: setting.startMinimized.fetch(),
+              );
+              if (!ok) Toast.show(libL10n.fail);
+              return ok;
+            },
+          ),
+        ),
+        keywords:
+            '${l10n.desktopStartup} ${l10n.launchAtLogin} autostart login startup boot',
+      ),
+      SettingsRow(
+        l10n.startMinimized,
+        () => ListTile(
+          leading: const Icon(Icons.minimize),
+          title: Text(l10n.startMinimized),
+          trailing: StoreSwitch(
+            prop: setting.startMinimized,
+            validator: (v) async {
+              if (!setting.launchAtLogin.fetch()) return true;
+              final ok = await DesktopStartup.setLaunchAtLogin(
+                enabled: true,
+                minimized: v,
+              );
+              if (!ok) Toast.show(libL10n.fail);
+              return ok;
+            },
+          ),
+        ),
+        keywords:
+            '${l10n.desktopStartup} ${l10n.startMinimized} minimized tray hidden silent',
+      ),
+    ]),
     SettingsGroup(l10n.tray, [
       SettingsRow(
         l10n.trayKeepRunning,

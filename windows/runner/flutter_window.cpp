@@ -30,6 +30,12 @@ bool FlutterWindow::OnCreate() {
   // the tray's menu and its icon both hang off this window's message loop.
   tray_ = std::make_unique<TrayIcon>(
       GetHandle(), flutter_controller_->engine()->messenger());
+  activate_message_ =
+      RegisterWindowMessageW(L"tech.lolli.toolbox.ServerBox.Activate");
+  if (activate_message_ != 0) {
+    ChangeWindowMessageFilterEx(GetHandle(), activate_message_, MSGFLT_ALLOW,
+                                nullptr);
+  }
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   return true;
 }
@@ -53,6 +59,14 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (activate_message_ != 0 && message == activate_message_) {
+    ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
+    SetForegroundWindow(hwnd);
+    if (tray_) {
+      tray_->NotifyOpen();
+    }
+    return 0;
+  }
   // The tray only claims its own callback and owner-drawn menu messages. It
   // has to see those before plugin delegates, since a handled result there
   // stops dispatch and leaves the native popup without a command or a row.

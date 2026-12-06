@@ -18,6 +18,7 @@ import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/lkc.dart';
 import 'package:server_box/core/motion.dart';
 import 'package:server_box/core/service/crash_report.dart';
+import 'package:server_box/core/service/desktop_startup.dart';
 import 'package:server_box/core/service/diagnostics_upload.dart';
 import 'package:server_box/core/service/native_exit.dart';
 import 'package:server_box/core/service/theme_host.dart';
@@ -59,16 +60,17 @@ import 'package:server_box/view/page/rescue/launch_failed.dart';
 import 'package:server_box/view/page/rescue/rescue_app.dart';
 import 'package:server_box/view/page/rescue/schema_too_new.dart';
 import 'package:server_box/view/page/rescue/store_key_lost.dart';
+import 'package:server_box/view/tray.dart';
 import 'package:server_box/view/widget/host_key_sheet.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   await _runInZone(() async {
     // The app's providers, made here rather than by a `ProviderScope`: the
     // Agent's tools run outside any widget and read the same servers the pages
     // do — see [LlmHost.init].
     final container = ProviderContainer();
     try {
-      await _initApp(container);
+      await _initApp(container, args);
     } on SchemaTooNewException catch (e) {
       // The failure with the most to say: the data is intact, and the fix is
       // to reinstall the newer build.
@@ -164,7 +166,7 @@ String? _logDir() {
   }
 }
 
-Future<void> _initApp(ProviderContainer container) async {
+Future<void> _initApp(ProviderContainer container, List<String> args) async {
   // Publish the app-wide container before any startup hook (such as
   // `StoreReload`) can fire.
   AppContainer.bind(container);
@@ -252,7 +254,14 @@ Future<void> _initApp(ProviderContainer container) async {
   // After the settings are open, and before the first frame is drawn with a
   // preference it has not read.
   await AppMotion.init();
-  await _initWindow();
+  final startMinimized = DesktopStartup.shouldStartMinimized(
+    args: args,
+    startMinimizedSetting: Stores.setting.startMinimized.fetch(),
+  );
+  await _initWindow(startMinimized: startMinimized);
+  // Ensure the desktop tray icon and its window listener are active even when
+  // starting minimized before the first frame mounts [HomePage].
+  if (isDesktop) container.read(trayServiceProvider);
   // No macOS build is sandboxed (#1943), so file_picker's check for the
   // sandbox's user-selected file entitlements refused every dialog.
   if (isMacOS) await FilePicker.skipEntitlementsChecks();
@@ -572,6 +581,10 @@ Future<void> _startBackgroundServices() async {
       })(),
     );
   }
+
+  if (isDesktop) {
+    unawaited(DesktopStartup.reconcile());
+  }
 }
 
 /// The storage layout brought up to this build's, before any provider loads.
@@ -629,7 +642,7 @@ Future<void> _migrateStorage() async {
   );
 }
 
-Future<void> _initWindow() async {
+Future<void> _initWindow({required bool startMinimized}) async {
   if (!isDesktop) return;
   final windowStateProp = Stores.setting.windowState;
   final windowState = windowStateProp.fetch();
@@ -640,5 +653,6 @@ Future<void> _initWindow() async {
     size: windowState?.size ?? Size(1323, 817),
     position: windowState?.position,
     listener: WindowStateListener(windowStateProp),
+    show: !startMinimized,
   );
 }

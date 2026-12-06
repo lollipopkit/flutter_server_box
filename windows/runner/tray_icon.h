@@ -36,6 +36,7 @@ class TrayIcon {
   // Removes the native resources. If a popup is running its nested message
   // loop, cleanup is completed when that loop returns.
   void Destroy();
+  void NotifyOpen();
   bool IsMenuOpen() const { return menu_open_; }
 
   // The tray's own callback, and the two the owner-drawn items need. Kept

@@ -435,6 +435,18 @@
   "@trayKeepRunningTip": {
     "description": "Help text for the tray keep running setting or action."
   },
+  "desktopStartup": "Startup",
+  "@desktopStartup": {
+    "description": "Group heading for desktop startup settings."
+  },
+  "launchAtLogin": "Launch at login",
+  "@launchAtLogin": {
+    "description": "Setting switch to start the desktop app when the user logs in."
+  },
+  "startMinimized": "Start minimized to tray",
+  "@startMinimized": {
+    "description": "Setting switch to start the desktop app hidden in the system tray."
+  },
   "bgRunNeedsNotification": "Running in the background needs an ongoing notification, and this app has no notification permission. Tap to allow notifications.",
   "@bgRunNeedsNotification": {
     "description": "User-facing label or message for bg run needs notification."

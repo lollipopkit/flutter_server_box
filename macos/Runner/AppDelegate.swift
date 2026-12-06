@@ -11,6 +11,20 @@ class AppDelegate: FlutterAppDelegate {
     return true
   }
 
+  override func applicationShouldHandleReopen(
+    _ sender: NSApplication,
+    hasVisibleWindows flag: Bool
+  ) -> Bool {
+    if !flag, let window = mainFlutterWindow {
+      if #available(macOS 10.15, *) {
+        TrayIcon.shared.notifyOpen()
+      }
+      window.makeKeyAndOrderFront(nil)
+      NSApp.activate(ignoringOtherApps: true)
+    }
+    return true
+  }
+
   /// AirDrop, "Open With", and a `.sbxsrv` double-clicked in the Finder all
   /// arrive here.
   ///

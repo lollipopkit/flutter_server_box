@@ -366,6 +366,15 @@ class AppLocalizationsTr extends AppLocalizations {
       'Pencere kapatıldığında uygulama menü çubuğunda veya bildirim alanında kalır ve sunucularınızı izlemeye devam eder. Kapat düğmesinin uygulamayı sonlandırması için bunu devre dışı bırakın.';
 
   @override
+  String get desktopStartup => 'Startup';
+
+  @override
+  String get launchAtLogin => 'Launch at login';
+
+  @override
+  String get startMinimized => 'Start minimized to tray';
+
+  @override
   String get bgRunNeedsNotification =>
       'Arka planda çalışmak kalıcı bir bildirim gerektirir ve bu uygulamanın bildirim izni yok. İzin vermek için dokunun.';
 

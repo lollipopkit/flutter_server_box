@@ -368,6 +368,15 @@ class AppLocalizationsPt extends AppLocalizations {
       'Ao fechar a janela, a app permanece na barra de menus ou na área de notificação e continua a monitorizar os seus servidores. Desative esta opção para que o botão de fechar encerre a app.';
 
   @override
+  String get desktopStartup => 'Startup';
+
+  @override
+  String get launchAtLogin => 'Launch at login';
+
+  @override
+  String get startMinimized => 'Start minimized to tray';
+
+  @override
   String get bgRunNeedsNotification =>
       'Correr em segundo plano precisa de uma notificação permanente, e esta app não tem permissão de notificações. Toca para a conceder.';
 

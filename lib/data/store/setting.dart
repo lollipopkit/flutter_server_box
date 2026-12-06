@@ -85,6 +85,13 @@ class SettingStore extends SqliteStore with ThemeSettings {
   /// closing the window ends the app.
   late final trayKeepRunning = propertyDefault('trayKeepRunning', isDesktop);
 
+  /// Whether the desktop app registers itself to start when the user logs in.
+  late final launchAtLogin = propertyDefault('launchAtLogin', false);
+
+  /// Whether the desktop app starts hidden in the system tray without showing
+  /// or focusing the main window.
+  late final startMinimized = propertyDefault('startMinimized', false);
+
   /// Which readings each row of the tray menu carries, by [TrayMetric.name].
   ///
   /// A list rather than a set of switches: the order is the order they are
@@ -616,6 +623,8 @@ class SettingStore extends SqliteStore with ThemeSettings {
     'sshBgImage',
     // This device's screen, hardware and network.
     'windowState',
+    'launchAtLogin',
+    'startMinimized',
     'agentShell',
     'terminalShell',
     'useBioAuth',

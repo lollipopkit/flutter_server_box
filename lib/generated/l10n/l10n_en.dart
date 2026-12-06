@@ -367,6 +367,15 @@ class AppLocalizationsEn extends AppLocalizations {
       'Closing the window leaves the app in the menu bar or notification area, still watching your servers. Turn this off to have the close button end the app.';
 
   @override
+  String get desktopStartup => 'Startup';
+
+  @override
+  String get launchAtLogin => 'Launch at login';
+
+  @override
+  String get startMinimized => 'Start minimized to tray';
+
+  @override
   String get bgRunNeedsNotification =>
       'Running in the background needs an ongoing notification, and this app has no notification permission. Tap to allow notifications.';
 

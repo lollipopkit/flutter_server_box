@@ -35,6 +35,9 @@ class FlutterWindow : public Win32Window {
   // The notification-area icon. Owned here because it lives and dies with this
   // window's message loop.
   std::unique_ptr<TrayIcon> tray_;
+
+  // Registered window message posted by a second instance to reveal this window.
+  UINT activate_message_ = 0;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

@@ -548,6 +548,12 @@ void TrayIcon::Destroy() {
   DestroyNow();
 }
 
+void TrayIcon::NotifyOpen() {
+  if (channel_ != nullptr) {
+    channel_->InvokeMethod("open", nullptr);
+  }
+}
+
 void TrayIcon::DestroyNow() {
   destroy_pending_ = false;
   pending_payload_.reset();

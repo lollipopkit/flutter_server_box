@@ -17,10 +17,21 @@ constexpr DWORD kExistingWindowWaitTimeoutMs = 5000;
 constexpr DWORD kExistingWindowPollIntervalMs = 50;
 
 bool ActivateExistingWindow() {
+  const UINT activate_message =
+      RegisterWindowMessageW(L"tech.lolli.toolbox.ServerBox.Activate");
   const ULONGLONG deadline = GetTickCount64() + kExistingWindowWaitTimeoutMs;
   while (true) {
     const HWND window = FindWindowW(kWindowClassName, kWindowTitle);
     if (window != nullptr) {
+      DWORD process_id = 0;
+      GetWindowThreadProcessId(window, &process_id);
+      if (process_id != 0) {
+        AllowSetForegroundWindow(process_id);
+      }
+      if (activate_message != 0 &&
+          PostMessageW(window, activate_message, 0, 0) != FALSE) {
+        return true;
+      }
       ShowWindowAsync(window, IsIconic(window) ? SW_RESTORE : SW_SHOW);
       SetForegroundWindow(window);
       return true;

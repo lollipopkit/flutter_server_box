@@ -365,6 +365,15 @@ class AppLocalizationsFa extends AppLocalizations {
       'بستن پنجره، برنامه را در نوار منو یا ناحیه اعلان نگه می‌دارد تا همچنان وضعیت سرورهای شما را بررسی کند. با غیرفعال کردن این گزینه، دکمه بستن باعث خروج کامل از برنامه می‌شود.';
 
   @override
+  String get desktopStartup => 'Startup';
+
+  @override
+  String get launchAtLogin => 'Launch at login';
+
+  @override
+  String get startMinimized => 'Start minimized to tray';
+
+  @override
   String get bgRunNeedsNotification =>
       'اجرا در پس‌زمینه نیازمند یک اعلان مداوم است و این برنامه مجوز اعلان ندارد. برای مجاز کردن اعلان‌ها ضربه بزنید.';
 
