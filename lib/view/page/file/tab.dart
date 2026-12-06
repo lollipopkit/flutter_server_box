@@ -8,6 +8,7 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/app/tag_entry.dart';
+import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
@@ -1078,13 +1079,18 @@ class _PaneSplitOverlayHandleState extends State<_PaneSplitOverlayHandle> {
 final class _TransferFooterBar extends ConsumerWidget {
   const _TransferFooterBar();
 
+  static String _endpointName(FileRef ref) => switch (ref) {
+    LocalFileRef() => libL10n.device,
+    SshFileRef(:final spi) => spi.name,
+    MonitorFileRef(:final spi) => spi.name,
+  };
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final transfers = ref.watch(fileTransferProvider).transfers;
     if (transfers.isEmpty) return const SizedBox.shrink();
 
     final scheme = Theme.of(context).colorScheme;
-    final hairline = Hairline.color(context);
     final active = [
       for (final t in transfers)
         if (t.status != FileTransferStage.finished && t.error == null) t,
@@ -1097,12 +1103,19 @@ final class _TransferFooterBar extends ConsumerWidget {
         ? scheme.error
         : Colors.green;
     final avgProgress = hasActive
-        ? active.fold<double>(
-                0,
-                (sum, t) => sum + ((t.progress ?? 0) / 100.0),
-              ) /
-              active.length
+        ? (active.fold<double>(
+                    0,
+                    (sum, t) => sum + ((t.progress ?? 0) / 100.0),
+                  ) /
+                  active.length)
+              .clamp(0.0, 1.0)
         : 1.0;
+    final featured = hasActive ? active.last : transfers.last;
+    final routeLabel =
+        '${_endpointName(featured.job.from)} → ${_endpointName(featured.job.to)}';
+    final countLabel = hasActive
+        ? '${active.length}/${transfers.length}'
+        : '${transfers.length}';
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1110,16 +1123,16 @@ final class _TransferFooterBar extends ConsumerWidget {
         Divider(
           height: Hairline.thickness,
           thickness: Hairline.thickness,
-          color: hairline,
+          color: Hairline.color(context),
         ),
         Material(
-          color: scheme.surfaceContainerLow,
+          color: scheme.surface,
           child: InkWell(
             onTap: () => showTransfers(context),
             child: SizedBox(
-              height: 32,
+              height: 36,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 8, 0),
                 child: Row(
                   children: [
                     Container(
@@ -1131,38 +1144,116 @@ final class _TransferFooterBar extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Flexible(
+                    Text(
+                      libL10n.mission,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: hasError && !hasActive
+                            ? scheme.error
+                            : scheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 1.5,
+                      ),
+                      decoration: ShapeDecoration(
+                        shape: const StadiumBorder(),
+                        color: hasActive
+                            ? scheme.primaryContainer
+                            : hasError
+                            ? scheme.errorContainer
+                            : scheme.surfaceContainer,
+                      ),
                       child: Text(
-                        hasActive
-                            ? '${libL10n.mission} · ${active.length}/${transfers.length}'
-                            : '${libL10n.mission} · ${transfers.length}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: UIs.text12Grey.copyWith(
-                          fontWeight: FontWeight.w500,
-                          color: hasError && !hasActive
-                              ? scheme.error
+                        countLabel,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: hasActive
+                              ? scheme.onPrimaryContainer
+                              : hasError
+                              ? scheme.onErrorContainer
                               : scheme.onSurfaceVariant,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              featured.fileName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              routeLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: scheme.onSurfaceVariant.withValues(
+                                  alpha: 0.72,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     if (hasActive) ...[
                       const SizedBox(width: 10),
                       SizedBox(
-                        width: 96,
+                        width: 84,
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(99),
                           child: LinearProgressIndicator(
-                            value: avgProgress.clamp(0.0, 1.0),
+                            value: avgProgress,
                             minHeight: 4,
                           ),
                         ),
                       ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${(avgProgress * 100).round()}%',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: scheme.primary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                    ] else ...[
+                      Btn.icon(
+                        text: libL10n.clear,
+                        padding: const EdgeInsets.all(5),
+                        icon: Icon(
+                          Icons.close,
+                          size: 15,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                        onTap: () => ref
+                            .read(fileTransferProvider.notifier)
+                            .clearFinished(),
+                      ),
                     ],
-                    const Spacer(),
                     Icon(
-                      Icons.open_in_new,
-                      size: 14,
+                      Icons.chevron_right,
+                      size: 16,
                       color: scheme.onSurfaceVariant,
                     ),
                   ],

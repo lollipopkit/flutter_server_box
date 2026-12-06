@@ -65,6 +65,23 @@ class FileTransferNotifier extends _$FileTransferNotifier {
     _setTransfers(next);
   }
 
+  /// Removes all transfers that are no longer running (finished or failed).
+  void clearFinished() {
+    final remaining = <FileTransferStatus>[];
+    var changed = false;
+    for (final item in state.transfers) {
+      final isRunning =
+          item.status != FileTransferStage.finished && item.error == null;
+      if (isRunning) {
+        remaining.add(item);
+      } else {
+        item.dispose();
+        changed = true;
+      }
+    }
+    if (changed) _setTransfers(remaining);
+  }
+
   void refreshTransferSpeeds([DateTime? now]) {
     final sampleTime = now ?? DateTime.now();
     var changed = false;
