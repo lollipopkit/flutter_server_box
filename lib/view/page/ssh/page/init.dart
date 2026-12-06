@@ -30,6 +30,11 @@ extension _Init on SSHPageState {
   }
 
   void _bindForegroundSession(ShellSession session) {
+    // A replacement shell supersedes any startup input still sleeping on the
+    // previous shell, so release its handoff block before publishing readiness.
+    if (!identical(_sess.foreground, session)) {
+      _activeStartupInputRunId = null;
+    }
     _sess.bindForeground(session);
     _reportSessionStatus(TermSessionStatus.connected);
   }

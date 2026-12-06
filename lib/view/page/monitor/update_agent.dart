@@ -146,40 +146,37 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
       MonitorTooOld() => (l10n.monitorAgentTooOldBody, Urls.monitorUpgradeDoc),
       MonitorOutdated(:final running, :final latest) => (l10n.monitorAgentOutdatedBody(latest, running), Urls.monitorInstallDoc),
     };
-    return SizedBox(
-      width: 520,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Flexible(
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(why),
-                  UIs.height13,
-                  ...switch (_phase) {
-                    _Phase.idle || _Phase.starting => _buildHow(),
-                    _Phase.running || _Phase.ended => _buildProgress(),
-                  },
-                ],
-              ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Flexible(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(why),
+                UIs.height13,
+                ...switch (_phase) {
+                  _Phase.idle || _Phase.starting => _buildHow(),
+                  _Phase.running || _Phase.ended => _buildProgress(),
+                },
+              ],
             ),
           ),
-          UIs.height13,
-          OverflowBar(
-            alignment: MainAxisAlignment.end,
-            spacing: 7,
-            children: [
-              TextButton(onPressed: () => doc.launchUrl(), child: Text(libL10n.doc)),
-              TextButton(onPressed: context.popSheet, child: Text(libL10n.close)),
-              ?_buildAction(),
-            ],
-          ),
-        ],
-      ),
+        ),
+        UIs.height13,
+        OverflowBar(
+          alignment: MainAxisAlignment.end,
+          spacing: 7,
+          children: [
+            TextButton(onPressed: () => doc.launchUrl(), child: Text(libL10n.doc)),
+            TextButton(onPressed: context.popSheet, child: Text(libL10n.close)),
+            ?_buildAction(),
+          ],
+        ),
+      ],
     );
   }
 

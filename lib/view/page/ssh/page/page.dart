@@ -90,6 +90,7 @@ class SSHPage extends ConsumerStatefulWidget {
 }
 
 const _horizonPadding = 7.0;
+const _verticalPadding = 6.0;
 
 /// How tall one row of virtual keys is.
 const _kVirtKeyRowHeight = 37.0;
@@ -175,6 +176,7 @@ class SSHPageState extends ConsumerState<SSHPage>
   /// finished, and the session can be safely handed off to another host.
   bool get isReadyForHandOff =>
       (_adopted || _connectionStep == TerminalConnectionStep.ready) &&
+      _sessionStatus == TermSessionStatus.connected &&
       _sess.foreground != null &&
       _activeStartupInputRunId == null;
 
@@ -792,7 +794,10 @@ class SSHPageState extends ConsumerState<SSHPage>
     final terminal = SizedBox(
       height: double.infinity,
       child: Padding(
-        padding: EdgeInsets.only(left: _horizonPadding, right: _horizonPadding),
+        padding: const EdgeInsets.symmetric(
+          horizontal: _horizonPadding,
+          vertical: _verticalPadding,
+        ),
         child: TerminalView(
           _terminal,
           key: _termKey,

@@ -233,9 +233,11 @@ void main() {
     );
 
     testWidgets(
-      'ServerBox palette follows app theme surface instead of fixed white/black',
+      'ServerBox palette follows opaque scaffold or surface fallback instead of fixed white/black',
       (tester) async {
+        const roseLightScaffold = Color(0xFFFFF4F6);
         const roseLightSurface = Color(0xFFFFF8F8);
+        const roseDarkScaffold = Color(0xFF140D0E);
         const roseDarkSurface = Color(0xFF1A1112);
         final prevLight = TerminalLook.appLightTheme;
         final prevDark = TerminalLook.appDarkTheme;
@@ -250,7 +252,7 @@ void main() {
             seedColor: Colors.pink,
             brightness: Brightness.light,
           ).copyWith(surface: roseLightSurface),
-          scaffoldBackgroundColor: roseLightSurface,
+          scaffoldBackgroundColor: roseLightScaffold,
         );
         final darkTheme = ThemeData(
           brightness: Brightness.dark,
@@ -258,7 +260,13 @@ void main() {
             seedColor: Colors.pink,
             brightness: Brightness.dark,
           ).copyWith(surface: roseDarkSurface),
-          scaffoldBackgroundColor: roseDarkSurface,
+          scaffoldBackgroundColor: roseDarkScaffold,
+        );
+        final transparentLightTheme = lightTheme.copyWith(
+          scaffoldBackgroundColor: Colors.transparent,
+        );
+        final transparentDarkTheme = darkTheme.copyWith(
+          scaffoldBackgroundColor: Colors.transparent,
         );
         TerminalLook.appLightTheme = lightTheme;
         TerminalLook.appDarkTheme = darkTheme;
@@ -297,27 +305,37 @@ void main() {
           await tester.pumpAndSettle();
         }
 
-        // Light mode: uses app light surface instead of fixed #FFFFFF.
+        // Opaque scaffold takes precedence over surface in both light and dark.
         await pumpApp(lightTheme);
+        expect(look.background, roseLightScaffold);
+        expect(look.opaqueBackground, roseLightScaffold);
+        expect(look.theme.background, roseLightScaffold);
+        expect(lightPreviewBg, roseLightScaffold);
+        expect(darkPreviewBg, roseDarkScaffold);
+
+        await pumpApp(darkTheme);
+        expect(look.background, roseDarkScaffold);
+        expect(look.opaqueBackground, roseDarkScaffold);
+        expect(look.theme.background, roseDarkScaffold);
+        expect(lightPreviewBg, roseLightScaffold);
+        expect(darkPreviewBg, roseDarkScaffold);
+
+        // Pin terminal light inside dark app: uses app light scaffold.
+        store.termTheme.put(TerminalThemeMode.light);
+        await pumpApp(darkTheme);
+        expect(look.background, roseLightScaffold);
+        expect(look.theme.background, roseLightScaffold);
+
+        // Transparent scaffold (wallpaper/gradient) falls back to colorScheme.surface.
+        TerminalLook.appLightTheme = transparentLightTheme;
+        TerminalLook.appDarkTheme = transparentDarkTheme;
+        store.termTheme.put(TerminalThemeMode.followApp);
+        await pumpApp(transparentLightTheme);
         expect(look.background, roseLightSurface);
         expect(look.opaqueBackground, roseLightSurface);
         expect(look.theme.background, roseLightSurface);
         expect(lightPreviewBg, roseLightSurface);
         expect(darkPreviewBg, roseDarkSurface);
-
-        // Dark mode: uses app dark surface instead of fixed #000000.
-        await pumpApp(darkTheme);
-        expect(look.background, roseDarkSurface);
-        expect(look.opaqueBackground, roseDarkSurface);
-        expect(look.theme.background, roseDarkSurface);
-        expect(lightPreviewBg, roseLightSurface);
-        expect(darkPreviewBg, roseDarkSurface);
-
-        // Pin terminal light inside dark app: still uses app light surface.
-        store.termTheme.put(TerminalThemeMode.light);
-        await pumpApp(darkTheme);
-        expect(look.background, roseLightSurface);
-        expect(look.theme.background, roseLightSurface);
       },
     );
 

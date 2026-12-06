@@ -778,7 +778,7 @@ class _SideBarState extends ConsumerState<_SideBar> {
                     hoverActionTooltip: l10n.termNewShellHere,
                     onHoverAction: liveCount > 0
                         ? null
-                        : () => widget.onOpen(spi),
+                        : () => widget.onDuplicate(spi),
                     onTap: () => widget.onOpen(spi),
                     onLongPress: () => widget.onEdit(spi),
                   );
