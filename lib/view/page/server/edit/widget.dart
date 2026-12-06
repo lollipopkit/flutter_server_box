@@ -528,12 +528,17 @@ extension _Widgets on _ServerEditPageState {
   /// Separate from the connection above because none of it is about getting
   /// there, and separate from `Optional` below because every server has an
   /// answer to all three whether or not anybody set one.
-  Widget _buildBehaviourGroup() {
+  Widget _buildBehaviourGroup({bool topAligned = false}) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildGroupTitle(l10n.behaviour),
+        topAligned
+            ? GroupTitle(
+                l10n.behaviour,
+                padding: const EdgeInsets.fromLTRB(3, 4, 3, 7),
+              )
+            : _buildGroupTitle(l10n.behaviour),
         ListTile(
           leading: const Icon(Icons.bolt),
           title: Text(l10n.autoConnect),
@@ -1220,28 +1225,34 @@ extension _Widgets on _ServerEditPageState {
   /// for. What survives of the exclusivity is the order, which only has to be
   /// asked when there are two things to order.
   Widget _buildSshConnFields() {
+    final hostField = Input(
+      controller: _ipController,
+      type: TextInputType.url,
+      onSubmitted: (_) => _focusScope.requestFocus(_portFocus),
+      node: _ipFocus,
+      label: libL10n.host,
+      icon: BoxIcons.bx_server,
+      hint: 'example.com',
+      suggestion: false,
+    );
+    final portField = Input(
+      controller: _portController,
+      type: TextInputType.number,
+      node: _portFocus,
+      onSubmitted: (_) => _focusScope.requestFocus(_usernameFocus),
+      label: libL10n.port,
+      icon: Bootstrap.number_123,
+      hint: '22',
+      suggestion: false,
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Input(
-          controller: _ipController,
-          type: TextInputType.url,
-          onSubmitted: (_) => _focusScope.requestFocus(_portFocus),
-          node: _ipFocus,
-          label: libL10n.host,
-          icon: BoxIcons.bx_server,
-          hint: 'example.com',
-          suggestion: false,
-        ),
-        Input(
-          controller: _portController,
-          type: TextInputType.number,
-          node: _portFocus,
-          onSubmitted: (_) => _focusScope.requestFocus(_usernameFocus),
-          label: libL10n.port,
-          icon: Bootstrap.number_123,
-          hint: '22',
-          suggestion: false,
+        _FieldPair(
+          first: hostField,
+          second: portField,
+          firstFlex: 5,
+          secondFlex: 3,
         ),
         Input(
           controller: _usernameController,
@@ -2073,6 +2084,45 @@ extension _Widgets on _ServerEditPageState {
         context.pop(true);
       },
       icon: const Icon(Icons.delete),
+    );
+  }
+}
+
+/// Places two related form inputs side by side when the column is wide enough
+/// (`>= 480px`) and stacks them vertically on narrower widths.
+final class _FieldPair extends StatelessWidget {
+  const _FieldPair({
+    required this.first,
+    required this.second,
+    this.firstFlex = 1,
+    this.secondFlex = 1,
+  });
+
+  final Widget first;
+  final Widget second;
+  final int firstFlex;
+  final int secondFlex;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (_, cons) {
+        if (cons.maxWidth < 480) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [first, second],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: firstFlex, child: first),
+            const SizedBox(width: 2),
+            Expanded(flex: secondFlex, child: second),
+          ],
+        );
+      },
     );
   }
 }

@@ -5,11 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/data/model/app/tag_entry.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/snippet/list.dart';
 
+import '../helpers/rust_lib_helper.dart';
+import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';
 
 /// There has to be a way to make the first snippet, and to search for one, at
@@ -22,6 +25,8 @@ import '../helpers/test_db.dart';
 /// started.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(initRustLibForTest);
 
   late Directory tempDir;
 
@@ -52,7 +57,13 @@ void main() {
           ],
           supportedLocales: AppLocalizations.supportedLocales,
           builder: ResponsivePoints.builder,
-          home: const SnippetListPage(),
+          home: Builder(
+            builder: (context) {
+              l10n = AppLocalizations.of(context)!;
+              context.setLibL10n();
+              return const SnippetListPage();
+            },
+          ),
         ),
       ),
     );
@@ -91,13 +102,115 @@ void main() {
   testWidgets('a wide window with snippets lists them under the same row', (
     tester,
   ) async {
+    Stores.server.put(spiFixture(id: 'srv-1', name: 'web-1', ip: '10.0.0.1'));
+    Stores.server.put(spiFixture(id: 'srv-2', name: 'web-2', ip: '10.0.0.2'));
     Stores.snippet.put(
-      const Snippet(id: 'sn-1', name: 'deploy', script: 'echo hi'),
+      const Snippet(
+        id: 'sn-1',
+        name: 'deploy',
+        script: 'echo hi',
+        autoRunOn: ['srv-1', 'srv-2'],
+      ),
     );
 
     await pump(tester, width: 1200);
 
     expect(find.text('deploy'), findsOneWidget);
+    expect(find.text('echo hi'), findsOneWidget);
+    expect(find.byIcon(Icons.bolt_rounded), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
     expect(find.byIcon(Icons.add), findsOneWidget);
+  });
+
+  testWidgets('selecting a snippet opens workbench and inserts token chips', (
+    tester,
+  ) async {
+    Stores.snippet.put(
+      const Snippet(
+        id: 'sn-1',
+        name: 'deploy',
+        script: 'echo hi',
+        tags: ['ops'],
+      ),
+    );
+    Stores.snippet.put(
+      const Snippet(
+        id: 'sn-2',
+        name: 'cleanup',
+        script: 'rm -rf /tmp/x',
+        tags: ['db'],
+      ),
+    );
+
+    await pump(tester, width: 1200);
+
+    // Filter by tag chip in the wide rail.
+    await tester.tap(find.text('ops').first);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('deploy'), findsOneWidget);
+    expect(find.text('cleanup'), findsNothing);
+
+    // Open snippet in the inline workbench.
+    await tester.tap(find.text('deploy'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byType(FloatingActionButton), findsNothing);
+    expect(find.text(r'${ctrl+c}'), findsOneWidget);
+
+    // Replace a mid-text selection with a token chip.
+    final scriptField = tester
+        .widgetList<EditableText>(find.byType(EditableText))
+        .firstWhere((e) => e.controller.text == 'echo hi');
+    scriptField.controller.selection = const TextSelection(
+      baseOffset: 5,
+      extentOffset: 7,
+    );
+    await tester.tap(find.text(r'${ctrl+c}'));
+    await tester.pump();
+    expect(scriptField.controller.text, r'echo ${ctrl+c}');
+
+    // Switch back to All and open the second snippet.
+    await tester.tap(find.text(libL10n.all).first);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.tap(find.text('cleanup'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(
+      tester
+          .widgetList<EditableText>(find.byType(EditableText))
+          .any((e) => e.controller.text == 'rm -rf /tmp/x'),
+      isTrue,
+    );
+  });
+
+  testWidgets('narrow mode keeps an empty registered tag filter selected', (
+    tester,
+  ) async {
+    Stores.setting.snippetTagRegistry.put([
+      const TagEntry(name: 'unused-tag').toJson(),
+    ]);
+    Stores.snippet.put(
+      const Snippet(id: 'sn-1', name: 'deploy', script: 'echo hi'),
+    );
+
+    await pump(tester, width: 500);
+
+    await tester.tap(find.text(libL10n.all));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.tap(find.text('unused-tag'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(find.text(l10n.tagEmptyState('unused-tag')), findsOneWidget);
+    expect(find.text('deploy'), findsNothing);
   });
 }

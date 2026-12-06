@@ -133,6 +133,8 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
 
   final _nameFocus = FocusNode();
   final _ipFocus = FocusNode();
+  final _primaryColKey = GlobalKey();
+  final _secondaryColKey = GlobalKey();
   final _proxyCommandFocus = FocusNode();
   final _portFocus = FocusNode();
   final _usernameFocus = FocusNode();
@@ -336,14 +338,12 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
     );
   }
 
-  /// One column, not a grid.
-  ///
-  /// This was a `PageColumns` masonry, which on a wide window put a method's
-  /// switch in one column and its URL in the other — so the two halves of one
-  /// decision were side by side with a rule between them, and collapsing
-  /// `More` left the left column empty from the fold down. A form is a
-  /// sequence of decisions; the only thing a second column can add to it is
-  /// distance between a question and its answer.
+  /// Breakpoint above which the form splits into two semantic columns
+  /// (identity & connection on the left, behaviour & optional subsystems on the
+  /// right) so wide windows use horizontal space without separating a toggle
+  /// from the fields it governs.
+  static const _kTwoColumnWidth = 920.0;
+
   Widget _buildForm() {
     // Read here rather than inside the group below: that one is rebuilt by a
     // notifier as well as by this method, and a `ref.watch` reached on the
@@ -362,65 +362,98 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
       (e) => e.local && e.id != _serverId,
     );
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(13, 7, 13, 34),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 620),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Input(
-                autoFocus: true,
-                controller: _nameController,
-                type: TextInputType.text,
-                node: _nameFocus,
-                onSubmitted: (_) => _focusScope.unfocus(),
-                hint: libL10n.example,
-                label: libL10n.name,
-                icon: BoxIcons.bx_rename,
-                obscureText: false,
-                autoCorrect: true,
-                suggestion: true,
-              ),
-              tagTile,
-              _buildConnectionGroup(otherIsLocal: otherIsLocal),
-              // In the order they are dialled, which is the order the list
-              // above is in: a section that stayed put while its row moved
-              // would make the drag look like it had done nothing.
-              //
-              // None of them for this device: nothing is dialled.
-              ListenableBuilder(
-                listenable: Listenable.merge([_preferMonitorHttp, _local]),
-                builder: (_, _) => _local.value
-                    ? UIs.placeholder
-                    : Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final method in _methodOrder)
-                            _buildMethodSection(method, switch (method) {
-                              _Method.monitorHttp => _buildMonitorHttpFields(),
-                              _Method.ssh => Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _buildSshConnFields(),
-                                  _buildAuth(),
-                                ],
-                              ),
-                            }),
-                        ],
-                      ),
-              ),
-              _buildBehaviourGroup(),
-              _buildOptionalGroup(
-                servers: servers.servers,
-                proxies: proxies,
-              ),
-            ],
-          ),
+    final primaryColumn = Column(
+      key: _primaryColKey,
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Input(
+          controller: _nameController,
+          type: TextInputType.text,
+          node: _nameFocus,
+          onSubmitted: (_) => _focusScope.unfocus(),
+          hint: libL10n.example,
+          label: libL10n.name,
+          icon: BoxIcons.bx_rename,
+          obscureText: false,
+          autoCorrect: true,
+          suggestion: true,
         ),
-      ),
+        tagTile,
+        _buildConnectionGroup(otherIsLocal: otherIsLocal),
+        // In the order they are dialled, which is the order the list above is
+        // in: a section that stayed put while its row moved would make the drag
+        // look like it had done nothing.
+        //
+        // None of them for this device: nothing is dialled.
+        ListenableBuilder(
+          listenable: Listenable.merge([_preferMonitorHttp, _local]),
+          builder: (_, _) => _local.value
+              ? UIs.placeholder
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final method in _methodOrder)
+                      _buildMethodSection(method, switch (method) {
+                        _Method.monitorHttp => _buildMonitorHttpFields(),
+                        _Method.ssh => Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [_buildSshConnFields(), _buildAuth()],
+                        ),
+                      }),
+                  ],
+                ),
+        ),
+      ],
+    );
+
+    Widget buildSecondaryColumn({required bool topAligned}) => Column(
+      key: _secondaryColKey,
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildBehaviourGroup(topAligned: topAligned),
+        _buildOptionalGroup(servers: servers.servers, proxies: proxies),
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (_, cons) {
+        final twoColumn = cons.maxWidth >= _kTwoColumnWidth;
+        return SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            twoColumn ? 24 : 13,
+            twoColumn ? 12 : 7,
+            twoColumn ? 24 : 13,
+            34,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: twoColumn ? 1120 : 620),
+              child: twoColumn
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 53, child: primaryColumn),
+                        const SizedBox(width: 22),
+                        Expanded(
+                          flex: 47,
+                          child: buildSecondaryColumn(topAligned: true),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        primaryColumn,
+                        buildSecondaryColumn(topAligned: false),
+                      ],
+                    ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -428,13 +461,20 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
   void afterFirstLayout(BuildContext context) {
     if (spi != null) {
       _initWithSpi(spi!);
-      if (widget.args?.section case final section?) _openSection(section);
+      if (widget.args?.section case final section?) {
+        _openSection(section);
+      } else {
+        _nameFocus.requestFocus();
+      }
     } else if (widget.args?.draft case final draft?) {
       // A form someone else started; the SSH config offer below would
       // replace what it brought.
       _initWithDraft(draft);
+      _nameFocus.requestFocus();
     } else if (isDesktop && Stores.setting.firstTimeReadSSHCfg.fetch()) {
       _checkSSHConfigImport();
+    } else {
+      _nameFocus.requestFocus();
     }
   }
 }
