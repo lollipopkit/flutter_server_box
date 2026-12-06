@@ -1686,7 +1686,7 @@
   "@sshPasswordChangeRequiredTip": {
     "description": "Guidance shown when the SSH server refuses non-PTY commands until the expired account password is changed in an interactive terminal."
   },
-  "writeScriptTip": "After connecting to the server, a script will be written to `~/.config/server_box` \n | `/tmp/server_box` to monitor the system status. You can review the script content.",
+  "writeScriptTip": "For servers connected via SSH, a script will be written to `~/.config/server_box` \n | `/tmp/server_box` after connecting to monitor the system status. You can review the script content.",
   "@writeScriptTip": {
     "description": "Help text for the write script setting or action."
   },

@@ -1277,7 +1277,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get writeScriptTip =>
-      '서버 연결 후 시스템 상태를 모니터링하기 위한 스크립트가 `~/.config/server_box` \n | `/tmp/server_box`에 작성됩니다. 스크립트 내용을 확인할 수 있습니다.';
+      'SSH로 연결된 서버에만 적용됩니다. 연결 후 시스템 상태를 모니터링하기 위한 스크립트가 `~/.config/server_box` \n | `/tmp/server_box`에 작성됩니다. 스크립트 내용을 확인할 수 있습니다.';
 
   @override
   String get menuGitHubRepository => 'GitHub 저장소';

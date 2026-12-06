@@ -1354,7 +1354,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get writeScriptTip =>
-      'Nach der Verbindung mit dem Server wird ein Skript in `~/.config/server_box` \n | `/tmp/server_box` geschrieben, um den Systemstatus zu überwachen. Sie können den Skriptinhalt überprüfen.';
+      'Gilt nur für über SSH verbundene Server: Nach der Verbindung wird ein Skript in `~/.config/server_box` \n | `/tmp/server_box` geschrieben, um den Systemstatus zu überwachen. Sie können den Skriptinhalt überprüfen.';
 
   @override
   String get menuGitHubRepository => 'GitHub-Repository';

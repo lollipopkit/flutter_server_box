@@ -377,7 +377,7 @@
   "write": "Yaz",
   "writeScriptFailTip": "Skriptə yazmaq mümkün olmadı. Səbəb icazələrin çatışmaması və ya qovluğun mövcud olmaması ola bilər.",
   "sshPasswordChangeRequiredTip": "Şifrənin müddəti bitib. Onu dəyişmək üçün terminalı açın, sonra saxlanılmış şifrəni yeniləyin.",
-  "writeScriptTip": "Serverlə əlaqə qurulduqdan sonra sistemin vəziyyətini izləmək üçün `~/.config/server_box` \n | `/tmp/server_box` yoluna skript yazılacaq. Skriptin məzmununa baxa bilərsən.",
+  "writeScriptTip": "Yalnız SSH ilə qoşulan serverlər üçün: əlaqə qurulduqdan sonra sistemin vəziyyətini izləmək üçün `~/.config/server_box` \n | `/tmp/server_box` yoluna skript yazılacaq. Skriptin məzmununa baxa bilərsən.",
   "menuGitHubRepository": "GitHub repozitoriyası",
   "podmanDockerEmulationDetected": "Podman Docker emulyasiyası aşkarlandı. Parametrlərdə Podman seç.",
   "betaTip": "Bu funksiya hələ beta sınağındadır. İşləyəcəyinə zəmanət verilmir.",

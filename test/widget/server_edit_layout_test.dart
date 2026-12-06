@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
@@ -26,18 +27,21 @@ void main() {
   Future<void> pumpEditor(
     WidgetTester tester, {
     required Size size,
+    Spi? customServer,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
     addTearDown(tester.view.reset);
 
-    final server = spiFixture(
-      id: 'layout-server',
-      name: 'prod-web-01',
-      ip: '10.0.0.12',
-      port: 2222,
-      user: 'root',
-    );
+    final server =
+        customServer ??
+        spiFixture(
+          id: 'layout-server',
+          name: 'prod-web-01',
+          ip: '10.0.0.12',
+          port: 2222,
+          user: 'root',
+        );
 
     await tester.pumpWidget(
       ProviderScope(
@@ -56,7 +60,10 @@ void main() {
             builder: (context) {
               app_locale.l10n = AppLocalizations.of(context)!;
               context.setLibL10n();
-              return ServerEditPage(args: ServerEditArgs(server));
+              return ServerEditPage(
+                key: ValueKey(server.id),
+                args: ServerEditArgs(server),
+              );
             },
           ),
         ),
@@ -121,6 +128,42 @@ void main() {
     );
     final nameRect = tester.getRect(find.text('prod-web-resized'));
     expect(behaviourRect.left, greaterThan(nameRect.right));
+  });
+
+  testWidgets('write-script attention tip hides when SSH is not configured', (
+    tester,
+  ) async {
+    await pumpEditor(tester, size: const Size(1200, 900));
+    expect(find.byIcon(Icons.tips_and_updates), findsOneWidget);
+    expect(app_locale.l10n.writeScriptTip, contains('SSH'));
+
+    final monitorOnly = Spi(
+      id: 'monitor-only-server',
+      name: 'agent-01',
+      monitorHttp: const MonitorHttpCredential(
+        addr: 'https://agent.example.com',
+      ),
+      sshEnabled: false,
+      monitorEnabled: true,
+    );
+    await pumpEditor(
+      tester,
+      size: const Size(1200, 900),
+      customServer: monitorOnly,
+    );
+    expect(find.byIcon(Icons.tips_and_updates), findsNothing);
+
+    final localOnly = Spi(
+      id: 'local-server',
+      name: 'this-device',
+      local: true,
+    );
+    await pumpEditor(
+      tester,
+      size: const Size(1200, 900),
+      customServer: localOnly,
+    );
+    expect(find.byIcon(Icons.tips_and_updates), findsNothing);
   });
 }
 

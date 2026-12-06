@@ -2040,16 +2040,22 @@ extension _Widgets on _ServerEditPageState {
   }
 
   Widget _buildWriteScriptTip() {
-    return IconButton(
-      tooltip: libL10n.attention,
-      onPressed: () {
-        context.showSheet(
-          title: libL10n.attention,
-          child: SimpleMarkdown(data: l10n.writeScriptTip),
-          actions: Btnx.oks,
+    return ListenableBuilder(
+      listenable: Listenable.merge([_useSsh, _local]),
+      builder: (_, _) {
+        if (!_useSsh.value || _local.value) return UIs.placeholder;
+        return IconButton(
+          tooltip: libL10n.attention,
+          onPressed: () {
+            context.showSheet(
+              title: libL10n.attention,
+              child: SimpleMarkdown(data: l10n.writeScriptTip),
+              actions: Btnx.oks,
+            );
+          },
+          icon: const Icon(Icons.tips_and_updates),
         );
       },
-      icon: const Icon(Icons.tips_and_updates),
     );
   }
 

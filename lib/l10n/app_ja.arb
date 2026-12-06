@@ -303,7 +303,7 @@
   "write": "書き込み",
   "writeScriptFailTip": "スクリプトの書き込みに失敗しました。権限がないかディレクトリが存在しない可能性があります。",
   "sshPasswordChangeRequiredTip": "パスワードの有効期限が切れています。ターミナルを開いて変更し、保存済みのパスワードを更新してください。",
-  "writeScriptTip": "サーバーへの接続後、システムステータスを監視するスクリプトが `~/.config/server_box` \n | `/tmp/server_box` に書き込まれます。スクリプトの内容を確認できます。",
+  "writeScriptTip": "SSHで接続したサーバーのみ：接続後、システムステータスを監視するスクリプトが `~/.config/server_box` \n | `/tmp/server_box` に書き込まれます。スクリプトの内容を確認できます。",
   "podmanDockerEmulationDetected": "Podman Docker エミュレーションが検出されました。設定で Podman に切り替えてください。",
   "sponsor": "スポンサー",
   "containerSegmentsMismatch": "コンテナ応答のセグメント数が想定外です: {count}",

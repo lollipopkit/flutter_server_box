@@ -1336,7 +1336,7 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get writeScriptTip =>
-      'پس از اتصال به سرور، اسکریپتی در `~/.config/server_box` \n | `/tmp/server_box` برای پایش وضعیت سیستم نوشته خواهد شد. می‌توانید محتوای اسکریپت را بررسی کنید.';
+      'فقط برای سرورهای متصل از طریق SSH: پس از اتصال، اسکریپتی در `~/.config/server_box` \n | `/tmp/server_box` برای پایش وضعیت سیستم نوشته خواهد شد. می‌توانید محتوای اسکریپت را بررسی کنید.';
 
   @override
   String get menuGitHubRepository => 'مخزن GitHub';

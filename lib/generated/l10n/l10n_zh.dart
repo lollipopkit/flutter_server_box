@@ -1246,7 +1246,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get writeScriptTip =>
-      '在连接服务器后，会向 `~/.config/server_box` \n | `/tmp/server_box` 写入脚本来监测系统状态，你可以审查脚本内容。';
+      '仅适用于通过 SSH 连接的服务器：连接后，会向 `~/.config/server_box` \n | `/tmp/server_box` 写入脚本来监测系统状态，你可以审查脚本内容。';
 
   @override
   String get menuGitHubRepository => 'GitHub 仓库';
@@ -8789,7 +8789,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get writeScriptTip =>
-      '連線到伺服器後，將會在 `~/.config/server_box` \n | `/tmp/server_box` 中寫入一個腳本來監測系統狀態。你可以審查腳本內容。';
+      '僅適用於透過 SSH 連線的伺服器：連線後，將會在 `~/.config/server_box` \n | `/tmp/server_box` 中寫入一個腳本來監測系統狀態。你可以審查腳本內容。';
 
   @override
   String get menuGitHubRepository => 'GitHub 儲存庫';

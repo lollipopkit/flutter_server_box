@@ -303,7 +303,7 @@
   "write": "Yaz",
   "writeScriptFailTip": "Betik yazma başarısız oldu, muhtemelen izin eksikliği veya dizin mevcut değil.",
   "sshPasswordChangeRequiredTip": "Parolanın süresi doldu. Değiştirmek için terminali açın, ardından kayıtlı parolayı güncelleyin.",
-  "writeScriptTip": "Sunucuya bağlandıktan sonra, sistem durumunu izlemek için `~/.config/server_box` \n | `/tmp/server_box` dizinine bir betik yazılacak. Betik içeriğini inceleyebilirsiniz.",
+  "writeScriptTip": "Yalnızca SSH ile bağlanan sunucular için: bağlandıktan sonra sistem durumunu izlemek için `~/.config/server_box` \n | `/tmp/server_box` dizinine bir betik yazılacak. Betik içeriğini inceleyebilirsiniz.",
   "podmanDockerEmulationDetected": "Podman Docker emülasyonu tespit edildi. Lütfen ayarlarda Podman'a geçin.",
   "sponsor": "Sponsor",
   "containerSegmentsMismatch": "Konteyner yanıtındaki beklenmeyen bölüm sayısı: {count}",

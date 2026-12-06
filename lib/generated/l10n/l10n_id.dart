@@ -1343,7 +1343,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get writeScriptTip =>
-      'Setelah terhubung ke server, sebuah skrip akan ditulis ke `~/.config/server_box` \n | `/tmp/server_box` untuk memantau status sistem. Anda dapat meninjau konten skrip tersebut.';
+      'Hanya untuk server yang terhubung melalui SSH: setelah terhubung, sebuah skrip akan ditulis ke `~/.config/server_box` \n | `/tmp/server_box` untuk memantau status sistem. Anda dapat meninjau konten skrip tersebut.';
 
   @override
   String get menuGitHubRepository => 'Repositori GitHub';
