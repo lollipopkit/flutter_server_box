@@ -19,107 +19,144 @@ extension _Widgets on _FileBrowserPageState {
   Widget _buildBottom() {
     if (_selecting) return _buildSelectionBar();
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(11, 7, 11, 11),
-        child: Row(
+    final scheme = Theme.of(context).colorScheme;
+    final hairline = Hairline.color(context);
+    final canBack = _path.canGoBack;
+
+    return ColoredBox(
+      color: scheme.surfaceContainerLow,
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            if (!widget.args.isPickDir) ...[
-              Btn.icon(
-                text: l10n.back,
-                onTap: () {
-                  if (_path.goBack()) refresh();
-                },
-                icon: const Icon(Icons.arrow_back),
+            Divider(
+              height: Hairline.thickness,
+              thickness: Hairline.thickness,
+              color: hairline,
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              child: Row(
+                children: [
+                  if (!widget.args.isPickDir) ...[
+                    _AddressBarIconButton(
+                      icon: Icons.arrow_back,
+                      tooltip: l10n.back,
+                      enabled: canBack,
+                      onTap: () {
+                        if (_path.goBack()) refresh();
+                      },
+                    ),
+                    if (widget.args.homePath case final home?) ...[
+                      const SizedBox(width: 2),
+                      _AddressBarIconButton(
+                        icon: Icons.home,
+                        tooltip: l10n.homeDir,
+                        onTap: () => goTo(home),
+                      ),
+                    ],
+                    const SizedBox(width: 6),
+                  ],
+                  Expanded(child: _buildPathBar()),
+                  // Picking ends here and nowhere else: the caller asked for a
+                  // path back, and this is the only thing that returns one.
+                  if (widget.args.isPickDir) ...[
+                    const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: libL10n.ok,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => context.pop(_path.path),
+                      icon: const Icon(Icons.done, size: 19),
+                    ),
+                  ],
+                ],
               ),
-              if (widget.args.homePath case final home?)
-                Btn.icon(
-                  text: l10n.homeDir,
-                  onTap: () => goTo(home),
-                  icon: const Icon(Icons.home),
-                ),
-            ],
-            Expanded(child: _buildPathBar()),
-            // Picking ends here and nowhere else: the caller asked for a path
-            // back, and this is the only thing that returns one.
-            if (widget.args.isPickDir)
-              IconButton(
-                tooltip: libL10n.ok,
-                onPressed: () => context.pop(_path.path),
-                icon: const Icon(Icons.done),
-              ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  /// An editable path field styled as a card to make the interaction clear.
+  /// Sleek inline monospace address field with focus ring and autocomplete.
   Widget _buildPathBar() {
-    return CardX(
-      child: RawAutocomplete<String>(
-        textEditingController: _pathCtrl,
-        focusNode: _pathFocus,
-        optionsBuilder: _pathOptions,
-        // Upwards, because this bar is the foot of the page. The default is
-        // down, and the space below the bar is the home indicator: the
-        // framework sizes the list to what is there, which came to
-        // `kMinInteractiveDimension` of it drawn over the field itself. That
-        // is why nothing appeared to open at all.
-        //
-        // Not `mostSpace` — that measures, and the answer here is known: there
-        // is never room below a bar that sits on the bottom edge, and a
-        // measured choice would put the list below the field on the one screen
-        // where the measurement went the other way.
-        optionsViewOpenDirection: OptionsViewOpenDirection.up,
-        // Picking one goes there. A completion of a path is a directory that
-        // exists, so there is nothing else to do with it — and stopping to
-        // press return afterwards would be a second answer to a question
-        // already answered.
-        onSelected: _gotoTyped,
-        fieldViewBuilder: (context, controller, node, onSubmit) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 2),
-          child: Row(
-            children: [
-              Expanded(
-                // Drawn with no label, since the path in it says what it is;
-                // a screen reader was told only the path. Merged, so the name
-                // is on the field's own node.
-                child: MergeSemantics(
-                  child: Semantics(
-                    label: libL10n.path,
-                    child: TextField(
-                      // Named, because it is a text field that is always on
-                      // screen: a test looking for "the field a dialog just
-                      // opened" would otherwise find two.
-                      key: FileBrowserPage.pathFieldKey,
-                      controller: controller,
-                      focusNode: node,
-                      // The path is one line, however long it is, and a soft
-                      // keyboard should offer a key that acts rather than one
-                      // that wraps.
-                      maxLines: 1,
-                      textInputAction: TextInputAction.go,
-                      onSubmitted: _gotoTyped,
-                      style: Theme.of(context).textTheme.bodyMedium,
-                      decoration: bareInputDecoration(
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(vertical: 10),
+    return ListenableBuilder(
+      listenable: _pathFocus,
+      builder: (context, _) {
+        final scheme = Theme.of(context).colorScheme;
+        final focused = _pathFocus.hasFocus;
+        final hairline = Hairline.color(context);
+        return AnimatedContainer(
+          duration: context.motion(Durations.short3),
+          curve: Curves.easeOut,
+          height: 30,
+          decoration: BoxDecoration(
+            color: focused
+                ? scheme.surface
+                : scheme.surfaceContainerHigh.withValues(alpha: 0.65),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: focused ? scheme.primary : hairline,
+              width: focused ? 1.2 : Hairline.thickness,
+            ),
+          ),
+          child: RawAutocomplete<String>(
+            textEditingController: _pathCtrl,
+            focusNode: _pathFocus,
+            optionsBuilder: _pathOptions,
+            // Upwards, because this bar is the foot of the page.
+            optionsViewOpenDirection: OptionsViewOpenDirection.up,
+            onSelected: _gotoTyped,
+            fieldViewBuilder: (context, controller, node, onSubmit) => Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(9, 0, 7, 0),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.folder_outlined,
+                    size: 14,
+                    color: focused ? scheme.primary : scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: MergeSemantics(
+                      child: Semantics(
+                        label: libL10n.path,
+                        child: TextField(
+                          key: FileBrowserPage.pathFieldKey,
+                          controller: controller,
+                          focusNode: node,
+                          maxLines: 1,
+                          textInputAction: TextInputAction.go,
+                          onSubmitted: _gotoTyped,
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 12.5,
+                            height: 1.2,
+                            color: scheme.onSurface,
+                          ),
+                          decoration: bareInputDecoration(
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 6,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
+                  if (widget.args.pathTrailing case final trailing?) ...[
+                    const SizedBox(width: 6),
+                    trailing,
+                  ],
+                ],
               ),
-              if (widget.args.pathTrailing case final trailing?) ...[
-                UIs.width7,
-                trailing,
-              ],
-            ],
+            ),
+            optionsViewBuilder: (context, onSelected, options) =>
+                _buildPathOptions(context, onSelected, options),
           ),
-        ),
-        optionsViewBuilder: (context, onSelected, options) =>
-            _buildPathOptions(context, onSelected, options),
-      ),
+        );
+      },
     );
   }
 
@@ -197,66 +234,105 @@ extension _Widgets on _FileBrowserPageState {
               ),
           ];
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(11, 7, 11, 11),
-        child: Row(
+    final scheme = Theme.of(context).colorScheme;
+    final hairline = Hairline.color(context);
+
+    return ColoredBox(
+      color: scheme.primaryContainer.withValues(alpha: 0.28),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            IconButton(
-              tooltip: libL10n.cancel,
-              onPressed: _clearSelection,
-              icon: const Icon(Icons.close),
+            Divider(
+              height: Hairline.thickness,
+              thickness: Hairline.thickness,
+              color: hairline,
             ),
-            UIs.width7,
-            Expanded(
-              child: Text(
-                l10n.selected(entries.length),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (refOf != null && peers.isNotEmpty)
-              ContextMenuButton(
-                tooltip: l10n.sendTo,
-                actions: () => [
-                  for (final peer in peers) ...[
-                    ContextMenuAction(
-                      icon: Icons.copy_all_outlined,
-                      text: '${libL10n.copy} → #${peer.slot} ${peer.label}',
-                      note: peer.currentPath,
-                      onTap: () => unawaited(
-                        _transferToPeer(dragEntries, refOf, peer, move: false),
-                      ),
-                    ),
-                    ContextMenuAction(
-                      icon: Icons.drive_file_move_outline,
-                      text: '${l10n.move} → #${peer.slot} ${peer.label}',
-                      note: peer.currentPath,
-                      onTap: () => unawaited(
-                        _transferToPeer(dragEntries, refOf, peer, move: true),
-                      ),
-                    ),
-                  ],
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Icon(
-                    Icons.copy_all_outlined,
-                    size: 20,
-                    color: Theme.of(context).colorScheme.primary,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: libL10n.cancel,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _clearSelection,
+                    icon: const Icon(Icons.close, size: 18),
                   ),
-                ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      l10n.selected(entries.length),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (refOf != null && peers.isNotEmpty)
+                    ContextMenuButton(
+                      tooltip: l10n.sendTo,
+                      actions: () => [
+                        for (final peer in peers) ...[
+                          ContextMenuAction(
+                            icon: Icons.copy_all_outlined,
+                            text:
+                                '${libL10n.copy} → #${peer.slot} ${peer.label}',
+                            note: peer.currentPath,
+                            onTap: () => unawaited(
+                              _transferToPeer(
+                                dragEntries,
+                                refOf,
+                                peer,
+                                move: false,
+                              ),
+                            ),
+                          ),
+                          ContextMenuAction(
+                            icon: Icons.drive_file_move_outline,
+                            text: '${l10n.move} → #${peer.slot} ${peer.label}',
+                            note: peer.currentPath,
+                            onTap: () => unawaited(
+                              _transferToPeer(
+                                dragEntries,
+                                refOf,
+                                peer,
+                                move: true,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Icon(
+                          Icons.copy_all_outlined,
+                          size: 18,
+                          color: scheme.primary,
+                        ),
+                      ),
+                    ),
+                  if (refOf != null)
+                    IconButton(
+                      tooltip: l10n.sendTo,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _sendAll(entries, refOf),
+                      icon: const Icon(Icons.drive_file_move_outline, size: 18),
+                    ),
+                  IconButton(
+                    tooltip: libL10n.delete,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _deleteAll(entries),
+                    icon: Icon(
+                      Icons.delete_outline,
+                      size: 18,
+                      color: UIs.textRed.color,
+                    ),
+                  ),
+                ],
               ),
-            if (refOf != null)
-              IconButton(
-                tooltip: l10n.sendTo,
-                onPressed: () => _sendAll(entries, refOf),
-                icon: const Icon(Icons.drive_file_move_outline),
-              ),
-            IconButton(
-              tooltip: libL10n.delete,
-              onPressed: () => _deleteAll(entries),
-              icon: Icon(Icons.delete, color: UIs.textRed.color),
             ),
           ],
         ),
@@ -1268,4 +1344,50 @@ final class _DashedRRectPainter extends CustomPainter {
       old.strokeWidth != strokeWidth ||
       old.dash != dash ||
       old.gap != gap;
+}
+
+/// Compact 28x28 navigation icon button for the bottom address bar.
+final class _AddressBarIconButton extends StatelessWidget {
+  const _AddressBarIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.enabled = true,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: tooltip,
+      child: Hover(
+        builder: (hovered) => Material(
+          color: enabled && hovered
+              ? scheme.surfaceContainerHigh
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(7),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: enabled ? onTap : null,
+            child: SizedBox(
+              width: 28,
+              height: 28,
+              child: Icon(
+                icon,
+                size: 16,
+                color: enabled
+                    ? (hovered ? scheme.onSurface : scheme.onSurfaceVariant)
+                    : scheme.onSurfaceVariant.withValues(alpha: 0.35),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -93,11 +93,7 @@ class _LocalFilePageState extends ConsumerState<LocalFilePage> {
         label: libL10n.open,
         onTap: () => Pfs.revealPath(Paths.file),
       ),
-    BarAction(
-      icon: Icons.downloading,
-      label: libL10n.mission,
-      onTap: () => showTransfers(context),
-    ),
+    transfersBarAction(context),
   ];
 
   /// Beside the browser's own "new file / new folder", because bringing a file

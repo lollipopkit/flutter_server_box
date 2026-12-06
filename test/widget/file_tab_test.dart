@@ -87,6 +87,11 @@ void main() {
     // Shown in both the left rail `Browsing` row and the pane header.
     expect(find.text('#1'), findsNWidgets(2));
     expect(find.text('#2'), findsNWidgets(2));
+    // Global Transfers button appears once (left rail), not repeated per pane.
+    expect(find.byIcon(Icons.downloading), findsOneWidget);
+    // Split button appears once on the rightmost pane header (not duplicated on
+    // the left rail bar or left pane).
+    expect(find.byIcon(Icons.vertical_split_outlined), findsOneWidget);
 
     // Dragging the split seam resizes the two adjacent panes.
     final beforeLeft = tester.getSize(find.byType(LocalFilePage).first).width;

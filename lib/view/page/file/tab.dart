@@ -203,6 +203,8 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
           search: _search,
           tag: _tag,
           canSplitMore: _paneIds.length < _kMaxSplitPanes,
+          transfersOpen: _paneView != null,
+          onToggleTransfers: _toggleTransfersOverlay,
           onLocal: (newPane) => _openLocal(newPane: newPane),
           onServer: (spi, newPane) => _openRemote(spi, newPane: newPane),
           onFocusTab: _focusSessionTab,
@@ -362,6 +364,7 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
                                         tab: visibleTabs[i],
                                         slot: i + 1,
                                         multiPane: multiPane,
+                                        isRightmost: i == visibleTabs.length - 1,
                                         isActive: visibleTabs[i].id == activeId,
                                         peers: _peersFor(
                                           visibleTabs,
@@ -454,6 +457,7 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
     required SessionTab<FileSession> tab,
     required int slot,
     required bool multiPane,
+    required bool isRightmost,
     required bool isActive,
     required List<FileWorkspacePeer> peers,
   }) {
@@ -492,7 +496,7 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
               slot: multiPane ? slot : null,
               isActive: isActive,
               showActiveRule: multiPane,
-              canSplit: canSplitMore,
+              canSplit: canSplitMore && isRightmost,
               canClosePane: multiPane,
               onTapHeader: () => _activateTabById(tab.id),
               onSplitDuplicate: () =>
@@ -583,6 +587,19 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
 }
 
 extension _Sessions on _FileTabPageState {
+  void _toggleTransfersOverlay() {
+    setStateSafe(() {
+      if (_paneView != null) {
+        _paneView = null;
+      } else {
+        _paneView = (ctx) => buildTransfersPaneView(
+          ctx,
+          () => setStateSafe(() => _paneView = null),
+        );
+      }
+    });
+  }
+
   void _openLocal({bool newPane = false, String? initDir}) => _add(
     preferred: libL10n.device,
     session: LocalFileSession(initPath: initDir),
@@ -958,9 +975,15 @@ final class _FilePaneHeader extends ConsumerWidget {
 
   Widget _buildActionsRow(
     BuildContext context,
-    List<BarAction> actions, {
+    List<BarAction> rawActions, {
     required int maxInline,
   }) {
+    // The transfer queue is global and sits once in the left rail bar; omit
+    // per-pane duplicates so every pane bar carries only actions for itself.
+    final actions = [
+      for (final a in rawActions)
+        if (a.key != kFileTransfersActionKey) a,
+    ];
     if (actions.length <= maxInline) {
       return Row(
         mainAxisSize: MainAxisSize.min,
@@ -1164,6 +1187,8 @@ final class _FileSideRail extends ConsumerWidget {
     required this.search,
     required this.tag,
     required this.canSplitMore,
+    required this.transfersOpen,
+    required this.onToggleTransfers,
     required this.onLocal,
     required this.onServer,
     required this.onFocusTab,
@@ -1176,6 +1201,8 @@ final class _FileSideRail extends ConsumerWidget {
   final InlineSearchController search;
   final ValueNotifier<String> tag;
   final bool canSplitMore;
+  final bool transfersOpen;
+  final VoidCallback onToggleTransfers;
   final void Function(bool newPane) onLocal;
   final void Function(Spi spi, bool newPane) onServer;
   final void Function(int index) onFocusTab;
@@ -1186,6 +1213,11 @@ final class _FileSideRail extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(serversProvider);
     final tagRegistry = ref.watch(tagRegistryProvider(TagScope.server));
+    final transfers = ref.watch(fileTransferProvider).transfers;
+    final activeTransferCount = transfers
+        .where((t) => t.status != FileTransferStage.finished && t.error == null)
+        .length;
+    final hasTransferError = transfers.any((t) => t.error != null);
     final browsable = [
       for (final id in state.serverOrder)
         if (state.servers[id] case final spi? when _canBrowse(ref, spi)) spi,
@@ -1265,31 +1297,12 @@ final class _FileSideRail extends ConsumerWidget {
                     showTagManagerSheet(context, scope: TagScope.server),
                   ),
                 ),
-              if (canSplitMore)
-                ContextMenuButton(
-                  tooltip: l10n.workspaceSplitRight,
-                  actions: () => [
-                    ContextMenuAction(
-                      icon: Icons.smartphone,
-                      text: libL10n.device,
-                      onTap: () => onLocal(true),
-                    ),
-                    for (final spi in browsable)
-                      ContextMenuAction(
-                        icon: Icons.dns_outlined,
-                        text: spi.name,
-                        onTap: () => onServer(spi, true),
-                      ),
-                  ],
-                  child: Padding(
-                    padding: const EdgeInsets.all(6),
-                    child: Icon(
-                      Icons.vertical_split_outlined,
-                      size: 17,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
+              _GlobalTransfersButton(
+                activeCount: activeTransferCount,
+                hasError: hasTransferError,
+                selected: transfersOpen,
+                onTap: onToggleTransfers,
+              ),
               const SizedBox(width: 4),
             ],
             bottom: PreferredSize(
@@ -1561,6 +1574,75 @@ final class _FileSideRail extends ConsumerWidget {
         ],
         title: pos == null ? spi.name : null,
         at: pos,
+      ),
+    );
+  }
+}
+
+final class _GlobalTransfersButton extends StatelessWidget {
+  const _GlobalTransfersButton({
+    required this.activeCount,
+    required this.hasError,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final int activeCount;
+  final bool hasError;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final fg = selected
+        ? scheme.onPrimaryContainer
+        : hasError && activeCount == 0
+        ? scheme.error
+        : activeCount > 0
+        ? scheme.primary
+        : scheme.onSurfaceVariant;
+
+    return Tooltip(
+      message: libL10n.mission,
+      child: Hover(
+        builder: (hovered) => Material(
+          color: selected
+              ? scheme.primaryContainer
+              : hovered
+              ? scheme.surfaceContainerHigh
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: activeCount > 0 ? 7 : 6,
+                vertical: 5,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.downloading, size: 17, color: fg),
+                  if (activeCount > 0) ...[
+                    const SizedBox(width: 4),
+                    Text(
+                      '$activeCount',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: fg,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -391,11 +391,7 @@ extension _Open on _SftpPageState {
 
 extension _Actions on _SftpPageState {
   List<BarAction> _toolbarActions(FileBrowserHandle handle) => [
-    BarAction(
-      icon: Icons.downloading,
-      label: libL10n.mission,
-      onTap: () => showTransfers(context),
-    ),
+    transfersBarAction(context),
     if (_sudoHelper.enabled)
       BarAction.listen(
         listenable: _sudoMode,
