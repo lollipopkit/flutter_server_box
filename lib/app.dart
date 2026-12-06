@@ -33,6 +33,7 @@ import 'package:server_box/view/page/ssh/widget/session_keep_alive_notice.dart';
 import 'package:server_box/view/widget/column_inset.dart';
 import 'package:server_box/view/widget/diagnostics_level_picker.dart';
 import 'package:server_box/view/widget/ssh_discovery/view.dart';
+import 'package:server_box/view/widget/terminal_look_scope.dart';
 
 part 'intro.dart';
 
@@ -199,7 +200,9 @@ class _MyAppState extends State<MyApp> {
             // Under the host, whose toasts it raises, and over every page:
             // a remote session closes as idle whichever page is showing.
             child: SessionKeepAliveNotices(
-              child: ResponsivePoints.builder(ctx, child),
+              child: TerminalColorSchemeSync(
+                child: ResponsivePoints.builder(ctx, child),
+              ),
             ),
           ),
         );

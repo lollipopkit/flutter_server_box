@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/res/terminal_palettes.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/terminal/terminal_session.dart';
 
 /// Listens to terminal appearance settings, resolves [TerminalLookData]
 /// against the ambient app theme, and optionally adapts the descendant [Theme]
@@ -46,6 +47,26 @@ class _TerminalLookScopeState extends State<TerminalLookScope> {
           data: TerminalLook.chromeThemeOf(context, brightness: look.brightness),
           child: Builder(builder: (inner) => widget.builder(inner, look)),
         );
+      },
+    );
+  }
+}
+
+/// Keeps [TerminalSession.colorScheme] on the terminal's look, for the
+/// sessions no view shows. Above every page, where the app's theme and the
+/// terminal settings both reach.
+class TerminalColorSchemeSync extends StatelessWidget {
+  const TerminalColorSchemeSync({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return TerminalLookScope(
+      adaptTheme: false,
+      builder: (_, look) {
+        TerminalSession.colorScheme.value = look.theme.toColorScheme();
+        return child;
       },
     );
   }
