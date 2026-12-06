@@ -40,7 +40,9 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 /// One argument-quoting rule for the whole crate.
-use crate::script::{encoded_powershell_command, shell_quote_ps, shell_quote_unix as single_quote};
+use crate::script::{
+    encoded_powershell_command, is_ps_single_quote, shell_quote_ps, shell_quote_unix as single_quote,
+};
 use crate::sudo::SudoEntry;
 
 /// The prefix of the marker line this module's caller echoes between batched
@@ -206,7 +208,6 @@ fn ps_native_arg(s: &str) -> String {
         // Windows PowerShell 5.1 drops bare `''` when invoking a native exe.
         return "'\"\"'".to_string();
     }
-    let has_whitespace = s.chars().any(char::is_whitespace);
     let mut out = String::with_capacity(s.len() + 2);
     out.push('\'');
     let mut backslashes = 0usize;
@@ -220,12 +221,13 @@ fn ps_native_arg(s: &str) -> String {
                 backslashes = 0;
                 out.push('"');
             }
-            '\'' => {
+            c if is_ps_single_quote(c) => {
                 for _ in 0..backslashes {
                     out.push('\\');
                 }
                 backslashes = 0;
-                out.push_str("''");
+                out.push(c);
+                out.push(c);
             }
             _ => {
                 for _ in 0..backslashes {
@@ -236,8 +238,7 @@ fn ps_native_arg(s: &str) -> String {
             }
         }
     }
-    let trailing = if has_whitespace { backslashes * 2 } else { backslashes };
-    for _ in 0..trailing {
+    for _ in 0..backslashes {
         out.push('\\');
     }
     out.push('\'');
@@ -4031,8 +4032,33 @@ mod tests {
         );
         assert_eq!(
             run,
-            r#"run -itd --name 'web''1' '-v' 'C:\work\dir:/app' '-v' 'C:\my dir\\' '--entrypoint' '""' '-e' 'MSG=hi \"there\"' 'nginx:latest'"#
+            r#"run -itd --name 'web''1' '-v' 'C:\work\dir:/app' '-v' 'C:\my dir\' '--entrypoint' '""' '-e' 'MSG=hi \"there\"' 'nginx:latest'"#
         );
+
+        // Unicode smart single quotes must be doubled so PowerShell 5.1 cannot
+        // treat them as closing string delimiters (command injection).
+        let smart_run = build_run_cmd_for_os(
+            "nginx:latest",
+            "",
+            &["--label".into(), "x=ok\u{2019}; Write-Output INJECTED; #".into()],
+            true,
+        );
+        assert_eq!(
+            smart_run,
+            "run -itd '--label' 'x=ok\u{2019}\u{2019}; Write-Output INJECTED; #' 'nginx:latest'"
+        );
+
+        let smart_host = build_runtime_command_for_os(
+            "& docker ps",
+            ContainerType::Docker,
+            Some("tcp://host\u{2019}; Write-Output INJECTED; #"),
+            false,
+            true,
+        );
+        let smart_host_script = decode_encoded_powershell(&smart_host);
+        assert!(smart_host_script.contains(
+            "$env:DOCKER_HOST = 'tcp://host\u{2019}\u{2019}; Write-Output INJECTED; #'"
+        ));
 
         let shell = shell_command_for_os(ContainerType::Docker, "abc123", true);
         assert!(shell.starts_with("& docker exec -it 'abc123' sh -c '"));

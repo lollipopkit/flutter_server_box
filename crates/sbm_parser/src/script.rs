@@ -563,8 +563,26 @@ pub const WINDOWS_INSTALL_EOF: &str = "SrvBoxSep.__install_eof__";
 pub fn shell_quote_unix(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
+/// Whether PowerShell's lexer treats `ch` as a single-quote delimiter.
+///
+/// PowerShell recognizes both ASCII `'` and the four Unicode single quotation
+/// marks (`\u{2018}`..=`\u{201B}`) as interchangeable single-quote delimiters;
+/// doubling any of them keeps it literal inside a `'...'` string.
+pub fn is_ps_single_quote(ch: char) -> bool {
+    matches!(ch, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}')
+}
+
 pub fn shell_quote_ps(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('\'');
+    for ch in s.chars() {
+        out.push(ch);
+        if is_ps_single_quote(ch) {
+            out.push(ch);
+        }
+    }
+    out.push('\'');
+    out
 }
 
 /// A remote Windows path is normally user-controlled data and must stay a
