@@ -172,8 +172,11 @@ extension _Grid on _ServerPageState {
     ServerListDensity density,
     _GridSpec spec,
   ) {
+    final epoch = _heightCache.epoch;
+    // Widgets of an earlier epoch report heights to a cache since invalidated.
+    spec.others.removeWhere((k, _) => k.$3 != epoch);
     final rest = spec.others.putIfAbsent(
-      (cons.maxWidth, density, _heightCache.epoch),
+      (cons.maxWidth, density, epoch),
       () => {
         for (final item in spec.filtered)
           item.cardKey: _buildItemConsumer(
