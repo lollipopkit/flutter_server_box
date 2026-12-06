@@ -116,33 +116,34 @@ class _FilePreviewPageState extends State<FilePreviewPage> {
   Widget _buildBody(BuildContext context) {
     final args = widget.args;
     return switch (args.kind) {
-      FilePreviewKind.image => ImagePreviewView(
-        key: ValueKey(_rev),
-        nativePath: args.nativePath,
-        fileSize: _fileSize,
-      ),
-      FilePreviewKind.svg => SvgPreviewView(
-        key: ValueKey(_rev),
-        nativePath: args.nativePath,
-        fileSize: _fileSize,
-      ),
-      FilePreviewKind.structured => StructuredPreviewView(
-        key: ValueKey(_rev),
-        nativePath: args.nativePath,
-        format: structuredFormatForName(args.title) ?? StructuredFormat.json,
-        onOpenEditor: args.onOpenEditor == null ? null : _openEditor,
-      ),
-      FilePreviewKind.archive => ArchivePreviewView(
-        key: ValueKey(_rev),
-        nativePath: args.nativePath,
-        fileName: args.title,
-      ),
-      FilePreviewKind.pdf ||
-      FilePreviewKind.audio ||
-      FilePreviewKind.video ||
-      FilePreviewKind.markdown ||
-      FilePreviewKind.text ||
-      FilePreviewKind.binary => _MediaDocumentCard(
+      FilePreviewKind.image when _fileSize <= FilePreviewLimits.imageMaxBytes =>
+        ImagePreviewView(
+          key: ValueKey(_rev),
+          nativePath: args.nativePath,
+          fileSize: _fileSize,
+        ),
+      FilePreviewKind.svg when _fileSize <= FilePreviewLimits.svgMaxBytes =>
+        SvgPreviewView(
+          key: ValueKey(_rev),
+          nativePath: args.nativePath,
+          fileSize: _fileSize,
+        ),
+      FilePreviewKind.structured
+          when _fileSize <= FilePreviewLimits.structuredMaxBytes =>
+        StructuredPreviewView(
+          key: ValueKey(_rev),
+          nativePath: args.nativePath,
+          format: structuredFormatForName(args.title) ?? StructuredFormat.json,
+          onOpenEditor: args.onOpenEditor == null ? null : _openEditor,
+        ),
+      FilePreviewKind.archive
+          when _fileSize <= FilePreviewLimits.archiveMaxBytes() =>
+        ArchivePreviewView(
+          key: ValueKey(_rev),
+          nativePath: args.nativePath,
+          fileName: args.title,
+        ),
+      _ => _MediaDocumentCard(
         args: args,
         fileSize: _fileSize,
         modified: _modified,

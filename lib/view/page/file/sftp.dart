@@ -766,12 +766,13 @@ extension _Edit on _SftpPageState {
         await runCancellableDownload<SshFileEditOpenResult>(
           context,
           fileName: entry.name,
-          fn: (onProgress, isCancelled) => coordinator.open(
+          fn: (onProgress, isCancelled, cancelSignal) => coordinator.open(
             remotePath: remotePath,
             localPath: localPath,
             maxBytes: effectiveCap,
             onProgress: onProgress,
             cancelled: isCancelled,
+            cancelSignal: cancelSignal,
           ),
         );
     if (cancelled || err != null || opened == null || !mounted) return;

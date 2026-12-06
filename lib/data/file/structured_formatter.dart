@@ -136,10 +136,7 @@ StructuredParseResult _parseJson(String text) {
   final decoded = jsonDecode(text);
   final budget = _NodeBudget(kStructuredMaxTreeNodes);
   final roots = _buildDynamicRoots(decoded, budget);
-  final pretty = _capPretty(
-    const JsonEncoder.withIndent('  ').convert(decoded),
-    budget,
-  );
+  final pretty = _formatBoundedJson(decoded, budget);
   return StructuredParseResult(
     format: StructuredFormat.json,
     roots: roots,
@@ -169,7 +166,13 @@ StructuredParseResult _parseJsonl(String text) {
     }
     if (prettyBuf.length < kStructuredMaxPrettyChars) {
       if (prettyBuf.isNotEmpty) prettyBuf.writeln();
-      prettyBuf.write(const JsonEncoder.withIndent('  ').convert(decoded));
+      _writeBoundedJson(
+        decoded,
+        prettyBuf,
+        budget,
+        depth: 0,
+        maxChars: kStructuredMaxPrettyChars,
+      );
     } else {
       budget.truncated = true;
     }
@@ -177,7 +180,7 @@ StructuredParseResult _parseJsonl(String text) {
   return StructuredParseResult(
     format: StructuredFormat.jsonl,
     roots: roots,
-    prettyText: _capPretty(prettyBuf.toString(), budget),
+    prettyText: prettyBuf.isEmpty ? null : prettyBuf.toString(),
     truncated: budget.truncated,
   );
 }
@@ -201,16 +204,190 @@ StructuredParseResult _parseXml(String text) {
   final doc = XmlDocument.parse(text);
   final budget = _NodeBudget(kStructuredMaxTreeNodes);
   final root = _buildXmlNode(doc.rootElement, budget, 0);
-  final pretty = _capPretty(
-    doc.toXmlString(pretty: true, indent: '  '),
-    budget,
-  );
+  final pretty = _formatBoundedXml(doc.rootElement, budget);
   return StructuredParseResult(
     format: StructuredFormat.xml,
     roots: [root],
     prettyText: pretty,
     truncated: budget.truncated,
   );
+}
+
+String? _formatBoundedJson(Object? value, _NodeBudget budget) {
+  try {
+    final buf = StringBuffer();
+    _writeBoundedJson(
+      value,
+      buf,
+      budget,
+      depth: 0,
+      maxChars: kStructuredMaxPrettyChars,
+    );
+    return buf.toString();
+  } catch (_) {
+    // Preserve already-built tree even if formatting fails.
+    budget.truncated = true;
+    return null;
+  }
+}
+
+void _writeBoundedJson(
+  Object? value,
+  StringBuffer buf,
+  _NodeBudget budget, {
+  required int depth,
+  required int maxChars,
+}) {
+  if (buf.length >= maxChars) {
+    budget.truncated = true;
+    return;
+  }
+  final indent = '  ' * depth;
+  final childIndent = '  ' * (depth + 1);
+  if (value is Map) {
+    if (value.isEmpty) {
+      buf.write('{}');
+      return;
+    }
+    if (depth >= kStructuredMaxDepth) {
+      budget.truncated = true;
+      buf.write('{...}');
+      return;
+    }
+    buf.writeln('{');
+    var idx = 0;
+    for (final entry in value.entries) {
+      if (buf.length >= maxChars) {
+        budget.truncated = true;
+        return;
+      }
+      buf.write(childIndent);
+      buf.write(jsonEncode('${entry.key}'));
+      buf.write(': ');
+      _writeBoundedJson(
+        entry.value,
+        buf,
+        budget,
+        depth: depth + 1,
+        maxChars: maxChars,
+      );
+      idx++;
+      if (idx < value.length) buf.write(',');
+      buf.writeln();
+    }
+    buf.write('$indent}');
+    return;
+  }
+  if (value is List) {
+    if (value.isEmpty) {
+      buf.write('[]');
+      return;
+    }
+    if (depth >= kStructuredMaxDepth) {
+      budget.truncated = true;
+      buf.write('[...]');
+      return;
+    }
+    buf.writeln('[');
+    for (var i = 0; i < value.length; i++) {
+      if (buf.length >= maxChars) {
+        budget.truncated = true;
+        return;
+      }
+      buf.write(childIndent);
+      _writeBoundedJson(
+        value[i],
+        buf,
+        budget,
+        depth: depth + 1,
+        maxChars: maxChars,
+      );
+      if (i + 1 < value.length) buf.write(',');
+      buf.writeln();
+    }
+    buf.write('$indent]');
+    return;
+  }
+  final encoded = jsonEncode(value);
+  if (buf.length + encoded.length > maxChars) {
+    budget.truncated = true;
+    final rem = maxChars - buf.length;
+    if (rem > 0) buf.write(encoded.substring(0, rem));
+    return;
+  }
+  buf.write(encoded);
+}
+
+String? _formatBoundedXml(XmlElement root, _NodeBudget budget) {
+  try {
+    final buf = StringBuffer();
+    _writeBoundedXml(
+      root,
+      buf,
+      budget,
+      depth: 0,
+      maxChars: kStructuredMaxPrettyChars,
+    );
+    return buf.toString();
+  } catch (_) {
+    budget.truncated = true;
+    return null;
+  }
+}
+
+void _writeBoundedXml(
+  XmlElement element,
+  StringBuffer buf,
+  _NodeBudget budget, {
+  required int depth,
+  required int maxChars,
+}) {
+  if (buf.length >= maxChars) {
+    budget.truncated = true;
+    return;
+  }
+  final indent = '  ' * depth;
+  final name = element.name.qualified;
+  buf.write('$indent<$name');
+  for (final attr in element.attributes) {
+    if (buf.length >= maxChars) {
+      budget.truncated = true;
+      return;
+    }
+    buf.write(' ${attr.name.qualified}="${attr.value}"');
+  }
+  final children = element.childElements.toList();
+  if (children.isEmpty) {
+    final text = element.innerText.trim();
+    if (text.isEmpty) {
+      buf.writeln('/>');
+    } else {
+      buf.writeln('>$text</$name>');
+    }
+    return;
+  }
+  if (depth >= kStructuredMaxDepth) {
+    budget.truncated = true;
+    buf.writeln('>...</$name>');
+    return;
+  }
+  buf.writeln('>');
+  for (final child in children) {
+    if (buf.length >= maxChars) {
+      budget.truncated = true;
+      return;
+    }
+    _writeBoundedXml(
+      child,
+      buf,
+      budget,
+      depth: depth + 1,
+      maxChars: maxChars,
+    );
+  }
+  if (buf.length < maxChars) {
+    buf.writeln('$indent</$name>');
+  }
 }
 
 StructuredParseResult _parseDelimited(

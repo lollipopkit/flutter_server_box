@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -343,6 +344,35 @@ f: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]
         dir.listSync().where((e) => e.path.contains('sb-part')),
         isEmpty,
       );
+    });
+
+    test('interrupts a stalled stream immediately via cancelSignal', () async {
+      final dst = File('${dir.path}/stalled.txt');
+      await dst.writeAsString('keep');
+
+      final controller = StreamController<List<int>>();
+      final cancelSignal = Completer<void>();
+
+      final future = stageStreamToLocalFile(
+        controller.stream,
+        dst.path,
+        cancelSignal: cancelSignal.future,
+      );
+
+      controller.add(utf8.encode('first-chunk'));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      cancelSignal.complete();
+
+      await expectLater(
+        future.timeout(const Duration(seconds: 2)),
+        throwsA(isA<FileStageCancelled>()),
+      );
+      expect(await dst.readAsString(), 'keep');
+      expect(
+        dir.listSync().where((e) => e.path.contains('sb-part')),
+        isEmpty,
+      );
+      await controller.close();
     });
   });
 }

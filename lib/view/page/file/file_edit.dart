@@ -388,15 +388,22 @@ Future<(T? result, Object? error, bool cancelled)> runCancellableDownload<T>(
   required Future<T> Function(
     void Function(int received, int? total) onProgress,
     bool Function() isCancelled,
+    Future<void> cancelSignal,
   ) fn,
 }) async {
   if (!context.mounted) return (null, null, true);
   final progress = ValueNotifier<(int received, int? total)>((0, null));
+  final cancelCompleter = Completer<void>();
   var cancelled = false;
   var sheetClosed = false;
   void Function()? closeSheet;
   T? result;
   Object? error;
+
+  void triggerCancel() {
+    cancelled = true;
+    if (!cancelCompleter.isCompleted) cancelCompleter.complete();
+  }
 
   try {
     await context.showSheet<void>(
@@ -412,9 +419,10 @@ Future<(T? result, Object? error, bool cancelled)> runCancellableDownload<T>(
               }
             },
             () => cancelled || sheetClosed,
+            cancelCompleter.future,
           );
         } on FileStageCancelled {
-          cancelled = true;
+          triggerCancel();
         } catch (e) {
           if (!cancelled && !sheetClosed) error = e;
         } finally {
@@ -449,7 +457,7 @@ Future<(T? result, Object? error, bool cancelled)> runCancellableDownload<T>(
       actions: [
         Btn.cancel(
           onTap: () {
-            cancelled = true;
+            triggerCancel();
             (closeSheet ?? () => context.popSheet())();
           },
         ),
@@ -460,7 +468,7 @@ Future<(T? result, Object? error, bool cancelled)> runCancellableDownload<T>(
     // `DisposeWith` tears it down, and cancel in-flight work if the sheet was
     // dismissed externally.
     sheetClosed = true;
-    if (result == null && error == null) cancelled = true;
+    if (result == null && error == null) triggerCancel();
   }
 
   if (error != null && !cancelled) {

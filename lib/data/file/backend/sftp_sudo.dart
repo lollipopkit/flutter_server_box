@@ -122,6 +122,7 @@ final class SftpSudoHelper {
     String? password,
     void Function(String password)? onPasswordAccepted,
     bool Function()? cancelled,
+    Future<void>? cancelSignal,
   }) async {
     if (cancelled?.call() ?? false) throw const FileStageCancelled();
     final output = await _runAndRead(
@@ -138,6 +139,7 @@ final class SftpSudoHelper {
       Stream<List<int>>.value(read.bytes),
       localPath,
       cancelled: cancelled,
+      cancelSignal: cancelSignal,
     );
   }
 

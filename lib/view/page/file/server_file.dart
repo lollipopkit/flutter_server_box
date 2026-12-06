@@ -358,7 +358,7 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
     final (opened, err, cancelled) = await runCancellableDownload<({String? version})?>(
       context,
       fileName: entry.name,
-      fn: (onProgress, isCancelled) async {
+      fn: (onProgress, isCancelled, cancelSignal) async {
         // Before the bytes: a change in between then reads as a change at
         // save, never as one silently overwritten.
         final version = await _backend.versionOf(path);
@@ -370,6 +370,7 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
             maxBytes: downloadCap,
             onProgress: (bytes) => onProgress(bytes, knownSize),
             cancelled: isCancelled,
+            cancelSignal: cancelSignal,
           );
         } on FileTooLargeException catch (e) {
           var actual = e.size;

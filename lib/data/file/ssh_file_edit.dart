@@ -67,6 +67,7 @@ final class SshFileEdit {
     required int maxBytes,
     void Function(int received, int? total)? onProgress,
     bool Function()? cancelled,
+    Future<void>? cancelSignal,
   }) async {
     var useSudo = sudoMode.value && sudoHelper.enabled;
     String? sudoPassword;
@@ -103,6 +104,7 @@ final class SshFileEdit {
           password: sudoPassword,
           onPasswordAccepted: (pwd) => sudoPassword = pwd,
         );
+        if (cancelled?.call() ?? false) throw const SudoCancelled();
         sudoMode.value = true;
         useSudo = true;
         return entry;
@@ -162,6 +164,7 @@ final class SshFileEdit {
           password: sudoPassword,
           onPasswordAccepted: (pwd) => sudoPassword = pwd,
           cancelled: cancelled,
+          cancelSignal: cancelSignal,
         );
         if (resolvedSize != null) onProgress?.call(resolvedSize!, resolvedSize);
       } else {
@@ -174,6 +177,7 @@ final class SshFileEdit {
                 ? null
                 : (bytes) => onProgress(bytes, resolvedSize),
             cancelled: cancelled,
+            cancelSignal: cancelSignal,
           );
         } catch (e) {
           if (e is FileStageCancelled || (cancelled?.call() ?? false)) {
@@ -195,6 +199,7 @@ final class SshFileEdit {
             password: sudoPassword,
             onPasswordAccepted: (pwd) => sudoPassword = pwd,
           );
+          if (cancelled?.call() ?? false) return const SshFileEditCancelled();
           if (await validateResolved(resolved) case final problem?) {
             return problem;
           }
@@ -207,7 +212,9 @@ final class SshFileEdit {
             password: sudoPassword,
             onPasswordAccepted: (pwd) => sudoPassword = pwd,
             cancelled: cancelled,
+            cancelSignal: cancelSignal,
           );
+          if (cancelled?.call() ?? false) return const SshFileEditCancelled();
           if (resolvedSize != null) {
             onProgress?.call(resolvedSize!, resolvedSize);
           }

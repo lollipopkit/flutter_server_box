@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
@@ -128,7 +129,8 @@ final class FileStageCancelled implements Exception {
 ///
 /// When [maxBytes] is set, stops reading as soon as cumulative bytes exceed
 /// [maxBytes] (cancelling the source stream), discards the staging file, and
-/// throws [FileTooLargeException]. When [cancelled] returns true, stops
+/// throws [FileTooLargeException]. When [cancelled] returns true or
+/// [cancelSignal] completes (even while waiting for a stalled stream), stops
 /// immediately, discards the staging file, and throws [FileStageCancelled].
 Future<void> stageStreamToLocalFile(
   Stream<List<int>> source,
@@ -136,22 +138,23 @@ Future<void> stageStreamToLocalFile(
   int? maxBytes,
   void Function(int bytes)? onProgress,
   bool Function()? cancelled,
+  Future<void>? cancelSignal,
 }) async {
+  if (cancelled?.call() ?? false) throw const FileStageCancelled();
   final target = File(localPath);
   await target.parent.create(recursive: true);
   final staging = File(stagingNameFor(localPath));
   try {
     final sink = staging.openWrite();
     try {
-      final stream = (maxBytes == null && onProgress == null && cancelled == null)
-          ? source
-          : _guardStream(
-              source,
-              maxBytes: maxBytes,
-              onProgress: onProgress,
-              cancelled: cancelled,
-            );
-      await sink.addStream(stream);
+      await _pipeToSink(
+        source,
+        sink,
+        maxBytes: maxBytes,
+        onProgress: onProgress,
+        cancelled: cancelled,
+        cancelSignal: cancelSignal,
+      );
       if (cancelled?.call() ?? false) throw const FileStageCancelled();
       await sink.close();
     } catch (_) {
@@ -171,20 +174,68 @@ Future<void> stageStreamToLocalFile(
   }
 }
 
-Stream<List<int>> _guardStream(
-  Stream<List<int>> source, {
+Future<void> _pipeToSink(
+  Stream<List<int>> source,
+  IOSink sink, {
   int? maxBytes,
   void Function(int bytes)? onProgress,
   bool Function()? cancelled,
-}) async* {
+  Future<void>? cancelSignal,
+}) async {
+  final completer = Completer<void>();
   var total = 0;
-  await for (final chunk in source) {
-    if (cancelled?.call() ?? false) throw const FileStageCancelled();
-    total += chunk.length;
-    if (maxBytes != null && total > maxBytes) throw FileTooLargeException(total);
-    onProgress?.call(total);
-    yield chunk;
+  var closed = false;
+  late final StreamSubscription<List<int>> sub;
+
+  void fail(Object error, [StackTrace? stack]) {
+    if (closed) return;
+    closed = true;
+    sub.cancel().ignore();
+    if (!completer.isCompleted) {
+      completer.completeError(error, stack ?? StackTrace.current);
+    }
   }
+
+  void succeed() {
+    if (closed) return;
+    closed = true;
+    if (!completer.isCompleted) completer.complete();
+  }
+
+  sub = source.listen(
+    (chunk) {
+      if (closed) return;
+      if (cancelled?.call() ?? false) {
+        fail(const FileStageCancelled());
+        return;
+      }
+      total += chunk.length;
+      if (maxBytes != null && total > maxBytes) {
+        fail(FileTooLargeException(total));
+        return;
+      }
+      onProgress?.call(total);
+      try {
+        sink.add(chunk);
+      } catch (e, s) {
+        fail(e, s);
+      }
+    },
+    onError: (Object e, StackTrace s) => fail(e, s),
+    onDone: succeed,
+    cancelOnError: true,
+  );
+
+  if (cancelSignal != null) {
+    unawaited(
+      cancelSignal.then((_) {
+        if (!closed) fail(const FileStageCancelled());
+      }),
+    );
+  }
+
+  await completer.future;
+  await sink.flush();
 }
 
 /// Best-effort unescalated `stat` on an exclusive [staging] file right before
