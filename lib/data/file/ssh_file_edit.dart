@@ -15,9 +15,10 @@ sealed class SshFileEditOpenResult {
 }
 
 final class SshFileEditOpened extends SshFileEditOpenResult {
-  const SshFileEditOpened(this.session);
+  const SshFileEditOpened(this.session, {this.size});
 
   final SshFileEditSession session;
+  final int? size;
 }
 
 final class SshFileEditCancelled extends SshFileEditOpenResult {
@@ -33,9 +34,10 @@ final class SshFileEditUnsupported extends SshFileEditOpenResult {
 }
 
 final class SshFileEditTooLarge extends SshFileEditOpenResult {
-  const SshFileEditTooLarge(this.size);
+  const SshFileEditTooLarge(this.size, {this.requiresSudo = false});
 
   final int size;
+  final bool requiresSudo;
 }
 
 /// Opens a server file over SFTP/SCP (with optional `sudo` escalation) and
@@ -63,14 +65,20 @@ final class SshFileEdit {
     required String remotePath,
     required String localPath,
     required int maxBytes,
+    void Function(int received, int? total)? onProgress,
+    bool Function()? cancelled,
   }) async {
     var useSudo = sudoMode.value && sudoHelper.enabled;
     String? sudoPassword;
+    int? resolvedSize;
 
     Future<FileEntry?> statTarget() async {
+      if (cancelled?.call() ?? false) throw const SudoCancelled();
       if (useSudo) {
         sudoPassword ??= await sudoHelper.ensurePassword();
-        if (sudoPassword == null) throw const SudoCancelled();
+        if (sudoPassword == null || (cancelled?.call() ?? false)) {
+          throw const SudoCancelled();
+        }
         return sudoHelper.statFile(
           remotePath,
           followLinks: true,
@@ -81,10 +89,14 @@ final class SshFileEdit {
       try {
         return await rawBackend.stat(remotePath, followLinks: true);
       } catch (e) {
+        if (cancelled?.call() ?? false) throw const SudoCancelled();
         if (!sudoHelper.enabled || !isPermissionDenied(e)) rethrow;
         if (!await confirmSudoRetry()) throw const SudoCancelled();
+        if (cancelled?.call() ?? false) throw const SudoCancelled();
         sudoPassword = await sudoHelper.ensurePassword();
-        if (sudoPassword == null) throw const SudoCancelled();
+        if (sudoPassword == null || (cancelled?.call() ?? false)) {
+          throw const SudoCancelled();
+        }
         final entry = await sudoHelper.statFile(
           remotePath,
           followLinks: true,
@@ -121,7 +133,10 @@ final class SshFileEdit {
         size = await fallbackSize?.call(remotePath);
       }
       if (size == null) return const SshFileEditMissing();
-      if (size > maxBytes) return SshFileEditTooLarge(size);
+      resolvedSize = size;
+      if (size > maxBytes) {
+        return SshFileEditTooLarge(size, requiresSudo: useSudo);
+      }
       return null;
     }
 
@@ -138,6 +153,7 @@ final class SshFileEdit {
     var initialVersion = fileEntryVersion(resolved);
 
     try {
+      if (cancelled?.call() ?? false) return const SshFileEditCancelled();
       if (useSudo) {
         await sudoHelper.downloadFile(
           remotePath,
@@ -145,19 +161,31 @@ final class SshFileEdit {
           maxBytes: maxBytes,
           password: sudoPassword,
           onPasswordAccepted: (pwd) => sudoPassword = pwd,
+          cancelled: cancelled,
         );
+        if (resolvedSize != null) onProgress?.call(resolvedSize!, resolvedSize);
       } else {
         try {
           await stageStreamToLocalFile(
             rawBackend.read(remotePath),
             localPath,
             maxBytes: maxBytes,
+            onProgress: onProgress == null
+                ? null
+                : (bytes) => onProgress(bytes, resolvedSize),
+            cancelled: cancelled,
           );
         } catch (e) {
+          if (e is FileStageCancelled || (cancelled?.call() ?? false)) {
+            return const SshFileEditCancelled();
+          }
           if (!sudoHelper.enabled || !isPermissionDenied(e)) rethrow;
           if (!await confirmSudoRetry()) return const SshFileEditCancelled();
+          if (cancelled?.call() ?? false) return const SshFileEditCancelled();
           sudoPassword = await sudoHelper.ensurePassword();
-          if (sudoPassword == null) return const SshFileEditCancelled();
+          if (sudoPassword == null || (cancelled?.call() ?? false)) {
+            return const SshFileEditCancelled();
+          }
           useSudo = true;
           // Refresh baseline right before the escalated read in case the file
           // changed while the user was confirming sudo and entering a password.
@@ -171,18 +199,32 @@ final class SshFileEdit {
             return problem;
           }
           initialVersion = fileEntryVersion(resolved);
+          if (cancelled?.call() ?? false) return const SshFileEditCancelled();
           await sudoHelper.downloadFile(
             remotePath,
             localPath,
             maxBytes: maxBytes,
             password: sudoPassword,
             onPasswordAccepted: (pwd) => sudoPassword = pwd,
+            cancelled: cancelled,
           );
+          if (resolvedSize != null) {
+            onProgress?.call(resolvedSize!, resolvedSize);
+          }
           sudoMode.value = true;
         }
       }
     } on FileTooLargeException catch (e) {
-      return SshFileEditTooLarge(e.size);
+      var actualSize = e.size;
+      try {
+        final fresh = await rawBackend.stat(remotePath, followLinks: true);
+        if (fresh?.size != null && fresh!.size! > actualSize) {
+          actualSize = fresh.size!;
+        }
+      } catch (_) {}
+      return SshFileEditTooLarge(actualSize, requiresSudo: useSudo);
+    } on FileStageCancelled {
+      return const SshFileEditCancelled();
     } on SudoCancelled {
       return const SshFileEditCancelled();
     }
@@ -196,6 +238,7 @@ final class SshFileEdit {
         confirmSudoRetry: confirmSudoRetry,
         initialVersion: initialVersion,
       ),
+      size: resolvedSize,
     );
   }
 }

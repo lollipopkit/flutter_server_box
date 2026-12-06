@@ -4,9 +4,6 @@ abstract final class Miscs {
   /// Private Key max allowed size is 20kb
   static const privateKeyMaxSize = 20 * 1024;
 
-  /// Editor max allowed size is 1mb
-  static const editorMaxSize = 1024 * 1024;
-
   static const pkgName = 'tech.lolli.toolbox';
 
   /// Name of the synced backup, local and remote: sealed to the remote's

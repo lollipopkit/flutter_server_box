@@ -8037,4 +8037,41 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get termNewShellHere => 'ترمینال جدید در همینجا';
+
+  @override
+  String get filePreviewHex => 'هگز';
+
+  @override
+  String get filePreviewText => 'متن';
+
+  @override
+  String get filePreviewTree => 'درختی';
+
+  @override
+  String get filePreviewFormatted => 'قالب‌بندی‌شده';
+
+  @override
+  String get filePreviewOpenExternal => 'باز کردن با برنامه سیستم';
+
+  @override
+  String get filePreviewHead => 'ابتدا';
+
+  @override
+  String get filePreviewTail => 'انتها';
+
+  @override
+  String get filePreviewJumpOffset => 'پرش به آفست';
+
+  @override
+  String filePreviewTruncated(int count) {
+    return 'نمایش $count مورد اول';
+  }
+
+  @override
+  String filePreviewDownloading(String name) {
+    return 'در حال بارگیری $name';
+  }
+
+  @override
+  String get filePreviewNotFound => 'موردی یافت نشد';
 }

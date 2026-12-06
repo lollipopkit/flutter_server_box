@@ -8061,4 +8061,41 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get termNewShellHere => 'Novo terminal aqui';
+
+  @override
+  String get filePreviewHex => 'Hex';
+
+  @override
+  String get filePreviewText => 'Texto';
+
+  @override
+  String get filePreviewTree => 'Árvore';
+
+  @override
+  String get filePreviewFormatted => 'Formatado';
+
+  @override
+  String get filePreviewOpenExternal => 'Abrir com aplicativo do sistema';
+
+  @override
+  String get filePreviewHead => 'Início';
+
+  @override
+  String get filePreviewTail => 'Fim';
+
+  @override
+  String get filePreviewJumpOffset => 'Ir para deslocamento';
+
+  @override
+  String filePreviewTruncated(int count) {
+    return 'Exibindo os primeiros $count itens';
+  }
+
+  @override
+  String filePreviewDownloading(String name) {
+    return 'Baixando $name';
+  }
+
+  @override
+  String get filePreviewNotFound => 'Nenhuma correspondência encontrada';
 }

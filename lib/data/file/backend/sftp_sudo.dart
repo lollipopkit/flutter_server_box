@@ -121,12 +121,15 @@ final class SftpSudoHelper {
     required int maxBytes,
     String? password,
     void Function(String password)? onPasswordAccepted,
+    bool Function()? cancelled,
   }) async {
+    if (cancelled?.call() ?? false) throw const FileStageCancelled();
     final output = await _runAndRead(
       files.filesSudoReadCommand(path: remotePath, maxBytes: maxBytes),
       password: password,
       onPasswordAccepted: onPasswordAccepted,
     );
+    if (cancelled?.call() ?? false) throw const FileStageCancelled();
     final read = parseShellSudoRead(output, maxBytes: maxBytes);
     if (read.size > maxBytes) {
       throw FileTooLargeException(read.size);
@@ -134,6 +137,7 @@ final class SftpSudoHelper {
     await stageStreamToLocalFile(
       Stream<List<int>>.value(read.bytes),
       localPath,
+      cancelled: cancelled,
     );
   }
 

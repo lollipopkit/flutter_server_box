@@ -2254,5 +2254,16 @@
   "termFollowAppBg": "Suivre l’arrière-plan du thème de l’app",
   "termFollowAppBgTip": "Utiliser la couleur d’arrière-plan du thème de l’app au lieu de celle de la palette lorsque les deux utilisent le même mode clair ou sombre.",
   "termLiveSessions": "{count, plural, =1{1 active} other{{count} actives}}",
-  "termNewShellHere": "Nouveau terminal ici"
+  "termNewShellHere": "Nouveau terminal ici",
+  "filePreviewHex": "Hex",
+  "filePreviewText": "Texte",
+  "filePreviewTree": "Arbre",
+  "filePreviewFormatted": "Formaté",
+  "filePreviewOpenExternal": "Ouvrir avec l'application système",
+  "filePreviewHead": "Début",
+  "filePreviewTail": "Fin",
+  "filePreviewJumpOffset": "Aller à l'offset",
+  "filePreviewTruncated": "Affichage des {count} premiers éléments",
+  "filePreviewDownloading": "Téléchargement de {name}",
+  "filePreviewNotFound": "Aucun résultat"
 }

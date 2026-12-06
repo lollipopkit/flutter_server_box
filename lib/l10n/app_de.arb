@@ -2254,5 +2254,16 @@
   "termFollowAppBg": "App-Design-Hintergrund verwenden",
   "termFollowAppBgTip": "Die Hintergrundfarbe des App-Designs statt der Palette verwenden, wenn beide denselben Hell- oder Dunkelmodus nutzen.",
   "termLiveSessions": "{count} aktiv",
-  "termNewShellHere": "Neues Terminal hier"
+  "termNewShellHere": "Neues Terminal hier",
+  "filePreviewHex": "Hex",
+  "filePreviewText": "Text",
+  "filePreviewTree": "Baum",
+  "filePreviewFormatted": "Formatiert",
+  "filePreviewOpenExternal": "Mit System-App öffnen",
+  "filePreviewHead": "Anfang",
+  "filePreviewTail": "Ende",
+  "filePreviewJumpOffset": "Zu Offset springen",
+  "filePreviewTruncated": "Zeige erste {count} Einträge",
+  "filePreviewDownloading": "Lade {name} herunter",
+  "filePreviewNotFound": "Keine Treffer gefunden"
 }

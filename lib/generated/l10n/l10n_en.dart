@@ -7981,4 +7981,41 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get termNewShellHere => 'New shell here';
+
+  @override
+  String get filePreviewHex => 'Hex';
+
+  @override
+  String get filePreviewText => 'Text';
+
+  @override
+  String get filePreviewTree => 'Tree';
+
+  @override
+  String get filePreviewFormatted => 'Formatted';
+
+  @override
+  String get filePreviewOpenExternal => 'Open with System App';
+
+  @override
+  String get filePreviewHead => 'Head';
+
+  @override
+  String get filePreviewTail => 'Tail';
+
+  @override
+  String get filePreviewJumpOffset => 'Jump to Offset';
+
+  @override
+  String filePreviewTruncated(int count) {
+    return 'Showing first $count items';
+  }
+
+  @override
+  String filePreviewDownloading(String name) {
+    return 'Downloading $name';
+  }
+
+  @override
+  String get filePreviewNotFound => 'No matches found';
 }

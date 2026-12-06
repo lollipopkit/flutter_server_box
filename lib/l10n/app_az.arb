@@ -2254,5 +2254,16 @@
   "termFollowAppBg": "Tətbiq mövzusunun fonunu izlə",
   "termFollowAppBgTip": "Hər ikisi eyni açıq və ya tünd rejimdə olduqda palitranın deyil, tətbiq mövzusunun fon rəngindən istifadə edin.",
   "termLiveSessions": "{count} aktiv",
-  "termNewShellHere": "Burada yeni terminal"
+  "termNewShellHere": "Burada yeni terminal",
+  "filePreviewHex": "Hex",
+  "filePreviewText": "Mətn",
+  "filePreviewTree": "Ağac",
+  "filePreviewFormatted": "Formatlaşdırılmış",
+  "filePreviewOpenExternal": "Sistem tətbiqi ilə aç",
+  "filePreviewHead": "Başlanğıc",
+  "filePreviewTail": "Son",
+  "filePreviewJumpOffset": "Ofsetə keç",
+  "filePreviewTruncated": "İlk {count} element göstərilir",
+  "filePreviewDownloading": "{name} endirilir",
+  "filePreviewNotFound": "Uyğunluq tapılmadı"
 }

@@ -7559,6 +7559,43 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get termNewShellHere => '新建同机终端';
+
+  @override
+  String get filePreviewHex => '十六进制';
+
+  @override
+  String get filePreviewText => '文本';
+
+  @override
+  String get filePreviewTree => '树形';
+
+  @override
+  String get filePreviewFormatted => '格式化';
+
+  @override
+  String get filePreviewOpenExternal => '使用系统应用打开';
+
+  @override
+  String get filePreviewHead => '文件头';
+
+  @override
+  String get filePreviewTail => '文件尾';
+
+  @override
+  String get filePreviewJumpOffset => '跳转到偏移';
+
+  @override
+  String filePreviewTruncated(int count) {
+    return '仅显示前 $count 项';
+  }
+
+  @override
+  String filePreviewDownloading(String name) {
+    return '正在下载 $name';
+  }
+
+  @override
+  String get filePreviewNotFound => '未找到匹配项';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -15120,4 +15157,41 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get termNewShellHere => '新增同機終端機';
+
+  @override
+  String get filePreviewHex => '十六進位';
+
+  @override
+  String get filePreviewText => '文字';
+
+  @override
+  String get filePreviewTree => '樹狀';
+
+  @override
+  String get filePreviewFormatted => '格式化';
+
+  @override
+  String get filePreviewOpenExternal => '使用系統應用程式開啟';
+
+  @override
+  String get filePreviewHead => '檔案頭';
+
+  @override
+  String get filePreviewTail => '檔案尾';
+
+  @override
+  String get filePreviewJumpOffset => '跳至偏移位置';
+
+  @override
+  String filePreviewTruncated(int count) {
+    return '僅顯示前 $count 項';
+  }
+
+  @override
+  String filePreviewDownloading(String name) {
+    return '正在下載 $name';
+  }
+
+  @override
+  String get filePreviewNotFound => '找不到符合項目';
 }

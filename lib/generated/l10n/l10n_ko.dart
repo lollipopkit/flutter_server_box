@@ -7688,4 +7688,41 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get termNewShellHere => '여기서 새 터미널';
+
+  @override
+  String get filePreviewHex => '16진수';
+
+  @override
+  String get filePreviewText => '텍스트';
+
+  @override
+  String get filePreviewTree => '트리';
+
+  @override
+  String get filePreviewFormatted => '서식 지정';
+
+  @override
+  String get filePreviewOpenExternal => '시스템 앱으로 열기';
+
+  @override
+  String get filePreviewHead => '처음';
+
+  @override
+  String get filePreviewTail => '끝';
+
+  @override
+  String get filePreviewJumpOffset => '오프셋으로 이동';
+
+  @override
+  String filePreviewTruncated(int count) {
+    return '처음 $count개 항목 표시';
+  }
+
+  @override
+  String filePreviewDownloading(String name) {
+    return '$name 다운로드 중';
+  }
+
+  @override
+  String get filePreviewNotFound => '일치하는 항목 없음';
 }

@@ -2254,5 +2254,16 @@
   "termFollowAppBg": "Використовувати фон теми застосунку",
   "termFollowAppBgTip": "Використовувати колір фону теми застосунку замість фону палітри, коли обидва використовують однаковий світлий або темний режим.",
   "termLiveSessions": "{count} актив.",
-  "termNewShellHere": "Новий термінал тут"
+  "termNewShellHere": "Новий термінал тут",
+  "filePreviewHex": "Hex",
+  "filePreviewText": "Текст",
+  "filePreviewTree": "Дерево",
+  "filePreviewFormatted": "Форматований",
+  "filePreviewOpenExternal": "Відкрити системною програмою",
+  "filePreviewHead": "Початок",
+  "filePreviewTail": "Кінець",
+  "filePreviewJumpOffset": "Перейти до зміщення",
+  "filePreviewTruncated": "Показано перші {count} елементів",
+  "filePreviewDownloading": "Завантаження {name}",
+  "filePreviewNotFound": "Збігів не знайдено"
 }

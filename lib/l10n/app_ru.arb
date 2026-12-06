@@ -2254,5 +2254,16 @@
   "termFollowAppBg": "Использовать фон темы приложения",
   "termFollowAppBgTip": "Использовать цвет фона темы приложения вместо фона палитры, когда оба используют один и тот же светлый или тёмный режим.",
   "termLiveSessions": "{count} актив.",
-  "termNewShellHere": "Новый терминал здесь"
+  "termNewShellHere": "Новый терминал здесь",
+  "filePreviewHex": "Hex",
+  "filePreviewText": "Текст",
+  "filePreviewTree": "Дерево",
+  "filePreviewFormatted": "Форматированный",
+  "filePreviewOpenExternal": "Открыть системным приложением",
+  "filePreviewHead": "Начало",
+  "filePreviewTail": "Конец",
+  "filePreviewJumpOffset": "Перейти к смещению",
+  "filePreviewTruncated": "Показаны первые {count} элементов",
+  "filePreviewDownloading": "Загрузка {name}",
+  "filePreviewNotFound": "Совпадений не найдено"
 }

@@ -2254,5 +2254,16 @@
   "termFollowAppBg": "Ikuti latar belakang tema aplikasi",
   "termFollowAppBgTip": "Gunakan warna latar belakang tema aplikasi alih-alih palet saat keduanya menggunakan mode terang atau gelap yang sama.",
   "termLiveSessions": "{count} aktif",
-  "termNewShellHere": "Terminal baru di sini"
+  "termNewShellHere": "Terminal baru di sini",
+  "filePreviewHex": "Hex",
+  "filePreviewText": "Teks",
+  "filePreviewTree": "Pohon",
+  "filePreviewFormatted": "Terformat",
+  "filePreviewOpenExternal": "Buka dengan aplikasi sistem",
+  "filePreviewHead": "Awal",
+  "filePreviewTail": "Akhir",
+  "filePreviewJumpOffset": "Lompat ke offset",
+  "filePreviewTruncated": "Menampilkan {count} item pertama",
+  "filePreviewDownloading": "Mengunduh {name}",
+  "filePreviewNotFound": "Tidak ada kecocokan"
 }

@@ -8040,4 +8040,41 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get termNewShellHere => 'Новий термінал тут';
+
+  @override
+  String get filePreviewHex => 'Hex';
+
+  @override
+  String get filePreviewText => 'Текст';
+
+  @override
+  String get filePreviewTree => 'Дерево';
+
+  @override
+  String get filePreviewFormatted => 'Форматований';
+
+  @override
+  String get filePreviewOpenExternal => 'Відкрити системною програмою';
+
+  @override
+  String get filePreviewHead => 'Початок';
+
+  @override
+  String get filePreviewTail => 'Кінець';
+
+  @override
+  String get filePreviewJumpOffset => 'Перейти до зміщення';
+
+  @override
+  String filePreviewTruncated(int count) {
+    return 'Показано перші $count елементів';
+  }
+
+  @override
+  String filePreviewDownloading(String name) {
+    return 'Завантаження $name';
+  }
+
+  @override
+  String get filePreviewNotFound => 'Збігів не знайдено';
 }

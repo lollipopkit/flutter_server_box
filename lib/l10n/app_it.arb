@@ -2254,5 +2254,16 @@
   "termFollowAppBg": "Segui lo sfondo del tema dell’app",
   "termFollowAppBgTip": "Usa il colore di sfondo del tema dell’app invece di quello della tavolozza quando entrambi usano la stessa modalità chiara o scura.",
   "termLiveSessions": "{count, plural, =1{1 attiva} other{{count} attive}}",
-  "termNewShellHere": "Nuovo terminale qui"
+  "termNewShellHere": "Nuovo terminale qui",
+  "filePreviewHex": "Hex",
+  "filePreviewText": "Testo",
+  "filePreviewTree": "Albero",
+  "filePreviewFormatted": "Formattato",
+  "filePreviewOpenExternal": "Apri con app di sistema",
+  "filePreviewHead": "Inizio",
+  "filePreviewTail": "Fine",
+  "filePreviewJumpOffset": "Vai a offset",
+  "filePreviewTruncated": "Visualizzazione dei primi {count} elementi",
+  "filePreviewDownloading": "Download di {name}",
+  "filePreviewNotFound": "Nessuna corrispondenza trovata"
 }

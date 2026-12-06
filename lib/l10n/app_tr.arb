@@ -2254,5 +2254,16 @@
   "termFollowAppBg": "Uygulama teması arka planını izle",
   "termFollowAppBgTip": "Her ikisi de aynı açık veya koyu modu kullandığında palet yerine uygulama temasının arka plan rengini kullanır.",
   "termLiveSessions": "{count} aktif",
-  "termNewShellHere": "Burada yeni terminal"
+  "termNewShellHere": "Burada yeni terminal",
+  "filePreviewHex": "Hex",
+  "filePreviewText": "Metin",
+  "filePreviewTree": "Ağaç",
+  "filePreviewFormatted": "Biçimlendirilmiş",
+  "filePreviewOpenExternal": "Sistem uygulamasıyla aç",
+  "filePreviewHead": "Baş",
+  "filePreviewTail": "Son",
+  "filePreviewJumpOffset": "Konuma git",
+  "filePreviewTruncated": "İlk {count} öğe gösteriliyor",
+  "filePreviewDownloading": "{name} indiriliyor",
+  "filePreviewNotFound": "Eşleşme bulunamadı"
 }

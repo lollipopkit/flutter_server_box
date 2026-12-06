@@ -2254,5 +2254,16 @@
   "termFollowAppBg": "Achtergrond van app-thema volgen",
   "termFollowAppBgTip": "Gebruik de achtergrondkleur van het app-thema in plaats van het palet wanneer beide dezelfde lichte of donkere modus gebruiken.",
   "termLiveSessions": "{count} actief",
-  "termNewShellHere": "Nieuwe terminal hier"
+  "termNewShellHere": "Nieuwe terminal hier",
+  "filePreviewHex": "Hex",
+  "filePreviewText": "Tekst",
+  "filePreviewTree": "Boom",
+  "filePreviewFormatted": "Geformatteerd",
+  "filePreviewOpenExternal": "Openen met systeem-app",
+  "filePreviewHead": "Begin",
+  "filePreviewTail": "Einde",
+  "filePreviewJumpOffset": "Spring naar offset",
+  "filePreviewTruncated": "Eerste {count} items weergegeven",
+  "filePreviewDownloading": "{name} downloaden",
+  "filePreviewNotFound": "Geen overeenkomsten gevonden"
 }

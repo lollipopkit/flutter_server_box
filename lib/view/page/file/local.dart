@@ -73,7 +73,10 @@ class _LocalFilePageState extends ConsumerState<LocalFilePage> {
           createActions: _createActions,
           entryActions: _entryActions,
           labelOf: _labelOf,
-          onOpenFile: _isPickFile ? null : _openEditor,
+          onOpenFile: _isPickFile
+              ? null
+              : (handle, entry, path) =>
+                    _openFile(handle, entry, path, forceEditor: false),
         ),
       ),
     );
@@ -120,7 +123,7 @@ class _LocalFilePageState extends ConsumerState<LocalFilePage> {
         ContextMenuAction(
           icon: Icons.edit,
           text: libL10n.edit,
-          onTap: () => _openEditor(handle, entry, fullPath),
+          onTap: () => _openFile(handle, entry, fullPath, forceEditor: true),
         ),
       ContextMenuAction(
         icon: Icons.open_in_new,
@@ -165,23 +168,33 @@ class _LocalFilePageState extends ConsumerState<LocalFilePage> {
     await handle.refresh();
   }
 
-  Future<void> _openEditor(
+  Future<void> _openFile(
     FileBrowserHandle handle,
     FileEntry entry,
-    String fullPath,
-  ) async {
-    final resolved = await resolveEditableFile(_backend, entry, fullPath);
+    String fullPath, {
+    required bool forceEditor,
+  }) async {
+    final resolved = await resolveRegularFile(_backend, entry, fullPath);
     if (resolved == null || !mounted) return;
+    final native = LocalFileBackend.nativePath(fullPath);
 
-    await EditorPage.route.go(
+    await openLocalPreviewOrEditor(
       context,
-      args: fileEditorArgs(
-        path: LocalFileBackend.nativePath(fullPath),
-        onSave: (_) {
-          Toast.show(libL10n.saved);
-          handle.refresh();
-          return true;
-        },
+      nativePath: native,
+      title: entry.name,
+      modified: resolved.modified,
+      forceEditor: forceEditor,
+      openEditor: (ctx) => EditorPage.route.go(
+        ctx,
+        args: fileEditorArgs(
+          path: native,
+          title: entry.name,
+          onSave: (_) {
+            Toast.show(libL10n.saved);
+            handle.refresh();
+            return true;
+          },
+        ),
       ),
     );
   }

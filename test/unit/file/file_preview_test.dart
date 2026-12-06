@@ -1,0 +1,397 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/data/file/archive_inspector.dart';
+import 'package:server_box/data/file/chunked_file_reader.dart';
+import 'package:server_box/data/file/file_preview.dart';
+import 'package:server_box/data/file/structured_formatter.dart';
+import 'package:server_box/data/model/file/file_backend.dart';
+
+void main() {
+  group('classifyFilePreviewByName and sniffFilePreviewKind', () {
+    test('classifies compound and single extensions accurately', () {
+      expect(classifyFilePreviewByName('photo.PNG'), FilePreviewKind.image);
+      expect(classifyFilePreviewByName('logo.svg'), FilePreviewKind.svg);
+      expect(classifyFilePreviewByName('README.md'), FilePreviewKind.markdown);
+      expect(classifyFilePreviewByName('config.yaml'), FilePreviewKind.structured);
+      expect(classifyFilePreviewByName('data.csv'), FilePreviewKind.structured);
+      expect(classifyFilePreviewByName('index.html'), FilePreviewKind.structured);
+      expect(classifyFilePreviewByName('backup.tar.gz'), FilePreviewKind.archive);
+      expect(classifyFilePreviewByName('bundle.tgz'), FilePreviewKind.archive);
+      expect(classifyFilePreviewByName('app.apk'), FilePreviewKind.archive);
+      expect(classifyFilePreviewByName('manual.pdf'), FilePreviewKind.pdf);
+      expect(classifyFilePreviewByName('track.mp3'), FilePreviewKind.audio);
+      expect(classifyFilePreviewByName('clip.mp4'), FilePreviewKind.video);
+      expect(classifyFilePreviewByName('server.log'), FilePreviewKind.text);
+      expect(classifyFilePreviewByName('Makefile'), FilePreviewKind.text);
+    });
+
+    test('sniffs magic bytes on extensionless files', () {
+      expect(
+        sniffFilePreviewKind(
+          'blob',
+          Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]),
+        ),
+        FilePreviewKind.image,
+      );
+      expect(
+        sniffFilePreviewKind('doc', Uint8List.fromList(utf8.encode('%PDF-1.7'))),
+        FilePreviewKind.pdf,
+      );
+      expect(
+        sniffFilePreviewKind('pkg', Uint8List.fromList([0x50, 0x4B, 0x03, 0x04, 0x00])),
+        FilePreviewKind.archive,
+      );
+      expect(
+        sniffFilePreviewKind('elf', Uint8List.fromList([0x7F, 0x45, 0x4C, 0x46, 0x00])),
+        FilePreviewKind.binary,
+      );
+    });
+
+    test('tolerates truncated trailing multi-byte UTF-8 only when truncated is true', () {
+      // '你好' is 6 bytes in UTF-8; slicing 5 bytes cuts the second character.
+      final full = Uint8List.fromList(utf8.encode('hello 你好'));
+      final cut = Uint8List.sublistView(full, 0, full.length - 1);
+      expect(isLikelyUtf8Text(cut, truncated: true), isTrue);
+      expect(sniffFilePreviewKind('notes', cut, truncated: true), FilePreviewKind.text);
+
+      // A complete non-UTF-8 short file (Latin-1 'café') must be classified binary.
+      final latin1 = Uint8List.fromList([0x63, 0x61, 0x66, 0xE9]);
+      expect(isLikelyUtf8Text(latin1, truncated: false), isFalse);
+      expect(sniffFilePreviewKind('notes.txt', latin1, truncated: false), FilePreviewKind.binary);
+    });
+
+    test('routes binary-corrupted json extension to binary inspector', () {
+      final bad = Uint8List.fromList([0x00, 0xFF, 0xFE, 0x01]);
+      expect(sniffFilePreviewKind('fake.json', bad), FilePreviewKind.binary);
+    });
+  });
+
+  group('inspectArchiveBytes', () {
+    test('lists zip entries, normalizes paths, and flags traversal', () {
+      final archive = Archive()
+        ..addFile(ArchiveFile('dir/hello.txt', 5, utf8.encode('hello')))
+        ..addFile(ArchiveFile('../escape.txt', 3, utf8.encode('bad')))
+        ..addFile(ArchiveFile('/abs/file.txt', 2, utf8.encode('ok')));
+      final zipBytes = Uint8List.fromList(ZipEncoder().encode(archive));
+
+      final res = inspectArchiveBytes(zipBytes, name: 'test.zip');
+      expect(res.error, isNull);
+      expect(res.format, 'zip');
+      expect(res.totalEntries, 3);
+      expect(res.entries.map((e) => e.path), containsAll([
+        'dir/hello.txt',
+        'escape.txt',
+        'abs/file.txt',
+      ]));
+      expect(
+        res.entries.firstWhere((e) => e.path == 'escape.txt').hasTraversal,
+        isTrue,
+      );
+      expect(
+        res.entries.firstWhere((e) => e.path == 'abs/file.txt').hasTraversal,
+        isTrue,
+      );
+      expect(
+        res.entries.firstWhere((e) => e.path == 'dir/hello.txt').hasTraversal,
+        isFalse,
+      );
+
+      final root = listArchiveDirectory(res.entries, '');
+      expect(root.first.isDir, isTrue);
+      final dirItems = listArchiveDirectory(res.entries, 'dir');
+      expect(dirItems.map((e) => e.path), ['dir/hello.txt']);
+    });
+
+    test('enforces entry count cap', () {
+      final archive = Archive();
+      for (var i = 0; i < 10; i++) {
+        archive.addFile(ArchiveFile('f$i.txt', 1, [0x61]));
+      }
+      final zipBytes = Uint8List.fromList(ZipEncoder().encode(archive));
+      final res = inspectArchiveBytes(zipBytes, name: 'many.zip', maxEntries: 4);
+      expect(res.entries, hasLength(4));
+      expect(res.totalEntries, 10);
+      expect(res.truncated, isTrue);
+    });
+
+    test('inspects tar.gz and guards against gzip decompression bombs', () {
+      final tarArchive = Archive()
+        ..addFile(ArchiveFile('logs/app.log', 1024, List<int>.filled(1024, 0x41)));
+      final tarBytes = TarEncoder().encode(tarArchive);
+      final gzBytes = Uint8List.fromList(GZipCodec().encode(tarBytes));
+
+      final ok = inspectArchiveBytes(gzBytes, name: 'logs.tar.gz');
+      expect(ok.error, isNull);
+      expect(ok.format, 'tar.gz');
+      expect(ok.entries.single.path, 'logs/app.log');
+      expect(ok.entries.single.size, 1024);
+
+      final bombed = inspectArchiveBytes(
+        gzBytes,
+        name: 'bomb.tar.gz',
+        maxDecompressedBytes: 256,
+      );
+      expect(bombed.truncated, isTrue);
+      expect(bombed.guardWarning, isNotNull);
+    });
+
+    test('rejects corrupt bzip2 and propagates traversal flag to parent dir', () {
+      final corruptBz2 = Uint8List.fromList(utf8.encode('not-bzip2-data'));
+      final bad = inspectArchiveBytes(corruptBz2, name: 'corrupt.bz2');
+      expect(bad.error, isNotNull);
+
+      final entries = [
+        const ArchiveEntryInfo(path: 'dir/safe.txt', isDir: false, size: 1),
+        const ArchiveEntryInfo(
+          path: 'dir/evil.txt',
+          isDir: false,
+          size: 1,
+          hasTraversal: true,
+        ),
+      ];
+      final listed = listArchiveDirectory(entries, '');
+      expect(listed.single.isDir, isTrue);
+      expect(listed.single.hasTraversal, isTrue);
+    });
+  });
+
+  group('parseStructuredText', () {
+    test('parses JSON, JSONL, YAML, XML, CSV, TSV, and HTML', () {
+      final json = parseStructuredText('{"a":1,"b":[true,"x"]}', StructuredFormat.json);
+      expect(json.error, isNull);
+      expect(json.roots, hasLength(2));
+      expect(json.prettyText, contains('\n'));
+
+      final jsonl = parseStructuredText('{"k":1}\n{"k":2}\n', StructuredFormat.jsonl);
+      expect(jsonl.error, isNull);
+      expect(jsonl.roots, hasLength(2));
+
+      final yaml = parseStructuredText('server:\n  host: 127.0.0.1\n  port: 22\n', StructuredFormat.yaml);
+      expect(yaml.error, isNull);
+      expect(yaml.roots.single.label, 'server');
+      expect(yaml.roots.single.children, hasLength(2));
+
+      final xml = parseStructuredText('<root id="1"><item>ok</item></root>', StructuredFormat.xml);
+      expect(xml.error, isNull);
+      expect(xml.roots.single.label, '<root>');
+      expect(xml.prettyText, contains('<item>ok</item>'));
+
+      final csv = parseStructuredText(
+        'name,note\n"Alice","hello, ""world"""\nBob,"line1\nline2"\n',
+        StructuredFormat.csv,
+      );
+      expect(csv.error, isNull);
+      expect(csv.table!.headers, ['name', 'note']);
+      expect(csv.table!.rows[0], ['Alice', 'hello, "world"']);
+      expect(csv.table!.rows[1], ['Bob', 'line1\nline2']);
+
+      final tsv = parseStructuredText('a\tb\n1\t2\n', StructuredFormat.tsv);
+      expect(tsv.table!.rows.single, ['1', '2']);
+
+      final html = parseStructuredText(
+        '<html><head><title>Hi</title><style>body{}</style></head><body><p>Hello &amp; world</p></body></html>',
+        StructuredFormat.html,
+      );
+      expect(html.html!.title, 'Hi');
+      expect(html.html!.readableText, 'Hello & world');
+    });
+
+    test('surfaces parse error cleanly for malformed JSON', () {
+      final bad = parseStructuredText('{not-json', StructuredFormat.json);
+      expect(bad.error, isNotNull);
+    });
+
+    test('bounds YAML alias bombs without OOM', () {
+      const bomb = '''
+a: &a ["x", "x", "x", "x", "x", "x", "x", "x", "x", "x"]
+b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]
+c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]
+d: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]
+e: &e [*d, *d, *d, *d, *d, *d, *d, *d, *d, *d]
+f: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]
+''';
+      final res = parseStructuredText(bomb, StructuredFormat.yaml);
+      expect(res.error, isNull);
+      expect(res.truncated, isTrue);
+    });
+
+    test('caps wide CSV columns and handles adversarial HTML linearly', () {
+      final wideCsv = '${List.generate(250, (i) => 'c$i').join(',')}\n'
+          '${List.generate(250, (i) => '$i').join(',')}\n';
+      final csvRes = parseStructuredText(wideCsv, StructuredFormat.csv);
+      expect(csvRes.table!.headers, hasLength(kStructuredMaxTableCols));
+      expect(csvRes.truncated, isTrue);
+
+      final badHtml = '${'<script>' * 2000}hello${'<' * 2000}';
+      final watch = Stopwatch()..start();
+      final htmlRes = parseStructuredText(badHtml, StructuredFormat.html);
+      watch.stop();
+      expect(htmlRes.error, isNull);
+      expect(watch.elapsedMilliseconds, lessThan(500));
+    });
+  });
+
+  group('ChunkedFileSource, UTF-8 slicing, hex dump, and search', () {
+    late Directory dir;
+
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp('sb-chunk-test-');
+    });
+
+    tearDown(() => dir.delete(recursive: true));
+
+    test('LocalChunkedFileSource reads arbitrary offsets and searches', () async {
+      final file = File('${dir.path}/big.log');
+      final content = '${'line-alpha\n' * 100}NEEDLE_HERE\n${'line-omega\n' * 100}';
+      await file.writeAsString(content);
+      final total = await file.length();
+
+      final source = LocalChunkedFileSource(file.path, total);
+      addTearDown(source.close);
+
+      final found = await searchChunkedSource(source, 'needle_here', windowBytes: 256);
+      expect(found, isNotNull);
+      final slice = await source.readSlice(found!, 32);
+      expect(utf8.decode(slice), startsWith('NEEDLE_HERE'));
+
+      // Non-ASCII UTF-8 match starting mid-character at startOffset = 2.
+      final utf8File = File('${dir.path}/utf8.log');
+      await utf8File.writeAsString('你好世界target你好目标end');
+      final utf8Source = LocalChunkedFileSource(utf8File.path, await utf8File.length());
+      addTearDown(utf8Source.close);
+      final hit = await searchChunkedSource(utf8Source, '目标', startOffset: 2, windowBytes: 16);
+      expect(hit, isNotNull);
+      final hitSlice = await utf8Source.readSlice(hit!, 6);
+      expect(utf8.decode(hitSlice), '目标');
+    });
+
+    test('BackendChunkedFileSource stops reading after requested length', () async {
+      final backend = _FakeReadBackend(Uint8List.fromList(List<int>.generate(4096, (i) => i & 0xFF)));
+      final source = BackendChunkedFileSource(
+        backend: backend,
+        remotePath: '/big.bin',
+        totalSize: 4096,
+      );
+
+      final slice = await source.readSlice(100, 32);
+      expect(slice, hasLength(32));
+      expect(slice.first, 100);
+      expect(backend.lastOffset, 100);
+    });
+
+    test('decodeUtf8Slice trims split multi-byte characters cleanly', () {
+      final bytes = Uint8List.fromList(utf8.encode('A你好B'));
+      // Start at byte 2 (middle of '你'), end at byte 6 (middle of '好').
+      final mid = Uint8List.sublistView(bytes, 2, 6);
+      final decoded = decodeUtf8Slice(mid, offset: 2, totalSize: bytes.length);
+      expect(decoded, isEmpty);
+
+      // Include full '好' (bytes 4..7) with split leading byte 3.
+      final mid2 = Uint8List.sublistView(bytes, 3, 7);
+      expect(decodeUtf8Slice(mid2, offset: 3, totalSize: bytes.length), '好');
+    });
+
+    test('formatHexDump formats offset, hex bytes, and ASCII column', () {
+      final dump = formatHexDump(
+        Uint8List.fromList([0x48, 0x69, 0x00, 0x21]),
+        baseOffset: 0x10,
+      );
+      expect(dump, contains('00000010'));
+      expect(dump, contains('48 69 00 21'));
+      expect(dump, contains('|Hi.!|'));
+    });
+  });
+
+  group('stageStreamToLocalFile cancellation and progress', () {
+    late Directory dir;
+
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp('sb-stage-cancel-');
+    });
+
+    tearDown(() => dir.delete(recursive: true));
+
+    test('reports progress, aborts on cancel, and preserves existing file', () async {
+      final dst = File('${dir.path}/existing.txt');
+      await dst.writeAsString('original');
+
+      var cancel = false;
+      final progress = <int>[];
+      Stream<List<int>> source() async* {
+        yield utf8.encode('chunk1-');
+        cancel = true;
+        yield utf8.encode('chunk2-');
+      }
+
+      await expectLater(
+        stageStreamToLocalFile(
+          source(),
+          dst.path,
+          onProgress: progress.add,
+          cancelled: () => cancel,
+        ),
+        throwsA(isA<FileStageCancelled>()),
+      );
+
+      expect(progress, [7]);
+      expect(await dst.readAsString(), 'original');
+      expect(
+        dir.listSync().where((e) => e.path.contains('sb-part')),
+        isEmpty,
+      );
+    });
+  });
+}
+
+final class _FakeReadBackend implements FileBackend {
+  _FakeReadBackend(this.data);
+
+  final Uint8List data;
+  int? lastOffset;
+
+  @override
+  FileBackendTraits get traits => const FileBackendTraits();
+
+  @override
+  Stream<List<int>> read(String path, {int offset = 0}) async* {
+    lastOffset = offset;
+    for (var i = offset; i < data.length; i += 16) {
+      final end = i + 16 < data.length ? i + 16 : data.length;
+      yield Uint8List.sublistView(data, i, end);
+    }
+  }
+
+  @override
+  Future<void> chmod(String path, int mode) async {}
+  @override
+  Future<void> close() async {}
+  @override
+  Future<List<FileEntry>> list(String path) async => const [];
+  @override
+  Future<void> mkdir(String path) async {}
+  @override
+  Future<List<String>> reachableRoots() async => const [];
+  @override
+  Future<void> remove(String path, {bool recursive = false}) async {}
+  @override
+  Future<void> rename(String from, String to, {bool replace = true}) async {}
+  @override
+  Future<String> resolvePath(String path) async => path;
+  @override
+  Future<FileEntry?> stat(String path, {bool followLinks = false}) async => null;
+  @override
+  FileBackend withoutEscalation() => this;
+  @override
+  Future<void> write(
+    String path,
+    Stream<List<int>> Function() open, {
+    int? size,
+    void Function(String staging)? onStaging,
+    void Function(FileEntry entry)? onWrittenEntry,
+    bool replace = true,
+  }) async {}
+}

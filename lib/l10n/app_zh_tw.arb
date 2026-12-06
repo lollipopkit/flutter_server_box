@@ -2254,5 +2254,16 @@
   "moshServerNotFound": "伺服器上找不到 mosh-server。",
   "moshUdpTimeout": "UDP 交握逾時，請確認已開啟 UDP 60000–61000 連接埠。",
   "termLiveSessions": "{count} 個活躍",
-  "termNewShellHere": "新增同機終端機"
+  "termNewShellHere": "新增同機終端機",
+  "filePreviewHex": "十六進位",
+  "filePreviewText": "文字",
+  "filePreviewTree": "樹狀",
+  "filePreviewFormatted": "格式化",
+  "filePreviewOpenExternal": "使用系統應用程式開啟",
+  "filePreviewHead": "檔案頭",
+  "filePreviewTail": "檔案尾",
+  "filePreviewJumpOffset": "跳至偏移位置",
+  "filePreviewTruncated": "僅顯示前 {count} 項",
+  "filePreviewDownloading": "正在下載 {name}",
+  "filePreviewNotFound": "找不到符合項目"
 }

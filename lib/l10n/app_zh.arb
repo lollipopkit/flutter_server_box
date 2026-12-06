@@ -2254,5 +2254,16 @@
   "tagDeleteHiddenTip": "当前没有项目使用 #{tag}。",
   "tagAllHidden": "所有标签均已隐藏",
   "termLiveSessions": "{count} 个活跃",
-  "termNewShellHere": "新建同机终端"
+  "termNewShellHere": "新建同机终端",
+  "filePreviewHex": "十六进制",
+  "filePreviewText": "文本",
+  "filePreviewTree": "树形",
+  "filePreviewFormatted": "格式化",
+  "filePreviewOpenExternal": "使用系统应用打开",
+  "filePreviewHead": "文件头",
+  "filePreviewTail": "文件尾",
+  "filePreviewJumpOffset": "跳转到偏移",
+  "filePreviewTruncated": "仅显示前 {count} 项",
+  "filePreviewDownloading": "正在下载 {name}",
+  "filePreviewNotFound": "未找到匹配项"
 }

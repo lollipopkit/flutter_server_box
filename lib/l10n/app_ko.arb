@@ -2254,5 +2254,16 @@
   "termFollowAppBg": "앱 테마 배경 따르기",
   "termFollowAppBgTip": "라이트/다크 모드가 일치할 때 팔레트 배경색 대신 앱 테마의 배경색을 사용합니다.",
   "termLiveSessions": "{count}개 활성",
-  "termNewShellHere": "여기서 새 터미널"
+  "termNewShellHere": "여기서 새 터미널",
+  "filePreviewHex": "16진수",
+  "filePreviewText": "텍스트",
+  "filePreviewTree": "트리",
+  "filePreviewFormatted": "서식 지정",
+  "filePreviewOpenExternal": "시스템 앱으로 열기",
+  "filePreviewHead": "처음",
+  "filePreviewTail": "끝",
+  "filePreviewJumpOffset": "오프셋으로 이동",
+  "filePreviewTruncated": "처음 {count}개 항목 표시",
+  "filePreviewDownloading": "{name} 다운로드 중",
+  "filePreviewNotFound": "일치하는 항목 없음"
 }
