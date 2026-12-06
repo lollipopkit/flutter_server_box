@@ -46,9 +46,10 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
     final servers = ref.watch(serversProvider).servers;
     final usageCount = <String, int>{};
     for (final spi in servers.values) {
-      final keyId = spi.ssh?.keyId;
-      if (keyId != null && keyId.isNotEmpty) {
-        usageCount[keyId] = (usageCount[keyId] ?? 0) + 1;
+      for (final keyId in spi.ssh?.resolvedKeyIds ?? const <String>[]) {
+        if (keyId.isNotEmpty) {
+          usageCount[keyId] = (usageCount[keyId] ?? 0) + 1;
+        }
       }
     }
 
@@ -283,6 +284,7 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
     required bool selected,
   }) {
     final digest = describeSshKey(item.key);
+    final scheme = Theme.of(context).colorScheme;
     final alg = digest.shortAlgorithm ?? item.type;
     final sub =
         digest.fingerprint ??
@@ -296,16 +298,23 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
       useSidebarTheme: true,
       outerPadding: const EdgeInsets.symmetric(vertical: 1.5),
       onTap: () => setState(() => _selected = item.id),
-      leading: SideRowMark(
-        selected: selected,
-        child: Icon(
-          digest.isEncrypted ? Icons.lock_outline : Icons.vpn_key_outlined,
-          size: 14,
-        ),
-      ),
       title: item.name,
-      inlineBadge: alg != null && alg.isNotEmpty
-          ? _KeyCountBadge(label: alg, primary: false)
+      inlineBadge: (alg != null && alg.isNotEmpty) || digest.isEncrypted
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (alg != null && alg.isNotEmpty)
+                  _KeyCountBadge(
+                    label: alg,
+                    primary: false,
+                    onSelectedRow: selected,
+                  ),
+                if (digest.isEncrypted) ...[
+                  if (alg != null && alg.isNotEmpty) const SizedBox(width: 4),
+                  Icon(Icons.lock_outline, size: 12, color: scheme.primary),
+                ],
+              ],
+            )
           : null,
       subtitle: sub,
       monoSubtitle: digest.fingerprint != null,
@@ -321,6 +330,7 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
     required int count,
   }) {
     final digest = describeSshKey(item.key);
+    final scheme = Theme.of(context).colorScheme;
     final alg = digest.shortAlgorithm ?? item.type;
     final lines = [
       ?digest.fingerprint,
@@ -329,14 +339,6 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
     ];
     return CardX(
       child: ListTile(
-        leading: SideRowMark(
-          selected: false,
-          size: 30,
-          child: Icon(
-            digest.isEncrypted ? Icons.lock_outline : Icons.vpn_key_outlined,
-            size: 16,
-          ),
-        ),
         title: Row(
           children: [
             Flexible(
@@ -349,6 +351,10 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
             if (alg != null && alg.isNotEmpty) ...[
               const SizedBox(width: 6),
               _KeyCountBadge(label: alg, primary: false),
+            ],
+            if (digest.isEncrypted) ...[
+              const SizedBox(width: 4),
+              Icon(Icons.lock_outline, size: 13, color: scheme.primary),
             ],
           ],
         ),
@@ -473,10 +479,15 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
 }
 
 final class _KeyCountBadge extends StatelessWidget {
-  const _KeyCountBadge({required this.label, required this.primary});
+  const _KeyCountBadge({
+    required this.label,
+    required this.primary,
+    this.onSelectedRow = false,
+  });
 
   final String label;
   final bool primary;
+  final bool onSelectedRow;
 
   @override
   Widget build(BuildContext context) {
@@ -484,7 +495,11 @@ final class _KeyCountBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
       decoration: BoxDecoration(
-        color: primary ? scheme.primaryContainer : scheme.surfaceContainerHigh,
+        color: primary
+            ? scheme.primaryContainer
+            : onSelectedRow
+            ? scheme.surface
+            : scheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(5),
       ),
       child: Text(

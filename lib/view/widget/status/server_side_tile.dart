@@ -210,10 +210,7 @@ class StatusSideTile extends StatelessWidget {
     this.onTap,
     this.onLongPress,
     this.onMenu,
-  }) : assert(
-         leading != null || dotColor != null,
-         'Provide either leading or dotColor',
-       );
+  });
 
   final String title;
   final String? subtitle;
@@ -343,42 +340,48 @@ class StatusSideTile extends StatelessWidget {
       final titleLine = (inlineBadge != null || trailingBadge != null)
           ? Row(
               children: [
-                if (trailingBadge != null)
-                  Expanded(child: titleWidget)
-                else
-                  Flexible(child: titleWidget),
-                if (inlineBadge case final b?) ...[
-                  const SizedBox(width: 5),
-                  b,
-                ],
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(child: titleWidget),
+                      if (inlineBadge case final b?) ...[
+                        const SizedBox(width: 6),
+                        b,
+                      ],
+                    ],
+                  ),
+                ),
                 if (trailingBadge case final b?) ...[
-                  const SizedBox(width: 5),
+                  const SizedBox(width: 6),
                   b,
                 ],
               ],
             )
           : titleWidget;
 
+      final hasLeading = leading != null || dotColor != null;
       final rowContent = Padding(
         padding: contentPadding,
         child: Row(
           children: [
-            SizedBox(
-              width: effectiveLeadingWidth,
-              child: Center(
-                child:
-                    leading ??
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: dotColor,
-                        shape: BoxShape.circle,
+            if (hasLeading) ...[
+              SizedBox(
+                width: effectiveLeadingWidth,
+                child: Center(
+                  child:
+                      leading ??
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: dotColor,
+                          shape: BoxShape.circle,
+                        ),
                       ),
-                    ),
+                ),
               ),
-            ),
-            const SizedBox(width: 9),
+              const SizedBox(width: 9),
+            ],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

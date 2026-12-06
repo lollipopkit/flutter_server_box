@@ -117,8 +117,46 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
   /// The passphrase read back from the vault, while it is in the field.
   String? _kept;
 
+  /// Baseline key bytes currently synced into [_keyController] so external
+  /// sync updates can refresh untouched fields without overwriting user edits.
+  String _baselineName = '';
+  String _baselineKey = '';
+  String _baselineComment = '';
+
+  bool get _hasUnsavedEdits =>
+      _nameController.text != _baselineName ||
+      _keyController.text != _baselineKey ||
+      _commentController.text != _baselineComment;
+
+  void _syncFromPki(PrivateKeyInfo pki) {
+    _baselineName = pki.name;
+    _baselineKey = pki.key;
+    _baselineComment = pki.comment ?? describeSshKey(pki.key).comment ?? '';
+    _nameController.text = _baselineName;
+    _keyController.text = _baselineKey;
+    _commentController.text = _baselineComment;
+    final kept = KeyPassphrases.read(pki.key);
+    _kept = kept;
+    if (kept != null) {
+      _pwdController.text = kept;
+      _pwdShown.value = false;
+    } else {
+      _pwdController.clear();
+      _pwdShown.value = true;
+    }
+  }
+
+  void _onKeyTextChanged() {
+    final kept = _kept;
+    if (kept == null || _keyController.text == _baselineKey) return;
+    _kept = null;
+    if (_pwdController.text == kept) _pwdController.clear();
+    _pwdShown.value = true;
+  }
+
   @override
   void dispose() {
+    _keyController.removeListener(_onKeyTextChanged);
     super.dispose();
     _nameController.dispose();
     _keyController.dispose();
@@ -137,27 +175,10 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
     super.initState();
     final pki = this.pki;
     if (pki != null) {
-      _nameController.text = pki.name;
-      _keyController.text = pki.key;
-      // The stored one if the label has been edited, otherwise whatever the
-      // key arrived with — which is absent for an encrypted key, since the
-      // key's own comment is inside the part that gets encrypted.
-      _commentController.text =
-          pki.comment ?? describeSshKey(pki.key).comment ?? '';
-      if (KeyPassphrases.read(pki.key) case final kept?) {
-        _kept = kept;
-        _pwdController.text = kept;
-        _pwdShown.value = false;
-      }
+      _syncFromPki(pki);
       // The kept one is for these bytes: another key needs its own. One the
       // user has typed over is theirs, and stays.
-      _keyController.addListener(() {
-        final kept = _kept;
-        if (kept == null || _keyController.text == pki.key) return;
-        _kept = null;
-        if (_pwdController.text == kept) _pwdController.clear();
-        _pwdShown.value = true;
-      });
+      _keyController.addListener(_onKeyTextChanged);
     } else {
       Clipboard.getData(_format).then((value) {
         if (!mounted) return;
@@ -168,6 +189,16 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
           _keyController.text = clipdata;
         }
       });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PrivateKeyEditPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.args?.pki;
+    final prev = oldWidget.args?.pki;
+    if (next != null && next != prev && !_hasUnsavedEdits) {
+      _syncFromPki(next);
     }
   }
 
@@ -219,7 +250,10 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
         ),
         if (alg != null && alg.isNotEmpty) ...[
           const SizedBox(width: 8),
-          _KeyMetaPill(label: alg),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 84),
+            child: _KeyMetaPill(label: alg),
+          ),
         ],
         if (digest?.isEncrypted ?? false) ...[
           const SizedBox(width: 6),
@@ -232,18 +266,12 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
   List<Widget> _buildHeaderActions() {
     final pki = this.pki;
     return [
-      if (pki != null) ...[
-        Btn.icon(
-          text: l10n.sshKeyPublicKey,
-          onTap: () => _showPublicKey(pki),
-          icon: const Icon(Icons.public, size: 18),
-        ),
+      if (pki != null)
         Btn.icon(
           text: libL10n.delete,
           onTap: () => _onTapDelete(pki),
           icon: const Icon(Icons.delete_outline, size: 18),
         ),
-      ],
       ValBuilder(
         listenable: _loading,
         builder: (loading) => Padding(
@@ -417,7 +445,7 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
         : [
             for (final id in serversState.serverOrder)
               if (serversState.servers[id] case final spi?
-                  when spi.ssh?.keyId == pki.id)
+                  when spi.ssh?.resolvedKeyIds.contains(pki.id) == true)
                 spi.name,
           ];
     final digest = pki == null ? null : describeSshKey(pki.key);
@@ -680,6 +708,8 @@ final class _KeyMetaPill extends StatelessWidget {
       ),
       child: Text(
         label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           fontFamily: 'monospace',
           fontSize: 10.5,
@@ -790,7 +820,13 @@ extension _Actions on _PrivateKeyEditPageState {
       // Only for a key that was stored.
       if (pwd.isNotEmpty && opened != key) {
         KeyPassphrases.write(key, pwd);
+        _kept = pwd;
+      } else {
+        _kept = null;
       }
+      _baselineName = saved.name;
+      _baselineKey = saved.key;
+      _baselineComment = saved.comment ?? describeSshKey(saved.key).comment ?? '';
     } on DuplicateNameException catch (e) {
       // The name is unique in the schema, so this is where a collision is
       // found. The page stays open on the name the user has to change.
