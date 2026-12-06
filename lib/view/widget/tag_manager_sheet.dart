@@ -330,29 +330,10 @@ final class _TagManagerSheet extends ConsumerWidget {
                     horizontal: 20,
                     vertical: 28,
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        libL10n.empty,
-                        style: UIs.textGrey,
-                        textAlign: TextAlign.center,
-                      ),
-                      UIs.height13,
-                      Btn.row(
-                        mainAxisSize: MainAxisSize.min,
-                        icon: Icon(Icons.add, size: 18, color: scheme.primary),
-                        text: l10n.tagNewHint,
-                        textStyle: TextStyle(
-                          color: scheme.primary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        onTap: () => unawaited(
-                          showTagFormSheet(context, scope: scope),
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    libL10n.empty,
+                    style: UIs.textGrey,
+                    textAlign: TextAlign.center,
                   ),
                 ),
               ],
