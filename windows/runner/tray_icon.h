@@ -23,6 +23,10 @@
 // Nothing here knows what a percentage is or what any of it means.
 class TrayIcon {
  public:
+  // Initializes process-wide UxTheme dark mode support before any window or
+  // popup menu is created so TrackPopupMenu frames can adopt dark styling.
+  static void InitDarkModeSupport();
+
   // `window` owns the message loop this listens on, and is what the menu is
   // posted from — a popup menu needs a window to send its notifications to.
   TrayIcon(HWND window, flutter::BinaryMessenger* messenger);
@@ -55,6 +59,16 @@ class TrayIcon {
     COLORREF selected_detail_text = 0;
     COLORREF chart = 0;
     COLORREF selected_chart = 0;
+    COLORREF separator = 0;
+  };
+
+  enum class ItemKind { kAction, kHeader, kSeparator, kServerRow, kCompactRow };
+
+  struct MenuItem {
+    ItemKind kind = ItemKind::kAction;
+    UINT id = 0;
+    std::wstring text;
+    size_t row_index = 0;
   };
 
   struct Reading {
@@ -75,8 +89,11 @@ class TrayIcon {
   void ScheduleAddIconRetry();
   void CancelAddIconRetry();
   void RevealWindowFallback();
-  bool OwnsRowItem(UINT id, ULONG_PTR data) const;
+  bool OwnsMenuItem(UINT id, ULONG_PTR data) const;
   void ApplyMenuTheme(bool force);
+  void ApplyMenuBackground();
+  void AppendOwnerDrawItem(UINT type_flags, UINT state_flags, UINT id,
+                           MenuItem item);
   void RefreshVisualResources();
   int Scale(int value) const;
   HFONT NameFont() const;
@@ -94,6 +111,7 @@ class TrayIcon {
   bool modern_notifications_ = false;
   HICON icon_ = nullptr;
   HMENU menu_ = nullptr;
+  HBRUSH menu_brush_ = nullptr;
   HFONT name_font_ = nullptr;
   HFONT detail_font_ = nullptr;
   bool compact_ = false;
@@ -115,6 +133,11 @@ class TrayIcon {
   // Indexed by the command id a menu item was given, which is how a click
   // finds the row it came from.
   std::vector<Row> rows_;
+
+  // Every item in `menu_` is owner-drawn so non-row items and separators match
+  // the active theme even when Windows's undocumented dark-menu hooks do not
+  // apply on a given OS build or light-mode desktop.
+  std::vector<MenuItem> items_;
 
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
 };

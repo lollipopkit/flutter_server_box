@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <cwchar>
 #include <string>
 
 namespace {
@@ -25,7 +26,10 @@ constexpr int kTrailing = 12;
 constexpr int kChartWidth = 60;
 constexpr int kChartHeight = 18;
 constexpr int kPadding = 5;
+constexpr int kActionPadding = 6;
+constexpr int kSeparatorHeight = 9;
 constexpr int kLineGap = 1;
+constexpr int kMinActionWidth = 160;
 constexpr int kMinRowWidth = 240;
 constexpr int kMaxRowWidth = 420;
 constexpr UINT_PTR kAddIconRetryTimerId = 1;
@@ -159,6 +163,214 @@ struct UxThemeDarkApi {
   }
 };
 
+struct DwmApi {
+  using DwmSetWindowAttributeFn = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
+
+  DwmSetWindowAttributeFn set_window_attribute = nullptr;
+
+  static const DwmApi& Get() {
+    static const DwmApi api = Load();
+    return api;
+  }
+
+ private:
+  static DwmApi Load() {
+    DwmApi api;
+    HMODULE dwmapi = GetModuleHandleW(L"dwmapi.dll");
+    if (dwmapi == nullptr) {
+      dwmapi = LoadLibraryExW(L"dwmapi.dll", nullptr,
+                              LOAD_LIBRARY_SEARCH_SYSTEM32);
+    }
+    if (dwmapi != nullptr) {
+      api.set_window_attribute =
+          LoadModuleFunction<DwmSetWindowAttributeFn>(dwmapi,
+                                                      "DwmSetWindowAttribute");
+    }
+    return api;
+  }
+};
+
+constexpr DWORD kDwmwaUseImmersiveDarkModeBefore20H1 = 19;
+constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
+constexpr DWORD kDwmwaWindowCornerPreference = 33;
+constexpr DWORD kDwmwaBorderColor = 34;
+constexpr DWORD kDwmwcpRoundSmall = 3;
+constexpr COLORREF kDwmwaColorDefault = 0xFFFFFFFFu;
+
+void ApplyDwmWindowTheme(HWND hwnd, bool dark, bool high_contrast,
+                         bool is_popup, COLORREF border_colour) {
+  if (hwnd == nullptr) return;
+  const auto& dwm = DwmApi::Get();
+  if (dwm.set_window_attribute == nullptr) return;
+
+  const BOOL use_dark = (!high_contrast && dark) ? TRUE : FALSE;
+  if (FAILED(dwm.set_window_attribute(hwnd, kDwmwaUseImmersiveDarkMode,
+                                      &use_dark, sizeof(use_dark)))) {
+    dwm.set_window_attribute(hwnd, kDwmwaUseImmersiveDarkModeBefore20H1,
+                             &use_dark, sizeof(use_dark));
+  }
+
+  if (is_popup) {
+    const DWORD corner = kDwmwcpRoundSmall;
+    dwm.set_window_attribute(hwnd, kDwmwaWindowCornerPreference, &corner,
+                             sizeof(corner));
+  }
+
+  const COLORREF dwm_border =
+      high_contrast ? kDwmwaColorDefault
+                    : (dark ? border_colour : kDwmwaColorDefault);
+  dwm.set_window_attribute(hwnd, kDwmwaBorderColor, &dwm_border,
+                           sizeof(dwm_border));
+}
+
+constexpr wchar_t kPopupOrigProcProp[] = L"ServerBoxTrayOrigProc";
+constexpr wchar_t kPopupBgProp[] = L"ServerBoxTrayBg";
+constexpr wchar_t kPopupBorderProp[] = L"ServerBoxTrayBorder";
+
+void PaintPopupMenuBorder(HWND hwnd, HDC dc, COLORREF bg, COLORREF border) {
+  if (dc == nullptr) return;
+  RECT win_rc = {};
+  RECT client_rc = {};
+  if (!GetWindowRect(hwnd, &win_rc) || !GetClientRect(hwnd, &client_rc)) return;
+
+  POINT client_pts[2] = {{client_rc.left, client_rc.top},
+                         {client_rc.right, client_rc.bottom}};
+  MapWindowPoints(hwnd, nullptr, client_pts, 2);
+  const RECT local_client = {
+      client_pts[0].x - win_rc.left,
+      client_pts[0].y - win_rc.top,
+      client_pts[1].x - win_rc.left,
+      client_pts[1].y - win_rc.top,
+  };
+  const RECT local_win = {0, 0, win_rc.right - win_rc.left,
+                          win_rc.bottom - win_rc.top};
+
+  const int saved = SaveDC(dc);
+  ExcludeClipRect(dc, local_client.left, local_client.top, local_client.right,
+                  local_client.bottom);
+  const COLORREF prev_brush = SetDCBrushColor(dc, bg);
+  FillRect(dc, &local_win, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+  HBRUSH frame_brush = CreateSolidBrush(border);
+  if (frame_brush != nullptr) {
+    FrameRect(dc, &local_win, frame_brush);
+    DeleteObject(frame_brush);
+  }
+  if (prev_brush != CLR_INVALID) {
+    SetDCBrushColor(dc, prev_brush);
+  }
+  if (saved != 0) RestoreDC(dc, saved);
+}
+
+LRESULT CALLBACK PopupMenuSubclassProc(HWND hwnd, UINT msg, WPARAM wparam,
+                                       LPARAM lparam) {
+  auto* orig_proc = reinterpret_cast<WNDPROC>(
+      GetPropW(hwnd, kPopupOrigProcProp));
+  const COLORREF bg = static_cast<COLORREF>(
+      reinterpret_cast<ULONG_PTR>(GetPropW(hwnd, kPopupBgProp)));
+  const COLORREF border = static_cast<COLORREF>(
+      reinterpret_cast<ULONG_PTR>(GetPropW(hwnd, kPopupBorderProp)));
+
+  if (msg == WM_NCDESTROY) {
+    RemovePropW(hwnd, kPopupOrigProcProp);
+    RemovePropW(hwnd, kPopupBgProp);
+    RemovePropW(hwnd, kPopupBorderProp);
+    if (orig_proc != nullptr) {
+      SetWindowLongPtrW(hwnd, GWLP_WNDPROC,
+                        reinterpret_cast<LONG_PTR>(orig_proc));
+      return CallWindowProcW(orig_proc, hwnd, msg, wparam, lparam);
+    }
+    return DefWindowProcW(hwnd, msg, wparam, lparam);
+  }
+
+  if (msg == WM_NCPAINT) {
+    HDC dc = GetWindowDC(hwnd);
+    if (dc != nullptr) {
+      PaintPopupMenuBorder(hwnd, dc, bg, border);
+      ReleaseDC(hwnd, dc);
+      return 0;
+    }
+  }
+
+  if (msg == WM_PRINT && (lparam & PRF_NONCLIENT) != 0) {
+    const LRESULT result =
+        orig_proc != nullptr
+            ? CallWindowProcW(orig_proc, hwnd, msg, wparam, lparam)
+            : DefWindowProcW(hwnd, msg, wparam, lparam);
+    PaintPopupMenuBorder(hwnd, reinterpret_cast<HDC>(wparam), bg, border);
+    return result;
+  }
+
+  return orig_proc != nullptr
+             ? CallWindowProcW(orig_proc, hwnd, msg, wparam, lparam)
+             : DefWindowProcW(hwnd, msg, wparam, lparam);
+}
+
+struct PopupMenuThemeContext {
+  COLORREF background = 0;
+  COLORREF border = 0;
+  bool dark = false;
+  bool high_contrast = false;
+  HHOOK hook = nullptr;
+};
+
+thread_local PopupMenuThemeContext* g_popup_theme_ctx = nullptr;
+
+LRESULT CALLBACK PopupMenuCbtProc(int code, WPARAM wparam, LPARAM lparam) {
+  PopupMenuThemeContext* ctx = g_popup_theme_ctx;
+  if (code == HCBT_CREATEWND && ctx != nullptr) {
+    HWND hwnd = reinterpret_cast<HWND>(wparam);
+    wchar_t class_name[16] = {};
+    if (hwnd != nullptr && GetClassNameW(hwnd, class_name, 16) == 6 &&
+        std::wcscmp(class_name, L"#32768") == 0) {
+      ApplyDwmWindowTheme(hwnd, ctx->dark, ctx->high_contrast,
+                          /*is_popup=*/true, ctx->border);
+      if (!ctx->high_contrast &&
+          GetPropW(hwnd, kPopupOrigProcProp) == nullptr) {
+        const LONG_PTR prev = SetWindowLongPtrW(
+            hwnd, GWLP_WNDPROC,
+            reinterpret_cast<LONG_PTR>(PopupMenuSubclassProc));
+        if (prev != 0) {
+          SetPropW(hwnd, kPopupOrigProcProp, reinterpret_cast<HANDLE>(prev));
+          SetPropW(hwnd, kPopupBgProp,
+                   reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>(
+                       ctx->background)));
+          SetPropW(hwnd, kPopupBorderProp,
+                   reinterpret_cast<HANDLE>(static_cast<ULONG_PTR>(
+                       ctx->border)));
+        }
+      }
+    }
+  }
+  return CallNextHookEx(ctx != nullptr ? ctx->hook : nullptr, code, wparam,
+                        lparam);
+}
+
+class ScopedPopupMenuBorderHook {
+ public:
+  ScopedPopupMenuBorderHook(COLORREF background, COLORREF border, bool dark,
+                            bool high_contrast)
+      : previous_(g_popup_theme_ctx) {
+    ctx_.background = background;
+    ctx_.border = border;
+    ctx_.dark = dark;
+    ctx_.high_contrast = high_contrast;
+    g_popup_theme_ctx = &ctx_;
+    ctx_.hook = SetWindowsHookExW(WH_CBT, PopupMenuCbtProc, nullptr,
+                                  GetCurrentThreadId());
+  }
+
+  ~ScopedPopupMenuBorderHook() {
+    if (ctx_.hook != nullptr) {
+      UnhookWindowsHookEx(ctx_.hook);
+    }
+    g_popup_theme_ctx = previous_;
+  }
+
+ private:
+  PopupMenuThemeContext ctx_;
+  PopupMenuThemeContext* previous_ = nullptr;
+};
+
 bool IsHighContrastEnabled() {
   HIGHCONTRASTW hc = {};
   hc.cbSize = sizeof(hc);
@@ -279,16 +491,6 @@ bool GetBool(const flutter::EncodableMap& map, const char* key) {
   return flag != nullptr && *flag;
 }
 
-std::wstring EscapeMenuLabel(const std::wstring& label) {
-  std::wstring escaped;
-  escaped.reserve(label.size());
-  for (const wchar_t character : label) {
-    if (character == L'&') escaped.push_back(L'&');
-    escaped.push_back(character);
-  }
-  return escaped;
-}
-
 // The colour of the dot. Only what is not ordinary gets a colour: a menu where
 // every row is coloured is one where the colour has stopped meaning anything.
 COLORREF DotColour(const std::wstring& state, bool dark) {
@@ -305,6 +507,23 @@ COLORREF DotColour(const std::wstring& state, bool dark) {
 }
 
 }  // namespace
+
+void TrayIcon::InitDarkModeSupport() {
+  const auto& api = UxThemeDarkApi::Get();
+  if (api.support == DarkMenuSupport::kPreferred1903Plus) {
+    api.set_preferred_app_mode(kPreferredAppModeAllowDark);
+    if (api.refresh_immersive_color_policy_state != nullptr) {
+      api.refresh_immersive_color_policy_state();
+    }
+    api.flush_menu_themes();
+  } else if (api.support == DarkMenuSupport::kAllowOnly1809) {
+    api.allow_dark_mode_for_app(true);
+    if (api.refresh_immersive_color_policy_state != nullptr) {
+      api.refresh_immersive_color_policy_state();
+    }
+    api.flush_menu_themes();
+  }
+}
 
 TrayIcon::TrayIcon(HWND window, flutter::BinaryMessenger* messenger)
     : window_(window) {
@@ -336,6 +555,7 @@ TrayIcon::~TrayIcon() {
   if (menu_open_) EndMenu();
   menu_open_ = false;
   DestroyNow();
+  if (menu_brush_ != nullptr) DeleteObject(menu_brush_);
   if (name_font_ != nullptr) DeleteObject(name_font_);
   if (detail_font_ != nullptr) DeleteObject(detail_font_);
 }
@@ -361,9 +581,8 @@ void TrayIcon::ApplyMenuTheme(bool force) {
 
   bool next_dark = false;
   int next_preferred_mode = kPreferredAppModeDefault;
-  bool next_allow_1809 = false;
 
-  if (!high_contrast && api.support == DarkMenuSupport::kPreferred1903Plus) {
+  if (!high_contrast) {
     switch (theme_mode_) {
       case ThemeMode::kLight:
         next_preferred_mode = kPreferredAppModeForceLight;
@@ -378,11 +597,6 @@ void TrayIcon::ApplyMenuTheme(bool force) {
         next_dark = SystemAppsUseDarkMode();
         break;
     }
-  } else if (!high_contrast && api.support == DarkMenuSupport::kAllowOnly1809) {
-    // 1809 cannot force a dark menu frame when Windows is in light mode, so
-    // only paint dark owner-drawn rows when the system menu frame is dark too.
-    next_allow_1809 = theme_mode_ != ThemeMode::kLight;
-    next_dark = next_allow_1809 && SystemAppsUseDarkMode();
   }
 
   const bool changed = !theme_applied_ || force ||
@@ -397,20 +611,30 @@ void TrayIcon::ApplyMenuTheme(bool force) {
   high_contrast_ = high_contrast;
 
   if (api.support == DarkMenuSupport::kPreferred1903Plus) {
+    const int target_mode =
+        high_contrast ? kPreferredAppModeDefault : next_preferred_mode;
+    // Windows 10 caches certain transitions directly to Default/ForceLight;
+    // cycling through AllowDark ensures the mode switch takes effect.
+    if (target_mode == kPreferredAppModeDefault ||
+        target_mode == kPreferredAppModeForceLight) {
+      api.set_preferred_app_mode(kPreferredAppModeAllowDark);
+      if (api.refresh_immersive_color_policy_state != nullptr) {
+        api.refresh_immersive_color_policy_state();
+      }
+    }
+    api.set_preferred_app_mode(target_mode);
     if (api.refresh_immersive_color_policy_state != nullptr) {
       api.refresh_immersive_color_policy_state();
     }
-    api.set_preferred_app_mode(high_contrast ? kPreferredAppModeDefault
-                                             : next_preferred_mode);
     if (window_ != nullptr) {
       api.allow_dark_mode_for_window(window_, next_dark);
     }
     api.flush_menu_themes();
   } else if (api.support == DarkMenuSupport::kAllowOnly1809) {
+    api.allow_dark_mode_for_app(!high_contrast && next_dark);
     if (api.refresh_immersive_color_policy_state != nullptr) {
       api.refresh_immersive_color_policy_state();
     }
-    api.allow_dark_mode_for_app(!high_contrast && next_allow_1809);
     if (window_ != nullptr) {
       api.allow_dark_mode_for_window(window_, next_dark);
     }
@@ -419,46 +643,91 @@ void TrayIcon::ApplyMenuTheme(bool force) {
 
   if (!dark_menu_) {
     palette_ = {
-        GetSysColor(COLOR_MENU),          GetSysColor(COLOR_HIGHLIGHT),
-        GetSysColor(COLOR_MENUTEXT),      GetSysColor(COLOR_HIGHLIGHTTEXT),
-        GetSysColor(COLOR_GRAYTEXT),      GetSysColor(COLOR_HIGHLIGHTTEXT),
-        GetSysColor(COLOR_HOTLIGHT),      GetSysColor(COLOR_HIGHLIGHTTEXT),
+        GetSysColor(COLOR_MENU),
+        GetSysColor(COLOR_HIGHLIGHT),
+        GetSysColor(COLOR_MENUTEXT),
+        GetSysColor(COLOR_HIGHLIGHTTEXT),
+        GetSysColor(COLOR_GRAYTEXT),
+        GetSysColor(COLOR_HIGHLIGHTTEXT),
+        GetSysColor(COLOR_HOTLIGHT),
+        GetSysColor(COLOR_HIGHLIGHTTEXT),
+        high_contrast_ ? GetSysColor(COLOR_GRAYTEXT) : RGB(0xD9, 0xD9, 0xD9),
     };
-    return;
+  } else {
+    // Matches the opaque surface and highlight of Windows 10/11
+    // DarkMode_ImmersiveStart::Menu so owner-drawn items blend with the frame.
+    palette_ = {
+        RGB(0x2B, 0x2B, 0x2B), RGB(0x41, 0x41, 0x41), RGB(0xFF, 0xFF, 0xFF),
+        RGB(0xFF, 0xFF, 0xFF), RGB(0xA6, 0xA6, 0xA6), RGB(0xD6, 0xD6, 0xD6),
+        RGB(0x60, 0xCD, 0xFF), RGB(0xFF, 0xFF, 0xFF), RGB(0x45, 0x45, 0x45),
+    };
+
+    if (window_ != nullptr && api.open_theme_data != nullptr &&
+        api.close_theme_data != nullptr && api.get_theme_color != nullptr) {
+      HTHEME theme =
+          api.open_theme_data(window_, L"DarkMode_ImmersiveStart::Menu");
+      if (theme != nullptr) {
+        COLORREF colour = 0;
+        if (SUCCEEDED(api.get_theme_color(theme, MENU_POPUPBACKGROUND, 0,
+                                          TMT_FILLCOLOR, &colour)) &&
+            IsPlausibleDarkMenuSurface(colour)) {
+          palette_.background = colour;
+        }
+        if (SUCCEEDED(api.get_theme_color(theme, MENU_POPUPITEM, MPI_NORMAL,
+                                          TMT_TEXTCOLOR, &colour)) &&
+            IsPlausibleDarkMenuText(colour)) {
+          palette_.text = colour;
+        }
+        if (SUCCEEDED(api.get_theme_color(theme, MENU_POPUPITEM, MPI_HOT,
+                                          TMT_TEXTCOLOR, &colour)) &&
+            IsPlausibleDarkMenuText(colour)) {
+          palette_.selected_text = colour;
+        }
+        api.close_theme_data(theme);
+      }
+    }
   }
 
-  // Matches the opaque surface and highlight of Windows 10/11
-  // DarkMode_ImmersiveStart::Menu so owner-drawn rows blend with MF_STRING
-  // items and separators.
-  palette_ = {
-      RGB(0x2B, 0x2B, 0x2B), RGB(0x41, 0x41, 0x41), RGB(0xFF, 0xFF, 0xFF),
-      RGB(0xFF, 0xFF, 0xFF), RGB(0xA6, 0xA6, 0xA6), RGB(0xD6, 0xD6, 0xD6),
-      RGB(0x60, 0xCD, 0xFF), RGB(0xFF, 0xFF, 0xFF),
-  };
+  HBRUSH next_brush = CreateSolidBrush(palette_.background);
+  if (next_brush != nullptr) {
+    HBRUSH previous_brush = menu_brush_;
+    menu_brush_ = next_brush;
+    ApplyMenuBackground();
+    if (previous_brush != nullptr) DeleteObject(previous_brush);
+  }
 
-  if (window_ != nullptr && api.open_theme_data != nullptr &&
-      api.close_theme_data != nullptr && api.get_theme_color != nullptr) {
-    HTHEME theme =
-        api.open_theme_data(window_, L"DarkMode_ImmersiveStart::Menu");
-    if (theme != nullptr) {
-      COLORREF colour = 0;
-      if (SUCCEEDED(api.get_theme_color(theme, MENU_POPUPBACKGROUND, 0,
-                                        TMT_FILLCOLOR, &colour)) &&
-          IsPlausibleDarkMenuSurface(colour)) {
-        palette_.background = colour;
-      }
-      if (SUCCEEDED(api.get_theme_color(theme, MENU_POPUPITEM, MPI_NORMAL,
-                                        TMT_TEXTCOLOR, &colour)) &&
-          IsPlausibleDarkMenuText(colour)) {
-        palette_.text = colour;
-      }
-      if (SUCCEEDED(api.get_theme_color(theme, MENU_POPUPITEM, MPI_HOT,
-                                        TMT_TEXTCOLOR, &colour)) &&
-          IsPlausibleDarkMenuText(colour)) {
-        palette_.selected_text = colour;
-      }
-      api.close_theme_data(theme);
-    }
+  // Keep the main window's DWM dark mode and outer border aligned with the
+  // app theme so Windows 11 does not draw a bright light-mode frame around it.
+  ApplyDwmWindowTheme(window_, dark_menu_, high_contrast_, /*is_popup=*/false,
+                      RGB(0x3A, 0x3A, 0x3A));
+}
+
+void TrayIcon::ApplyMenuBackground() {
+  if (menu_ == nullptr || menu_brush_ == nullptr) return;
+  MENUINFO info = {};
+  info.cbSize = sizeof(info);
+  info.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS;
+  info.hbrBack = menu_brush_;
+  SetMenuInfo(menu_, &info);
+}
+
+void TrayIcon::AppendOwnerDrawItem(UINT type_flags, UINT state_flags, UINT id,
+                                   MenuItem item) {
+  if (menu_ == nullptr) return;
+  item.id = id;
+  items_.push_back(std::move(item));
+  const UINT index = static_cast<UINT>(items_.size() - 1);
+  // InsertMenuItemW preserves dwItemData for MFT_SEPARATOR | MFT_OWNERDRAW
+  // items, whereas AppendMenuW ignores lpNewItem when MF_SEPARATOR is set.
+  MENUITEMINFOW info = {};
+  info.cbSize = sizeof(info);
+  info.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID | MIIM_DATA;
+  info.fType = MFT_OWNERDRAW | type_flags;
+  info.fState = state_flags;
+  info.wID = id;
+  info.dwItemData = static_cast<ULONG_PTR>(index);
+  if (!InsertMenuItemW(menu_, index, TRUE, &info)) {
+    items_.pop_back();
   }
 }
 
@@ -569,15 +838,17 @@ void TrayIcon::RevealWindowFallback() {
   }
 }
 
-bool TrayIcon::OwnsRowItem(UINT id, ULONG_PTR data) const {
-  if (menu_ == nullptr || id < kFirstRow) return false;
+bool TrayIcon::OwnsMenuItem(UINT id, ULONG_PTR data) const {
+  if (!menu_open_ || menu_ == nullptr) return false;
   const size_t index = static_cast<size_t>(data);
-  if (index >= rows_.size() || id != kFirstRow + index) return false;
+  if (index >= items_.size() || items_[index].id != id) return false;
 
   MENUITEMINFOW info = {};
   info.cbSize = sizeof(info);
   info.fMask = MIIM_DATA | MIIM_FTYPE;
-  if (!GetMenuItemInfoW(menu_, id, FALSE, &info)) return false;
+  if (!GetMenuItemInfoW(menu_, static_cast<UINT>(index), TRUE, &info)) {
+    return false;
+  }
   return (info.fType & MFT_OWNERDRAW) != 0 && info.dwItemData == data;
 }
 
@@ -617,6 +888,8 @@ void TrayIcon::DestroyNow() {
     DestroyMenu(menu_);
     menu_ = nullptr;
   }
+  items_.clear();
+  rows_.clear();
 }
 
 void TrayIcon::Update(const flutter::EncodableMap& payload) {
@@ -702,48 +975,63 @@ void TrayIcon::Update(const flutter::EncodableMap& payload) {
   // Rebuilt whole, because that is what a menu is: there is no API for editing
   // one item, and the Dart side already withholds a push that changes nothing.
   if (menu_ != nullptr) DestroyMenu(menu_);
+  items_.clear();
   menu_ = CreatePopupMenu();
+  ApplyMenuBackground();
 
-  AppendMenu(menu_, MF_STRING, kCmdOpen, open_label.c_str());
-  AppendMenu(menu_, MF_SEPARATOR, 0, nullptr);
+  AppendOwnerDrawItem(0, MFS_ENABLED, kCmdOpen,
+                      {ItemKind::kAction, kCmdOpen, open_label});
+  AppendOwnerDrawItem(MFT_SEPARATOR, MFS_DISABLED, 0, {ItemKind::kSeparator});
 
-  AppendMenu(menu_, MF_STRING | MF_GRAYED | MF_DISABLED, 0,
-             servers_label.c_str());
+  AppendOwnerDrawItem(0, MFS_DISABLED | MFS_GRAYED, 0,
+                      {ItemKind::kHeader, 0, servers_label});
   if (rows_.empty()) {
-    AppendMenu(menu_, MF_STRING | MF_GRAYED | MF_DISABLED, 0,
-               empty_label.c_str());
+    AppendOwnerDrawItem(0, MFS_DISABLED | MFS_GRAYED, 0,
+                        {ItemKind::kHeader, 0, empty_label});
   } else {
     for (size_t i = 0; i < rows_.size(); i++) {
       const UINT id = kFirstRow + static_cast<UINT>(i);
       if (compact_) {
-        const std::wstring label = EscapeMenuLabel(rows_[i].label);
-        AppendMenu(menu_, MF_STRING, id, label.c_str());
+        AppendOwnerDrawItem(0, MFS_ENABLED, id,
+                            {ItemKind::kCompactRow, id, rows_[i].label, i});
       } else {
-        // The index and not a pointer: `rows_` is replaced on every update,
-        // and a menu outliving one would be holding freed rows.
-        AppendMenu(menu_, MF_OWNERDRAW, id,
-                   reinterpret_cast<LPCWSTR>(static_cast<UINT_PTR>(i)));
+        // The index and not a pointer: `rows_` and `items_` are replaced on
+        // every update, and a menu outliving one would be holding freed rows.
+        AppendOwnerDrawItem(0, MFS_ENABLED, id,
+                            {ItemKind::kServerRow, id, {}, i});
       }
     }
   }
 
-  AppendMenu(menu_, MF_SEPARATOR, 0, nullptr);
-  AppendMenu(menu_, MF_STRING, kCmdSettings, settings_label.c_str());
-  AppendMenu(menu_, MF_STRING, kCmdQuit, quit_label.c_str());
+  AppendOwnerDrawItem(MFT_SEPARATOR, MFS_DISABLED, 0, {ItemKind::kSeparator});
+  AppendOwnerDrawItem(0, MFS_ENABLED, kCmdSettings,
+                      {ItemKind::kAction, kCmdSettings, settings_label});
+  AppendOwnerDrawItem(0, MFS_ENABLED, kCmdQuit,
+                      {ItemKind::kAction, kCmdQuit, quit_label});
 }
 
 void TrayIcon::ShowMenu() {
   if (menu_ == nullptr || menu_open_) return;
   ApplyMenuTheme(/*force=*/false);
+  const auto& api = UxThemeDarkApi::Get();
+  if (api.flush_menu_themes != nullptr) {
+    api.flush_menu_themes();
+  }
   POINT cursor;
   GetCursorPos(&cursor);
   // Documented dance: the window has to be foreground or the menu never gets
   // a mouse-up and stays on screen after the pointer leaves it.
   SetForegroundWindow(window_);
   menu_open_ = true;
-  const UINT command = TrackPopupMenu(
-      menu_, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, cursor.x,
-      cursor.y, 0, window_, nullptr);
+  UINT command = 0;
+  {
+    ScopedPopupMenuBorderHook border_hook(palette_.background,
+                                          palette_.separator, dark_menu_,
+                                          high_contrast_);
+    command = TrackPopupMenu(
+        menu_, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, cursor.x,
+        cursor.y, 0, window_, nullptr);
+  }
   menu_open_ = false;
   PostMessage(window_, WM_NULL, 0, 0);
   if (destroy_pending_) {
@@ -766,21 +1054,54 @@ void TrayIcon::ShowMenu() {
 
 void TrayIcon::Measure(MEASUREITEMSTRUCT* measure) {
   const size_t index = static_cast<size_t>(measure->itemData);
-  if (index >= rows_.size()) return;
-  const Row& row = rows_[index];
+  if (index >= items_.size()) return;
+  const MenuItem& item = items_[index];
+
+  if (item.kind == ItemKind::kSeparator) {
+    measure->itemHeight = Scale(kSeparatorHeight);
+    measure->itemWidth = Scale(1);
+    return;
+  }
 
   HDC dc = GetDC(window_);
   if (dc == nullptr) {
     measure->itemHeight = Scale(28);
-    measure->itemWidth = Scale(kMinRowWidth);
+    measure->itemWidth =
+        Scale(item.kind == ItemKind::kServerRow ? kMinRowWidth
+                                                : kMinActionWidth);
     return;
   }
+
   HGDIOBJ previous = SelectObject(dc, NameFont());
   TEXTMETRIC name_metrics = {};
   GetTextMetrics(dc, &name_metrics);
+
+  if (item.kind != ItemKind::kServerRow) {
+    SIZE text_size = {};
+    if (!item.text.empty()) {
+      GetTextExtentPoint32W(dc, item.text.c_str(),
+                            static_cast<int>(item.text.size()), &text_size);
+    }
+    SelectObject(dc, previous);
+    ReleaseDC(window_, dc);
+    measure->itemHeight = Scale(kActionPadding) * 2 + name_metrics.tmHeight;
+    const int desired_width =
+        Scale(kLeading) + text_size.cx + Scale(kTrailing);
+    measure->itemWidth = std::clamp(desired_width, Scale(kMinActionWidth),
+                                    Scale(kMaxRowWidth));
+    return;
+  }
+
+  if (item.row_index >= rows_.size()) {
+    SelectObject(dc, previous);
+    ReleaseDC(window_, dc);
+    return;
+  }
+  const Row& row = rows_[item.row_index];
+
   SIZE name_size = {};
-  GetTextExtentPoint32(dc, row.name.c_str(),
-                       static_cast<int>(row.name.size()), &name_size);
+  GetTextExtentPoint32W(dc, row.name.c_str(),
+                        static_cast<int>(row.name.size()), &name_size);
 
   int detail_height = 0;
   int detail_width = 0;
@@ -795,8 +1116,8 @@ void TrayIcon::Measure(MEASUREITEMSTRUCT* measure) {
       detail += reading.label + L" " + reading.value;
     }
     SIZE detail_size = {};
-    GetTextExtentPoint32(dc, detail.c_str(), static_cast<int>(detail.size()),
-                         &detail_size);
+    GetTextExtentPoint32W(dc, detail.c_str(), static_cast<int>(detail.size()),
+                          &detail_size);
     detail_width = detail_size.cx;
   }
   SelectObject(dc, previous);
@@ -815,12 +1136,30 @@ void TrayIcon::Measure(MEASUREITEMSTRUCT* measure) {
 
 void TrayIcon::Draw(DRAWITEMSTRUCT* draw) {
   const size_t index = static_cast<size_t>(draw->itemData);
-  if (index >= rows_.size()) return;
-  const Row& row = rows_[index];
+  if (index >= items_.size()) return;
+  const MenuItem& item = items_[index];
 
-  const bool selected = (draw->itemState & ODS_SELECTED) != 0;
   HDC dc = draw->hDC;
   RECT rect = draw->rcItem;
+
+  if (item.kind == ItemKind::kSeparator) {
+    const COLORREF previous_brush_colour =
+        SetDCBrushColor(dc, palette_.background);
+    FillRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+    const int line_height = Scale(1);
+    const int line_y = rect.top + (rect.bottom - rect.top - line_height) / 2;
+    RECT line_rect = {rect.left + Scale(8), line_y, rect.right - Scale(8),
+                      line_y + line_height};
+    SetDCBrushColor(dc, palette_.separator);
+    FillRect(dc, &line_rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+    if (previous_brush_colour != CLR_INVALID) {
+      SetDCBrushColor(dc, previous_brush_colour);
+    }
+    return;
+  }
+
+  const bool selectable = item.kind != ItemKind::kHeader;
+  const bool selected = selectable && (draw->itemState & ODS_SELECTED) != 0;
 
   // Paint an opaque base on every WM_DRAWITEM. The UxTheme popup-item surface
   // can be partially transparent, so drawing it directly into the menu DC
@@ -834,10 +1173,30 @@ void TrayIcon::Draw(DRAWITEMSTRUCT* draw) {
     SetDCBrushColor(dc, previous_brush_colour);
   }
   const COLORREF text_colour =
-      selected ? palette_.selected_text : palette_.text;
+      item.kind == ItemKind::kHeader
+          ? palette_.detail_text
+          : (selected ? palette_.selected_text : palette_.text);
   SetBkMode(dc, TRANSPARENT);
 
   HGDIOBJ previous_font = SelectObject(dc, NameFont());
+  if (item.kind != ItemKind::kServerRow) {
+    RECT text_rect = {rect.left + Scale(kLeading), rect.top,
+                      rect.right - Scale(kTrailing), rect.bottom};
+    SetTextColor(dc, text_colour);
+    DrawTextW(dc, item.text.c_str(), static_cast<int>(item.text.size()),
+              &text_rect,
+              DT_END_ELLIPSIS | DT_LEFT | DT_NOPREFIX | DT_SINGLELINE |
+                  DT_VCENTER);
+    SelectObject(dc, previous_font);
+    return;
+  }
+
+  if (item.row_index >= rows_.size()) {
+    SelectObject(dc, previous_font);
+    return;
+  }
+  const Row& row = rows_[item.row_index];
+
   TEXTMETRIC name_metrics = {};
   GetTextMetrics(dc, &name_metrics);
 
@@ -1010,7 +1369,7 @@ bool TrayIcon::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam,
     case WM_MEASUREITEM: {
       auto* measure = reinterpret_cast<MEASUREITEMSTRUCT*>(lparam);
       if (measure == nullptr || measure->CtlType != ODT_MENU ||
-          !OwnsRowItem(measure->itemID, measure->itemData)) {
+          !OwnsMenuItem(measure->itemID, measure->itemData)) {
         return false;
       }
       Measure(measure);
@@ -1020,7 +1379,8 @@ bool TrayIcon::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam,
     case WM_DRAWITEM: {
       auto* draw = reinterpret_cast<DRAWITEMSTRUCT*>(lparam);
       if (draw == nullptr || draw->CtlType != ODT_MENU ||
-          !OwnsRowItem(draw->itemID, draw->itemData)) {
+          reinterpret_cast<HMENU>(draw->hwndItem) != menu_ ||
+          !OwnsMenuItem(draw->itemID, draw->itemData)) {
         return false;
       }
       Draw(draw);
