@@ -146,6 +146,21 @@ void main() {
       );
       expect(editPage.args?.cred, isNull);
       expect(editPage.args?.embedded, isTrue);
+
+      // Typing a draft and resizing narrow -> wide preserves the draft.
+      final nameField = find.descendant(
+        of: find.byWidgetPredicate((w) => w is Input && w.label == libL10n.name),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(nameField, 'Draft Rack');
+      await tester.pump();
+
+      tester.view.physicalSize = const Size(500, 720);
+      await tester.pump();
+      tester.view.physicalSize = const Size(960, 720);
+      await tester.pump();
+
+      expect(tester.widget<TextField>(nameField).controller?.text, 'Draft Rack');
     },
   );
 

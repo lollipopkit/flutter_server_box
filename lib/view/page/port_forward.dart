@@ -40,6 +40,24 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
   /// Selected rule id in wide split view, [_newForward] when creating inline,
   /// or null to default to the first rule.
   Object? _selected;
+  bool _editorDirty = false;
+  Object? _editorTarget;
+  GlobalKey _editorKey = GlobalKey();
+
+  GlobalKey _keyForEditor(Object target) {
+    if (_editorTarget != target) {
+      _editorTarget = target;
+      _editorKey = GlobalKey();
+    }
+    return _editorKey;
+  }
+
+  void _selectTarget(Object? target) {
+    setState(() {
+      _selected = target;
+      _editorDirty = false;
+    });
+  }
 
   @override
   void initState() {
@@ -113,9 +131,26 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
       }
     }
 
+    final server = ref.watch(serverProvider(widget.args.spi.id));
+    final kinds = portForwardKinds(server);
+    final listenUnavailable = portForwardUnavailable(server, listen: true);
+
     return LayoutBuilder(
       builder: (context, cons) {
         final wide = cons.maxWidth >= 720;
+        final isCreating = _selected == _newForward;
+        final detailConfig = isCreating
+            ? null
+            : (activeConfig ??
+                  (needle.isEmpty ? configs.firstOrNull : filtered.firstOrNull));
+        final editor = _buildInlineEditor(
+          context,
+          state: state,
+          selected: detailConfig,
+          isCreating: isCreating,
+          kinds: kinds,
+          listenUnavailable: listenUnavailable,
+        );
         return Scaffold(
           appBar: CustomAppBar(
             title: TwoLineText(
@@ -154,18 +189,95 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
                     context,
                     state: state,
                     filtered: filtered,
-                    selected: _selected == _newForward
-                        ? null
-                        : needle.isEmpty
-                        ? (activeConfig ?? configs.firstOrNull)
-                        : (filtered.firstWhereOrNull((c) => c.id == _selected) ??
-                              filtered.firstOrNull),
-                    isCreating: _selected == _newForward,
+                    selected: detailConfig,
+                    isCreating: isCreating,
+                    editor: editor,
                   )
-                : _buildNarrow(context, state, filtered),
+                : _buildNarrowWithDraft(context, state, filtered, editor, isCreating),
           ),
         );
       },
+    );
+  }
+
+  Widget _buildNarrowWithDraft(
+    BuildContext context,
+    PortForwardState state,
+    List<PortForwardConfig> filtered,
+    Widget? editor,
+    bool isCreating,
+  ) {
+    final narrow = _buildNarrow(context, state, filtered);
+    if (editor == null || (!_editorDirty && !isCreating)) return narrow;
+    return Stack(
+      children: [
+        narrow,
+        Offstage(
+          offstage: true,
+          child: ExcludeFocus(
+            child: SizedBox(width: 600, height: 600, child: editor),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget? _buildInlineEditor(
+    BuildContext context, {
+    required PortForwardState state,
+    required PortForwardConfig? selected,
+    required bool isCreating,
+    required ({bool relay, bool listen}) kinds,
+    required String? listenUnavailable,
+  }) {
+    if (!isCreating && selected == null) return null;
+    final target = isCreating ? _newForward : selected!.id;
+    return SingleChildScrollView(
+      padding: context.padBottom(const EdgeInsets.fromLTRB(20, 14, 20, 32)),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 620),
+          child: _PortForwardEditorForm(
+            key: _keyForEditor(target),
+            existing: isCreating ? null : selected,
+            status: isCreating || selected == null
+                ? null
+                : state.activeForwards[selected.id],
+            serverId: widget.args.spi.id,
+            kinds: kinds,
+            listenUnavailable: listenUnavailable,
+            inline: true,
+            onDirtyChanged: (dirty) {
+              _editorDirty = dirty;
+              if (dirty && !isCreating && selected != null && _selected == null) {
+                setState(() => _selected = selected.id);
+              }
+            },
+            onSave: (config) async {
+              final selectionAtStart = _selected;
+              await _saveConfig(isCreating ? null : selected, config);
+              if (!mounted) return;
+              Toast.success(libL10n.saved);
+              final stillPresent = ref
+                  .read(portForwardProvider(widget.args.spi.id))
+                  .configs
+                  .any((c) => c.id == config.id);
+              if (_selected == selectionAtStart && stillPresent) {
+                _selectTarget(config.id);
+              }
+            },
+            onDelete: isCreating || selected == null
+                ? null
+                : () => _onDelete(selected),
+            onCopyLocal: isCreating || selected == null
+                ? null
+                : () => _copyLocalAddress(selected),
+            onToggle: isCreating || selected == null
+                ? null
+                : () => _notifier.toggleForward(selected.id),
+          ),
+        ),
+      ),
     );
   }
 
@@ -175,11 +287,9 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
     required List<PortForwardConfig> filtered,
     required PortForwardConfig? selected,
     required bool isCreating,
+    required Widget? editor,
   }) {
     final needle = _query.trim().toLowerCase();
-    final server = ref.watch(serverProvider(widget.args.spi.id));
-    final kinds = portForwardKinds(server);
-    final listenUnavailable = portForwardUnavailable(server, listen: true);
     final scheme = Theme.of(context).colorScheme;
 
     return Row(
@@ -248,7 +358,7 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
                             outerPadding: const EdgeInsets.symmetric(
                               vertical: 1.5,
                             ),
-                            onTap: () => setState(() => _selected = config.id),
+                            onTap: () => _selectTarget(config.id),
                             dotColor: hasError
                                 ? scheme.error
                                 : isActive
@@ -276,56 +386,7 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
           color: Hairline.color(context),
         ),
         Expanded(
-          child: isCreating || selected != null
-              ? SingleChildScrollView(
-                  padding: context.padBottom(
-                    const EdgeInsets.fromLTRB(20, 14, 20, 32),
-                  ),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 620),
-                      child: _PortForwardEditorForm(
-                        key: ValueKey(
-                          isCreating ? 'new-forward' : 'forward-${selected!.id}',
-                        ),
-                        existing: isCreating ? null : selected,
-                        status: isCreating || selected == null
-                            ? null
-                            : state.activeForwards[selected.id],
-                        serverId: widget.args.spi.id,
-                        kinds: kinds,
-                        listenUnavailable: listenUnavailable,
-                        inline: true,
-                        onSave: (config) async {
-                          final selectionAtStart = _selected;
-                          await _saveConfig(
-                            isCreating ? null : selected,
-                            config,
-                          );
-                          if (!mounted) return;
-                          Toast.success(libL10n.saved);
-                          final stillPresent = ref
-                              .read(portForwardProvider(widget.args.spi.id))
-                              .configs
-                              .any((c) => c.id == config.id);
-                          if (_selected == selectionAtStart && stillPresent) {
-                            setState(() => _selected = config.id);
-                          }
-                        },
-                        onDelete: isCreating || selected == null
-                            ? null
-                            : () => _onDelete(selected),
-                        onCopyLocal: isCreating || selected == null
-                            ? null
-                            : () => _copyLocalAddress(selected),
-                        onToggle: isCreating || selected == null
-                            ? null
-                            : () => _notifier.toggleForward(selected.id),
-                      ),
-                    ),
-                  ),
-                )
-              : _buildEmpty(wide: true),
+          child: editor ?? _buildEmpty(wide: true),
         ),
       ],
     );
@@ -527,7 +588,7 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
 
   void _onAdd({required bool wide}) {
     if (wide) {
-      setState(() => _selected = _newForward);
+      _selectTarget(_newForward);
     } else {
       _showConfigSheet(null);
     }
@@ -546,7 +607,7 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
     if (sure == true) {
       await _notifier.removeConfig(config.id);
       if (mounted && _selected == config.id) {
-        setState(() => _selected = null);
+        _selectTarget(null);
       }
     }
   }
@@ -691,6 +752,7 @@ class _PortForwardEditorForm extends StatefulWidget {
   final bool inline;
   final Future<void> Function(PortForwardConfig config) onSave;
   final ValueChanged<bool>? onSavingChanged;
+  final ValueChanged<bool>? onDirtyChanged;
   final VoidCallback? onDelete;
   final VoidCallback? onCopyLocal;
   final VoidCallback? onToggle;
@@ -705,6 +767,7 @@ class _PortForwardEditorForm extends StatefulWidget {
     required this.inline,
     required this.onSave,
     this.onSavingChanged,
+    this.onDirtyChanged,
     this.onDelete,
     this.onCopyLocal,
     this.onToggle,
@@ -728,6 +791,7 @@ class _PortForwardEditorFormState extends State<_PortForwardEditorForm> {
   late String _baselineRemotePort;
   late PortForwardType _baselineType;
   bool _saving = false;
+  bool _lastReportedDirty = false;
 
   bool get _hasUnsavedEdits =>
       nameController.text != _baselineName ||
@@ -736,6 +800,13 @@ class _PortForwardEditorFormState extends State<_PortForwardEditorForm> {
       remoteHostController.text != _baselineRemoteHost ||
       remotePortController.text != _baselineRemotePort ||
       _selectedType != _baselineType;
+
+  void _notifyDirty() {
+    final dirty = _hasUnsavedEdits;
+    if (dirty == _lastReportedDirty) return;
+    _lastReportedDirty = dirty;
+    widget.onDirtyChanged?.call(dirty);
+  }
 
   void _recordBaseline(PortForwardConfig? cfg) {
     _baselineName = cfg?.name ?? '';
@@ -754,6 +825,7 @@ class _PortForwardEditorFormState extends State<_PortForwardEditorForm> {
     remoteHostController.text = _baselineRemoteHost;
     remotePortController.text = _baselineRemotePort;
     _selectedType = _baselineType;
+    _notifyDirty();
   }
 
   @override
@@ -766,6 +838,11 @@ class _PortForwardEditorFormState extends State<_PortForwardEditorForm> {
     remoteHostController = TextEditingController(text: _baselineRemoteHost);
     remotePortController = TextEditingController(text: _baselineRemotePort);
     _selectedType = _baselineType;
+    nameController.addListener(_notifyDirty);
+    localHostController.addListener(_notifyDirty);
+    localPortController.addListener(_notifyDirty);
+    remoteHostController.addListener(_notifyDirty);
+    remotePortController.addListener(_notifyDirty);
   }
 
   @override
@@ -780,6 +857,11 @@ class _PortForwardEditorFormState extends State<_PortForwardEditorForm> {
 
   @override
   void dispose() {
+    nameController.removeListener(_notifyDirty);
+    localHostController.removeListener(_notifyDirty);
+    localPortController.removeListener(_notifyDirty);
+    remoteHostController.removeListener(_notifyDirty);
+    remotePortController.removeListener(_notifyDirty);
     nameController.dispose();
     localHostController.dispose();
     localPortController.dispose();
@@ -988,6 +1070,7 @@ class _PortForwardEditorFormState extends State<_PortForwardEditorForm> {
         setState(() {
           _selectedType = selection.first;
         });
+        _notifyDirty();
       },
     );
   }

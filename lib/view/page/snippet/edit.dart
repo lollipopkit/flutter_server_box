@@ -133,9 +133,38 @@ class _SnippetEditPageState extends ConsumerState<SnippetEditPage> {
     super.didUpdateWidget(oldWidget);
     final oldSnippet = oldWidget.args?.snippet;
     final newSnippet = widget.args?.snippet;
-    if (oldSnippet != newSnippet &&
-        (oldSnippet?.id != newSnippet?.id || !_isDirty)) {
+    if (oldSnippet == newSnippet) return;
+    if (oldSnippet?.id != newSnippet?.id || !_isDirty) {
       _loadFromSnippet(newSnippet, fallbackScript: widget.args?.script);
+      return;
+    }
+    if (newSnippet != null) {
+      // Adopt synchronized fields the user has not locally modified.
+      if (_nameController.text == _initialName) {
+        _nameController.text = newSnippet.name;
+        _initialName = newSnippet.name;
+      }
+      if (_scriptController.text == _initialScript) {
+        _scriptController.text = newSnippet.script;
+        _initialScript = newSnippet.script;
+      }
+      final newNote = newSnippet.note ?? '';
+      if (_noteController.text == _initialNote) {
+        _noteController.text = newNote;
+        _initialNote = newNote;
+      }
+      final newTags = newSnippet.tags?.toSet() ?? <String>{};
+      if (setEquals(_tags.value, _initialTags)) {
+        _tags.value = newTags;
+        _initialTags = Set<String>.from(newTags);
+      }
+      final newAutoRun = newSnippet.autoRunOn == null
+          ? <String>[]
+          : [...newSnippet.autoRunOn!];
+      if (listEquals(_autoRunOn.value, _initialAutoRun)) {
+        _autoRunOn.value = newAutoRun;
+        _initialAutoRun = List<String>.from(newAutoRun);
+      }
     }
   }
 
@@ -307,18 +336,78 @@ class _SnippetEditPageState extends ConsumerState<SnippetEditPage> {
     );
   }
 
-  void _save() {
-    final snippet = _draft();
-    if (snippet == null) return;
+  Future<void> _save() async {
+    final draft = _draft();
+    if (draft == null) return;
     final oldSnippet = widget.args?.snippet;
     final notifier = ref.read(snippetProvider.notifier);
-    try {
-      if (oldSnippet != null) {
-        notifier.update(oldSnippet, snippet);
-      } else {
-        notifier.add(snippet);
+
+    Snippet toSave = draft;
+    Snippet? base = oldSnippet;
+    if (oldSnippet != null) {
+      final latest = ref
+          .read(snippetProvider)
+          .snippets
+          .firstWhereOrNull((s) => s.id == oldSnippet.id);
+      if (latest != null) {
+        base = latest;
+        final latestNote = latest.note ?? '';
+        final latestTags = latest.tags?.toSet() ?? <String>{};
+        final latestAutoRun = latest.autoRunOn ?? const <String>[];
+
+        final nameLocal = _nameController.text != _initialName;
+        final scriptLocal = _scriptController.text != _initialScript;
+        final noteLocal = _noteController.text != _initialNote;
+        final tagsLocal = !setEquals(_tags.value, _initialTags);
+        final autoRunLocal = !listEquals(_autoRunOn.value, _initialAutoRun);
+
+        final nameRemote = latest.name != _initialName;
+        final scriptRemote = latest.script != _initialScript;
+        final noteRemote = latestNote != _initialNote;
+        final tagsRemote = !setEquals(latestTags, _initialTags);
+        final autoRunRemote = !listEquals(latestAutoRun, _initialAutoRun);
+
+        final hasConflict =
+            (nameLocal && nameRemote && draft.name != latest.name) ||
+            (scriptLocal && scriptRemote && draft.script != latest.script) ||
+            (noteLocal && noteRemote && (draft.note ?? '') != latestNote) ||
+            (tagsLocal &&
+                tagsRemote &&
+                !setEquals(_tags.value, latestTags)) ||
+            (autoRunLocal &&
+                autoRunRemote &&
+                !listEquals(_autoRunOn.value, latestAutoRun));
+
+        if (hasConflict) {
+          final overwrite = await context.showSheet<bool>(
+            title: libL10n.attention,
+            child: Text(l10n.fileChangedOverwrite(latest.name)),
+            actions: Btnx.cancelOk,
+          );
+          if (overwrite != true || !mounted) return;
+        }
+
+        final mergedTags = tagsLocal ? _tags.value : latestTags;
+        final mergedAutoRun = autoRunLocal ? _autoRunOn.value : latestAutoRun;
+        final mergedNote = noteLocal ? _noteController.text : latestNote;
+        toSave = Snippet(
+          id: latest.id,
+          name: nameLocal ? draft.name : latest.name,
+          script: scriptLocal ? draft.script : latest.script,
+          note: mergedNote.isEmpty ? null : mergedNote,
+          tags: mergedTags.isEmpty ? null : mergedTags.toList(),
+          autoRunOn: mergedAutoRun.isEmpty ? null : List.of(mergedAutoRun),
+        );
       }
-      if (snippet.tags case final savedTags? when savedTags.isNotEmpty) {
+    }
+
+    try {
+      if (base != null) {
+        notifier.update(base, toSave);
+      } else {
+        notifier.add(toSave);
+      }
+      if (toSave.tags case final savedTags? when savedTags.isNotEmpty) {
         ref
             .read(tagRegistryProvider(TagScope.snippet).notifier)
             .ensureRegistered(savedTags);

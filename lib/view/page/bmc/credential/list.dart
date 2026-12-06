@@ -34,6 +34,24 @@ class _BmcCredentialsListPageState
   /// Selected account id in wide master-detail mode, [_newCred] when creating
   /// inline, or null to default to the first visible account.
   Object? _selected;
+  bool _editorDirty = false;
+  Object? _editorTarget;
+  GlobalKey _editorKey = GlobalKey();
+
+  GlobalKey _keyForEditor(Object target) {
+    if (_editorTarget != target) {
+      _editorTarget = target;
+      _editorKey = GlobalKey();
+    }
+    return _editorKey;
+  }
+
+  void _selectTarget(Object? target) {
+    setState(() {
+      _selected = target;
+      _editorDirty = false;
+    });
+  }
 
   @override
   void dispose() {
@@ -75,26 +93,80 @@ class _BmcCredentialsListPageState
         child: LayoutBuilder(
           builder: (context, cons) {
             final wide = cons.maxWidth >= 720;
-            if (!wide) {
-              return _buildNarrow(context, filtered, usageCount);
-            }
-            final detailCred = _selected == _newCred
+            final isCreating = _selected == _newCred;
+            final detailCred = isCreating
                 ? null
-                : needle.isEmpty
-                ? (activeCred ?? creds.firstOrNull)
-                : (filtered.firstWhereOrNull((c) => c.id == _selected) ??
-                      filtered.firstOrNull);
+                : (activeCred ??
+                      (needle.isEmpty
+                          ? creds.firstOrNull
+                          : filtered.firstOrNull));
+            final editor = _buildEditor(
+              isCreating: isCreating,
+              selectedCred: detailCred,
+            );
+            if (!wide) {
+              final narrow = _buildNarrow(context, filtered, usageCount);
+              if (editor == null || (!_editorDirty && !isCreating)) {
+                return narrow;
+              }
+              return Stack(
+                children: [
+                  narrow,
+                  Offstage(
+                    offstage: true,
+                    child: ExcludeFocus(
+                      child: SizedBox(width: 600, height: 600, child: editor),
+                    ),
+                  ),
+                ],
+              );
+            }
             return _buildWide(
               context,
               filtered: filtered,
               usageCount: usageCount,
               selectedCred: detailCred,
-              isCreating: _selected == _newCred,
+              isCreating: isCreating,
+              editor: editor,
             );
           },
         ),
       ),
     );
+  }
+
+  Widget? _buildEditor({
+    required bool isCreating,
+    required BmcCredential? selectedCred,
+  }) {
+    if (isCreating) {
+      return BmcCredentialEditPage(
+        key: _keyForEditor(_newCred),
+        args: BmcCredentialEditPageArgs(
+          embedded: true,
+          onDirtyChanged: (dirty) => _editorDirty = dirty,
+          onSaved: (saved) => _selectTarget(saved.id),
+        ),
+      );
+    }
+    if (selectedCred != null) {
+      return BmcCredentialEditPage(
+        key: _keyForEditor(selectedCred.id),
+        args: BmcCredentialEditPageArgs(
+          cred: selectedCred,
+          embedded: true,
+          onDirtyChanged: (dirty) {
+            _editorDirty = dirty;
+            if (dirty && _selected == null) {
+              setState(() => _selected = selectedCred.id);
+            }
+          },
+          onSaved: (saved) => _selectTarget(saved.id),
+          onDeleted: () => _selectTarget(null),
+        ),
+      );
+    }
+    return null;
   }
 
   bool _matches(BmcCredential cred, String needle) {
@@ -109,6 +181,7 @@ class _BmcCredentialsListPageState
     required Map<String, int> usageCount,
     required BmcCredential? selectedCred,
     required bool isCreating,
+    required Widget? editor,
   }) {
     final hairline = Hairline.color(context);
     return Row(
@@ -147,7 +220,7 @@ class _BmcCredentialsListPageState
                             outerPadding: const EdgeInsets.symmetric(
                               vertical: 1.5,
                             ),
-                            onTap: () => setState(() => _selected = cred.id),
+                            onTap: () => _selectTarget(cred.id),
                             title: cred.name,
                             subtitle: cred.user,
                             monoSubtitle: true,
@@ -167,25 +240,7 @@ class _BmcCredentialsListPageState
           color: hairline,
         ),
         Expanded(
-          child: isCreating
-              ? BmcCredentialEditPage(
-                  key: const ValueKey('new-bmc-cred'),
-                  args: BmcCredentialEditPageArgs(
-                    embedded: true,
-                    onSaved: (saved) => setState(() => _selected = saved.id),
-                  ),
-                )
-              : selectedCred != null
-              ? BmcCredentialEditPage(
-                  key: ValueKey('bmc-cred-${selectedCred.id}'),
-                  args: BmcCredentialEditPageArgs(
-                    cred: selectedCred,
-                    embedded: true,
-                    onSaved: (saved) => setState(() => _selected = saved.id),
-                    onDeleted: () => setState(() => _selected = null),
-                  ),
-                )
-              : _buildEmptyDetail(context, wide: true),
+          child: editor ?? _buildEmptyDetail(context, wide: true),
         ),
       ],
     );
@@ -340,7 +395,7 @@ class _BmcCredentialsListPageState
 
   void _onAdd({required bool wide}) {
     if (wide) {
-      setState(() => _selected = _newCred);
+      _selectTarget(_newCred);
     } else {
       unawaited(BmcCredentialEditPage.route.go(context));
     }

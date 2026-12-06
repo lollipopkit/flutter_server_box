@@ -242,19 +242,29 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
 
     final view = _paneView;
     return FilePaneHost(
-      open: (body) => setStateSafe(() => _paneView = body),
+      open: (body) {
+        FocusScope.of(context).unfocus();
+        setStateSafe(() => _paneView = body);
+      },
       close: () => setStateSafe(() => _paneView = null),
       child: Stack(
         children: [
-          IgnorePointer(
-            ignoring: view != null,
-            child: _buildWideWorkspace(context),
+          ExcludeFocus(
+            excluding: view != null,
+            child: IgnorePointer(
+              ignoring: view != null,
+              child: _buildWideWorkspace(context),
+            ),
           ),
           AnimatedSwitcher(
             duration: Durations.short4,
             child: view == null
                 ? const SizedBox.shrink(key: ValueKey('none'))
-                : Builder(key: const ValueKey('pane'), builder: view),
+                : FocusScope(
+                    key: const ValueKey('pane'),
+                    autofocus: true,
+                    child: Builder(builder: view),
+                  ),
           ),
         ],
       ),

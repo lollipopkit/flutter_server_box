@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -44,12 +45,11 @@ final class UptimerEditPage extends ConsumerStatefulWidget {
 
 const _kProbeMaxRedirects = 5;
 const _kProbeMaxBodyBytes = 64 * 1024;
-const _kProbeSensitiveHeaders = {
-  'authorization',
-  'cookie',
-  'proxy-authorization',
-  'x-api-key',
-};
+
+void _probeRegexWorker((SendPort, String, String) args) {
+  final (reply, pattern, text) = args;
+  reply.send(RegExp(pattern).hasMatch(text));
+}
 
 final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
   final _ctrls = UptimerEditControllers();
@@ -80,8 +80,12 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
   bool _probing = false;
   ({bool ok, String label})? _probeResult;
   int _probeGen = 0;
+  Timer? _probeDeadline;
+  Dio? _probeDio;
   CancelToken? _probeCancel;
   ConnectionTask<Socket>? _probeSocketTask;
+  Isolate? _probeRegexIsolate;
+  ReceivePort? _probeRegexPort;
 
   int? get _editingId => widget.args?.config?.id ?? widget.args?.card?.id;
   bool get _isEditing => _editingId != null;
@@ -226,12 +230,28 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
     }
   }
 
-  void _cancelProbe({bool updateState = true}) {
-    _probeGen++;
+  void _abortActiveProbeResources() {
+    _probeDeadline?.cancel();
+    _probeDeadline = null;
     _probeCancel?.cancel();
     _probeCancel = null;
-    _probeSocketTask?.cancel();
+    _probeDio?.close(force: true);
+    _probeDio = null;
+    final task = _probeSocketTask;
     _probeSocketTask = null;
+    if (task != null) {
+      task.cancel();
+      unawaited(task.socket.then((s) => s.destroy(), onError: (_) {}));
+    }
+    _probeRegexIsolate?.kill(priority: Isolate.immediate);
+    _probeRegexIsolate = null;
+    _probeRegexPort?.close();
+    _probeRegexPort = null;
+  }
+
+  void _cancelProbe({bool updateState = true}) {
+    _probeGen++;
+    _abortActiveProbeResources();
     if (updateState && mounted && (_probing || _probeResult != null)) {
       setState(() {
         _probing = false;
@@ -746,10 +766,27 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
       15000,
     );
     final timeout = Duration(milliseconds: timeoutMs);
+    final deadlineAt = DateTime.now().add(timeout);
+    var timedOut = false;
 
     setState(() {
       _probing = true;
       _probeResult = null;
+    });
+
+    _probeDeadline = Timer(timeout, () {
+      if (gen != _probeGen) return;
+      timedOut = true;
+      _abortActiveProbeResources();
+      if (mounted) {
+        setState(() {
+          _probing = false;
+          _probeResult = (
+            ok: false,
+            label: 'Timeout (${formatLatencyMs(timeoutMs)})',
+          );
+        });
+      }
     });
 
     final sw = Stopwatch()..start();
@@ -759,7 +796,7 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
         if (uri == null ||
             (uri.scheme != 'http' && uri.scheme != 'https') ||
             uri.host.isEmpty) {
-          if (mounted && gen == _probeGen) {
+          if (mounted && gen == _probeGen && !timedOut) {
             setState(() => _probeResult = (ok: false, label: libL10n.invalid));
           }
           return;
@@ -771,8 +808,11 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
         final rawForbiddenKeyword = _ctrls.forbiddenKeyword.text;
         final hasKeyword = rawKeyword.trim().isNotEmpty;
         final hasForbiddenKeyword = rawForbiddenKeyword.trim().isNotEmpty;
-        RegExp? keywordRegex;
-        RegExp? forbiddenKeywordRegex;
+        final keywordIsRegex =
+            hasKeyword && _keywordMode == UptimerKeywordMode.regex;
+        final forbiddenKeywordIsRegex =
+            hasForbiddenKeyword &&
+            _forbiddenKeywordMode == UptimerKeywordMode.regex;
         try {
           expectedRules = UptimerStatusRule.parseInput(
             _ctrls.expectedStatus.text,
@@ -780,40 +820,37 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
           forbiddenRules = UptimerStatusRule.parseInput(
             _ctrls.forbiddenStatus.text,
           );
-          if (hasKeyword && _keywordMode == UptimerKeywordMode.regex) {
-            keywordRegex = RegExp(rawKeyword);
-          }
-          if (hasForbiddenKeyword &&
-              _forbiddenKeywordMode == UptimerKeywordMode.regex) {
-            forbiddenKeywordRegex = RegExp(rawForbiddenKeyword);
-          }
+          if (keywordIsRegex) RegExp(rawKeyword);
+          if (forbiddenKeywordIsRegex) RegExp(rawForbiddenKeyword);
         } on FormatException catch (e) {
-          if (mounted && gen == _probeGen) {
+          if (mounted && gen == _probeGen && !timedOut) {
             setState(() => _probeResult = (ok: false, label: e.message));
           }
           return;
         }
 
         final res = await _runHttpProbe(
+          gen: gen,
           uri: uri,
           cancel: cancel,
-          timeout: timeout,
+          deadlineAt: deadlineAt,
+          isExpired: () => timedOut || gen != _probeGen,
           expectedRules: expectedRules,
           forbiddenRules: forbiddenRules,
           hasKeyword: hasKeyword,
           rawKeyword: rawKeyword,
-          keywordRegex: keywordRegex,
+          keywordIsRegex: keywordIsRegex,
           hasForbiddenKeyword: hasForbiddenKeyword,
           rawForbiddenKeyword: rawForbiddenKeyword,
-          forbiddenKeywordRegex: forbiddenKeywordRegex,
+          forbiddenKeywordIsRegex: forbiddenKeywordIsRegex,
           sw: sw,
-        ).timeout(timeout);
-        if (mounted && gen == _probeGen) {
+        );
+        if (mounted && gen == _probeGen && !timedOut) {
           setState(() => _probeResult = res);
         }
       } else if (_type == UptimerMonitorType.tcp) {
         if (!isValidUptimerTcpTarget(target)) {
-          if (mounted && gen == _probeGen) {
+          if (mounted && gen == _probeGen && !timedOut) {
             setState(() => _probeResult = (ok: false, label: libL10n.invalid));
           }
           return;
@@ -829,16 +866,17 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
           host = target.substring(0, colon);
           port = int.parse(target.substring(colon + 1));
         }
-        final task = await Socket.startConnect(host, port).timeout(timeout);
-        if (!mounted || gen != _probeGen) {
+        final task = await Socket.startConnect(host, port);
+        if (!mounted || gen != _probeGen || timedOut) {
           task.cancel();
+          unawaited(task.socket.then((s) => s.destroy(), onError: (_) {}));
           return;
         }
         _probeSocketTask = task;
-        final socket = await task.socket.timeout(timeout);
+        final socket = await task.socket;
         sw.stop();
         socket.destroy();
-        if (mounted && gen == _probeGen) {
+        if (mounted && gen == _probeGen && !timedOut) {
           setState(() {
             _probeResult = (
               ok: true,
@@ -848,7 +886,7 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
         }
       }
     } catch (e) {
-      if (mounted && gen == _probeGen && !cancel.isCancelled) {
+      if (mounted && gen == _probeGen && !timedOut && !cancel.isCancelled) {
         setState(
           () => _probeResult = (
             ok: false,
@@ -858,37 +896,48 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
       }
     } finally {
       if (gen == _probeGen) {
-        _probeCancel = null;
-        _probeSocketTask = null;
-        if (mounted) setState(() => _probing = false);
+        _abortActiveProbeResources();
+        if (mounted && !timedOut) setState(() => _probing = false);
       }
     }
   }
 
   Future<({bool ok, String label})> _runHttpProbe({
+    required int gen,
     required Uri uri,
     required CancelToken cancel,
-    required Duration timeout,
+    required DateTime deadlineAt,
+    required bool Function() isExpired,
     required List<UptimerStatusRule>? expectedRules,
     required List<UptimerStatusRule>? forbiddenRules,
     required bool hasKeyword,
     required String rawKeyword,
-    required RegExp? keywordRegex,
+    required bool keywordIsRegex,
     required bool hasForbiddenKeyword,
     required String rawForbiddenKeyword,
-    required RegExp? forbiddenKeywordRegex,
+    required bool forbiddenKeywordIsRegex,
     required Stopwatch sw,
   }) async {
+    Duration remaining() {
+      final left = deadlineAt.difference(DateTime.now());
+      if (left <= Duration.zero || isExpired()) {
+        throw TimeoutException('Probe timed out');
+      }
+      return left;
+    }
+
+    final initialRemaining = remaining();
     final dio = Dio(
       BaseOptions(
-        connectTimeout: timeout,
-        receiveTimeout: timeout,
-        sendTimeout: timeout,
+        connectTimeout: initialRemaining,
+        receiveTimeout: initialRemaining,
+        sendTimeout: initialRemaining,
         followRedirects: false,
         validateStatus: (_) => true,
         responseType: ResponseType.stream,
       ),
     );
+    _probeDio = dio;
     try {
       var currentUri = uri;
       var currentMethod = _unknown.httpMethod ?? _httpMethod.wire;
@@ -902,6 +951,11 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
           : null;
 
       for (var hop = 0; ; hop++) {
+        final hopTimeout = remaining();
+        dio.options
+          ..connectTimeout = hopTimeout
+          ..sendTimeout = hopTimeout
+          ..receiveTimeout = hopTimeout;
         final resp = await dio.requestUri<ResponseBody>(
           currentUri,
           cancelToken: cancel,
@@ -912,6 +966,8 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
             responseType: ResponseType.stream,
           ),
         );
+        if (isExpired()) throw TimeoutException('Probe timed out');
+
         final code = resp.statusCode ?? 0;
         final location = resp.headers.value(HttpHeaders.locationHeader);
         final isRedirect =
@@ -940,9 +996,12 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
           final downgrade =
               currentUri.scheme == 'https' && nextUri.scheme == 'http';
           if (crossOrigin || downgrade) {
-            currentHeaders.removeWhere(
-              (k, _) => _kProbeSensitiveHeaders.contains(k.toLowerCase()),
-            );
+            if (currentHeaders.isNotEmpty || currentData != null) {
+              return (
+                ok: false,
+                label: 'Cross-origin redirect blocked',
+              );
+            }
           }
           if (code == 303 ||
               ((code == 301 || code == 302) &&
@@ -959,14 +1018,15 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
         }
 
         final needBody = hasKeyword || hasForbiddenKeyword;
-        final String resolvedBody;
+        final ({String text, bool truncated}) bodyRead;
         if (needBody) {
-          resolvedBody = await _readBoundedBody(resp.data, _kProbeMaxBodyBytes);
+          bodyRead = await _readBoundedBody(resp.data, _kProbeMaxBodyBytes);
         } else {
           await _discardBody(resp.data);
-          resolvedBody = '';
+          bodyRead = (text: '', truncated: false);
         }
         sw.stop();
+        if (isExpired()) throw TimeoutException('Probe timed out');
 
         final latency = formatLatencyMs(sw.elapsedMilliseconds);
         final status = '$code ${resp.statusMessage ?? ''}'.trim();
@@ -980,26 +1040,73 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
             forbiddenRules.any((r) => code >= r.from && code <= r.to)) {
           return (ok: false, label: '$status (forbidden) · $latency');
         }
-        if (hasKeyword) {
-          final matched = keywordRegex != null
-              ? keywordRegex.hasMatch(resolvedBody)
-              : resolvedBody.contains(rawKeyword);
-          if (!matched) {
-            return (ok: false, label: '$status (keyword mismatch) · $latency');
-          }
-        }
         if (hasForbiddenKeyword) {
-          final matched = forbiddenKeywordRegex != null
-              ? forbiddenKeywordRegex.hasMatch(resolvedBody)
-              : resolvedBody.contains(rawForbiddenKeyword);
+          final matched = forbiddenKeywordIsRegex
+              ? await _evalRegexOffUi(
+                  rawForbiddenKeyword,
+                  bodyRead.text,
+                  gen: gen,
+                )
+              : bodyRead.text.contains(rawForbiddenKeyword);
           if (matched) {
             return (ok: false, label: '$status (forbidden keyword) · $latency');
           }
         }
+        if (hasKeyword) {
+          final matched = keywordIsRegex
+              ? await _evalRegexOffUi(rawKeyword, bodyRead.text, gen: gen)
+              : bodyRead.text.contains(rawKeyword);
+          if (!matched) {
+            return (
+              ok: false,
+              label: bodyRead.truncated
+                  ? '$status (truncated >64 KB, unverified) · $latency'
+                  : '$status (keyword mismatch) · $latency',
+            );
+          }
+        }
+        if (hasForbiddenKeyword && bodyRead.truncated) {
+          return (
+            ok: false,
+            label: '$status (truncated >64 KB, unverified) · $latency',
+          );
+        }
         return (ok: true, label: '$status · $latency');
       }
     } finally {
+      if (identical(_probeDio, dio)) _probeDio = null;
       dio.close(force: true);
+    }
+  }
+
+  Future<bool> _evalRegexOffUi(
+    String pattern,
+    String text, {
+    required int gen,
+  }) async {
+    final port = ReceivePort();
+    _probeRegexPort = port;
+    Isolate? isolate;
+    try {
+      isolate = await Isolate.spawn(
+        _probeRegexWorker,
+        (port.sendPort, pattern, text),
+        onError: port.sendPort,
+        onExit: port.sendPort,
+      );
+      if (gen != _probeGen) {
+        isolate.kill(priority: Isolate.immediate);
+        throw TimeoutException('Probe cancelled');
+      }
+      _probeRegexIsolate = isolate;
+      final result = await port.first;
+      if (result is bool) return result;
+      throw TimeoutException('Regex evaluation aborted');
+    } finally {
+      if (identical(_probeRegexIsolate, isolate)) _probeRegexIsolate = null;
+      isolate?.kill(priority: Isolate.immediate);
+      if (identical(_probeRegexPort, port)) _probeRegexPort = null;
+      port.close();
     }
   }
 
@@ -1009,28 +1116,45 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
     await sub.cancel();
   }
 
-  Future<String> _readBoundedBody(ResponseBody? body, int maxBytes) async {
-    if (body == null) return '';
+  Future<({String text, bool truncated})> _readBoundedBody(
+    ResponseBody? body,
+    int maxBytes,
+  ) async {
+    if (body == null) return (text: '', truncated: false);
     final builder = BytesBuilder(copy: false);
-    final done = Completer<String>();
+    final done = Completer<({String text, bool truncated})>();
     late final StreamSubscription<Uint8List> sub;
     sub = body.stream.listen(
       (chunk) {
+        if (done.isCompleted) return;
         final remaining = maxBytes - builder.length;
-        if (remaining <= 0) return;
+        if (remaining <= 0) {
+          if (chunk.isNotEmpty) {
+            done.complete((
+              text: utf8.decode(builder.takeBytes(), allowMalformed: true),
+              truncated: true,
+            ));
+            unawaited(sub.cancel());
+          }
+          return;
+        }
         if (chunk.length <= remaining) {
           builder.add(chunk);
         } else {
           builder.add(Uint8List.sublistView(chunk, 0, remaining));
-        }
-        if (builder.length >= maxBytes && !done.isCompleted) {
-          done.complete(utf8.decode(builder.takeBytes(), allowMalformed: true));
+          done.complete((
+            text: utf8.decode(builder.takeBytes(), allowMalformed: true),
+            truncated: true,
+          ));
           unawaited(sub.cancel());
         }
       },
       onDone: () {
         if (!done.isCompleted) {
-          done.complete(utf8.decode(builder.takeBytes(), allowMalformed: true));
+          done.complete((
+            text: utf8.decode(builder.takeBytes(), allowMalformed: true),
+            truncated: false,
+          ));
         }
       },
       onError: (Object e, StackTrace s) {

@@ -33,6 +33,106 @@ class CopyPlan {
   final int totalBytes;
 }
 
+/// Raised when a moved source changed while its bytes were being copied, so
+/// the worker keeps the source intact instead of deleting uncopied changes.
+class MoveConflictException implements Exception {
+  const MoveConflictException(this.path);
+
+  final String path;
+
+  @override
+  String toString() => 'Move conflict: source changed during transfer ($path)';
+}
+
+typedef SourceEntrySig = ({
+  FileKind kind,
+  int? size,
+  DateTime? modified,
+  int? mode,
+});
+
+/// Pre-copy metadata snapshot of a file or directory tree used to verify a
+/// moved source did not change before deleting it.
+class SourceTreeSnapshot {
+  const SourceTreeSnapshot({
+    required this.entries,
+    required this.dirChildren,
+  });
+
+  final Map<String, SourceEntrySig> entries;
+  final Map<String, Set<String>> dirChildren;
+}
+
+SourceEntrySig _sigOf(FileEntry entry) => (
+  kind: entry.kind,
+  size: entry.size,
+  modified: entry.modified,
+  mode: entry.mode,
+);
+
+/// Captures the metadata of [root] (and its subtree when [isDir] is true) so
+/// [assertSourceUnchanged] can detect concurrent modifications before deletion.
+Future<SourceTreeSnapshot> snapshotSourceTree(
+  FileBackend source,
+  String root, {
+  required bool isDir,
+}) async {
+  final entries = <String, SourceEntrySig>{};
+  final dirChildren = <String, Set<String>>{};
+  if (!isDir) {
+    final entry = await source.stat(root);
+    if (entry != null) entries[root] = _sigOf(entry);
+    return SourceTreeSnapshot(entries: entries, dirChildren: dirChildren);
+  }
+
+  Future<void> walk(String dir) async {
+    final children = await source.list(dir);
+    final names = <String>{};
+    for (final child in children) {
+      names.add(child.name);
+      final childPath = _join(dir, child.name);
+      entries[childPath] = _sigOf(child);
+      if (child.isDir) {
+        await walk(childPath);
+      }
+    }
+    dirChildren[dir] = names;
+  }
+
+  final rootEntry = await source.stat(root);
+  if (rootEntry != null) entries[root] = _sigOf(rootEntry);
+  await walk(root);
+  return SourceTreeSnapshot(entries: entries, dirChildren: dirChildren);
+}
+
+/// Re-reads [root] and throws [MoveConflictException] if any file's metadata
+/// or any directory's child set changed since [snapshot] was taken.
+Future<void> assertSourceUnchanged(
+  FileBackend source,
+  String root, {
+  required bool isDir,
+  required SourceTreeSnapshot snapshot,
+}) async {
+  final current = await snapshotSourceTree(source, root, isDir: isDir);
+  if (current.entries.length != snapshot.entries.length ||
+      current.dirChildren.length != snapshot.dirChildren.length) {
+    throw MoveConflictException(root);
+  }
+  for (final entry in snapshot.entries.entries) {
+    if (current.entries[entry.key] != entry.value) {
+      throw MoveConflictException(root);
+    }
+  }
+  for (final dir in snapshot.dirChildren.entries) {
+    final nowNames = current.dirChildren[dir.key];
+    if (nowNames == null ||
+        nowNames.length != dir.value.length ||
+        !nowNames.containsAll(dir.value)) {
+      throw MoveConflictException(root);
+    }
+  }
+}
+
 /// Walks [from] and says what copying it involves.
 ///
 /// A pass of its own rather than copying as it goes, so that progress has a

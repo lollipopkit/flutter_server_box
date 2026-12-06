@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/model/file/browse_path.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
@@ -97,11 +98,15 @@ bool _canSend(FileRef source, FileRef destination, {required bool isDir}) {
 }
 
 /// Whether [a] and [b] live on the same underlying filesystem (local device or
-/// the same server ID over the same transport).
+/// the same endpoint and credential snapshot over the same transport).
 bool sameFileSystem(FileRef a, FileRef b) => switch ((a, b)) {
   (LocalFileRef(), LocalFileRef()) => true,
-  (SshFileRef(spi: final x), SshFileRef(spi: final y)) => x.id == y.id,
-  (MonitorFileRef(spi: final x), MonitorFileRef(spi: final y)) => x.id == y.id,
+  (SshFileRef(spi: final x), SshFileRef(spi: final y)) => x == y,
+  (
+    MonitorFileRef(spi: final x, monitor: final mx),
+    MonitorFileRef(spi: final y, monitor: final my),
+  ) =>
+    x == y && mx == my,
   _ => false,
 };
 
@@ -150,6 +155,11 @@ Future<void> transferEntriesToDirectory(
 
     if (move && sameFileSystem(source, destination)) {
       try {
+        final existing = await sourceBackend.stat(destPath);
+        if (existing != null) {
+          Toast.error(l10n.nameAlreadyExistsFmt(entry.name));
+          continue;
+        }
         await sourceBackend.rename(entry.fullPath, destPath);
         renamedAny = true;
         continue;

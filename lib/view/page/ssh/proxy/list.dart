@@ -28,6 +28,24 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
   /// Selected proxy id in wide master-detail mode, [_newProxy] when creating
   /// inline, or null to default to the first visible proxy.
   Object? _selected;
+  bool _editorDirty = false;
+  Object? _editorTarget;
+  GlobalKey _editorKey = GlobalKey();
+
+  GlobalKey _keyForEditor(Object target) {
+    if (_editorTarget != target) {
+      _editorTarget = target;
+      _editorKey = GlobalKey();
+    }
+    return _editorKey;
+  }
+
+  void _selectTarget(Object? target) {
+    setState(() {
+      _selected = target;
+      _editorDirty = false;
+    });
+  }
 
   @override
   void dispose() {
@@ -69,26 +87,80 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
         child: LayoutBuilder(
           builder: (context, cons) {
             final wide = cons.maxWidth >= 720;
-            if (!wide) {
-              return _buildNarrow(context, filtered, usageCount);
-            }
-            final detailProxy = _selected == _newProxy
+            final isCreating = _selected == _newProxy;
+            final detailProxy = isCreating
                 ? null
-                : needle.isEmpty
-                ? (activeProxy ?? proxies.firstOrNull)
-                : (filtered.firstWhereOrNull((p) => p.id == _selected) ??
-                      filtered.firstOrNull);
+                : (activeProxy ??
+                      (needle.isEmpty
+                          ? proxies.firstOrNull
+                          : filtered.firstOrNull));
+            final editor = _buildEditor(
+              isCreating: isCreating,
+              selectedProxy: detailProxy,
+            );
+            if (!wide) {
+              final narrow = _buildNarrow(context, filtered, usageCount);
+              if (editor == null || (!_editorDirty && !isCreating)) {
+                return narrow;
+              }
+              return Stack(
+                children: [
+                  narrow,
+                  Offstage(
+                    offstage: true,
+                    child: ExcludeFocus(
+                      child: SizedBox(width: 600, height: 600, child: editor),
+                    ),
+                  ),
+                ],
+              );
+            }
             return _buildWide(
               context,
               filtered: filtered,
               usageCount: usageCount,
               selectedProxy: detailProxy,
-              isCreating: _selected == _newProxy,
+              isCreating: isCreating,
+              editor: editor,
             );
           },
         ),
       ),
     );
+  }
+
+  Widget? _buildEditor({
+    required bool isCreating,
+    required SshProxy? selectedProxy,
+  }) {
+    if (isCreating) {
+      return SshProxyEditPage(
+        key: _keyForEditor(_newProxy),
+        args: SshProxyEditPageArgs(
+          embedded: true,
+          onDirtyChanged: (dirty) => _editorDirty = dirty,
+          onSaved: (saved) => _selectTarget(saved.id),
+        ),
+      );
+    }
+    if (selectedProxy != null) {
+      return SshProxyEditPage(
+        key: _keyForEditor(selectedProxy.id),
+        args: SshProxyEditPageArgs(
+          proxy: selectedProxy,
+          embedded: true,
+          onDirtyChanged: (dirty) {
+            _editorDirty = dirty;
+            if (dirty && _selected == null) {
+              setState(() => _selected = selectedProxy.id);
+            }
+          },
+          onSaved: (saved) => _selectTarget(saved.id),
+          onDeleted: () => _selectTarget(null),
+        ),
+      );
+    }
+    return null;
   }
 
   bool _matches(SshProxy proxy, String needle) {
@@ -104,6 +176,7 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
     required Map<String, int> usageCount,
     required SshProxy? selectedProxy,
     required bool isCreating,
+    required Widget? editor,
   }) {
     final hairline = Hairline.color(context);
     final scheme = Theme.of(context).colorScheme;
@@ -143,7 +216,7 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
                             outerPadding: const EdgeInsets.symmetric(
                               vertical: 1.5,
                             ),
-                            onTap: () => setState(() => _selected = proxy.id),
+                            onTap: () => _selectTarget(proxy.id),
                             title: proxy.name,
                             inlineBadge: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -181,25 +254,7 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
           color: hairline,
         ),
         Expanded(
-          child: isCreating
-              ? SshProxyEditPage(
-                  key: const ValueKey('new-ssh-proxy'),
-                  args: SshProxyEditPageArgs(
-                    embedded: true,
-                    onSaved: (saved) => setState(() => _selected = saved.id),
-                  ),
-                )
-              : selectedProxy != null
-              ? SshProxyEditPage(
-                  key: ValueKey('ssh-proxy-${selectedProxy.id}'),
-                  args: SshProxyEditPageArgs(
-                    proxy: selectedProxy,
-                    embedded: true,
-                    onSaved: (saved) => setState(() => _selected = saved.id),
-                    onDeleted: () => setState(() => _selected = null),
-                  ),
-                )
-              : _buildEmptyDetail(context, wide: true),
+          child: editor ?? _buildEmptyDetail(context, wide: true),
         ),
       ],
     );
@@ -371,7 +426,7 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
 
   void _onAdd({required bool wide}) {
     if (wide) {
-      setState(() => _selected = _newProxy);
+      _selectTarget(_newProxy);
     } else {
       unawaited(SshProxyEditPage.route.go(context));
     }

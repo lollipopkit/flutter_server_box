@@ -33,6 +33,24 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
   /// Selected key id in wide master-detail mode, [_newKey] when importing
   /// inline, or null to default to the first visible key.
   Object? _selected;
+  bool _editorDirty = false;
+  Object? _editorTarget;
+  GlobalKey _editorKey = GlobalKey();
+
+  GlobalKey _keyForEditor(Object target) {
+    if (_editorTarget != target) {
+      _editorTarget = target;
+      _editorKey = GlobalKey();
+    }
+    return _editorKey;
+  }
+
+  void _selectTarget(Object? target) {
+    setState(() {
+      _selected = target;
+      _editorDirty = false;
+    });
+  }
 
   @override
   void dispose() {
@@ -75,27 +93,78 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
         child: LayoutBuilder(
           builder: (context, cons) {
             final wide = cons.maxWidth >= 720;
-            if (!wide) {
-              return _buildNarrow(context, filtered, usageCount);
-            }
-            final detailKey = _selected == _newKey
-                ? null
-                : needle.isEmpty
-                ? (activeKey ?? pkis.firstOrNull)
-                : (filtered.firstWhereOrNull((k) => k.id == _selected) ??
-                      filtered.firstOrNull);
             final isCreating = _selected == _newKey;
+            final detailKey = isCreating
+                ? null
+                : (activeKey ??
+                      (needle.isEmpty ? pkis.firstOrNull : filtered.firstOrNull));
+            final editor = _buildEditor(
+              isCreating: isCreating,
+              selectedKey: detailKey,
+            );
+            if (!wide) {
+              final narrow = _buildNarrow(context, filtered, usageCount);
+              if (editor == null || (!_editorDirty && !isCreating)) {
+                return narrow;
+              }
+              return Stack(
+                children: [
+                  narrow,
+                  Offstage(
+                    offstage: true,
+                    child: ExcludeFocus(
+                      child: SizedBox(width: 600, height: 600, child: editor),
+                    ),
+                  ),
+                ],
+              );
+            }
             return _buildWide(
               context,
               filtered: filtered,
               usageCount: usageCount,
               selectedKey: detailKey,
               isCreating: isCreating,
+              editor: editor,
             );
           },
         ),
       ),
     );
+  }
+
+  Widget? _buildEditor({
+    required bool isCreating,
+    required PrivateKeyInfo? selectedKey,
+  }) {
+    if (isCreating) {
+      return PrivateKeyEditPage(
+        key: _keyForEditor(_newKey),
+        args: PrivateKeyEditPageArgs(
+          embedded: true,
+          onDirtyChanged: (dirty) => _editorDirty = dirty,
+          onSaved: (saved) => _selectTarget(saved.id),
+        ),
+      );
+    }
+    if (selectedKey != null) {
+      return PrivateKeyEditPage(
+        key: _keyForEditor(selectedKey.id),
+        args: PrivateKeyEditPageArgs(
+          pki: selectedKey,
+          embedded: true,
+          onDirtyChanged: (dirty) {
+            _editorDirty = dirty;
+            if (dirty && _selected == null) {
+              setState(() => _selected = selectedKey.id);
+            }
+          },
+          onSaved: (saved) => _selectTarget(saved.id),
+          onDeleted: () => _selectTarget(null),
+        ),
+      );
+    }
+    return null;
   }
 
   bool _matches(PrivateKeyInfo item, String needle) {
@@ -121,6 +190,7 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
     required Map<String, int> usageCount,
     required PrivateKeyInfo? selectedKey,
     required bool isCreating,
+    required Widget? editor,
   }) {
     final hairline = Hairline.color(context);
     return Row(
@@ -170,25 +240,7 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
           color: hairline,
         ),
         Expanded(
-          child: isCreating
-              ? PrivateKeyEditPage(
-                  key: const ValueKey('new-private-key'),
-                  args: PrivateKeyEditPageArgs(
-                    embedded: true,
-                    onSaved: (saved) => setState(() => _selected = saved.id),
-                  ),
-                )
-              : selectedKey != null
-              ? PrivateKeyEditPage(
-                  key: ValueKey('private-key-${selectedKey.id}'),
-                  args: PrivateKeyEditPageArgs(
-                    pki: selectedKey,
-                    embedded: true,
-                    onSaved: (saved) => setState(() => _selected = saved.id),
-                    onDeleted: () => setState(() => _selected = null),
-                  ),
-                )
-              : _buildEmptyDetail(context, wide: true),
+          child: editor ?? _buildEmptyDetail(context, wide: true),
         ),
       ],
     );
@@ -305,7 +357,7 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
       selected: selected,
       useSidebarTheme: true,
       outerPadding: const EdgeInsets.symmetric(vertical: 1.5),
-      onTap: () => setState(() => _selected = item.id),
+      onTap: () => _selectTarget(item.id),
       title: item.name,
       inlineBadge: (alg != null && alg.isNotEmpty) || digest.isEncrypted
           ? Row(
@@ -462,13 +514,13 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
         .keys
         .firstWhereOrNull((k) => !beforeIds.contains(k.id));
     if (added != null) {
-      setState(() => _selected = added.id);
+      _selectTarget(added.id);
     }
   }
 
   void _openImport({required bool wide}) {
     if (wide) {
-      setState(() => _selected = _newKey);
+      _selectTarget(_newKey);
     } else {
       unawaited(PrivateKeyEditPage.route.go(context));
     }

@@ -514,11 +514,12 @@ Future<void> _download(
       cleanup: (file) => file.close(),
     );
     remoteFile = openedRemoteFile;
-    final size = (await withSftpOpTimeout(
+    final initialAttrs = await withSftpOpTimeout(
       'stat remote file',
       openedRemoteFile.stat(),
       _prepareTimeout(job),
-    )).size;
+    );
+    final size = initialAttrs.size;
     if (size == null) {
       throw FileSystemException('The server reported no size', from.path);
     }
@@ -625,6 +626,19 @@ Future<void> _download(
     if (job.move) {
       await openedRemoteFile.close();
       remoteFile = null;
+      final currentAttrs = await withSftpOpTimeout(
+        're-stat moved source',
+        openedSftp.stat(from.path),
+        _prepareTimeout(job),
+      );
+      final unchanged =
+          currentAttrs.isFile == initialAttrs.isFile &&
+          currentAttrs.size == initialAttrs.size &&
+          currentAttrs.modifyTime == initialAttrs.modifyTime &&
+          currentAttrs.mode == initialAttrs.mode;
+      if (!unchanged) {
+        throw MoveConflictException(from.path);
+      }
       await withSftpOpTimeout(
         'remove moved source',
         openedSftp.remove(from.path),
@@ -719,11 +733,12 @@ Future<void> _upload(
     mainSendPort.send(FileTransferStage.connected);
 
     final local = File(from.path);
-    if (!await local.exists()) {
+    final initialStat = await local.stat();
+    if (initialStat.type == FileSystemEntityType.notFound) {
       mainSendPort.send(Exception('local file not exists'));
       return;
     }
-    final localLen = await local.length();
+    final localLen = initialStat.size;
     mainSendPort.send(localLen);
     final localFile = local.openRead().cast<Uint8List>();
     final openedSftp = await withSftpSessionOpenTimeout(
@@ -826,6 +841,16 @@ Future<void> _upload(
     }
     staging = null;
     if (job.move) {
+      final currentStat = await File(from.path).stat();
+      final unchanged =
+          currentStat.type == initialStat.type &&
+          currentStat.size == initialStat.size &&
+          currentStat.modified == initialStat.modified &&
+          currentStat.changed == initialStat.changed &&
+          currentStat.mode == initialStat.mode;
+      if (!unchanged) {
+        throw MoveConflictException(from.path);
+      }
       await File(from.path).delete();
     }
 
@@ -877,6 +902,9 @@ Future<void> _copy(FileTransfer job, SendPort mainSendPort) async {
     final dest = await _openBackend(job, job.to, mainSendPort, closing);
     mainSendPort.send(FileTransferStage.connected);
 
+    final moveSnapshot = job.move
+        ? await snapshotSourceTree(source, job.from.path, isDir: job.isDir)
+        : null;
     final plan = await planCopy(
       source,
       job.from.path,
@@ -921,6 +949,14 @@ Future<void> _copy(FileTransfer job, SendPort mainSendPort) async {
       },
     );
     if (job.move) {
+      if (moveSnapshot != null) {
+        await assertSourceUnchanged(
+          source,
+          job.from.path,
+          isDir: job.isDir,
+          snapshot: moveSnapshot,
+        );
+      }
       await source.remove(job.from.path, recursive: job.isDir);
     }
 

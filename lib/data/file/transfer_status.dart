@@ -181,6 +181,9 @@ class FileTransferStatus {
     try {
       onNotify(FileTransferStage.preparing);
       final watch = Stopwatch()..start();
+      final moveSnapshot = job.move
+          ? await snapshotSourceTree(source, job.from.path, isDir: job.isDir)
+          : null;
       final plan = await planCopy(
         source,
         job.from.path,
@@ -212,6 +215,14 @@ class FileTransferStatus {
         ),
       );
       if (job.move) {
+        if (moveSnapshot != null) {
+          await assertSourceUnchanged(
+            source,
+            job.from.path,
+            isDir: job.isDir,
+            snapshot: moveSnapshot,
+          );
+        }
         await source.remove(job.from.path, recursive: job.isDir);
       }
 

@@ -18,12 +18,14 @@ final class BmcCredentialEditPageArgs {
   final bool embedded;
   final ValueChanged<BmcCredential>? onSaved;
   final VoidCallback? onDeleted;
+  final ValueChanged<bool>? onDirtyChanged;
 
   const BmcCredentialEditPageArgs({
     this.cred,
     this.embedded = false,
     this.onSaved,
     this.onDeleted,
+    this.onDirtyChanged,
   });
 }
 
@@ -59,6 +61,7 @@ class _BmcCredentialEditPageState extends ConsumerState<BmcCredentialEditPage> {
   String _baselineUser = '';
   String _baselinePwd = '';
   int _pwdRevision = 0;
+  bool _lastReportedDirty = false;
 
   BmcCredential? get cred => widget.args?.cred;
   bool get _embedded => widget.args?.embedded ?? false;
@@ -68,6 +71,13 @@ class _BmcCredentialEditPageState extends ConsumerState<BmcCredentialEditPage> {
       _userCtrl.text != _baselineUser ||
       _pwdCtrl.text != _baselinePwd;
 
+  void _notifyDirty() {
+    final dirty = _hasUnsavedEdits;
+    if (dirty == _lastReportedDirty) return;
+    _lastReportedDirty = dirty;
+    widget.args?.onDirtyChanged?.call(dirty);
+  }
+
   void _syncFromCred(BmcCredential? existing) {
     _baselineName = existing?.name ?? '';
     _baselineUser = existing?.user ?? '';
@@ -76,6 +86,7 @@ class _BmcCredentialEditPageState extends ConsumerState<BmcCredentialEditPage> {
     _userCtrl.text = _baselineUser;
     _pwdCtrl.text = _baselinePwd;
     _pwdRevision++;
+    _notifyDirty();
   }
 
   void _applySaved(BmcCredential saved) =>
@@ -86,6 +97,9 @@ class _BmcCredentialEditPageState extends ConsumerState<BmcCredentialEditPage> {
     super.initState();
     final existing = cred;
     if (existing != null) _syncFromCred(existing);
+    _nameCtrl.addListener(_notifyDirty);
+    _userCtrl.addListener(_notifyDirty);
+    _pwdCtrl.addListener(_notifyDirty);
   }
 
   @override
@@ -102,6 +116,9 @@ class _BmcCredentialEditPageState extends ConsumerState<BmcCredentialEditPage> {
 
   @override
   void dispose() {
+    _nameCtrl.removeListener(_notifyDirty);
+    _userCtrl.removeListener(_notifyDirty);
+    _pwdCtrl.removeListener(_notifyDirty);
     _nameCtrl.dispose();
     _userCtrl.dispose();
     _pwdCtrl.dispose();

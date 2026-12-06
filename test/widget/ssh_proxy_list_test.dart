@@ -116,11 +116,20 @@ void main() {
       expect(editPage.args?.proxy?.id, 'p2');
       expect(editPage.args?.embedded, isTrue);
 
-      // Search miss clears right editor instead of falling back to unrelated proxy.
+      // Search miss keeps an explicitly selected editor mounted so unsaved
+      // drafts are never discarded by filtering the rail.
       await tester.enterText(find.byType(TextField).first, 'not-found');
       await tester.pump();
       expect(find.byIcon(Icons.search_off), findsOneWidget);
-      expect(find.byType(SshProxyEditPage), findsNothing);
+      expect(find.byType(SshProxyEditPage), findsOneWidget);
+      expect(
+        tester
+            .widget<SshProxyEditPage>(find.byType(SshProxyEditPage))
+            .args
+            ?.proxy
+            ?.id,
+        'p2',
+      );
     },
   );
 

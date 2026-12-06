@@ -18,12 +18,14 @@ final class SshProxyEditPageArgs {
   final bool embedded;
   final ValueChanged<SshProxy>? onSaved;
   final VoidCallback? onDeleted;
+  final ValueChanged<bool>? onDirtyChanged;
 
   const SshProxyEditPageArgs({
     this.proxy,
     this.embedded = false,
     this.onSaved,
     this.onDeleted,
+    this.onDirtyChanged,
   });
 }
 
@@ -64,6 +66,7 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
   String _baselineUser = '';
   String _baselinePwd = '';
   int _pwdRevision = 0;
+  bool _lastReportedDirty = false;
 
   late final _notifier = ref.read(sshProxyProvider.notifier);
 
@@ -77,6 +80,13 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
       _portCtrl.text != _baselinePort ||
       _userCtrl.text != _baselineUser ||
       _pwdCtrl.text != _baselinePwd;
+
+  void _notifyDirty() {
+    final dirty = _hasUnsavedEdits;
+    if (dirty == _lastReportedDirty) return;
+    _lastReportedDirty = dirty;
+    widget.args?.onDirtyChanged?.call(dirty);
+  }
 
   void _syncFromProxy(SshProxy? existing) {
     _baselineName = existing?.name ?? '';
@@ -100,6 +110,7 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
       _userFromOrigin = false;
       _pwdEndpoint = null;
       _pwdFromOrigin = false;
+      _notifyDirty();
       return;
     }
     final endpoint = (
@@ -121,6 +132,7 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
       _pwdEndpoint = null;
       _pwdFromOrigin = false;
     }
+    _notifyDirty();
   }
 
   void _applySaved(SshProxy saved) => setState(() => _syncFromProxy(saved));
@@ -132,9 +144,15 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
     final existing = proxy;
     if (existing == null) {
       _portCtrl.text = _baselinePort;
-      return;
+    } else {
+      _syncFromProxy(existing);
     }
-    _syncFromProxy(existing);
+    _nameCtrl.addListener(_notifyDirty);
+    _hostCtrl.addListener(_notifyDirty);
+    _portCtrl.addListener(_notifyDirty);
+    _userCtrl.addListener(_notifyDirty);
+    _pwdCtrl.addListener(_notifyDirty);
+    _type.addListener(_notifyDirty);
   }
 
   @override
@@ -151,6 +169,12 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
 
   @override
   void dispose() {
+    _nameCtrl.removeListener(_notifyDirty);
+    _hostCtrl.removeListener(_notifyDirty);
+    _portCtrl.removeListener(_notifyDirty);
+    _userCtrl.removeListener(_notifyDirty);
+    _pwdCtrl.removeListener(_notifyDirty);
+    _type.removeListener(_notifyDirty);
     _hostFocus.removeListener(_onHostFocusChange);
     _nameCtrl.dispose();
     _hostCtrl.dispose();

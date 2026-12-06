@@ -66,12 +66,14 @@ final class PrivateKeyEditPageArgs {
   final bool embedded;
   final ValueChanged<PrivateKeyInfo>? onSaved;
   final VoidCallback? onDeleted;
+  final ValueChanged<bool>? onDirtyChanged;
 
   const PrivateKeyEditPageArgs({
     this.pki,
     this.embedded = false,
     this.onSaved,
     this.onDeleted,
+    this.onDirtyChanged,
   });
 }
 
@@ -122,21 +124,37 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
   String _baselineName = '';
   String _baselineKey = '';
   String _baselineComment = '';
+  int _keyAuthGen = 0;
+  int _pwdAuthGen = 0;
+  bool _lastReportedDirty = false;
 
   bool get _hasUnsavedEdits =>
       _nameController.text != _baselineName ||
       _keyController.text != _baselineKey ||
       _commentController.text != _baselineComment;
 
+  void _notifyDirty() {
+    final dirty = _hasUnsavedEdits;
+    if (dirty == _lastReportedDirty) return;
+    _lastReportedDirty = dirty;
+    widget.args?.onDirtyChanged?.call(dirty);
+  }
+
   void _syncFromPki(PrivateKeyInfo pki) {
+    final keyBytesChanged = _baselineKey.isNotEmpty && pki.key != _baselineKey;
     _baselineName = pki.name;
     _baselineKey = pki.key;
     _baselineComment = pki.comment ?? describeSshKey(pki.key).comment ?? '';
     _nameController.text = _baselineName;
     _keyController.text = _baselineKey;
     _commentController.text = _baselineComment;
+    if (keyBytesChanged) {
+      _keyAuthGen++;
+      _keyShown.value = false;
+    }
     final kept = KeyPassphrases.read(pki.key);
     _kept = kept;
+    _pwdAuthGen++;
     if (kept != null) {
       _pwdController.text = kept;
       _pwdShown.value = false;
@@ -144,6 +162,7 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
       _pwdController.clear();
       _pwdShown.value = true;
     }
+    _notifyDirty();
   }
 
   void _onKeyTextChanged() {
@@ -156,6 +175,9 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
 
   @override
   void dispose() {
+    _nameController.removeListener(_notifyDirty);
+    _keyController.removeListener(_notifyDirty);
+    _commentController.removeListener(_notifyDirty);
     _keyController.removeListener(_onKeyTextChanged);
     super.dispose();
     _nameController.dispose();
@@ -190,6 +212,9 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
         }
       });
     }
+    _nameController.addListener(_notifyDirty);
+    _keyController.addListener(_notifyDirty);
+    _commentController.addListener(_notifyDirty);
   }
 
   @override
@@ -197,7 +222,9 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
     super.didUpdateWidget(oldWidget);
     final next = widget.args?.pki;
     final prev = oldWidget.args?.pki;
-    if (next != null && next != prev && !_hasUnsavedEdits) {
+    if (next != null && next.id != prev?.id) {
+      _syncFromPki(next);
+    } else if (next != null && next != prev && !_hasUnsavedEdits) {
       _syncFromPki(next);
     }
   }
@@ -723,14 +750,22 @@ final class _KeyMetaPill extends StatelessWidget {
 
 extension _Actions on _PrivateKeyEditPageState {
   Future<void> _onTapShowKey() async {
+    final gen = _keyAuthGen;
+    final expectedKey = _keyController.text;
     if (!await AppAuth.confirm()) return;
-    if (!mounted) return;
+    if (!mounted || gen != _keyAuthGen || _keyController.text != expectedKey) {
+      return;
+    }
     _keyShown.value = true;
   }
 
   Future<void> _onTapShowPwd() async {
+    final gen = _pwdAuthGen;
+    final expectedPwd = _pwdController.text;
     if (!await AppAuth.confirm()) return;
-    if (!mounted) return;
+    if (!mounted || gen != _pwdAuthGen || _pwdController.text != expectedPwd) {
+      return;
+    }
     _pwdShown.value = true;
   }
 
