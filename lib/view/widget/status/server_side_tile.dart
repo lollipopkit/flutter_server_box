@@ -294,9 +294,11 @@ class StatusSideTile extends StatelessWidget {
         ? onMenu
         : (onLongPress == null ? null : asSecondary(onLongPress!));
 
-    final effectiveLeadingWidth =
-        leadingWidth ??
-        (Stores.setting.showDistMark.fetch() ? kSideMarkSize : 10.0);
+    final hasLeading = leading != null || dotColor != null;
+    final effectiveLeadingWidth = hasLeading
+        ? (leadingWidth ??
+              (Stores.setting.showDistMark.fetch() ? kSideMarkSize : 10.0))
+        : 0.0;
 
     final titleStyle = useSidebarTheme
         ? UIs.text13.copyWith(
@@ -359,7 +361,6 @@ class StatusSideTile extends StatelessWidget {
             )
           : titleWidget;
 
-      final hasLeading = leading != null || dotColor != null;
       final rowContent = Padding(
         padding: contentPadding,
         child: Row(
@@ -653,6 +654,67 @@ final class SideHoverButton extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// Compact inline or trailing pill badge for [StatusSideTile] rows.
+final class SidePillBadge extends StatelessWidget {
+  const SidePillBadge({
+    super.key,
+    required this.label,
+    this.primary = false,
+    this.onSelectedRow = false,
+    this.backgroundColor,
+    this.foregroundColor,
+    this.mono = false,
+    this.maxWidth = 96,
+  });
+
+  final String label;
+  final bool primary;
+  final bool onSelectedRow;
+  final Color? backgroundColor;
+  final Color? foregroundColor;
+  final bool mono;
+  final double? maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final bg =
+        backgroundColor ??
+        (primary
+            ? scheme.primaryContainer
+            : onSelectedRow
+            ? scheme.surface
+            : scheme.surfaceContainerHigh);
+    final fg =
+        foregroundColor ??
+        (primary ? scheme.onPrimaryContainer : scheme.onSurfaceVariant);
+    final text = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      softWrap: false,
+      style: TextStyle(
+        fontFamily: mono ? 'monospace' : null,
+        fontSize: 10,
+        fontWeight: FontWeight.w600,
+        color: fg,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+    return Container(
+      constraints: maxWidth == null
+          ? null
+          : BoxConstraints(maxWidth: maxWidth!),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: text,
     );
   }
 }

@@ -3,15 +3,28 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/utils/app_auth.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/ssh_proxy.dart';
 import 'package:server_box/data/store/entity_store.dart';
+import 'package:server_box/view/page/server/edit/edit.dart';
+import 'package:server_box/view/widget/group_title.dart';
+import 'package:server_box/view/widget/status/server_side_tile.dart';
 
 final class SshProxyEditPageArgs {
   /// The proxy being edited, or null to create one.
   final SshProxy? proxy;
+  final bool embedded;
+  final ValueChanged<SshProxy>? onSaved;
+  final VoidCallback? onDeleted;
 
-  const SshProxyEditPageArgs({this.proxy});
+  const SshProxyEditPageArgs({
+    this.proxy,
+    this.embedded = false,
+    this.onSaved,
+    this.onDeleted,
+  });
 }
 
 /// Creates or edits one reusable SOCKS5 / HTTP CONNECT proxy.
@@ -23,7 +36,7 @@ class SshProxyEditPage extends ConsumerStatefulWidget {
   @override
   ConsumerState<SshProxyEditPage> createState() => _SshProxyEditPageState();
 
-  static const route = AppRoute(
+  static const route = AppRoute<SshProxy?, SshProxyEditPageArgs>(
     page: SshProxyEditPage.new,
     path: '/ssh_proxy/edit',
   );
@@ -44,26 +57,51 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
   var _userFromOrigin = false;
   var _pwdFromOrigin = false;
 
+  String _baselineName = '';
+  SshProxyType _baselineType = SshProxyType.socks5;
+  String _baselineHost = '';
+  String _baselinePort = '${SshProxyType.socks5.defaultPort}';
+  String _baselineUser = '';
+  String _baselinePwd = '';
+  int _pwdRevision = 0;
+
   late final _notifier = ref.read(sshProxyProvider.notifier);
 
   SshProxy? get proxy => widget.args?.proxy;
+  bool get _embedded => widget.args?.embedded ?? false;
 
-  @override
-  void initState() {
-    super.initState();
-    _hostFocus.addListener(_onHostFocusChange);
-    final existing = proxy;
+  bool get _hasUnsavedEdits =>
+      _nameCtrl.text != _baselineName ||
+      _type.value != _baselineType ||
+      _hostCtrl.text != _baselineHost ||
+      _portCtrl.text != _baselinePort ||
+      _userCtrl.text != _baselineUser ||
+      _pwdCtrl.text != _baselinePwd;
+
+  void _syncFromProxy(SshProxy? existing) {
+    _baselineName = existing?.name ?? '';
+    _baselineType = existing?.type ?? SshProxyType.socks5;
+    _baselineHost = existing?.host ?? '';
+    _baselinePort = '${existing?.port ?? SshProxyType.socks5.defaultPort}';
+    _baselineUser = existing?.user ?? '';
+    _baselinePwd = existing?.pwd ?? '';
+
+    _nameCtrl.text = _baselineName;
+    _type.value = _baselineType;
+    _hostCtrl.text = _baselineHost;
+    _lastHostLen = _baselineHost.length;
+    _portCtrl.text = _baselinePort;
+    _userCtrl.text = _baselineUser;
+    _pwdCtrl.text = _baselinePwd;
+    _pwdRevision++;
+
     if (existing == null) {
-      _portCtrl.text = '${SshProxyType.socks5.defaultPort}';
+      _userEndpoint = null;
+      _userFromOrigin = false;
+      _pwdEndpoint = null;
+      _pwdFromOrigin = false;
       return;
     }
-    _nameCtrl.text = existing.name;
-    _type.value = existing.type;
-    _hostCtrl.text = existing.host;
-    _lastHostLen = existing.host.length;
-    _portCtrl.text = '${existing.port}';
-    _userCtrl.text = existing.user ?? '';
-    _pwdCtrl.text = existing.pwd ?? '';
     final endpoint = (
       existing.type,
       SshProxy.stripBrackets(existing.host).toLowerCase(),
@@ -72,10 +110,42 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
     if (existing.user?.isNotEmpty ?? false) {
       _userEndpoint = endpoint;
       _userFromOrigin = true;
+    } else {
+      _userEndpoint = null;
+      _userFromOrigin = false;
     }
     if (existing.pwd?.isNotEmpty ?? false) {
       _pwdEndpoint = endpoint;
       _pwdFromOrigin = true;
+    } else {
+      _pwdEndpoint = null;
+      _pwdFromOrigin = false;
+    }
+  }
+
+  void _applySaved(SshProxy saved) => setState(() => _syncFromProxy(saved));
+
+  @override
+  void initState() {
+    super.initState();
+    _hostFocus.addListener(_onHostFocusChange);
+    final existing = proxy;
+    if (existing == null) {
+      _portCtrl.text = _baselinePort;
+      return;
+    }
+    _syncFromProxy(existing);
+  }
+
+  @override
+  void didUpdateWidget(covariant SshProxyEditPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.args?.proxy;
+    final prev = oldWidget.args?.proxy;
+    if (next?.id != prev?.id) {
+      _syncFromProxy(next);
+    } else if (next != null && next != prev && !_hasUnsavedEdits) {
+      _syncFromProxy(next);
     }
   }
 
@@ -95,98 +165,270 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
   @override
   Widget build(BuildContext context) {
     final existing = proxy;
-    final shared = existing == null ? 0 : _notifier.serversUsing(existing.id);
+    final serversState = ref.watch(serversProvider);
+    final orderedServers = serversState.serverOrder.isEmpty
+        ? serversState.servers.values
+        : [
+            for (final id in serversState.serverOrder)
+              ?serversState.servers[id],
+            for (final entry in serversState.servers.entries)
+              if (!serversState.serverOrder.contains(entry.key)) entry.value,
+          ];
+    final linkedServers = existing == null
+        ? const <Spi>[]
+        : [
+            for (final spi in orderedServers)
+              if (spi.ssh?.proxyId == existing.id) spi,
+          ];
+    final shared = linkedServers.length;
+
+    final body = GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: SafeArea(
+        top: !_embedded,
+        child: SingleChildScrollView(
+          padding: _embedded
+              ? const EdgeInsets.fromLTRB(20, 14, 20, 32)
+              : const EdgeInsets.fromLTRB(17, 10, 17, 32),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (shared > 1) ...[
+                    ListTile(
+                      leading: const Icon(Icons.groups_outlined),
+                      title: Text(l10n.bmcAccountShared(shared)),
+                      subtitle: Text(
+                        l10n.sshProxySharedTip,
+                        style: UIs.textGrey,
+                      ),
+                    ).cardx,
+                    const SizedBox(height: 6),
+                  ],
+                  Input(
+                    controller: _nameCtrl,
+                    label: libL10n.name,
+                    icon: Icons.label_outline,
+                    hint: 'office-socks5',
+                    suggestion: false,
+                    autoFocus: existing == null && !_embedded,
+                  ),
+                  _type.listenVal(
+                    (val) => ListTile(
+                      leading: const Icon(Icons.alt_route),
+                      title: Text(l10n.uptimerType),
+                      trailing: ContextMenuButton(
+                        actions: () => [
+                          for (final item in SshProxyType.values)
+                            ContextMenuAction(
+                              text: item.label,
+                              checked: item == val,
+                              onTap: () => _onTypeChanged(item),
+                            ),
+                        ],
+                        child: ContextMenuButton.value(Text(val.label)),
+                      ),
+                    ).cardx,
+                  ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 5,
+                        child: Input(
+                          controller: _hostCtrl,
+                          node: _hostFocus,
+                          label: libL10n.host,
+                          icon: Icons.dns_outlined,
+                          hint: '127.0.0.1 / socks5://user:pass@host:1080',
+                          type: TextInputType.url,
+                          suggestion: false,
+                          onChanged: _onHostChanged,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        flex: 3,
+                        child: Input(
+                          controller: _portCtrl,
+                          label: libL10n.port,
+                          hint: '1080',
+                          type: TextInputType.number,
+                          suggestion: false,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Input(
+                    controller: _userCtrl,
+                    label: libL10n.user,
+                    icon: Icons.person_outline,
+                    suggestion: false,
+                    onChanged: (_) => _onUserChanged(),
+                  ),
+                  Input(
+                    key: ValueKey('proxy-pwd-$_pwdRevision'),
+                    controller: _pwdCtrl,
+                    label: libL10n.pwd,
+                    icon: Icons.password,
+                    obscureText: true,
+                    onReveal: (proxy?.pwd?.isNotEmpty ?? false)
+                        ? AppAuth.confirm
+                        : null,
+                    suggestion: false,
+                    onChanged: (_) => _onPwdChanged(),
+                    onSubmitted: (_) => _onSave(),
+                  ),
+                  if (existing != null) ...[
+                    const SizedBox(height: 8),
+                    GroupTitle('${libL10n.server} (${linkedServers.length})'),
+                    _buildLinkedServers(context, linkedServers),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (_embedded) {
+      return Scaffold(
+        body: Column(
+          children: [
+            _buildEmbeddedHeader(context, existing, shared),
+            Expanded(child: body),
+          ],
+        ),
+      );
+    }
 
     return Scaffold(
       appBar: CustomAppBar(
-        title: Text(existing == null ? libL10n.add : l10n.sshProxy),
-        actions: [
-          if (existing != null)
-            IconButton(
-              tooltip: libL10n.delete,
-              onPressed: () => _onDelete(existing, shared),
-              icon: const Icon(Icons.delete),
-            ),
-        ],
+        title: Text(existing == null ? libL10n.add : existing.name),
+        actions: _buildHeaderActions(existing, shared),
       ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 17),
-          children: [
-            if (shared > 1)
-              ListTile(
-                leading: const Icon(Icons.groups_outlined),
-                title: Text(l10n.bmcAccountShared(shared)),
-                subtitle: Text(l10n.sshProxySharedTip, style: UIs.textGrey),
-              ).cardx,
-            Input(
-              controller: _nameCtrl,
-              label: libL10n.name,
-              icon: Icons.label_outline,
-              hint: 'office-socks5',
-              suggestion: false,
-              autoFocus: existing == null,
-            ),
-            _type.listenVal(
-              (val) => ListTile(
-                leading: const Icon(Icons.alt_route),
-                title: Text(l10n.uptimerType),
-                trailing: ContextMenuButton(
-                  actions: () => [
-                    for (final item in SshProxyType.values)
-                      ContextMenuAction(
-                        text: item.label,
-                        checked: item == val,
-                        onTap: () => _onTypeChanged(item),
-                      ),
-                  ],
-                  child: ContextMenuButton.value(Text(val.label)),
+      body: body,
+    );
+  }
+
+  Widget _buildEmbeddedHeader(
+    BuildContext context,
+    SshProxy? existing,
+    int shared,
+  ) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: CustomAppBar.appBarHeight,
+          ),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(18, 4, 8, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: existing == null
+                      ? Text(
+                          '${libL10n.add} ${l10n.sshProxy}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        )
+                      : Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                existing.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            SidePillBadge(
+                              label: existing.type.label,
+                              mono: true,
+                            ),
+                          ],
+                        ),
                 ),
-              ).cardx,
+                ..._buildHeaderActions(existing, shared),
+              ],
             ),
-            Input(
-              controller: _hostCtrl,
-              node: _hostFocus,
-              label: libL10n.host,
-              icon: Icons.dns_outlined,
-              hint: '127.0.0.1 / socks5://user:pass@host:1080',
-              type: TextInputType.url,
-              suggestion: false,
-              onChanged: _onHostChanged,
-            ),
-            Input(
-              controller: _portCtrl,
-              label: libL10n.port,
-              icon: Icons.numbers,
-              hint: '1080',
-              type: TextInputType.number,
-              suggestion: false,
-            ),
-            Input(
-              controller: _userCtrl,
-              label: libL10n.user,
-              icon: Icons.person_outline,
-              suggestion: false,
-              onChanged: (_) => _onUserChanged(),
-            ),
-            Input(
-              controller: _pwdCtrl,
-              label: libL10n.pwd,
-              icon: Icons.password,
-              obscureText: true,
-              onReveal: (proxy?.pwd?.isNotEmpty ?? false)
-                  ? AppAuth.confirm
-                  : null,
-              suggestion: false,
-              onChanged: (_) => _onPwdChanged(),
-              onSubmitted: (_) => _onSave(),
-            ),
-            const SizedBox(height: 17),
-            Btn.tile(
-              text: libL10n.save,
-              icon: const Icon(Icons.save),
-              onTap: _onSave,
-            ),
+          ),
+        ),
+        Divider(
+          height: Hairline.thickness,
+          thickness: Hairline.thickness,
+          color: Hairline.color(context),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _buildHeaderActions(SshProxy? existing, int shared) {
+    return [
+      if (existing != null)
+        Btn.icon(
+          text: libL10n.delete,
+          onTap: () => _onDelete(existing, shared),
+          icon: const Icon(Icons.delete_outline, size: 18),
+        ),
+      Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(4, 0, 8, 0),
+        child: FilledButton(
+          onPressed: _onSave,
+          style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 17),
+            visualDensity: VisualDensity.compact,
+          ),
+          child: Text(libL10n.save),
+        ),
+      ),
+    ];
+  }
+
+  Widget _buildLinkedServers(BuildContext context, List<Spi> servers) {
+    if (servers.isEmpty) {
+      return CardX(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Text(libL10n.none, style: UIs.text12Grey),
+        ),
+      );
+    }
+    return CardX(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final spi in servers)
+              ActionChip(
+                avatar: const Icon(Icons.dns_outlined, size: 15),
+                label: Text(
+                  spi.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => ServerEditPage.route.go(
+                  context,
+                  args: ServerEditArgs(spi),
+                ),
+              ),
           ],
         ),
       ),
@@ -359,11 +601,18 @@ extension on _SshProxyEditPageState {
     } on DuplicateNameException catch (e) {
       Toast.error(l10n.nameAlreadyExistsFmt(e.name));
       return;
-    } catch (e) {
-      Toast.error(libL10n.fail, body: '$e');
+    } catch (e, s) {
+      Loggers.app.warning('SshProxy save failed', e, s);
+      Toast.error(libL10n.fail);
       return;
     }
-    context.pop(saved);
+    _applySaved(saved);
+    if (_embedded) {
+      Toast.success(libL10n.saved);
+      widget.args?.onSaved?.call(saved);
+    } else {
+      context.pop(saved);
+    }
   }
 
   Future<void> _onDelete(SshProxy existing, int shared) async {
@@ -377,9 +626,20 @@ extension on _SshProxyEditPageState {
       ),
       actions: Btnx.cancelRedOk,
     );
-    if (sure != true) return;
+    if (sure != true || !mounted) return;
 
-    _notifier.delete(existing);
-    if (mounted) context.pop();
+    try {
+      _notifier.delete(existing);
+    } catch (e, s) {
+      Loggers.app.warning('SshProxy delete failed', e, s);
+      if (mounted) Toast.error(libL10n.fail);
+      return;
+    }
+    if (!mounted) return;
+    if (_embedded) {
+      widget.args?.onDeleted?.call();
+    } else {
+      context.pop();
+    }
   }
 }

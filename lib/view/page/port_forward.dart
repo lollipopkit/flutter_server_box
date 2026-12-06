@@ -13,6 +13,7 @@ import 'package:server_box/data/provider/port_forward.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/widget/group_title.dart';
+import 'package:server_box/view/widget/search_pill.dart';
 import 'package:server_box/view/widget/status/server_side_tile.dart';
 
 const _newForward = #newForward;
@@ -33,6 +34,8 @@ final class PortForwardPage extends ConsumerStatefulWidget {
 
 final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
   late final PortForwardNotifier _notifier;
+  final _searchCtrl = TextEditingController();
+  String _query = '';
 
   /// Selected rule id in wide split view, [_newForward] when creating inline,
   /// or null to default to the first rule.
@@ -46,6 +49,12 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
       if (!mounted) return;
       _showBetaWarning();
     });
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   void _showBetaWarning() {
@@ -85,6 +94,14 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
   Widget build(BuildContext context) {
     final state = ref.watch(portForwardProvider(widget.args.spi.id));
     final configs = state.configs;
+    final needle = _query.trim().toLowerCase();
+    final filtered = [
+      for (final config in configs)
+        if (needle.isEmpty ||
+            config.name.toLowerCase().contains(needle) ||
+            config.displayAddr.toLowerCase().contains(needle))
+          config,
+    ];
 
     PortForwardConfig? activeConfig;
     if (_selected case final String id) {
@@ -110,12 +127,14 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
               mark: Feature.portForward.mark(tip: context.l10n.betaTip),
             ),
             actions: [
-              Btn.icon(
-                text: libL10n.add,
-                icon: const Icon(Icons.add, size: 19),
-                onTap: () => _onAdd(wide: wide),
-              ),
-              const SizedBox(width: 4),
+              if (!wide) ...[
+                Btn.icon(
+                  text: libL10n.add,
+                  icon: const Icon(Icons.add, size: 19),
+                  onTap: () => _onAdd(wide: false),
+                ),
+                const SizedBox(width: 4),
+              ],
             ],
             bottom: wide
                 ? PreferredSize(
@@ -128,16 +147,23 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
                   )
                 : null,
           ),
-          body: wide
-              ? _buildWide(
-                  context,
-                  state: state,
-                  selected: _selected == _newForward
-                      ? null
-                      : (activeConfig ?? configs.firstOrNull),
-                  isCreating: _selected == _newForward,
-                )
-              : _buildNarrow(context, state),
+          body: SafeArea(
+            bottom: false,
+            child: wide
+                ? _buildWide(
+                    context,
+                    state: state,
+                    filtered: filtered,
+                    selected: _selected == _newForward
+                        ? null
+                        : needle.isEmpty
+                        ? (activeConfig ?? configs.firstOrNull)
+                        : (filtered.firstWhereOrNull((c) => c.id == _selected) ??
+                              filtered.firstOrNull),
+                    isCreating: _selected == _newForward,
+                  )
+                : _buildNarrow(context, state, filtered),
+          ),
         );
       },
     );
@@ -146,10 +172,11 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
   Widget _buildWide(
     BuildContext context, {
     required PortForwardState state,
+    required List<PortForwardConfig> filtered,
     required PortForwardConfig? selected,
     required bool isCreating,
   }) {
-    final configs = state.configs;
+    final needle = _query.trim().toLowerCase();
     final server = ref.watch(serverProvider(widget.args.spi.id));
     final kinds = portForwardKinds(server);
     final listenUnavailable = portForwardUnavailable(server, listen: true);
@@ -160,45 +187,88 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
       children: [
         SizedBox(
           width: 300,
-          child: configs.isEmpty
-              ? Center(
-                  child: EmptyMark(
-                    icon: Icons.compare_arrows,
-                    label: libL10n.empty,
-                  ),
-                )
-              : ListView.builder(
-                  padding: context.padBottom(
-                    const EdgeInsets.fromLTRB(8, 8, 8, 16),
-                  ),
-                  itemCount: configs.length,
-                  itemBuilder: (context, index) {
-                    final config = configs[index];
-                    final status = state.activeForwards[config.id];
-                    final isActive = status?.isActive ?? false;
-                    final hasError = status?.error != null;
-                    final isSelected = !isCreating && selected?.id == config.id;
-                    return StatusSideTile(
-                      selected: isSelected,
-                      useSidebarTheme: true,
-                      outerPadding: const EdgeInsets.symmetric(vertical: 1.5),
-                      onTap: () => setState(() => _selected = config.id),
-                      dotColor: hasError
-                          ? scheme.error
-                          : isActive
-                          ? Colors.green
-                          : scheme.outlineVariant,
-                      title: config.name,
-                      inlineBadge: _DirectionBadge(type: config.type),
-                      subtitle: config.displayAddr,
-                      monoSubtitle: true,
-                      trailingAction: SwitchX(
-                        value: isActive,
-                        onChanged: (_) => _notifier.toggleForward(config.id),
-                      ),
-                    );
-                  },
+          child: Column(
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minHeight: CustomAppBar.appBarHeight,
                 ),
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 6, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: SearchPill(
+                          controller: _searchCtrl,
+                          hint: libL10n.search,
+                          compact: true,
+                          onChanged: (v) => setState(() => _query = v),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Btn.icon(
+                        text: libL10n.add,
+                        icon: const Icon(Icons.add, size: 19),
+                        onTap: () => _onAdd(wide: true),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Divider(
+                height: Hairline.thickness,
+                thickness: Hairline.thickness,
+                color: Hairline.color(context),
+              ),
+              Expanded(
+                child: filtered.isEmpty
+                    ? Center(
+                        child: EmptyMark(
+                          icon: needle.isEmpty
+                              ? Icons.compare_arrows
+                              : Icons.search_off,
+                          label: needle.isEmpty ? libL10n.empty : _query.trim(),
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: context.padBottom(
+                          const EdgeInsets.fromLTRB(8, 8, 8, 16),
+                        ),
+                        itemCount: filtered.length,
+                        itemBuilder: (context, index) {
+                          final config = filtered[index];
+                          final status = state.activeForwards[config.id];
+                          final isActive = status?.isActive ?? false;
+                          final hasError = status?.error != null;
+                          final isSelected =
+                              !isCreating && selected?.id == config.id;
+                          return StatusSideTile(
+                            selected: isSelected,
+                            useSidebarTheme: true,
+                            outerPadding: const EdgeInsets.symmetric(
+                              vertical: 1.5,
+                            ),
+                            onTap: () => setState(() => _selected = config.id),
+                            dotColor: hasError
+                                ? scheme.error
+                                : isActive
+                                ? Colors.green
+                                : scheme.outlineVariant,
+                            title: config.name,
+                            inlineBadge: _DirectionBadge(type: config.type),
+                            subtitle: config.displayAddr,
+                            monoSubtitle: true,
+                            trailingAction: SwitchX(
+                              value: isActive,
+                              onChanged: (_) =>
+                                  _notifier.toggleForward(config.id),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
         VerticalDivider(
           width: Hairline.thickness,
@@ -208,7 +278,9 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
         Expanded(
           child: isCreating || selected != null
               ? SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
+                  padding: context.padBottom(
+                    const EdgeInsets.fromLTRB(20, 14, 20, 32),
+                  ),
                   child: Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 620),
@@ -225,13 +297,20 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
                         listenUnavailable: listenUnavailable,
                         inline: true,
                         onSave: (config) async {
+                          final selectionAtStart = _selected;
                           await _saveConfig(
                             isCreating ? null : selected,
                             config,
                           );
                           if (!mounted) return;
                           Toast.success(libL10n.saved);
-                          setState(() => _selected = config.id);
+                          final stillPresent = ref
+                              .read(portForwardProvider(widget.args.spi.id))
+                              .configs
+                              .any((c) => c.id == config.id);
+                          if (_selected == selectionAtStart && stillPresent) {
+                            setState(() => _selected = config.id);
+                          }
                         },
                         onDelete: isCreating || selected == null
                             ? null
@@ -252,53 +331,98 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
     );
   }
 
-  Widget _buildNarrow(BuildContext context, PortForwardState state) {
+  Widget _buildNarrow(
+    BuildContext context,
+    PortForwardState state,
+    List<PortForwardConfig> filtered,
+  ) {
     final configs = state.configs;
     if (configs.isEmpty) {
       return _buildEmpty(wide: false);
     }
-
-    return ListView.builder(
-      padding: context.padBottom(const EdgeInsets.symmetric(vertical: 8)),
-      itemCount: configs.length,
-      itemBuilder: (context, index) {
-        final config = configs[index];
-        final status = state.activeForwards[config.id];
-        return _buildConfigTile(config, status);
-      },
+    final query = _query.trim();
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(13, 8, 13, 4),
+          child: SearchPill(
+            controller: _searchCtrl,
+            hint: libL10n.search,
+            compact: true,
+            onChanged: (v) => setState(() => _query = v),
+          ),
+        ),
+        Expanded(
+          child: filtered.isEmpty
+              ? CustomScrollView(
+                  slivers: [
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Padding(
+                        padding: context.padBottom(const EdgeInsets.all(24)),
+                        child: Center(
+                          child: EmptyMark(
+                            icon: Icons.search_off,
+                            label: query,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              : ListView.builder(
+                  padding: context.padBottom(
+                    const EdgeInsets.symmetric(vertical: 4),
+                  ),
+                  itemCount: filtered.length,
+                  itemBuilder: (context, index) {
+                    final config = filtered[index];
+                    final status = state.activeForwards[config.id];
+                    return _buildConfigTile(config, status);
+                  },
+                ),
+        ),
+      ],
     );
   }
 
   Widget _buildEmpty({required bool wide}) {
     final scheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.compare_arrows,
-              size: 48,
-              color: scheme.onSurfaceVariant.withValues(alpha: 0.55),
+    return CustomScrollView(
+      slivers: [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(
+            child: Padding(
+              padding: context.padBottom(const EdgeInsets.all(24)),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.compare_arrows,
+                    size: 48,
+                    color: scheme.onSurfaceVariant.withValues(alpha: 0.55),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(libL10n.empty, style: UIs.textGrey),
+                  const SizedBox(height: 6),
+                  Text(
+                    context.l10n.portForward_startPrompt,
+                    style: UIs.text13Grey,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.tonalIcon(
+                    onPressed: () => _onAdd(wide: wide),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: Text(libL10n.add),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 12),
-            Text(libL10n.empty, style: UIs.textGrey),
-            const SizedBox(height: 6),
-            Text(
-              context.l10n.portForward_startPrompt,
-              style: UIs.text13Grey,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            FilledButton.tonalIcon(
-              onPressed: () => _onAdd(wide: wide),
-              icon: const Icon(Icons.add, size: 18),
-              label: Text(libL10n.add),
-            ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 
@@ -488,16 +612,10 @@ final class _DirectionBadge extends StatelessWidget {
         scheme.onSecondaryContainer,
       ),
     };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(5),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: fg),
-      ),
+    return SidePillBadge(
+      label: label,
+      backgroundColor: bg,
+      foregroundColor: fg,
     );
   }
 }
@@ -653,7 +771,9 @@ class _PortForwardEditorFormState extends State<_PortForwardEditorForm> {
   @override
   void didUpdateWidget(covariant _PortForwardEditorForm oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.existing != oldWidget.existing && !_hasUnsavedEdits) {
+    if (widget.existing?.id != oldWidget.existing?.id) {
+      _syncFromExisting(widget.existing);
+    } else if (widget.existing != oldWidget.existing && !_hasUnsavedEdits) {
       _syncFromExisting(widget.existing);
     }
   }

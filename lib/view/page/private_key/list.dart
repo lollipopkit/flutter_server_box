@@ -80,7 +80,10 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
             }
             final detailKey = _selected == _newKey
                 ? null
-                : (activeKey ?? filtered.firstOrNull ?? pkis.firstOrNull);
+                : needle.isEmpty
+                ? (activeKey ?? pkis.firstOrNull)
+                : (filtered.firstWhereOrNull((k) => k.id == _selected) ??
+                      filtered.firstOrNull);
             final isCreating = _selected == _newKey;
             return _buildWide(
               context,
@@ -196,12 +199,15 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
     List<PrivateKeyInfo> filtered,
     Map<String, int> usageCount,
   ) {
+    final query = _query.trim();
     return Column(
       children: [
         _buildSearchHeader(context, wide: false),
         Expanded(
           child: filtered.isEmpty
-              ? _buildEmptyDetail(context, wide: false)
+              ? (query.isNotEmpty
+                    ? _buildSearchEmpty(context, query)
+                    : _buildEmptyDetail(context, wide: false))
               : ListView.builder(
                   padding: context.padBottom(
                     const EdgeInsets.fromLTRB(12, 8, 12, 24),
@@ -226,10 +232,12 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SizedBox(
-          height: CustomAppBar.appBarHeight,
+        ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: CustomAppBar.appBarHeight,
+          ),
           child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 6, 0),
+            padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 6, 4),
             child: Row(
               children: [
                 Expanded(
@@ -304,9 +312,9 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (alg != null && alg.isNotEmpty)
-                  _KeyCountBadge(
+                  SidePillBadge(
                     label: alg,
-                    primary: false,
+                    mono: true,
                     onSelectedRow: selected,
                   ),
                 if (digest.isEncrypted) ...[
@@ -319,7 +327,7 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
       subtitle: sub,
       monoSubtitle: digest.fingerprint != null,
       trailingBadge: count > 0
-          ? _KeyCountBadge(label: '$count', primary: true)
+          ? SidePillBadge(label: '$count', primary: true)
           : null,
     );
   }
@@ -350,7 +358,7 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
             ),
             if (alg != null && alg.isNotEmpty) ...[
               const SizedBox(width: 6),
-              _KeyCountBadge(label: alg, primary: false),
+              SidePillBadge(label: alg, mono: true),
             ],
             if (digest.isEncrypted) ...[
               const SizedBox(width: 4),
@@ -369,7 +377,7 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
           mainAxisSize: MainAxisSize.min,
           children: [
             if (count > 0) ...[
-              _KeyCountBadge(label: '$count', primary: true),
+              SidePillBadge(label: '$count', primary: true),
               const SizedBox(width: 6),
             ],
             const Icon(Icons.chevron_right, size: 18),
@@ -383,42 +391,65 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
     );
   }
 
+  Widget _buildSearchEmpty(BuildContext context, String query) {
+    return CustomScrollView(
+      slivers: [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Padding(
+            padding: context.padBottom(const EdgeInsets.all(24)),
+            child: Center(
+              child: EmptyMark(icon: Icons.search_off, label: query),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildEmptyDetail(BuildContext context, {required bool wide}) {
     final scheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.vpn_key_outlined,
-              size: 36,
-              color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
+    return CustomScrollView(
+      slivers: [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(
+            child: Padding(
+              padding: context.padBottom(const EdgeInsets.all(24)),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.vpn_key_outlined,
+                    size: 36,
+                    color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(libL10n.empty, style: UIs.textGrey),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      FilledButton.tonalIcon(
+                        onPressed: () => unawaited(_openGenerate()),
+                        icon: const Icon(Icons.vpn_key_outlined, size: 17),
+                        label: Text(l10n.sshKeyGenerate),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => _openImport(wide: wide),
+                        icon: const Icon(Icons.file_open_outlined, size: 17),
+                        label: Text(libL10n.import),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 10),
-            Text(libL10n.empty, style: UIs.textGrey),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.center,
-              children: [
-                FilledButton.tonalIcon(
-                  onPressed: () => unawaited(_openGenerate()),
-                  icon: const Icon(Icons.vpn_key_outlined, size: 17),
-                  label: Text(l10n.sshKeyGenerate),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => _openImport(wide: wide),
-                  icon: const Icon(Icons.file_open_outlined, size: 17),
-                  label: Text(libL10n.import),
-                ),
-              ],
-            ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 
@@ -475,43 +506,5 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
         ).toList,
       );
     }
-  }
-}
-
-final class _KeyCountBadge extends StatelessWidget {
-  const _KeyCountBadge({
-    required this.label,
-    required this.primary,
-    this.onSelectedRow = false,
-  });
-
-  final String label;
-  final bool primary;
-  final bool onSelectedRow;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-      decoration: BoxDecoration(
-        color: primary
-            ? scheme.primaryContainer
-            : onSelectedRow
-            ? scheme.surface
-            : scheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(5),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontFamily: primary ? null : 'monospace',
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-          color: primary ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-      ),
-    );
   }
 }
