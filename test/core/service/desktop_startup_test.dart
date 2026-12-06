@@ -440,13 +440,16 @@ void main() {
     });
 
     test('ignores a response from another connection', () async {
-      final (:portal, owner: _, server: _, :bus) = await _startPortal();
+      final (:portal, :owner, server: _, :bus) = await _startPortal();
       final imposter = DBusClient(
         bus,
         authClient: DBusAuthClient(uid: '0'),
       );
       addTearDown(imposter.close);
+      // The forged success comes last, so only the sender check rejects it.
       portal.beforeReply = (request) async {
+        await portal.respond(request.handle, 1);
+        await owner.ping();
         await imposter.emitSignal(
           path: request.handle,
           interface: 'org.freedesktop.portal.Request',
@@ -457,7 +460,6 @@ void main() {
           ],
         );
         await imposter.ping();
-        await portal.respond(request.handle, 1);
       };
 
       expect(
