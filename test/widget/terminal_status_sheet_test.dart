@@ -12,7 +12,7 @@ import 'package:server_box/data/terminal/terminal_status.dart';
 import 'package:server_box/data/terminal/tmux/tmux_ids.dart';
 import 'package:server_box/view/page/ssh/widget/terminal_status_dot.dart';
 import 'package:server_box/view/page/ssh/widget/terminal_status_sheet.dart';
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 String b64(String text) => base64.encode(utf8.encode(text));
 

@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:server_box/data/terminal/tmux/tmux_output_normalizer.dart';
 import 'package:test/test.dart';
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 void main() {
   test('removes terminal queries answered by tmux', () {

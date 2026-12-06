@@ -1,6 +1,6 @@
 import 'package:server_box/data/terminal/terminal_status.dart';
 import 'package:server_box/data/terminal/tmux/tmux_ids.dart';
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 /// Something a terminal's programs said that is worth telling a user who is
 /// not looking at it.

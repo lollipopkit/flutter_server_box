@@ -6,7 +6,7 @@ import 'package:server_box/data/model/terminal/palette_codec.dart';
 import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
-import 'package:xterm/ui.dart' hide TerminalThemes;
+import 'package:xterm_plus/ui.dart' hide TerminalThemes;
 
 /// Built-in terminal palettes and resolution for the active light/dark slot.
 abstract final class TerminalPalettes {

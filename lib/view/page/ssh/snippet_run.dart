@@ -15,7 +15,7 @@ import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/view/widget/terminal_look_scope.dart';
-import 'package:xterm/ui.dart' hide TerminalThemes;
+import 'package:xterm_plus/ui.dart' hide TerminalThemes;
 
 /// Runs [snippet] on [spi] in a terminal, without leaving the page.
 ///

@@ -89,7 +89,6 @@ Most directories in `packages/` are forks referenced through local path
 dependencies:
 
 - `dartssh2/`: SSH client
-- `xterm/`: Terminal emulator
 - `fl_lib/`: Shared UI components and utilities
 - `fl_build/`: Cross-platform build tool
 - Other platform plugins and component packages

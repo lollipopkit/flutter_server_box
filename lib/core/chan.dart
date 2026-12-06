@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:server_box/core/utils/drop_zones.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/stores.dart';
-import 'package:xterm/xterm.dart' show CustomTextEditState;
+import 'package:xterm_plus/xterm_plus.dart' show CustomTextEditState;
 
 abstract final class MethodChans {
   static const _channel = MethodChannel('${Miscs.pkgName}/main_chan');

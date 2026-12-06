@@ -10,7 +10,7 @@ import 'package:server_box/core/utils/coalesced.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/android_service_policy.dart';
 import 'package:server_box/data/terminal/ios_live_activity_policy.dart';
-import 'package:xterm/core.dart' show ProgramState;
+import 'package:xterm_plus/core.dart' show ProgramState;
 
 enum TermSessionStatus {
   connecting,

@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/view/page/ssh/text_view.dart';
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 void main() {
   testWidgets('shows the output and follows it', (tester) async {

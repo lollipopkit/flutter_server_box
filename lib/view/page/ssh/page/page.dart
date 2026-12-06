@@ -62,8 +62,8 @@ import 'package:server_box/view/page/ssh/widget/tmux_session_picker_sheet.dart';
 import 'package:server_box/view/page/ssh/widget/tmux_window_bar.dart';
 import 'package:server_box/view/page/ssh/widget/virtual_key_semantics.dart';
 import 'package:server_box/view/widget/terminal_look_scope.dart';
-import 'package:xterm/core.dart';
-import 'package:xterm/ui.dart' hide TerminalThemes;
+import 'package:xterm_plus/core.dart';
+import 'package:xterm_plus/ui.dart' hide TerminalThemes;
 
 export 'package:server_box/view/page/ssh/page/args.dart'
     show SshPageArgs, TermSessionLifecycle;

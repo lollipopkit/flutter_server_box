@@ -7,7 +7,7 @@ import 'package:server_box/data/model/terminal/palette.dart';
 import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/res/terminal_palettes.dart';
 import 'package:server_box/data/store/stores.dart';
-import 'package:xterm/ui.dart';
+import 'package:xterm_plus/ui.dart';
 
 abstract final class TerminalThemes {
   static const dark = TerminalTheme(

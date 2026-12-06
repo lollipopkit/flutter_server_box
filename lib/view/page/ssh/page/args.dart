@@ -6,7 +6,7 @@ import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/terminal/session_manager.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
-import 'package:xterm/ui.dart' show TerminalViewState;
+import 'package:xterm_plus/ui.dart' show TerminalViewState;
 
 /// Lifecycle snapshot reported by `SSHPage` to its hosting tab strip.
 typedef TermSessionLifecycle = ({

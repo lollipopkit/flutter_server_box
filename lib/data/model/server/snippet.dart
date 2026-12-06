@@ -5,7 +5,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:server_box/core/diag.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/src/rust/api/snippet.dart' as ffi;
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 part 'snippet.g.dart';
 part 'snippet.freezed.dart';

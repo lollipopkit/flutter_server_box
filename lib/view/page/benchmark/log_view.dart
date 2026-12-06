@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/view/widget/terminal_look_scope.dart';
-import 'package:xterm/xterm.dart';
+import 'package:xterm_plus/xterm_plus.dart';
 
 /// A benchmark's output, rendered by a terminal.
 ///
@@ -15,7 +15,7 @@ import 'package:xterm/xterm.dart';
 /// mojibake. A terminal is not decoration here; it is the only thing that
 /// renders what the script actually meant to say.
 ///
-/// The app already ships one (`packages/xterm`), so this is the fork the SSH
+/// The app already ships one (`xterm_plus`), so this is the package the SSH
 /// pages use, in read-only mode.
 ///
 /// Under a screen reader the same terminal is read back as lines of text

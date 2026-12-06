@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 /// How one cell is drawn: its foreground, its background and its attributes
 /// ([CellAttr]), as the line holds them.

@@ -5,7 +5,7 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/terminal/palette.dart';
 import 'package:server_box/data/res/terminal.dart';
 import 'package:xml/xml.dart';
-import 'package:xterm/ui.dart' hide TerminalThemes;
+import 'package:xterm_plus/ui.dart' hide TerminalThemes;
 
 /// How a palette file was read, and whether a missing half had to be filled in.
 final class TerminalPaletteParseResult {

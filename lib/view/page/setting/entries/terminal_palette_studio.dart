@@ -16,7 +16,7 @@ import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/res/terminal_palettes.dart';
 import 'package:server_box/data/store/setting.dart';
-import 'package:xterm/ui.dart' hide TerminalThemes;
+import 'package:xterm_plus/ui.dart' hide TerminalThemes;
 
 /// Inline terminal palette studio embedded inside Settings -> Terminal -> Theme.
 ///

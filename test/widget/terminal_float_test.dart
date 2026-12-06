@@ -16,7 +16,7 @@ import 'package:server_box/view/page/floating_panels.dart';
 import 'package:server_box/view/page/ssh/float.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
 import 'package:server_box/view/page/ssh/widget/mosh_status_banner.dart';
-import 'package:xterm/ui.dart';
+import 'package:xterm_plus/ui.dart';
 
 import '../helpers/fake_shell.dart';
 import '../helpers/test_db.dart';

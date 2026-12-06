@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/terminal/terminal_status.dart';
 import 'package:server_box/data/terminal/terminal_status_alerts.dart';
 import 'package:server_box/data/terminal/tmux/tmux_ids.dart';
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 ProgramStatusReport report(String payload) =>
     ProgramStatusReport.parse([payload])!;

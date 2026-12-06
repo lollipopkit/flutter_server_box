@@ -1,7 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/data/store/stores.dart';
-import 'package:xterm/core.dart';
+import 'package:xterm_plus/core.dart';
 
 part 'virtual_keyboard.g.dart';
 part 'virtual_keyboard.freezed.dart';
