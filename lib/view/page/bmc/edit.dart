@@ -12,8 +12,11 @@ import 'package:server_box/data/provider/bmc/bmc_credential.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/tag_registry.dart';
+import 'package:server_box/data/res/chart_palette.dart';
+import 'package:server_box/src/rust/api/bmc.dart';
 import 'package:server_box/view/page/bmc/common.dart';
 import 'package:server_box/view/page/bmc/credential/edit.dart';
+import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/marked_title.dart';
 import 'package:server_box/view/widget/server_picker.dart';
 import 'package:server_box/view/widget/tag_manager_sheet.dart';
@@ -47,6 +50,10 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
   /// rejected as a changed certificate.
   String? _certAddr;
   String? _serverId;
+  bool _testing = false;
+  ({bool ok, String label})? _testResult;
+  BmcClient? _testClient;
+  int _testGen = 0;
 
   BmcTarget? get _existing => widget.args?.target;
 
@@ -71,8 +78,24 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
     }
   }
 
+  void _cancelTest({bool updateState = true}) {
+    _testGen++;
+    final client = _testClient;
+    _testClient = null;
+    if (client != null) {
+      unawaited(client.close().whenComplete(client.dispose));
+    }
+    if (updateState && mounted && (_testing || _testResult != null)) {
+      setState(() {
+        _testing = false;
+        _testResult = null;
+      });
+    }
+  }
+
   @override
   void dispose() {
+    _cancelTest(updateState: false);
     _nameCtrl.dispose();
     _addrCtrl.dispose();
     _tags.dispose();
@@ -94,6 +117,186 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
     final linkedServer = _serverId == null ? null : servers[_serverId];
     final parsedUri = BmcCfg.parseUri(_addrCtrl.text);
 
+    final connColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GroupTitle(l10n.connection),
+        Input(
+          controller: _nameCtrl,
+          label: libL10n.name,
+          hint: 'BMC / iDRAC / iLO',
+          icon: Icons.label_outline,
+          autoCorrect: false,
+        ),
+        Input(
+          controller: _addrCtrl,
+          label: libL10n.addr,
+          hint: 'https://10.0.0.9',
+          icon: Icons.link,
+          autoCorrect: false,
+          type: TextInputType.url,
+          onChanged: (_) {
+            _cancelTest(updateState: false);
+            setState(() {
+              _testing = false;
+              _testResult = null;
+            });
+          },
+        ),
+        CardX(
+          child: Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.key_outlined),
+                title: Text(l10n.bmcAccount),
+                subtitle: Text(
+                  currentCred?.name ?? libL10n.empty,
+                  style: UIs.text12Grey,
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _pickCredential,
+              ),
+              ListTile(
+                leading: Icon(
+                  _effectiveCertSha256 != null
+                      ? Icons.verified_user
+                      : Icons.verified_user_outlined,
+                ),
+                title: Text(l10n.bmcCert),
+                subtitle: Text(
+                  _effectiveCertSha256 == null
+                      ? l10n.bmcCertUnreviewed
+                      : '${_effectiveCertSha256!.substring(0, _effectiveCertSha256!.length.clamp(0, 16))}…',
+                  style: UIs.text12Grey.copyWith(
+                    fontFamily: _effectiveCertSha256 != null ? 'monospace' : null,
+                  ),
+                ),
+                trailing: _effectiveCertSha256 != null
+                    ? Btn.icon(
+                        text: libL10n.clear,
+                        icon: const Icon(Icons.close, size: 18),
+                        onTap: () {
+                          _cancelTest(updateState: false);
+                          setState(() {
+                            _certSha256 = null;
+                            _certAddr = null;
+                            _testing = false;
+                            _testResult = null;
+                          });
+                        },
+                      )
+                    : const Icon(Icons.chevron_right),
+                onTap: parsedUri == null ? null : _reviewCert,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    final canTest =
+        !_testing &&
+        parsedUri != null &&
+        currentCred != null &&
+        _effectiveCertSha256 != null;
+
+    final linkColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GroupTitle(libL10n.server),
+        CardX(
+          child: Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.dns_outlined),
+                title: Text(libL10n.server),
+                subtitle: Text(
+                  linkedServer?.name ?? libL10n.none,
+                  style: UIs.text12Grey,
+                ),
+                trailing: linkedServer != null
+                    ? Btn.icon(
+                        text: libL10n.clear,
+                        icon: const Icon(Icons.close, size: 18),
+                        onTap: () => setState(() => _serverId = null),
+                      )
+                    : const Icon(Icons.chevron_right),
+                onTap: servers.isEmpty ? null : _pickServer,
+              ),
+              TagTile(
+                tags: _tags,
+                allTags: tagRegistry.allNameSet,
+                onEdit: (_) => _editTags(),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        CardX(
+          child: Padding(
+            padding: const EdgeInsets.all(13),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    FilledButton.tonalIcon(
+                      onPressed: canTest
+                          ? () => _testConnection(currentCred)
+                          : null,
+                      icon: _testing
+                          ? const SizedBox.square(
+                              dimension: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.bolt, size: 17),
+                      label: Text(l10n.uptimerTest),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        parsedUri?.host ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: UIs.text12Grey.copyWith(fontFamily: 'monospace'),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_testResult case final res?) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: (res.ok
+                              ? StatePalette.running
+                              : StatePalette.failed)
+                          .withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      res.label,
+                      style: TextStyle(
+                        fontFamily: res.ok ? 'monospace' : null,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: res.ok
+                            ? StatePalette.running
+                            : StatePalette.failed,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+
     return Scaffold(
       appBar: CustomAppBar(
         title: MarkedTitle(
@@ -107,100 +310,106 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
               icon: const Icon(Icons.delete_outline),
               onTap: _onDelete,
             ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(17, 13, 17, 96),
-        children: [
-          Input(
-            controller: _nameCtrl,
-            label: libL10n.name,
-            hint: 'BMC / iDRAC / iLO',
-            icon: Icons.label_outline,
-            autoCorrect: false,
-          ),
-          UIs.height13,
-          Input(
-            controller: _addrCtrl,
-            label: libL10n.addr,
-            hint: 'https://10.0.0.9',
-            icon: Icons.link,
-            autoCorrect: false,
-            type: TextInputType.url,
-            onChanged: (_) => setState(() {}),
-          ),
-          UIs.height13,
-          CardX(
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.key_outlined),
-                  title: Text(l10n.bmcAccount),
-                  subtitle: Text(
-                    currentCred?.name ?? libL10n.empty,
-                    style: UIs.text12Grey,
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: _pickCredential,
-                ),
-                ListTile(
-                  leading: Icon(
-                    _effectiveCertSha256 != null
-                        ? Icons.verified_user
-                        : Icons.verified_user_outlined,
-                  ),
-                  title: Text(l10n.bmcCert),
-                  subtitle: Text(
-                    _effectiveCertSha256 == null
-                        ? l10n.bmcCertUnreviewed
-                        : '${_effectiveCertSha256!.substring(0, _effectiveCertSha256!.length.clamp(0, 16))}…',
-                    style: UIs.text12Grey,
-                  ),
-                  trailing: _effectiveCertSha256 != null
-                      ? IconButton(
-                          icon: const Icon(Icons.close, size: 18),
-                          tooltip: libL10n.clear,
-                          onPressed: () => setState(() {
-                            _certSha256 = null;
-                            _certAddr = null;
-                          }),
-                        )
-                      : const Icon(Icons.chevron_right),
-                  onTap: parsedUri == null ? null : _reviewCert,
-                ),
-                ListTile(
-                  leading: const Icon(Icons.dns_outlined),
-                  title: Text(libL10n.server),
-                  subtitle: Text(
-                    linkedServer?.name ?? libL10n.none,
-                    style: UIs.text12Grey,
-                  ),
-                  trailing: linkedServer != null
-                      ? IconButton(
-                          icon: const Icon(Icons.close, size: 18),
-                          tooltip: libL10n.clear,
-                          onPressed: () => setState(() => _serverId = null),
-                        )
-                      : const Icon(Icons.chevron_right),
-                  onTap: servers.isEmpty ? null : _pickServer,
-                ),
-                TagTile(
-                  tags: _tags,
-                  allTags: tagRegistry.allNameSet,
-                  onEdit: (_) => _editTags(),
-                ),
-              ],
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(4, 0, 10, 0),
+            child: FilledButton(
+              onPressed: _onSave,
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 17),
+                visualDensity: VisualDensity.compact,
+              ),
+              child: Text(libL10n.save),
             ),
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        heroTag: 'bmc_target_save',
-        tooltip: libL10n.save,
-        onPressed: _onSave,
-        child: const Icon(Icons.save),
+      body: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusScope.of(context).unfocus(),
+        child: LayoutBuilder(
+          builder: (context, cons) {
+            final wide = cons.maxWidth >= 860;
+            return SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                wide ? 20 : 15,
+                10,
+                wide ? 20 : 15,
+                34,
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: wide ? 1080 : 640),
+                  child: wide
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: connColumn),
+                            const SizedBox(width: 20),
+                            Expanded(child: linkColumn),
+                          ],
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [connColumn, linkColumn],
+                        ),
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
+  }
+
+  Future<void> _testConnection(BmcCredential cred) async {
+    final addr = _addrCtrl.text.trim();
+    final cert = _effectiveCertSha256;
+    if (_testing || BmcCfg.parseUri(addr) == null || cert == null) return;
+    _cancelTest(updateState: false);
+    final gen = _testGen;
+    setState(() {
+      _testing = true;
+      _testResult = null;
+    });
+    BmcClient? client;
+    try {
+      client = BmcClient(
+        baseUrl: addr,
+        user: cred.user,
+        password: cred.pwd,
+        pinnedSha256: cert,
+      );
+      _testClient = client;
+      final topo = await client.discover();
+      final parts = <String>[
+        if (topo.root.version case final v? when v.isNotEmpty) 'Redfish $v',
+        if (topo.system?.manufacturer case final m? when m.isNotEmpty) m,
+        if (topo.system?.model case final model? when model.isNotEmpty)
+          model
+        else if (topo.root.product case final p? when p.isNotEmpty)
+          p,
+      ];
+      if (mounted && gen == _testGen) {
+        setState(() {
+          _testResult = (
+            ok: true,
+            label: parts.isEmpty ? libL10n.success : parts.join(' · '),
+          );
+        });
+      }
+    } catch (e) {
+      if (mounted && gen == _testGen) {
+        setState(() {
+          _testResult = (ok: false, label: bmcErrorText(e));
+        });
+      }
+    } finally {
+      if (client != null && identical(_testClient, client)) {
+        _testClient = null;
+        await client.close().whenComplete(client.dispose);
+      }
+      if (mounted && gen == _testGen) setState(() => _testing = false);
+    }
   }
 
   Future<void> _pickCredential() async {
@@ -228,10 +437,20 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
                     context,
                     args: BmcCredentialEditPageArgs(cred: cred),
                   );
+                  if (mounted && cred.id == _credId) {
+                    _cancelTest();
+                  }
                 },
               ),
               onTap: () {
-                setState(() => _credId = cred.id);
+                if (_credId != cred.id) {
+                  _cancelTest(updateState: false);
+                  setState(() {
+                    _credId = cred.id;
+                    _testing = false;
+                    _testResult = null;
+                  });
+                }
                 ctx.popSheet();
               },
             ),
@@ -243,7 +462,12 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
               ctx.popSheet();
               final created = await BmcCredentialEditPage.route.go(context);
               if (!mounted || created is! BmcCredential) return;
-              setState(() => _credId = created.id);
+              _cancelTest(updateState: false);
+              setState(() {
+                _credId = created.id;
+                _testing = false;
+                _testResult = null;
+              });
             },
           ),
         ],
@@ -259,9 +483,12 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
       pinned: _effectiveCertSha256,
     );
     if (fp == null || !mounted) return;
+    _cancelTest(updateState: false);
     setState(() {
       _certSha256 = fp;
       _certAddr = addr;
+      _testing = false;
+      _testResult = null;
     });
   }
 

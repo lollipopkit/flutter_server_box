@@ -592,6 +592,15 @@
     "description": "Title of the server editor group holding each connection method's fallback address."
   },
   "fileTooLarge": "File '{file}' too large {size}, max {sizeMax}",
+  "changedElsewhereOverwrite": "'{name}' was changed elsewhere after it was opened. Overwrite it?",
+  "@changedElsewhereOverwrite": {
+    "description": "Asked when saving an item that was changed elsewhere since its editor opened.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "fileChangedOverwrite": "'{file}' changed on the server after it was opened. Overwrite it?",
   "@fileChangedOverwrite": {
     "description": "Asked when saving a file that changed on the server since it was opened.",
@@ -1698,7 +1707,7 @@
   "@sshPasswordChangeRequiredTip": {
     "description": "Guidance shown when the SSH server refuses non-PTY commands until the expired account password is changed in an interactive terminal."
   },
-  "writeScriptTip": "After connecting to the server, a script will be written to `~/.config/server_box` \n | `/tmp/server_box` to monitor the system status. You can review the script content.",
+  "writeScriptTip": "For servers connected via SSH, a script will be written to `~/.config/server_box` \n | `/tmp/server_box` after connecting to monitor the system status. You can review the script content.",
   "@writeScriptTip": {
     "description": "Help text for the write script setting or action."
   },

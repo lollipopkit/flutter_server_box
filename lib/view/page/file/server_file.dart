@@ -138,13 +138,7 @@ class _LocalServerFilePage extends StatelessWidget {
             Stores.history.sftpLastPath.put(spi.id, path);
           }
         },
-        extraActions: (_) => [
-          BarAction(
-            icon: Icons.downloading,
-            label: libL10n.mission,
-            onTap: () => showTransfers(context),
-          ),
-        ],
+        extraActions: (_) => [transfersBarAction(context)],
         // This device's files are this device's, whichever page lists them:
         // a transfer from here needs no server to reach them.
         refOf: LocalFileRef.new,
@@ -280,13 +274,7 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
         isPickDir: widget.args.isSelect,
         actionsSink: widget.args.actionsSink,
         onPathChanged: _onPathChanged,
-        extraActions: (_) => [
-          BarAction(
-            icon: Icons.downloading,
-            label: libL10n.mission,
-            onTap: () => showTransfers(context),
-          ),
-        ],
+        extraActions: (_) => [transfersBarAction(context)],
         refOf: (path) => MonitorFileRef.forServer(_spi, path),
         onOpenFile: _edit,
         entryActions: (handle, entry, path) => [

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show SemanticsNode;
@@ -49,7 +50,7 @@ class _MapBackend implements FileBackend {
   /// dialog that was confirmed look the same from the listing, so these are
   /// what tell them apart.
   final removed = <String>[];
-  final renamed = <(String from, String to)>[];
+  final renamed = <(String from, String to, bool replace)>[];
 
   @override
   FileBackendTraits get traits =>
@@ -90,7 +91,13 @@ class _MapBackend implements FileBackend {
       removed.add(path);
 
   @override
-  Future<void> rename(String from, String to) async => renamed.add((from, to));
+  Future<void> rename(String from, String to, {bool replace = true}) async {
+    if (occupied.contains(to)) throw DestinationExistsException(to);
+    renamed.add((from, to, replace));
+  }
+
+  /// Names a rename without replacing is refused, as a name taken since.
+  final occupied = <String>{};
 
   @override
   Future<FileEntry?> stat(String path, {bool followLinks = false}) async =>
@@ -109,6 +116,7 @@ class _MapBackend implements FileBackend {
     int? size,
     void Function(String staging)? onStaging,
     void Function(FileEntry entry)? onWrittenEntry,
+    bool replace = true,
   }) async {}
 }
 
@@ -151,6 +159,7 @@ final anySelected = find.textContaining(
     WidgetTester tester,
     FileBackend backend, {
     String root = '/',
+    FileRef Function(String path)? refOf,
   }) async {
     await tester.binding.setSurfaceSize(const Size(1200, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -160,7 +169,7 @@ final anySelected = find.textContaining(
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: FileBrowserPage(
-            args: FileBrowserArgs(backend: backend, root: root),
+            args: FileBrowserArgs(backend: backend, root: root, refOf: refOf),
           ),
         ),
       ),
@@ -490,8 +499,29 @@ final anySelected = find.textContaining(
       // animation to run to the end.
       await tester.pumpAndSettle();
 
-      expect(backend.renamed, [('/notes.txt', '/renamed.txt')]);
+      // Never over a name taken while the sheet was open.
+      expect(backend.renamed, [('/notes.txt', '/renamed.txt', false)]);
       expect(typedField, findsNothing);
+    });
+
+    testWidgets('a name taken since is refused, not replaced', (tester) async {
+      final backend = _MapBackend({
+        '/': [_file('notes.txt')],
+      })..occupied.add('/renamed.txt');
+
+      await pump(tester, backend);
+      await tester.longPress(find.text('notes.txt'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(libL10n.rename));
+      await tester.pumpAndSettle();
+      await tester.enterText(typedField, 'renamed.txt');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Refused and reported (the toast needs a host this test has not).
+      expect(backend.renamed, isEmpty);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('an action runs after the menu has closed', (tester) async {
@@ -528,8 +558,10 @@ final anySelected = find.textContaining(
     await gesture.up();
     await tester.pumpAndSettle();
 
-    expect(find.text(libL10n.folder), findsOneWidget);
-    expect(find.text(libL10n.file), findsOneWidget);
+    // Empty directory renders inline quick actions, and right-clicking opens
+    // the context menu with the same creation entries above it.
+    expect(find.text(libL10n.folder), findsNWidgets(2));
+    expect(find.text(libL10n.file), findsNWidgets(2));
     // Not an entry's menu: nothing was clicked on.
     expect(find.text(libL10n.rename), findsNothing);
   });
@@ -545,8 +577,11 @@ final anySelected = find.textContaining(
     await tester.pumpAndSettle();
 
     expect(find.byType(Dialog), findsNothing);
-    expect(find.text(libL10n.file), findsOneWidget);
-    expect(tester.getRect(find.text(libL10n.folder)).top, greaterThan(button.bottom));
+    expect(find.text(libL10n.file), findsNWidgets(2));
+    expect(
+      tester.getRect(find.text(libL10n.folder).last).top,
+      greaterThan(button.bottom),
+    );
   });
 
   group('picking several out', () {
@@ -1304,5 +1339,55 @@ final anySelected = find.textContaining(
     await tester.tap(find.text('..'));
     await tester.pumpAndSettle();
     expect(find.text('empty'), findsOneWidget);
+  });
+
+  testWidgets('external drag overlay does not remount or blank the file list', (
+    tester,
+  ) async {
+    final backend = _MapBackend({
+      '/': [_file('a.txt')],
+    });
+    await pump(tester, backend, refOf: LocalFileRef.new);
+
+    final listBefore = tester.element(find.byType(ListView));
+    final dropTarget = tester.widget<DropTarget>(find.byType(DropTarget));
+
+    dropTarget.onDragEntered?.call(DropEventDetails(localPosition: Offset.zero, globalPosition: Offset.zero));
+    await tester.pump();
+    expect(identical(tester.element(find.byType(ListView)), listBefore), isTrue);
+    expect(find.text('a.txt'), findsOneWidget);
+    expect(find.textContaining('${libL10n.add} → '), findsOneWidget);
+
+    dropTarget.onDragExited?.call(DropEventDetails(localPosition: Offset.zero, globalPosition: Offset.zero));
+    await tester.pump();
+    expect(identical(tester.element(find.byType(ListView)), listBefore), isTrue);
+    expect(find.text('a.txt'), findsOneWidget);
+    expect(find.textContaining('${libL10n.add} → '), findsNothing);
+  });
+
+  testWidgets('in-place refresh keeps current rows visible while reloading', (
+    tester,
+  ) async {
+    final backend = _MapBackend({
+      '/': [_file('a.txt')],
+    });
+    await pump(tester, backend);
+    expect(find.text('a.txt'), findsOneWidget);
+
+    backend
+      ..gatePath = '/'
+      ..gate = Completer<void>()
+      ..tree['/'] = [_file('a.txt'), _file('b.txt')];
+
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pump();
+    expect(find.text('a.txt'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.text('a.txt'), findsOneWidget);
+
+    backend.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('b.txt'), findsOneWidget);
   });
 }

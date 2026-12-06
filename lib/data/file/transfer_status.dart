@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:server_box/core/service/in_flight_work.dart';
 import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/file/backend/monitor.dart';
@@ -22,6 +23,7 @@ class FileTransferStatus {
       worker = FileTransferWorker(
         onNotify: onNotify,
         job: job,
+        onAside: _onAside,
       );
       unawaited(_initWorker());
     } else {
@@ -65,6 +67,18 @@ class FileTransferStatus {
   /// transfer reported it. Null before it opens one and after it renames.
   String? stagingPath;
 
+  /// A replaced tree moved aside while its replacement is renamed in, as
+  /// `commitStagedTree` reported it. Null outside that window, and after it
+  /// only when the tree could not be put back (`ReplacedAsideException`).
+  TransferAside? aside;
+
+  /// From a replaced tree being moved aside to the copy's end. A cancellation
+  /// then waits for the copy to finish or fail on its own, rather than
+  /// killing it halfway (the tree may be on a server this side cannot reach),
+  /// and the transfer is reported as it actually ended.
+  bool _committing = false;
+  bool _cancelRequested = false;
+
   String get fileName => job.name;
 
   double? progress;
@@ -88,8 +102,29 @@ class FileTransferStatus {
   @override
   int get hashCode => id.hashCode;
 
+  /// Stops this transfer: at once, unless a replaced tree is being swapped
+  /// in ([_committing]), which then runs to its end and is reported as it
+  /// ended. Answers whether it stopped now.
+  bool cancel() {
+    if (_disposed) return true;
+    if (_committing) {
+      _cancelRequested = true;
+      notifyListeners();
+      return false;
+    }
+    dispose();
+    return true;
+  }
+
+  /// A cancellation waiting for a commit to end.
+  bool get cancelling => _cancelRequested && !_disposed;
+
   void dispose() {
     if (_disposed) return;
+    if (_committing) {
+      _cancelRequested = true;
+      return;
+    }
     _disposed = true;
     _releaseInFlight();
     // Read before the worker is killed: a transfer that finished has already
@@ -107,7 +142,24 @@ class FileTransferStatus {
   /// The isolate is stopped by killing it; a copy running here has to be
   /// asked. Without this, cancelling a local copy removed the row and left the
   /// copy running.
-  bool get _cancelled => _disposed;
+  bool get _cancelled => _disposed || (_cancelRequested && !_committing);
+
+  /// Answers [TransferAside]: a tree is moved aside only while this transfer
+  /// is still wanted, and once it is, cancelling waits for it to settle.
+  @visibleForTesting
+  bool onAside(TransferAside val) => _onAside(val);
+
+  bool _onAside(TransferAside val) {
+    if (val.aside.isEmpty) {
+      aside = null;
+      return true;
+    }
+    if (_cancelled) return false;
+    aside = val;
+    _committing = true;
+    notifyListeners();
+    return true;
+  }
 
   /// Removes the staged copy this transfer did not get to rename.
   ///
@@ -123,19 +175,54 @@ class FileTransferStatus {
   /// somewhere this side can reach now reports where, before it writes a byte.
   ///
   /// A cancelled *upload* leaves one on the server, which this side cannot
-  /// reach without opening the connection again. It is at least visible in the
-  /// browser, beside the file it was going to become.
+  /// reach without opening the connection again. It is at least in the
+  /// server's browser, hidden beside the file it was going to become. A
+  /// replaced tree is not left aside by a cancellation, which waits for the
+  /// copy; one still recorded here is one the copy failed to put back, named
+  /// in its error.
   void _discardStaging() {
+    if (job.to is! LocalFileRef) return;
     final staging = stagingPath;
-    if (staging == null || job.to is! LocalFileRef) return;
+    final aside = this.aside;
     stagingPath = null;
-    unawaited(_remove(staging));
+    this.aside = null;
+    unawaited(() async {
+      // First: a replaced tree whose target is missing goes back before its
+      // would-be replacement is removed.
+      if (aside != null) await _restoreAside(aside);
+      if (staging != null) await _remove(staging);
+    }());
+  }
+
+  static Future<void> _restoreAside(TransferAside aside) async {
+    try {
+      final target = LocalFileBackend.nativePath(aside.target);
+      final from = LocalFileBackend.nativePath(aside.aside);
+      if (await FileSystemEntity.type(target, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        // The replacement landed; the old tree stays where it is, by a name
+        // that says what it is, rather than be deleted on a guess.
+        Loggers.app.warning('Replaced ${aside.target}; the old one is kept at ${aside.aside}');
+        return;
+      }
+      if (await Directory(from).exists()) await Directory(from).rename(target);
+    } catch (e, s) {
+      Loggers.app.warning('Failed to put ${aside.target} back', e, s);
+    }
   }
 
   static Future<void> _remove(String staging) async {
     try {
-      final file = File(LocalFileBackend.nativePath(staging));
-      if (await file.exists()) await file.delete();
+      final native = LocalFileBackend.nativePath(staging);
+      // A tree's staging directory, or one file's staged copy.
+      switch (await FileSystemEntity.type(native, followLinks: false)) {
+        case FileSystemEntityType.directory:
+          await Directory(native).delete(recursive: true);
+        case FileSystemEntityType.notFound:
+          break;
+        default:
+          await File(native).delete();
+      }
     } catch (e, s) {
       Loggers.app.warning(
         'Failed to clean up after a cancelled transfer',
@@ -181,6 +268,9 @@ class FileTransferStatus {
     try {
       onNotify(FileTransferStage.preparing);
       final watch = Stopwatch()..start();
+      final moveSnapshot = job.move
+          ? await snapshotSourceTree(source, job.from.path)
+          : null;
       final plan = await planCopy(
         source,
         job.from.path,
@@ -195,12 +285,15 @@ class FileTransferStatus {
         plan,
         source,
         dest,
+        replace: job.replace,
         // As the isolate path reports it, and for the same reason: `write`
         // cleans up after its own failures, and a cancellation is not one of
         // them. Without this a local copy stopped part-way left its
         // `.sb-part-…` beside the destination, which is the thing staging was
         // introduced to avoid.
         onStaging: (path) => onNotify(TransferStaging(path)),
+        onAside: (aside, target) async => _onAside(TransferAside(aside, target)),
+        approved: job.approved,
         cancelled: () => _cancelled,
         onProgress: (transferred) => onNotify(
           FileTransferProgress(
@@ -211,6 +304,15 @@ class FileTransferStatus {
           ),
         ),
       );
+      if (moveSnapshot != null) {
+        await removeMovedSource(
+          source,
+          job.from.path,
+          snapshot: moveSnapshot,
+          // Cancelling during the copy's last await must not start deleting.
+          cancelled: () => _cancelled,
+        );
+      }
 
       spentTime = watch.elapsed;
     } on CopyCancelled {
@@ -271,6 +373,7 @@ class FileTransferStatus {
       case final FileTransferStage val:
         status = val;
         if (status == FileTransferStage.finished) {
+          _committing = false;
           dispose();
         }
       case final FileTransferProgress val:
@@ -285,6 +388,8 @@ class FileTransferStatus {
         // An empty path means "renamed into place, nothing left to clean up".
         stagingPath = val.path.isEmpty ? null : val.path;
       default:
+        // Whatever it was, the copy is over: nothing is left to wait for.
+        _committing = false;
         error = event is Exception ? event : Exception('transfer event: $event');
         Loggers.app.warning(error);
         shouldDispose = true;

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:server_box/data/model/file/file_backend.dart';
+import 'package:server_box/src/rust/api/file.dart' as native_file;
 
 /// [FileBackend] on the device the app is running on.
 ///
@@ -137,17 +138,47 @@ class LocalFileBackend implements FileBackend {
   }
 
   @override
-  Future<void> rename(String from, String to) async {
+  Future<void> rename(String from, String to, {bool replace = true}) async {
+    if (!replace) {
+      return isCaseOnlyRename(from, to)
+          ? renameCaseOnly(this, from, to)
+          : _renameNoReplace(from, to);
+    }
     final native = _native(from);
     final target = _native(to);
     final type = await FileSystemEntity.type(native, followLinks: false);
-    switch (type) {
-      case FileSystemEntityType.directory:
-        await Directory(native).rename(target);
-      case FileSystemEntityType.link:
-        await Link(native).rename(target);
-      default:
-        await File(native).rename(target);
+    if (type == FileSystemEntityType.directory) {
+      await Directory(native).rename(target);
+      return;
+    }
+    await (type == FileSystemEntityType.link
+        ? Link(native).rename(target)
+        : File(native).rename(target));
+  }
+
+  /// [from] to [to] unless anything is at [to] via `sbm_fs::rename_no_replace`
+  /// (atomic where the filesystem supports exclusive rename; falls back to
+  /// non-atomic check-then-rename on filesystems that reject the flag).
+  static Future<void> _renameNoReplace(String from, String to) async {
+    try {
+      await native_file.renameNoReplace(from: _native(from), to: _native(to));
+    } on native_file.RenameNoReplaceError catch (e) {
+      if (e.refusal == native_file.RenameRefusal.exists) {
+        throw DestinationExistsException(to);
+      }
+      // The types `dart:io` raises for the same codes, so callers classify
+      // this as they would any other rename.
+      final os = OSError(e.message, e.code ?? OSError.noErrorCode);
+      final (missing, denied) = Platform.isWindows
+          ? (const {2, 3}, const {5})
+          : (const {2, 20}, const {1, 13});
+      if (missing.contains(e.code)) {
+        throw PathNotFoundException(from, os, 'Cannot rename');
+      }
+      if (denied.contains(e.code)) {
+        throw PathAccessException(from, os, 'Cannot rename');
+      }
+      throw FileSystemException('Cannot rename', from, os);
     }
   }
 
@@ -177,6 +208,7 @@ class LocalFileBackend implements FileBackend {
     int? size,
     void Function(String staging)? onStaging,
     void Function(FileEntry entry)? onWrittenEntry,
+    bool replace = true,
   }) async {
     final data = open();
     final native = _native(path);
@@ -202,7 +234,11 @@ class LocalFileBackend implements FileBackend {
       final stagedEntry = onWrittenEntry == null
           ? null
           : await statStagedFile(this, stagingPosix);
-      await staging.rename(native);
+      if (replace) {
+        await staging.rename(native);
+      } else {
+        await _renameNoReplace(stagingPosix, path);
+      }
       if (stagedEntry != null) onWrittenEntry?.call(stagedEntry);
     } catch (_) {
       // A failed write leaves nothing behind, including its own leftovers.

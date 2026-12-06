@@ -277,14 +277,7 @@ void main() {
         for (final tab in AppTab.values)
           if (tab.mark != null) tab,
       };
-      expect(marked, {
-        AppTab.remoteDesktop,
-        AppTab.agent,
-        AppTab.benchmark,
-        AppTab.virt,
-        AppTab.workspace,
-        AppTab.monitor,
-      });
+      expect(marked, {AppTab.remoteDesktop, AppTab.virt});
     });
 
     test('a tab with no mark is listed as plain text', () {

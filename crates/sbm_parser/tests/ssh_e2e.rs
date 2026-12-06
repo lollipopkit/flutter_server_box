@@ -923,10 +923,10 @@ fn ssh_e2e_unix_file_listing() {
     let out = run_ssh(&host, &files::stat_command(&format!("{dir}/missing")), None).expect("ssh");
     assert_eq!(out.status.code(), Some(files::STAT_ABSENT_EXIT));
     ssh(&host, &format!("mkdir {dir}/d && echo x > {dir}/f"), None).expect("set up");
-    let rename = run_ssh(&host, &files::rename_command(&format!("{dir}/f"), &format!("{dir}/d")), None).expect("ssh");
+    let rename = run_ssh(&host, &files::rename_command(&format!("{dir}/f"), &format!("{dir}/d"), true), None).expect("ssh");
     assert!(!rename.status.success(), "a rename onto a directory is refused");
     assert!(has_file(&host, &format!("{dir}/f")));
-    let renamed = run_ssh(&host, &files::rename_command(&format!("{dir}/f"), &format!("{dir}/g")), None).expect("ssh");
+    let renamed = run_ssh(&host, &files::rename_command(&format!("{dir}/f"), &format!("{dir}/g"), true), None).expect("ssh");
     assert!(renamed.status.success(), "{}", String::from_utf8_lossy(&renamed.stderr));
     for path in [format!("{dir}/g"), format!("{dir}/d")] {
         let out = run_ssh(&host, &files::remove_command(&path, None, false, false), None).expect("ssh");

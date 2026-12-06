@@ -495,6 +495,11 @@ class AppLocalizationsTr extends AppLocalizations {
   }
 
   @override
+  String changedElsewhereOverwrite(String name) {
+    return '\'$name\' açıldıktan sonra başka bir yerde değişti. Üzerine yazılsın mı?';
+  }
+
+  @override
   String fileChangedOverwrite(String file) {
     return '\'$file\' açıldıktan sonra sunucuda değişti. Üzerine yazılsın mı?';
   }
@@ -1350,7 +1355,7 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get writeScriptTip =>
-      'Sunucuya bağlandıktan sonra, sistem durumunu izlemek için `~/.config/server_box` \n | `/tmp/server_box` dizinine bir betik yazılacak. Betik içeriğini inceleyebilirsiniz.';
+      'Yalnızca SSH ile bağlanan sunucular için: bağlandıktan sonra sistem durumunu izlemek için `~/.config/server_box` \n | `/tmp/server_box` dizinine bir betik yazılacak. Betik içeriğini inceleyebilirsiniz.';
 
   @override
   String get menuGitHubRepository => 'GitHub deposu';

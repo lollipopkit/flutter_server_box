@@ -75,6 +75,10 @@ pub struct WriteQuery {
     /// plain upload states nothing and overwrites.
     #[serde(default)]
     if_version: Option<String>,
+    /// Refuse, with 409 `exists`, a destination that is there when the write
+    /// lands, rather than replace it.
+    #[serde(default)]
+    no_replace: bool,
 }
 
 #[derive(Deserialize)]
@@ -93,6 +97,9 @@ pub struct RemoveBody {
 pub struct RenameBody {
     from: String,
     to: String,
+    /// As [`WriteQuery::no_replace`].
+    #[serde(default)]
+    no_replace: bool,
 }
 
 #[derive(Deserialize)]
@@ -378,19 +385,28 @@ pub async fn write(
         return Ok(HttpResponse::Conflict().json(&serde_json::json!({ "error": "modified" })));
     }
 
-    // The staged file was created with the process umask, and the rename
-    // carries that mode onto the destination — so overwriting a 0600 file
-    // would quietly leave it 0644. Whatever was there keeps its permissions,
-    // and a mode that cannot be carried over fails the write rather than
-    // replacing a restricted file with an open one.
-    if let Ok(existing) = tokio::fs::metadata(&path).await
-        && let Err(e) = tokio::fs::set_permissions(&staging, existing.permissions()).await
-    {
-        tracing::warn!("Could not carry {path:?}'s permissions over: {e}");
-        return Ok(failed(e));
-    }
-    if let Err(e) = tokio::fs::rename(&staging, &path).await {
-        return Ok(failed(e));
+    if query.no_replace {
+        // Refused by the filesystem in the same step as the rename, so a name
+        // another process takes at any moment is neither replaced nor reported
+        // as this write's. A new name has no mode to carry over.
+        if let Err(res) = rename_no_replace(&staging, &path).await {
+            return Ok(res);
+        }
+    } else {
+        // The staged file was created with the process umask, and the rename
+        // carries that mode onto the destination — so overwriting a 0600 file
+        // would quietly leave it 0644. Whatever was there keeps its
+        // permissions, and a mode that cannot be carried over fails the write
+        // rather than replacing a restricted file with an open one.
+        if let Ok(existing) = tokio::fs::metadata(&path).await
+            && let Err(e) = tokio::fs::set_permissions(&staging, existing.permissions()).await
+        {
+            tracing::warn!("Could not carry {path:?}'s permissions over: {e}");
+            return Ok(failed(e));
+        }
+        if let Err(e) = tokio::fs::rename(&staging, &path).await {
+            return Ok(failed(e));
+        }
     }
     staged.keep();
     // Read while the lock is still held, so it is this write's version and
@@ -508,9 +524,31 @@ pub async fn rename(
     }
     // Under the writers' lock, like a write's own rename.
     let _replacing = REPLACE.lock().await;
-    match tokio::fs::rename(&from, &to).await {
-        Ok(()) => Ok(HttpResponse::Ok().build()),
-        Err(e) => Ok(failed(e)),
+    let renamed = if body.no_replace {
+        rename_no_replace(&from, &to).await
+    } else {
+        tokio::fs::rename(&from, &to).await.map_err(failed)
+    };
+    Ok(match renamed {
+        Ok(()) => HttpResponse::Ok().build(),
+        Err(res) => res,
+    })
+}
+
+fn exists() -> HttpResponse {
+    HttpResponse::Conflict().json(&serde_json::json!({ "error": "exists" }))
+}
+
+/// `from` to `to` unless anything is at `to` via `sbm_fs::rename_no_replace`
+/// (atomic where the filesystem supports exclusive rename; check-then-rename
+/// fallback otherwise), returning 409 `exists` when occupied.
+async fn rename_no_replace(from: &Path, to: &Path) -> Result<(), HttpResponse> {
+    let (from, to) = (from.to_path_buf(), to.to_path_buf());
+    match tokio::task::spawn_blocking(move || sbm_fs::rename_no_replace(&from, &to)).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(exists()),
+        Ok(Err(e)) => Err(failed(e)),
+        Err(e) => Err(failed(std::io::Error::other(e))),
     }
 }
 
@@ -717,7 +755,9 @@ impl Drop for Staged {
     }
 }
 
-/// Where a write parks its bytes until it can be renamed into place.
+/// Where a write parks its bytes until it can be renamed into place: a sibling
+/// with a short name of its own, so a destination name near the filesystem's
+/// limit still leaves room for it.
 ///
 /// The process id and a counter, so two writes to one path from two requests
 /// cannot stage onto each other.
@@ -725,9 +765,7 @@ fn staging_path(path: &Path) -> PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let n = SEQ.fetch_add(1, Ordering::Relaxed);
-    let mut name = path.as_os_str().to_os_string();
-    name.push(format!("{STAGING_MARK}{}-{n}", std::process::id()));
-    PathBuf::from(name)
+    path.with_file_name(format!("{STAGING_MARK}{}-{n}", std::process::id()))
 }
 
 /// Shared filesystem operations for the MCP tools (`api::mcp`), under the

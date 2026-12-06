@@ -34,8 +34,15 @@ FilesStatMarkers filesStatMarkers() =>
 List<ShellFileRecord> filesParseRecords({required String output}) =>
     RustLib.instance.api.crateApiFilesFilesParseRecords(output: output);
 
-String filesRenameCommand({required String from, required String to}) =>
-    RustLib.instance.api.crateApiFilesFilesRenameCommand(from: from, to: to);
+String filesRenameCommand({
+  required String from,
+  required String to,
+  required bool replace,
+}) => RustLib.instance.api.crateApiFilesFilesRenameCommand(
+  from: from,
+  to: to,
+  replace: replace,
+);
 
 String filesMkdirCommand({required String path, required bool parents}) =>
     RustLib.instance.api.crateApiFilesFilesMkdirCommand(

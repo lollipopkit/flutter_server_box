@@ -60,9 +60,29 @@ class FileTransferNotifier extends _$FileTransferNotifier {
       return;
     }
     final item = state.transfers[idx];
-    item.dispose();
+    // A transfer swapping in a replaced tree finishes or fails on its own;
+    // its row stays so that end, and any error naming where the old tree is,
+    // is still shown.
+    if (!item.cancel()) return;
     final next = List<FileTransferStatus>.from(state.transfers)..removeAt(idx);
     _setTransfers(next);
+  }
+
+  /// Removes all transfers that are no longer running (finished or failed).
+  void clearFinished() {
+    final remaining = <FileTransferStatus>[];
+    var changed = false;
+    for (final item in state.transfers) {
+      final isRunning =
+          item.status != FileTransferStage.finished && item.error == null;
+      if (isRunning) {
+        remaining.add(item);
+      } else {
+        item.dispose();
+        changed = true;
+      }
+    }
+    if (changed) _setTransfers(remaining);
   }
 
   void refreshTransferSpeeds([DateTime? now]) {

@@ -358,11 +358,47 @@ fn number(field: &str, radix: u32, negative: bool, what: &str) -> Result<Option<
 /// `mv`, refusing a destination that is a directory: `mv a b` moves `a` into
 /// `b` when it is one, where SFTP's own rename refuses. The path reaches
 /// `printf` as its argument, never inside a double-quoted string.
-pub fn rename_command(from: &str, to: &str) -> String {
+///
+/// Without `replace`, an occupied destination is refused and nothing is
+/// created there first. A regular file is committed with `ln` (`link(2)`,
+/// which fails on any existing name) and its old name then unlinked, so a name
+/// taken after the check is never replaced. A directory, or a file on a
+/// filesystem with no hard links, is moved with `mv -n` after the check, whose
+/// own no-clobber check is the only guard left: `rename(2)` refuses a
+/// non-empty directory in the way, and a file has a window as wide as `mv`'s
+/// check.
+///
+/// `ln` and `mv` both treat a directory at the destination as a container. So
+/// what is inside one there under the source's name is compared with the
+/// source's inode afterwards: what this command put there is taken back out
+/// and refused as occupied. Otherwise a link made is the commit once the old
+/// name is unlinked (when it cannot be, the link made is taken back and the
+/// command fails), and a move is one when the source is gone and the
+/// destination there (an inode a move across filesystems or a FUSE mount does
+/// not keep).
+pub fn rename_command(from: &str, to: &str, replace: bool) -> String {
     let target = quote(to);
+    let source = quote(from);
+    let guard = format!("if [ -d {target} ]; then printf \"%s: is a directory\\n\" {target} >&2; exit 1; fi");
+    if replace {
+        return posix(&format!("{guard}; mv -- {source} {target}"));
+    }
+    let base = without_trailing_slash(from).rsplit('/').next().unwrap_or(from);
+    let inside = quote(&format!("{}/{base}", without_trailing_slash(to)));
+    let exists = format!("printf \"%s: exists\\n\" {target} >&2; exit 1");
+    let taken = format!("[ -e {target} ] || [ -L {target} ]");
     posix(&format!(
-        "if [ -d {target} ]; then printf \"%s: is a directory\\n\" {target} >&2; exit 1; fi; mv -- {} {target}",
-        quote(from)
+        "if {taken}; then {exists}; fi; \
+         ino=$(ls -di -- {source}) || exit 1; set -- $ino; ino=$1; linked=; \
+         if [ -f {source} ] && [ ! -L {source} ] && ln -- {source} {target} 2>/dev/null; then linked=1; \
+         elif {taken}; then {exists}; \
+         else mv -n -- {source} {target} || [ -e {source} ] || [ -L {source} ] || exit 1; fi; \
+         set -- $(ls -di -- {inside} 2>/dev/null); \
+         if [ \"$1\" = \"$ino\" ]; then if [ -n \"$linked\" ]; then rm -f -- {inside}; else mv -n -- {inside} {source}; fi; {exists}; fi; \
+         if [ -n \"$linked\" ]; then if rm -f -- {source}; then exit 0; fi; \
+         set -- $(ls -di -- {target} 2>/dev/null); if [ \"$1\" = \"$ino\" ]; then rm -f -- {target}; fi; exit 1; fi; \
+         if {{ [ -e {target} ] || [ -L {target} ]; }} && [ ! -e {source} ] && [ ! -L {source} ]; then exit 0; fi; \
+         {exists}"
     ))
 }
 

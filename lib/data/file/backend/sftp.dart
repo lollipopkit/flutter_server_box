@@ -204,15 +204,40 @@ class SftpFileBackend implements FileBackend {
   }
 
   @override
-  Future<void> rename(String from, String to) => runWithEscalation(
-    escalation: escalation,
-    normal: () => _bounded('rename', _sftp.rename(from, to)),
-    // The same guard the SCP backend needs, for the same reason and only on
-    // this path: `SSH_FXP_RENAME` refuses a destination that is a directory,
-    // and `mv` files the source away inside it instead. Escalating a rename
-    // must not quietly change what the rename does.
-    sudoCommand: () => shellRenameCommand(from, to),
-  );
+  Future<void> rename(String from, String to, {bool replace = true}) =>
+      !replace && isCaseOnlyRename(from, to)
+      ? renameCaseOnly(this, from, to)
+      : runWithEscalation(
+        escalation: escalation,
+        normal: () => replace
+            ? _bounded('rename', _sftp.rename(from, to))
+            : _renameNoReplace(from, to),
+        // The same guard the SCP backend needs, for the same reason and only on
+        // this path: `SSH_FXP_RENAME` refuses a destination that is a
+        // directory, and `mv` files the source away inside it instead.
+        // Escalating a rename must not quietly change what the rename does.
+        sudoCommand: () => shellRenameCommand(from, to, replace: replace),
+      );
+
+  /// `SSH_FXP_RENAME` itself, never `posix-rename`: the protocol has it fail
+  /// on an existing [to]. Nothing is created at [to] beforehand.
+  ///
+  /// Refused in the same step only where the server links a regular file and
+  /// unlinks the old name (OpenSSH, on a filesystem with hard links). For
+  /// anything else OpenSSH checks with a `stat` that follows links and then
+  /// renames, which a dangling link at [to] gets past, so [to] is first
+  /// checked here without following: a guard that a name taken between the
+  /// check and the rename still gets past.
+  Future<void> _renameNoReplace(String from, String to) async {
+    if (await withoutEscalation().stat(to) != null) {
+      throw DestinationExistsException(to);
+    }
+    await refuseOccupied(
+      this,
+      to,
+      () => _bounded('rename', _sftp.rename(from, to, replace: false)),
+    );
+  }
 
   @override
   Future<void> chmod(String path, int mode) => runWithEscalation(
@@ -256,6 +281,7 @@ class SftpFileBackend implements FileBackend {
     int? size,
     void Function(String staging)? onStaging,
     void Function(FileEntry entry)? onWrittenEntry,
+    bool replace = true,
   }) async {
     // Opened once: a timed-out rename has an unknown outcome, so an SFTP write
     // is never replayed.
@@ -321,7 +347,11 @@ class SftpFileBackend implements FileBackend {
           ? null
           : await statStagedFile(this, staging);
       try {
-        await _replace(staging, path);
+        if (replace) {
+          await _replace(staging, path);
+        } else {
+          await _renameNoReplace(staging, path);
+        }
       } on TimeoutException {
         replacementOutcomeUnknown = true;
         rethrow;
@@ -351,7 +381,8 @@ class SftpFileBackend implements FileBackend {
       staging: staging,
       destination: path,
       aside: stagingNameFor(path),
-      rename: (from, to) => _bounded('rename', _sftp.rename(from, to)),
+      rename: (from, to, {required replace}) =>
+          _bounded('rename', _sftp.rename(from, to, replace: replace)),
       remove: (target) => _bounded('remove', _sftp.remove(target)),
     );
   }

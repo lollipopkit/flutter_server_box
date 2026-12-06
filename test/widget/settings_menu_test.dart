@@ -1308,7 +1308,7 @@ void main() {
   );
 
   testWidgets(
-    'credentials FABs clear the floating settings tabs and open on tap (#2050)',
+    'credentials tabs use top-bar add controls without overlapping floating tabs (#2050)',
     (tester) async {
       await pump(
         tester,
@@ -1318,23 +1318,15 @@ void main() {
       await tester.tap(menuRow(l10n.settingsCredentials));
       await settle(tester, 20);
 
-      final tabsTop = tester.getTopLeft(find.byKey(settingsTabsKey)).dy;
-      final fab = find.byType(FloatingActionButton);
-      expect(fab, findsOneWidget);
-      final fabBottom = tester.getBottomRight(fab).dy;
-      expect(fabBottom, lessThan(tabsTop));
-      // Outer SafeArea already cleared the 34px bottom inset, so the gap above
-      // the pill stays at kSettingsTabsMargin + kFloatingActionButtonMargin
-      // (~28px) instead of double-counting the home indicator.
-      expect(tabsTop - fabBottom, lessThan(40));
-
-      await tester.tap(fab);
+      // Private keys uses a top-bar `+` menu instead of a FAB.
+      expect(find.byType(FloatingActionButton), findsNothing);
+      await tester.tap(find.byTooltip(libL10n.add));
       await settle(tester, 20);
-      expect(find.text(l10n.sshKeyGenerate), findsOneWidget);
-      expect(find.text(libL10n.import), findsOneWidget);
+      expect(find.text(l10n.sshKeyGenerate), findsAtLeastNWidgets(2));
+      expect(find.text(libL10n.import), findsAtLeastNWidgets(2));
 
-      // Dismiss sheet and verify sibling tabs with FABs also clear the bar.
-      Navigator.of(tester.element(find.text(l10n.sshKeyGenerate))).pop();
+      // Dismiss menu and verify sibling tabs also use top-bar `+` controls.
+      Navigator.of(tester.element(find.text(l10n.sshKeyGenerate).last)).pop();
       await settle(tester, 20);
 
       for (final tab in [l10n.sshProxies, l10n.bmcAccounts]) {
@@ -1342,19 +1334,14 @@ void main() {
         await settle(tester, 10);
         await tester.tap(tabRow(tab));
         await settle(tester, 20);
-        final currentFab = find.byType(FloatingActionButton);
-        expect(currentFab, findsOneWidget);
-        expect(
-          tester.getBottomRight(currentFab).dy,
-          lessThan(tester.getTopLeft(find.byKey(settingsTabsKey)).dy),
-          reason: '$tab FAB must clear the floating SettingsTabs bar',
-        );
+        expect(find.byType(FloatingActionButton), findsNothing);
+        expect(find.byTooltip(libL10n.add), findsOneWidget);
       }
     },
   );
 
   testWidgets(
-    'narrow landscape SettingsTabs lets side taps pass through and FAB opens',
+    'narrow landscape SettingsTabs lets side taps pass through and top-bar add opens',
     (tester) async {
       await pump(tester, width: 700, height: 400);
       await tester.scrollUntilVisible(
@@ -1393,12 +1380,16 @@ void main() {
         );
       }
 
-      final fab = find.byType(FloatingActionButton);
-      expect(fab, findsOneWidget);
-      expect(tester.getBottomRight(fab).dy, lessThan(pillRect.top));
-      await tester.tap(fab);
+      // Switch to SSH proxies and verify top-bar `+` opens the editor cleanly.
+      await tester.ensureVisible(tabRow(l10n.sshProxies));
+      await settle(tester, 10);
+      await tester.tap(tabRow(l10n.sshProxies));
       await settle(tester, 20);
-      expect(find.text(l10n.sshKeyGenerate), findsOneWidget);
+
+      expect(find.byType(FloatingActionButton), findsNothing);
+      await tester.tap(find.byTooltip(libL10n.add));
+      await settle(tester, 20);
+      expect(find.text(libL10n.name), findsOneWidget);
     },
   );
 

@@ -355,9 +355,81 @@ mod shell {
         let to = dir.path().join("d");
         std::fs::write(&from, b"x").unwrap();
         std::fs::create_dir(&to).unwrap();
-        let (code, _) = sh(&rename_command(from.to_str().unwrap(), to.to_str().unwrap()));
+        let (code, _) = sh(&rename_command(from.to_str().unwrap(), to.to_str().unwrap(), true));
         assert_ne!(code, Some(0));
         assert!(from.exists(), "the file was filed away inside the directory");
+    }
+
+    #[test]
+    fn rename_without_replace_refuses_an_occupied_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("f");
+        let taken = dir.path().join("taken");
+        let free = dir.path().join("free");
+        std::fs::write(&from, b"new").unwrap();
+        std::fs::write(&taken, b"old").unwrap();
+        let (code, _) = sh(&rename_command(from.to_str().unwrap(), taken.to_str().unwrap(), false));
+        assert_ne!(code, Some(0));
+        assert_eq!(std::fs::read(&taken).unwrap(), b"old");
+        assert_eq!(std::fs::read(&from).unwrap(), b"new");
+
+        let (code, _) = sh(&rename_command(from.to_str().unwrap(), free.to_str().unwrap(), false));
+        assert_eq!(code, Some(0));
+        assert_eq!(std::fs::read(&free).unwrap(), b"new");
+        assert!(!from.exists());
+
+        // A link to a device: refused, the link itself unchanged, and the
+        // source (`free` now) still there.
+        let to_null = dir.path().join("to_null");
+        std::os::unix::fs::symlink("/dev/null", &to_null).unwrap();
+        let (code, _) = sh(&rename_command(free.to_str().unwrap(), to_null.to_str().unwrap(), false));
+        assert_ne!(code, Some(0));
+        assert_eq!(std::fs::read_link(&to_null).unwrap(), std::path::Path::new("/dev/null"));
+        assert_eq!(std::fs::read(&free).unwrap(), b"new");
+
+        // Nothing is created at the destination before the commit: a refused
+        // commit leaves no second name behind.
+        let names = |d: &std::path::Path| {
+            let mut n: Vec<_> = std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name()).collect();
+            n.sort();
+            n
+        };
+        let before = names(dir.path());
+        let (code, _) = sh(&rename_command(free.to_str().unwrap(), taken.to_str().unwrap(), false));
+        assert_ne!(code, Some(0));
+        assert_eq!(names(dir.path()), before);
+
+        let src_dir = dir.path().join("sd");
+        std::fs::create_dir(&src_dir).unwrap();
+        std::fs::write(src_dir.join("x"), b"x").unwrap();
+        let (code, _) = sh(&rename_command(src_dir.to_str().unwrap(), taken.to_str().unwrap(), false));
+        assert_ne!(code, Some(0));
+        assert_eq!(std::fs::read(&taken).unwrap(), b"old");
+        let (code, _) = sh(&rename_command(src_dir.to_str().unwrap(), dir.path().join("moved").to_str().unwrap(), false));
+        assert_eq!(code, Some(0));
+        assert!(dir.path().join("moved/x").exists());
+    }
+
+    #[test]
+    fn a_link_whose_source_cannot_be_unlinked_is_taken_back() {
+        use std::os::unix::fs::PermissionsExt;
+        if sh("id -u").1.trim() == "0" {
+            eprintln!("skipped: root unlinks anything");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let locked = dir.path().join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        let from = locked.join("f");
+        std::fs::write(&from, b"mine").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let to = dir.path().join("to");
+
+        let (code, _) = sh(&rename_command(from.to_str().unwrap(), to.to_str().unwrap(), false));
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_ne!(code, Some(0));
+        assert!(!to.exists(), "the link made was left behind");
+        assert_eq!(std::fs::read(&from).unwrap(), b"mine");
     }
 
     #[test]

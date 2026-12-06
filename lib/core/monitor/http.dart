@@ -705,6 +705,7 @@ class MonitorHttpClient {
   ///
   /// With [ifVersion], the `version` the caller last saw: a file changed
   /// since is left alone and this throws [MonitorHttpErrType.modified].
+  /// [noReplace] is as in [fsRename].
   ///
   /// Answers the `version` the write left, or null from an agent that does
   /// not report one.
@@ -713,11 +714,16 @@ class MonitorHttpClient {
     Stream<List<int>> Function() open, {
     int? size,
     String? ifVersion,
+    bool noReplace = false,
     CancelToken? cancel,
   }) => _authed(() async {
     final resp = await _session().put<dynamic>(
       '/api/v1/fs/write',
-      queryParameters: {'path': path, 'if_version': ?ifVersion},
+      queryParameters: {
+        'path': path,
+        'if_version': ?ifVersion,
+        if (noReplace) 'no_replace': true,
+      },
       data: open(),
       cancelToken: cancel,
       options: Options(
@@ -737,8 +743,15 @@ class MonitorHttpClient {
   Future<void> fsMkdir(String path) =>
       _fsAct('/api/v1/fs/mkdir', {'path': path});
 
-  Future<void> fsRename(String from, String to) =>
-      _fsAct('/api/v1/fs/rename', {'from': from, 'to': to});
+  /// With [noReplace], an occupied [to] is refused with
+  /// [MonitorHttpErrType.conflict] — by an agent listing `fs_no_replace`; an
+  /// older one ignores it.
+  Future<void> fsRename(String from, String to, {bool noReplace = false}) =>
+      _fsAct('/api/v1/fs/rename', {
+        'from': from,
+        'to': to,
+        if (noReplace) 'no_replace': true,
+      });
 
   Future<void> fsChmod(String path, int mode) =>
       _fsAct('/api/v1/fs/chmod', {'path': path, 'mode': mode});

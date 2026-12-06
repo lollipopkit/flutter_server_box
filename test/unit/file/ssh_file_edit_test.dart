@@ -153,6 +153,7 @@ final class _FakeRemoteBackend implements FileBackend {
     int? size,
     void Function(String staging)? onStaging,
     void Function(FileEntry entry)? onWrittenEntry,
+    bool replace = true,
   }) async {
     final existing = nodes[path];
     if (existing != null && !existing.writableWithoutSudo) {
@@ -193,7 +194,7 @@ final class _FakeRemoteBackend implements FileBackend {
   @override
   Future<void> remove(String path, {bool recursive = false}) async {}
   @override
-  Future<void> rename(String from, String to) async {}
+  Future<void> rename(String from, String to, {bool replace = true}) async {}
   @override
   Future<void> chmod(String path, int mode) async {
     nodes[path]?.mode = mode;

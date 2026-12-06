@@ -4,9 +4,11 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `copy_file_exclusive_impl`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
 
 /// Copies `source` into a newly created `destination` without following an
 /// existing destination symlink or replacing any existing entry.
@@ -20,3 +22,44 @@ Future<bool> copyFileExclusive({
   source: source,
   destination: destination,
 );
+
+/// Renames `from` to `to` unless anything is at `to`, decided atomically: see
+/// `sbm_fs::rename_no_replace`.
+Future<void> renameNoReplace({required String from, required String to}) =>
+    RustLib.instance.api.crateApiFileRenameNoReplace(from: from, to: to);
+
+/// [`rename_no_replace`]'s failure, with the OS error code (errno, or a
+/// Windows error) when there is one, so the caller branches on it rather
+/// than on `message`.
+class RenameNoReplaceError implements FrbException {
+  final RenameRefusal refusal;
+  final int? code;
+  final String message;
+
+  const RenameNoReplaceError({
+    required this.refusal,
+    this.code,
+    required this.message,
+  });
+
+  @override
+  int get hashCode => refusal.hashCode ^ code.hashCode ^ message.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RenameNoReplaceError &&
+          runtimeType == other.runtimeType &&
+          refusal == other.refusal &&
+          code == other.code &&
+          message == other.message;
+}
+
+/// What stopped [`rename_no_replace`].
+enum RenameRefusal {
+  /// Something is at the destination; nothing was moved.
+  exists,
+
+  /// The OS refused for another reason, said by `code`.
+  os,
+}

@@ -5722,6 +5722,7 @@ dependencies = [
  "p256",
  "p384",
  "p521",
+ "sbm_fs",
  "sbm_mcp",
  "sbm_parser",
  "sbm_redfish",
@@ -5737,6 +5738,15 @@ dependencies = [
  "x25519-dalek",
  "x509-cert",
  "zeroize",
+]
+
+[[package]]
+name = "sbm_fs"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6100,6 +6110,7 @@ dependencies = [
  "roxmltree",
  "rpassword",
  "rustls",
+ "sbm_fs",
  "sbm_mcp",
  "sbm_native",
  "sbm_parser",

@@ -23,6 +23,7 @@ import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/src/rust/frb_generated.dart';
 
 const _sftpChunkSize = 32 * 1024;
 
@@ -82,6 +83,45 @@ class TransferStaging {
   const TransferStaging(this.path);
 
   final String path;
+}
+
+/// Where a replaced tree is about to wait while its replacement is renamed
+/// in (`commitStagedTree`), asked of the main isolate before it moves, so the
+/// way back is recorded first and a cancellation can still refuse; empty once
+/// the tree is back or gone. [id] is set on the question, which
+/// [TransferAsideAnswer] answers.
+class TransferAside {
+  const TransferAside(this.aside, this.target, {this.id});
+
+  final String aside;
+  final String target;
+  final int? id;
+}
+
+class TransferAsideAnswer {
+  const TransferAsideAnswer({required this.id, required this.proceed});
+
+  final int id;
+  final bool proceed;
+}
+
+final _asideAnswers = <int, Completer<bool>>{};
+
+/// `commitStagedTree`'s [AsideHook] on the worker isolate.
+Future<bool> _askAside(SendPort mainSendPort, String aside, String target) async {
+  if (aside.isEmpty) {
+    mainSendPort.send(const TransferAside('', ''));
+    return true;
+  }
+  final id = _promptSequence++;
+  final answer = Completer<bool>();
+  _asideAnswers[id] = answer;
+  mainSendPort.send(TransferAside(aside, target, id: id));
+  try {
+    return await answer.future;
+  } finally {
+    _asideAnswers.remove(id);
+  }
 }
 
 class TransferHostKeyAccepted {
@@ -196,6 +236,15 @@ final class TransferWorkerException implements Exception {
   String toString() => 'TransferWorkerException: $message';
 }
 
+/// The worker isolate could not load the app's native library, which
+/// native-dependent transfers (SCP and local non-replacing/tree commits) need.
+final class TransferNativeLibraryMissing implements Exception {
+  const TransferNativeLibraryMissing();
+
+  @override
+  String toString() => 'TransferNativeLibraryMissing: sbm_ffi did not load';
+}
+
 /// The transfer worker isolate exited before reporting completion or an error.
 final class TransferWorkerExitedException implements Exception {
   const TransferWorkerExitedException();
@@ -232,6 +281,9 @@ class FileTransferWorker {
   final void Function(Object event) onNotify;
   final FileTransfer job;
 
+  /// Answers a [TransferAside]: whether the tree may be moved aside.
+  final bool Function(TransferAside aside) onAside;
+
   final TransferIsolateEntryPoint _entryPoint;
   final TransferIsolateSpawn _spawn;
 
@@ -247,6 +299,7 @@ class FileTransferWorker {
   FileTransferWorker({
     required this.onNotify,
     required this.job,
+    required this.onAside,
     @visibleForTesting TransferIsolateEntryPoint? entryPoint,
     @visibleForTesting TransferIsolateSpawn? spawn,
   }) : _entryPoint = entryPoint ?? _transferIsolateMain,
@@ -398,6 +451,12 @@ class FileTransferWorker {
           TransferHostKeyResponse(id: prompt.id, accepted: accepted),
         );
         return;
+      case final TransferAside aside:
+        final proceed = onAside(aside);
+        if (aside.id case final id? when !_disposed) {
+          isolateSendPort.send(TransferAsideAnswer(id: id, proceed: proceed));
+        }
+        return;
       case final TransferHostKeyAccepted accepted:
         await persistHostKeyFingerprint(
           accepted.storageKey,
@@ -442,6 +501,11 @@ Future<void> isolateMessageHandler(
         // AES-GCM in pointycastle runs at 1.9 MiB/s (lollipopkit/dartssh2#19),
         // and a transfer is this isolate's whole job.
         await installNativeSshCrypto();
+        // Said now rather than after the bytes, and only where it is needed.
+        if (transferNeedsNativeLibrary(job) && !RustLib.instance.initialized) {
+          mainSendPort.send(const TransferNativeLibraryMissing());
+          return;
+        }
         // The two pairs that already existed keep their own code: segmented
         // reads, an idle timer and a bounded write window are what make a large
         // file over a slow link finish, and none of that is expressible as
@@ -466,6 +530,11 @@ Future<void> isolateMessageHandler(
       if (completer != null && !completer.isCompleted) {
         completer.complete(response.responses);
       }
+    case final TransferAsideAnswer answer:
+      final completer = _asideAnswers[answer.id];
+      if (completer != null && !completer.isCompleted) {
+        completer.complete(answer.proceed);
+      }
     case final TransferHostKeyResponse response:
       final completer = _hostKeyResponses[response.id];
       if (completer != null && !completer.isCompleted) {
@@ -475,6 +544,16 @@ Future<void> isolateMessageHandler(
       throw TransferWorkerException('unknown event: $data');
   }
 }
+
+/// Whether [job] reaches `sbm_ffi`: an SCP end runs its commands, and a
+/// commit onto this device without replacing (a tree's always is) is its
+/// no-replace rename.
+@visibleForTesting
+bool transferNeedsNativeLibrary(FileTransfer job) =>
+    [job.from, job.to].any(
+      (ref) => ref is SshFileRef && ref.transport == SshFileTransport.scp,
+    ) ||
+    (job.to is LocalFileRef && (!job.replace || job.isDir));
 
 /// A server to this device.
 Future<void> _download(
@@ -514,11 +593,12 @@ Future<void> _download(
       cleanup: (file) => file.close(),
     );
     remoteFile = openedRemoteFile;
-    final size = (await withSftpOpTimeout(
+    final initialAttrs = await withSftpOpTimeout(
       'stat remote file',
       openedRemoteFile.stat(),
       _prepareTimeout(job),
-    )).size;
+    );
+    final size = initialAttrs.size;
     if (size == null) {
       throw FileSystemException('The server reported no size', from.path);
     }
@@ -619,9 +699,36 @@ Future<void> _download(
       await localFile.close();
     }
 
-    await staging.rename(to.path);
+    await const LocalFileBackend().rename(
+      staging.path,
+      to.path,
+      replace: job.replace,
+    );
     staging = null;
     mainSendPort.send(const TransferStaging(''));
+    if (job.move) {
+      await openedRemoteFile.close();
+      remoteFile = null;
+      final currentAttrs = await withSftpOpTimeout(
+        're-stat moved source',
+        openedSftp.stat(from.path),
+        _prepareTimeout(job),
+      );
+      final unchanged =
+          currentAttrs.isFile == initialAttrs.isFile &&
+          currentAttrs.size == initialAttrs.size &&
+          currentAttrs.modifyTime == initialAttrs.modifyTime &&
+          // `SftpFileMode` has no `==`.
+          currentAttrs.mode?.value == initialAttrs.mode?.value;
+      if (!unchanged) {
+        throw MoveConflictException(from.path);
+      }
+      await withSftpOpTimeout(
+        'remove moved source',
+        openedSftp.remove(from.path),
+        _prepareTimeout(job),
+      );
+    }
 
     spentTime = watch.elapsed;
   } catch (e, s) {
@@ -662,8 +769,11 @@ Future<void> _replaceRemote(
     staging: staging,
     destination: path,
     aside: stagingNameFor(path),
-    rename: (from, to) =>
-        withSftpOpTimeout('rename', sftp.rename(from, to), timeout),
+    rename: (from, to, {required replace}) => withSftpOpTimeout(
+      'rename',
+      sftp.rename(from, to, replace: replace),
+      timeout,
+    ),
     remove: (target) =>
         withSftpOpTimeout('remove', sftp.remove(target), timeout),
   );
@@ -710,11 +820,12 @@ Future<void> _upload(
     mainSendPort.send(FileTransferStage.connected);
 
     final local = File(from.path);
-    if (!await local.exists()) {
+    final initialStat = await local.stat();
+    if (initialStat.type == FileSystemEntityType.notFound) {
       mainSendPort.send(Exception('local file not exists'));
       return;
     }
-    final localLen = await local.length();
+    final localLen = initialStat.size;
     mainSendPort.send(localLen);
     final localFile = local.openRead().cast<Uint8List>();
     final openedSftp = await withSftpSessionOpenTimeout(
@@ -810,12 +921,37 @@ Future<void> _upload(
       to.path,
     );
     try {
-      await _replaceRemote(openedSftp, staging, to.path, _prepareTimeout(job));
+      if (job.replace) {
+        await _replaceRemote(
+          openedSftp,
+          staging,
+          to.path,
+          _prepareTimeout(job),
+        );
+      } else {
+        await SftpFileBackend(
+          openedSftp,
+          timeout: _prepareTimeout(job),
+        ).rename(staging, to.path, replace: false);
+      }
     } on TimeoutException {
       replacementOutcomeUnknown = true;
       rethrow;
     }
     staging = null;
+    if (job.move) {
+      final currentStat = await File(from.path).stat();
+      final unchanged =
+          currentStat.type == initialStat.type &&
+          currentStat.size == initialStat.size &&
+          currentStat.modified == initialStat.modified &&
+          currentStat.changed == initialStat.changed &&
+          currentStat.mode == initialStat.mode;
+      if (!unchanged) {
+        throw MoveConflictException(from.path);
+      }
+      await File(from.path).delete();
+    }
 
     spentTime = watch.elapsed;
   } catch (e, s) {
@@ -865,6 +1001,9 @@ Future<void> _copy(FileTransfer job, SendPort mainSendPort) async {
     final dest = await _openBackend(job, job.to, mainSendPort, closing);
     mainSendPort.send(FileTransferStage.connected);
 
+    final moveSnapshot = job.move
+        ? await snapshotSourceTree(source, job.from.path)
+        : null;
     final plan = await planCopy(
       source,
       job.from.path,
@@ -885,10 +1024,13 @@ Future<void> _copy(FileTransfer job, SendPort mainSendPort) async {
       plan,
       source,
       dest,
+      replace: job.replace,
       // Reported per file, so a transfer killed mid-write leaves a name this
       // side can sweep. `write` cleans up after its own failures; being killed
       // is not one of them.
       onStaging: (path) => mainSendPort.send(TransferStaging(path)),
+      onAside: (aside, target) => _askAside(mainSendPort, aside, target),
+      approved: job.approved,
       onProgress: (transferred) {
         final elapsedMs = progressWatch.elapsedMilliseconds;
         final done = total > 0 && transferred >= total;
@@ -908,6 +1050,13 @@ Future<void> _copy(FileTransfer job, SendPort mainSendPort) async {
         );
       },
     );
+    if (moveSnapshot != null) {
+      await removeMovedSource(
+        source,
+        job.from.path,
+        snapshot: moveSnapshot,
+      );
+    }
 
     spentTime = watch.elapsed;
   } catch (e, s) {

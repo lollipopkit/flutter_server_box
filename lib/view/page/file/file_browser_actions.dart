@@ -13,6 +13,7 @@ extension _Actions on _FileBrowserPageState {
       () => backend.rename(
         _fullPath(entry),
         BrowsePath.join(_path.path, name),
+        replace: false,
       ),
     );
   }
@@ -56,6 +57,7 @@ extension _Actions on _FileBrowserPageState {
         BrowsePath.join(_path.path, name),
         () => const Stream<List<int>>.empty(),
         size: 0,
+        replace: false,
       ),
     );
   }
@@ -96,6 +98,9 @@ extension _Actions on _FileBrowserPageState {
     _busy.value = true;
     try {
       await action();
+    } on DestinationExistsException catch (e) {
+      if (mounted) Toast.error(l10n.nameAlreadyExistsFmt(e.path.split('/').last));
+      return;
     } catch (e) {
       if (mounted) Toast.error(libL10n.fail, body: '$e');
       return;
@@ -105,59 +110,157 @@ extension _Actions on _FileBrowserPageState {
     await refresh();
   }
 
+  List<FileDragEntry> _dragEntriesFor(FileEntry entry) {
+    final selected = _selectedEntries;
+    final list = _selected.contains(entry.name) && selected.length > 1
+        ? selected
+        : [entry];
+    return [
+      for (final e in list)
+        FileDragEntry(name: e.name, fullPath: _fullPath(e), isDir: e.isDir),
+    ];
+  }
+
+  Future<void> _transferToPeer(
+    List<FileDragEntry> entries,
+    FileRef Function(String path) sourceRefOf,
+    FileWorkspacePeer peer, {
+    required bool move,
+  }) async {
+    await transferEntriesToDirectory(
+      context,
+      ref,
+      entries: entries,
+      sourceRefOf: sourceRefOf,
+      sourceBackend: backend,
+      refreshSource: () {
+        if (mounted) unawaited(refresh());
+      },
+      targetBackend: peer.backend,
+      targetRefOf: peer.refOf,
+      targetDir: peer.currentPath,
+      refreshTarget: peer.refresh,
+      move: move,
+    );
+    if (mounted && _selecting) _clearSelection();
+  }
+
+  Future<void> _acceptDrop(
+    FileDragPayload payload, {
+    required String targetDir,
+    required bool move,
+  }) async {
+    final targetRefOf = widget.args.refOf;
+    if (targetRefOf == null || payload.entries.isEmpty) return;
+    final samePane =
+        payload.sourcePaneId == FileWorkspaceScope.readOf(context)?.paneId;
+    await transferEntriesToDirectory(
+      context,
+      ref,
+      entries: payload.entries,
+      sourceRefOf: payload.sourceRefOf,
+      sourceBackend: payload.sourceBackend,
+      refreshSource: payload.refreshSource,
+      targetBackend: backend,
+      targetRefOf: targetRefOf,
+      targetDir: targetDir,
+      refreshTarget: () {
+        if (mounted) unawaited(refresh());
+      },
+      move: move,
+      samePane: samePane,
+    );
+  }
+
   /// What this entry offers, as descriptions rather than widgets.
   ///
   /// Descriptions because the same menu is drawn two ways — a centred dialog
   /// for a finger, a popup at the pointer for a mouse — and because closing
   /// the menu becomes the menu's job. Every one of these used to begin with a
   /// `popSheet` the author had to remember.
-  List<ContextMenuAction> _entryActions(FileEntry entry, String full) => [
-    ContextMenuAction(
-      icon: Icons.checklist,
-      text: libL10n.select,
-      onTap: () => _toggle(entry),
-    ),
-    ContextMenuAction(
-      icon: Icons.abc,
-      text: libL10n.rename,
-      onTap: () => _rename(entry),
-    ),
-    ContextMenuAction(
-      icon: Icons.delete,
-      text: libL10n.delete,
-      destructive: true,
-      onTap: () => _delete(entry),
-    ),
-    ContextMenuAction(
-      icon: MingCute.copy_line,
-      text: l10n.copyPath,
-      onTap: () {
-        Pfs.copy(full);
-        Toast.success(libL10n.success);
-      },
-    ),
-    if (backend.traits.permissions)
-      ContextMenuAction(
-        icon: Icons.security,
-        text: libL10n.permission,
-        onTap: () => _chmod(entry),
-      ),
-    // Moving something is the same act wherever it is, so it is offered
-    // wherever it can be done rather than as "upload" on one page and
-    // "download" on the other.
-    if (widget.args.refOf case final refOf?)
-      ContextMenuAction(
-        icon: Icons.drive_file_move_outline,
-        text: l10n.sendTo,
-        onTap: () => sendTo(
-          context,
-          ref,
-          source: refOf(full),
-          isDir: entry.isDir,
+  List<ContextMenuAction> _entryActions(FileEntry entry, String full) {
+    final workspace = FileWorkspaceScope.readOf(context);
+    final refOf = widget.args.refOf;
+    final dragEntries = refOf == null ? const <FileDragEntry>[] : _dragEntriesFor(entry);
+    final peers = workspace?.peers ?? const <FileWorkspacePeer>[];
+
+    return [
+      if (entry.isDir && workspace?.onOpenFolderInNewPane != null)
+        ContextMenuAction(
+          icon: Icons.vertical_split_outlined,
+          text: l10n.workspaceNewPane,
+          onTap: () => workspace!.onOpenFolderInNewPane!(full),
         ),
+      if (refOf != null && peers.isNotEmpty)
+        for (final peer in peers) ...[
+          ContextMenuAction(
+            icon: Icons.copy_all_outlined,
+            text: dragEntries.length > 1
+                ? '${libL10n.copy} (${dragEntries.length}) → #${peer.slot} ${peer.label}'
+                : '${libL10n.copy} → #${peer.slot} ${peer.label}',
+            note: peer.currentPath,
+            onTap: () => unawaited(
+              _transferToPeer(dragEntries, refOf, peer, move: false),
+            ),
+          ),
+          ContextMenuAction(
+            icon: Icons.drive_file_move_outline,
+            text: dragEntries.length > 1
+                ? '${l10n.move} (${dragEntries.length}) → #${peer.slot} ${peer.label}'
+                : '${l10n.move} → #${peer.slot} ${peer.label}',
+            note: peer.currentPath,
+            onTap: () => unawaited(
+              _transferToPeer(dragEntries, refOf, peer, move: true),
+            ),
+          ),
+        ],
+      ContextMenuAction(
+        icon: Icons.checklist,
+        text: libL10n.select,
+        onTap: () => _toggle(entry),
       ),
-    ...?widget.args.entryActions?.call(this, entry, full),
-  ];
+      ContextMenuAction(
+        icon: Icons.abc,
+        text: libL10n.rename,
+        onTap: () => _rename(entry),
+      ),
+      ContextMenuAction(
+        icon: Icons.delete,
+        text: libL10n.delete,
+        destructive: true,
+        onTap: () => _delete(entry),
+      ),
+      ContextMenuAction(
+        icon: MingCute.copy_line,
+        text: l10n.copyPath,
+        onTap: () {
+          Pfs.copy(full);
+          Toast.success(libL10n.success);
+        },
+      ),
+      if (backend.traits.permissions)
+        ContextMenuAction(
+          icon: Icons.security,
+          text: libL10n.permission,
+          onTap: () => _chmod(entry),
+        ),
+      // Moving something is the same act wherever it is, so it is offered
+      // wherever it can be done rather than as "upload" on one page and
+      // "download" on the other.
+      if (refOf != null)
+        ContextMenuAction(
+          icon: Icons.send_outlined,
+          text: l10n.sendTo,
+          onTap: () => sendTo(
+            context,
+            ref,
+            source: refOf(full),
+            isDir: entry.isDir,
+          ),
+        ),
+      ...?widget.args.entryActions?.call(this, entry, full),
+    ];
+  }
 
   /// [at] is where the pointer was, for a right-click. Null for a long press.
   Future<void> _showEntryMenu(FileEntry entry, {Offset? at}) {
@@ -212,12 +315,25 @@ extension _Actions on _FileBrowserPageState {
     if (refOf == null || files.isEmpty) return;
 
     final queue = ref.read(fileTransferProvider.notifier);
-    final queued = <int>[];
-    final ends = <Future<bool>>[];
+    final dropped = <({FileRef source, FileRef destination, bool isDir})>[];
     for (final file in files) {
       final source = LocalFileRef(file.path.replaceAll(r'\', '/'));
       final destination = refOf(BrowsePath.join(_path.path, source.name));
-      if (destination == source) continue;
+      final isDir = await FileSystemEntity.isDirectory(file.path);
+      if (!canTransferEntry(source, destination, isDir: isDir)) continue;
+      dropped.add((source: source, destination: destination, isDir: isDir));
+    }
+    // Not returned from when gone: the Android copies below still go.
+    final settled = mounted
+        ? await settleTakenNames(context, backend, [
+            for (final d in dropped)
+              (name: d.source.name, isDir: d.isDir, path: d.destination.path),
+          ])
+        : null;
+    final queued = <int>[];
+    final ends = <Future<bool>>[];
+    for (final (:source, :destination, :isDir) in dropped) {
+      if (settled == null || !settled.go.contains(destination.path)) continue;
       final end = Completer<bool>();
       ends.add(end.future);
       queued.add(
@@ -225,7 +341,9 @@ extension _Actions on _FileBrowserPageState {
           FileTransfer(
             from: source,
             to: destination,
-            isDir: await FileSystemEntity.isDirectory(file.path),
+            isDir: isDir,
+            replace: settled.replacing.containsKey(destination.path),
+            approved: settled.replacing[destination.path],
           ),
           completer: end,
         ),

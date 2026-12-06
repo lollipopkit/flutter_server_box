@@ -497,6 +497,11 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
+  String changedElsewhereOverwrite(String name) {
+    return '\'$name\' se modificó en otro lugar después de abrirse. ¿Sobrescribirlo?';
+  }
+
+  @override
   String fileChangedOverwrite(String file) {
     return '\'$file\' cambió en el servidor después de abrirse. ¿Sobrescribirlo?';
   }
@@ -1366,7 +1371,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get writeScriptTip =>
-      'Después de conectarse al servidor, se escribirá un script en `~/.config/server_box` \n | `/tmp/server_box` para monitorear el estado del sistema. Puedes revisar el contenido del script.';
+      'Solo para servidores conectados por SSH: después de conectarse, se escribirá un script en `~/.config/server_box` \n | `/tmp/server_box` para monitorear el estado del sistema. Puedes revisar el contenido del script.';
 
   @override
   String get menuGitHubRepository => 'Repositorio de GitHub';

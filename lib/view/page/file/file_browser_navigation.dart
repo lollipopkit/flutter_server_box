@@ -13,6 +13,8 @@ extension _Navigation on _FileBrowserPageState {
     // were, and this is what the file tab persists — a listing of `/slow`
     // finishing after a move to `/fast` reopened the tab at `/slow`.
     if (mounted && _path.path == listed) {
+      _loadedPath = listed;
+      _loadedEntries = entries;
       widget.args.onPathChanged?.call(listed);
     }
     return entries;
@@ -78,6 +80,10 @@ extension _Navigation on _FileBrowserPageState {
       if (transfer.status != FileTransferStage.finished) continue;
       if (!_landed.add(transfer.id)) continue;
       if (here.child(transfer.job.to.name) == transfer.job.to) arrived = true;
+      if (transfer.job.move &&
+          here.child(transfer.job.from.name) == transfer.job.from) {
+        arrived = true;
+      }
     }
     if (arrived) refresh();
   }

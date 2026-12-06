@@ -32,6 +32,7 @@ import 'package:server_box/src/rust/api/files.dart' as files;
 import 'package:server_box/view/page/file/args.dart';
 import 'package:server_box/view/page/file/file_browser.dart';
 import 'package:server_box/view/page/file/file_edit.dart';
+import 'package:server_box/view/page/file/send_to.dart';
 import 'package:server_box/view/page/file/show_transfers.dart';
 import 'package:server_box/view/page/routes.dart';
 import 'package:server_box/view/page/ssh/page/args.dart';
@@ -64,6 +65,10 @@ class _SftpPageState extends ConsumerState<SftpPage> {
   /// [_retry] resolves it again.
   late SSHClient _client;
   late SftpSudoHelper _sudoHelper;
+
+  /// The server as it was when the browser's backend was opened: what the
+  /// listing, and so any answer given about it, is of. Null until then.
+  Spi? _openedOn;
   late _SudoEscalation _escalation;
 
   /// Whether every operation goes through sudo without trying first. Turned on
@@ -85,16 +90,10 @@ class _SftpPageState extends ConsumerState<SftpPage> {
   /// taken when the tab opened, and a tab outlives an edit — see [_current].
   Spi get _spi => widget.args.spi;
 
-  /// The server as it is now.
-  ///
-  /// Every transfer this page queues is built from this rather than from the
-  /// snapshot: the queued job carries its own copy of the credentials and the
-  /// transport into an isolate, so a tab left open across an edit was sending
-  /// bytes with the address, key and protocol the server had when the tab was
-  /// opened — while the listing beside it had already reconnected with the
-  /// new ones. Switching a host from SFTP to SCP is where it shows: the
-  /// browser lists, and every download queued from it fails on a host that has
-  /// no SFTP subsystem.
+  /// The server as it is now: what the page opens on, and, while it still
+  /// reaches what the listing was of, what a transfer carries ([_refOf]). The
+  /// queued job takes its own copy of the credentials and the transport into
+  /// an isolate, so a snapshot would send with a key or password edited since.
   ///
   /// Falls back to the snapshot for a server that has since been deleted,
   /// which is the one case the provider has nothing to say about.
@@ -107,8 +106,17 @@ class _SftpPageState extends ConsumerState<SftpPage> {
     }
   }
 
-  /// [SshFileRef.forServer] on [_current].
-  SshFileRef _refOf(String path) => SshFileRef.forServer(_current, path);
+  /// [SshFileRef.forServer] on the server the listing is of, so what is sent
+  /// from it, or replaced on approval given in it, is where it was shown; an
+  /// edit that points the server elsewhere opens the browser again (`build`).
+  SshFileRef _refOf(String path) {
+    final now = _current;
+    final opened = _openedOn;
+    return SshFileRef.forServer(
+      opened == null || sameFileEndpoint(opened, now) ? now : opened,
+      path,
+    );
+  }
 
   @override
   void dispose() {
@@ -144,6 +152,10 @@ class _SftpPageState extends ConsumerState<SftpPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(serverProvider(_spi.id).select((s) => s.spi), (_, next) {
+      final opened = _openedOn;
+      if (opened != null && !sameFileEndpoint(opened, next)) _retry();
+    });
     return FutureWidget(
       future: _start,
       loading: _buildPlaceholder(UIs.centerLoading),
@@ -287,6 +299,7 @@ extension _Open on _SftpPageState {
         .read(serverProvider(spi.id).notifier)
         .ensureShellClient();
     _client = client;
+    _openedOn = spi;
     _sudoHelper = SftpSudoHelper(
       spi: spi,
       exec: SshExec(client),
@@ -391,11 +404,7 @@ extension _Open on _SftpPageState {
 
 extension _Actions on _SftpPageState {
   List<BarAction> _toolbarActions(FileBrowserHandle handle) => [
-    BarAction(
-      icon: Icons.downloading,
-      label: libL10n.mission,
-      onTap: () => showTransfers(context),
-    ),
+    transfersBarAction(context),
     if (_sudoHelper.enabled)
       BarAction.listen(
         listenable: _sudoMode,
@@ -479,6 +488,8 @@ extension _Actions on _SftpPageState {
                   FileTransfer(
                     from: _refOf(fullPath),
                     to: LocalFileRef(serverLocalPath(_spi.id, fullPath)),
+                    // This app's own copy of the server's file.
+                    replace: true,
                   ),
                 );
           },
@@ -521,18 +532,29 @@ extension _Actions on _SftpPageState {
     if (name == null || name.isEmpty) return;
     final remote = '${handle.path}/$name';
     Loggers.app.info('SFTP upload local: $local, remote: $remote');
+    // Everything below is asked of, and sent to, the server the browser is
+    // open on: an answer about one endpoint is no approval for another.
+    final spi = _openedOn;
+    if (spi == null || !_stillOn(spi)) return;
+    final settled = await settleTakenNames(context, handle.backend, [
+      (name: name, isDir: false, path: remote),
+    ]);
+    if (settled == null || !settled.go.contains(remote) || !mounted) return;
+    final replace = settled.replacing.containsKey(remote);
 
     if (!_sudoMode.value) {
       // Asked before the transfer starts rather than after it fails: an upload
       // is a queued job, and a job that dies on the far side reports its
       // refusal in a list nobody is looking at.
       if (await _sudoHelper.canWrite(handle.path)) {
+        if (!_stillOn(spi)) return;
         ref
             .read(fileTransferProvider.notifier)
             .add(
               FileTransfer(
                 from: LocalFileRef(local),
                 to: _refOf(remote),
+                replace: replace,
               ),
             );
         return;
@@ -540,7 +562,13 @@ extension _Actions on _SftpPageState {
       if (!mounted || !await _escalation.confirmRetry()) return;
     }
 
-    final ok = await _uploadViaSudo(local: local, remote: remote, name: name);
+    final ok = await _uploadViaSudo(
+      spi: spi,
+      local: local,
+      remote: remote,
+      name: name,
+      replace: replace,
+    );
     if (ok) await handle.refresh();
   }
 
@@ -548,12 +576,14 @@ extension _Actions on _SftpPageState {
   /// into place as root. SFTP has no way to write a file it is refused, and
   /// piping the bytes through a shell would be a base64 round trip.
   Future<bool> _uploadViaSudo({
+    required Spi spi,
     required String local,
     required String remote,
     required String name,
+    required bool replace,
   }) async {
     final pwd = await _sudoHelper.ensurePassword();
-    if (pwd == null || !mounted) return false;
+    if (pwd == null || !mounted || !_stillOn(spi)) return false;
 
     final staging = '/tmp/serverbox-upload-'
         '${DateTime.now().microsecondsSinceEpoch}-$name';
@@ -576,6 +606,7 @@ extension _Actions on _SftpPageState {
         staging,
         remote,
         password: pwd,
+        replace: replace,
         // A failed transfer leaves its error on the row; a cancelled one takes
         // the row with it, and only the completer's own answer says so.
         staged: completer.future.then((finished) {
@@ -588,6 +619,16 @@ extension _Actions on _SftpPageState {
     if (moved != true || err != null) return false;
     _sudoMode.value = true;
     return true;
+  }
+
+  /// Whether the server is still reached the way it was when [spi] was read.
+  /// One edited since is opened again, and nothing is sent this time.
+  bool _stillOn(Spi spi) {
+    if (!mounted) return false;
+    if (sameFileEndpoint(spi, _current)) return true;
+    Toast.error(libL10n.fail);
+    _retry();
+    return false;
   }
 
   Future<void> _decompress(

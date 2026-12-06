@@ -78,8 +78,8 @@ fn record_from(r: files::FileRecord) -> ShellFileRecord {
 }
 
 #[flutter_rust_bridge::frb(sync)]
-pub fn files_rename_command(from: String, to: String) -> String {
-    files::rename_command(&from, &to)
+pub fn files_rename_command(from: String, to: String, replace: bool) -> String {
+    files::rename_command(&from, &to, replace)
 }
 
 #[flutter_rust_bridge::frb(sync)]

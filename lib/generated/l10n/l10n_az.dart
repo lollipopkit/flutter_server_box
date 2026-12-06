@@ -496,6 +496,11 @@ class AppLocalizationsAz extends AppLocalizations {
   }
 
   @override
+  String changedElsewhereOverwrite(String name) {
+    return '\'$name\' açıldıqdan sonra başqa yerdə dəyişdirilib. Üzərinə yazılsın?';
+  }
+
+  @override
   String fileChangedOverwrite(String file) {
     return '\'$file\' açıldıqdan sonra serverdə dəyişdirilib. Üzərinə yazılsın?';
   }
@@ -1349,7 +1354,7 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get writeScriptTip =>
-      'Serverlə əlaqə qurulduqdan sonra sistemin vəziyyətini izləmək üçün `~/.config/server_box` \n | `/tmp/server_box` yoluna skript yazılacaq. Skriptin məzmununa baxa bilərsən.';
+      'Yalnız SSH ilə qoşulan serverlər üçün: əlaqə qurulduqdan sonra sistemin vəziyyətini izləmək üçün `~/.config/server_box` \n | `/tmp/server_box` yoluna skript yazılacaq. Skriptin məzmununa baxa bilərsən.';
 
   @override
   String get menuGitHubRepository => 'GitHub repozitoriyası';

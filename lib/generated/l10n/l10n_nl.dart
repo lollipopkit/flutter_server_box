@@ -496,6 +496,11 @@ class AppLocalizationsNl extends AppLocalizations {
   }
 
   @override
+  String changedElsewhereOverwrite(String name) {
+    return '\'$name\' is elders gewijzigd nadat het werd geopend. Overschrijven?';
+  }
+
+  @override
   String fileChangedOverwrite(String file) {
     return '\'$file\' is op de server gewijzigd nadat het werd geopend. Overschrijven?';
   }
@@ -1355,7 +1360,7 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get writeScriptTip =>
-      'Na het verbinden met de server wordt een script geschreven naar `~/.config/server_box` \n | `/tmp/server_box` om de systeemstatus te monitoren. U kunt de inhoud van het script controleren.';
+      'Alleen voor servers die via SSH zijn verbonden: na het verbinden wordt een script geschreven naar `~/.config/server_box` \n | `/tmp/server_box` om de systeemstatus te monitoren. U kunt de inhoud van het script controleren.';
 
   @override
   String get menuGitHubRepository => 'GitHub-repository';

@@ -301,6 +301,10 @@ stacks' `.env` files, and container backups. These paths are matched after
 resolving symlinks, refused with `403`, left out of listings, and their
 directories cannot be renamed, removed, or chmod-ed.
 
+`PUT /fs/write` (query) and `POST /fs/rename` (body) take `no_replace`: a
+destination that exists when the write or rename lands is refused with
+`409 exists` instead of replaced (feature `fs_no_replace`).
+
 ### Terminal endpoint
 
 The terminal of the App and of the web panel is a local shell running as the

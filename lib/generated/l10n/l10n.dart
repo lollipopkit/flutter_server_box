@@ -985,6 +985,12 @@ abstract class AppLocalizations {
   /// **'File \'{file}\' too large {size}, max {sizeMax}'**
   String fileTooLarge(String file, String size, String sizeMax);
 
+  /// Asked when saving an item that was changed elsewhere since its editor opened.
+  ///
+  /// In en, this message translates to:
+  /// **'\'{name}\' was changed elsewhere after it was opened. Overwrite it?'**
+  String changedElsewhereOverwrite(String name);
+
   /// Asked when saving a file that changed on the server since it was opened.
   ///
   /// In en, this message translates to:
@@ -2439,7 +2445,7 @@ abstract class AppLocalizations {
   /// Help text for the write script setting or action.
   ///
   /// In en, this message translates to:
-  /// **'After connecting to the server, a script will be written to `~/.config/server_box` \n | `/tmp/server_box` to monitor the system status. You can review the script content.'**
+  /// **'For servers connected via SSH, a script will be written to `~/.config/server_box` \n | `/tmp/server_box` after connecting to monitor the system status. You can review the script content.'**
   String get writeScriptTip;
 
   /// User-facing label or message for menu git hub repository.

@@ -97,6 +97,8 @@ Monitor 只有一个账号，只用密码登录；它可以做 Monitor 运行所
 
 `/api/v1/fs/*` 可以访问 Monitor 的系统账户能访问的一切，但不包括 Monitor 自身的状态：数据库及其 journal 文件、`jwt.secret`、`credentials.key`、`initial-admin-credentials.txt`、`config.toml` 及其备份、`.env`、TLS 证书和私钥、自定义命令目录、blob 存储、stack 的 `.env` 文件和容器备份。这些路径在解析 symlink 后匹配，访问时返回 `403`，不出现在列表中，其所在目录也不能重命名、删除或 chmod。
 
+`PUT /fs/write`（query）和 `POST /fs/rename`（body）接受 `no_replace`：写入或重命名落地时目标已存在，则返回 `409 exists`，不替换（feature `fs_no_replace`）。
+
 ### Terminal endpoint
 
 App 和网页面板的终端都是以 Monitor 进程用户身份在 PTY 上运行的本地 shell。Monitor 不登录 sshd：携带 SSH 凭据的 `open` 会被拒绝。

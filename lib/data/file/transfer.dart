@@ -1,6 +1,7 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/utils/refresh_interval.dart';
+import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/res/default.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -11,7 +12,14 @@ import 'package:server_box/data/store/stores.dart';
 /// they were the names of the only two pairs that existed — a server and this
 /// device — and naming them made a third pair unrepresentable.
 class FileTransfer {
-  FileTransfer({required this.from, required this.to, this.isDir = false}) {
+  FileTransfer({
+    required this.from,
+    required this.to,
+    this.isDir = false,
+    this.move = false,
+    this.replace = false,
+    this.approved,
+  }) {
     // Where each end is, which is what says whether this is an upload, a
     // download, or a copy between two servers — and never a path or a name.
     //
@@ -48,6 +56,20 @@ class FileTransfer {
   /// listed the thing — and the isolate would otherwise have to connect once
   /// just to ask.
   final bool isDir;
+
+  /// Whether [from] should be removed on the source backend once [to] has
+  /// landed intact.
+  final bool move;
+
+  /// Whether something already at [to] is to be replaced — asked of the user,
+  /// or a destination the app owns. Without it, a name taken by the time the
+  /// copy lands fails the transfer rather than being overwritten.
+  final bool replace;
+
+  /// What the user saw at [to] when confirming [replace]. A tree is replaced
+  /// only while it is still this (`commitStagedTree`); null where the app
+  /// owns the destination.
+  final FileEntry? approved;
 
   late final int timeoutSeconds;
   late final int progressUpdateIntervalSeconds;

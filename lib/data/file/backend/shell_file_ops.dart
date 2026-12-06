@@ -104,5 +104,5 @@ DateTime? shellFileTime(int? seconds) => seconds == null
 
 /// `mv`, refusing a destination that is a directory: `mv a b` moves `a` into
 /// `b` when it is one, where SFTP's own rename refuses.
-String shellRenameCommand(String from, String to) =>
-    ffi.filesRenameCommand(from: from, to: to);
+String shellRenameCommand(String from, String to, {bool replace = true}) =>
+    ffi.filesRenameCommand(from: from, to: to, replace: replace);

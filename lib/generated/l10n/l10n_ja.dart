@@ -478,6 +478,11 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String changedElsewhereOverwrite(String name) {
+    return '\'$name\' は開いた後に別の場所で変更されました。上書きしますか？';
+  }
+
+  @override
   String fileChangedOverwrite(String file) {
     return '\'$file\' は開いた後にサーバー上で変更されました。上書きしますか？';
   }
@@ -1283,7 +1288,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get writeScriptTip =>
-      'サーバーへの接続後、システムステータスを監視するスクリプトが `~/.config/server_box` \n | `/tmp/server_box` に書き込まれます。スクリプトの内容を確認できます。';
+      'SSHで接続したサーバーのみ：接続後、システムステータスを監視するスクリプトが `~/.config/server_box` \n | `/tmp/server_box` に書き込まれます。スクリプトの内容を確認できます。';
 
   @override
   String get menuGitHubRepository => 'GitHub リポジトリ';

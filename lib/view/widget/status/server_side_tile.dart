@@ -210,10 +210,7 @@ class StatusSideTile extends StatelessWidget {
     this.onTap,
     this.onLongPress,
     this.onMenu,
-  }) : assert(
-         leading != null || dotColor != null,
-         'Provide either leading or dotColor',
-       );
+  });
 
   final String title;
   final String? subtitle;
@@ -297,9 +294,11 @@ class StatusSideTile extends StatelessWidget {
         ? onMenu
         : (onLongPress == null ? null : asSecondary(onLongPress!));
 
-    final effectiveLeadingWidth =
-        leadingWidth ??
-        (Stores.setting.showDistMark.fetch() ? kSideMarkSize : 10.0);
+    final hasLeading = leading != null || dotColor != null;
+    final effectiveLeadingWidth = hasLeading
+        ? (leadingWidth ??
+              (Stores.setting.showDistMark.fetch() ? kSideMarkSize : 10.0))
+        : 0.0;
 
     final titleStyle = useSidebarTheme
         ? UIs.text13.copyWith(
@@ -343,16 +342,19 @@ class StatusSideTile extends StatelessWidget {
       final titleLine = (inlineBadge != null || trailingBadge != null)
           ? Row(
               children: [
-                if (trailingBadge != null)
-                  Expanded(child: titleWidget)
-                else
-                  Flexible(child: titleWidget),
-                if (inlineBadge case final b?) ...[
-                  const SizedBox(width: 5),
-                  b,
-                ],
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(child: titleWidget),
+                      if (inlineBadge case final b?) ...[
+                        const SizedBox(width: 6),
+                        b,
+                      ],
+                    ],
+                  ),
+                ),
                 if (trailingBadge case final b?) ...[
-                  const SizedBox(width: 5),
+                  const SizedBox(width: 6),
                   b,
                 ],
               ],
@@ -363,22 +365,24 @@ class StatusSideTile extends StatelessWidget {
         padding: contentPadding,
         child: Row(
           children: [
-            SizedBox(
-              width: effectiveLeadingWidth,
-              child: Center(
-                child:
-                    leading ??
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: dotColor,
-                        shape: BoxShape.circle,
+            if (hasLeading) ...[
+              SizedBox(
+                width: effectiveLeadingWidth,
+                child: Center(
+                  child:
+                      leading ??
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: dotColor,
+                          shape: BoxShape.circle,
+                        ),
                       ),
-                    ),
+                ),
               ),
-            ),
-            const SizedBox(width: 9),
+              const SizedBox(width: 9),
+            ],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -502,6 +506,215 @@ class StatusSideTile extends StatelessWidget {
         padding: outerPadding,
         child: needsHover ? Hover(builder: buildBody) : buildBody(false),
       ),
+    );
+  }
+}
+
+/// Shared 24x24 rounded square icon container for sidebar tiles (Terminal,
+/// File, Snippet tabs), optionally carrying a ringed status dot in the corner.
+final class SideRowMark extends StatelessWidget {
+  const SideRowMark({
+    super.key,
+    required this.child,
+    this.size = 24,
+    this.selected = false,
+    this.badge,
+    this.ringColor,
+  });
+
+  final Widget child;
+  final double size;
+  final bool selected;
+  final Widget? badge;
+  final Color? ringColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final box = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: selected
+            ? scheme.surfaceContainerHighest
+            : scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(7),
+      ),
+      alignment: Alignment.center,
+      child: IconTheme.merge(
+        data: IconThemeData(
+          color: selected ? scheme.primary : scheme.onSurfaceVariant,
+        ),
+        child: child,
+      ),
+    );
+
+    if (badge == null) return box;
+    final ring = ringColor ?? Theme.of(context).scaffoldBackgroundColor;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          box,
+          PositionedDirectional(
+            end: -2,
+            bottom: -2,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: ring,
+                border: Border.all(color: ring, width: 2),
+              ),
+              child: Padding(padding: const EdgeInsets.all(0.5), child: badge),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Initial-letter fallback inside [SideRowMark] when no distro icon is cached.
+final class SideInitialMark extends StatelessWidget {
+  const SideInitialMark({super.key, required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmed = label.trim();
+    final letter = trimmed.isEmpty
+        ? 'S'
+        : trimmed.characters.first.toUpperCase();
+    return Text(
+      letter,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    );
+  }
+}
+
+/// Compact 24x24 hover action button inside desktop sidebar tiles.
+final class SideHoverButton extends StatelessWidget {
+  const SideHoverButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.iconSize = 14,
+    this.destructive = false,
+    this.primary = false,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final double iconSize;
+  final bool destructive;
+  final bool primary;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: tooltip,
+      child: Hover(
+        builder: (hovered) {
+          final bg = !hovered
+              ? Colors.transparent
+              : destructive
+              ? scheme.errorContainer
+              : primary
+              ? scheme.primaryContainer
+              : scheme.surfaceContainerHighest;
+          final fg = !hovered
+              ? scheme.onSurfaceVariant
+              : destructive
+              ? scheme.error
+              : primary
+              ? scheme.onPrimaryContainer
+              : scheme.onSurface;
+          return Material(
+            color: bg,
+            borderRadius: BorderRadius.circular(6),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: SizedBox(
+                width: 24,
+                height: 24,
+                child: Icon(icon, size: iconSize, color: fg),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Compact inline or trailing pill badge for [StatusSideTile] rows.
+final class SidePillBadge extends StatelessWidget {
+  const SidePillBadge({
+    super.key,
+    required this.label,
+    this.primary = false,
+    this.onSelectedRow = false,
+    this.backgroundColor,
+    this.foregroundColor,
+    this.mono = false,
+    this.maxWidth = 96,
+  });
+
+  final String label;
+  final bool primary;
+  final bool onSelectedRow;
+  final Color? backgroundColor;
+  final Color? foregroundColor;
+  final bool mono;
+  final double? maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final bg =
+        backgroundColor ??
+        (primary
+            ? scheme.primaryContainer
+            : onSelectedRow
+            ? scheme.surface
+            : scheme.surfaceContainerHigh);
+    final fg =
+        foregroundColor ??
+        (primary ? scheme.onPrimaryContainer : scheme.onSurfaceVariant);
+    final text = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      softWrap: false,
+      style: TextStyle(
+        fontFamily: mono ? 'monospace' : null,
+        fontSize: 10,
+        fontWeight: FontWeight.w600,
+        color: fg,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+    return Container(
+      constraints: maxWidth == null
+          ? null
+          : BoxConstraints(maxWidth: maxWidth!),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: text,
     );
   }
 }
