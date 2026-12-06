@@ -173,7 +173,7 @@ extension _Grid on _ServerPageState {
     _GridSpec spec,
   ) {
     final rest = spec.others.putIfAbsent(
-      (cons.maxWidth, density),
+      (cons.maxWidth, density, _heightCache.epoch),
       () => {
         for (final item in spec.filtered)
           item.cardKey: _buildItemConsumer(
@@ -1115,5 +1115,5 @@ final class _GridSpec {
   final Map<String, RowCardPosition> rowPositions;
   final bool Function(String id) unfolded;
   final UptimerState uptimer;
-  final Map<(double, ServerListDensity), Map<String, Widget>> others;
+  final Map<(double, ServerListDensity, int), Map<String, Widget>> others;
 }

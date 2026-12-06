@@ -145,6 +145,7 @@ final class PveSectionState {
       s.local,
       ssh?.ip.trim(),
       ssh?.port,
+      ssh?.alterUrl?.trim(),
       ssh?.resolvedJumpIds.join(','),
       ssh?.proxyId?.trim(),
       ssh?.proxyCommand?.trim(),

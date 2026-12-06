@@ -31,7 +31,7 @@ import 'package:server_box/src/rust/api/files.dart' as files;
 /// Every operation opens its own channel or shell session and closes it when
 /// done; [close] ends any tracked channels, sessions and active spools, and
 /// rejects subsequent file I/O calls ([list], [stat], [read], [write], [mkdir],
-/// [delete], [rename], [chmod]).
+/// [delete], [rename], [chmod]), escalated ones included.
 class ScpFileBackend implements FileBackend {
   ScpFileBackend(this._client, {this.escalation, this.timeout});
 
@@ -40,6 +40,13 @@ class ScpFileBackend implements FileBackend {
   /// What to do when the server refuses. Null means take no for an answer,
   /// which is right for a transfer running in an isolate with nobody to ask.
   final SftpEscalation? escalation;
+
+  /// [escalation], refusing once [close] has been called: its commands run
+  /// outside the channels and sessions [close] ends.
+  late final SftpEscalation? _escalation = switch (escalation) {
+    final e? => _WhileOpen(e, () => _closed),
+    null => null,
+  };
 
   /// How long any one operation may take. Null waits forever, which is right
   /// inside a transfer that has its own progress to show.
@@ -140,7 +147,7 @@ class ScpFileBackend implements FileBackend {
 
   @override
   Future<List<FileEntry>> list(String path) => escalate(
-    escalation: escalation,
+    escalation: _escalation,
     normal: () async => parseShellFileRecords(
       await _run('list directory', shellListCommand(path)),
     ),
@@ -152,7 +159,7 @@ class ScpFileBackend implements FileBackend {
 
   @override
   Future<FileEntry?> stat(String path, {bool followLinks = false}) => escalate(
-    escalation: escalation,
+    escalation: _escalation,
     normal: () async {
       // Marked like [_run]'s, and read the same way: a login banner arrives
       // ahead of the command's own output and would otherwise be compared
@@ -184,7 +191,7 @@ class ScpFileBackend implements FileBackend {
 
   @override
   Future<String> resolvePath(String path) => escalate(
-    escalation: escalation,
+    escalation: _escalation,
     normal: () async {
       final result = await _exec(
         'resolve path',
@@ -210,7 +217,7 @@ class ScpFileBackend implements FileBackend {
 
   @override
   Future<void> mkdir(String path) => runWithEscalation(
-    escalation: escalation,
+    escalation: _escalation,
     // No `-p`: the other two backends refuse to create a directory that is
     // already there, and a browser that silently succeeded would leave the
     // user thinking the name was free.
@@ -235,7 +242,7 @@ class ScpFileBackend implements FileBackend {
       force: false,
     );
     return runWithEscalation(
-      escalation: escalation,
+      escalation: _escalation,
       normal: () => _run('remove', command),
       sudoCommand: () => command,
     );
@@ -245,7 +252,7 @@ class ScpFileBackend implements FileBackend {
   Future<void> rename(String from, String to) {
     final command = shellRenameCommand(from, to);
     return runWithEscalation(
-      escalation: escalation,
+      escalation: _escalation,
       normal: () => _run('rename', command),
       sudoCommand: () => command,
     );
@@ -255,7 +262,7 @@ class ScpFileBackend implements FileBackend {
   Future<void> chmod(String path, int mode) {
     final command = files.filesChmodCommand(path: path, mode: mode);
     return runWithEscalation(
-      escalation: escalation,
+      escalation: _escalation,
       normal: () => _run('chmod', command),
       sudoCommand: () => command,
     );
@@ -321,7 +328,7 @@ class ScpFileBackend implements FileBackend {
       // then failed on the last step with no way forward.
       final command = shellRenameCommand(staging, path);
       await runWithEscalation(
-        escalation: escalation,
+        escalation: _escalation,
         normal: () => _run('rename', command),
         sudoCommand: () => command,
       );
@@ -554,4 +561,31 @@ final class _ShellResult {
     if (said.isNotEmpty) return said;
     return 'Failed to $what${code == null ? '' : ' (exit $code)'}';
   }
+}
+
+final class _WhileOpen implements SftpEscalation {
+  const _WhileOpen(this._inner, this._closed);
+
+  final SftpEscalation _inner;
+  final bool Function() _closed;
+
+  @override
+  bool get available => _inner.available;
+
+  @override
+  bool get always => _inner.always;
+
+  @override
+  Future<bool> confirmRetry() => _inner.confirmRetry();
+
+  @override
+  Future<String> run(String command) async {
+    if (_closed()) {
+      throw const ScpShellException('The connection was closed');
+    }
+    return _inner.run(command);
+  }
+
+  @override
+  void onEscalated() => _inner.onEscalated();
 }

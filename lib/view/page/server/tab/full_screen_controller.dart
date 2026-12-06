@@ -169,6 +169,7 @@ final class FullScreenController {
           : ctrl?.initialPage;
       final index = (page ?? 0).clamp(0, order.length - 1).toInt();
       seenId = order[index];
+      _dropPageController();
     } else {
       seenId = order.first;
     }

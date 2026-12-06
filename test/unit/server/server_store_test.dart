@@ -212,7 +212,8 @@ void main() {
 
   test('what an update drops is really dropped', () {
     store.put(rich);
-    store.update(rich, rich.copyWith(tags: ['prod'], envs: null));
+    final stored = store.fetchOneRaw('srv-1')!;
+    store.update(stored, stored.copyWith(tags: ['prod'], envs: null));
     store.invalidate();
 
     final got = store.fetchOneRaw('srv-1')!;

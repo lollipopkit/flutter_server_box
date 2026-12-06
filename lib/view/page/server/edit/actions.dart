@@ -777,16 +777,19 @@ extension _Actions on _ServerEditPageState {
   /// Writes [spi], its sudo password, and its PVE/BMC configs atomically.
   /// False when it did not save, having said why.
   Future<bool> _persist(Spi spi, PveConfig? pve, BmcCfg? bmc) async {
+    // What this save writes: a password set while it runs is still pending.
+    final sudoPassword = _pendingSudoPassword;
+    final updateSudoPassword = _sudoPasswordDirty;
     try {
       await ref.read(serversProvider.notifier).save(
         this.spi,
         spi,
         pve: PveSectionState.keepPinFor(pve, oldSpi: this.spi, nextSpi: spi),
         bmc: bmc,
-        sudoPassword: _pendingSudoPassword,
-        updateSudoPassword: _sudoPasswordDirty,
+        sudoPassword: sudoPassword,
+        updateSudoPassword: updateSudoPassword,
       );
-      if (_sudoPasswordDirty) {
+      if (updateSudoPassword && _pendingSudoPassword == sudoPassword) {
         _sudoPasswordDirty = false;
         _refreshStoredSudoPasswordState();
       }

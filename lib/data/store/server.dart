@@ -736,8 +736,23 @@ class ServerStore extends EntityStore<Spi> {
     if (bmcTargetIds.isNotEmpty) _bmcTargets?.invalidate();
   }
 
+  /// Writes [neu] over [old]; throws [ServerChangedConcurrently] when the
+  /// stored row is no longer [old].
+  @override
+  void update(Spi old, Spi neu) {
+    SqliteStore.transact(() {
+      _requireStored(old);
+      super.update(old, neu);
+    });
+  }
+
+  void _requireStored(Spi old) {
+    if (fetchOneRaw(old.id) != old) throw const ServerChangedConcurrently();
+  }
+
   /// Changes a server's stable id without exposing a state in which either
-  /// the parent or one of its dependent rows is missing.
+  /// the parent or one of its dependent rows is missing. Throws
+  /// [ServerChangedConcurrently] when the stored row is no longer [old].
   void rename(Spi old, Spi replacement) {
     if (old.id == replacement.id) {
       update(old, replacement);
@@ -773,6 +788,7 @@ class ServerStore extends EntityStore<Spi> {
 
     try {
       SqliteStore.transact(() {
+        _requireStored(old);
         final at = SyncClock.now();
         // Free a same-name replacement without deleting the old parent first.
         db.execute('UPDATE server SET name = ? WHERE id = ?;', [
@@ -906,4 +922,12 @@ class ServerStore extends EntityStore<Spi> {
       .map((row) => row['id'] as String)
       .toSet()
       .toList();
+}
+
+/// The server was changed elsewhere since the caller read it.
+class ServerChangedConcurrently implements Exception {
+  const ServerChangedConcurrently();
+
+  @override
+  String toString() => '${libL10n.server}: ${libL10n.retry}';
 }

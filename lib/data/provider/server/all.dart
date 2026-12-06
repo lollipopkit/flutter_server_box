@@ -21,8 +21,11 @@ import 'package:server_box/data/provider/server/try_limiter.dart';
 import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/provider/workspace.dart';
 import 'package:server_box/data/store/entity_store.dart';
+import 'package:server_box/data/store/server.dart' show ServerChangedConcurrently;
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/session_manager.dart';
+
+export 'package:server_box/data/store/server.dart' show ServerChangedConcurrently;
 
 part 'all.freezed.dart';
 part 'all.g.dart';
@@ -35,14 +38,6 @@ abstract class ServersState with _$ServersState {
     @Default(<String>{}) Set<String> tags,
     @Default(<String>{}) Set<String> manualDisconnectedIds,
   }) = _ServersState;
-}
-
-/// The server was changed elsewhere since the caller read it.
-class ServerChangedConcurrently implements Exception {
-  const ServerChangedConcurrently();
-
-  @override
-  String toString() => '${libL10n.server}: ${libL10n.retry}';
 }
 
 /// A server with [id] already exists when attempting to add a new server.
@@ -234,11 +229,11 @@ class ServersNotifier extends _$ServersNotifier {
       SqliteStore.transact(() {
         if (old == null) {
           Stores.server.put(spi);
-          Stores.setting.serverOrder.put(newOrder);
+          Stores.setting.serverOrder.putSync(newOrder);
         } else if (old != spi) {
           if (spi.id != old.id) {
             Stores.server.rename(old, spi);
-            Stores.setting.serverOrder.put(newOrder);
+            Stores.setting.serverOrder.putSync(newOrder);
           } else {
             Stores.server.update(old, spi);
           }
@@ -254,24 +249,32 @@ class ServersNotifier extends _$ServersNotifier {
       Stores.bmcTarget.dropCache();
       rethrow;
     }
-
-    if (old == null) {
-      _applyAddedState(spi, newOrder);
-    } else if (old != spi) {
-      await _applyUpdatedState(old, spi, newOrder);
-    }
-
-    ref.read(bmcTargetsProvider.notifier).reload();
-    if (spi.tags case final savedTags? when savedTags.isNotEmpty) {
-      ref
-          .read(tagRegistryProvider(TagScope.server).notifier)
-          .ensureRegistered(savedTags);
-    }
-
     if (updateSudoPassword) {
       SudoPassword.forget(spi.id);
     }
+
+    if (old == null) {
+      _applyAddedState(_committed(spi), newOrder);
+    } else if (old != spi) {
+      await _applyUpdatedState(old, _committed(spi), newOrder);
+    }
+
+    // Committed: a failed refresh of what derives from it is not a failed save.
+    try {
+      ref.read(bmcTargetsProvider.notifier).reload();
+      if (spi.tags case final savedTags? when savedTags.isNotEmpty) {
+        ref
+            .read(tagRegistryProvider(TagScope.server).notifier)
+            .ensureRegistered(savedTags);
+      }
+    } catch (e, s) {
+      Loggers.app.warning('Refresh after saving server ${spi.id}', e, s);
+    }
   }
+
+  /// [spi] as the store reads it back, so [state] holds what a later
+  /// `ServerStore.update` compares against (child tables keep no order).
+  Spi _committed(Spi spi) => Stores.server.fetchOne(spi.id) ?? spi;
 
   List<String> _nextOrderForSave(Spi? old, Spi spi) {
     final newOrder = List<String>.from(state.serverOrder);
@@ -416,9 +419,16 @@ class ServersNotifier extends _$ServersNotifier {
       );
     }
 
-    Stores.server.put(spi);
-    Stores.setting.serverOrder.put(newOrder);
-    _applyAddedState(spi, newOrder);
+    try {
+      SqliteStore.transact(() {
+        Stores.server.put(spi);
+        Stores.setting.serverOrder.putSync(newOrder);
+      });
+    } catch (_) {
+      Stores.server.dropCache();
+      rethrow;
+    }
+    _applyAddedState(_committed(spi), newOrder);
   }
 
   Future<void> delServer(String id) => _mutate(() => _delServer(id));
@@ -534,22 +544,30 @@ class ServersNotifier extends _$ServersNotifier {
       throw const ServerChangedConcurrently();
     }
 
-    if (old != newSpi) {
-      final newOrder = _nextOrderForSave(old, newSpi);
-      if (newSpi.id != old.id) {
-        await ref.read(serverLifecycleProvider).beforeRename(old.id, newSpi.id);
-        // `EntityStore.update` explicitly rejects id changes; renaming must
-        // move dependent rows and handle sync metadata itself.
-        if (state.servers.containsKey(newSpi.id)) {
-          throw DuplicateNameException(newSpi.name);
-        }
-        Stores.server.rename(old, newSpi);
-        Stores.setting.serverOrder.put(newOrder);
-        ref.read(bmcTargetsProvider.notifier).reload();
-      } else {
-        Stores.server.update(old, newSpi);
+    if (old == newSpi) return;
+    if (newSpi.id != old.id) {
+      await ref.read(serverLifecycleProvider).beforeRename(old.id, newSpi.id);
+      if (state.servers.containsKey(newSpi.id)) {
+        throw DuplicateNameException(newSpi.name);
       }
-      await _applyUpdatedState(old, newSpi, newOrder);
     }
+    // After the wait, so a reorder published meanwhile is kept.
+    final newOrder = _nextOrderForSave(old, newSpi);
+    if (newSpi.id != old.id) {
+      try {
+        SqliteStore.transact(() {
+          Stores.server.rename(old, newSpi);
+          Stores.setting.serverOrder.putSync(newOrder);
+        });
+      } catch (_) {
+        Stores.server.dropCache();
+        Stores.bmcTarget.dropCache();
+        rethrow;
+      }
+      ref.read(bmcTargetsProvider.notifier).reload();
+    } else {
+      Stores.server.update(old, newSpi);
+    }
+    await _applyUpdatedState(old, _committed(newSpi), newOrder);
   }
 }
