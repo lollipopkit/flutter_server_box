@@ -1,8 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:dbus/dbus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/service/desktop_startup.dart';
-import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/setting.dart';
 
@@ -42,10 +43,89 @@ final class _FakeLaunchAtLoginClient implements LaunchAtLoginClient {
   }
 }
 
+typedef _PortalRequest = ({
+  DBusObjectPath expected,
+  DBusObjectPath handle,
+  Map<String, DBusValue> options,
+});
+
+/// `org.freedesktop.portal.Background` on an in-process bus.
+final class _FakePortal extends DBusObject {
+  _FakePortal() : super(DBusObjectPath('/org/freedesktop/portal/desktop'));
+
+  final requests = StreamController<_PortalRequest>.broadcast();
+
+  /// Overrides the request handle returned to the caller.
+  DBusObjectPath? handle;
+
+  /// Leaves the bus before answering the call.
+  bool exitOnRequest = false;
+
+  @override
+  Future<DBusMethodResponse> handleMethodCall(DBusMethodCall call) async {
+    if (call.interface != 'org.freedesktop.portal.Background' ||
+        call.name != 'RequestBackground') {
+      return DBusMethodErrorResponse.unknownMethod();
+    }
+    if (exitOnRequest) {
+      await client!.close();
+      return DBusMethodErrorResponse.failed();
+    }
+    final options = call.values[1].asStringVariantDict();
+    final sender = call.sender!.replaceFirst(':', '').replaceAll('.', '_');
+    final token = options['handle_token']!.asString();
+    final expected = DBusObjectPath(
+      '/org/freedesktop/portal/desktop/request/$sender/$token',
+    );
+    final returned = handle ?? expected;
+    requests.add((expected: expected, handle: returned, options: options));
+    return DBusMethodSuccessResponse([returned]);
+  }
+
+  Future<void> respond(DBusObjectPath path, int code, {bool? autostart}) =>
+      client!.emitSignal(
+        path: path,
+        interface: 'org.freedesktop.portal.Request',
+        name: 'Response',
+        values: [
+          DBusUint32(code),
+          DBusDict.stringVariant({
+            if (autostart != null) 'autostart': DBusBoolean(autostart),
+          }),
+        ],
+      );
+}
+
+/// Starts a bus owning the portal name and points [DesktopStartup] at it.
+Future<({_FakePortal portal, DBusClient owner, DBusServer server})>
+_startPortal() async {
+  final server = DBusServer();
+  final address = await server.listenAddress(
+    DBusAddress.unix(dir: Directory.systemTemp),
+  );
+  // dbus.dart reads the uid for EXTERNAL on Linux only; its server ignores it.
+  DBusClient connect() =>
+      DBusClient(address, authClient: DBusAuthClient(uid: '0'));
+  final owner = connect();
+  final portal = _FakePortal();
+  await owner.requestName('org.freedesktop.portal.Desktop');
+  await owner.registerObject(portal);
+  addTearDown(() async {
+    await owner.close();
+    await server.close();
+  });
+  DesktopStartup.isLinuxOverride = true;
+  DesktopStartup.isFlatpakOverride = true;
+  DesktopStartup.dbusClientOverride = connect;
+  return (portal: portal, owner: owner, server: server);
+}
+
 void main() {
   tearDown(() {
     DesktopStartup.clientFactoryOverride = null;
     DesktopStartup.flatpakPortalOverride = null;
+    DesktopStartup.dbusClientOverride = null;
+    DesktopStartup.busCheckInterval = const Duration(seconds: 5);
     DesktopStartup.isFlatpakOverride = null;
     DesktopStartup.isLinuxOverride = null;
     DesktopStartup.environmentOverride = null;
@@ -204,15 +284,145 @@ void main() {
         isTrue,
       );
       expect(requestedEnabled, isTrue);
-      expect(requestedCommandline, [BuildData.name, '--minimized']);
+      expect(requestedCommandline, ['serverbox', '--minimized']);
 
       portalResult = false;
       expect(
         await DesktopStartup.setLaunchAtLogin(enabled: true, minimized: false),
         isFalse,
       );
-      expect(requestedCommandline, [BuildData.name]);
+      expect(requestedCommandline, ['serverbox']);
       expect(nativeCalled, isFalse);
+    });
+
+    test('launcher is the Flatpak manifest command', () {
+      final manifest = File(
+        'linux/packaging/flatpak/tech.lolli.toolbox.yml',
+      ).readAsLinesSync();
+      final command = manifest
+          .firstWhere((l) => l.startsWith('command:'))
+          .substring('command:'.length)
+          .trim();
+      expect(command, 'serverbox');
+      expect(DesktopStartup.flatpakCommand, command);
+    });
+
+    test('waits for consent however long it takes', () async {
+      final (:portal, owner: _, server: _) = await _startPortal();
+      final requested = portal.requests.stream.first;
+      var done = false;
+      final result = DesktopStartup.setLaunchAtLogin(
+        enabled: true,
+        minimized: true,
+      ).whenComplete(() => done = true);
+
+      final request = await requested;
+      expect(
+        request.options['commandline']!.asStringArray(),
+        ['serverbox', '--minimized'],
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(done, isFalse);
+
+      await portal.respond(request.handle, 0, autostart: true);
+      expect(await result, isTrue);
+    });
+
+    test('matches the response to the returned handle', () async {
+      final (:portal, owner: _, server: _) = await _startPortal();
+      portal.handle = DBusObjectPath(
+        '/org/freedesktop/portal/desktop/request/legacy/1',
+      );
+      portal.requests.stream.listen((request) async {
+        await portal.respond(request.expected, 0, autostart: false);
+        await portal.respond(request.handle, 0, autostart: true);
+      });
+
+      expect(
+        await DesktopStartup.setLaunchAtLogin(enabled: true, minimized: false),
+        isTrue,
+      );
+    });
+
+    test('fails on denial', () async {
+      final (:portal, owner: _, server: _) = await _startPortal();
+      portal.requests.stream.listen(
+        (request) => portal.respond(request.handle, 1),
+      );
+
+      expect(
+        await DesktopStartup.setLaunchAtLogin(enabled: true, minimized: false),
+        isFalse,
+      );
+    });
+
+    test('fails when the portal exits before answering', () async {
+      final (:portal, :owner, server: _) = await _startPortal();
+      final requested = portal.requests.stream.first;
+      final result = DesktopStartup.setLaunchAtLogin(
+        enabled: true,
+        minimized: false,
+      );
+
+      await requested;
+      await owner.close();
+      expect(await result, isFalse);
+    });
+
+    test('fails when the session bus is lost', () async {
+      final (:portal, owner: _, :server) = await _startPortal();
+      DesktopStartup.busCheckInterval = const Duration(milliseconds: 50);
+      final requested = portal.requests.stream.first;
+      final result = DesktopStartup.setLaunchAtLogin(
+        enabled: true,
+        minimized: false,
+      );
+
+      await requested;
+      await server.close();
+      expect(await result, isFalse);
+    });
+
+    test('fails when the portal exits during the call', () async {
+      final (:portal, owner: _, server: _) = await _startPortal();
+      portal.exitOnRequest = true;
+
+      expect(
+        await DesktopStartup.setLaunchAtLogin(enabled: true, minimized: false),
+        isFalse,
+      );
+    });
+
+    test('asks one request at a time, in order', () async {
+      final (:portal, owner: _, server: _) = await _startPortal();
+      final requests = StreamIterator(portal.requests.stream);
+      final first = DesktopStartup.setLaunchAtLogin(
+        enabled: true,
+        minimized: false,
+      );
+      final second = DesktopStartup.setLaunchAtLogin(
+        enabled: true,
+        minimized: true,
+      );
+
+      expect(await requests.moveNext(), isTrue);
+      final asked = requests.current;
+      expect(asked.options['commandline']!.asStringArray(), ['serverbox']);
+      var secondAsked = false;
+      final next = requests.moveNext().then((_) => secondAsked = true);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(secondAsked, isFalse);
+
+      await portal.respond(asked.handle, 0, autostart: true);
+      expect(await first, isTrue);
+      await next;
+      expect(
+        requests.current.options['commandline']!.asStringArray(),
+        ['serverbox', '--minimized'],
+      );
+      await portal.respond(requests.current.handle, 0, autostart: true);
+      expect(await second, isTrue);
+      await requests.cancel();
     });
   });
 

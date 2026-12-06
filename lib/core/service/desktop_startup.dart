@@ -53,7 +53,11 @@ abstract final class DesktopStartup {
   static const _portalPath = '/org/freedesktop/portal/desktop';
   static const _backgroundInterface = 'org.freedesktop.portal.Background';
   static const _requestInterface = 'org.freedesktop.portal.Request';
-  static const _portalTimeout = Duration(seconds: 30);
+
+  /// The launcher the Flatpak manifest installs as `/app/bin/serverbox`
+  /// (`linux/packaging/flatpak/tech.lolli.toolbox.yml`, `command:`).
+  @visibleForTesting
+  static const flatpakCommand = 'serverbox';
 
   @visibleForTesting
   static LaunchAtLoginClient? Function()? clientFactoryOverride;
@@ -67,6 +71,14 @@ abstract final class DesktopStartup {
 
   @visibleForTesting
   static bool? isFlatpakOverride;
+
+  @visibleForTesting
+  static DBusClient Function()? dbusClientOverride;
+
+  static Future<bool>? _flatpakRequest;
+
+  @visibleForTesting
+  static Duration busCheckInterval = const Duration(seconds: 5);
 
   @visibleForTesting
   static bool? isLinuxOverride;
@@ -223,7 +235,7 @@ abstract final class DesktopStartup {
     required bool minimized,
   }) async {
     final commandline = [
-      BuildData.name,
+      flatpakCommand,
       if (minimized) '--minimized',
     ];
     final override = flatpakPortalOverride;
@@ -231,31 +243,49 @@ abstract final class DesktopStartup {
       return override(enabled: enabled, commandline: commandline);
     }
 
-    final client = DBusClient.session();
-    StreamSubscription<DBusSignal>? sub;
+    final client = dbusClientOverride?.call() ?? DBusClient.session();
+    StreamSubscription<DBusSignal>? responses;
+    StreamSubscription<DBusNameOwnerChangedEvent>? owners;
+    Timer? busCheck;
     try {
-      // `DBusClient.session()` connects lazily; establish the connection before
-      // reading `uniqueName` so the portal request path is valid.
+      // Connects inside the `try`: dbus.dart 0.7 does not report a failed
+      // connection to the signal streams below.
       await client.ping();
       final token = 'serverbox_${DateTime.now().microsecondsSinceEpoch}';
-      final senderName = client.uniqueName
-          .replaceFirst(':', '')
-          .replaceAll('.', '_');
-      if (senderName.isEmpty) return false;
-      final expectedPath = DBusObjectPath(
-        '/org/freedesktop/portal/desktop/request/$senderName/$token',
-      );
 
-      final completer = Completer<DBusSignal>();
-      final signals = DBusSignalStream(
+      // Subscribed before the call, without a path: the portal may answer
+      // before its reply arrives. Signals are matched to the returned handle
+      // once it is known.
+      final early = <DBusObjectPath, DBusSignal>{};
+      DBusObjectPath? requestPath;
+      final response = Completer<DBusSignal>();
+      void fail(Object e, [StackTrace? s]) {
+        if (!response.isCompleted) response.completeError(e, s);
+      }
+
+      responses = DBusSignalStream(
         client,
         sender: _portalDestination,
         interface: _requestInterface,
         name: 'Response',
-        path: expectedPath,
-      );
-      sub = signals.listen((signal) {
-        if (!completer.isCompleted) completer.complete(signal);
+      ).listen((signal) {
+        final path = requestPath;
+        if (path == null) {
+          early[signal.path] = signal;
+        } else if (signal.path == path && !response.isCompleted) {
+          response.complete(signal);
+        }
+      }, onError: fail);
+      // A portal that exits never answers.
+      owners = client.nameOwnerChanged
+          .where((e) => e.name == _portalDestination && e.newOwner == null)
+          .listen(
+            (_) => fail(StateError('Background portal exited')),
+            onError: fail,
+          );
+      // dbus.dart reports a lost bus only to calls sent after it.
+      busCheck = Timer.periodic(busCheckInterval, (_) {
+        client.ping().catchError(fail);
       });
 
       final portal = DBusRemoteObject(
@@ -270,30 +300,30 @@ abstract final class DesktopStartup {
         if (enabled) 'commandline': DBusArray.string(commandline),
       };
 
-      final reply = await portal.callMethod(
-        _backgroundInterface,
-        'RequestBackground',
-        [const DBusString(''), DBusDict.stringVariant(options)],
-        replySignature: DBusSignature('o'),
+      // Not awaited on its own: a portal exiting mid-call fails [response].
+      unawaited(
+        portal
+            .callMethod(
+              _backgroundInterface,
+              'RequestBackground',
+              [const DBusString(''), DBusDict.stringVariant(options)],
+              replySignature: DBusSignature('o'),
+            )
+            .then((reply) {
+              final path = reply.returnValues.first.asObjectPath();
+              requestPath = path;
+              final answered = early[path];
+              if (answered != null && !response.isCompleted) {
+                response.complete(answered);
+              }
+            }, onError: fail),
       );
 
-      // If the portal returned a different request handle path, re-subscribe.
-      final returnedPath = reply.returnValues.firstOrNull;
-      if (returnedPath is DBusObjectPath && returnedPath != expectedPath) {
-        await sub.cancel();
-        final altSignals = DBusSignalStream(
-          client,
-          sender: _portalDestination,
-          interface: _requestInterface,
-          name: 'Response',
-          path: returnedPath,
-        );
-        sub = altSignals.listen((signal) {
-          if (!completer.isCompleted) completer.complete(signal);
-        });
-      }
-
-      final signal = await completer.future.timeout(_portalTimeout);
+      // No timeout: consent takes as long as the person needs, and failing
+      // early would let a later grant apply after failure was reported.
+      // `Request.Close` cannot withdraw a shown dialog either; the portal
+      // handles it only once the dialog is answered.
+      final signal = await response.future;
       if (signal.values.length < 2) return false;
       final code = signal.values[0].asUint32();
       if (code != 0) return false;
@@ -304,7 +334,9 @@ abstract final class DesktopStartup {
       Loggers.app.warning('Flatpak Background portal request failed', e, s);
       return false;
     } finally {
-      await sub?.cancel();
+      busCheck?.cancel();
+      await responses?.cancel();
+      await owners?.cancel();
       await client.close();
     }
   }
@@ -353,7 +385,15 @@ abstract final class DesktopStartup {
       return false;
     }
     if (isFlatpakSandbox()) {
-      return _setFlatpakLaunchAtLogin(enabled: enabled, minimized: minimized);
+      // One request at a time: the last one answered is the entry kept, so
+      // it must be the last one asked.
+      final previous = _flatpakRequest;
+      final request = () async {
+        await previous;
+        return _setFlatpakLaunchAtLogin(enabled: enabled, minimized: minimized);
+      }();
+      _flatpakRequest = request;
+      return request;
     }
 
     LaunchAtLoginClient? client;
