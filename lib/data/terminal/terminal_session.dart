@@ -108,7 +108,16 @@ class TerminalSession {
   TerminalSession({required this.source, this._backend}) {
     terminal.onPrivateOSC = _handlePrivateOSC;
     terminal.onStatus = _handleTerminalStatus;
+    colorScheme.addListener(_syncColorScheme);
   }
+
+  /// The colors every session's terminal reports to the programs in it
+  /// (OSC 10/11/4, light or dark), kept on the terminal's look by
+  /// `TerminalColorSchemeSync` at the app's root. Not left to the view: a
+  /// session answers before one shows it, and while none does.
+  static final colorScheme = ValueNotifier(TerminalColorScheme.defaultDark);
+
+  void _syncColorScheme() => terminal.updateColorScheme(colorScheme.value);
 
   static int _serials = 0;
 
@@ -131,7 +140,10 @@ class TerminalSession {
     LocalSource() || ConsoleSource() => null,
   };
 
-  final terminal = Terminal(platform: hostTerminalPlatform);
+  final terminal = Terminal(
+    platform: hostTerminalPlatform,
+    colorScheme: colorScheme.value,
+  );
 
   /// What the programs in this terminal report about themselves. Outlives a
   /// reconnect: a tmux pane's programs are still running behind it.
@@ -782,6 +794,7 @@ class TerminalSession {
   /// for the end of the session ([close]): a page showing a session its tab
   /// holds leaves it running, output and tmux client included.
   void dispose() {
+    colorScheme.removeListener(_syncColorScheme);
     _flushTimer?.cancel();
     _flushTimer = null;
     _cancelOutputSubscriptions();

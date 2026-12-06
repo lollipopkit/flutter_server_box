@@ -236,6 +236,30 @@ void main() {
     expect(responses.single, '\x1b[?1;2c');
   });
 
+  test('leaves xterm nothing to answer about colors, scheme or modes', () {
+    final normalizer = TmuxOutputNormalizer();
+    final responses = <String>[];
+    final terminal = Terminal(onOutput: responses.add);
+    const queries =
+        '\x1b]10;?;?\x1b\\\x1b]4;1;?\x07\x1b[?996n\x1b[?2031\$p\x1b[?2031h';
+
+    terminal.write(utf8.decode(normalizer(utf8.encode(queries))));
+    terminal.updateColorScheme(
+      TerminalColorScheme(
+        foreground: 0,
+        background: 0xffffff,
+        cursor: 0,
+        palette: List.filled(16, 0),
+      ),
+    );
+    expect(responses, isEmpty);
+
+    // Unfiltered, xterm answers each, and reports the flip to light.
+    terminal.write(queries);
+    terminal.updateColorScheme(TerminalColorScheme.defaultDark);
+    expect(responses, hasLength(6));
+  });
+
   test('drops an oversized string sequence and recovers', () {
     final normalizer = TmuxOutputNormalizer();
     final oversized = '\x1b]52;c;${'A' * 3 * 1024 * 1024}\x07';
