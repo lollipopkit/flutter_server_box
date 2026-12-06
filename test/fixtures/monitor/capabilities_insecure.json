@@ -50,7 +50,8 @@
         "audit",
         "live",
         "lkc",
-        "mcp"
+        "mcp",
+        "fs_no_replace"
     ],
     "stacks": [
         {

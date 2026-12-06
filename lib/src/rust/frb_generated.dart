@@ -796,17 +796,20 @@ abstract class RustLibApi extends BaseApi {
     required String action,
     String? id,
     required bool force,
+    bool? isWindows,
   });
 
   String crateApiContainerContainerBatchCommand({
     required String runtimeName,
     required List<String> kinds,
     required String separator,
+    bool? isWindows,
   });
 
   String crateApiContainerContainerCommand({
     required String runtimeName,
     required String kind,
+    bool? isWindows,
   });
 
   PlatformInt64? crateApiContainerContainerCountUnusedTaggedImages({
@@ -817,11 +820,13 @@ abstract class RustLibApi extends BaseApi {
   String crateApiContainerContainerImagePruneCommand({
     required String runtimeName,
     required bool allUnused,
+    bool? isWindows,
   });
 
   String crateApiContainerContainerImagePullCommand({
     required String runtimeName,
     required String reference,
+    bool? isWindows,
   });
 
   String crateApiContainerContainerImageReference({
@@ -831,6 +836,7 @@ abstract class RustLibApi extends BaseApi {
   String crateApiContainerContainerImageRemoveCommand({
     required String runtimeName,
     required String id,
+    bool? isWindows,
   });
 
   bool crateApiContainerContainerIsNotInstalled({
@@ -845,6 +851,7 @@ abstract class RustLibApi extends BaseApi {
   String crateApiContainerContainerLogsCommand({
     required String runtimeName,
     required String id,
+    bool? isWindows,
   });
 
   List<ContainerMenuKind> crateApiContainerContainerMenuItems({
@@ -876,6 +883,7 @@ abstract class RustLibApi extends BaseApi {
     required String image,
     required String name,
     required List<String> extraArgs,
+    bool? isWindows,
   });
 
   String crateApiContainerContainerRuntimeCommand({
@@ -883,6 +891,7 @@ abstract class RustLibApi extends BaseApi {
     required String runtimeName,
     String? containerHost,
     required bool sudo,
+    bool? isWindows,
   });
 
   String crateApiContainerContainerSeparatorPrefix();
@@ -890,12 +899,14 @@ abstract class RustLibApi extends BaseApi {
   String crateApiContainerContainerShellCommand({
     required String runtimeName,
     required String id,
+    bool? isWindows,
   });
 
   String crateApiContainerContainerSystemPruneCommand({
     required String runtimeName,
     required bool allUnusedImages,
     required bool includeVolumes,
+    bool? isWindows,
   });
 
   String? crateApiContainerContainerUserFacingOutput({
@@ -7493,6 +7504,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String action,
     String? id,
     required bool force,
+    bool? isWindows,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -7502,6 +7514,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(action, serializer);
           sse_encode_opt_String(id, serializer);
           sse_encode_bool(force, serializer);
+          sse_encode_opt_box_autoadd_bool(isWindows, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -7513,7 +7526,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiContainerContainerActionCommandConstMeta,
-        argValues: [runtimeName, action, id, force],
+        argValues: [runtimeName, action, id, force, isWindows],
         apiImpl: this,
       ),
     );
@@ -7522,7 +7535,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiContainerContainerActionCommandConstMeta =>
       const TaskConstMeta(
         debugName: "container_action_command",
-        argNames: ["runtimeName", "action", "id", "force"],
+        argNames: ["runtimeName", "action", "id", "force", "isWindows"],
       );
 
   @override
@@ -7530,6 +7543,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String runtimeName,
     required List<String> kinds,
     required String separator,
+    bool? isWindows,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -7538,6 +7552,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(runtimeName, serializer);
           sse_encode_list_String(kinds, serializer);
           sse_encode_String(separator, serializer);
+          sse_encode_opt_box_autoadd_bool(isWindows, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -7549,7 +7564,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiContainerContainerBatchCommandConstMeta,
-        argValues: [runtimeName, kinds, separator],
+        argValues: [runtimeName, kinds, separator, isWindows],
         apiImpl: this,
       ),
     );
@@ -7558,13 +7573,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiContainerContainerBatchCommandConstMeta =>
       const TaskConstMeta(
         debugName: "container_batch_command",
-        argNames: ["runtimeName", "kinds", "separator"],
+        argNames: ["runtimeName", "kinds", "separator", "isWindows"],
       );
 
   @override
   String crateApiContainerContainerCommand({
     required String runtimeName,
     required String kind,
+    bool? isWindows,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -7572,6 +7588,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(runtimeName, serializer);
           sse_encode_String(kind, serializer);
+          sse_encode_opt_box_autoadd_bool(isWindows, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -7583,7 +7600,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiContainerContainerCommandConstMeta,
-        argValues: [runtimeName, kind],
+        argValues: [runtimeName, kind, isWindows],
         apiImpl: this,
       ),
     );
@@ -7592,7 +7609,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiContainerContainerCommandConstMeta =>
       const TaskConstMeta(
         debugName: "container_command",
-        argNames: ["runtimeName", "kind"],
+        argNames: ["runtimeName", "kind", "isWindows"],
       );
 
   @override
@@ -7634,6 +7651,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   String crateApiContainerContainerImagePruneCommand({
     required String runtimeName,
     required bool allUnused,
+    bool? isWindows,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -7641,6 +7659,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(runtimeName, serializer);
           sse_encode_bool(allUnused, serializer);
+          sse_encode_opt_box_autoadd_bool(isWindows, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -7652,7 +7671,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiContainerContainerImagePruneCommandConstMeta,
-        argValues: [runtimeName, allUnused],
+        argValues: [runtimeName, allUnused, isWindows],
         apiImpl: this,
       ),
     );
@@ -7661,13 +7680,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiContainerContainerImagePruneCommandConstMeta =>
       const TaskConstMeta(
         debugName: "container_image_prune_command",
-        argNames: ["runtimeName", "allUnused"],
+        argNames: ["runtimeName", "allUnused", "isWindows"],
       );
 
   @override
   String crateApiContainerContainerImagePullCommand({
     required String runtimeName,
     required String reference,
+    bool? isWindows,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -7675,6 +7695,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(runtimeName, serializer);
           sse_encode_String(reference, serializer);
+          sse_encode_opt_box_autoadd_bool(isWindows, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -7686,7 +7707,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiContainerContainerImagePullCommandConstMeta,
-        argValues: [runtimeName, reference],
+        argValues: [runtimeName, reference, isWindows],
         apiImpl: this,
       ),
     );
@@ -7695,7 +7716,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiContainerContainerImagePullCommandConstMeta =>
       const TaskConstMeta(
         debugName: "container_image_pull_command",
-        argNames: ["runtimeName", "reference"],
+        argNames: ["runtimeName", "reference", "isWindows"],
       );
 
   @override
@@ -7734,6 +7755,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   String crateApiContainerContainerImageRemoveCommand({
     required String runtimeName,
     required String id,
+    bool? isWindows,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -7741,6 +7763,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(runtimeName, serializer);
           sse_encode_String(id, serializer);
+          sse_encode_opt_box_autoadd_bool(isWindows, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -7752,7 +7775,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiContainerContainerImageRemoveCommandConstMeta,
-        argValues: [runtimeName, id],
+        argValues: [runtimeName, id, isWindows],
         apiImpl: this,
       ),
     );
@@ -7761,7 +7784,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiContainerContainerImageRemoveCommandConstMeta =>
       const TaskConstMeta(
         debugName: "container_image_remove_command",
-        argNames: ["runtimeName", "id"],
+        argNames: ["runtimeName", "id", "isWindows"],
       );
 
   @override
@@ -7836,6 +7859,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   String crateApiContainerContainerLogsCommand({
     required String runtimeName,
     required String id,
+    bool? isWindows,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -7843,6 +7867,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(runtimeName, serializer);
           sse_encode_String(id, serializer);
+          sse_encode_opt_box_autoadd_bool(isWindows, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -7854,7 +7879,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiContainerContainerLogsCommandConstMeta,
-        argValues: [runtimeName, id],
+        argValues: [runtimeName, id, isWindows],
         apiImpl: this,
       ),
     );
@@ -7863,7 +7888,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiContainerContainerLogsCommandConstMeta =>
       const TaskConstMeta(
         debugName: "container_logs_command",
-        argNames: ["runtimeName", "id"],
+        argNames: ["runtimeName", "id", "isWindows"],
       );
 
   @override
@@ -8071,6 +8096,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String image,
     required String name,
     required List<String> extraArgs,
+    bool? isWindows,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -8080,6 +8106,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(image, serializer);
           sse_encode_String(name, serializer);
           sse_encode_list_String(extraArgs, serializer);
+          sse_encode_opt_box_autoadd_bool(isWindows, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -8091,7 +8118,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiContainerContainerRunCommandConstMeta,
-        argValues: [runtimeName, image, name, extraArgs],
+        argValues: [runtimeName, image, name, extraArgs, isWindows],
         apiImpl: this,
       ),
     );
@@ -8100,7 +8127,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiContainerContainerRunCommandConstMeta =>
       const TaskConstMeta(
         debugName: "container_run_command",
-        argNames: ["runtimeName", "image", "name", "extraArgs"],
+        argNames: ["runtimeName", "image", "name", "extraArgs", "isWindows"],
       );
 
   @override
@@ -8109,6 +8136,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String runtimeName,
     String? containerHost,
     required bool sudo,
+    bool? isWindows,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -8118,6 +8146,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(runtimeName, serializer);
           sse_encode_opt_String(containerHost, serializer);
           sse_encode_bool(sudo, serializer);
+          sse_encode_opt_box_autoadd_bool(isWindows, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -8129,7 +8158,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiContainerContainerRuntimeCommandConstMeta,
-        argValues: [command, runtimeName, containerHost, sudo],
+        argValues: [command, runtimeName, containerHost, sudo, isWindows],
         apiImpl: this,
       ),
     );
@@ -8138,7 +8167,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiContainerContainerRuntimeCommandConstMeta =>
       const TaskConstMeta(
         debugName: "container_runtime_command",
-        argNames: ["command", "runtimeName", "containerHost", "sudo"],
+        argNames: [
+          "command",
+          "runtimeName",
+          "containerHost",
+          "sudo",
+          "isWindows",
+        ],
       );
 
   @override
@@ -8174,6 +8209,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   String crateApiContainerContainerShellCommand({
     required String runtimeName,
     required String id,
+    bool? isWindows,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -8181,6 +8217,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(runtimeName, serializer);
           sse_encode_String(id, serializer);
+          sse_encode_opt_box_autoadd_bool(isWindows, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -8192,7 +8229,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiContainerContainerShellCommandConstMeta,
-        argValues: [runtimeName, id],
+        argValues: [runtimeName, id, isWindows],
         apiImpl: this,
       ),
     );
@@ -8201,7 +8238,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiContainerContainerShellCommandConstMeta =>
       const TaskConstMeta(
         debugName: "container_shell_command",
-        argNames: ["runtimeName", "id"],
+        argNames: ["runtimeName", "id", "isWindows"],
       );
 
   @override
@@ -8209,6 +8246,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String runtimeName,
     required bool allUnusedImages,
     required bool includeVolumes,
+    bool? isWindows,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -8217,6 +8255,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(runtimeName, serializer);
           sse_encode_bool(allUnusedImages, serializer);
           sse_encode_bool(includeVolumes, serializer);
+          sse_encode_opt_box_autoadd_bool(isWindows, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -8228,7 +8267,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_String,
         ),
         constMeta: kCrateApiContainerContainerSystemPruneCommandConstMeta,
-        argValues: [runtimeName, allUnusedImages, includeVolumes],
+        argValues: [runtimeName, allUnusedImages, includeVolumes, isWindows],
         apiImpl: this,
       ),
     );
@@ -8237,7 +8276,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiContainerContainerSystemPruneCommandConstMeta =>
       const TaskConstMeta(
         debugName: "container_system_prune_command",
-        argNames: ["runtimeName", "allUnusedImages", "includeVolumes"],
+        argNames: [
+          "runtimeName",
+          "allUnusedImages",
+          "includeVolumes",
+          "isWindows",
+        ],
       );
 
   @override
