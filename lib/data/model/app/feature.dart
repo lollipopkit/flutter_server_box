@@ -23,15 +23,12 @@ enum Feature {
   /// Whether the feature is still in beta.
   bool get beta => switch (this) {
     remoteDesktop ||
-    agent ||
-    benchmark ||
     virt ||
-    workspace ||
-    monitor ||
     bmc ||
     wakeOnLan ||
     portForward ||
     linux => true,
+    agent || benchmark || workspace || monitor => false,
   };
 
   /// The `BetaTag` for this feature, or null once it is out of beta.
