@@ -12,6 +12,35 @@ pub fn copy_file_exclusive(source: String, destination: String) -> Result<bool, 
     copy_file_exclusive_impl(&source, &destination).map_err(|error| error.to_string())
 }
 
+/// What stopped [`rename_no_replace`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenameRefusal {
+    /// Something is at the destination; nothing was moved.
+    Exists,
+    /// The OS refused for another reason, said by `code`.
+    Os,
+}
+
+/// [`rename_no_replace`]'s failure, with the OS error code (errno, or a
+/// Windows error) when there is one, so the caller branches on it rather
+/// than on `message`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenameNoReplaceError {
+    pub refusal: RenameRefusal,
+    pub code: Option<i32>,
+    pub message: String,
+}
+
+/// Renames `from` to `to` unless anything is at `to`, decided atomically: see
+/// `sbm_fs::rename_no_replace`.
+pub fn rename_no_replace(from: String, to: String) -> Result<(), RenameNoReplaceError> {
+    sbm_fs::rename_no_replace(from.as_ref(), to.as_ref()).map_err(|e| RenameNoReplaceError {
+        refusal: if e.kind() == ErrorKind::AlreadyExists { RenameRefusal::Exists } else { RenameRefusal::Os },
+        code: e.raw_os_error(),
+        message: e.to_string(),
+    })
+}
+
 fn copy_file_exclusive_impl(source: &str, destination: &str) -> io::Result<bool> {
     let mut input = File::open(source)?;
     let mut output = match OpenOptions::new()

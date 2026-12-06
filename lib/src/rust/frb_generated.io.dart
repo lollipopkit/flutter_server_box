@@ -2120,6 +2120,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RemoteDesktopFailure dco_decode_remote_desktop_failure(dynamic raw);
 
   @protected
+  RenameNoReplaceError dco_decode_rename_no_replace_error(dynamic raw);
+
+  @protected
+  RenameRefusal dco_decode_rename_refusal(dynamic raw);
+
+  @protected
   ResetRequest dco_decode_reset_request(dynamic raw);
 
   @protected
@@ -4942,6 +4948,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RemoteDesktopFailure sse_decode_remote_desktop_failure(
     SseDeserializer deserializer,
   );
+
+  @protected
+  RenameNoReplaceError sse_decode_rename_no_replace_error(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  RenameRefusal sse_decode_rename_refusal(SseDeserializer deserializer);
 
   @protected
   ResetRequest sse_decode_reset_request(SseDeserializer deserializer);
@@ -8469,6 +8483,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     RemoteDesktopFailure self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_rename_no_replace_error(
+    RenameNoReplaceError self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_rename_refusal(RenameRefusal self, SseSerializer serializer);
 
   @protected
   void sse_encode_reset_request(ResetRequest self, SseSerializer serializer);

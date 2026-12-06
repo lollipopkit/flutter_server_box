@@ -10,6 +10,7 @@ path = "src/lib.rs"
 [dependencies]
 # Shared status parser (monorepo-wide)
 sbm_parser = { path = "../crates/sbm_parser" }
+sbm_fs = { path = "../crates/sbm_fs" }
 # Theme packages and the theme store, the same reader the app runs through
 # fl_lib (its own Cargo workspace, in the fl_lib submodule).
 fl_theme = { path = "../packages/fl_lib/rust/theme" }

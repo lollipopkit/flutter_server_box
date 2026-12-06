@@ -274,7 +274,7 @@ class CopyConflictException implements Exception {
 ///
 /// [onStaging] gets the one path a killed process leaves behind: the file
 /// `write` stages, or a tree's staging directory (and '' once it has taken its
-/// name). [onAside] is [commitStagedTree]'s.
+/// name). [onAside] and [approved] are [commitStagedTree]'s.
 Future<void> runCopy(
   CopyPlan plan,
   FileBackend source,
@@ -282,8 +282,9 @@ Future<void> runCopy(
   required void Function(int transferred) onProgress,
   bool Function()? cancelled,
   void Function(String path)? onStaging,
-  void Function(String aside, String target)? onAside,
+  AsideHook? onAside,
   bool replace = false,
+  FileEntry? approved,
 }) async {
   final staged = plan.staged;
   if (staged == null) {
@@ -309,7 +310,14 @@ Future<void> runCopy(
       replace: true,
     );
     if (cancelled?.call() ?? false) throw const CopyCancelled();
-    await commitStagedTree(dest, staged, replace: replace, onAside: onAside);
+    await commitStagedTree(
+      dest,
+      staged,
+      replace: replace,
+      approved: approved,
+      cancelled: cancelled,
+      onAside: onAside,
+    );
     onStaging?.call('');
   } catch (_) {
     try {
@@ -321,69 +329,102 @@ Future<void> runCopy(
   }
 }
 
-/// Raised when a replaced tree, moved aside for its replacement, could not be
-/// put back after the replacement failed: it is at [aside].
-class ReplacedTreeAsideException implements Exception {
-  const ReplacedTreeAsideException(this.target, this.aside, this.cause);
-
-  final String target;
-  final String aside;
-  final Object cause;
-
-  @override
-  String toString() => 'Replacing $target failed ($cause); the old one is at $aside';
-}
+/// Told where a replaced tree is about to be moved, before it moves; answers
+/// whether to go ahead, so whoever may cancel or kill the copy records the
+/// way back first (and can still refuse). Called again with ('', '') once
+/// the tree is back or gone, its answer then unused.
+typedef AsideHook = Future<bool> Function(String aside, String target);
 
 /// Renames a copied tree onto its target.
 ///
-/// Without [replace], an occupied target fails it (an empty directory may be
-/// replaced: it holds nothing to lose). With it, a directory there is renamed
-/// aside first and restored when the rename fails, so a failed replacement
-/// leaves the old tree in place; only then is the old tree removed.
+/// Without [replace], an occupied target fails it. With it, the directory
+/// there is replaced only while it is still [approved] (the entry the user
+/// confirmed replacing: its kind, time and mode); anything else there, or an
+/// approval that carries no time to compare, is refused as occupied. The old
+/// tree is renamed aside first and restored, without replacing anything, when
+/// the second rename fails, so a failed replacement leaves it in place; only
+/// then is it removed.
 ///
-/// [onAside] is told where the old tree is before it moves, and ('', '') once
-/// it is no longer needed, for the caller whose process may be killed between
-/// the two renames: whoever cleans up then puts it back if the target is
-/// missing.
+/// [cancelled] is asked last before anything moves; after that the commit or
+/// its rollback runs to the end. [onAside] is told where the old tree goes
+/// and must agree first: a caller whose process may be killed between the two
+/// renames puts it back from there.
 Future<void> commitStagedTree(
   FileBackend dest,
   StagedTree staged, {
   required bool replace,
-  void Function(String aside, String target)? onAside,
+  FileEntry? approved,
+  bool Function()? cancelled,
+  AsideHook? onAside,
 }) async {
   final (:staging, :target) = staged;
   final existing = replace ? await dest.stat(target) : null;
+  if (cancelled?.call() ?? false) throw const CopyCancelled();
   if (existing == null) {
     await dest.rename(staging, target, replace: false);
     return;
   }
   if (!existing.isDir) throw CopyConflictException(target);
+  if (approved != null && !_stillApproved(approved, existing)) {
+    throw DestinationExistsException(target);
+  }
   final aside = stagingNameFor(target);
-  onAside?.call(aside, target);
-  await dest.rename(target, aside, replace: false);
+  if (!(await onAside?.call(aside, target) ?? true)) {
+    throw const CopyCancelled();
+  }
+  try {
+    await dest.rename(target, aside, replace: false);
+  } catch (e, s) {
+    // Possibly moved all the same (a timeout): put back only what is found
+    // there, and say where it may be when that cannot be told.
+    await _putBack(dest, target, aside, e, s);
+    await onAside?.call('', '');
+    rethrow;
+  }
   try {
     await dest.rename(staging, target, replace: false);
   } catch (e, s) {
-    try {
-      await dest.rename(aside, target, replace: false);
-    } catch (restoreError, restoreStack) {
-      Loggers.app.warning(
-        'Failed to restore $target from $aside',
-        restoreError,
-        restoreStack,
-      );
-      Error.throwWithStackTrace(ReplacedTreeAsideException(target, aside, e), s);
-    }
-    onAside?.call('', '');
+    await _putBack(dest, target, aside, e, s);
+    await onAside?.call('', '');
     rethrow;
   }
-  onAside?.call('', '');
+  await onAside?.call('', '');
   try {
     await dest.remove(aside, recursive: true);
   } catch (e, s) {
     // The new tree is in place; what is left is the old one, by a name that
     // says what it is.
     Loggers.app.warning('Failed to remove the replaced $aside', e, s);
+  }
+}
+
+/// [approved] still describes [now]: a directory's own time changes with its
+/// entries, so one that gained or lost an entry since is not the one approved.
+bool _stillApproved(FileEntry approved, FileEntry now) =>
+    approved.modified != null &&
+    now.kind == approved.kind &&
+    now.modified == approved.modified &&
+    now.mode == approved.mode;
+
+/// Moves the tree at [aside] back to [target] without replacing anything, if
+/// it is there; raises [ReplacedAsideException] (for [cause]) when that
+/// fails or cannot be told.
+Future<void> _putBack(
+  FileBackend dest,
+  String target,
+  String aside,
+  Object cause,
+  StackTrace stack,
+) async {
+  try {
+    if (await dest.stat(aside) == null) return;
+    await dest.rename(aside, target, replace: false);
+  } catch (e, s) {
+    Loggers.app.warning('Failed to restore $target from $aside', e, s);
+    Error.throwWithStackTrace(
+      ReplacedAsideException(target, aside, cause),
+      stack,
+    );
   }
 }
 

@@ -1,6 +1,7 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/utils/refresh_interval.dart';
+import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/res/default.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -17,6 +18,7 @@ class FileTransfer {
     this.isDir = false,
     this.move = false,
     this.replace = false,
+    this.approved,
   }) {
     // Where each end is, which is what says whether this is an upload, a
     // download, or a copy between two servers — and never a path or a name.
@@ -63,6 +65,11 @@ class FileTransfer {
   /// or a destination the app owns. Without it, a name taken by the time the
   /// copy lands fails the transfer rather than being overwritten.
   final bool replace;
+
+  /// What the user saw at [to] when confirming [replace]. A tree is replaced
+  /// only while it is still this (`commitStagedTree`); null where the app
+  /// owns the destination.
+  final FileEntry? approved;
 
   late final int timeoutSeconds;
   late final int progressUpdateIntervalSeconds;

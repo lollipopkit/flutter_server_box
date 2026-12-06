@@ -22,6 +22,7 @@ class FileTransferStatus {
       worker = FileTransferWorker(
         onNotify: onNotify,
         job: job,
+        onAside: _onAside,
       );
       unawaited(_initWorker());
     } else {
@@ -66,8 +67,16 @@ class FileTransferStatus {
   String? stagingPath;
 
   /// A replaced tree moved aside while its replacement is renamed in, as
-  /// `commitStagedTree` reported it. Null outside that window.
+  /// `commitStagedTree` reported it. Null outside that window, and after it
+  /// only when the tree could not be put back (`ReplacedAsideException`).
   TransferAside? aside;
+
+  /// From a replaced tree being moved aside to the copy's end. A cancellation
+  /// then waits for the copy to finish or fail on its own, rather than
+  /// killing it halfway (the tree may be on a server this side cannot reach),
+  /// and the transfer is reported as it actually ended.
+  bool _committing = false;
+  bool _cancelRequested = false;
 
   String get fileName => job.name;
 
@@ -94,6 +103,10 @@ class FileTransferStatus {
 
   void dispose() {
     if (_disposed) return;
+    if (_committing) {
+      _cancelRequested = true;
+      return;
+    }
     _disposed = true;
     _releaseInFlight();
     // Read before the worker is killed: a transfer that finished has already
@@ -111,7 +124,21 @@ class FileTransferStatus {
   /// The isolate is stopped by killing it; a copy running here has to be
   /// asked. Without this, cancelling a local copy removed the row and left the
   /// copy running.
-  bool get _cancelled => _disposed;
+  bool get _cancelled => _disposed || (_cancelRequested && !_committing);
+
+  /// Answers [TransferAside]: a tree is moved aside only while this transfer
+  /// is still wanted, and once it is, cancelling waits for it to settle.
+  bool _onAside(TransferAside val) {
+    if (val.aside.isEmpty) {
+      aside = null;
+      return true;
+    }
+    if (_cancelled) return false;
+    aside = val;
+    _committing = true;
+    notifyListeners();
+    return true;
+  }
 
   /// Removes the staged copy this transfer did not get to rename.
   ///
@@ -127,8 +154,11 @@ class FileTransferStatus {
   /// somewhere this side can reach now reports where, before it writes a byte.
   ///
   /// A cancelled *upload* leaves one on the server, which this side cannot
-  /// reach without opening the connection again. It is at least visible in the
-  /// browser, beside the file it was going to become.
+  /// reach without opening the connection again. It is at least in the
+  /// server's browser, hidden beside the file it was going to become. A
+  /// replaced tree is not left aside by a cancellation, which waits for the
+  /// copy; one still recorded here is one the copy failed to put back, named
+  /// in its error.
   void _discardStaging() {
     if (job.to is! LocalFileRef) return;
     final staging = stagingPath;
@@ -241,7 +271,8 @@ class FileTransferStatus {
         // `.sb-part-…` beside the destination, which is the thing staging was
         // introduced to avoid.
         onStaging: (path) => onNotify(TransferStaging(path)),
-        onAside: (aside, target) => onNotify(TransferAside(aside, target)),
+        onAside: (aside, target) async => _onAside(TransferAside(aside, target)),
+        approved: job.approved,
         cancelled: () => _cancelled,
         onProgress: (transferred) => onNotify(
           FileTransferProgress(
@@ -321,6 +352,7 @@ class FileTransferStatus {
       case final FileTransferStage val:
         status = val;
         if (status == FileTransferStage.finished) {
+          _committing = false;
           dispose();
         }
       case final FileTransferProgress val:
@@ -334,9 +366,9 @@ class FileTransferStatus {
       case final TransferStaging val:
         // An empty path means "renamed into place, nothing left to clean up".
         stagingPath = val.path.isEmpty ? null : val.path;
-      case final TransferAside val:
-        aside = val.aside.isEmpty ? null : val;
       default:
+        // Whatever it was, the copy is over: nothing is left to wait for.
+        _committing = false;
         error = event is Exception ? event : Exception('transfer event: $event');
         Loggers.app.warning(error);
         shouldDispose = true;

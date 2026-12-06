@@ -378,11 +378,26 @@ mod shell {
         assert_eq!(std::fs::read(&free).unwrap(), b"new");
         assert!(!from.exists());
 
+        // A link to a device: refused, the link itself unchanged, and the
+        // source (`free` now) still there.
         let to_null = dir.path().join("to_null");
         std::os::unix::fs::symlink("/dev/null", &to_null).unwrap();
-        let (code, _) = sh(&rename_command(from.to_str().unwrap(), to_null.to_str().unwrap(), false));
+        let (code, _) = sh(&rename_command(free.to_str().unwrap(), to_null.to_str().unwrap(), false));
         assert_ne!(code, Some(0));
-        assert!(std::fs::symlink_metadata(&to_null).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_link(&to_null).unwrap(), std::path::Path::new("/dev/null"));
+        assert_eq!(std::fs::read(&free).unwrap(), b"new");
+
+        // Nothing is created at the destination before the commit: a refused
+        // commit leaves no second name behind.
+        let names = |d: &std::path::Path| {
+            let mut n: Vec<_> = std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name()).collect();
+            n.sort();
+            n
+        };
+        let before = names(dir.path());
+        let (code, _) = sh(&rename_command(free.to_str().unwrap(), taken.to_str().unwrap(), false));
+        assert_ne!(code, Some(0));
+        assert_eq!(names(dir.path()), before);
 
         let src_dir = dir.path().join("sd");
         std::fs::create_dir(&src_dir).unwrap();

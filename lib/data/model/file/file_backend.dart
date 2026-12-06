@@ -73,23 +73,32 @@ String? fileEntryVersion(FileEntry? entry) {
       : '${modified.millisecondsSinceEpoch}-$size';
 }
 
-/// What a half-written [FileBackend.write] is parked under, before the rename
-/// that puts it in place.
+/// What a half-written [FileBackend.write], a staged tree or a replaced one
+/// moved aside is named, beside where it is going.
 ///
 /// Shared because two parties need to agree on it: the backend that creates
 /// one, and the cleanup that removes it when the write never got to finish —
 /// a transfer whose isolate was killed runs no `catch` of its own.
-const kStagingSuffix = '.sb-part-';
+const kStagingPrefix = '.sb-part-';
 
-/// Where to park a write to [destination] until it can be renamed into place.
+/// Where to park a write to [destination] until it can be renamed into place:
+/// a sibling of it, so the rename stays within one filesystem.
+///
+/// Its own short name rather than the destination's with a suffix: a name
+/// near the filesystem's limit (255 bytes) would otherwise have no room left
+/// for one. Hidden, as nothing anybody made.
 ///
 /// Every transfer runs in a fresh isolate whose counter starts at zero, so the
-/// counter alone would make two transfers to the same destination pick the same
+/// counter alone would make two transfers to the same directory pick the same
 /// name, write into each other's bytes, and clean up each other's file.
 /// [_stagingToken] disagrees between isolates; the counter separates writes
 /// within one.
-String stagingNameFor(String destination) =>
-    '$destination$kStagingSuffix$_stagingToken-${_staging++}';
+String stagingNameFor(String destination) {
+  // Either separator: a local destination may be in this platform's form.
+  final cut = max(destination.lastIndexOf('/'), destination.lastIndexOf(r'\'));
+  return '${destination.substring(0, cut + 1)}'
+      '$kStagingPrefix$_stagingToken-${_staging++}';
+}
 
 var _staging = 0;
 
@@ -223,9 +232,25 @@ final class DestinationExistsException implements Exception {
   String toString() => 'Destination exists: $path';
 }
 
+/// Raised when what was at [target], moved to [aside] for its replacement,
+/// could not be put back after the replacement failed, or where it is could
+/// not be told: it is at [aside] or still at [target].
+final class ReplacedAsideException implements Exception {
+  const ReplacedAsideException(this.target, this.aside, this.cause);
+
+  final String target;
+  final String aside;
+  final Object cause;
+
+  @override
+  String toString() =>
+      'Replacing $target failed ($cause); the old one is at $aside or $target';
+}
+
 /// [commit] for a backend whose refusal of an occupied name is not typed (a
-/// shell's exit status): when it fails and [path] is occupied, that is the
-/// reason given.
+/// shell's exit status, an SFTP status): when it fails and [path] is
+/// occupied, that is the reason given. Asked without escalating: a check that
+/// raises a sudo prompt is not a check.
 Future<void> refuseOccupied(
   FileBackend backend,
   String path,
@@ -236,7 +261,7 @@ Future<void> refuseOccupied(
   } catch (e, s) {
     FileEntry? there;
     try {
-      there = await backend.stat(path);
+      there = await backend.withoutEscalation().stat(path);
     } catch (_) {}
     if (there != null) throw DestinationExistsException(path);
     Error.throwWithStackTrace(e, s);

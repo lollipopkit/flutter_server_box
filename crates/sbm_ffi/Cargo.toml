@@ -33,6 +33,7 @@ p384 = { version = "0.14", features = ["ecdh", "getrandom"] }
 p521 = { version = "0.14", features = ["ecdh", "getrandom"] }
 sntrup-kem = { version = "0.1.0-rc.0", features = ["kem", "getrandom"] }
 sbm_mcp = { path = "../sbm_mcp" }
+sbm_fs = { path = "../sbm_fs" }
 sbm_parser = { path = "../sbm_parser" }
 sbm_virt = { path = "../sbm_virt" }
 sbm_redfish = { path = "../sbm_redfish" }

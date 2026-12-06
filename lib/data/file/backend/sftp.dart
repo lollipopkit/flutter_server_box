@@ -209,22 +209,9 @@ class SftpFileBackend implements FileBackend {
       ? renameCaseOnly(this, from, to)
       : runWithEscalation(
         escalation: escalation,
-        normal: () async {
-          if (replace) return _bounded('rename', _sftp.rename(from, to));
-          final source = await _bounded(
-            'stat',
-            _sftp.stat(from, followLink: false),
-          );
-          if (source.isDirectory) {
-            // `rename(2)` refuses a file or a non-empty directory in the way,
-            // and an empty one holds nothing to lose.
-            if (await withoutEscalation().stat(to) != null) {
-              throw DestinationExistsException(to);
-            }
-            return _bounded('rename', _sftp.rename(from, to));
-          }
-          await _ontoReserved(to, () => _replace(from, to));
-        },
+        normal: () => replace
+            ? _bounded('rename', _sftp.rename(from, to))
+            : _renameNoReplace(from, to),
         // The same guard the SCP backend needs, for the same reason and only on
         // this path: `SSH_FXP_RENAME` refuses a destination that is a
         // directory, and `mv` files the source away inside it instead.
@@ -232,56 +219,15 @@ class SftpFileBackend implements FileBackend {
         sudoCommand: () => shellRenameCommand(from, to, replace: replace),
       );
 
-  /// [commit] onto [path], created first with `SSH_FXF_EXCL`: a file that
-  /// appears there after any check makes this fail rather than be replaced.
-  /// [commit] replaces the reservation, which [_replace] does on servers
-  /// without `posix-rename` too.
-  Future<void> _ontoReserved(
-    String path,
-    Future<void> Function() commit,
-  ) async {
-    final SftpFile reserved;
-    try {
-      reserved = await _openFile(
-        'reserve',
-        _sftp.open(
-          path,
-          mode:
-              SftpFileOpenMode.create |
-              SftpFileOpenMode.exclusive |
-              SftpFileOpenMode.write,
-        ),
-        lateCleanup: (file) async {
-          await file.close();
-          try {
-            await _sftp.remove(path);
-          } catch (_) {}
-        },
-      );
-    } on TimeoutException {
-      rethrow;
-    } catch (e, s) {
-      FileEntry? there;
-      try {
-        there = await withoutEscalation().stat(path);
-      } catch (_) {}
-      if (there != null) throw DestinationExistsException(path);
-      Error.throwWithStackTrace(e, s);
-    }
-    try {
-      await _bounded('close file', reserved.close());
-      await commit();
-    } on TimeoutException {
-      // The channel is closed by now (`_bounded`), and whether the rename
-      // landed on the reservation is unknown: nothing more can be asked.
-      rethrow;
-    } catch (_) {
-      try {
-        await _bounded('remove', _sftp.remove(path));
-      } catch (_) {}
-      rethrow;
-    }
-  }
+  /// `SSH_FXP_RENAME` itself, never `posix-rename`: the protocol has it fail
+  /// on an existing [to], and OpenSSH links a file and unlinks the old name,
+  /// so a name taken by another session is refused in the same step. Nothing
+  /// is created at [to] beforehand.
+  Future<void> _renameNoReplace(String from, String to) => refuseOccupied(
+    this,
+    to,
+    () => _bounded('rename', _sftp.rename(from, to, replace: false)),
+  );
 
   @override
   Future<void> chmod(String path, int mode) => runWithEscalation(
@@ -394,7 +340,7 @@ class SftpFileBackend implements FileBackend {
         if (replace) {
           await _replace(staging, path);
         } else {
-          await _ontoReserved(path, () => _replace(staging, path));
+          await _renameNoReplace(staging, path);
         }
       } on TimeoutException {
         replacementOutcomeUnknown = true;
@@ -425,7 +371,8 @@ class SftpFileBackend implements FileBackend {
       staging: staging,
       destination: path,
       aside: stagingNameFor(path),
-      rename: (from, to) => _bounded('rename', _sftp.rename(from, to)),
+      rename: (from, to, {required replace}) =>
+          _bounded('rename', _sftp.rename(from, to, replace: replace)),
       remove: (target) => _bounded('remove', _sftp.remove(target)),
     );
   }

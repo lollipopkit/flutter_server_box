@@ -50,7 +50,7 @@ class _MapBackend implements FileBackend {
   /// dialog that was confirmed look the same from the listing, so these are
   /// what tell them apart.
   final removed = <String>[];
-  final renamed = <(String from, String to)>[];
+  final renamed = <(String from, String to, bool replace)>[];
 
   @override
   FileBackendTraits get traits =>
@@ -91,7 +91,13 @@ class _MapBackend implements FileBackend {
       removed.add(path);
 
   @override
-  Future<void> rename(String from, String to, {bool replace = true}) async => renamed.add((from, to));
+  Future<void> rename(String from, String to, {bool replace = true}) async {
+    if (occupied.contains(to)) throw DestinationExistsException(to);
+    renamed.add((from, to, replace));
+  }
+
+  /// Names a rename without replacing is refused, as a name taken since.
+  final occupied = <String>{};
 
   @override
   Future<FileEntry?> stat(String path, {bool followLinks = false}) async =>
@@ -493,8 +499,29 @@ final anySelected = find.textContaining(
       // animation to run to the end.
       await tester.pumpAndSettle();
 
-      expect(backend.renamed, [('/notes.txt', '/renamed.txt')]);
+      // Never over a name taken while the sheet was open.
+      expect(backend.renamed, [('/notes.txt', '/renamed.txt', false)]);
       expect(typedField, findsNothing);
+    });
+
+    testWidgets('a name taken since is refused, not replaced', (tester) async {
+      final backend = _MapBackend({
+        '/': [_file('notes.txt')],
+      })..occupied.add('/renamed.txt');
+
+      await pump(tester, backend);
+      await tester.longPress(find.text('notes.txt'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(libL10n.rename));
+      await tester.pumpAndSettle();
+      await tester.enterText(typedField, 'renamed.txt');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Refused and reported (the toast needs a host this test has not).
+      expect(backend.renamed, isEmpty);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('an action runs after the menu has closed', (tester) async {

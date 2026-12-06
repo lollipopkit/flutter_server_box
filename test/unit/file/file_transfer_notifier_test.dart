@@ -8,9 +8,13 @@ import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/store/stores.dart';
 
+import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/test_db.dart';
 
 void main() {
+  // A copy commits without replacing, through the native no-replace rename.
+  setUpAll(initRustLibForTest);
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late Directory tempDir;

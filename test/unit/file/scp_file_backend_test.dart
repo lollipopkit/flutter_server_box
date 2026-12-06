@@ -298,7 +298,7 @@ void main() {
       );
 
       expect(reportedStaging, isNotNull);
-      expect(reportedStaging, startsWith('/opt/run.sh$kStagingSuffix'));
+      expect(reportedStaging, startsWith('/opt/$kStagingPrefix'));
       expect(received.takeBytes(), payload);
       expect(chmodCalled, isTrue);
       expect(renameCalled, isTrue);

@@ -82,6 +82,7 @@ void main() {
 
       final worker = FileTransferWorker(
         onNotify: events.add,
+        onAside: (_) => true,
         job: sampleJob(),
         entryPoint: _silentReadyEntryPoint,
         spawn: (entryPoint, message, {onError, onExit}) async {
@@ -114,6 +115,7 @@ void main() {
 
       final worker = FileTransferWorker(
         onNotify: events.add,
+        onAside: (_) => true,
         job: sampleJob(),
         entryPoint: _neverReadyEntryPoint,
         spawn: (entryPoint, message, {onError, onExit}) async {
@@ -140,6 +142,7 @@ void main() {
   test('uncaught isolate error is forwarded to onNotify', () async {
     final notified = Completer<Object>();
     final worker = FileTransferWorker(
+      onAside: (_) => true,
       onNotify: (event) {
         if (!notified.isCompleted) notified.complete(event);
       },
@@ -158,6 +161,7 @@ void main() {
   test('premature isolate exit is forwarded as an error to onNotify', () async {
     final notified = Completer<Object>();
     final worker = FileTransferWorker(
+      onAside: (_) => true,
       onNotify: (event) {
         if (!notified.isCompleted) notified.complete(event);
       },
@@ -178,6 +182,7 @@ void main() {
       final finished = Completer<void>();
       final events = <Object>[];
       final worker = FileTransferWorker(
+        onAside: (_) => true,
         onNotify: (event) {
           events.add(event);
           if (event == FileTransferStage.finished && !finished.isCompleted) {
@@ -205,6 +210,7 @@ void main() {
     () async {
       final notified = Completer<Object>();
       final worker = FileTransferWorker(
+        onAside: (_) => true,
         onNotify: (event) {
           if (!notified.isCompleted) notified.complete(event);
         },

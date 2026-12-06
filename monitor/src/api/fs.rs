@@ -386,18 +386,12 @@ pub async fn write(
     }
 
     if query.no_replace {
-        // Reserved with `create_new` (`O_EXCL`), then replaced: a name another
-        // process creates after any check still makes this fail, never lose.
-        // A new name has no mode to carry over.
-        let mut reservation = match reserve(&path).await {
-            Ok(reservation) => reservation,
-            Err(res) => return Ok(res),
-        };
-        if let Err(e) = tokio::fs::rename(&staging, &path).await {
-            drop(reservation);
-            return Ok(failed(e));
+        // Refused by the filesystem in the same step as the rename, so a name
+        // another process takes at any moment is neither replaced nor reported
+        // as this write's. A new name has no mode to carry over.
+        if let Err(res) = rename_no_replace(&staging, &path).await {
+            return Ok(res);
         }
-        reservation.keep();
     } else {
         // The staged file was created with the process umask, and the rename
         // carries that mode onto the destination — so overwriting a 0600 file
@@ -530,47 +524,30 @@ pub async fn rename(
     }
     // Under the writers' lock, like a write's own rename.
     let _replacing = REPLACE.lock().await;
-    // A directory needs no reservation: `rename(2)` refuses a file or a
-    // non-empty directory in its way, and an empty one holds nothing to lose.
-    let reservation = if body.no_replace {
-        let is_dir = tokio::fs::symlink_metadata(&from).await.is_ok_and(|m| m.is_dir());
-        if is_dir {
-            if tokio::fs::symlink_metadata(&to).await.is_ok() {
-                return Ok(exists());
-            }
-            None
-        } else {
-            match reserve(&to).await {
-                Ok(reservation) => Some(reservation),
-                Err(res) => return Ok(res),
-            }
-        }
+    let renamed = if body.no_replace {
+        rename_no_replace(&from, &to).await
     } else {
-        None
+        tokio::fs::rename(&from, &to).await.map_err(failed)
     };
-    match tokio::fs::rename(&from, &to).await {
-        Ok(()) => {
-            if let Some(mut reservation) = reservation {
-                reservation.keep();
-            }
-            Ok(HttpResponse::Ok().build())
-        }
-        Err(e) => Ok(failed(e)),
-    }
+    Ok(match renamed {
+        Ok(()) => HttpResponse::Ok().build(),
+        Err(res) => res,
+    })
 }
 
 fn exists() -> HttpResponse {
     HttpResponse::Conflict().json(&serde_json::json!({ "error": "exists" }))
 }
 
-/// Creates `path` empty with `create_new`, for a rename to replace: answers
-/// 409 `exists` when anything is already there. Dropped without
-/// [`Staged::keep`], the reservation is removed again.
-async fn reserve(path: &Path) -> Result<Staged, HttpResponse> {
-    match tokio::fs::OpenOptions::new().write(true).create_new(true).open(path).await {
-        Ok(_) => Ok(Staged::new(path.to_path_buf())),
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(exists()),
-        Err(e) => Err(failed(e)),
+/// `from` to `to` unless anything is at `to`, refused by the filesystem in the
+/// same step (`sbm_fs::rename_no_replace`), with 409 `exists` when it is.
+async fn rename_no_replace(from: &Path, to: &Path) -> Result<(), HttpResponse> {
+    let (from, to) = (from.to_path_buf(), to.to_path_buf());
+    match tokio::task::spawn_blocking(move || sbm_fs::rename_no_replace(&from, &to)).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(exists()),
+        Ok(Err(e)) => Err(failed(e)),
+        Err(e) => Err(failed(std::io::Error::other(e))),
     }
 }
 
@@ -777,7 +754,9 @@ impl Drop for Staged {
     }
 }
 
-/// Where a write parks its bytes until it can be renamed into place.
+/// Where a write parks its bytes until it can be renamed into place: a sibling
+/// with a short name of its own, so a destination name near the filesystem's
+/// limit still leaves room for it.
 ///
 /// The process id and a counter, so two writes to one path from two requests
 /// cannot stage onto each other.
@@ -785,9 +764,7 @@ fn staging_path(path: &Path) -> PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let n = SEQ.fetch_add(1, Ordering::Relaxed);
-    let mut name = path.as_os_str().to_os_string();
-    name.push(format!("{STAGING_MARK}{}-{n}", std::process::id()));
-    PathBuf::from(name)
+    path.with_file_name(format!("{STAGING_MARK}{}-{n}", std::process::id()))
 }
 
 /// Shared filesystem operations for the MCP tools (`api::mcp`), under the

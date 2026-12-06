@@ -7,11 +7,16 @@ import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/file/copy_tree.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 
+import '../../helpers/rust_lib_helper.dart';
+
 void main() {
   late Directory tempDir;
   const backend = LocalFileBackend();
 
   String at(String relative) => '${tempDir.path}/$relative';
+
+  // A commit without replacing is the native no-replace rename.
+  setUpAll(initRustLibForTest);
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('server-box-copy-tree-');
@@ -213,11 +218,12 @@ void main() {
 
     test('a parent that can be searched but not read is enough', () async {
       // Home directories are often 0711.
+      // The immediate parent, so listing it instead of a `stat` would fail.
       await Directory(at('home/me')).create(recursive: true);
       await File(at('home/me/a.txt')).writeAsString('a');
-      final chmod = Process.runSync('chmod', ['711', at('home')]);
+      final chmod = Process.runSync('chmod', ['711', at('home/me')]);
       expect(chmod.exitCode, 0);
-      addTearDown(() => Process.runSync('chmod', ['755', at('home')]));
+      addTearDown(() => Process.runSync('chmod', ['755', at('home/me')]));
 
       final snapshot = await snapshotSourceTree(backend, at('home/me/a.txt'));
       await removeMovedSource(backend, at('home/me/a.txt'), snapshot: snapshot);
@@ -354,13 +360,86 @@ void main() {
         onProgress: (_) {},
         replace: true,
         onStaging: staged.add,
-        onAside: (aside, target) => asides.add((aside, target)),
+        onAside: (aside, target) async {
+          asides.add((aside, target));
+          return true;
+        },
       );
 
       expect(asides, hasLength(2));
       expect(asides.first.$2, at('dst'));
       expect(asides.last, ('', ''));
       expect(staged, [plan.staged!.staging, '']);
+    });
+
+    test('a tree changed since it was approved is not replaced', () async {
+      await Directory(at('src')).create();
+      await File(at('src/one.txt')).writeAsString('new');
+      await Directory(at('dst')).create();
+      final approved = await backend.stat(at('dst'));
+      final plan = await planCopy(backend, at('src'), at('dst'), isDir: true);
+      // Directory times are second-grained on some filesystems.
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      await File(at('dst/theirs.txt')).writeAsString('theirs');
+
+      await expectLater(
+        runCopy(
+          plan,
+          backend,
+          backend,
+          onProgress: (_) {},
+          replace: true,
+          approved: approved,
+        ),
+        throwsA(isA<DestinationExistsException>()),
+      );
+      expect(File(at('dst/theirs.txt')).readAsStringSync(), 'theirs');
+      expect(File(at('dst/one.txt')).existsSync(), isFalse);
+    });
+
+    test('an unchanged approved tree is replaced', () async {
+      await Directory(at('src')).create();
+      await File(at('src/one.txt')).writeAsString('new');
+      await Directory(at('dst')).create();
+      await File(at('dst/old.txt')).writeAsString('old');
+      final approved = await backend.stat(at('dst'));
+      final plan = await planCopy(backend, at('src'), at('dst'), isDir: true);
+
+      await runCopy(
+        plan,
+        backend,
+        backend,
+        onProgress: (_) {},
+        replace: true,
+        approved: approved,
+      );
+      expect(File(at('dst/one.txt')).readAsStringSync(), 'new');
+      expect(File(at('dst/old.txt')).existsSync(), isFalse);
+    });
+
+    test('a refused move aside leaves the old tree in place', () async {
+      await Directory(at('src')).create();
+      await File(at('src/one.txt')).writeAsString('new');
+      await Directory(at('dst')).create();
+      await File(at('dst/old.txt')).writeAsString('old');
+      final plan = await planCopy(backend, at('src'), at('dst'), isDir: true);
+
+      await expectLater(
+        runCopy(
+          plan,
+          backend,
+          backend,
+          onProgress: (_) {},
+          replace: true,
+          onAside: (_, _) async => false,
+        ),
+        throwsA(isA<CopyCancelled>()),
+      );
+      expect(File(at('dst/old.txt')).readAsStringSync(), 'old');
+      expect(
+        Directory(tempDir.path).listSync().map((e) => p.basename(e.path)),
+        unorderedEquals(['src', 'dst']),
+      );
     });
 
     test('a rename onto a name taken since is refused', () async {

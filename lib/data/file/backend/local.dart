@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:server_box/data/model/file/file_backend.dart';
+import 'package:server_box/src/rust/api/file.dart' as native_file;
 
 /// [FileBackend] on the device the app is running on.
 ///
@@ -138,52 +139,46 @@ class LocalFileBackend implements FileBackend {
 
   @override
   Future<void> rename(String from, String to, {bool replace = true}) async {
-    if (!replace && isCaseOnlyRename(from, to)) {
-      return renameCaseOnly(this, from, to);
+    if (!replace) {
+      return isCaseOnlyRename(from, to)
+          ? renameCaseOnly(this, from, to)
+          : _renameNoReplace(from, to);
     }
     final native = _native(from);
     final target = _native(to);
     final type = await FileSystemEntity.type(native, followLinks: false);
     if (type == FileSystemEntityType.directory) {
-      // `rename(2)` refuses a file or a non-empty directory in the way, and an
-      // empty one holds nothing to lose.
-      if (!replace &&
-          await FileSystemEntity.type(target, followLinks: false) !=
-              FileSystemEntityType.notFound) {
-        throw DestinationExistsException(to);
-      }
       await Directory(native).rename(target);
       return;
     }
-    Future<void> move() => type == FileSystemEntityType.link
+    await (type == FileSystemEntityType.link
         ? Link(native).rename(target)
-        : File(native).rename(target);
-    if (replace) {
-      await move();
-    } else {
-      await _ontoReserved(to, move);
-    }
+        : File(native).rename(target));
   }
 
-  /// [commit] onto [path], created empty and exclusively first: a file that
-  /// appears there after any check makes this fail rather than be replaced.
-  static Future<void> _ontoReserved(
-    String path,
-    Future<void> Function() commit,
-  ) async {
-    final reserved = File(_native(path));
+  /// [from] to [to] unless anything is at [to], decided by the filesystem in
+  /// the same step (`sbm_fs::rename_no_replace`): nothing is created at [to]
+  /// first, so there is nothing of anyone else's to clean up after a failure.
+  static Future<void> _renameNoReplace(String from, String to) async {
     try {
-      await reserved.create(exclusive: true);
-    } on PathExistsException {
-      throw DestinationExistsException(path);
-    }
-    try {
-      await commit();
-    } catch (_) {
-      try {
-        await reserved.delete();
-      } catch (_) {}
-      rethrow;
+      await native_file.renameNoReplace(from: _native(from), to: _native(to));
+    } on native_file.RenameNoReplaceError catch (e) {
+      if (e.refusal == native_file.RenameRefusal.exists) {
+        throw DestinationExistsException(to);
+      }
+      // The types `dart:io` raises for the same codes, so callers classify
+      // this as they would any other rename.
+      final os = OSError(e.message, e.code ?? OSError.noErrorCode);
+      final (missing, denied) = Platform.isWindows
+          ? (const {2, 3}, const {5})
+          : (const {2, 20}, const {1, 13});
+      if (missing.contains(e.code)) {
+        throw PathNotFoundException(from, os, 'Cannot rename');
+      }
+      if (denied.contains(e.code)) {
+        throw PathAccessException(from, os, 'Cannot rename');
+      }
+      throw FileSystemException('Cannot rename', from, os);
     }
   }
 
@@ -242,7 +237,7 @@ class LocalFileBackend implements FileBackend {
       if (replace) {
         await staging.rename(native);
       } else {
-        await _ontoReserved(path, () => staging.rename(native));
+        await _renameNoReplace(stagingPosix, path);
       }
       if (stagedEntry != null) onWrittenEntry?.call(stagedEntry);
     } catch (_) {

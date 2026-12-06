@@ -107,15 +107,19 @@ class MonitorFileBackend implements FileBackend {
         );
 
   /// [commit] refusing an occupied [path]: atomically on an agent listing
-  /// `fs_no_replace`, after a `stat` on an older one, which ignores the field.
+  /// `fs_no_replace`. An older one ignores the field, so [path] is checked
+  /// first: a partial guard, since a name taken between the check and the
+  /// commit is still replaced.
   Future<void> _withoutReplacing(
     String path,
     Future<void> Function(bool noReplace) commit,
   ) async {
     if (!await _noReplace()) {
       // TODO: remove once every supported agent lists `fs_no_replace`.
-      // Not `stat`, which resolves links: a dangling one would read as free.
-      if (await entryWithoutFollowing(this, path) != null) {
+      // `stat` resolves links and answers in the filesystem's own case
+      // rules; the parent's listing is what still names a dangling link.
+      if (await stat(path) != null ||
+          await entryWithoutFollowing(this, path) != null) {
         throw DestinationExistsException(path);
       }
       return commit(false);

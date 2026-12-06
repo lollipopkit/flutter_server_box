@@ -4,6 +4,7 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 
 import 'package:server_box/data/file/backend/transfer_timeout.dart';
+import 'package:server_box/data/model/file/file_backend.dart';
 
 Duration sftpOperationTimeout(int seconds) {
   return Duration(seconds: seconds <= 0 ? 5 : seconds);
@@ -130,7 +131,10 @@ Future<T> withSftpLateCleanupTimeout<T>(
   }
 }
 
-typedef SftpRename = Future<void> Function(String from, String to);
+/// [replace] false must refuse an occupied [to] (`SSH_FXP_RENAME`), true may
+/// replace it (`posix-rename@openssh.com` where offered).
+typedef SftpRename =
+    Future<void> Function(String from, String to, {required bool replace});
 typedef SftpRemove = Future<void> Function(String path);
 
 bool _isDefiniteSftpFailure(Object error) =>
@@ -139,6 +143,12 @@ bool _isDefiniteSftpFailure(Object error) =>
     error.code != SftpStatusCode.connectionLost;
 
 /// Replaces [destination] with [staging] without deleting the old path first.
+///
+/// Only the first rename may replace anything. The old file is moved to
+/// [aside] and [staging] moved in without replacing, so a name another session
+/// takes in between is refused rather than overwritten; a failed move puts the
+/// old file back the same way and raises its own error, or
+/// [ReplacedAsideException] naming where the old file is when that fails.
 ///
 /// A timed-out rename is still running underneath `Future.timeout`, so its
 /// outcome is unknown. In that case no second rename, rollback, or cleanup may
@@ -154,7 +164,7 @@ Future<void> replaceSftpPath({
   late final Object firstFailure;
   late final StackTrace firstStack;
   try {
-    await rename(staging, destination);
+    await rename(staging, destination, replace: true);
     return;
   } on TimeoutException {
     rethrow;
@@ -167,7 +177,7 @@ Future<void> replaceSftpPath({
   }
 
   try {
-    await rename(destination, aside);
+    await rename(destination, aside, replace: false);
   } on TimeoutException {
     rethrow;
   } catch (e, s) {
@@ -178,7 +188,7 @@ Future<void> replaceSftpPath({
   }
 
   try {
-    await rename(staging, destination);
+    await rename(staging, destination, replace: false);
   } on TimeoutException {
     rethrow;
   } catch (e, s) {
@@ -186,13 +196,16 @@ Future<void> replaceSftpPath({
       Error.throwWithStackTrace(e, s);
     }
     try {
-      await rename(aside, destination);
+      await rename(aside, destination, replace: false);
     } on TimeoutException {
       rethrow;
     } catch (rollbackError, rollbackStack) {
-      if (!_isDefiniteSftpFailure(rollbackError)) {
-        Error.throwWithStackTrace(rollbackError, rollbackStack);
-      }
+      Loggers.app.warning(
+        'Failed to put $destination back from $aside',
+        rollbackError,
+        rollbackStack,
+      );
+      Error.throwWithStackTrace(ReplacedAsideException(destination, aside, e), s);
     }
     Error.throwWithStackTrace(e, s);
   }

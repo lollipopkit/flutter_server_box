@@ -62,13 +62,18 @@ Future<void> sendTo(
       from: source,
       to: destination,
       isDir: isDir,
-      replace: settled.replacing.contains(destination.path),
+      replace: settled.replacing.containsKey(destination.path),
+      approved: settled.replacing[destination.path],
     ),
   );
   await announceQueued(context, ref, [id]);
 }
 
 /// [_last] when [reuse] and there is one; otherwise asked, and remembered.
+///
+/// A directory is picked on the server as it was when the picker opened; one
+/// edited to reach elsewhere meanwhile is asked about again, since that path
+/// was chosen on the other endpoint.
 Future<_Destination?> _askDestination(
   BuildContext context,
   WidgetRef ref, {
@@ -77,10 +82,33 @@ Future<_Destination?> _askDestination(
   if (reuse && _last != null) return _last;
   final place = await _pickPlace(context);
   if (place == null || !context.mounted) return null;
-  final dir = await _pickDir(context, ref, place);
-  if (dir == null || !context.mounted) return null;
-  return _last = _Destination(place, dir);
+  while (true) {
+    final before = _serverOf(ref, place);
+    final dir = await _pickDir(context, ref, place);
+    if (dir == null || !context.mounted) return null;
+    final after = _serverOf(ref, place);
+    if (before == null || after == null) {
+      if (place is _Device) return _last = _Destination(place, dir);
+      Toast.error(libL10n.fail);
+      return null;
+    }
+    if (sameFileEndpoint(before, after)) {
+      return _last = _Destination(place, dir);
+    }
+  }
 }
+
+/// The server [place] names, as it is now; null for this device or a server
+/// gone since.
+Spi? _serverOf(WidgetRef ref, _Place place) => switch (place) {
+  _Device() => null,
+  _Server(:final spiId) => ref.read(serversProvider).servers[spiId],
+};
+
+/// Whether [a] and [b] reach the same files the same way: the same host and
+/// account, the same transports, the same file transport.
+bool sameFileEndpoint(Spi a, Spi b) =>
+    !a.shouldReconnect(b) && a.ssh?.fileTransport == b.ssh?.fileTransport;
 
 /// Null when the chosen server is gone since.
 FileRef? _destinationOf(WidgetRef ref, _Destination chosen, FileRef source) {
@@ -105,11 +133,31 @@ bool canTransferEntry(
   FileRef destination, {
   required bool isDir,
 }) {
-  if (destination == source) return false;
-  if (isDir && _isInside(destination, source)) return false;
+  // Where the paths are on disk: a local path through a symlinked directory
+  // names the same place as the one it points at.
+  final from = _physical(source);
+  final to = _physical(destination);
+  if (to == from) return false;
+  if (isDir && _isInside(to, from)) return false;
   // Replacing a directory that holds the source would remove the source.
-  if (_isInside(source, destination)) return false;
+  if (_isInside(from, to)) return false;
   return true;
+}
+
+/// [ref] with its parent directory resolved, for a path on this device; the
+/// last component stays, since the entry itself may be a link being moved.
+FileRef _physical(FileRef ref) {
+  if (ref is! LocalFileRef) return ref;
+  final (parent, name) = splitFilePath(ref.path.replaceAll(r'\', '/'));
+  try {
+    final dir = Directory(
+      LocalFileBackend.nativePath(parent),
+    ).resolveSymbolicLinksSync().replaceAll(r'\', '/');
+    if (name.isEmpty) return LocalFileRef(dir);
+    return LocalFileRef(dir.endsWith('/') ? '$dir$name' : '$dir/$name');
+  } on FileSystemException {
+    return ref;
+  }
 }
 
 /// Refuses, with a toast, what would destroy or nest [source].
@@ -201,7 +249,8 @@ Future<void> transferEntriesToDirectory(
 
   for (final (:entry, :from, :to) in planned) {
     if (!settled.go.contains(to.path)) continue;
-    final replace = settled.replacing.contains(to.path);
+    final approved = settled.replacing[to.path];
+    final replace = approved != null;
     // A replacement goes through the transfer, which keeps what is there
     // until the copy can take its place.
     if (move && sameFileSystem(from, to) && !replace) {
@@ -228,6 +277,7 @@ Future<void> transferEntriesToDirectory(
           isDir: entry.isDir,
           move: move,
           replace: replace,
+          approved: approved,
         ),
       ),
     );
@@ -246,22 +296,26 @@ Future<void> transferEntriesToDirectory(
 /// One entry about to be sent: its name, its kind, and where it would land.
 typedef OutgoingEntry = ({String name, bool isDir, String path});
 
+/// What [settleTakenNames] answers.
+typedef SettledNames = ({Set<String> go, Map<String, FileEntry> replacing});
+
 /// Which of [items] may go to their `path` on [target] (`go`), and which of
-/// those replace what is there (`replacing`). Null when the page asking is
-/// gone.
+/// those replace what is there (`replacing`, with the entry seen there, which
+/// a tree's transfer replaces only while it is unchanged). Null when the page
+/// asking is gone.
 ///
 /// A name already taken there is replaced only after one question for the
 /// batch, and only by the same kind: a file cannot be written over a
 /// directory, nor the reverse. Nothing is removed here; the transfer replaces
 /// it once its copy is complete, and every other name is committed without
 /// replacing, so one taken while this asked is not overwritten.
-Future<({Set<String> go, Set<String> replacing})?> settleTakenNames(
+Future<SettledNames?> settleTakenNames(
   BuildContext context,
   FileBackend target,
   List<OutgoingEntry> items,
 ) async {
   final go = <String>{};
-  final taken = <OutgoingEntry>[];
+  final taken = <(OutgoingEntry, FileEntry)>[];
   for (final item in items) {
     try {
       final existing = await target.stat(item.path);
@@ -270,26 +324,28 @@ Future<({Set<String> go, Set<String> replacing})?> settleTakenNames(
       } else if (existing.isDir != item.isDir) {
         Toast.error(l10n.nameAlreadyExistsFmt(item.name));
       } else {
-        taken.add(item);
+        taken.add((item, existing));
       }
     } catch (e) {
       Toast.error(libL10n.fail, body: '$e');
     }
   }
-  if (taken.isEmpty) return (go: go, replacing: const <String>{});
+  if (taken.isEmpty) return (go: go, replacing: const <String, FileEntry>{});
   if (!context.mounted) return null;
   final replace = await context.showSheet<bool>(
     title: libL10n.replace,
-    child: Text(taken.map((e) => l10n.nameAlreadyExistsFmt(e.name)).join('\n')),
+    child: Text(
+      taken.map((e) => l10n.nameAlreadyExistsFmt(e.$1.name)).join('\n'),
+    ),
     actions: Btnx.cancelRedOk,
   );
-  if (replace != true) return (go: go, replacing: const <String>{});
-  final replacing = {for (final item in taken) item.path};
-  return (go: {...go, ...replacing}, replacing: replacing);
+  if (replace != true) return (go: go, replacing: const <String, FileEntry>{});
+  final replacing = {for (final (item, seen) in taken) item.path: seen};
+  return (go: {...go, ...replacing.keys}, replacing: replacing);
 }
 
 /// [settleTakenNames] at [destination]'s end, over a backend opened for it.
-Future<({Set<String> go, Set<String> replacing})?> _settleTakenAt(
+Future<SettledNames?> _settleTakenAt(
   BuildContext context,
   WidgetRef ref,
   FileRef destination,
@@ -333,15 +389,14 @@ Future<FileBackend> _openBackend(WidgetRef ref, FileRef file) async {
       return const LocalFileBackend();
     case MonitorFileRef(:final spi, :final monitor):
       final current = ref.read(serverProvider(spi.id)).spi;
-      if (current.monitor != monitor) throw _StaleDestination(spi.name);
+      if (current.monitor != monitor || !sameFileEndpoint(current, spi)) {
+        throw _StaleDestination(spi.name);
+      }
       return MonitorFileBackend(monitor);
     case SshFileRef(:final spi, :final transport):
       final notifier = ref.read(serverProvider(spi.id).notifier);
       final current = ref.read(serverProvider(spi.id)).spi;
-      if (current.shouldReconnect(spi) ||
-          current.ssh?.fileTransport != spi.ssh?.fileTransport) {
-        throw _StaleDestination(spi.name);
-      }
+      if (!sameFileEndpoint(current, spi)) throw _StaleDestination(spi.name);
       return openSshFileBackend(
         await notifier.ensureShellClient(),
         transport: transport,
@@ -416,7 +471,8 @@ Future<List<Future<bool>>?> sendFilesTo(
         FileTransfer(
           from: source,
           to: destination,
-          replace: settled.replacing.contains(destination.path),
+          replace: settled.replacing.containsKey(destination.path),
+          approved: settled.replacing[destination.path],
         ),
         completer: end,
       ),

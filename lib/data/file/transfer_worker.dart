@@ -23,6 +23,7 @@ import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/src/rust/frb_generated.dart';
 
 const _sftpChunkSize = 32 * 1024;
 
@@ -84,14 +85,43 @@ class TransferStaging {
   final String path;
 }
 
-/// Where a replaced tree waits while its replacement is renamed in
-/// (`commitStagedTree`); empty once that is settled. A cancelled transfer
-/// puts it back when [target] is missing.
+/// Where a replaced tree is about to wait while its replacement is renamed
+/// in (`commitStagedTree`), asked of the main isolate before it moves, so the
+/// way back is recorded first and a cancellation can still refuse; empty once
+/// the tree is back or gone. [id] is set on the question, which
+/// [TransferAsideAnswer] answers.
 class TransferAside {
-  const TransferAside(this.aside, this.target);
+  const TransferAside(this.aside, this.target, {this.id});
 
   final String aside;
   final String target;
+  final int? id;
+}
+
+class TransferAsideAnswer {
+  const TransferAsideAnswer({required this.id, required this.proceed});
+
+  final int id;
+  final bool proceed;
+}
+
+final _asideAnswers = <int, Completer<bool>>{};
+
+/// `commitStagedTree`'s [AsideHook] on the worker isolate.
+Future<bool> _askAside(SendPort mainSendPort, String aside, String target) async {
+  if (aside.isEmpty) {
+    mainSendPort.send(const TransferAside('', ''));
+    return true;
+  }
+  final id = _promptSequence++;
+  final answer = Completer<bool>();
+  _asideAnswers[id] = answer;
+  mainSendPort.send(TransferAside(aside, target, id: id));
+  try {
+    return await answer.future;
+  } finally {
+    _asideAnswers.remove(id);
+  }
 }
 
 class TransferHostKeyAccepted {
@@ -206,6 +236,15 @@ final class TransferWorkerException implements Exception {
   String toString() => 'TransferWorkerException: $message';
 }
 
+/// The worker isolate could not load the app's native library, which every
+/// transfer needs to commit.
+final class TransferNativeLibraryMissing implements Exception {
+  const TransferNativeLibraryMissing();
+
+  @override
+  String toString() => 'TransferNativeLibraryMissing: sbm_ffi did not load';
+}
+
 /// The transfer worker isolate exited before reporting completion or an error.
 final class TransferWorkerExitedException implements Exception {
   const TransferWorkerExitedException();
@@ -242,6 +281,9 @@ class FileTransferWorker {
   final void Function(Object event) onNotify;
   final FileTransfer job;
 
+  /// Answers a [TransferAside]: whether the tree may be moved aside.
+  final bool Function(TransferAside aside) onAside;
+
   final TransferIsolateEntryPoint _entryPoint;
   final TransferIsolateSpawn _spawn;
 
@@ -257,6 +299,7 @@ class FileTransferWorker {
   FileTransferWorker({
     required this.onNotify,
     required this.job,
+    required this.onAside,
     @visibleForTesting TransferIsolateEntryPoint? entryPoint,
     @visibleForTesting TransferIsolateSpawn? spawn,
   }) : _entryPoint = entryPoint ?? _transferIsolateMain,
@@ -408,6 +451,12 @@ class FileTransferWorker {
           TransferHostKeyResponse(id: prompt.id, accepted: accepted),
         );
         return;
+      case final TransferAside aside:
+        final proceed = onAside(aside);
+        if (aside.id case final id? when !_disposed) {
+          isolateSendPort.send(TransferAsideAnswer(id: id, proceed: proceed));
+        }
+        return;
       case final TransferHostKeyAccepted accepted:
         await persistHostKeyFingerprint(
           accepted.storageKey,
@@ -421,8 +470,7 @@ class FileTransferWorker {
                   data is! FileTransferProgress &&
                   data is! int &&
                   data is! Duration &&
-                  data is! TransferStaging &&
-                  data is! TransferAside)) {
+                  data is! TransferStaging)) {
             _terminalNotified = true;
           }
           onNotify(data as Object);
@@ -453,6 +501,12 @@ Future<void> isolateMessageHandler(
         // AES-GCM in pointycastle runs at 1.9 MiB/s (lollipopkit/dartssh2#19),
         // and a transfer is this isolate's whole job.
         await installNativeSshCrypto();
+        // Every transfer commits through it (`LocalFileBackend`'s no-replace
+        // rename, the SCP commands): said now rather than after the bytes.
+        if (!RustLib.instance.initialized) {
+          mainSendPort.send(const TransferNativeLibraryMissing());
+          return;
+        }
         // The two pairs that already existed keep their own code: segmented
         // reads, an idle timer and a bounded write window are what make a large
         // file over a slow link finish, and none of that is expressible as
@@ -476,6 +530,11 @@ Future<void> isolateMessageHandler(
       final completer = _keyboardInteractiveResponses[response.id];
       if (completer != null && !completer.isCompleted) {
         completer.complete(response.responses);
+      }
+    case final TransferAsideAnswer answer:
+      final completer = _asideAnswers[answer.id];
+      if (completer != null && !completer.isCompleted) {
+        completer.complete(answer.proceed);
       }
     case final TransferHostKeyResponse response:
       final completer = _hostKeyResponses[response.id];
@@ -701,8 +760,11 @@ Future<void> _replaceRemote(
     staging: staging,
     destination: path,
     aside: stagingNameFor(path),
-    rename: (from, to) =>
-        withSftpOpTimeout('rename', sftp.rename(from, to), timeout),
+    rename: (from, to, {required replace}) => withSftpOpTimeout(
+      'rename',
+      sftp.rename(from, to, replace: replace),
+      timeout,
+    ),
     remove: (target) =>
         withSftpOpTimeout('remove', sftp.remove(target), timeout),
   );
@@ -958,8 +1020,8 @@ Future<void> _copy(FileTransfer job, SendPort mainSendPort) async {
       // side can sweep. `write` cleans up after its own failures; being killed
       // is not one of them.
       onStaging: (path) => mainSendPort.send(TransferStaging(path)),
-      onAside: (aside, target) =>
-          mainSendPort.send(TransferAside(aside, target)),
+      onAside: (aside, target) => _askAside(mainSendPort, aside, target),
+      approved: job.approved,
       onProgress: (transferred) {
         final elapsedMs = progressWatch.elapsedMilliseconds;
         final done = total > 0 && transferred >= total;

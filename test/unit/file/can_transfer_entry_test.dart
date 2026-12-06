@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/view/page/file/send_to.dart';
@@ -52,4 +54,40 @@ void main() {
       isTrue,
     );
   });
+
+  test('a path through a symlinked directory is the same place', () async {
+    final dir = await Directory.systemTemp.createTemp('server-box-send-');
+    addTearDown(() => dir.delete(recursive: true));
+    final root = await dir.resolveSymbolicLinks();
+    await Directory('$root/real/sub').create(recursive: true);
+    await Link('$root/alias').create('$root/real');
+
+    // Onto itself, spelled through the link.
+    expect(
+      canTransferEntry(
+        LocalFileRef('$root/real/a.txt'),
+        LocalFileRef('$root/alias/a.txt'),
+        isDir: false,
+      ),
+      isFalse,
+    );
+    // Into its own descendant, spelled through the link.
+    expect(
+      canTransferEntry(
+        LocalFileRef('$root/real'),
+        LocalFileRef('$root/alias/sub/real'),
+        isDir: true,
+      ),
+      isFalse,
+    );
+    // The link itself is an entry of its own.
+    expect(
+      canTransferEntry(
+        LocalFileRef('$root/alias'),
+        LocalFileRef('$root/real/sub/alias'),
+        isDir: false,
+      ),
+      isTrue,
+    );
+  }, skip: Platform.isWindows);
 }
