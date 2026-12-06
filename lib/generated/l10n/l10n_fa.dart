@@ -8024,4 +8024,12 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get tagAllHidden => 'همه برچسب‌ها پنهان هستند';
+
+  @override
+  String termLiveSessions(int count) {
+    return '$count فعال';
+  }
+
+  @override
+  String get termNewShellHere => 'ترمینال جدید در همینجا';
 }

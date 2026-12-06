@@ -9851,5 +9851,16 @@
       }
     }
   },
-  "tagAllHidden": "All tags are hidden"
+  "tagAllHidden": "All tags are hidden",
+  "termLiveSessions": "{count} live",
+  "@termLiveSessions": {
+    "description": "Compact pill showing how many terminal sessions are running on a server.",
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "termNewShellHere": "New shell here",
+  "@termNewShellHere": {
+    "description": "Menu action that opens an additional terminal session on the same server."
+  }
 }

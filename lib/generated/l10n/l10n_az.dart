@@ -7964,4 +7964,12 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get tagAllHidden => 'Bütün teqlər gizlədilib';
+
+  @override
+  String termLiveSessions(int count) {
+    return '$count aktiv';
+  }
+
+  @override
+  String get termNewShellHere => 'Burada yeni terminal';
 }

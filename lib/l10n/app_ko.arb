@@ -2248,5 +2248,7 @@
   "termPaletteInvalidColor": "색상 \"{key}\"이(가) 누락되었거나 잘못되었습니다.",
   "termPaletteUnsupportedColorSpace": "지원되지 않는 iTerm2 색 공간 \"{space}\"입니다. sRGB 및 Calibrated만 지원됩니다.",
   "termFollowAppBg": "앱 테마 배경 따르기",
-  "termFollowAppBgTip": "라이트/다크 모드가 일치할 때 팔레트 배경색 대신 앱 테마의 배경색을 사용합니다."
+  "termFollowAppBgTip": "라이트/다크 모드가 일치할 때 팔레트 배경색 대신 앱 테마의 배경색을 사용합니다.",
+  "termLiveSessions": "{count}개 활성",
+  "termNewShellHere": "여기서 새 터미널"
 }

@@ -8048,4 +8048,18 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get tagAllHidden => 'Tutti i tag sono nascosti';
+
+  @override
+  String termLiveSessions(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count attive',
+      one: '1 attiva',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get termNewShellHere => 'Nuovo terminale qui';
 }

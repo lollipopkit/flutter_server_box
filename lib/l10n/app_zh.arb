@@ -2251,5 +2251,7 @@
   "tagBuiltIn": "内置",
   "tagEmptyState": "#{tag} 下暂无项目",
   "tagDeleteHiddenTip": "当前没有项目使用 #{tag}。",
-  "tagAllHidden": "所有标签均已隐藏"
+  "tagAllHidden": "所有标签均已隐藏",
+  "termLiveSessions": "{count} 个活跃",
+  "termNewShellHere": "新建同机终端"
 }

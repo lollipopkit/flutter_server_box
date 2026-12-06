@@ -2251,5 +2251,7 @@
   "moshLastContactFmt": "Mosh · {sec} 秒前失聯",
   "moshUseSsh": "使用 SSH",
   "moshServerNotFound": "伺服器上找不到 mosh-server。",
-  "moshUdpTimeout": "UDP 交握逾時，請確認已開啟 UDP 60000–61000 連接埠。"
+  "moshUdpTimeout": "UDP 交握逾時，請確認已開啟 UDP 60000–61000 連接埠。",
+  "termLiveSessions": "{count} 個活躍",
+  "termNewShellHere": "新增同機終端機"
 }

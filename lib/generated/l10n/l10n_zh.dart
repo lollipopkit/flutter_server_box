@@ -7546,6 +7546,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tagAllHidden => '所有标签均已隐藏';
+
+  @override
+  String termLiveSessions(int count) {
+    return '$count 个活跃';
+  }
+
+  @override
+  String get termNewShellHere => '新建同机终端';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -15094,4 +15102,12 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get tagAllHidden => '所有標籤均已隱藏';
+
+  @override
+  String termLiveSessions(int count) {
+    return '$count 個活躍';
+  }
+
+  @override
+  String get termNewShellHere => '新增同機終端機';
 }

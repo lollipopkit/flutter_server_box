@@ -424,7 +424,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
         final collapsed = Stores.setting.paneListCollapsed.fetch();
         final maxList = (outerWidth / 2).clamp(160.0, 520.0);
         final inset = roomForTwo && !collapsed
-            ? paneWidth.clamp(160.0, maxList) + PaneDivider.hitWidth
+            ? paneWidth.clamp(160.0, maxList) + Hairline.thickness
             : 0.0;
         final expectedDetailW = (outerWidth - inset)
             .clamp(math.min(280.0, outerWidth), outerWidth)

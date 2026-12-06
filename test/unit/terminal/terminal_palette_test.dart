@@ -233,6 +233,113 @@ void main() {
     );
 
     testWidgets(
+      'ServerBox palette follows opaque scaffold or surface fallback instead of fixed white/black',
+      (tester) async {
+        const roseLightScaffold = Color(0xFFFFF4F6);
+        const roseLightSurface = Color(0xFFFFF8F8);
+        const roseDarkScaffold = Color(0xFF140D0E);
+        const roseDarkSurface = Color(0xFF1A1112);
+        final prevLight = TerminalLook.appLightTheme;
+        final prevDark = TerminalLook.appDarkTheme;
+        addTearDown(() {
+          TerminalLook.appLightTheme = prevLight;
+          TerminalLook.appDarkTheme = prevDark;
+        });
+
+        final lightTheme = ThemeData(
+          brightness: Brightness.light,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: Colors.pink,
+            brightness: Brightness.light,
+          ).copyWith(surface: roseLightSurface),
+          scaffoldBackgroundColor: roseLightScaffold,
+        );
+        final darkTheme = ThemeData(
+          brightness: Brightness.dark,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: Colors.pink,
+            brightness: Brightness.dark,
+          ).copyWith(surface: roseDarkSurface),
+          scaffoldBackgroundColor: roseDarkScaffold,
+        );
+        final transparentLightTheme = lightTheme.copyWith(
+          scaffoldBackgroundColor: Colors.transparent,
+        );
+        final transparentDarkTheme = darkTheme.copyWith(
+          scaffoldBackgroundColor: Colors.transparent,
+        );
+        TerminalLook.appLightTheme = lightTheme;
+        TerminalLook.appDarkTheme = darkTheme;
+
+        store.termPaletteLightId.put(TerminalPalettes.serverBoxId);
+        store.termPaletteDarkId.put(TerminalPalettes.serverBoxId);
+        store.termFollowAppBg.put(false);
+        store.termTheme.put(TerminalThemeMode.followApp);
+
+        late TerminalLookData look;
+        late Color lightPreviewBg;
+        late Color darkPreviewBg;
+
+        Future<void> pumpApp(ThemeData theme) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: theme,
+              home: Builder(
+                builder: (context) {
+                  look = TerminalLook.resolve(context);
+                  lightPreviewBg = TerminalLook.previewBackgroundOf(
+                    context,
+                    TerminalPalettes.serverBox,
+                    isDark: false,
+                  );
+                  darkPreviewBg = TerminalLook.previewBackgroundOf(
+                    context,
+                    TerminalPalettes.serverBox,
+                    isDark: true,
+                  );
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        // Opaque scaffold takes precedence over surface in both light and dark.
+        await pumpApp(lightTheme);
+        expect(look.background, roseLightScaffold);
+        expect(look.opaqueBackground, roseLightScaffold);
+        expect(look.theme.background, roseLightScaffold);
+        expect(lightPreviewBg, roseLightScaffold);
+        expect(darkPreviewBg, roseDarkScaffold);
+
+        await pumpApp(darkTheme);
+        expect(look.background, roseDarkScaffold);
+        expect(look.opaqueBackground, roseDarkScaffold);
+        expect(look.theme.background, roseDarkScaffold);
+        expect(lightPreviewBg, roseLightScaffold);
+        expect(darkPreviewBg, roseDarkScaffold);
+
+        // Pin terminal light inside dark app: uses app light scaffold.
+        store.termTheme.put(TerminalThemeMode.light);
+        await pumpApp(darkTheme);
+        expect(look.background, roseLightScaffold);
+        expect(look.theme.background, roseLightScaffold);
+
+        // Transparent scaffold (wallpaper/gradient) falls back to colorScheme.surface.
+        TerminalLook.appLightTheme = transparentLightTheme;
+        TerminalLook.appDarkTheme = transparentDarkTheme;
+        store.termTheme.put(TerminalThemeMode.followApp);
+        await pumpApp(transparentLightTheme);
+        expect(look.background, roseLightSurface);
+        expect(look.opaqueBackground, roseLightSurface);
+        expect(look.theme.background, roseLightSurface);
+        expect(lightPreviewBg, roseLightSurface);
+        expect(darkPreviewBg, roseDarkSurface);
+      },
+    );
+
+    testWidgets(
       'TerminalLook.backgroundOf falls back from transparent/translucent '
       'scaffoldBackgroundColor when opaque is required',
       (tester) async {
@@ -243,6 +350,7 @@ void main() {
 
         late Color opaqueBg;
         late Color rawBg;
+        late Color previewBg;
 
         Future<void> pumpScaffold(
           Color scaffoldBg, {
@@ -266,6 +374,11 @@ void main() {
                     theme,
                     opaque: false,
                   );
+                  previewBg = TerminalLook.previewBackgroundOf(
+                    context,
+                    TerminalPalettes.serverBox,
+                    isDark: true,
+                  );
                   return const SizedBox.shrink();
                 },
               ),
@@ -284,10 +397,12 @@ void main() {
         // the opaque palette background so solid surfaces stay opaque.
         const translucentSurface = Color(0x801A1C20);
         await pumpScaffold(Colors.transparent, surface: translucentSurface);
-        expect(
-          opaqueBg,
-          Color.alphaBlend(translucentSurface, TerminalThemes.dark.background),
+        final expectedTranslucent = Color.alphaBlend(
+          translucentSurface,
+          TerminalThemes.dark.background,
         );
+        expect(opaqueBg, expectedTranslucent);
+        expect(previewBg, expectedTranslucent);
         expect(opaqueBg.a, closeTo(1.0, 0.001));
         expect(rawBg, Colors.transparent);
         // Translucent `.fsbt` scaffold: alpha-blended onto surface for opaque.

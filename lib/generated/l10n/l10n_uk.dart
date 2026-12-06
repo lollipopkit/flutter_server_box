@@ -8027,4 +8027,12 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get tagAllHidden => 'Усі теги приховано';
+
+  @override
+  String termLiveSessions(int count) {
+    return '$count актив.';
+  }
+
+  @override
+  String get termNewShellHere => 'Новий термінал тут';
 }

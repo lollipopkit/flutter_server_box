@@ -2248,5 +2248,7 @@
   "termPaletteInvalidColor": "Falta el color «{key}» o no es válido.",
   "termPaletteUnsupportedColorSpace": "Espacio de color de iTerm2 no compatible «{space}». Solo se admiten sRGB y Calibrated.",
   "termFollowAppBg": "Seguir el fondo del tema de la app",
-  "termFollowAppBgTip": "Usa el color de fondo del tema de la app en lugar del de la paleta cuando ambos usan el mismo modo claro u oscuro."
+  "termFollowAppBgTip": "Usa el color de fondo del tema de la app en lugar del de la paleta cuando ambos usan el mismo modo claro u oscuro.",
+  "termLiveSessions": "{count, plural, =1{1 activa} other{{count} activas}}",
+  "termNewShellHere": "Nueva terminal aquí"
 }

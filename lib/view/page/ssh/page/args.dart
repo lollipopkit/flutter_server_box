@@ -3,9 +3,16 @@ import 'package:flutter/widgets.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
+import 'package:server_box/data/terminal/session_manager.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:xterm/ui.dart' show TerminalViewState;
+
+/// Lifecycle snapshot reported by `SSHPage` to its hosting tab strip.
+typedef TermSessionLifecycle = ({
+  TermSessionStatus status,
+  bool handOffReady,
+});
 
 final class SshPageArgs {
   /// Where this terminal's shell comes from. A server, or this device — and
@@ -66,6 +73,14 @@ final class SshPageArgs {
   /// without the page being on screen.
   final void Function(TerminalSession session)? onSession;
 
+  /// Called whenever the session's live lifecycle status or handoff readiness
+  /// changes, so a host can track live vs disconnected tabs and menu state.
+  final void Function(TermSessionLifecycle lifecycle)? onLifecycleChanged;
+
+  /// When true, skips automatic tmux session attachment so actions such as
+  /// "New shell here" always open an independent shell.
+  final bool skipAutoTmux;
+
   /// Brings this terminal on screen in its host, for a tapped notification.
   /// The home tab is switched to [homeTab] before this is called.
   final VoidCallback? onReveal;
@@ -89,6 +104,8 @@ final class SshPageArgs {
     this.session,
     this.onLeave,
     this.onSession,
+    this.onLifecycleChanged,
+    this.skipAutoTmux = false,
     this.onReveal,
     this.notFromTab = true,
     this.onSessionEnd,
@@ -120,6 +137,8 @@ final class SshPageArgs {
     session: session,
     onLeave: onLeave,
     onSession: onSession,
+    onLifecycleChanged: onLifecycleChanged,
+    skipAutoTmux: skipAutoTmux,
     onReveal: onReveal,
     notFromTab: false,
     onSessionEnd: onSessionEnd,
