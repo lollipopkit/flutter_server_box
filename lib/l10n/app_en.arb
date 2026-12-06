@@ -580,6 +580,15 @@
     "description": "Title of the server editor group holding each connection method's fallback address."
   },
   "fileTooLarge": "File '{file}' too large {size}, max {sizeMax}",
+  "changedElsewhereOverwrite": "'{name}' was changed elsewhere after it was opened. Overwrite it?",
+  "@changedElsewhereOverwrite": {
+    "description": "Asked when saving an item that was changed elsewhere since its editor opened.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "fileChangedOverwrite": "'{file}' changed on the server after it was opened. Overwrite it?",
   "@fileChangedOverwrite": {
     "description": "Asked when saving a file that changed on the server since it was opened.",

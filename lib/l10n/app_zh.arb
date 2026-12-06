@@ -135,6 +135,7 @@
   "extraArgs": "额外参数",
   "fallbackAddrs": "备用地址",
   "fileTooLarge": "文件“{file}”大小为 {size}，超过上限 {sizeMax}。",
+  "changedElsewhereOverwrite": "'{name}' 在打开后已在其他地方被修改。要覆盖吗？",
   "fileChangedOverwrite": "'{file}' 在打开后已被服务器上的其他操作修改。要覆盖吗？",
   "fileDirGone": "此文件夹已不存在",
   "fileDirGoneTip": "已被删除或重命名",

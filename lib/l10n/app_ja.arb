@@ -91,6 +91,7 @@
   "extraArgs": "追加引数",
   "fallbackAddrs": "代替の接続先",
   "fileTooLarge": "ファイル「{file}」のサイズ {size} は上限 {sizeMax} を超えています。",
+  "changedElsewhereOverwrite": "'{name}' は開いた後に別の場所で変更されました。上書きしますか？",
   "fileChangedOverwrite": "'{file}' は開いた後にサーバー上で変更されました。上書きしますか？",
   "fileDirGone": "このフォルダはもうありません",
   "fileDirGoneTip": "削除または名前変更されました",

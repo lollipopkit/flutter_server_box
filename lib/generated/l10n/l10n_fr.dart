@@ -490,6 +490,11 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
+  String changedElsewhereOverwrite(String name) {
+    return '\'$name\' a été modifié ailleurs après son ouverture. L\'écraser ?';
+  }
+
+  @override
   String fileChangedOverwrite(String file) {
     return '\'$file\' a été modifié sur le serveur après son ouverture. L\'écraser ?';
   }

@@ -458,6 +458,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String changedElsewhereOverwrite(String name) {
+    return '\'$name\' 在打开后已在其他地方被修改。要覆盖吗？';
+  }
+
+  @override
   String fileChangedOverwrite(String file) {
     return '\'$file\' 在打开后已被服务器上的其他操作修改。要覆盖吗？';
   }
@@ -7998,6 +8003,11 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String fileTooLarge(String file, String size, String sizeMax) {
     return '檔案“$file”大小為 $size，超過上限 $sizeMax。';
+  }
+
+  @override
+  String changedElsewhereOverwrite(String name) {
+    return '\'$name\' 在開啟後已在其他地方被修改。要覆寫嗎？';
   }
 
   @override

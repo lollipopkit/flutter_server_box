@@ -486,6 +486,11 @@ class AppLocalizationsTr extends AppLocalizations {
   }
 
   @override
+  String changedElsewhereOverwrite(String name) {
+    return '\'$name\' açıldıktan sonra başka bir yerde değişti. Üzerine yazılsın mı?';
+  }
+
+  @override
   String fileChangedOverwrite(String file) {
     return '\'$file\' açıldıktan sonra sunucuda değişti. Üzerine yazılsın mı?';
   }

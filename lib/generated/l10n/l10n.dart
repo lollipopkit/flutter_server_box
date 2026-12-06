@@ -967,6 +967,12 @@ abstract class AppLocalizations {
   /// **'File \'{file}\' too large {size}, max {sizeMax}'**
   String fileTooLarge(String file, String size, String sizeMax);
 
+  /// Asked when saving an item that was changed elsewhere since its editor opened.
+  ///
+  /// In en, this message translates to:
+  /// **'\'{name}\' was changed elsewhere after it was opened. Overwrite it?'**
+  String changedElsewhereOverwrite(String name);
+
   /// Asked when saving a file that changed on the server since it was opened.
   ///
   /// In en, this message translates to:

@@ -469,6 +469,11 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String changedElsewhereOverwrite(String name) {
+    return '\'$name\' は開いた後に別の場所で変更されました。上書きしますか？';
+  }
+
+  @override
   String fileChangedOverwrite(String file) {
     return '\'$file\' は開いた後にサーバー上で変更されました。上書きしますか？';
   }

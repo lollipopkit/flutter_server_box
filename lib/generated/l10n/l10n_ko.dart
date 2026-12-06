@@ -471,6 +471,11 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String changedElsewhereOverwrite(String name) {
+    return '\'$name\'이(가) 연 이후 다른 곳에서 변경되었습니다. 덮어쓸까요?';
+  }
+
+  @override
   String fileChangedOverwrite(String file) {
     return '\'$file\'이(가) 연 이후 서버에서 변경되었습니다. 덮어쓸까요?';
   }

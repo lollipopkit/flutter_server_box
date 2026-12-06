@@ -59,6 +59,8 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
   var _userFromOrigin = false;
   var _pwdFromOrigin = false;
 
+  /// What the form was loaded from, to tell a change saved elsewhere since.
+  SshProxy? _baselineProxy;
   String _baselineName = '';
   SshProxyType _baselineType = SshProxyType.socks5;
   String _baselineHost = '';
@@ -89,6 +91,7 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
   }
 
   void _syncFromProxy(SshProxy? existing) {
+    _baselineProxy = existing;
     _baselineName = existing?.name ?? '';
     _baselineType = existing?.type ?? SshProxyType.socks5;
     _baselineHost = existing?.host ?? '';
@@ -547,7 +550,7 @@ extension on _SshProxyEditPageState {
     return true;
   }
 
-  void _onSave() {
+  Future<void> _onSave() async {
     _applyUriIfValid(_hostCtrl.text);
     final host = SshProxy.stripBrackets(_hostCtrl.text);
     final name = _nameCtrl.text.trim();
@@ -596,7 +599,34 @@ extension on _SshProxyEditPageState {
         }
     }
 
-    final existing = proxy;
+    // Every field comes from the form, so a change stored since it loaded
+    // (another editor of the same proxy, a sync) is overwritten only once
+    // confirmed — and checked again after the sheet, which it can outlast.
+    var existing = proxy;
+    // Deleted elsewhere since it opened: saving brings it back, id and all,
+    // so the servers naming it reach it again.
+    var stored = existing != null;
+    SshProxy? confirmed;
+    while (existing != null) {
+      final id = existing.id;
+      final latest = ref
+          .read(sshProxyProvider)
+          .proxies
+          .firstWhereOrNull((p) => p.id == id);
+      if (latest == null) {
+        stored = false;
+        break;
+      }
+      existing = latest;
+      if (latest == _baselineProxy || latest == confirmed) break;
+      final overwrite = await context.showSheet<bool>(
+        title: libL10n.attention,
+        child: Text(l10n.changedElsewhereOverwrite(latest.name)),
+        actions: Btnx.cancelRedOk,
+      );
+      if (overwrite != true || !mounted) return;
+      confirmed = latest;
+    }
     final saved =
         existing?.copyWith(
           name: name,
@@ -617,10 +647,10 @@ extension on _SshProxyEditPageState {
         );
 
     try {
-      if (existing == null) {
+      if (!stored) {
         _notifier.add(saved);
       } else {
-        _notifier.update(existing, saved);
+        _notifier.update(existing!, saved);
       }
     } on DuplicateNameException catch (e) {
       Toast.error(l10n.nameAlreadyExistsFmt(e.name));

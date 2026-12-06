@@ -1100,8 +1100,9 @@ final class _ScaledFileTypeIcon extends StatelessWidget {
   }
 }
 
-/// Mouse/trackpad-only delayed draggable so short clicks with minor pointer
-/// jitter never get swallowed as drags and desktop touchscreens keep scrolling.
+/// Mouse/trackpad-only draggable that starts once the pointer has moved
+/// [_mouseDragSlop], so a click with minor jitter stays a click and desktop
+/// touchscreens keep scrolling.
 final class _DesktopDraggable<T extends Object> extends Draggable<T> {
   const _DesktopDraggable({
     required super.data,
@@ -1113,17 +1114,51 @@ final class _DesktopDraggable<T extends Object> extends Draggable<T> {
   });
 
   @override
-  DelayedMultiDragGestureRecognizer createRecognizer(
+  MultiDragGestureRecognizer createRecognizer(
     GestureMultiDragStartCallback onStart,
   ) {
-    return DelayedMultiDragGestureRecognizer(
-      delay: const Duration(milliseconds: 110),
+    return _SlopMultiDragGestureRecognizer(
       supportedDevices: const {
         PointerDeviceKind.mouse,
         PointerDeviceKind.trackpad,
       },
       allowedButtonsFilter: (buttons) => buttons == kPrimaryMouseButton,
     )..onStart = onStart;
+  }
+}
+
+/// Flutter's immediate recognizer accepts a mouse after 1 px
+/// (`kPrecisePointerHitSlop`), which turns a jittery click into a drag.
+const _mouseDragSlop = 6.0;
+
+final class _SlopMultiDragGestureRecognizer extends MultiDragGestureRecognizer {
+  _SlopMultiDragGestureRecognizer({
+    super.debugOwner,
+    super.supportedDevices,
+    super.allowedButtonsFilter,
+  });
+
+  @override
+  MultiDragPointerState createNewPointerState(PointerDownEvent event) =>
+      _SlopPointerState(event.position, event.kind, gestureSettings);
+
+  @override
+  String get debugDescription => 'slop multidrag';
+}
+
+final class _SlopPointerState extends MultiDragPointerState {
+  _SlopPointerState(super.initialPosition, super.kind, super.gestureSettings);
+
+  @override
+  void checkForResolutionAfterMove() {
+    if (pendingDelta!.distance > _mouseDragSlop) {
+      resolve(GestureDisposition.accepted);
+    }
+  }
+
+  @override
+  void accepted(GestureMultiDragStartCallback starter) {
+    starter(initialPosition);
   }
 }
 

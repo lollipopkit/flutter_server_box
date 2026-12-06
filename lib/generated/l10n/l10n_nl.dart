@@ -487,6 +487,11 @@ class AppLocalizationsNl extends AppLocalizations {
   }
 
   @override
+  String changedElsewhereOverwrite(String name) {
+    return '\'$name\' is elders gewijzigd nadat het werd geopend. Overschrijven?';
+  }
+
+  @override
   String fileChangedOverwrite(String file) {
     return '\'$file\' is op de server gewijzigd nadat het werd geopend. Overschrijven?';
   }

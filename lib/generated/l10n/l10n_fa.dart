@@ -484,6 +484,11 @@ class AppLocalizationsFa extends AppLocalizations {
   }
 
   @override
+  String changedElsewhereOverwrite(String name) {
+    return '\'$name\' پس از باز شدن در جای دیگری تغییر کرده است. بازنویسی شود؟';
+  }
+
+  @override
   String fileChangedOverwrite(String file) {
     return '\'$file\' پس از باز شدن روی سرور تغییر کرده است. بازنویسی شود؟';
   }

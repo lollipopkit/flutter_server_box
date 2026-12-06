@@ -635,7 +635,8 @@ Future<void> _download(
           currentAttrs.isFile == initialAttrs.isFile &&
           currentAttrs.size == initialAttrs.size &&
           currentAttrs.modifyTime == initialAttrs.modifyTime &&
-          currentAttrs.mode == initialAttrs.mode;
+          // `SftpFileMode` has no `==`.
+          currentAttrs.mode?.value == initialAttrs.mode?.value;
       if (!unchanged) {
         throw MoveConflictException(from.path);
       }
@@ -948,16 +949,13 @@ Future<void> _copy(FileTransfer job, SendPort mainSendPort) async {
         );
       },
     );
-    if (job.move) {
-      if (moveSnapshot != null) {
-        await assertSourceUnchanged(
-          source,
-          job.from.path,
-          isDir: job.isDir,
-          snapshot: moveSnapshot,
-        );
-      }
-      await source.remove(job.from.path, recursive: job.isDir);
+    if (moveSnapshot != null) {
+      await removeMovedSource(
+        source,
+        job.from.path,
+        isDir: job.isDir,
+        snapshot: moveSnapshot,
+      );
     }
 
     spentTime = watch.elapsed;

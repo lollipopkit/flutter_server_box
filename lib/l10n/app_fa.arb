@@ -124,6 +124,7 @@
   "extraArgs": "آرگومان‌های اضافی",
   "fallbackAddrs": "نشانی‌های پشتیبان",
   "fileTooLarge": "اندازه فایل «{file}» برابر {size} است و از حد مجاز {sizeMax} بیشتر است.",
+  "changedElsewhereOverwrite": "'{name}' پس از باز شدن در جای دیگری تغییر کرده است. بازنویسی شود؟",
   "fileChangedOverwrite": "'{file}' پس از باز شدن روی سرور تغییر کرده است. بازنویسی شود؟",
   "fileDirGone": "این پوشه دیگر در اینجا وجود ندارد",
   "fileDirGoneTip": "این پوشه حذف شده یا تغییر نام یافته است",

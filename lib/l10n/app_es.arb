@@ -91,6 +91,7 @@
   "extraArgs": "Argumentos extra",
   "fallbackAddrs": "Direcciones alternativas",
   "fileTooLarge": "El archivo “{file}” ocupa {size}, por encima del límite de {sizeMax}.",
+  "changedElsewhereOverwrite": "'{name}' se modificó en otro lugar después de abrirse. ¿Sobrescribirlo?",
   "fileChangedOverwrite": "'{file}' cambió en el servidor después de abrirse. ¿Sobrescribirlo?",
   "fileDirGone": "Esta carpeta ya no está aquí",
   "fileDirGoneTip": "Se eliminó o se renombró",

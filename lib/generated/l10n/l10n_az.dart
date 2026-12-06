@@ -487,6 +487,11 @@ class AppLocalizationsAz extends AppLocalizations {
   }
 
   @override
+  String changedElsewhereOverwrite(String name) {
+    return '\'$name\' açıldıqdan sonra başqa yerdə dəyişdirilib. Üzərinə yazılsın?';
+  }
+
+  @override
   String fileChangedOverwrite(String file) {
     return '\'$file\' açıldıqdan sonra serverdə dəyişdirilib. Üzərinə yazılsın?';
   }

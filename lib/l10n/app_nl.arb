@@ -91,6 +91,7 @@
   "extraArgs": "Extra argumenten",
   "fallbackAddrs": "Uitwijkadressen",
   "fileTooLarge": "Bestand “{file}” is {size} groot en overschrijdt de limiet van {sizeMax}.",
+  "changedElsewhereOverwrite": "'{name}' is elders gewijzigd nadat het werd geopend. Overschrijven?",
   "fileChangedOverwrite": "'{file}' is op de server gewijzigd nadat het werd geopend. Overschrijven?",
   "fileDirGone": "Deze map is er niet meer",
   "fileDirGoneTip": "Het is verwijderd of hernoemd",

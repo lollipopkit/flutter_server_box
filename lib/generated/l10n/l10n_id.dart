@@ -486,6 +486,11 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
+  String changedElsewhereOverwrite(String name) {
+    return '\'$name\' diubah di tempat lain setelah dibuka. Timpa?';
+  }
+
+  @override
   String fileChangedOverwrite(String file) {
     return '\'$file\' berubah di server setelah dibuka. Timpa?';
   }

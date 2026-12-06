@@ -91,6 +91,7 @@
   "extraArgs": "Extra args",
   "fallbackAddrs": "Ausweichadressen",
   "fileTooLarge": "Die Datei „{file}“ ist {size} groß und überschreitet damit das Limit von {sizeMax}.",
+  "changedElsewhereOverwrite": "'{name}' wurde nach dem Öffnen an anderer Stelle geändert. Überschreiben?",
   "fileChangedOverwrite": "'{file}' wurde nach dem Öffnen auf dem Server geändert. Überschreiben?",
   "fileDirGone": "Dieser Ordner ist nicht mehr da",
   "fileDirGoneTip": "Es wurde gelöscht oder umbenannt",

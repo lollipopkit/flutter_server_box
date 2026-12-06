@@ -91,6 +91,7 @@
   "extraArgs": "Ek argümanlar",
   "fallbackAddrs": "Yedek adresler",
   "fileTooLarge": "“{file}” dosyası {size} boyutunda ve {sizeMax} sınırını aşıyor.",
+  "changedElsewhereOverwrite": "'{name}' açıldıktan sonra başka bir yerde değişti. Üzerine yazılsın mı?",
   "fileChangedOverwrite": "'{file}' açıldıktan sonra sunucuda değişti. Üzerine yazılsın mı?",
   "fileDirGone": "Bu klasör artık burada değil",
   "fileDirGoneTip": "Silinmiş ya da adı değişmiş",

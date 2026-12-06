@@ -198,6 +198,7 @@ void main() {
                             slot: 2,
                             label: 'Right',
                             currentPath: '/b',
+                            backend: backend,
                             refOf: LocalFileRef.new,
                             refresh: () => targetRefreshed = true,
                           ),
@@ -289,6 +290,10 @@ void main() {
       '/b': [
         const FileEntry(name: 'dest', kind: FileKind.dir),
       ],
+      '/b/dest': [
+        const FileEntry(name: 'notes.txt', kind: FileKind.file, size: 3),
+        const FileEntry(name: 'sub', kind: FileKind.dir),
+      ],
     });
 
     final container = ProviderContainer();
@@ -359,7 +364,6 @@ void main() {
     final from = tester.getCenter(find.text('notes.txt'));
     final intoSub = tester.getCenter(find.text('sub'));
     final g1 = await tester.startGesture(from, kind: PointerDeviceKind.mouse);
-    await tester.pump(const Duration(milliseconds: 150));
     await g1.moveTo(intoSub);
     await tester.pump(const Duration(milliseconds: 50));
     await g1.up();
@@ -369,12 +373,30 @@ void main() {
     expect(backend.renamed, [('/a/notes.txt', '/a/sub/notes.txt')]);
 
     // Drag `notes.txt` across panes onto `dest` in pane-2 (defaults to Copy -> queues FileTransfer).
+    // `dest` already holds a `notes.txt`: nothing is queued until replacing
+    // it is confirmed.
     final intoRight = tester.getCenter(find.text('dest'));
-    final g2 = await tester.startGesture(from, kind: PointerDeviceKind.mouse);
-    await tester.pump(const Duration(milliseconds: 150));
-    await g2.moveTo(intoRight);
-    await tester.pump(const Duration(milliseconds: 50));
-    await g2.up();
+    Future<void> dragAcross() async {
+      final g = await tester.startGesture(from, kind: PointerDeviceKind.mouse);
+      await g.moveTo(intoRight);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('notes.txt'), findsNWidgets(2));
+      await g.up();
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.text(l10n.nameAlreadyExistsFmt('notes.txt')), findsOneWidget);
+    }
+
+    await dragAcross();
+    await tester.tap(find.text(libL10n.cancel));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(container.read(fileTransferProvider).transfers, isEmpty);
+
+    await dragAcross();
+    await tester.tap(find.text(libL10n.ok));
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
@@ -382,6 +404,42 @@ void main() {
     expect(transfers, hasLength(1));
     expect(transfers.first.job.from.path, '/a/notes.txt');
     expect(transfers.first.job.to.path, '/b/dest/notes.txt');
+
+    // A click that jitters a few pixels starts no drag.
+    final click = await tester.startGesture(
+      tester.getCenter(find.text('dest')),
+      kind: PointerDeviceKind.mouse,
+    );
+    await click.moveBy(const Offset(3, 2));
+    await tester.pump();
+    // The drag feedback repeats the name; a click leaves it single.
+    expect(find.text('dest'), findsOneWidget);
+    await click.up();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(backend.renamed, hasLength(1));
+    expect(container.read(fileTransferProvider).transfers, hasLength(1));
+
+    // Replacing a directory removes the one there instead of merging into it.
+    // The click above opened `dest` in pane-2, which now lists its own `sub`.
+    final dirDrag = await tester.startGesture(
+      tester.getCenter(find.text('sub').first),
+      kind: PointerDeviceKind.mouse,
+    );
+    // Below its rows, so the drop lands in `/b/dest` itself.
+    await dirDrag.moveTo(
+      tester.getCenter(find.text('sub').last) + const Offset(0, 300),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    await dirDrag.up();
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.tap(find.text(libL10n.ok));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(backend.removed, ['/b/dest/sub']);
+    expect(container.read(fileTransferProvider).transfers, hasLength(2));
 
     // Drain `announceQueued`'s 500ms timer before teardown.
     await tester.pump(const Duration(seconds: 1));
@@ -421,6 +479,7 @@ final class _InMemoryBackend implements FileBackend {
 
   final Map<String, List<FileEntry>> tree;
   final renamed = <(String, String)>[];
+  final removed = <String>[];
 
   @override
   FileBackendTraits get traits => const FileBackendTraits();
@@ -447,14 +506,19 @@ final class _InMemoryBackend implements FileBackend {
   Stream<List<int>> read(String path, {int offset = 0}) => const Stream.empty();
 
   @override
-  Future<void> remove(String path, {bool recursive = false}) async {}
+  Future<void> remove(String path, {bool recursive = false}) async =>
+      removed.add(path);
 
   @override
   Future<String> resolvePath(String path) async => path;
 
   @override
-  Future<FileEntry?> stat(String path, {bool followLinks = false}) async =>
-      null;
+  Future<FileEntry?> stat(String path, {bool followLinks = false}) async {
+    final slash = path.lastIndexOf('/');
+    final parent = slash <= 0 ? '/' : path.substring(0, slash);
+    final name = path.substring(slash + 1);
+    return tree[parent]?.where((e) => e.name == name).firstOrNull;
+  }
 
   @override
   FileBackend withoutEscalation() => this;

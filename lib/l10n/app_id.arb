@@ -91,6 +91,7 @@
   "extraArgs": "Args ekstra",
   "fallbackAddrs": "Alamat cadangan",
   "fileTooLarge": "Ukuran berkas “{file}” adalah {size}, melebihi batas {sizeMax}.",
+  "changedElsewhereOverwrite": "'{name}' diubah di tempat lain setelah dibuka. Timpa?",
   "fileChangedOverwrite": "'{file}' berubah di server setelah dibuka. Timpa?",
   "fileDirGone": "Folder ini sudah tidak ada",
   "fileDirGoneTip": "Sudah dihapus atau diganti nama",

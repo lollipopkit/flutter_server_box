@@ -214,16 +214,15 @@ class FileTransferStatus {
           ),
         ),
       );
-      if (job.move) {
-        if (moveSnapshot != null) {
-          await assertSourceUnchanged(
-            source,
-            job.from.path,
-            isDir: job.isDir,
-            snapshot: moveSnapshot,
-          );
-        }
-        await source.remove(job.from.path, recursive: job.isDir);
+      if (moveSnapshot != null) {
+        await removeMovedSource(
+          source,
+          job.from.path,
+          isDir: job.isDir,
+          snapshot: moveSnapshot,
+          // Cancelling during the copy's last await must not start deleting.
+          cancelled: () => _cancelled,
+        );
       }
 
       spentTime = watch.elapsed;

@@ -1040,7 +1040,14 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
             forbiddenRules.any((r) => code >= r.from && code <= r.to)) {
           return (ok: false, label: '$status (forbidden) · $latency');
         }
+        final unverified = (
+          ok: false,
+          label: '$status (truncated >64 KB, unverified) · $latency',
+        );
+        // A plain keyword found in a prefix is in the body; a regex takes the
+        // prefix's end for the body's (`READY$`), so it decides nothing there.
         if (hasForbiddenKeyword) {
+          if (forbiddenKeywordIsRegex && bodyRead.truncated) return unverified;
           final matched = forbiddenKeywordIsRegex
               ? await _evalRegexOffUi(
                   rawForbiddenKeyword,
@@ -1053,24 +1060,17 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
           }
         }
         if (hasKeyword) {
+          if (keywordIsRegex && bodyRead.truncated) return unverified;
           final matched = keywordIsRegex
               ? await _evalRegexOffUi(rawKeyword, bodyRead.text, gen: gen)
               : bodyRead.text.contains(rawKeyword);
           if (!matched) {
-            return (
-              ok: false,
-              label: bodyRead.truncated
-                  ? '$status (truncated >64 KB, unverified) · $latency'
-                  : '$status (keyword mismatch) · $latency',
-            );
+            return bodyRead.truncated
+                ? unverified
+                : (ok: false, label: '$status (keyword mismatch) · $latency');
           }
         }
-        if (hasForbiddenKeyword && bodyRead.truncated) {
-          return (
-            ok: false,
-            label: '$status (truncated >64 KB, unverified) · $latency',
-          );
-        }
+        if (hasForbiddenKeyword && bodyRead.truncated) return unverified;
         return (ok: true, label: '$status · $latency');
       }
     } finally {

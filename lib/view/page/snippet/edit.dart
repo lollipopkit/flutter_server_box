@@ -344,61 +344,69 @@ class _SnippetEditPageState extends ConsumerState<SnippetEditPage> {
 
     Snippet toSave = draft;
     Snippet? base = oldSnippet;
-    if (oldSnippet != null) {
+    // What the user already agreed to overwrite. The store can change again
+    // while the sheet is open, so the merge is always rebuilt from what is
+    // stored once it closes, and a new conflict asks again.
+    Snippet? confirmed;
+    while (oldSnippet != null) {
       final latest = ref
           .read(snippetProvider)
           .snippets
           .firstWhereOrNull((s) => s.id == oldSnippet.id);
-      if (latest != null) {
-        base = latest;
-        final latestNote = latest.note ?? '';
-        final latestTags = latest.tags?.toSet() ?? <String>{};
-        final latestAutoRun = latest.autoRunOn ?? const <String>[];
-
-        final nameLocal = _nameController.text != _initialName;
-        final scriptLocal = _scriptController.text != _initialScript;
-        final noteLocal = _noteController.text != _initialNote;
-        final tagsLocal = !setEquals(_tags.value, _initialTags);
-        final autoRunLocal = !listEquals(_autoRunOn.value, _initialAutoRun);
-
-        final nameRemote = latest.name != _initialName;
-        final scriptRemote = latest.script != _initialScript;
-        final noteRemote = latestNote != _initialNote;
-        final tagsRemote = !setEquals(latestTags, _initialTags);
-        final autoRunRemote = !listEquals(latestAutoRun, _initialAutoRun);
-
-        final hasConflict =
-            (nameLocal && nameRemote && draft.name != latest.name) ||
-            (scriptLocal && scriptRemote && draft.script != latest.script) ||
-            (noteLocal && noteRemote && (draft.note ?? '') != latestNote) ||
-            (tagsLocal &&
-                tagsRemote &&
-                !setEquals(_tags.value, latestTags)) ||
-            (autoRunLocal &&
-                autoRunRemote &&
-                !listEquals(_autoRunOn.value, latestAutoRun));
-
-        if (hasConflict) {
-          final overwrite = await context.showSheet<bool>(
-            title: libL10n.attention,
-            child: Text(l10n.fileChangedOverwrite(latest.name)),
-            actions: Btnx.cancelOk,
-          );
-          if (overwrite != true || !mounted) return;
-        }
-
-        final mergedTags = tagsLocal ? _tags.value : latestTags;
-        final mergedAutoRun = autoRunLocal ? _autoRunOn.value : latestAutoRun;
-        final mergedNote = noteLocal ? _noteController.text : latestNote;
-        toSave = Snippet(
-          id: latest.id,
-          name: nameLocal ? draft.name : latest.name,
-          script: scriptLocal ? draft.script : latest.script,
-          note: mergedNote.isEmpty ? null : mergedNote,
-          tags: mergedTags.isEmpty ? null : mergedTags.toList(),
-          autoRunOn: mergedAutoRun.isEmpty ? null : List.of(mergedAutoRun),
-        );
+      // Deleted elsewhere since it opened: saving brings it back.
+      if (latest == null) {
+        base = null;
+        break;
       }
+      final latestNote = latest.note ?? '';
+      final latestTags = latest.tags?.toSet() ?? <String>{};
+      final latestAutoRun = latest.autoRunOn ?? const <String>[];
+
+      final nameLocal = _nameController.text != _initialName;
+      final scriptLocal = _scriptController.text != _initialScript;
+      final noteLocal = _noteController.text != _initialNote;
+      final tagsLocal = !setEquals(_tags.value, _initialTags);
+      final autoRunLocal = !listEquals(_autoRunOn.value, _initialAutoRun);
+
+      final nameRemote = latest.name != _initialName;
+      final scriptRemote = latest.script != _initialScript;
+      final noteRemote = latestNote != _initialNote;
+      final tagsRemote = !setEquals(latestTags, _initialTags);
+      final autoRunRemote = !listEquals(latestAutoRun, _initialAutoRun);
+
+      final hasConflict =
+          (nameLocal && nameRemote && draft.name != latest.name) ||
+          (scriptLocal && scriptRemote && draft.script != latest.script) ||
+          (noteLocal && noteRemote && (draft.note ?? '') != latestNote) ||
+          (tagsLocal && tagsRemote && !setEquals(_tags.value, latestTags)) ||
+          (autoRunLocal &&
+              autoRunRemote &&
+              !listEquals(_autoRunOn.value, latestAutoRun));
+
+      if (hasConflict && latest != confirmed) {
+        final overwrite = await context.showSheet<bool>(
+          title: libL10n.attention,
+          child: Text(l10n.changedElsewhereOverwrite(latest.name)),
+          actions: Btnx.cancelRedOk,
+        );
+        if (overwrite != true || !mounted) return;
+        confirmed = latest;
+        continue;
+      }
+
+      base = latest;
+      final mergedTags = tagsLocal ? _tags.value : latestTags;
+      final mergedAutoRun = autoRunLocal ? _autoRunOn.value : latestAutoRun;
+      final mergedNote = noteLocal ? _noteController.text : latestNote;
+      toSave = Snippet(
+        id: latest.id,
+        name: nameLocal ? draft.name : latest.name,
+        script: scriptLocal ? draft.script : latest.script,
+        note: mergedNote.isEmpty ? null : mergedNote,
+        tags: mergedTags.isEmpty ? null : mergedTags.toList(),
+        autoRunOn: mergedAutoRun.isEmpty ? null : List.of(mergedAutoRun),
+      );
+      break;
     }
 
     try {

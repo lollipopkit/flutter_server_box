@@ -253,6 +253,7 @@ class _FileBrowserPageState extends ConsumerState<FileBrowserPage>
     _workspaceScope = next;
     next?.onRegister(
       FileWorkspacePaneRegistration(
+        backend: backend,
         refOf: widget.args.refOf,
         refresh: () {
           if (mounted) unawaited(refresh());
@@ -271,7 +272,10 @@ class _FileBrowserPageState extends ConsumerState<FileBrowserPage>
   @override
   void didUpdateWidget(covariant FileBrowserPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.args.refOf != widget.args.refOf) {
+    // A retry or reconnect hands the same pane a new backend; peers stat
+    // through the registered one.
+    if (oldWidget.args.refOf != widget.args.refOf ||
+        oldWidget.args.backend != widget.args.backend) {
       _registerWithWorkspace();
     }
   }

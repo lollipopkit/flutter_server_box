@@ -71,7 +71,7 @@ SourceEntrySig _sigOf(FileEntry entry) => (
 );
 
 /// Captures the metadata of [root] (and its subtree when [isDir] is true) so
-/// [assertSourceUnchanged] can detect concurrent modifications before deletion.
+/// [removeMovedSource] deletes only what is still as it was copied.
 Future<SourceTreeSnapshot> snapshotSourceTree(
   FileBackend source,
   String root, {
@@ -85,16 +85,17 @@ Future<SourceTreeSnapshot> snapshotSourceTree(
     return SourceTreeSnapshot(entries: entries, dirChildren: dirChildren);
   }
 
+  // Each entry through `stat`, the call [removeMovedSource] re-reads it with:
+  // backends answer `list` and `stat` differently for links.
   Future<void> walk(String dir) async {
-    final children = await source.list(dir);
     final names = <String>{};
-    for (final child in children) {
+    for (final child in await source.list(dir)) {
       names.add(child.name);
       final childPath = _join(dir, child.name);
-      entries[childPath] = _sigOf(child);
-      if (child.isDir) {
-        await walk(childPath);
-      }
+      final entry = await source.stat(childPath);
+      if (entry == null) continue;
+      entries[childPath] = _sigOf(entry);
+      if (entry.isDir) await walk(childPath);
     }
     dirChildren[dir] = names;
   }
@@ -105,32 +106,61 @@ Future<SourceTreeSnapshot> snapshotSourceTree(
   return SourceTreeSnapshot(entries: entries, dirChildren: dirChildren);
 }
 
-/// Re-reads [root] and throws [MoveConflictException] if any file's metadata
-/// or any directory's child set changed since [snapshot] was taken.
-Future<void> assertSourceUnchanged(
+/// Deletes what a move copied, one entry at a time, instead of verifying the
+/// tree and then removing it recursively: a file is re-read right before its
+/// own removal and kept when it no longer matches [snapshot], and a directory
+/// is removed without `recursive`, so one that gained an entry since stays.
+///
+/// What was removed had been copied as it was. What was kept is reported with
+/// [MoveConflictException] after the rest is gone. [cancelled] is asked once,
+/// before the first removal: stopping halfway would leave a partial source
+/// with nothing to report it.
+Future<void> removeMovedSource(
   FileBackend source,
   String root, {
   required bool isDir,
   required SourceTreeSnapshot snapshot,
+  bool Function()? cancelled,
 }) async {
-  final current = await snapshotSourceTree(source, root, isDir: isDir);
-  if (current.entries.length != snapshot.entries.length ||
-      current.dirChildren.length != snapshot.dirChildren.length) {
-    throw MoveConflictException(root);
-  }
-  for (final entry in snapshot.entries.entries) {
-    if (current.entries[entry.key] != entry.value) {
-      throw MoveConflictException(root);
+  if (cancelled?.call() ?? false) throw const CopyCancelled();
+
+  var keptAny = false;
+
+  Future<bool> removeFile(String path, SourceEntrySig? sig) async {
+    final now = await source.stat(path);
+    if (now == null) return true;
+    if (sig == null || _sigOf(now) != sig) {
+      keptAny = true;
+      return false;
     }
+    await source.remove(path);
+    return true;
   }
-  for (final dir in snapshot.dirChildren.entries) {
-    final nowNames = current.dirChildren[dir.key];
-    if (nowNames == null ||
-        nowNames.length != dir.value.length ||
-        !nowNames.containsAll(dir.value)) {
-      throw MoveConflictException(root);
+
+  Future<bool> removeDir(String dir) async {
+    var emptied = true;
+    for (final name in snapshot.dirChildren[dir] ?? const <String>{}) {
+      final path = _join(dir, name);
+      final sig = snapshot.entries[path];
+      final removed = sig?.kind == FileKind.dir
+          ? await removeDir(path)
+          : await removeFile(path, sig);
+      emptied &= removed;
     }
+    if (!emptied || (await source.list(dir)).isNotEmpty) {
+      keptAny = true;
+      return false;
+    }
+    await source.remove(dir);
+    return true;
   }
+
+  if (isDir) {
+    await removeDir(root);
+  } else {
+    await removeFile(root, snapshot.entries[root]);
+  }
+  if (keptAny) throw MoveConflictException(root);
 }
 
 /// Walks [from] and says what copying it involves.

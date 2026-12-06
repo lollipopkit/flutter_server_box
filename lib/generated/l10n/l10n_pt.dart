@@ -487,6 +487,11 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String changedElsewhereOverwrite(String name) {
+    return '\'$name\' foi alterado em outro lugar depois de ser aberto. Substituir?';
+  }
+
+  @override
   String fileChangedOverwrite(String file) {
     return '\'$file\' foi alterado no servidor depois de ser aberto. Substituir?';
   }

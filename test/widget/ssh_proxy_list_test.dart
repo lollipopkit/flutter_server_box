@@ -19,6 +19,13 @@ final class _FakeSshProxyNotifier extends SshProxyNotifier {
 
   @override
   SshProxyState build() => SshProxyState(proxies: initialProxies);
+
+  @override
+  void update(SshProxy old, SshProxy fresh) => state = state.copyWith(
+    proxies: [
+      for (final p in state.proxies) p.id == fresh.id ? fresh : p,
+    ],
+  );
 }
 
 void main() {
@@ -176,5 +183,84 @@ void main() {
       find.byType(SshProxyEditPage),
     );
     expect(createPage.args?.proxy, isNull);
+  });
+
+  testWidgets('a save over a change stored since asks before overwriting it', (
+    tester,
+  ) async {
+    const office = SshProxy(
+      id: 'p1',
+      name: 'Office SOCKS',
+      host: '10.0.0.10',
+      port: 1080,
+    );
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1200, 1000);
+    addTearDown(tester.view.reset);
+    final container = ProviderContainer(
+      overrides: [
+        serversProvider.overrideWithValue(const ServersState()),
+        sshProxyProvider.overrideWith(
+          () => _FakeSshProxyNotifier(initialProxies: const [office]),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: app_locale.appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) {
+              app_locale.l10n = AppLocalizations.of(context)!;
+              context.setLibL10n();
+              return const SshProxyEditPage(
+                args: SshProxyEditPageArgs(proxy: office, embedded: true),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Office SOCKS'),
+      'Mine',
+    );
+    // Another editor of the same proxy saves first.
+    container
+        .read(sshProxyProvider.notifier)
+        .update(office, office.copyWith(port: 2080));
+    SshProxy stored() => container.read(sshProxyProvider).proxies.single;
+
+    Future<void> save() async {
+      await tester.tap(find.text(libL10n.save));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(
+        find.text(app_locale.l10n.changedElsewhereOverwrite('Office SOCKS')),
+        findsOneWidget,
+      );
+    }
+
+    await save();
+    await tester.tap(find.text(libL10n.cancel));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(stored().name, 'Office SOCKS');
+    expect(stored().port, 2080);
+
+    await save();
+    await tester.tap(find.text(libL10n.ok));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(stored().name, 'Mine');
+    expect(stored().port, 1080);
   });
 }

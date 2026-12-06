@@ -36,11 +36,13 @@ final class FileDragPayload {
 /// Live capabilities reported by a mounted [FileBrowserPage] to its host pane.
 final class FileWorkspacePaneRegistration {
   const FileWorkspacePaneRegistration({
+    required this.backend,
     required this.refOf,
     required this.refresh,
     required this.pathOf,
   });
 
+  final FileBackend backend;
   final FileRef Function(String path)? refOf;
   final VoidCallback refresh;
   final String Function() pathOf;
@@ -54,6 +56,7 @@ final class FileWorkspacePeer {
     required this.slot,
     required this.label,
     required this.currentPath,
+    required this.backend,
     required this.refOf,
     required this.refresh,
   });
@@ -62,6 +65,7 @@ final class FileWorkspacePeer {
   final int slot;
   final String label;
   final String currentPath;
+  final FileBackend backend;
   final FileRef Function(String path) refOf;
   final VoidCallback refresh;
 }

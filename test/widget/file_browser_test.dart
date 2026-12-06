@@ -1328,11 +1328,13 @@ final anySelected = find.textContaining(
     await tester.pump();
     expect(identical(tester.element(find.byType(ListView)), listBefore), isTrue);
     expect(find.text('a.txt'), findsOneWidget);
+    expect(find.textContaining('${libL10n.add} → '), findsOneWidget);
 
     dropTarget.onDragExited?.call(DropEventDetails(localPosition: Offset.zero, globalPosition: Offset.zero));
     await tester.pump();
     expect(identical(tester.element(find.byType(ListView)), listBefore), isTrue);
     expect(find.text('a.txt'), findsOneWidget);
+    expect(find.textContaining('${libL10n.add} → '), findsNothing);
   });
 
   testWidgets('in-place refresh keeps current rows visible while reloading', (

@@ -91,6 +91,7 @@
   "extraArgs": "Arguments supplémentaires",
   "fallbackAddrs": "Adresses de secours",
   "fileTooLarge": "Le fichier « {file} » fait {size}, ce qui dépasse la limite de {sizeMax}.",
+  "changedElsewhereOverwrite": "'{name}' a été modifié ailleurs après son ouverture. L'écraser ?",
   "fileChangedOverwrite": "'{file}' a été modifié sur le serveur après son ouverture. L'écraser ?",
   "fileDirGone": "Ce dossier n'est plus là",
   "fileDirGoneTip": "Il a été supprimé ou renommé",

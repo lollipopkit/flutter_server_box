@@ -487,6 +487,11 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
+  String changedElsewhereOverwrite(String name) {
+    return '\'$name\' змінено в іншому місці після відкриття. Перезаписати?';
+  }
+
+  @override
   String fileChangedOverwrite(String file) {
     return '\'$file\' змінено на сервері після відкриття. Перезаписати?';
   }

@@ -92,6 +92,7 @@
   "extraArgs": "추가 인수",
   "fallbackAddrs": "대체 주소",
   "fileTooLarge": "파일 “{file}”의 크기 {size}이(가) 최대 크기 {sizeMax}을(를) 초과합니다.",
+  "changedElsewhereOverwrite": "'{name}'이(가) 연 이후 다른 곳에서 변경되었습니다. 덮어쓸까요?",
   "fileChangedOverwrite": "'{file}'이(가) 연 이후 서버에서 변경되었습니다. 덮어쓸까요?",
   "fileDirGone": "이 폴더는 더 이상 없습니다",
   "fileDirGoneTip": "삭제되었거나 이름이 바뀌었습니다",

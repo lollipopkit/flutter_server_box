@@ -116,6 +116,106 @@ void main() {
     },
   );
 
+  group('removeMovedSource', () {
+    Future<SourceTreeSnapshot> tree() async {
+      await Directory(at('src/deep')).create(recursive: true);
+      await Directory(at('src/other')).create();
+      await File(at('src/one.txt')).writeAsString('one');
+      await File(at('src/deep/two.txt')).writeAsString('two');
+      await File(at('src/other/three.txt')).writeAsString('three');
+      return snapshotSourceTree(backend, at('src'), isDir: true);
+    }
+
+    test('an unchanged tree is removed', () async {
+      final snapshot = await tree();
+
+      await removeMovedSource(
+        backend,
+        at('src'),
+        isDir: true,
+        snapshot: snapshot,
+      );
+
+      expect(Directory(at('src')).existsSync(), isFalse);
+    });
+
+    test('a tree holding a link is removed', () async {
+      await Directory(at('src')).create();
+      await File(at('src/one.txt')).writeAsString('one');
+      await Link(at('src/link')).create(at('src/one.txt'));
+      final snapshot = await snapshotSourceTree(
+        backend,
+        at('src'),
+        isDir: true,
+      );
+
+      await removeMovedSource(
+        backend,
+        at('src'),
+        isDir: true,
+        snapshot: snapshot,
+      );
+
+      expect(Directory(at('src')).existsSync(), isFalse);
+    });
+
+    test('changed and added entries are kept, the rest removed', () async {
+      final snapshot = await tree();
+      await File(
+        at('src/deep/two.txt'),
+      ).writeAsString(' appended', mode: FileMode.append);
+      await File(at('src/other/new.txt')).writeAsString('new');
+
+      await expectLater(
+        removeMovedSource(backend, at('src'), isDir: true, snapshot: snapshot),
+        throwsA(isA<MoveConflictException>()),
+      );
+
+      expect(File(at('src/one.txt')).existsSync(), isFalse);
+      expect(File(at('src/other/three.txt')).existsSync(), isFalse);
+      expect(File(at('src/deep/two.txt')).readAsStringSync(), 'two appended');
+      expect(File(at('src/other/new.txt')).existsSync(), isTrue);
+    });
+
+    test('a changed single file is kept', () async {
+      await File(at('a.txt')).writeAsString('a');
+      final snapshot = await snapshotSourceTree(
+        backend,
+        at('a.txt'),
+        isDir: false,
+      );
+      await File(at('a.txt')).writeAsString('ab');
+
+      await expectLater(
+        removeMovedSource(
+          backend,
+          at('a.txt'),
+          isDir: false,
+          snapshot: snapshot,
+        ),
+        throwsA(isA<MoveConflictException>()),
+      );
+      expect(File(at('a.txt')).readAsStringSync(), 'ab');
+    });
+
+    test('a cancelled move removes nothing', () async {
+      final snapshot = await tree();
+
+      await expectLater(
+        removeMovedSource(
+          backend,
+          at('src'),
+          isDir: true,
+          snapshot: snapshot,
+          cancelled: () => true,
+        ),
+        throwsA(isA<CopyCancelled>()),
+      );
+      expect(File(at('src/one.txt')).existsSync(), isTrue);
+      expect(File(at('src/deep/two.txt')).existsSync(), isTrue);
+    });
+  });
+
   test(
     'a replay reopens the source without double-counting progress',
     () async {

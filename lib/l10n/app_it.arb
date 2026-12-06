@@ -91,6 +91,7 @@
   "extraArgs": "Argomenti extra",
   "fallbackAddrs": "Indirizzi di riserva",
   "fileTooLarge": "Il file “{file}” è di {size}, oltre il limite di {sizeMax}.",
+  "changedElsewhereOverwrite": "'{name}' è stato modificato altrove dopo l'apertura. Sovrascriverlo?",
   "fileChangedOverwrite": "'{file}' è stato modificato sul server dopo l'apertura. Sovrascriverlo?",
   "fileDirGone": "Questa cartella non è più qui",
   "fileDirGoneTip": "È stato eliminato o rinominato",

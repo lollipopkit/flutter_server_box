@@ -91,6 +91,7 @@
   "extraArgs": "Дополнительные аргументы",
   "fallbackAddrs": "Запасные адреса",
   "fileTooLarge": "Размер файла «{file}» — {size}, что превышает ограничение {sizeMax}.",
+  "changedElsewhereOverwrite": "'{name}' изменён в другом месте после открытия. Перезаписать?",
   "fileChangedOverwrite": "'{file}' изменён на сервере после открытия. Перезаписать?",
   "fileDirGone": "Этой папки больше нет",
   "fileDirGoneTip": "Он удалён или переименован",

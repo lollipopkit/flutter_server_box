@@ -135,6 +135,7 @@
   "extraArgs": "Əlavə arqumentlər",
   "fallbackAddrs": "Ehtiyat ünvanlar",
   "fileTooLarge": "“{file}” faylının ölçüsü {size}-dir və {sizeMax} həddini keçir.",
+  "changedElsewhereOverwrite": "'{name}' açıldıqdan sonra başqa yerdə dəyişdirilib. Üzərinə yazılsın?",
   "fileChangedOverwrite": "'{file}' açıldıqdan sonra serverdə dəyişdirilib. Üzərinə yazılsın?",
   "fileDirGone": "Bu qovluq artıq burada yoxdur",
   "fileDirGoneTip": "Silinib və ya adı dəyişdirilib",

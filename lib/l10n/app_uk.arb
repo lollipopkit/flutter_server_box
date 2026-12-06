@@ -91,6 +91,7 @@
   "extraArgs": "Додаткові аргументи",
   "fallbackAddrs": "Запасні адреси",
   "fileTooLarge": "Розмір файла «{file}» — {size}, що перевищує обмеження {sizeMax}.",
+  "changedElsewhereOverwrite": "'{name}' змінено в іншому місці після відкриття. Перезаписати?",
   "fileChangedOverwrite": "'{file}' змінено на сервері після відкриття. Перезаписати?",
   "fileDirGone": "Цієї теки більше немає",
   "fileDirGoneTip": "Його видалено або перейменовано",

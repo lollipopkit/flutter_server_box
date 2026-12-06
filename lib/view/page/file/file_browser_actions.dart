@@ -131,6 +131,7 @@ extension _Actions on _FileBrowserPageState {
       refreshSource: () {
         if (mounted) unawaited(refresh());
       },
+      targetBackend: peer.backend,
       targetRefOf: peer.refOf,
       targetDir: peer.currentPath,
       refreshTarget: peer.refresh,
@@ -155,6 +156,7 @@ extension _Actions on _FileBrowserPageState {
       sourceRefOf: payload.sourceRefOf,
       sourceBackend: payload.sourceBackend,
       refreshSource: payload.refreshSource,
+      targetBackend: backend,
       targetRefOf: targetRefOf,
       targetDir: targetDir,
       refreshTarget: () {
