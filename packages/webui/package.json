@@ -18,10 +18,10 @@
   "dependencies": {
     "clsx": "^2.1.1",
     "tailwind-merge": "^3.7.1",
-    "tailwind-variants": "^4.0.2"
+    "tailwind-variants": "^4.1.0"
   },
   "devDependencies": {
-    "svelte": "^5.59.1",
+    "svelte": "^5.59.2",
     "typescript": "^7.0.2"
   }
 }
