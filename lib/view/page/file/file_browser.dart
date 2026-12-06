@@ -288,6 +288,11 @@ class _FileBrowserPageState extends ConsumerState<FileBrowserPage>
 
   late Future<List<FileEntry>> _entries = _list();
 
+  /// Last resolved listing and the path it belonged to, so in-place refreshes
+  /// of the same directory keep showing current rows instead of flashing blank.
+  String? _loadedPath;
+  List<FileEntry>? _loadedEntries;
+
   @override
   FileBackend get backend => widget.args.backend;
 

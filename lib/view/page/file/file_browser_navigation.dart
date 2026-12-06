@@ -13,6 +13,8 @@ extension _Navigation on _FileBrowserPageState {
     // were, and this is what the file tab persists — a listing of `/slow`
     // finishing after a move to `/fast` reopened the tab at `/slow`.
     if (mounted && _path.path == listed) {
+      _loadedPath = listed;
+      _loadedEntries = entries;
       widget.args.onPathChanged?.call(listed);
     }
     return entries;

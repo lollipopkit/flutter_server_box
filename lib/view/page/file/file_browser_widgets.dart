@@ -399,14 +399,21 @@ extension _Widgets on _FileBrowserPageState {
                 _acceptDrop(details.data, targetDir: _path.path, move: move),
               );
             },
-            builder: (context, candidates, _) {
-              if (candidates.isEmpty) return child;
-              return _PaneDropOverlay(
-                targetLabel:
-                    '${workspace.paneLabel} · ${_displayPath(_path.path)}',
-                child: child,
-              );
-            },
+            builder: (context, candidates, _) => Stack(
+              fit: StackFit.expand,
+              children: [
+                child,
+                if (candidates.isNotEmpty)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: _PaneDropOverlay(
+                        targetLabel:
+                            '${workspace.paneLabel} · ${_displayPath(_path.path)}',
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           );
 
     return DropTarget(
@@ -420,87 +427,63 @@ extension _Widgets on _FileBrowserPageState {
         _dropping.value = false;
         DropZones.leave(this);
       },
-      child: _dropping.listenVal((active) {
-        if (!active) return withInAppDrop;
-        final scheme = Theme.of(context).colorScheme;
-        return Stack(
-          children: [
-            DecoratedBox(
-              position: DecorationPosition.foreground,
-              decoration: BoxDecoration(
-                color: scheme.primary.withValues(alpha: 0.06),
-                border: Border.all(color: scheme.primary, width: 2),
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: withInAppDrop,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          withInAppDrop,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: _dropping.listenVal((active) {
+                if (!active) return UIs.placeholder;
+                return _DropOverlayView(
+                  pillText: '${libL10n.add} → ${_displayPath(_path.path)}',
+                );
+              }),
             ),
-            Positioned(
-              left: 12,
-              right: 12,
-              bottom: 12,
-              child: IgnorePointer(
-                child: Center(
-                  child: Material(
-                    color: scheme.primary,
-                    borderRadius: BorderRadius.circular(999),
-                    elevation: 4,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      child: Text(
-                        '${libL10n.add} → ${_displayPath(_path.path)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: scheme.onPrimary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        );
-      }),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _buildList() {
+    final staleEntries = _loadedPath == _path.path ? _loadedEntries : null;
     return FutureWidget(
       future: _entries,
-      // Nothing for a directory that answers at once, a spinner for one that
-      // does not: a slow listing was a blank pane until it arrived, which read
-      // as an empty directory.
-      loading: const DelayedLoading(),
+      // Keep the current directory rendered during in-place refreshes (e.g.
+      // after dropping a file or mutating an entry) so the list never blinks
+      // blank; new directories still use `DelayedLoading`.
+      loading: staleEntries != null
+          ? _buildEntriesView(staleEntries)
+          : const DelayedLoading(),
       error: (e, _) => _buildError(e),
-      success: (entries) => ListenBuilder(
-        listenable: Listenable.merge([_sort, _search]),
-        builder: () {
-          final sorted = _sorted(entries ?? const [], _sort.value);
-          final needle = _search.needle;
-          if (needle.isEmpty) return _buildListView(sorted);
+      success: (entries) => _buildEntriesView(entries ?? const []),
+    );
+  }
 
-          // The same visibility rule the listing uses. Searching the raw
-          // listing meant a query could surface — and open — the dotfiles the
-          // user had asked not to see, which is a filter that only holds until
-          // someone types.
-          final hidden = Stores.setting.showHiddenFiles.fetch();
-          final found = [
-            for (final entry in sorted)
-              if (hidden || !entry.name.startsWith('.'))
-                if (entry.name.toLowerCase().contains(needle)) entry,
-          ];
-          if (found.isEmpty) {
-            return EmptyMark(icon: Icons.search_off, label: needle);
-          }
-          return _buildListView(found);
-        },
-      ),
+  Widget _buildEntriesView(List<FileEntry> entries) {
+    return ListenBuilder(
+      listenable: Listenable.merge([_sort, _search]),
+      builder: () {
+        final sorted = _sorted(entries, _sort.value);
+        final needle = _search.needle;
+        if (needle.isEmpty) return _buildListView(sorted);
+
+        // The same visibility rule the listing uses. Searching the raw
+        // listing meant a query could surface — and open — the dotfiles the
+        // user had asked not to see, which is a filter that only holds until
+        // someone types.
+        final hidden = Stores.setting.showHiddenFiles.fetch();
+        final found = [
+          for (final entry in sorted)
+            if (hidden || !entry.name.startsWith('.'))
+              if (entry.name.toLowerCase().contains(needle)) entry,
+        ];
+        if (found.isEmpty) {
+          return EmptyMark(icon: Icons.search_off, label: needle);
+        }
+        return _buildListView(found);
+      },
     );
   }
 
@@ -1147,13 +1130,9 @@ final class _DesktopDraggable<T extends Object> extends Draggable<T> {
 /// Drop target highlight overlay that reacts live to Alt/Option key presses so
 /// the Copy/Move indicator matches what releasing the mouse will actually do.
 final class _PaneDropOverlay extends StatefulWidget {
-  const _PaneDropOverlay({
-    required this.targetLabel,
-    required this.child,
-  });
+  const _PaneDropOverlay({required this.targetLabel});
 
   final String targetLabel;
-  final Widget child;
 
   @override
   State<_PaneDropOverlay> createState() => _PaneDropOverlayState();
@@ -1182,49 +1161,51 @@ class _PaneDropOverlayState extends State<_PaneDropOverlay> {
 
   @override
   Widget build(BuildContext context) {
+    final verb = _move ? l10n.move : libL10n.copy;
+    return _DropOverlayView(pillText: '$verb → ${widget.targetLabel}');
+  }
+}
+
+/// Non-interactive drop highlight drawn as a sibling above the listing so
+/// showing or hiding it never reparents or remounts the file list subtree.
+final class _DropOverlayView extends StatelessWidget {
+  const _DropOverlayView({required this.pillText});
+
+  final String pillText;
+
+  @override
+  Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Stack(
-      children: [
-        DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            color: scheme.primary.withValues(alpha: 0.06),
-            border: Border.all(color: scheme.primary, width: 2),
-            borderRadius: BorderRadius.circular(11),
-          ),
-          child: widget.child,
-        ),
-        Positioned(
-          left: 12,
-          right: 12,
-          bottom: 12,
-          child: IgnorePointer(
-            child: Center(
-              child: Material(
-                color: scheme.primary,
-                borderRadius: BorderRadius.circular(999),
-                elevation: 4,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 6,
-                  ),
-                  child: Text(
-                    '${_move ? l10n.move : libL10n.copy} → ${widget.targetLabel}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: scheme.onPrimary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.primary.withValues(alpha: 0.06),
+        border: Border.all(color: scheme.primary, width: 2),
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: Material(
+            color: scheme.primary,
+            borderRadius: BorderRadius.circular(999),
+            elevation: 4,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Text(
+                pillText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: scheme.onPrimary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 }

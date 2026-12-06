@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show SemanticsNode;
@@ -151,6 +152,7 @@ final anySelected = find.textContaining(
     WidgetTester tester,
     FileBackend backend, {
     String root = '/',
+    FileRef Function(String path)? refOf,
   }) async {
     await tester.binding.setSurfaceSize(const Size(1200, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -160,7 +162,7 @@ final anySelected = find.textContaining(
           localizationsDelegates: appLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: FileBrowserPage(
-            args: FileBrowserArgs(backend: backend, root: root),
+            args: FileBrowserArgs(backend: backend, root: root, refOf: refOf),
           ),
         ),
       ),
@@ -1309,5 +1311,53 @@ final anySelected = find.textContaining(
     await tester.tap(find.text('..'));
     await tester.pumpAndSettle();
     expect(find.text('empty'), findsOneWidget);
+  });
+
+  testWidgets('external drag overlay does not remount or blank the file list', (
+    tester,
+  ) async {
+    final backend = _MapBackend({
+      '/': [_file('a.txt')],
+    });
+    await pump(tester, backend, refOf: LocalFileRef.new);
+
+    final listBefore = tester.element(find.byType(ListView));
+    final dropTarget = tester.widget<DropTarget>(find.byType(DropTarget));
+
+    dropTarget.onDragEntered?.call(DropEventDetails(localPosition: Offset.zero, globalPosition: Offset.zero));
+    await tester.pump();
+    expect(identical(tester.element(find.byType(ListView)), listBefore), isTrue);
+    expect(find.text('a.txt'), findsOneWidget);
+
+    dropTarget.onDragExited?.call(DropEventDetails(localPosition: Offset.zero, globalPosition: Offset.zero));
+    await tester.pump();
+    expect(identical(tester.element(find.byType(ListView)), listBefore), isTrue);
+    expect(find.text('a.txt'), findsOneWidget);
+  });
+
+  testWidgets('in-place refresh keeps current rows visible while reloading', (
+    tester,
+  ) async {
+    final backend = _MapBackend({
+      '/': [_file('a.txt')],
+    });
+    await pump(tester, backend);
+    expect(find.text('a.txt'), findsOneWidget);
+
+    backend
+      ..gatePath = '/'
+      ..gate = Completer<void>()
+      ..tree['/'] = [_file('a.txt'), _file('b.txt')];
+
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pump();
+    expect(find.text('a.txt'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.text('a.txt'), findsOneWidget);
+
+    backend.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('b.txt'), findsOneWidget);
   });
 }
