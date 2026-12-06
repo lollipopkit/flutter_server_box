@@ -5,6 +5,7 @@
 #include <string>
 
 #include "flutter_window.h"
+#include "tray_icon.h"
 #include "utils.h"
 
 namespace {
@@ -72,6 +73,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+  // Opt in to UxTheme dark mode before creating the main window so popup menu
+  // frames can follow the app's theme later.
+  TrayIcon::InitDarkModeSupport();
 
   flutter::DartProject project(L"data");
 
