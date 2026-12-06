@@ -1,6 +1,6 @@
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/file/backend/sftp_escalation.dart';
+import 'package:server_box/data/file/backend/sftp_escalation.dart';
 
 class _Escalation implements SftpEscalation {
   _Escalation({

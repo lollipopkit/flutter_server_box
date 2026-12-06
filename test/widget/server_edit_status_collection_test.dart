@@ -4,7 +4,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/data/model/bmc/bmc_cfg.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
+import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/private_key.dart';
@@ -268,6 +270,16 @@ final class _PersistingServersNotifier extends ServersNotifier {
 
   @override
   ServersState build() => ServersState(servers: {_initial.id: _initial});
+
+  @override
+  Future<void> save(
+    Spi? old,
+    Spi spi, {
+    PveConfig? pve,
+    BmcCfg? bmc,
+    String? sudoPassword,
+    bool updateSudoPassword = false,
+  }) => old == null ? addServer(spi) : updateServer(old, spi);
 
   @override
   Future<void> updateServer(Spi old, Spi newSpi) async {

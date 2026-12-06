@@ -1,9 +1,9 @@
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/diag.dart';
-import 'package:server_box/data/model/file/backend/scp.dart';
-import 'package:server_box/data/model/file/backend/sftp.dart';
-import 'package:server_box/data/model/file/backend/sftp_escalation.dart';
+import 'package:server_box/data/file/backend/scp.dart';
+import 'package:server_box/data/file/backend/sftp.dart';
+import 'package:server_box/data/file/backend/sftp_escalation.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_issue.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';

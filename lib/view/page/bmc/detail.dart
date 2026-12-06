@@ -14,10 +14,10 @@ import 'package:server_box/src/rust/api/bmc.dart';
 import 'package:server_box/view/page/bmc/common.dart';
 import 'package:server_box/view/page/bmc/detail_sections.dart';
 import 'package:server_box/view/page/bmc/edit.dart';
-import 'package:server_box/view/page/server/card/shared_hero.dart';
-import 'package:server_box/view/page/server/detail/focus_parts.dart';
-import 'package:server_box/view/page/server/detail/status_detail_shell.dart';
-import 'package:server_box/view/page/server/tab/element_flight.dart';
+import 'package:server_box/view/widget/status/detail_transition.dart';
+import 'package:server_box/view/widget/status/element_flight.dart';
+import 'package:server_box/view/widget/status/shared_hero.dart';
+import 'package:server_box/view/widget/status/status_detail_shell.dart';
 
 /// Full detail view for a standalone [BmcTarget].
 ///

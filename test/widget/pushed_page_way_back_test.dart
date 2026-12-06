@@ -63,7 +63,6 @@ import 'package:server_box/view/page/setting/entries/keybindings.dart';
 import 'package:server_box/view/page/setting/platform/desktop.dart';
 import 'package:server_box/view/page/setting/platform/ios.dart';
 import 'package:server_box/view/page/setting/seq/known_hosts.dart';
-import 'package:server_box/view/page/setting/seq/srv_detail_seq.dart';
 import 'package:server_box/view/page/setting/seq/srv_func_seq.dart';
 import 'package:server_box/view/page/setting/seq/srv_orders.dart';
 import 'package:server_box/view/page/setting/seq/srv_seq.dart';
@@ -317,7 +316,6 @@ void main() {
     'SSHVirtualKeySettingPage': (c) => SSHVirtualKeySettingPage.route.go(c),
     'ScheduledTasksPage': (c) =>
         ScheduledTasksPage.route.go(c, onServer()),
-    'ServerDetailOrderPage': (c) => ServerDetailOrderPage.route.go(c),
     'ServerDetailPage': (c) => ServerDetailPage.route.go(c, onServer()),
     'ServerEditPage': (c) => ServerEditPage.route.go(c),
     'ServerFilePage': (c) =>

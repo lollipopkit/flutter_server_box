@@ -246,7 +246,7 @@ class FileBackendTraits {
 ///
 /// The third of this app's "where do the bytes come from" seams, beside
 /// `ShellBackend` and `CommandExec`. Everything above it — the browser, the
-/// transfer engine — is written against these seven methods, so that a second
+/// transfer engine — is written against this interface, so that a second
 /// kind of storage is a class rather than a branch in every page.
 ///
 /// Paths are POSIX-shaped and absolute at this boundary, including on Windows,
@@ -311,7 +311,7 @@ abstract interface class FileBackend {
   /// anything.
   Stream<List<int>> read(String path, {int offset = 0});
 
-  /// Writes [data] to [path], replacing whatever was there.
+  /// Writes the bytes from [open] to [path], replacing whatever was there.
   ///
   /// Atomic from a reader's point of view: the implementation writes elsewhere
   /// and renames, so a transfer that dies halfway leaves no half-file under the

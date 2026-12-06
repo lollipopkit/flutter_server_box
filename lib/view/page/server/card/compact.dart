@@ -10,12 +10,12 @@ import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/src/rust/api/bmc.dart';
 import 'package:server_box/view/page/server/card/name_hero.dart';
-import 'package:server_box/view/page/server/card/sizes.dart';
-import 'package:server_box/view/page/server/card/status_shell.dart';
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/card/title.dart';
 import 'package:server_box/view/page/server/state_ui.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
+import 'package:server_box/view/widget/status/sizes.dart';
+import 'package:server_box/view/widget/status/status_shell.dart';
 
 /// A compact row for one server in `rows` density, adapting between Bento
 /// (grouped CardX rows with 4px independent meters) and Crisp (borderless

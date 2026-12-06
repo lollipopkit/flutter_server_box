@@ -15,9 +15,9 @@ import 'package:server_box/data/provider/server/try_limiter.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/src/rust/api/bmc.dart';
 import 'package:server_box/view/page/server/card/arrival.dart';
-import 'package:server_box/view/page/server/card/sizes.dart';
-import 'package:server_box/view/page/server/metric_row.dart';
 import 'package:server_box/view/page/server/state_ui.dart';
+import 'package:server_box/view/widget/status/metric_row.dart';
+import 'package:server_box/view/widget/status/sizes.dart';
 
 // --- The states that are not a body ---
 //

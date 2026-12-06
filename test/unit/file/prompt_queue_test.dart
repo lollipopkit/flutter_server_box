@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/file/prompt_queue.dart';
+import 'package:server_box/data/file/prompt_queue.dart';
 
 /// One question on screen at a time, whatever the transfers are doing.
 ///

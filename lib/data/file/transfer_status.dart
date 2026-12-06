@@ -1,16 +1,15 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:easy_isolate/easy_isolate.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/service/in_flight_work.dart';
-import 'package:server_box/data/model/file/backend/local.dart';
-import 'package:server_box/data/model/file/backend/monitor.dart';
-import 'package:server_box/data/model/file/copy_tree.dart';
+import 'package:server_box/data/file/backend/local.dart';
+import 'package:server_box/data/file/backend/monitor.dart';
+import 'package:server_box/data/file/copy_tree.dart';
+import 'package:server_box/data/file/transfer.dart';
+import 'package:server_box/data/file/transfer_worker.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
-import 'package:server_box/data/model/file/transfer.dart';
-import 'package:server_box/data/model/file/transfer_worker.dart';
 
 /// One transfer, and everything a list has to say about it.
 class FileTransferStatus {
@@ -23,7 +22,6 @@ class FileTransferStatus {
       worker = FileTransferWorker(
         onNotify: onNotify,
         job: job,
-        worker: Worker(),
       );
       unawaited(_initWorker());
     } else {
@@ -287,7 +285,7 @@ class FileTransferStatus {
         // An empty path means "renamed into place, nothing left to clean up".
         stagingPath = val.path.isEmpty ? null : val.path;
       default:
-        error = Exception('transfer event: $event');
+        error = event is Exception ? event : Exception('transfer event: $event');
         Loggers.app.warning(error);
         shouldDispose = true;
     }

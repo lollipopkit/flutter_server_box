@@ -5,10 +5,10 @@ import 'package:server_box/data/model/uptimer/uptimer.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/uptimer/detail.dart';
 import 'package:server_box/data/res/chart_palette.dart';
-import 'package:server_box/view/page/server/detail/focus_parts.dart';
-import 'package:server_box/view/page/server/tab/element_flight.dart';
 import 'package:server_box/view/page/uptimer/common.dart';
 import 'package:server_box/view/page/uptimer/detail_sections.dart';
+import 'package:server_box/view/widget/status/detail_transition.dart';
+import 'package:server_box/view/widget/status/element_flight.dart';
 
 /// Uptime percentage, interactive heartbeat strip, and 60-day rollup bar card.
 final class UptimerUptimeCard extends StatefulWidget {

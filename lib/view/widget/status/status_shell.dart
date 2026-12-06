@@ -2,15 +2,34 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/res/chart_palette.dart';
-import 'package:server_box/view/page/server/card/density.dart';
-import 'package:server_box/view/page/server/card/sizes.dart';
 import 'package:server_box/view/page/server/card/style.dart';
-import 'package:server_box/view/page/server/card/title.dart';
-import 'package:server_box/view/page/server/metric_row.dart';
-import 'package:server_box/view/page/server/widget/server_side_tile.dart';
+import 'package:server_box/view/widget/status/density.dart';
+import 'package:server_box/view/widget/status/metric_row.dart';
+import 'package:server_box/view/widget/status/server_side_tile.dart';
+import 'package:server_box/view/widget/status/sizes.dart';
 
 /// Shared border radius for compact Status-tab banners and wells.
 const kStatusCompactRadius = BorderRadius.all(Radius.circular(9));
+
+/// Selection checkbox shown on Status-tab cards and rows in bulk-selection mode.
+class ServerCardCheck extends StatelessWidget {
+  const ServerCardCheck({super.key, required this.selected});
+
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(right: 9),
+      child: Icon(
+        selected ? Icons.check_box : Icons.check_box_outline_blank,
+        size: 19,
+        color: selected ? scheme.primary : Colors.grey,
+      ),
+    );
+  }
+}
 
 /// Density-aware card wrapper shared by Status-tab items (`BmcCard`,
 /// `UptimerCard`) matching [ServerCard] across Bento and Crisp styles.

@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/status/card_item.dart';
 import 'package:server_box/data/store/stores.dart';
-import 'package:server_box/view/page/server/card/sizes.dart';
+import 'package:server_box/view/widget/status/sizes.dart';
 
 /// How much of each item the Status list shows.
 ///

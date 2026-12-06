@@ -3,9 +3,9 @@ import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/data/file/transfer.dart';
+import 'package:server_box/data/file/transfer_status.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
-import 'package:server_box/data/model/file/transfer.dart';
-import 'package:server_box/data/model/file/transfer_status.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';

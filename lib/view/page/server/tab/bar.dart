@@ -25,7 +25,7 @@ extension _Bar on _ServerPageState {
         _tag,
         _kinds,
         _sortVersion,
-        _autoDensity,
+        _heightCache.autoDensity,
       ]),
       preferSize: const Size.fromHeight(SwitcherBar.height),
       builder: () {
@@ -499,7 +499,7 @@ extension _Bar on _ServerPageState {
   ) {
     if (stored == ServerListDensity.auto) {
       if (items.length <= 1) return ServerListDensity.cards;
-      if (_autoDensity.value case final known?) return known;
+      if (_heightCache.autoDensity.value case final known?) return known;
     }
     final tagOrder = ref.read(tagRegistryProvider(TagScope.server)).allNames;
     final groups = ServerListGrouping.of(_tag.value) == ServerListGrouping.tag
@@ -507,48 +507,17 @@ extension _Bar on _ServerPageState {
               .map((g) => g.items)
               .toList()
         : null;
-    final folded = Stores.setting.collapseUIDefault.fetch();
-    final unfolded = ServerCardExpanded.reader;
-    final uptimer = ref.read(uptimerProvider);
-    final textScale = _textScale;
-    final viewport = _lastGridViewport ?? MediaQuery.sizeOf(context);
-    return stored.resolveItems(
+    return _resolveDensityFor(
+      stored,
       items,
       groups: groups,
-      textScale: textScale,
-      viewport: viewport,
-      rowsHeader: _rowsHeaderExtent(
-        viewport.width,
-        StatusLayoutPref.current,
-        items,
-      ),
-      folded: folded,
-      uptimerHasBanner: uptimer.hasBanner,
-      heightOf: (item) => _cardHeightOf(
-        item,
-        folded: folded,
-        unfolded: unfolded,
-        textScale: textScale,
-        uptimer: uptimer,
-      ),
+      viewport: _heightCache.lastViewport ?? MediaQuery.sizeOf(context),
+      style: StatusLayoutPref.current,
+      textScale: _textScale,
+      folded: Stores.setting.collapseUIDefault.fetch(),
+      unfolded: ServerCardExpanded.reader,
+      uptimer: ref.read(uptimerProvider),
     );
-  }
-
-  /// Tells the bar what `auto` came to, once the frame that found out is over.
-  ///
-  /// Coalesces multiple layout passes in the same frame so an earlier callback
-  /// never overwrites a newer result.
-  void _publishAuto(ServerListDensity? auto) {
-    _pendingAuto = auto;
-    if (_autoPublishScheduled) return;
-    if (_autoDensity.value == auto) return;
-    _autoPublishScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _autoPublishScheduled = false;
-      if (mounted && _autoDensity.value != _pendingAuto) {
-        _autoDensity.value = _pendingAuto;
-      }
-    });
   }
 
   void _setDensity(ServerListDensity density) {
@@ -621,7 +590,7 @@ extension _Bar on _ServerPageState {
     BarAction(
       icon: Icons.fullscreen,
       label: l10n.fullScreen,
-      onTap: _enterFullScreen,
+      onTap: _fullScreen.enter,
     ),
     BarAction.menu(
       icon: Icons.add,

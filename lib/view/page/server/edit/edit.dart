@@ -26,7 +26,6 @@ import 'package:server_box/data/model/app/feature.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/bmc/bmc_cfg.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
-import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/custom.dart';
 import 'package:server_box/data/model/server/geo.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
@@ -50,6 +49,7 @@ import 'package:server_box/src/rust/api/bmc.dart';
 import 'package:server_box/view/page/bmc/credential/edit.dart';
 import 'package:server_box/view/page/private_key/edit.dart';
 import 'package:server_box/view/page/server/custom_cmds.dart';
+import 'package:server_box/view/page/server/edit/sections.dart';
 import 'package:server_box/view/page/ssh/proxy/edit.dart';
 import 'package:server_box/view/widget/cert_sheet.dart';
 import 'package:server_box/view/widget/group_title.dart';
@@ -116,56 +116,12 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
   final _portController = TextEditingController();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
-  final _pveAddrCtrl = TextEditingController();
-
-  /// The PVE group, for [ServerEditSection.pve] to scroll to.
-  final _pveKey = GlobalKey();
-  final _pvePwdCtrl = TextEditingController();
-  final _pveTokenIdCtrl = TextEditingController();
-  final _pveTokenSecretCtrl = TextEditingController();
-
-  /// Whether PVE is logged in to with an API token (true) or a password.
-  ///
-  /// `PveConfig.auth`. Saving writes only the chosen method's credentials, so
-  /// there is never a token and a password competing. True for a new
-  /// configuration, which is what PVE recommends for an app: a token's
-  /// permissions are its own, and it needs no TOTP.
-  final _pveUseToken = ValueNotifier(true);
-
-  /// The PVE certificate fingerprint the user confirmed, or null.
-  ///
-  /// Shown and forgotten here, never set: the confirmation happens when the
-  /// app connects and sees the certificate, which this page does not.
-  final _pveCert = ValueNotifier<String?>(null);
-
-  /// Forget was pressed, so saving drops the pin — whatever is stored by
-  /// then. Otherwise saving keeps the stored one (see `_pveConfigToSave`).
-  bool _pveCertForgot = false;
-  final _monitorAddrCtrl = TextEditingController();
-  final _monitorFallbackCtrl = TextEditingController();
-  final _monitorPwdCtrl = TextEditingController();
+  final _pve = PveSectionState();
+  final _monitor = MonitorSectionState();
+  final _bmc = BmcSectionState();
+  final _wol = WolSectionState();
   final _preferTempDevCtrl = TextEditingController();
   final _logoUrlCtrl = TextEditingController();
-  final _bmcAddrCtrl = TextEditingController();
-
-  /// Which `BmcCredential` this server logs in with, by id.
-  ///
-  /// An id rather than a user and a password, because a rack shares one
-  /// account and this page is where twenty servers would otherwise each get
-  /// their own copy of it.
-  final _bmcCredId = ValueNotifier<String?>(null);
-
-  /// The certificate fingerprint the user has reviewed, or null.
-  ///
-  /// Not a text field: nobody types a fingerprint. It is set by the review
-  /// step, which reads what the BMC actually presents — see `cert_pin.dart`
-  /// for why that has to be a separate step from enforcing it.
-  final _bmcCert = ValueNotifier<String?>(null);
-  String? _bmcCertAddr;
-
-  final _wolMacCtrl = TextEditingController();
-  final _wolIpCtrl = TextEditingController();
-  final _wolPwdCtrl = TextEditingController();
   final _netDevCtrl = TextEditingController();
   final _scriptDirCtrl = TextEditingController();
 
@@ -213,20 +169,6 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
   late final _discoverable = availableSshDiscoveries().then(
     (sources) => sources.isNotEmpty,
   );
-  /// `MonitorHttpCredential.certSha256`: the agent's own certificate,
-  /// accepted here or on connecting.
-  final _monitorCert = ValueNotifier<String?>(null);
-
-  /// The monitor URL [_monitorCert] was read at.
-  String? _monitorCertAddr;
-
-  /// The address [_monitorCert] is the certificate of: the first of the URL
-  /// and its fallback on `https://`, as `MonitorHttpCredential.tlsAddr`.
-  String? get _monitorTlsAddr => MonitorHttpCredential(
-    addr: _monitorAddrCtrl.text,
-    fallbackAddr: _monitorFallbackCtrl.text,
-  ).tlsAddr?.trim();
-  final _monitorAllowInsecure = ValueNotifier(false);
 
   /// Connection method for this server: SSH+shell (false) or monitor's HTTP
   /// API (true) — mutually exclusive, see the switch at the top of the form.
@@ -309,14 +251,12 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
     _portController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
+    _pve.dispose();
+    _monitor.dispose();
+    _bmc.dispose();
+    _wol.dispose();
     _preferTempDevCtrl.dispose();
     _logoUrlCtrl.dispose();
-    _bmcAddrCtrl.dispose();
-    _bmcCredId.dispose();
-    _bmcCert.dispose();
-    _wolMacCtrl.dispose();
-    _wolIpCtrl.dispose();
-    _wolPwdCtrl.dispose();
     _netDevCtrl.dispose();
     _scriptDirCtrl.dispose();
     _geoCtrl.dispose();
@@ -326,15 +266,6 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
     _proxyCommandFocus.dispose();
     _portFocus.dispose();
     _usernameFocus.dispose();
-    _pveAddrCtrl.dispose();
-    _pvePwdCtrl.dispose();
-    _pveTokenIdCtrl.dispose();
-    _pveTokenSecretCtrl.dispose();
-    _pveUseToken.dispose();
-    _pveCert.dispose();
-    _monitorAddrCtrl.dispose();
-    _monitorFallbackCtrl.dispose();
-    _monitorPwdCtrl.dispose();
 
     _useKeyAuth.dispose();
     _keyIds.dispose();
@@ -346,8 +277,6 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
     _routeMode.dispose();
     _jumpServers.dispose();
     _proxyId.dispose();
-    _monitorCert.dispose();
-    _monitorAllowInsecure.dispose();
     _useSsh.dispose();
     _useMonitorHttp.dispose();
     _preferMonitorHttp.dispose();

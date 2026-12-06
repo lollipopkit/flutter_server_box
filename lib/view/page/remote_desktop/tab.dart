@@ -18,10 +18,10 @@ import 'package:server_box/src/rust/api/remote_desktop.dart' as ffi;
 import 'package:server_box/view/page/remote_desktop/pane_slide.dart';
 import 'package:server_box/view/page/remote_desktop/profiles.dart';
 import 'package:server_box/view/page/remote_desktop/viewer.dart';
-import 'package:server_box/view/page/server/widget/server_side_tile.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
 import 'package:server_box/view/widget/pane_settings.dart';
 import 'package:server_box/view/widget/server_picker_sort.dart';
+import 'package:server_box/view/widget/status/server_side_tile.dart';
 
 class RemoteDesktopTabPage extends ConsumerStatefulWidget {
   const RemoteDesktopTabPage({super.key});

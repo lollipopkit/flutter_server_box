@@ -5,9 +5,9 @@ import 'package:server_box/data/model/uptimer/uptimer.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/uptimer/detail.dart';
 import 'package:server_box/data/res/chart_palette.dart';
-import 'package:server_box/view/page/server/card/status_shell.dart';
-import 'package:server_box/view/page/server/detail/focus_parts.dart';
 import 'package:server_box/view/page/uptimer/common.dart';
+import 'package:server_box/view/widget/status/detail_transition.dart';
+import 'package:server_box/view/widget/status/status_shell.dart';
 
 /// Shared compact circular loading indicator for Uptimer detail widgets.
 const kUptimerCircularLoading = SizedLoading(

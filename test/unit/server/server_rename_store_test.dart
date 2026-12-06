@@ -336,9 +336,27 @@ void main() {
     db.execute("ALTER TABLE server ADD COLUMN future TEXT NOT NULL DEFAULT '';");
     db.execute("UPDATE server SET future = 'kept', ssh_control_path = 'auto' WHERE id = ?;", [original.id]);
 
-    servers.rename(original, original.copyWith(id: 'server-new', name: 'renamed'));
+    servers.invalidate();
+    final stored = servers.fetchOne(original.id)!;
+    servers.rename(stored, stored.copyWith(id: 'server-new', name: 'renamed'));
 
     final rows = db.select('SELECT id, name, future FROM server WHERE id IN (?, ?);', [original.id, 'server-new']);
     expect(rows.map((r) => (r['id'], r['name'], r['future'])), [('server-new', 'renamed', 'kept')]);
+  });
+
+  test('a stale edit neither renames nor updates over a newer row', () {
+    final newer = original.copyWith(name: 'production-2');
+    servers.update(original, newer);
+
+    expect(
+      () => servers.rename(original, original.copyWith(id: 'server-new')),
+      throwsA(isA<ServerChangedConcurrently>()),
+    );
+    expect(
+      () => servers.update(original, original.copyWith(name: 'stale')),
+      throwsA(isA<ServerChangedConcurrently>()),
+    );
+    expect(servers.keys(), isNot(contains('server-new')));
+    expect(servers.fetchOne(original.id), newer);
   });
 }

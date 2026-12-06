@@ -4,10 +4,10 @@ import 'dart:io';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/file/backend/sftp_escalation.dart';
-import 'package:server_box/data/model/file/backend/sftp_sudo.dart';
+import 'package:server_box/data/file/backend/sftp_escalation.dart';
+import 'package:server_box/data/file/backend/sftp_sudo.dart';
+import 'package:server_box/data/file/ssh_file_edit.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
-import 'package:server_box/data/model/file/ssh_file_edit.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/src/rust/api/files.dart' as files;
 

@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/file/backend/sftp.dart';
+import 'package:server_box/data/file/backend/sftp.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 
 void main() {
