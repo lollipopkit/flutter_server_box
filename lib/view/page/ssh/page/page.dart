@@ -128,6 +128,7 @@ class SSHPageState extends ConsumerState<SSHPage>
     isMounted: () => mounted,
     onRedraw: redrawTmuxWindowBar,
     bindForeground: _bindForegroundSession,
+    onForegroundUnbound: _notifyHostLifecycle,
     focusTerminal: () => _focusTerminal(keyboard: false),
     onFallbackShellFailed: () {
       _setConnectionStep(TerminalConnectionStep.shellFailed);

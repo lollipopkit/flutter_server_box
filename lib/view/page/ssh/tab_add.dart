@@ -88,7 +88,9 @@ _ServerFilterResult _filterServers({
       if (registry.isEnabled(tag) && !registry.enabledNames.contains(tag)) tag,
   ];
   final showUngrouped =
-      tags.isNotEmpty && ungroupedCount > 0 && registry.showUngrouped;
+      registry.hasUngroupedFilter &&
+      ungroupedCount > 0 &&
+      (tags.isNotEmpty || ungroupedCount < all.length);
 
   final activeTag = switch (selectedTag) {
     final t when isAllTagFilter(t) => t,
@@ -214,7 +216,8 @@ class _LaunchpadState extends ConsumerState<_Launchpad> {
       if (filtered.servers.isEmpty &&
           !showRunning &&
           !showDevice &&
-          filtered.tags.isEmpty) {
+          filtered.tags.isEmpty &&
+          !filtered.showUngrouped) {
         return EmptyPane(
           icon: needle.isEmpty ? Icons.terminal_outlined : Icons.search_off,
           label: needle.isEmpty ? null : needle,
@@ -246,7 +249,9 @@ class _LaunchpadState extends ConsumerState<_Launchpad> {
           else
             _buildWideDeviceGrid(),
         ],
-        if (filtered.servers.isNotEmpty || filtered.tags.isNotEmpty) ...[
+        if (filtered.servers.isNotEmpty ||
+            filtered.tags.isNotEmpty ||
+            filtered.showUngrouped) ...[
           GroupTitle(
             libL10n.servers,
             right: '${filtered.servers.length}',
@@ -257,7 +262,7 @@ class _LaunchpadState extends ConsumerState<_Launchpad> {
               7,
             ),
           ),
-          if (filtered.tags.isNotEmpty)
+          if (filtered.tags.isNotEmpty || filtered.showUngrouped)
             Padding(
               padding: const EdgeInsets.only(bottom: 9),
               child: _TagFilterStrip(
@@ -675,7 +680,8 @@ class _SideBarState extends ConsumerState<_SideBar> {
                 padding: EdgeInsets.fromLTRB(8, tabs.isEmpty ? 2 : 12, 8, 6),
               ),
               if (LocalShellBackend.isSupported)
-                _RailRow(
+                _buildRailTile(
+                  context,
                   leading: const Icon(Icons.terminal, size: 14),
                   title: libL10n.device,
                   subtitle: _shortShellLabel(LocalShellBackend.shellPath),
@@ -686,7 +692,8 @@ class _SideBarState extends ConsumerState<_SideBar> {
                 ),
               if (Rootfs.isAvailable) ...[
                 for (final profile in Rootfs.profiles)
-                  _RailRow(
+                  _buildRailTile(
+                    context,
                     key: ValueKey('rf-${profile.id}'),
                     leading:
                         linuxDistIcon(profile.distro, size: 15) ??
@@ -705,7 +712,8 @@ class _SideBarState extends ConsumerState<_SideBar> {
                     onTap: () => widget.onRootfsOpen(profile.id),
                     onLongPress: () => widget.onRootfsRemove(profile),
                   ),
-                _RailRow(
+                _buildRailTile(
+                  context,
                   leading: Icon(
                     Rootfs.profiles.isEmpty ? Icons.add : Icons.tune,
                     size: 14,
@@ -732,7 +740,7 @@ class _SideBarState extends ConsumerState<_SideBar> {
                 6,
               ),
             ),
-            if (filtered.tags.isNotEmpty)
+            if (filtered.tags.isNotEmpty || filtered.showUngrouped)
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
                 child: _TagFilterStrip(
@@ -752,7 +760,8 @@ class _SideBarState extends ConsumerState<_SideBar> {
               for (final spi in filtered.servers)
                 () {
                   final liveCount = liveCounts[spi.id] ?? 0;
-                  return _RailRow(
+                  return _buildRailTile(
+                    context,
                     key: ValueKey('srv-${spi.id}'),
                     leading:
                         distIcon(spi.id, size: 15) ??
@@ -815,7 +824,8 @@ class _SideBarState extends ConsumerState<_SideBar> {
       _ => const Icon(Icons.terminal, size: 14),
     };
 
-    return _RailRow(
+    return _buildRailTile(
+      context,
       key: ValueKey('run-${tab.id}'),
       leading: mark,
       statusBadge: TerminalStatusDot(
@@ -848,239 +858,74 @@ class _SideBarState extends ConsumerState<_SideBar> {
       ),
     );
   }
-}
 
-/// Unified sidebar row shared by Running, Device/Linux, and Servers,
-/// styled from `ComponentStyles.of(context).sidebar` and `fl_lib`'s [Hover].
-final class _RailRow extends StatelessWidget {
-  const _RailRow({
-    super.key,
-    required this.leading,
-    required this.title,
-    this.subtitle,
-    this.subtitleColor,
-    this.monoSubtitle = true,
-    this.revealSubtitleOnHover = false,
-    this.inlineBadge,
-    this.badge,
-    this.statusBadge,
-    this.liveBarColor,
-    this.selected = false,
-    this.hoverActionIcon,
-    this.hoverActionTooltip,
-    this.hoverActionDestructive = false,
-    this.showActionWhenSelected = false,
-    this.onHoverAction,
-    required this.onTap,
-    this.onLongPress,
-    this.onMenu,
-  });
-
-  final Widget leading;
-  final String title;
-  final String? subtitle;
-  final Color? subtitleColor;
-  final bool monoSubtitle;
-
-  /// When true, keeps [subtitle] hidden at rest and reveals it on hover (used
-  /// for private remote server addresses).
-  final bool revealSubtitleOnHover;
-
-  /// Compact pill placed immediately after [title] so trailing hover/close
-  /// buttons never shift it horizontally.
-  final Widget? inlineBadge;
-
-  /// Trailing pill pinned to the far right of the title line (e.g. live count).
-  final Widget? badge;
-  final Widget? statusBadge;
-  final Color? liveBarColor;
-  final bool selected;
-  final IconData? hoverActionIcon;
-  final String? hoverActionTooltip;
-  final bool hoverActionDestructive;
-  final bool showActionWhenSelected;
-  final VoidCallback? onHoverAction;
-  final VoidCallback onTap;
-  final VoidCallback? onLongPress;
-  final ContextMenuOpener? onMenu;
-
-  @override
-  Widget build(BuildContext context) {
+  /// Builds a terminal sidebar row on the shared [StatusSideTile] component.
+  Widget _buildRailTile(
+    BuildContext context, {
+    Key? key,
+    required Widget leading,
+    required String title,
+    String? subtitle,
+    Color? subtitleColor,
+    bool monoSubtitle = true,
+    bool revealSubtitleOnHover = false,
+    Widget? inlineBadge,
+    Widget? badge,
+    Widget? statusBadge,
+    Color? liveBarColor,
+    bool selected = false,
+    IconData? hoverActionIcon,
+    String? hoverActionTooltip,
+    bool hoverActionDestructive = false,
+    bool showActionWhenSelected = false,
+    VoidCallback? onHoverAction,
+    required VoidCallback onTap,
+    VoidCallback? onLongPress,
+    ContextMenuOpener? onMenu,
+  }) {
     final scheme = Theme.of(context).colorScheme;
     final tileTheme = ListTileTheme.of(context);
     final bar = ComponentStyles.of(context).sidebar;
-    final tileShape = tileTheme.shape;
-    final radius = bar.radius != null
-        ? BorderRadius.circular(bar.radius!)
-        : tileShape is RoundedRectangleBorder &&
-              tileShape.borderRadius is BorderRadius
-        ? tileShape.borderRadius as BorderRadius
-        : BorderRadius.circular(9);
-    final border =
-        tileShape is OutlinedBorder && tileShape.side != BorderSide.none
-        ? Border.fromBorderSide(tileShape.side)
-        : null;
     final bg = selected
         ? bar.selectedColor ??
               tileTheme.selectedTileColor ??
               scheme.surfaceContainerHigh
         : bar.backgroundColor ?? tileTheme.tileColor;
 
-    final VoidCallback? holdHandler = onMenu != null
-        ? () => onMenu!(null)
-        : onLongPress;
-    final void Function(Offset)? secondaryHandler =
-        onMenu ?? (onLongPress == null ? null : asSecondary(onLongPress!));
-
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 2),
-        child: Hover(
-          builder: (hovered) {
-            final showAction =
-                hoverActionIcon != null &&
-                onHoverAction != null &&
-                (hovered || (showActionWhenSelected && selected));
-
-            final tile = InkWell(
-              borderRadius: radius,
-              onTap: onTap,
-              onLongPress: holdHandler,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: bg,
-                  borderRadius: radius,
-                  border: border,
-                ),
-                child: Stack(
-                  children: [
-                    if (liveBarColor case final barColor?)
-                      Positioned(
-                        left: 2,
-                        top: 9,
-                        bottom: 9,
-                        width: 2.5,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: barColor,
-                            borderRadius: BorderRadius.circular(3),
-                          ),
-                        ),
-                      ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(9, 7, 6, 7),
-                      child: Row(
-                        children: [
-                          _RowMark(
-                            selected: selected,
-                            ringColor:
-                                bg ?? Theme.of(context).scaffoldBackgroundColor,
-                            badge: statusBadge,
-                            child: leading,
-                          ),
-                          const SizedBox(width: 9),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Row(
-                                  children: [
-                                    if (badge != null)
-                                      Expanded(
-                                        child: Text(
-                                          title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: UIs.text13.copyWith(
-                                            fontWeight: selected
-                                                ? FontWeight.w600
-                                                : FontWeight.w500,
-                                          ),
-                                        ),
-                                      )
-                                    else
-                                      Flexible(
-                                        child: Text(
-                                          title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: UIs.text13.copyWith(
-                                            fontWeight: selected
-                                                ? FontWeight.w600
-                                                : FontWeight.w500,
-                                          ),
-                                        ),
-                                      ),
-                                    if (inlineBadge case final b?) ...[
-                                      const SizedBox(width: 5),
-                                      b,
-                                    ],
-                                    if (badge case final b?) ...[
-                                      const SizedBox(width: 5),
-                                      b,
-                                    ],
-                                  ],
-                                ),
-                                if (subtitle case final sub?)
-                                  AnimatedSize(
-                                    duration: context.motion(Durations.short3),
-                                    curve: Curves.easeOutCubic,
-                                    alignment: AlignmentDirectional.topStart,
-                                    child: (!revealSubtitleOnHover || hovered)
-                                        ? Padding(
-                                            padding: const EdgeInsets.only(
-                                              top: 1,
-                                            ),
-                                            child: Text(
-                                              sub,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: UIs.text11Grey.copyWith(
-                                                color: subtitleColor,
-                                                fontFamily: monoSubtitle
-                                                    ? 'monospace'
-                                                    : null,
-                                                fontWeight:
-                                                    subtitleColor != null
-                                                    ? FontWeight.w500
-                                                    : null,
-                                              ),
-                                            ),
-                                          )
-                                        : const SizedBox.shrink(),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          if (showAction) ...[
-                            const SizedBox(width: 4),
-                            _RailHoverButton(
-                              icon: hoverActionIcon!,
-                              tooltip: hoverActionTooltip ?? title,
-                              destructive: hoverActionDestructive,
-                              onTap: onHoverAction!,
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-
-            return Material(
-              color: Colors.transparent,
-              child: secondaryHandler == null
-                  ? tile
-                  : tile.onSecondary(secondaryHandler),
-            );
-          },
-        ),
+    return StatusSideTile(
+      key: key,
+      title: title,
+      subtitle: subtitle,
+      subtitleColor: subtitleColor,
+      monoSubtitle: monoSubtitle,
+      revealSubtitleOnHover: revealSubtitleOnHover,
+      leadingWidth: 24,
+      leading: _RowMark(
+        selected: selected,
+        ringColor: bg ?? Theme.of(context).scaffoldBackgroundColor,
+        badge: statusBadge,
+        child: leading,
       ),
+      inlineBadge: inlineBadge,
+      trailingBadge: badge,
+      trailingAction: hoverActionIcon != null && onHoverAction != null
+          ? _RailHoverButton(
+              icon: hoverActionIcon,
+              tooltip: hoverActionTooltip ?? title,
+              destructive: hoverActionDestructive,
+              onTap: onHoverAction,
+            )
+          : null,
+      showTrailingActionOnHover: true,
+      showTrailingActionWhenSelected: showActionWhenSelected,
+      liveBarColor: liveBarColor,
+      outerPadding: const EdgeInsets.only(bottom: 2),
+      contentPadding: const EdgeInsets.fromLTRB(9, 7, 6, 7),
+      useSidebarTheme: true,
+      selected: selected,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      onMenu: onMenu,
     );
   }
 }
@@ -1269,7 +1114,10 @@ final class _LinuxLaunchTile extends StatelessWidget {
 }
 
 /// Server row inside the phone launchpad's Servers card.
-final class _ServerLaunchTile extends StatelessWidget {
+///
+/// Remote server addresses remain hidden at rest for screenshot privacy, and
+/// can be revealed on pointer hover or via the row's accessible details menu.
+final class _ServerLaunchTile extends StatefulWidget {
   const _ServerLaunchTile({
     super.key,
     required this.spi,
@@ -1286,48 +1134,100 @@ final class _ServerLaunchTile extends StatelessWidget {
   final VoidCallback onEdit;
 
   @override
+  State<_ServerLaunchTile> createState() => _ServerLaunchTileState();
+}
+
+final class _ServerLaunchTileState extends State<_ServerLaunchTile> {
+  bool _revealAddress = false;
+
+  List<ContextMenuAction> _menuActions() => [
+    if (!widget.spi.local)
+      ContextMenuAction(
+        icon: _revealAddress
+            ? Icons.visibility_off_outlined
+            : Icons.visibility_outlined,
+        text: libL10n.host,
+        onTap: () => setState(() => _revealAddress = !_revealAddress),
+      ),
+    ContextMenuAction(
+      icon: Icons.edit_outlined,
+      text: libL10n.edit,
+      onTap: widget.onEdit,
+    ),
+  ];
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final muted = scheme.onSurfaceVariant;
+    final spi = widget.spi;
     final proto = _spiProtocol(spi);
-    return ListTile(
-      contentPadding: EdgeInsets.fromLTRB(13, 0, liveCount > 0 ? 6 : 13, 0),
-      leading: _RowMark(
-        size: 26,
-        child: distIcon(spi.id, size: 16) ?? _InitialMark(label: spi.name),
-      ),
-      title: Row(
-        children: [
-          Flexible(
-            child: Text(
-              spi.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-            ),
+    final addr = _shortServerAddr(spi);
+
+    return Hover(
+      builder: (hovered) {
+        final showAddr = spi.local || hovered || _revealAddress;
+        return ListTile(
+          contentPadding: const EdgeInsets.fromLTRB(13, 0, 4, 0),
+          leading: _RowMark(
+            size: 26,
+            child: distIcon(spi.id, size: 16) ?? _InitialMark(label: spi.name),
           ),
-          const SizedBox(width: 6),
-          _ProtoPill(label: proto, color: _protocolColor(proto, scheme)),
-        ],
-      ),
-      subtitle: spi.local
-          ? Text(
-              _shortServerAddr(spi),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: UIs.text12Grey.copyWith(fontFamily: 'monospace'),
-            )
-          : null,
-      trailing: liveCount > 0
-          ? _LiveCountPill(
-              count: liveCount,
-              onTap: onJumpLive,
-              mobileTarget: true,
-            )
-          : Icon(Icons.chevron_right, size: 18, color: muted),
-      onTap: onTap,
-      onLongPress: onEdit,
-    ).onSecondary(asSecondary(onEdit));
+          title: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  spi.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              _ProtoPill(label: proto, color: _protocolColor(proto, scheme)),
+            ],
+          ),
+          subtitle: showAddr
+              ? Text(
+                  addr,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: UIs.text12Grey.copyWith(fontFamily: 'monospace'),
+                )
+              : null,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.liveCount > 0)
+                _LiveCountPill(
+                  count: widget.liveCount,
+                  onTap: widget.onJumpLive,
+                  mobileTarget: true,
+                ),
+              ContextMenuButton(
+                tooltip: libL10n.more,
+                actions: _menuActions,
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Icon(Icons.more_vert, size: 18, color: muted),
+                ),
+              ),
+            ],
+          ),
+          onTap: widget.onTap,
+          onLongPress: () => showContextMenu(
+            context,
+            _menuActions(),
+            title: spi.name,
+          ),
+        ).onSecondary(
+          (pos) => showContextMenu(context, _menuActions(), at: pos),
+        );
+      },
+    );
   }
 }
 

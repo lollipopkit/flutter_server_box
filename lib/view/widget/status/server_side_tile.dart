@@ -180,25 +180,76 @@ class ServerSideTile extends StatelessWidget {
   }
 }
 
-/// Unified compact status row for the Status split sidebar (used by servers,
-/// BMCs, and uptimers alike so every entry shares one dot + rounded pill look).
+/// Unified compact sidebar row shared across Status (servers, BMCs, uptimers)
+/// and Terminal side rails, supporting optional badges, hover-revealed
+/// subtitles, trailing actions, and leading live indicator bars.
 class StatusSideTile extends StatelessWidget {
   const StatusSideTile({
     super.key,
     required this.title,
-    required this.dotColor,
+    this.dotColor,
     this.subtitle,
+    this.subtitleColor,
+    this.monoSubtitle = false,
+    this.revealSubtitleOnHover = false,
     this.leading,
+    this.leadingWidth,
+    this.inlineBadge,
+    this.trailingBadge,
+    this.trailingAction,
+    this.showTrailingActionOnHover = false,
+    this.showTrailingActionWhenSelected = false,
+    this.liveBarColor,
+    this.outerPadding = const EdgeInsets.symmetric(
+      horizontal: 8,
+      vertical: 1.5,
+    ),
+    this.contentPadding = const EdgeInsets.fromLTRB(10, 7, 10, 7),
+    this.useSidebarTheme = false,
     this.selected = false,
     this.onTap,
     this.onLongPress,
     this.onMenu,
-  });
+  }) : assert(
+         leading != null || dotColor != null,
+         'Provide either leading or dotColor',
+       );
 
   final String title;
   final String? subtitle;
-  final Color dotColor;
+  final Color? subtitleColor;
+  final bool monoSubtitle;
+
+  /// When true, keeps [subtitle] hidden at rest and smoothly reveals it on
+  /// pointer hover (used for private remote server addresses).
+  final bool revealSubtitleOnHover;
+
+  final Color? dotColor;
   final Widget? leading;
+  final double? leadingWidth;
+
+  /// Compact pill placed immediately after [title] so trailing hover/close
+  /// actions never shift it horizontally.
+  final Widget? inlineBadge;
+
+  /// Trailing pill pinned to the end of the title line (e.g. live count).
+  final Widget? trailingBadge;
+
+  /// Optional trailing action widget (e.g. close or quick-add button).
+  final Widget? trailingAction;
+  final bool showTrailingActionOnHover;
+  final bool showTrailingActionWhenSelected;
+
+  /// Optional leading vertical accent bar (e.g. focused or alerted session).
+  final Color? liveBarColor;
+
+  final EdgeInsetsGeometry outerPadding;
+  final EdgeInsetsGeometry contentPadding;
+
+  /// When true, resolves radius, border, and tile/selected colors from
+  /// `ComponentStyles.of(context).sidebar` and `ListTileTheme`.
+  final bool useSidebarTheme;
+
   final bool selected;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
@@ -207,100 +258,250 @@ class StatusSideTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(10);
+    final tileTheme = ListTileTheme.of(context);
+    final bar = ComponentStyles.of(context).sidebar;
+    final tileShape = tileTheme.shape;
+
+    final BorderRadius radius;
+    final Border? border;
+    final Color? bg;
+    if (useSidebarTheme) {
+      radius = bar.radius != null
+          ? BorderRadius.circular(bar.radius!)
+          : tileShape is RoundedRectangleBorder &&
+                tileShape.borderRadius is BorderRadius
+          ? tileShape.borderRadius as BorderRadius
+          : BorderRadius.circular(9);
+      border =
+          tileShape is OutlinedBorder && tileShape.side != BorderSide.none
+          ? Border.fromBorderSide(tileShape.side)
+          : null;
+      bg = selected
+          ? bar.selectedColor ??
+                tileTheme.selectedTileColor ??
+                scheme.surfaceContainerHigh
+          : bar.backgroundColor ?? tileTheme.tileColor;
+    } else {
+      radius = BorderRadius.circular(10);
+      border = null;
+      bg = selected
+          ? scheme.primary.withValues(alpha: context.isDark ? 0.16 : 0.08)
+          : Colors.transparent;
+    }
+
     final sub = subtitle;
+    final hasSub = sub != null && sub.isNotEmpty;
     final hasMenu = onMenu != null;
     final VoidCallback? onHold = hasMenu ? () => onMenu!(null) : onLongPress;
     final void Function(Offset)? onSecondaryTap = hasMenu
         ? onMenu
-        : asSecondary(onLongPress);
+        : (onLongPress == null ? null : asSecondary(onLongPress!));
 
-    final dotWidth = Stores.setting.showDistMark.fetch() ? kSideMarkSize : 10.0;
+    final effectiveLeadingWidth =
+        leadingWidth ??
+        (Stores.setting.showDistMark.fetch() ? kSideMarkSize : 10.0);
 
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1.5),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: radius,
-            onTap: onTap,
-            onLongPress: onHold,
-            child: AnimatedContainer(
+    final titleStyle = useSidebarTheme
+        ? UIs.text13.copyWith(
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          )
+        : TextStyle(
+            fontSize: 13,
+            height: 1.2,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+            color: scheme.onSurface,
+          );
+
+    final subtitleStyle = useSidebarTheme
+        ? UIs.text11Grey.copyWith(
+            color: subtitleColor,
+            fontFamily: monoSubtitle ? 'monospace' : null,
+            fontWeight: subtitleColor != null ? FontWeight.w500 : null,
+          )
+        : UIs.text11Grey.copyWith(
+            fontSize: 10.5,
+            color: subtitleColor,
+            fontFamily: monoSubtitle ? 'monospace' : null,
+            fontWeight: subtitleColor != null ? FontWeight.w500 : null,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          );
+
+    Widget buildBody(bool hovered) {
+      final showAction =
+          trailingAction != null &&
+          (!showTrailingActionOnHover ||
+              hovered ||
+              (showTrailingActionWhenSelected && selected));
+
+      final titleWidget = Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: titleStyle,
+      );
+
+      final titleLine = (inlineBadge != null || trailingBadge != null)
+          ? Row(
+              children: [
+                if (trailingBadge != null)
+                  Expanded(child: titleWidget)
+                else
+                  Flexible(child: titleWidget),
+                if (inlineBadge case final b?) ...[
+                  const SizedBox(width: 5),
+                  b,
+                ],
+                if (trailingBadge case final b?) ...[
+                  const SizedBox(width: 5),
+                  b,
+                ],
+              ],
+            )
+          : titleWidget;
+
+      final rowContent = Padding(
+        padding: contentPadding,
+        child: Row(
+          children: [
+            SizedBox(
+              width: effectiveLeadingWidth,
+              child: Center(
+                child:
+                    leading ??
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: dotColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+              ),
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  titleLine,
+                  if (hasSub)
+                    if (revealSubtitleOnHover)
+                      AnimatedSize(
+                        duration: context.motion(Durations.short3),
+                        curve: Curves.easeOutCubic,
+                        alignment: AlignmentDirectional.topStart,
+                        child: hovered
+                            ? Padding(
+                                padding: const EdgeInsets.only(top: 1),
+                                child: Text(
+                                  sub,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: subtitleStyle,
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      )
+                    else ...[
+                      SizedBox(height: useSidebarTheme ? 1 : 1.5),
+                      Text(
+                        sub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: subtitleStyle,
+                      ),
+                    ],
+                ],
+              ),
+            ),
+            if (showAction) ...[
+              const SizedBox(width: 4),
+              trailingAction!,
+            ],
+          ],
+        ),
+      );
+
+      final decorated = useSidebarTheme
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: radius,
+                border: border,
+              ),
+              child: liveBarColor == null
+                  ? rowContent
+                  : Stack(
+                      children: [
+                        PositionedDirectional(
+                          start: 2,
+                          top: 9,
+                          bottom: 9,
+                          width: 2.5,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: liveBarColor,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                        ),
+                        rowContent,
+                      ],
+                    ),
+            )
+          : AnimatedContainer(
               duration: MediaQuery.disableAnimationsOf(context)
                   ? Duration.zero
                   : Durations.short3,
               curve: Curves.easeOut,
-              padding: const EdgeInsets.fromLTRB(10, 7, 10, 7),
               decoration: BoxDecoration(
                 borderRadius: radius,
-                color: selected
-                    ? scheme.primary.withValues(
-                        alpha: context.isDark ? 0.16 : 0.08,
-                      )
-                    : Colors.transparent,
+                color: bg,
+                border: border,
               ),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: dotWidth,
-                    child: Center(
-                      child:
-                          leading ??
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              color: dotColor,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                    ),
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
+              child: liveBarColor == null
+                  ? rowContent
+                  : Stack(
                       children: [
-                        Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            height: 1.2,
-                            fontWeight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w600,
-                            color: scheme.onSurface,
+                        PositionedDirectional(
+                          start: 2,
+                          top: 9,
+                          bottom: 9,
+                          width: 2.5,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: liveBarColor,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
                           ),
                         ),
-                        if (sub != null && sub.isNotEmpty) ...[
-                          const SizedBox(height: 1.5),
-                          Text(
-                            sub,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: UIs.text11Grey.copyWith(
-                              fontSize: 10.5,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                        ],
+                        rowContent,
                       ],
                     ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ).onSecondary(onSecondaryTap),
+            );
+
+      final tile = InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        onLongPress: onHold,
+        child: decorated,
+      );
+
+      final material = Material(color: Colors.transparent, child: tile);
+      return onSecondaryTap == null
+          ? material
+          : material.onSecondary(onSecondaryTap);
+    }
+
+    final needsHover = revealSubtitleOnHover || showTrailingActionOnHover;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Padding(
+        padding: outerPadding,
+        child: needsHover ? Hover(builder: buildBody) : buildBody(false),
+      ),
     );
   }
 }

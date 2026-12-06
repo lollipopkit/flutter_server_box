@@ -309,7 +309,7 @@ abstract final class TerminalLook {
         return _opaqueFrom(
           appTheme,
           appTheme.scaffoldBackgroundColor,
-          baseBg,
+          palette.half(isDark: isDark).background,
         );
       }
     }

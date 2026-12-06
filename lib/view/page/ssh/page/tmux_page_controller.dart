@@ -31,6 +31,7 @@ final class TmuxPageController {
     required this.isMounted,
     required this.onRedraw,
     required this.bindForeground,
+    this.onForegroundUnbound,
     required this.focusTerminal,
     required this.onFallbackShellFailed,
     required this.pickSession,
@@ -50,6 +51,7 @@ final class TmuxPageController {
   final bool Function() isMounted;
   final void Function() onRedraw;
   final void Function(ShellSession shell) bindForeground;
+  final void Function()? onForegroundUnbound;
   final void Function() focusTerminal;
   final void Function() onFallbackShellFailed;
   final TmuxSessionPicker pickSession;
@@ -270,6 +272,7 @@ final class TmuxPageController {
     }
 
     session.unbindForeground();
+    onForegroundUnbound?.call();
     try {
       oldSession?.close();
     } catch (e, st) {
@@ -294,6 +297,7 @@ final class TmuxPageController {
     session.tmux.clear();
 
     session.unbindForeground();
+    onForegroundUnbound?.call();
     try {
       oldSession?.close();
     } catch (e, st) {

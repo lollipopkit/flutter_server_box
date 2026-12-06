@@ -470,7 +470,12 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
         detailOf: _sessionAddr,
         leadingOf: _sessions.statusOf,
         sessionActions: _serverActions(textView: reader, onBar: true),
-        sessionMenu: reader ? null : () => [_textViewMenuItem],
+        sessionMenu: reader
+            ? null
+            : () => [
+                if (_sessions.current case final cur?)
+                  _textViewMenuItemFor(cur),
+              ],
         sessionMenuActions: _serverActions(textView: reader, onBar: false),
         leadingActions: [_sortAction, _searchAction, _settingsAction],
         search: _search,
@@ -1043,7 +1048,7 @@ extension _Actions on _SSHTabPageState {
           text: l10n.termNewShellHere,
           onTap: () => _openServer(spi, skipAutoTmux: true),
         ),
-      if (includeTextView) _textViewMenuItem,
+      if (includeTextView) _textViewMenuItemFor(tab),
       if (spi != null)
         ContextMenuAction(
           icon: Icons.space_dashboard_outlined,
@@ -1194,11 +1199,15 @@ extension _Actions on _SSHTabPageState {
     onTap: _openTextView,
   );
 
-  ContextMenuAction get _textViewMenuItem => ContextMenuAction(
-    icon: Icons.article_outlined,
-    text: l10n.termTextView,
-    onTap: _openTextView,
-  );
+  ContextMenuAction _textViewMenuItemFor(SessionTab<_SshSession> tab) {
+    final id = tab.id;
+    return ContextMenuAction(
+      icon: Icons.article_outlined,
+      text: l10n.termTextView,
+      onTap: () =>
+          _sessions.byId(id)?.data.pageKey.currentState?.openTextView(),
+    );
+  }
 
   void _openTextView() =>
       _sessions.current?.data.pageKey.currentState?.openTextView();

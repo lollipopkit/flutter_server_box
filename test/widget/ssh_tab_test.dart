@@ -351,10 +351,23 @@ void main() {
         await settleFrames(tester, 10);
 
         // Launchpad displays Running section and live-count pills for both servers,
-        // while keeping remote server IPs hidden at rest.
+        // while keeping remote server IPs hidden at rest until revealed via menu.
         expect(find.text(libL10n.running.toUpperCase()), findsOneWidget);
         expect(find.text(l10n.termLiveSessions(1)), findsNWidgets(2));
         expect(find.text(web.displayAddr), findsNothing);
+        expect(find.text(db.displayAddr), findsNothing);
+
+        final webTile = find.byKey(ValueKey(web.id));
+        await tester.tap(
+          find.descendant(
+            of: webTile,
+            matching: find.byType(ContextMenuButton),
+          ),
+        );
+        await settleFrames(tester, 8);
+        await tester.tap(find.text(libL10n.host));
+        await settleFrames(tester, 8);
+        expect(find.text(web.displayAddr), findsOneWidget);
         expect(find.text(db.displayAddr), findsNothing);
 
         // Tapping edge-2's live-count pill jumps straight back to edge-2 without

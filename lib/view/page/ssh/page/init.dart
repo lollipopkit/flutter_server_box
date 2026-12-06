@@ -29,10 +29,13 @@ extension _Init on SSHPageState {
     return awaitServerClientOf(ref, id);
   }
 
-  void _bindForegroundSession(ShellSession session) {
-    // A replacement shell supersedes any startup input still sleeping on the
-    // previous shell, so release its handoff block before publishing readiness.
-    if (!identical(_sess.foreground, session)) {
+  void _bindForegroundSession(ShellSession session, {int? startupInputRunId}) {
+    // An initial bind can reserve a pending startup input run before publishing
+    // connected/ready state so handoff readiness never flickers true; a
+    // replacement shell supersedes any startup input sleeping on the old shell.
+    if (startupInputRunId != null) {
+      _activeStartupInputRunId = startupInputRunId;
+    } else if (!identical(_sess.foreground, session)) {
       _activeStartupInputRunId = null;
     }
     _sess.bindForeground(session);
@@ -147,8 +150,14 @@ extension _Init on SSHPageState {
             return;
           }
 
-          _bindForegroundSession(session);
+          final startupRunId = _hasPendingStartupInput()
+              ? ++_startupInputRunSeq
+              : null;
+          _bindForegroundSession(session, startupInputRunId: startupRunId);
           _setConnectionStep(TerminalConnectionStep.ready);
+          if (startupRunId != null) {
+            unawaited(_runStartupInput(runId: startupRunId));
+          }
           break;
         } catch (error, stackTrace) {
           Loggers.app.warning('Failed to open terminal', error, stackTrace);
@@ -181,11 +190,26 @@ extension _Init on SSHPageState {
       _openingTerminal = false;
     }
 
-    if (_tmuxPageController.currentSessionName == null) {
-      unawaited(_runStartupInput());
-    }
-
     _focusTerminal(keyboard: false);
+  }
+
+  /// Whether any auto-run snippet, `initCmd`, or `initSnippet` is configured
+  /// to run on the freshly opened non-tmux shell.
+  bool _hasPendingStartupInput() {
+    if (_tmuxPageController.currentSessionName != null) return false;
+    if (widget.args.initCmd != null) return true;
+    final spi = widget.args.spi;
+    final initSnippet = widget.args.initSnippet;
+    if (initSnippet != null && (spi != null || !initSnippet.needsServer)) {
+      return true;
+    }
+    if (spi != null) {
+      final snippets = ref.read(snippetProvider.select((p) => p.snippets));
+      for (final snippet in snippets) {
+        if (snippet.autoRunOn?.contains(spi.id) == true) return true;
+      }
+    }
+    return false;
   }
 
   /// Formats a [MoshException] for display, keeping any custom configured UDP
@@ -215,11 +239,12 @@ extension _Init on SSHPageState {
   }
 
   /// Auto-run snippets, then `initCmd`, then `initSnippet`, one after another.
-  Future<void> _runStartupInput() async {
+  Future<void> _runStartupInput({required int runId}) async {
     final shell = _session;
-    final runId = ++_startupInputRunSeq;
-    _activeStartupInputRunId = runId;
-    _notifyHostLifecycle();
+    if (_activeStartupInputRunId != runId) {
+      _activeStartupInputRunId = runId;
+      _notifyHostLifecycle();
+    }
     bool current() =>
         mounted &&
         _activeStartupInputRunId == runId &&

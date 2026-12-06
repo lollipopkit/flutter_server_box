@@ -267,7 +267,9 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
         if (registry.isEnabled(t) && !registry.enabledNames.contains(t)) t,
     ];
     final showUngrouped =
-        tags.isNotEmpty && ungroupedCount > 0 && registry.showUngrouped;
+        registry.hasUngroupedFilter &&
+        ungroupedCount > 0 &&
+        (tags.isNotEmpty || ungroupedCount < offered.length);
 
     final activeTag = switch (_tag) {
       final t when isAllTagFilter(t) => t,
@@ -337,7 +339,7 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
         mainAxisSize: MainAxisSize.min,
         children: [
           _buildSearch(activeTag, sort),
-          if (tags.isNotEmpty)
+          if (tags.isNotEmpty || showUngrouped)
             _buildTagStrip(
               tags: tags,
               tagCounts: tagCounts,

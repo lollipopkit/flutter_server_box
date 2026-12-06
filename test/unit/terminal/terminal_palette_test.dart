@@ -350,6 +350,7 @@ void main() {
 
         late Color opaqueBg;
         late Color rawBg;
+        late Color previewBg;
 
         Future<void> pumpScaffold(
           Color scaffoldBg, {
@@ -373,6 +374,11 @@ void main() {
                     theme,
                     opaque: false,
                   );
+                  previewBg = TerminalLook.previewBackgroundOf(
+                    context,
+                    TerminalPalettes.serverBox,
+                    isDark: true,
+                  );
                   return const SizedBox.shrink();
                 },
               ),
@@ -391,10 +397,12 @@ void main() {
         // the opaque palette background so solid surfaces stay opaque.
         const translucentSurface = Color(0x801A1C20);
         await pumpScaffold(Colors.transparent, surface: translucentSurface);
-        expect(
-          opaqueBg,
-          Color.alphaBlend(translucentSurface, TerminalThemes.dark.background),
+        final expectedTranslucent = Color.alphaBlend(
+          translucentSurface,
+          TerminalThemes.dark.background,
         );
+        expect(opaqueBg, expectedTranslucent);
+        expect(previewBg, expectedTranslucent);
         expect(opaqueBg.a, closeTo(1.0, 0.001));
         expect(rawBg, Colors.transparent);
         // Translucent `.fsbt` scaffold: alpha-blended onto surface for opaque.
