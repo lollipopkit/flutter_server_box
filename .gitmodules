@@ -2,10 +2,6 @@
 	path = packages/dartssh2
 	url = https://github.com/lollipopkit/dartssh2
 	branch = master
-[submodule "xterm"]
-	path = packages/xterm
-	url = https://github.com/lollipopkit/xterm.dart
-	branch = master
 [submodule "fl_lib"]
 	path = packages/fl_lib
 	url = https://github.com/lollipopkit/fl_lib
