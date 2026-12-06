@@ -1106,6 +1106,7 @@ extension _Actions on _SSHTabPageState {
     final shell = ref.read(terminalShellProvider.notifier);
     if (shell.isFloating(state.session)) {
       shell.hide();
+      _reveal(tab.id);
       return;
     }
     shell.float(state.session, title: tab.name);

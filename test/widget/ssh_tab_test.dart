@@ -323,11 +323,13 @@ void main() {
 
         // Quick session strip exposes both sessions and the pinned launchpad "+".
         final tabBar = find.byType(SessionTabBar);
+        String activeTabName() {
+          final bar = tester.widget<SessionTabBar>(tabBar);
+          return bar.names[bar.index];
+        }
+
         expect(find.byTooltip(libL10n.select), findsOneWidget);
-        expect(
-          find.descendant(of: tabBar, matching: find.text('edge-2')),
-          findsOneWidget,
-        );
+        expect(activeTabName(), 'edge-2');
 
         // 1-tap switch to edge-1 via strip and confirm active tab updates.
         final edge1StripPill = find.byWidgetPredicate(
@@ -341,14 +343,12 @@ void main() {
           find.descendant(of: edge1StripPill.first, matching: find.text('edge-1')),
         );
         await settleFrames(tester, 10);
-        expect(
-          find.descendant(of: tabBar, matching: find.text('edge-1')),
-          findsOneWidget,
-        );
+        expect(activeTabName(), 'edge-1');
 
         // Open launchpad via the pinned "+" button.
         await tester.tap(find.byTooltip(libL10n.select));
         await settleFrames(tester, 10);
+        expect(tester.widget<SessionTabBar>(tabBar).index, 0);
 
         // Launchpad displays Running section and live-count pills for both servers,
         // while keeping remote server IPs hidden at rest until revealed via menu.
@@ -380,10 +380,7 @@ void main() {
           ),
         );
         await settleFrames(tester, 10);
-        expect(
-          find.descendant(of: tabBar, matching: find.text('edge-2')),
-          findsOneWidget,
-        );
+        expect(activeTabName(), 'edge-2');
         expect(edge1StripPill, findsNWidgets(2));
 
         await closeAll(tester);

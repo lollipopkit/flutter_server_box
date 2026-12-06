@@ -1427,7 +1427,7 @@ final class _InitialMark extends StatelessWidget {
     final trimmed = label.trim();
     final letter = trimmed.isEmpty
         ? 'S'
-        : trimmed.substring(0, 1).toUpperCase();
+        : trimmed.characters.first.toUpperCase();
     return Text(
       letter,
       style: TextStyle(
