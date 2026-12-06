@@ -4,23 +4,23 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
-import 'package:easy_isolate/easy_isolate.dart';
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/native_crypto.dart';
-import 'package:server_box/data/model/file/backend/local.dart';
-import 'package:server_box/data/model/file/backend/monitor.dart';
-import 'package:server_box/data/model/file/backend/sftp.dart';
-import 'package:server_box/data/model/file/backend/sftp_timeout.dart';
-import 'package:server_box/data/model/file/backend/ssh.dart';
-import 'package:server_box/data/model/file/backend/transfer_timeout.dart';
-import 'package:server_box/data/model/file/copy_tree.dart';
+import 'package:server_box/data/file/backend/local.dart';
+import 'package:server_box/data/file/backend/monitor.dart';
+import 'package:server_box/data/file/backend/sftp.dart';
+import 'package:server_box/data/file/backend/sftp_timeout.dart';
+import 'package:server_box/data/file/backend/ssh.dart';
+import 'package:server_box/data/file/backend/transfer_timeout.dart';
+import 'package:server_box/data/file/copy_tree.dart';
+import 'package:server_box/data/file/prompt_queue.dart';
+import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
-import 'package:server_box/data/model/file/prompt_queue.dart';
-import 'package:server_box/data/model/file/transfer.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 
@@ -186,46 +186,173 @@ Future<bool> _requestHostKey(
   }
 }
 
+/// An uncaught error reported by the transfer worker isolate's `onError` port.
+final class TransferWorkerException implements Exception {
+  const TransferWorkerException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'TransferWorkerException: $message';
+}
+
+/// The transfer worker isolate exited before reporting completion or an error.
+final class TransferWorkerExitedException implements Exception {
+  const TransferWorkerExitedException();
+
+  @override
+  String toString() =>
+      'TransferWorkerExitedException: worker exited unexpectedly';
+}
+
+typedef TransferIsolateEntryPoint = void Function(SendPort mainSendPort);
+
+typedef TransferIsolateSpawn =
+    Future<Isolate> Function(
+      TransferIsolateEntryPoint entryPoint,
+      SendPort message, {
+      SendPort? onError,
+      SendPort? onExit,
+    });
+
+Future<Isolate> _defaultSpawn(
+  TransferIsolateEntryPoint entryPoint,
+  SendPort message, {
+  SendPort? onError,
+  SendPort? onExit,
+}) => Isolate.spawn(
+  entryPoint,
+  message,
+  onError: onError,
+  onExit: onExit,
+  debugName: 'FileTransferWorker',
+);
+
 class FileTransferWorker {
-  final Function(Object event) onNotify;
+  final void Function(Object event) onNotify;
   final FileTransfer job;
 
-  final Worker worker;
+  final TransferIsolateEntryPoint _entryPoint;
+  final TransferIsolateSpawn _spawn;
+
+  Isolate? _isolate;
+  ReceivePort? _receivePort;
+  ReceivePort? _errorPort;
+  ReceivePort? _exitPort;
+  SendPort? _isolateSendPort;
+  Completer<SendPort?>? _ready;
   bool _disposed = false;
-  bool _workerDisposed = false;
+  bool _terminalNotified = false;
 
   FileTransferWorker({
     required this.onNotify,
     required this.job,
-    required this.worker,
-  });
+    @visibleForTesting TransferIsolateEntryPoint? entryPoint,
+    @visibleForTesting TransferIsolateSpawn? spawn,
+  }) : _entryPoint = entryPoint ?? _transferIsolateMain,
+       _spawn = spawn ?? _defaultSpawn;
 
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _disposeWorker();
+    final ready = _ready;
+    if (ready != null && !ready.isCompleted) {
+      ready.complete(null);
+    }
+    final isolate = _isolate;
+    _isolate = null;
+    isolate?.kill(priority: Isolate.immediate);
+    _closePorts();
   }
 
-  void _disposeWorker() {
-    if (_workerDisposed || !worker.isInitialized) return;
-    _workerDisposed = true;
-    worker.dispose();
+  void _closePorts() {
+    _receivePort?.close();
+    _receivePort = null;
+    _errorPort?.close();
+    _errorPort = null;
+    _exitPort?.close();
+    _exitPort = null;
+    _isolateSendPort = null;
   }
 
-  /// Initiate the worker (new thread) and start listen from messages between
-  /// Starts the worker and submits this transfer job.
+  /// Spawns the worker isolate, waits for its command port, and submits [job].
   Future<void> init() async {
     if (_disposed) return;
-    await worker.init(
-      mainMessageHandler,
-      isolateMessageHandler,
-      errorHandler: print,
-    );
+
+    final receivePort = ReceivePort();
+    final errorPort = ReceivePort();
+    final exitPort = ReceivePort();
+    final ready = Completer<SendPort?>();
+    _receivePort = receivePort;
+    _errorPort = errorPort;
+    _exitPort = exitPort;
+    _ready = ready;
+
+    receivePort.listen((dynamic data) {
+      if (_disposed) return;
+      if (!ready.isCompleted && data is SendPort) {
+        _isolateSendPort = data;
+        ready.complete(data);
+        return;
+      }
+      final sendPort = _isolateSendPort;
+      if (sendPort == null) return;
+      unawaited(mainMessageHandler(data, sendPort));
+    });
+
+    errorPort.listen((dynamic message) {
+      if (_disposed) return;
+      final TransferWorkerException error;
+      StackTrace? stackTrace;
+      if (message is List && message.isNotEmpty) {
+        error = TransferWorkerException(message[0].toString());
+        if (message.length > 1 && message[1] != null) {
+          stackTrace = StackTrace.fromString(message[1].toString());
+        }
+      } else {
+        error = TransferWorkerException('$message');
+      }
+      Loggers.app.warning('Transfer worker isolate error', error, stackTrace);
+      _terminalNotified = true;
+      if (!ready.isCompleted) ready.complete(null);
+      onNotify(error);
+    });
+
+    exitPort.listen((dynamic _) {
+      final wasDisposed = _disposed;
+      _closePorts();
+      if (wasDisposed) return;
+      if (!ready.isCompleted) ready.complete(null);
+      if (!_terminalNotified) {
+        _terminalNotified = true;
+        onNotify(const TransferWorkerExitedException());
+      }
+    });
+
+    final Isolate isolate;
+    try {
+      isolate = await _spawn(
+        _entryPoint,
+        receivePort.sendPort,
+        onError: errorPort.sendPort,
+        onExit: exitPort.sendPort,
+      );
+    } catch (_) {
+      if (!ready.isCompleted) ready.complete(null);
+      _closePorts();
+      rethrow;
+    }
+
     if (_disposed) {
-      _disposeWorker();
+      isolate.kill(priority: Isolate.immediate);
+      _closePorts();
       return;
     }
-    worker.sendMessage(job);
+    _isolate = isolate;
+
+    final isolateSendPort = await ready.future;
+    if (_disposed || isolateSendPort == null) return;
+    isolateSendPort.send(job);
   }
 
   /// Handles prompts and notifications sent by the worker isolate.
@@ -249,6 +376,7 @@ class FileTransferWorker {
             return null;
           }
         });
+        if (_disposed) return;
         isolateSendPort.send(
           TransferKeyboardInteractiveResponse(
             id: prompt.id,
@@ -265,6 +393,7 @@ class FileTransferWorker {
             return false;
           }
         });
+        if (_disposed) return;
         isolateSendPort.send(
           TransferHostKeyResponse(id: prompt.id, accepted: accepted),
         );
@@ -276,37 +405,61 @@ class FileTransferWorker {
         );
         return;
       default:
-        if (data != null) onNotify(data as Object);
+        if (data != null) {
+          if (data == FileTransferStage.finished ||
+              (data is! FileTransferStage &&
+                  data is! FileTransferProgress &&
+                  data is! int &&
+                  data is! Duration &&
+                  data is! TransferStaging)) {
+            _terminalNotified = true;
+          }
+          onNotify(data as Object);
+        }
     }
   }
+}
+
+void _transferIsolateMain(SendPort mainSendPort) {
+  final workerReceivePort = ReceivePort();
+  mainSendPort.send(workerReceivePort.sendPort);
+  workerReceivePort.listen((dynamic data) {
+    unawaited(
+      isolateMessageHandler(data, mainSendPort, onJobDone: workerReceivePort.close),
+    );
+  });
 }
 
 /// Runs transfer jobs received from the main isolate.
 Future<void> isolateMessageHandler(
   dynamic data,
-  SendPort mainSendPort,
-  SendErrorFunction sendError,
-) async {
+  SendPort mainSendPort, {
+  void Function()? onJobDone,
+}) async {
   switch (data) {
     case final FileTransfer job:
-      // AES-GCM in pointycastle runs at 1.9 MiB/s (lollipopkit/dartssh2#19),
-      // and a transfer is this isolate's whole job.
-      await installNativeSshCrypto();
-      // The two pairs that already existed keep their own code: segmented
-      // reads, an idle timer and a bounded write window are what make a large
-      // file over a slow link finish, and none of that is expressible as
-      // `read` piped into `write`. Everything else takes the general path —
-      // including an SCP server, whose protocol has no random access to
-      // segment and no window to bound.
-      switch ((job.from, job.to)) {
-        case (final SshFileRef from, final LocalFileRef to)
-            when job.isSingleFile && from.transport == SshFileTransport.sftp:
-          await _download(job, from, to, mainSendPort);
-        case (final LocalFileRef from, final SshFileRef to)
-            when job.isSingleFile && to.transport == SshFileTransport.sftp:
-          await _upload(job, from, to, mainSendPort);
-        default:
-          await _copy(job, mainSendPort);
+      try {
+        // AES-GCM in pointycastle runs at 1.9 MiB/s (lollipopkit/dartssh2#19),
+        // and a transfer is this isolate's whole job.
+        await installNativeSshCrypto();
+        // The two pairs that already existed keep their own code: segmented
+        // reads, an idle timer and a bounded write window are what make a large
+        // file over a slow link finish, and none of that is expressible as
+        // `read` piped into `write`. Everything else takes the general path —
+        // including an SCP server, whose protocol has no random access to
+        // segment and no window to bound.
+        switch ((job.from, job.to)) {
+          case (final SshFileRef from, final LocalFileRef to)
+              when job.isSingleFile && from.transport == SshFileTransport.sftp:
+            await _download(job, from, to, mainSendPort);
+          case (final LocalFileRef from, final SshFileRef to)
+              when job.isSingleFile && to.transport == SshFileTransport.sftp:
+            await _upload(job, from, to, mainSendPort);
+          default:
+            await _copy(job, mainSendPort);
+        }
+      } finally {
+        onJobDone?.call();
       }
     case final TransferKeyboardInteractiveResponse response:
       final completer = _keyboardInteractiveResponses[response.id];
@@ -319,7 +472,7 @@ Future<void> isolateMessageHandler(
         completer.complete(response.accepted);
       }
     default:
-      sendError(Exception('unknown event'));
+      throw TransferWorkerException('unknown event: $data');
   }
 }
 

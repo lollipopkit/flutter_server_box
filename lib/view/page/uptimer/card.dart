@@ -7,13 +7,13 @@ import 'package:server_box/data/model/uptimer/uptimer.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/uptimer/uptimer.dart';
 import 'package:server_box/data/res/chart_palette.dart';
-import 'package:server_box/view/page/server/card/density.dart';
-import 'package:server_box/view/page/server/card/sizes.dart';
-import 'package:server_box/view/page/server/card/status_shell.dart';
 import 'package:server_box/view/page/server/card/style.dart';
-import 'package:server_box/view/page/server/metric_row.dart';
-import 'package:server_box/view/page/server/tab/element_flight.dart';
 import 'package:server_box/view/page/uptimer/common.dart';
+import 'package:server_box/view/widget/status/density.dart';
+import 'package:server_box/view/widget/status/element_flight.dart';
+import 'package:server_box/view/widget/status/metric_row.dart';
+import 'package:server_box/view/widget/status/sizes.dart';
+import 'package:server_box/view/widget/status/status_shell.dart';
 
 /// Status-tab card for an Uptimer monitor, matching [ServerCard] and [BmcCard]
 /// across all three density modes (`cards`, `rows`, `grid`) and both styles.

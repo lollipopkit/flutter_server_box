@@ -8,10 +8,10 @@ import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/view/page/server/card/arrival.dart';
 import 'package:server_box/view/page/server/card/chart_hero.dart';
-import 'package:server_box/view/page/server/card/sizes.dart';
 import 'package:server_box/view/page/server/chart.dart';
-import 'package:server_box/view/page/server/metric_row.dart';
-import 'package:server_box/view/page/server/tab/element_flight.dart';
+import 'package:server_box/view/widget/status/element_flight.dart';
+import 'package:server_box/view/widget/status/metric_row.dart';
+import 'package:server_box/view/widget/status/sizes.dart';
 
 /// When the chart's scale arrives, over the movement that takes the card to
 /// the page.

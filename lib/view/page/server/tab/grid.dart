@@ -35,22 +35,12 @@ extension _Grid on _ServerPageState {
     final heroItem = heroKey == null
         ? null
         : filtered.firstWhereOrNull((i) => i.cardKey == heroKey);
-    final hero = heroItem != null;
-    final stored = ServerDensityPref.of(_tag.value);
-    final style = StatusLayoutPref.current;
-    final gridFocus = ServerGridFocusPref.current;
-    final textScale = _textScale;
-    final folded = Stores.setting.collapseUIDefault.fetch();
-
     final tagOrder = ref.watch(
       tagRegistryProvider(TagScope.server).select((s) => s.allNames),
     );
     final groups = ServerListGrouping.of(_tag.value) == ServerListGrouping.tag
         ? groupByTag(filtered, (item) => item.tags, tagOrder: tagOrder)
         : null;
-
-    final unfolded = ServerCardExpanded.reader;
-    final others = <(double, ServerListDensity), Map<String, Widget>>{};
     final rowPositions = <String, RowCardPosition>{};
     if (groups == null) {
       for (var i = 0; i < filtered.length; i++) {
@@ -69,186 +59,22 @@ extension _Grid on _ServerPageState {
         }
       }
     }
-
-    Widget gridOf(BoxConstraints cons, ServerListDensity density) {
-      final rest = others.putIfAbsent(
-        (cons.maxWidth, density),
-        () => {
-          for (final item in filtered)
-            item.cardKey: _buildItemConsumer(
-              item,
-              density: density,
-              style: style,
-              rowPosition:
-                  rowPositions[item.cardKey] ?? RowCardPosition.single,
-              gridFocus: gridFocus,
-              pageWidth: cons.maxWidth,
-              expanded: unfolded(item.id),
-            ),
-        },
-      );
-
-      Widget cardOf(StatusCardItem item) =>
-          rest[item.cardKey] ??
-          _buildItemConsumer(
-            item,
-            density: density,
-            style: style,
-            rowPosition: rowPositions[item.cardKey] ?? RowCardPosition.single,
-            gridFocus: gridFocus,
-            pageWidth: cons.maxWidth,
-            expanded: unfolded(item.id),
-          );
-
-      AnimatedMasonry masonry(
-        List<StatusCardItem> items, {
-        required bool scrollable,
-      }) => AnimatedMasonry(
-        controller: scrollable ? _scrollController : null,
-        scrollable: scrollable,
-        padding: scrollable ? _scrollPadding(context) : EdgeInsets.zero,
-        moveDuration: context.motion(_kOpenDuration),
-        changeDuration: context.motion(Durations.medium2),
-        columnWidth: switch (density) {
-          ServerListDensity.grid =>
-            style == StatusLayoutStyle.crisp
-                ? ServerCardSizes.gridColumnCrisp
-                : ServerCardSizes.gridColumnBento,
-          ServerListDensity.rows => double.infinity,
-          _ => UIs.columnWidth,
-        },
-        spacing: switch (density) {
-          ServerListDensity.grid => 7.0,
-          ServerListDensity.rows => 0.0,
-          _ => MasonryList.kSpacing,
-        },
-        memory: _gridMemory,
-        children: [for (final item in items) cardOf(item)],
-      );
-
-      final hasServers = filtered.any((i) => i is ServerCardItem);
-      final rowInnerWidth = _rowInnerWidth(cons.maxWidth, style);
-      final showRowsHeader =
-          density == ServerListDensity.rows &&
-          _rowsHeaderExtent(cons.maxWidth, style, filtered) > 0;
-      final showGridFocusBar = density == ServerListDensity.grid && hasServers;
-
-      Widget? topChrome;
-      if (showRowsHeader) {
-        topChrome = Padding(
-          padding: EdgeInsets.fromLTRB(
-            MasonryList.kPadding.left,
-            4,
-            MasonryList.kPadding.right,
-            2,
-          ),
-          child: _StatusRowsHeader(
-            style: style,
-            tag: _tag.value,
-            availableWidth: rowInnerWidth,
-            selecting: _selecting,
-            onSortChanged: _sortVersion.notify,
-          ),
-        );
-      } else if (showGridFocusBar) {
-        topChrome = Padding(
-          padding: EdgeInsets.fromLTRB(
-            MasonryList.kPadding.left + 2,
-            4,
-            MasonryList.kPadding.right + 2,
-            4,
-          ),
-          child: _GridFocusBar(
-            style: style,
-            current: gridFocus,
-            onPick: ServerGridFocusPref.put,
-          ),
-        );
-      }
-
-      Widget buildList() {
-        if (groups == null) {
-          return masonry(filtered, scrollable: true);
-        }
-        return SingleChildScrollView(
-          controller: _scrollController,
-          padding: _scrollPadding(context),
-          physics: const AlwaysScrollableScrollPhysics(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (at, group) in groups.indexed) ...[
-                ServerGroupHeading(
-                  label: group.label,
-                  items: group.items,
-                  first: at == 0,
-                ),
-                masonry(group.items, scrollable: false),
-              ],
-            ],
-          ),
-        );
-      }
-
-      if (topChrome == null) return buildList();
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          topChrome,
-          Expanded(child: buildList()),
-        ],
-      );
-    }
-
     final uptimer = ref.watch(uptimerProvider);
-    final itemGroups = groups?.map((g) => g.items).toList();
 
-    Widget grid() => LayoutBuilder(
-      builder: (_, cons) {
-        _lastGridViewport = cons.biggest;
-        _syncCardHeightCache(cons.biggest, textScale);
-        if (hero ? _heroDensity : null case final held?) {
-          return gridOf(cons, held);
-        }
-        final auto = ServerListDensity.auto.resolveItems(
-          filtered,
-          groups: itemGroups,
-          textScale: textScale,
-          viewport: cons.biggest,
-          folded: folded,
-          uptimerHasBanner: uptimer.hasBanner,
-          rowsHeader: _rowsHeaderExtent(cons.maxWidth, style, filtered),
-          heightOf: (item) => _cardHeightOf(
-            item,
-            folded: folded,
-            unfolded: unfolded,
-            textScale: textScale,
-            uptimer: uptimer,
-          ),
-        );
-        _publishAuto(auto);
-        final density = stored == ServerListDensity.auto
-            ? auto
-            : stored.resolveItems(
-                filtered,
-                groups: itemGroups,
-                textScale: textScale,
-                viewport: cons.biggest,
-                folded: folded,
-                uptimerHasBanner: uptimer.hasBanner,
-                rowsHeader: _rowsHeaderExtent(cons.maxWidth, style, filtered),
-                heightOf: (item) => _cardHeightOf(
-                  item,
-                  folded: folded,
-                  unfolded: unfolded,
-                  textScale: textScale,
-                  uptimer: uptimer,
-                ),
-              );
-        _heroDensity = hero ? density : null;
-        return gridOf(cons, density);
-      },
+    final spec = _GridSpec(
+      filtered: filtered,
+      heroItem: heroItem,
+      stored: ServerDensityPref.of(_tag.value),
+      style: StatusLayoutPref.current,
+      gridFocus: ServerGridFocusPref.current,
+      textScale: _textScale,
+      folded: Stores.setting.collapseUIDefault.fetch(),
+      groups: groups,
+      itemGroups: groups?.map((g) => g.items).toList(),
+      rowPositions: rowPositions,
+      unfolded: ServerCardExpanded.reader,
+      uptimer: uptimer,
+      others: {},
     );
 
     final serverIds = [
@@ -269,7 +95,7 @@ extension _Grid on _ServerPageState {
                     ids: serverIds,
                     openId: openItem?.cardKey,
                     open: _open,
-                    style: style,
+                    style: spec.style,
                   )
                 : UIs.placeholder,
           ),
@@ -286,7 +112,7 @@ extension _Grid on _ServerPageState {
             filtered: filtered,
             openItem: openItem,
             heroItem: heroItem,
-            grid: grid,
+            grid: () => _buildGridLayout(spec),
           ),
         ),
       ],
@@ -302,35 +128,243 @@ extension _Grid on _ServerPageState {
     );
   }
 
-  void _invalidateCardHeights() {
-    _cardHeights.clear();
-    _pendingCardHeights.clear();
-    _cardHeightCommitTimer?.cancel();
-    _cardHeightsEpoch++;
+  Widget _buildGridLayout(_GridSpec spec) {
+    final hero = spec.heroItem != null;
+    return LayoutBuilder(
+      builder: (_, cons) {
+        _heightCache.syncLayout(cons.biggest, spec.textScale);
+        if (hero ? _heightCache.heroDensity : null case final held?) {
+          return _buildGridContent(cons, held, spec);
+        }
+        final auto = _resolveDensityFor(
+          ServerListDensity.auto,
+          spec.filtered,
+          groups: spec.itemGroups,
+          viewport: cons.biggest,
+          style: spec.style,
+          textScale: spec.textScale,
+          folded: spec.folded,
+          unfolded: spec.unfolded,
+          uptimer: spec.uptimer,
+        );
+        _heightCache.publishAuto(auto);
+        final density = spec.stored == ServerListDensity.auto
+            ? auto
+            : _resolveDensityFor(
+                spec.stored,
+                spec.filtered,
+                groups: spec.itemGroups,
+                viewport: cons.biggest,
+                style: spec.style,
+                textScale: spec.textScale,
+                folded: spec.folded,
+                unfolded: spec.unfolded,
+                uptimer: spec.uptimer,
+              );
+        _heightCache.heroDensity = hero ? density : null;
+        return _buildGridContent(cons, density, spec);
+      },
+    );
   }
 
-  void _syncCardHeightCache(Size viewport, double textScale) {
-    final availWidth = math.max(
-      0.0,
-      viewport.width - MasonryList.kPadding.horizontal,
+  Widget _buildGridContent(
+    BoxConstraints cons,
+    ServerListDensity density,
+    _GridSpec spec,
+  ) {
+    final epoch = _heightCache.epoch;
+    // Widgets of an earlier epoch report heights to a cache since invalidated.
+    spec.others.removeWhere((k, _) => k.$3 != epoch);
+    final rest = spec.others.putIfAbsent(
+      (cons.maxWidth, density, epoch),
+      () => {
+        for (final item in spec.filtered)
+          item.cardKey: _buildItemConsumer(
+            item,
+            density: density,
+            style: spec.style,
+            rowPosition:
+                spec.rowPositions[item.cardKey] ?? RowCardPosition.single,
+            gridFocus: spec.gridFocus,
+            pageWidth: cons.maxWidth,
+            expanded: spec.unfolded(item.id),
+          ),
+      },
     );
-    final cols = ServerListDensity.columnsFor(availWidth);
-    final colWidth = (availWidth - MasonryList.kSpacing * (cols - 1)) / cols;
-    final scaleChanged =
-        _cardHeightsTextScale != null &&
-        (_cardHeightsTextScale! - textScale).abs() > 0.01;
-    final widthChanged =
-        _cardHeightsColWidth != null &&
-        (_cardHeightsColWidth! - colWidth).abs() > 48.0;
-    if (scaleChanged || widthChanged) {
-      _invalidateCardHeights();
-      _cardHeightsTextScale = textScale;
-      _cardHeightsColWidth = colWidth;
-    } else {
-      _cardHeightsTextScale ??= textScale;
-      _cardHeightsColWidth ??= colWidth;
+
+    final hasServers = spec.filtered.any((i) => i is ServerCardItem);
+    final rowInnerWidth = _rowInnerWidth(cons.maxWidth, spec.style);
+    final showRowsHeader =
+        density == ServerListDensity.rows &&
+        _rowsHeaderExtent(cons.maxWidth, spec.style, spec.filtered) > 0;
+    final showGridFocusBar = density == ServerListDensity.grid && hasServers;
+
+    Widget? topChrome;
+    if (showRowsHeader) {
+      topChrome = Padding(
+        padding: EdgeInsets.fromLTRB(
+          MasonryList.kPadding.left,
+          4,
+          MasonryList.kPadding.right,
+          2,
+        ),
+        child: _StatusRowsHeader(
+          style: spec.style,
+          tag: _tag.value,
+          availableWidth: rowInnerWidth,
+          selecting: _selecting,
+          onSortChanged: _sortVersion.notify,
+        ),
+      );
+    } else if (showGridFocusBar) {
+      topChrome = Padding(
+        padding: EdgeInsets.fromLTRB(
+          MasonryList.kPadding.left + 2,
+          4,
+          MasonryList.kPadding.right + 2,
+          4,
+        ),
+        child: _GridFocusBar(
+          style: spec.style,
+          current: spec.gridFocus,
+          onPick: ServerGridFocusPref.put,
+        ),
+      );
     }
+
+    Widget buildList() {
+      final groups = spec.groups;
+      if (groups == null) {
+        return _buildMasonry(
+          spec.filtered,
+          scrollable: true,
+          rest: rest,
+          cons: cons,
+          density: density,
+          spec: spec,
+        );
+      }
+      return SingleChildScrollView(
+        controller: _scrollController,
+        padding: _scrollPadding(context),
+        physics: const AlwaysScrollableScrollPhysics(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (at, group) in groups.indexed) ...[
+              ServerGroupHeading(
+                label: group.label,
+                items: group.items,
+                first: at == 0,
+              ),
+              _buildMasonry(
+                group.items,
+                scrollable: false,
+                rest: rest,
+                cons: cons,
+                density: density,
+                spec: spec,
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    if (topChrome == null) return buildList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        topChrome,
+        Expanded(child: buildList()),
+      ],
+    );
   }
+
+  Widget _buildGridCard(
+    StatusCardItem item, {
+    required Map<String, Widget> rest,
+    required BoxConstraints cons,
+    required ServerListDensity density,
+    required _GridSpec spec,
+  }) =>
+      rest[item.cardKey] ??
+      _buildItemConsumer(
+        item,
+        density: density,
+        style: spec.style,
+        rowPosition: spec.rowPositions[item.cardKey] ?? RowCardPosition.single,
+        gridFocus: spec.gridFocus,
+        pageWidth: cons.maxWidth,
+        expanded: spec.unfolded(item.id),
+      );
+
+  AnimatedMasonry _buildMasonry(
+    List<StatusCardItem> items, {
+    required bool scrollable,
+    required Map<String, Widget> rest,
+    required BoxConstraints cons,
+    required ServerListDensity density,
+    required _GridSpec spec,
+  }) => AnimatedMasonry(
+    controller: scrollable ? _scrollController : null,
+    scrollable: scrollable,
+    padding: scrollable ? _scrollPadding(context) : EdgeInsets.zero,
+    moveDuration: context.motion(_kOpenDuration),
+    changeDuration: context.motion(Durations.medium2),
+    columnWidth: switch (density) {
+      ServerListDensity.grid =>
+        spec.style == StatusLayoutStyle.crisp
+            ? ServerCardSizes.gridColumnCrisp
+            : ServerCardSizes.gridColumnBento,
+      ServerListDensity.rows => double.infinity,
+      _ => UIs.columnWidth,
+    },
+    spacing: switch (density) {
+      ServerListDensity.grid => 7.0,
+      ServerListDensity.rows => 0.0,
+      _ => MasonryList.kSpacing,
+    },
+    memory: _gridMemory,
+    children: [
+      for (final item in items)
+        _buildGridCard(
+          item,
+          rest: rest,
+          cons: cons,
+          density: density,
+          spec: spec,
+        ),
+    ],
+  );
+
+  ServerListDensity _resolveDensityFor(
+    ServerListDensity pref,
+    List<StatusCardItem> items, {
+    required List<List<StatusCardItem>>? groups,
+    required Size viewport,
+    required StatusLayoutStyle style,
+    required double textScale,
+    required bool folded,
+    required bool Function(String id) unfolded,
+    required UptimerState uptimer,
+  }) => pref.resolveItems(
+    items,
+    groups: groups,
+    textScale: textScale,
+    viewport: viewport,
+    rowsHeader: _rowsHeaderExtent(viewport.width, style, items),
+    folded: folded,
+    uptimerHasBanner: uptimer.hasBanner,
+    heightOf: (item) => _cardHeightOf(
+      item,
+      folded: folded,
+      unfolded: unfolded,
+      textScale: textScale,
+      uptimer: uptimer,
+    ),
+  );
 
   PowerState? _linkedBmcPower(ServerState srv) {
     if (srv.conn != ServerConn.failed) return null;
@@ -403,14 +437,14 @@ extension _Grid on _ServerPageState {
     final manuallyUnfolded =
         item is ServerCardItem && folded && unfolded(item.id);
     if (!manuallyUnfolded) {
-      if (_cardHeights[item.cardKey] case final cached?) {
-        final state = _cardHeightState(
-          item,
-          folded: folded,
-          unfolded: unfolded,
-          uptimer: uptimer,
-        );
-        if (cached.state == state) return cached.height;
+      final state = _cardHeightState(
+        item,
+        folded: folded,
+        unfolded: unfolded,
+        uptimer: uptimer,
+      );
+      if (_heightCache.lookup(item.cardKey, state) case final cachedHeight?) {
+        return cachedHeight;
       }
     }
     final base = switch (item) {
@@ -451,7 +485,6 @@ extension _Grid on _ServerPageState {
   }
 
   void _recordCardHeight(StatusCardItem item, double height) {
-    final cardKey = item.cardKey;
     final folded = Stores.setting.collapseUIDefault.fetch();
     final state = _cardHeightState(
       item,
@@ -459,50 +492,25 @@ extension _Grid on _ServerPageState {
       unfolded: ServerCardExpanded.reader,
       uptimer: ref.read(uptimerProvider),
     );
-    final pending = _pendingCardHeights[cardKey];
-    if (pending != null) {
-      if (pending.state == state && (pending.height - height).abs() <= 1.5) {
-        return;
-      }
-    } else if (_cardHeights[cardKey] case final cached?) {
-      if (cached.state == state && (cached.height - height).abs() <= 1.5) {
-        return;
-      }
-    }
-    _pendingCardHeights[cardKey] = (state: state, height: height);
-    _cardHeightCommitTimer?.cancel();
-    _cardHeightCommitTimer = Timer(
-      const Duration(milliseconds: 120),
-      _commitPendingCardHeights,
-    );
+    _heightCache.record(item.cardKey, state: state, height: height);
   }
 
   void _commitPendingCardHeights() {
-    _cardHeightCommitTimer = null;
-    if (!mounted || _pendingCardHeights.isEmpty) return;
     final folded = Stores.setting.collapseUIDefault.fetch();
     final unfolded = ServerCardExpanded.reader;
     final uptimer = ref.read(uptimerProvider);
     final itemsByKey = {for (final item in _lastFiltered) item.cardKey: item};
-    for (final entry in _pendingCardHeights.entries) {
-      final item = itemsByKey[entry.key];
-      if (item == null) continue;
-      final currentState = _cardHeightState(
+    _heightCache.commitPending(
+      itemsByKey,
+      (item) => _cardHeightState(
         item,
         folded: folded,
         unfolded: unfolded,
         uptimer: uptimer,
-      );
-      if (currentState == entry.value.state) {
-        _cardHeights[entry.key] = entry.value;
-      }
-    }
-    _pendingCardHeights.clear();
-    if (_cardHeights.length > _lastFiltered.length * 2 + 32) {
-      _cardHeights.removeWhere((k, _) => !itemsByKey.containsKey(k));
-    }
+      ),
+    );
     if (_heroId != null) return;
-    final viewport = _lastGridViewport;
+    final viewport = _heightCache.lastViewport;
     if (viewport == null || _lastFiltered.isEmpty) return;
     final tagOrder = ref.read(tagRegistryProvider(TagScope.server)).allNames;
     final groups = ServerListGrouping.of(_tag.value) == ServerListGrouping.tag
@@ -510,25 +518,19 @@ extension _Grid on _ServerPageState {
               .map((g) => g.items)
               .toList()
         : null;
-    final textScale = _textScale;
-    final next = ServerListDensity.auto.resolveItems(
+    final next = _resolveDensityFor(
+      ServerListDensity.auto,
       _lastFiltered,
       groups: groups,
-      textScale: textScale,
       viewport: viewport,
+      style: StatusLayoutPref.current,
+      textScale: _textScale,
       folded: folded,
-      uptimerHasBanner: uptimer.hasBanner,
-      heightOf: (item) => _cardHeightOf(
-        item,
-        folded: folded,
-        unfolded: unfolded,
-        textScale: textScale,
-        uptimer: uptimer,
-      ),
+      unfolded: unfolded,
+      uptimer: uptimer,
     );
-    final prevAuto = _autoDensity.value;
-    if (next != prevAuto) {
-      _autoDensity.value = next;
+    if (next != _heightCache.autoDensity.value) {
+      _heightCache.autoDensity.value = next;
       if (ServerDensityPref.of(_tag.value) == ServerListDensity.auto) {
         _sortVersion.notify();
       }
@@ -600,7 +602,7 @@ extension _Grid on _ServerPageState {
     return _ReportCardHeight(
       key: ValueKey(item.cardKey),
       enabled: density == ServerListDensity.cards && !manuallyUnfolded,
-      epoch: _cardHeightsEpoch,
+      epoch: _heightCache.epoch,
       onHeight: (h) => _recordCardHeight(item, h),
       child: child,
     );
@@ -1085,4 +1087,36 @@ final class _RenderReportCardHeight extends RenderProxyBox {
       _onHeight(h);
     }
   }
+}
+
+final class _GridSpec {
+  const _GridSpec({
+    required this.filtered,
+    required this.heroItem,
+    required this.stored,
+    required this.style,
+    required this.gridFocus,
+    required this.textScale,
+    required this.folded,
+    required this.groups,
+    required this.itemGroups,
+    required this.rowPositions,
+    required this.unfolded,
+    required this.uptimer,
+    required this.others,
+  });
+
+  final List<StatusCardItem> filtered;
+  final StatusCardItem? heroItem;
+  final ServerListDensity stored;
+  final StatusLayoutStyle style;
+  final ServerGridFocusKind gridFocus;
+  final double textScale;
+  final bool folded;
+  final List<TagGroup<StatusCardItem>>? groups;
+  final List<List<StatusCardItem>>? itemGroups;
+  final Map<String, RowCardPosition> rowPositions;
+  final bool Function(String id) unfolded;
+  final UptimerState uptimer;
+  final Map<(double, ServerListDensity, int), Map<String, Widget>> others;
 }

@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
-import 'package:server_box/data/model/file/backend/sftp_escalation.dart';
-import 'package:server_box/data/model/file/backend/sftp_timeout.dart';
-import 'package:server_box/data/model/file/backend/shell_file_ops.dart';
-import 'package:server_box/data/model/file/backend/transfer_timeout.dart';
+import 'package:server_box/data/file/backend/sftp_escalation.dart';
+import 'package:server_box/data/file/backend/sftp_timeout.dart';
+import 'package:server_box/data/file/backend/shell_file_ops.dart';
+import 'package:server_box/data/file/backend/transfer_timeout.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/src/rust/api/files.dart' as files;
 

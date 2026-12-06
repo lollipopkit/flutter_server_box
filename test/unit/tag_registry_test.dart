@@ -17,7 +17,7 @@ import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/provider/uptimer/client.dart';
 import 'package:server_box/data/provider/uptimer/uptimer.dart';
 import 'package:server_box/data/store/stores.dart';
-import 'package:server_box/view/page/server/card/density.dart';
+import 'package:server_box/view/widget/status/density.dart';
 
 import '../helpers/spi_fixture.dart';
 import '../helpers/test_db.dart';

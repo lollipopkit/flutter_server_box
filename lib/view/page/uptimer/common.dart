@@ -4,8 +4,8 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/uptimer/uptimer.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/res/chart_palette.dart';
-import 'package:server_box/view/page/server/card/shared_hero.dart';
-import 'package:server_box/view/page/server/card/status_shell.dart';
+import 'package:server_box/view/widget/status/shared_hero.dart';
+import 'package:server_box/view/widget/status/status_shell.dart';
 
 /// Outcome returned by [UptimerEditPage] so callers avoid refreshing a deleted
 /// monitor.

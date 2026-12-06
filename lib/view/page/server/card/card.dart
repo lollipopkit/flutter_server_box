@@ -12,18 +12,18 @@ import 'package:server_box/src/rust/api/bmc.dart';
 import 'package:server_box/view/page/server/card/arrival.dart';
 import 'package:server_box/view/page/server/card/chart_hero.dart';
 import 'package:server_box/view/page/server/card/compact.dart';
-import 'package:server_box/view/page/server/card/density.dart';
 import 'package:server_box/view/page/server/card/focus.dart';
 import 'package:server_box/view/page/server/card/fold.dart';
 import 'package:server_box/view/page/server/card/notices.dart';
 import 'package:server_box/view/page/server/card/shape_cross.dart';
-import 'package:server_box/view/page/server/card/sizes.dart';
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/card/title.dart';
 import 'package:server_box/view/page/server/chart.dart';
-import 'package:server_box/view/page/server/metric_row.dart';
 import 'package:server_box/view/page/server/state_ui.dart';
-import 'package:server_box/view/page/server/tab/element_flight.dart';
+import 'package:server_box/view/widget/status/density.dart';
+import 'package:server_box/view/widget/status/element_flight.dart';
+import 'package:server_box/view/widget/status/metric_row.dart';
+import 'package:server_box/view/widget/status/sizes.dart';
 
 /// Over how much of the same movement a line, tile, or Crisp card becomes the
 /// detail layout.

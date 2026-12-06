@@ -1,13 +1,60 @@
 import 'dart:async';
+import 'dart:isolate';
 
-import 'package:easy_isolate/easy_isolate.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/data/file/transfer.dart';
+import 'package:server_box/data/file/transfer_worker.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
-import 'package:server_box/data/model/file/transfer.dart';
-import 'package:server_box/data/model/file/transfer_worker.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/test_db.dart';
+
+void _silentReadyEntryPoint(SendPort mainSendPort) {
+  final port = ReceivePort();
+  mainSendPort.send(port.sendPort);
+  port.listen((dynamic _) {});
+}
+
+void _neverReadyEntryPoint(SendPort mainSendPort) {
+  // Keeps the isolate alive without sending its command port.
+  final port = ReceivePort();
+  port.listen((dynamic _) {});
+}
+
+void _throwingEntryPoint(SendPort mainSendPort) {
+  final port = ReceivePort();
+  mainSendPort.send(port.sendPort);
+  port.listen((dynamic _) {
+    throw StateError('boom in transfer worker');
+  });
+}
+
+void _prematureExitEntryPoint(SendPort mainSendPort) {
+  final port = ReceivePort();
+  mainSendPort.send(port.sendPort);
+  port.listen((dynamic _) {
+    port.close();
+  });
+}
+
+void _finishingEntryPoint(SendPort mainSendPort) {
+  final port = ReceivePort();
+  mainSendPort.send(port.sendPort);
+  port.listen((dynamic _) {
+    mainSendPort.send(FileTransferStage.preparing);
+    mainSendPort.send(const Duration(milliseconds: 5));
+    mainSendPort.send(FileTransferStage.finished);
+    port.close();
+  });
+}
+
+void _unknownEventEntryPoint(SendPort mainSendPort) {
+  final port = ReceivePort();
+  mainSendPort.send(port.sendPort);
+  port.listen((dynamic _) {
+    unawaited(isolateMessageHandler('not-a-transfer-event', mainSendPort));
+  });
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -21,68 +68,156 @@ void main() {
     await closeTestDb();
   });
 
+  FileTransfer sampleJob() => FileTransfer(
+    from: const LocalFileRef('/source'),
+    to: const LocalFileRef('/destination'),
+  );
+
   test(
-    'dispose during initialization prevents the transfer job from starting',
+    'dispose during spawn kills the isolate and prevents the job from starting',
     () async {
-      final driver = _GateWorker();
+      final spawnStarted = Completer<void>();
+      final spawnRelease = Completer<void>();
+      final events = <Object>[];
+
       final worker = FileTransferWorker(
-        onNotify: (_) {},
-        job: FileTransfer(
-          from: const LocalFileRef('/source'),
-          to: const LocalFileRef('/destination'),
-        ),
-        worker: driver,
+        onNotify: events.add,
+        job: sampleJob(),
+        entryPoint: _silentReadyEntryPoint,
+        spawn: (entryPoint, message, {onError, onExit}) async {
+          spawnStarted.complete();
+          await spawnRelease.future;
+          return Isolate.spawn(
+            entryPoint,
+            message,
+            onError: onError,
+            onExit: onExit,
+          );
+        },
       );
 
       final initializing = worker.init();
-      await driver.started.future;
+      await spawnStarted.future;
       worker.dispose();
-
-      expect(
-        driver.disposed,
-        isFalse,
-        reason: 'the dependency has not initialized its late fields yet',
-      );
-      driver.release.complete();
+      spawnRelease.complete();
       await initializing;
 
-      expect(driver.sent, isFalse);
-      expect(driver.disposed, isTrue);
+      expect(events, isEmpty);
     },
   );
-}
 
-final class _GateWorker extends Worker {
-  final started = Completer<void>();
-  final release = Completer<void>();
-  bool initialized = false;
-  bool disposed = false;
-  bool sent = false;
+  test(
+    'dispose while waiting for isolate readiness returns without hanging',
+    () async {
+      final spawned = Completer<void>();
+      final events = <Object>[];
 
-  @override
-  bool get isInitialized => initialized;
+      final worker = FileTransferWorker(
+        onNotify: events.add,
+        job: sampleJob(),
+        entryPoint: _neverReadyEntryPoint,
+        spawn: (entryPoint, message, {onError, onExit}) async {
+          final isolate = await Isolate.spawn(
+            entryPoint,
+            message,
+            onError: onError,
+            onExit: onExit,
+          );
+          spawned.complete();
+          return isolate;
+        },
+      );
 
-  @override
-  Future<void> init(
-    MainMessageHandler mainHandler,
-    IsolateMessageHandler isolateHandler, {
-    Object? initialMessage,
-    bool queueMode = false,
-    MessageHandler? errorHandler,
-    MessageHandler? exitHandler,
-  }) async {
-    started.complete();
-    await release.future;
-    initialized = true;
-  }
+      final initializing = worker.init();
+      await spawned.future;
+      worker.dispose();
+      await initializing;
 
-  @override
-  void dispose({bool immediate = false}) {
-    disposed = true;
-  }
+      expect(events, isEmpty);
+    },
+  );
 
-  @override
-  void sendMessage(Object? message) {
-    sent = true;
-  }
+  test('uncaught isolate error is forwarded to onNotify', () async {
+    final notified = Completer<Object>();
+    final worker = FileTransferWorker(
+      onNotify: (event) {
+        if (!notified.isCompleted) notified.complete(event);
+      },
+      job: sampleJob(),
+      entryPoint: _throwingEntryPoint,
+    );
+    addTearDown(worker.dispose);
+
+    await worker.init();
+    final event = await notified.future.timeout(const Duration(seconds: 5));
+
+    expect(event, isA<TransferWorkerException>());
+    expect(event.toString(), contains('boom in transfer worker'));
+  });
+
+  test('premature isolate exit is forwarded as an error to onNotify', () async {
+    final notified = Completer<Object>();
+    final worker = FileTransferWorker(
+      onNotify: (event) {
+        if (!notified.isCompleted) notified.complete(event);
+      },
+      job: sampleJob(),
+      entryPoint: _prematureExitEntryPoint,
+    );
+    addTearDown(worker.dispose);
+
+    await worker.init();
+    final event = await notified.future.timeout(const Duration(seconds: 5));
+
+    expect(event, isA<TransferWorkerExitedException>());
+  });
+
+  test(
+    'normal completion followed by isolate exit does not emit an exit error',
+    () async {
+      final finished = Completer<void>();
+      final events = <Object>[];
+      final worker = FileTransferWorker(
+        onNotify: (event) {
+          events.add(event);
+          if (event == FileTransferStage.finished && !finished.isCompleted) {
+            finished.complete();
+          }
+        },
+        job: sampleJob(),
+        entryPoint: _finishingEntryPoint,
+      );
+      addTearDown(worker.dispose);
+
+      await worker.init();
+      await finished.future.timeout(const Duration(seconds: 5));
+      // Allow onExit to arrive after the isolate closes its ReceivePort.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(events, contains(FileTransferStage.finished));
+      expect(events.whereType<TransferWorkerExitedException>(), isEmpty);
+      expect(events.whereType<TransferWorkerException>(), isEmpty);
+    },
+  );
+
+  test(
+    'unknown isolate event surfaces as TransferWorkerException via onError',
+    () async {
+      final notified = Completer<Object>();
+      final worker = FileTransferWorker(
+        onNotify: (event) {
+          if (!notified.isCompleted) notified.complete(event);
+        },
+        job: sampleJob(),
+        entryPoint: _unknownEventEntryPoint,
+      );
+      addTearDown(worker.dispose);
+
+      await worker.init();
+      final event = await notified.future.timeout(const Duration(seconds: 5));
+
+      expect(event, isA<TransferWorkerException>());
+      expect(event.toString(), contains('unknown event'));
+    },
+  );
 }

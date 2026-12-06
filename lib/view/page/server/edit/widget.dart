@@ -49,7 +49,7 @@ extension _Widgets on _ServerEditPageState {
   String _methodSummary(_Method method) {
     if (!_methodOn(method)) return '';
     return switch (method) {
-      _Method.monitorHttp => _monitorAddrCtrl.text.selfNotEmptyOrNull ?? '',
+      _Method.monitorHttp => _monitor.addrCtrl.text.selfNotEmptyOrNull ?? '',
       _Method.ssh => [
         if (_ipController.text.trim().isNotEmpty)
           '${_usernameController.text.selfNotEmptyOrNull ?? 'root'}'
@@ -618,7 +618,7 @@ extension _Widgets on _ServerEditPageState {
           ],
         ),
         _buildOptionalTile(
-          key: _pveKey,
+          key: _pve.key,
           icon: MingCute.server_line,
           title: 'PVE',
           summary: const Text('Proxmox VE'),
@@ -826,12 +826,12 @@ extension _Widgets on _ServerEditPageState {
           summary: ListenableBuilder(
             listenable: Listenable.merge([
               _altUrlController,
-              _monitorFallbackCtrl,
+              _monitor.fallbackCtrl,
             ]),
             builder: (_, _) => Text(
               [
                 if (ssh) _altUrlController.text.trim(),
-                if (monitor) _monitorFallbackCtrl.text.trim(),
+                if (monitor) _monitor.fallbackCtrl.text.trim(),
               ].where((e) => e.isNotEmpty).join(' · '),
             ),
           ),
@@ -847,7 +847,7 @@ extension _Widgets on _ServerEditPageState {
               ),
             if (monitor)
               Input(
-                controller: _monitorFallbackCtrl,
+                controller: _monitor.fallbackCtrl,
                 type: TextInputType.url,
                 icon: MingCute.web_line,
                 label: 'Monitor URL',
@@ -1068,7 +1068,7 @@ extension _Widgets on _ServerEditPageState {
       mainAxisSize: MainAxisSize.min,
       children: [
         Input(
-          controller: _pveAddrCtrl,
+          controller: _pve.addrCtrl,
           type: TextInputType.url,
           icon: MingCute.web_line,
           label: 'URL',
@@ -1076,7 +1076,7 @@ extension _Widgets on _ServerEditPageState {
           suggestion: false,
         ),
         _buildPveAuthMode(),
-        _pveUseToken.listenVal((useToken) {
+        _pve.useToken.listenVal((useToken) {
           if (useToken) return _buildPveToken();
           return _buildPvePassword();
         }),
@@ -1087,10 +1087,10 @@ extension _Widgets on _ServerEditPageState {
 
   Widget _buildPveAuthMode() {
     // A password login is the SSH user's; with no SSH host there is none, and
-    // saving refuses it (`_pveConfigToSave`).
+    // saving refuses it.
     return ListenableBuilder(
-      listenable: Listenable.merge([_pveUseToken, _ipController]),
-      builder: (_, _) => _buildPveAuthModeTile(_pveUseToken.value),
+      listenable: Listenable.merge([_pve.useToken, _ipController]),
+      builder: (_, _) => _buildPveAuthModeTile(_pve.useToken.value),
     );
   }
 
@@ -1116,13 +1116,13 @@ extension _Widgets on _ServerEditPageState {
           ContextMenuAction(
             text: token,
             checked: useToken,
-            onTap: () => _pveUseToken.value = true,
+            onTap: () => _pve.useToken.value = true,
           ),
           ContextMenuAction(
             text: pwd,
             checked: !useToken,
             enabled: _hasPveLoginUser,
-            onTap: () => _pveUseToken.value = false,
+            onTap: () => _pve.useToken.value = false,
           ),
         ],
         child: ContextMenuButton.value(Text(useToken ? token : pwd)),
@@ -1135,7 +1135,7 @@ extension _Widgets on _ServerEditPageState {
       mainAxisSize: MainAxisSize.min,
       children: [
         Input(
-          controller: _pveTokenIdCtrl,
+          controller: _pve.tokenIdCtrl,
           type: TextInputType.text,
           icon: MingCute.user_2_line,
           label: l10n.pveTokenId,
@@ -1143,13 +1143,13 @@ extension _Widgets on _ServerEditPageState {
           suggestion: false,
         ),
         Input(
-          controller: _pveTokenSecretCtrl,
+          controller: _pve.tokenSecretCtrl,
           type: TextInputType.visiblePassword,
           icon: MingCute.lock_line,
           label: l10n.pveTokenSecret,
           hint: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
           obscureText: true,
-          onReveal: _revealStored(_pveTokenSecretCtrl),
+          onReveal: _revealStored(_pve.tokenSecretCtrl),
           suggestion: false,
         ),
       ],
@@ -1169,13 +1169,13 @@ extension _Widgets on _ServerEditPageState {
             _useKeyAuth.value && _keyIds.value.any(liveIds.contains);
         if (!useKeyAuth) return UIs.placeholder;
         return Input(
-          controller: _pvePwdCtrl,
+          controller: _pve.pwdCtrl,
           type: TextInputType.visiblePassword,
           icon: MingCute.lock_line,
           label: l10n.pvePassword,
           hint: l10n.pvePasswordHint,
           obscureText: true,
-          onReveal: _revealStored(_pvePwdCtrl),
+          onReveal: _revealStored(_pve.pwdCtrl),
           suggestion: false,
         );
       },
@@ -1189,7 +1189,7 @@ extension _Widgets on _ServerEditPageState {
   /// through whichever transport the server uses — which this page cannot
   /// reach — so the confirmation is asked for there.
   Widget _buildPveCert() {
-    return _pveCert.listenVal((pinned) {
+    return _pve.cert.listenVal((pinned) {
       final has = pinned != null && pinned.isNotEmpty;
       return ListTile(
         leading: Icon(has ? Icons.verified_user : MingCute.certificate_line),
@@ -1271,16 +1271,16 @@ extension _Widgets on _ServerEditPageState {
   Widget _buildMonitorHttpFields() {
     const addr = 'https://127.0.0.1:3770';
     return ListenableBuilder(
-      listenable: Listenable.merge([_monitorAddrCtrl, _monitorFallbackCtrl]),
+      listenable: Listenable.merge([_monitor.addrCtrl, _monitor.fallbackCtrl]),
       builder: (_, _) {
         bool http(TextEditingController c) =>
             c.text.trim().toLowerCase().startsWith('http://');
-        final plain = http(_monitorAddrCtrl);
+        final plain = http(_monitor.addrCtrl);
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Input(
-              controller: _monitorAddrCtrl,
+              controller: _monitor.addrCtrl,
               type: TextInputType.url,
               icon: MingCute.web_line,
               label: 'URL',
@@ -1290,22 +1290,22 @@ extension _Widgets on _ServerEditPageState {
             // Prefixed to say which password this is: the agent's own login,
             // not a system account's on the far host.
             Input(
-              controller: _monitorPwdCtrl,
+              controller: _monitor.pwdCtrl,
               type: TextInputType.visiblePassword,
               icon: MingCute.lock_line,
               label: 'Monitor ${libL10n.pwd}',
               obscureText: true,
-              onReveal: _revealStored(_monitorPwdCtrl),
+              onReveal: _revealStored(_monitor.pwdCtrl),
               suggestion: false,
             ),
             // Wherever either address is TLS — the pin is the agent's, and
-            // `_monitorTlsAddr` is the one of the two that is `https://`.
+            // `_monitor.tlsAddr` is the one of the two that is `https://`.
             // Never with neither: there would be no certificate to review,
             // and the pin of an earlier address to delete.
-            if (_monitorTlsAddr != null) _buildMonitorCert(),
+            if (_monitor.tlsAddr != null) _buildMonitorCert(),
             // The fallback is the same agent, so permission for plaintext is
             // asked whichever of the two is `http://`.
-            if (plain || http(_monitorFallbackCtrl)) _buildPlainHttpCallout(),
+            if (plain || http(_monitor.fallbackCtrl)) _buildPlainHttpCallout(),
           ],
         );
       },
@@ -1393,11 +1393,11 @@ extension _Widgets on _ServerEditPageState {
                       ),
                     ),
                     const SizedBox(width: 13),
-                    _monitorAllowInsecure.listenVal(
+                    _monitor.allowInsecure.listenVal(
                       (v) => SwitchX(
                         value: v,
                         onChanged: (val) {
-                          _monitorAllowInsecure.value = val;
+                          _monitor.allowInsecure.value = val;
                         },
                       ),
                     ),
@@ -1518,7 +1518,7 @@ extension _Widgets on _ServerEditPageState {
       mainAxisSize: MainAxisSize.min,
       children: [
         Input(
-          controller: _bmcAddrCtrl,
+          controller: _bmc.addrCtrl,
           type: TextInputType.url,
           label: libL10n.addr,
           icon: MingCute.web_line,
@@ -1541,7 +1541,7 @@ extension _Widgets on _ServerEditPageState {
   /// The subtitle says how many servers point at the record, since editing it
   /// here changes what all of them use.
   Widget _buildBmcAccount() {
-    return _bmcCredId.listenVal((id) {
+    return _bmc.credId.listenVal((id) {
       // Watched rather than fetched: editing the account from the page this
       // tile opens has to be visible here when it returns.
       final creds = ref.watch(bmcCredentialProvider).creds;
@@ -1580,7 +1580,7 @@ extension _Widgets on _ServerEditPageState {
                   if (!mounted) return;
                   final live = ref.read(bmcCredentialProvider).creds;
                   if (!live.any((e) => e.id == cred.id)) {
-                    _bmcCredId.value = null;
+                    _bmc.credId.value = null;
                   }
                 },
               ),
@@ -1593,10 +1593,10 @@ extension _Widgets on _ServerEditPageState {
   /// reads the one it presents now; connecting asks too, so nothing has to be
   /// set here.
   Widget _buildMonitorCert() {
-    return _monitorCert.listenVal((stored) {
+    return _monitor.cert.listenVal((_) {
       // Rebuilt with the URL field (`_buildMonitorHttpFields`): a pin taken
       // at another address is not this one's.
-      final pinned = _monitorCertAddr?.trim() == _monitorTlsAddr ? stored : null;
+      final pinned = _monitor.pinnedCertForCurrentAddr;
       final has = pinned != null && pinned.isNotEmpty;
       return ListTile(
         leading: Icon(has ? Icons.verified_user : MingCute.certificate_line),
@@ -1611,7 +1611,7 @@ extension _Widgets on _ServerEditPageState {
             ? Btn.icon(
                 text: libL10n.delete,
                 icon: const Icon(Icons.delete_outline),
-                onTap: () => _monitorCert.value = null,
+                onTap: _monitor.clearCert,
               )
             : const Icon(Icons.keyboard_arrow_right),
         onTap: _onTapMonitorCert,
@@ -1627,12 +1627,9 @@ extension _Widgets on _ServerEditPageState {
   /// time answers by itself, with nothing to interrupt — see `cert_pin.dart`.
   Widget _buildBmcCert() {
     return ListenableBuilder(
-      listenable: Listenable.merge([_bmcCert, _bmcAddrCtrl]),
+      listenable: Listenable.merge([_bmc.cert, _bmc.addrCtrl]),
       builder: (_, _) {
-        final stored = _bmcCert.value;
-        final pinned = _bmcCertAddr?.trim() == _bmcAddrCtrl.text.trim()
-            ? stored
-            : null;
+        final pinned = _bmc.pinnedCertForCurrentAddr;
         final has = pinned?.isNotEmpty == true;
         return ListTile(
           leading: Icon(
@@ -1656,7 +1653,7 @@ extension _Widgets on _ServerEditPageState {
       mainAxisSize: MainAxisSize.min,
       children: [
         Input(
-          controller: _wolMacCtrl,
+          controller: _wol.macCtrl,
           type: TextInputType.text,
           label: 'MAC ${libL10n.addr}',
           icon: Icons.computer,
@@ -1664,7 +1661,7 @@ extension _Widgets on _ServerEditPageState {
           suggestion: false,
         ),
         Input(
-          controller: _wolIpCtrl,
+          controller: _wol.ipCtrl,
           type: TextInputType.text,
           label: 'IP ${libL10n.addr}',
           icon: ZondIcons.network,
@@ -1672,10 +1669,10 @@ extension _Widgets on _ServerEditPageState {
           suggestion: false,
         ),
         Input(
-          controller: _wolPwdCtrl,
+          controller: _wol.pwdCtrl,
           type: TextInputType.text,
           obscureText: true,
-          onReveal: _revealStored(_wolPwdCtrl),
+          onReveal: _revealStored(_wol.pwdCtrl),
           label: libL10n.pwd,
           icon: Icons.password,
           suggestion: false,

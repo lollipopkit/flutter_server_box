@@ -146,16 +146,21 @@ abstract final class SudoPassword {
     return value == null || value.isEmpty ? null : value;
   }
 
-  /// Saves [value] with [serverId]; empty removes it.
+  /// Saves [value] with [serverId]; empty removes it. Throws when the write
+  /// fails, so a surrounding transaction rolls back.
   static void save(String serverId, String value) {
     if (value.isEmpty) {
       unsave(serverId);
-    } else {
-      Stores.sudoPassword.set(serverId, value);
+    } else if (!Stores.sudoPassword.set(serverId, value)) {
+      throw StateError('failed to save the sudo password of $serverId');
     }
   }
 
-  static void unsave(String serverId) => Stores.sudoPassword.remove(serverId);
+  static void unsave(String serverId) {
+    if (!Stores.sudoPassword.remove(serverId)) {
+      throw StateError('failed to remove the sudo password of $serverId');
+    }
+  }
 
   /// Moves the ones builds before kept in the keychain into the store, and
   /// removes them there; once, or again at the next launch when the keychain

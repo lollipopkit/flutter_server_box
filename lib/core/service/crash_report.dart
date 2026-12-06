@@ -9,7 +9,7 @@ import 'package:server_box/core/service/diagnostics_upload.dart';
 import 'package:server_box/core/service/known_identifiers.dart';
 import 'package:server_box/core/service/native_exit.dart';
 import 'package:server_box/core/service/report_filter.dart';
-import 'package:server_box/data/model/file/backend/ssh.dart';
+import 'package:server_box/data/file/backend/ssh.dart';
 import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/data/store/stores.dart';
 

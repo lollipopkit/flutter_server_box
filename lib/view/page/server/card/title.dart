@@ -18,14 +18,14 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/bmc.dart';
 import 'package:server_box/view/page/server/card/arrival.dart';
 import 'package:server_box/view/page/server/card/name_hero.dart';
-import 'package:server_box/view/page/server/card/sizes.dart';
-import 'package:server_box/view/page/server/card/status_shell.dart';
 import 'package:server_box/view/page/server/card/style.dart';
-import 'package:server_box/view/page/server/metric_row.dart';
 import 'package:server_box/view/page/server/state_ui.dart';
 import 'package:server_box/view/page/server/trust_cert.dart';
 import 'package:server_box/view/widget/built_from.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
+import 'package:server_box/view/widget/status/metric_row.dart';
+import 'package:server_box/view/widget/status/sizes.dart';
+import 'package:server_box/view/widget/status/status_shell.dart';
 
 /// The card header row, collapsing smoothly as the card grows into the detail
 /// page (`openness: 0..1`).
@@ -351,27 +351,6 @@ class ServerCardConnAction extends ConsumerWidget {
           onTap: onTap,
           child: wrapped,
         ),
-      ),
-    );
-  }
-}
-
-/// The box that says whether this machine is one of the ones being acted
-/// on. Not built at all when nothing is.
-class ServerCardCheck extends StatelessWidget {
-  const ServerCardCheck({super.key, required this.selected});
-
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(right: 9),
-      child: Icon(
-        selected ? Icons.check_box : Icons.check_box_outline_blank,
-        size: 19,
-        color: selected ? scheme.primary : Colors.grey,
       ),
     );
   }

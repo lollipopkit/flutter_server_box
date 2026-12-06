@@ -6,7 +6,7 @@ import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/view/page/server/card/title.dart';
 import 'package:server_box/view/page/server/chart.dart';
-import 'package:server_box/view/page/server/metric_row.dart';
+import 'package:server_box/view/widget/status/metric_row.dart';
 
 /// The app's dark theme as last built, for burn-in protection to draw in
 /// whatever brightness the app is in.

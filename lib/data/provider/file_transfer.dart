@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-import 'package:server_box/data/model/file/transfer.dart';
-import 'package:server_box/data/model/file/transfer_status.dart';
+import 'package:server_box/data/file/transfer.dart';
+import 'package:server_box/data/file/transfer_status.dart';
 
 part 'file_transfer.freezed.dart';
 part 'file_transfer.g.dart';
@@ -65,11 +65,11 @@ class FileTransferNotifier extends _$FileTransferNotifier {
     _setTransfers(next);
   }
 
-  void refreshTransferSpeeds() {
-    final now = DateTime.now();
+  void refreshTransferSpeeds([DateTime? now]) {
+    final sampleTime = now ?? DateTime.now();
     var changed = false;
     for (final item in state.transfers) {
-      changed = item.refreshSpeed(now) || changed;
+      changed = item.refreshSpeed(sampleTime) || changed;
     }
     if (changed) _notifyUpdated();
   }

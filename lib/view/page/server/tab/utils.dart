@@ -389,23 +389,4 @@ extension _Utils on _ServerPageState {
     ServerCardExpanded.toggle(id);
     setState(() {});
   }
-
-  void _updateOffset() {
-    if (!Stores.setting.fullScreenJitter.fetch()) return;
-    final r = math.Random();
-    double next() => (r.nextDouble() * 2 - 1) * _kBurnInShift;
-    _offsetNotifier.value = Offset(next(), next());
-  }
-
-  void _startAvoidJitterTimer() {
-    if (!Stores.setting.fullScreenJitter.fetch()) return;
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) {
-        _updateOffset();
-      } else {
-        _timer?.cancel();
-      }
-    });
-  }
 }

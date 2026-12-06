@@ -1,36 +1,22 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/inset.dart';
-import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/app/server_detail_card.dart';
 import 'package:server_box/data/store/stores.dart';
 
 /// Which cards the server detail page draws.
 ///
-/// There is no order any more. The page is the metrics — one chart and a row
-/// each — and what is left are the cards for what cannot be a row: a table, or
-/// a reading with no line over time. Their order is the order they are
-/// declared in, and dragging them around was arranging a list whose length is
-/// decided by what the machine reports.
-class ServerDetailOrderPage extends StatefulWidget {
-  /// Whether it is being shown inside the settings pane rather than pushed.
-  ///
-  /// The pane already names what it is showing, in the one bar the page has;
-  /// a second one under it would say it twice.
-  final bool embedded;
-
-  const ServerDetailOrderPage({super.key, this.embedded = false});
+/// The page is the metrics — one chart and a row each — and what is left are
+/// the cards for what cannot be a row: a table, or a reading with no line over
+/// time. Their order is the order they are declared in.
+class ServerDetailCardsPage extends StatefulWidget {
+  const ServerDetailCardsPage({super.key});
 
   @override
-  State<ServerDetailOrderPage> createState() => _ServerDetailOrderPageState();
-
-  static const route = AppRouteNoArg(
-    page: ServerDetailOrderPage.new,
-    path: '/settings/order/server_detail',
-  );
+  State<ServerDetailCardsPage> createState() => _ServerDetailCardsPageState();
 }
 
-class _ServerDetailOrderPageState extends State<ServerDetailOrderPage> {
+class _ServerDetailCardsPageState extends State<ServerDetailCardsPage> {
   final disabledProp = Stores.setting.detailCardDisabled;
 
   late Set<String> _disabled;
@@ -64,17 +50,12 @@ class _ServerDetailOrderPageState extends State<ServerDetailOrderPage> {
   Widget build(BuildContext context) {
     // Not the bottom: the list takes that as padding of its own, so it can
     // be scrolled through rather than cutting the page short of it.
-    final body = SafeArea(bottom: false, child: _buildBody(context));
-    if (widget.embedded) return body;
-    return Scaffold(
-      appBar: CustomAppBar(title: Text(l10n.serverDetailCards)),
-      body: body,
-    );
+    return SafeArea(bottom: false, child: _buildBody(context));
   }
 
   Widget _buildBody(BuildContext context) {
     return ListView(
-      key: const PageStorageKey('srv_detail_seq'),
+      key: const PageStorageKey('srv_detail_cards'),
       padding: context.padBottom(const EdgeInsets.all(7)),
       children: [
         for (final card in _cards) _buildListItem(card),

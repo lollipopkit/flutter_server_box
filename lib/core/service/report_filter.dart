@@ -16,8 +16,8 @@ import 'package:fl_lib/fl_lib.dart'
         SyncRefused;
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show McpTools;
 import 'package:icloud_storage_plus/models/exceptions.dart';
+import 'package:server_box/data/file/backend/ssh.dart' show SftpUnavailable;
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/file/backend/ssh.dart' show SftpUnavailable;
 import 'package:webdav_client_plus/webdav_client_plus.dart' show WebdavException;
 
 /// Whether an error is a defect in this app, or the network's or the user's

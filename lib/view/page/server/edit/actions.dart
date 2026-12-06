@@ -140,7 +140,7 @@ extension _Actions on _ServerEditPageState {
   /// in one of them.
   Future<void> _onTapBmcAccount() async {
     final creds = ref.read(bmcCredentialProvider).creds;
-    final current = _bmcCredId.value;
+    final current = _bmc.credId.value;
     // `showPickSheet` rather than `showPickSingleSheet`, which answers null
     // for a dialog that was dismissed *and* for one whose selection was
     // cleared. Those have to be told apart here, or dismissing would silently
@@ -167,7 +167,7 @@ extension _Actions on _ServerEditPageState {
 
     final choice = picked.firstOrNull;
     if (choice != _kNewEntity) {
-      _bmcCredId.value = choice;
+      _bmc.credId.value = choice;
       return;
     }
     final created = await BmcCredentialEditPage.route.go(context);
@@ -175,7 +175,7 @@ extension _Actions on _ServerEditPageState {
     // rather than assumed: the picker must not point at a record that does not
     // exist, which the foreign key would refuse at save time anyway.
     if (!mounted) return;
-    if (created is BmcCredential) _bmcCredId.value = created.id;
+    if (created is BmcCredential) _bmc.credId.value = created.id;
   }
 
   Future<void> _onAddSshProxy() async {
@@ -212,7 +212,7 @@ extension _Actions on _ServerEditPageState {
   /// Fetches the certificate the BMC presents, shows it, and pins it if the
   /// user agrees.
   Future<void> _onTapBmcCert() async {
-    final addr = _bmcAddrCtrl.text.trim();
+    final addr = _bmc.addrCtrl.text.trim();
     final cfg = BmcCfg(addr: addr);
     final uri = cfg.uri;
     final port = cfg.port;
@@ -220,28 +220,32 @@ extension _Actions on _ServerEditPageState {
       Toast.error(libL10n.fail, body: l10n.bmcAddrInvalid);
       return;
     }
-    final pinned = _bmcCertAddr?.trim() == addr ? _bmcCert.value : null;
-    final pin = await _reviewCert(uri.host, port, pinned: pinned);
+    final pin = await _reviewCert(
+      uri.host,
+      port,
+      pinned: _bmc.pinnedCertForCurrentAddr,
+    );
     if (pin != null) {
-      _bmcCertAddr = addr;
-      _bmcCert.value = pin;
+      _bmc.setPinnedCert(addr: addr, pin: pin);
     }
   }
 
   /// The same for the agent at the monitor URL; the pin is kept for that
-  /// address only ([_monitorCertAddr]).
+  /// address only.
   Future<void> _onTapMonitorCert() async {
-    final addr = _monitorTlsAddr ?? _monitorAddrCtrl.text.trim();
+    final addr = _monitor.tlsAddr ?? _monitor.addrCtrl.text.trim();
     final uri = Uri.tryParse(addr);
     if (uri == null || uri.host.isEmpty || !uri.isScheme('https')) {
       Toast.error(libL10n.fail, body: l10n.monitorHttpsRequired);
       return;
     }
-    final pinned = _monitorCertAddr?.trim() == addr ? _monitorCert.value : null;
-    final pin = await _reviewCert(uri.host, uri.port, pinned: pinned);
+    final pin = await _reviewCert(
+      uri.host,
+      uri.port,
+      pinned: _monitor.pinnedCertForCurrentAddr,
+    );
     if (pin == null) return;
-    _monitorCertAddr = addr;
-    _monitorCert.value = pin;
+    _monitor.setPinnedCert(addr: addr, pin: pin);
   }
 
   /// Reads the certificate [host]:[port] presents, shows it, and answers its
@@ -278,92 +282,9 @@ extension _Actions on _ServerEditPageState {
     return info.fingerprint;
   }
 
-  /// What [_pveConfigToSave] answers when the form cannot be saved; it has
-  /// already said why.
-  static const _pveInvalid = PveConfig(addr: '');
-
-  /// The PVE configuration the form describes: null for none, [_pveInvalid]
-  /// when it is incomplete. [sshKeyId] is the key the SSH login is saved
-  /// with, which decides whether the PVE password is kept at all.
-  PveConfig? _pveConfigToSave({required String? sshKeyId}) {
-    final addr = _pveAddrCtrl.text.trim();
-    final useToken = _pveUseToken.value;
-    final tokenId = _pveTokenIdCtrl.text.trim().selfNotEmptyOrNull;
-    final tokenSecret = _pveTokenSecretCtrl.text.trim().selfNotEmptyOrNull;
-    if (addr.isEmpty) return null;
-    // A password login is the SSH user's (`PveBackend`), and a server with no
-    // SSH host saves no SSH user: refused here rather than saved to fail on
-    // every connection.
-    if (!useToken && !_hasPveLoginUser) {
-      Toast.show('${libL10n.empty} ${libL10n.user}: ${l10n.pveAuthToken}');
-      return _pveInvalid;
-    }
-    if (useToken) {
-      if (tokenId == null || !PveConfig.tokenIdPattern.hasMatch(tokenId)) {
-        Toast.show(l10n.pveTokenIdInvalid);
-        return _pveInvalid;
-      }
-      if (tokenSecret == null) {
-        Toast.show('${libL10n.empty} ${l10n.pveTokenSecret}');
-        return _pveInvalid;
-      }
-    }
-    // The pin is the stored one, read now rather than when the page opened:
-    // this page never sets it, and the Virtualization tab may have confirmed
-    // a certificate while it was open. Saving the copy read at open time
-    // wrote that confirmation away. Three things drop it: Forget, another
-    // address, and another far end ([_pveKeepsPin], once the server is
-    // built) — a pin names a certificate seen at one address, and keeping it
-    // for another would turn that server's first connection into a
-    // "certificate changed" error instead of the confirmation it should be.
-    final stored = Stores.pve.fetch(spi?.id);
-    final cert = stored != null && stored.addr.trim() == addr && !_pveCertForgot
-        ? stored.certSha256
-        : null;
-    // Only the chosen method's credentials, so the row never holds a token
-    // and a password that disagree about how to log in. The password only
-    // where its field is shown — SSH with a key — since only there is it what
-    // a login sends (`PveConfig.loginPassword`); a hidden field's text saved
-    // anyway would be a second password nothing uses.
-    final ownsPwd = !useToken && PveConfig.ownsPassword(sshKeyId: sshKeyId);
-    return PveConfig(
-      addr: addr,
-      auth: useToken ? PveAuth.token : PveAuth.password,
-      pwd: ownsPwd ? _pvePwdCtrl.text.selfNotEmptyOrNull : null,
-      tokenId: useToken ? tokenId : null,
-      tokenSecret: useToken ? tokenSecret : null,
-      certSha256: cert,
-    );
-  }
-
   /// Whether saving leaves an SSH user for a PVE password login: the SSH
   /// credential is written exactly when there is a host (see `_onSave`).
   bool get _hasPveLoginUser => _ipController.text.trim().isNotEmpty;
-
-  /// Whether [cfg]'s pin still names the certificate it was confirmed for
-  /// once the server is saved as [next]: the API's host resolves on the far
-  /// end of the transport, so `https://127.0.0.1:8006` on another SSH host,
-  /// behind another jump or through another agent is another machine.
-  PveConfig? _pveKeepsPin(PveConfig? cfg, Spi next) {
-    if (cfg == null || cfg.certSha256 == null) return cfg;
-    final old = spi;
-    if (old != null && _pveFarEnd(old) == _pveFarEnd(next)) return cfg;
-    return cfg.copyWith(certSha256: null);
-  }
-
-  /// What decides where a PVE address resolves — see `ServerTcpDialer`.
-  static String _pveFarEnd(Spi s) {
-    final ssh = s.sshOn;
-    return [
-      s.local,
-      ssh?.ip.trim(),
-      ssh?.port,
-      ssh?.resolvedJumpIds.join(','),
-      ssh?.proxyId?.trim(),
-      ssh?.proxyCommand?.trim(),
-      s.monitorOn?.addr.trim(),
-    ].join('\u0000');
-  }
 
   Future<void> _onTapForgetPveCert() async {
     // The dialog answers; this page clears the field it holds — see the
@@ -374,8 +295,7 @@ extension _Actions on _ServerEditPageState {
       actions: Btnx.cancelRedOk,
     );
     if (ok != true || !mounted) return;
-    _pveCert.value = null;
-    _pveCertForgot = true;
+    _pve.forgetCert();
   }
 
   Future<void> _onTapSudoPassword() async {
@@ -432,24 +352,6 @@ extension _Actions on _ServerEditPageState {
     // root navigator — so in a pane those are two navigators and `pop` closed
     // the edit page while leaving the dialog on screen.
     context.popSheet();
-  }
-
-  bool _persistPendingSudoPassword() {
-    if (!_sudoPasswordDirty) return true;
-    // The one saved here is the one meant from now on, not one typed earlier
-    // this session (`SudoPassword.known` tries that first).
-    SudoPassword.forget(_serverId);
-    try {
-      final pending = _pendingSudoPassword;
-      SudoPassword.save(_serverId, pending ?? '');
-      _refreshStoredSudoPasswordState();
-      _sudoPasswordDirty = false;
-      return true;
-    } catch (e, s) {
-      Loggers.app.warning('Failed to persist sudo password override', e, s);
-      Toast.error(libL10n.saveFailed);
-      return false;
-    }
   }
 
   void _setCmdTypeDisabled(
@@ -655,34 +557,64 @@ extension _Actions on _ServerEditPageState {
       Toast.show('${libL10n.invalid}: ${libL10n.location}');
       return null;
     }
-    final pve = _pveConfigToSave(sshKeyId: selectedKeys.firstOrNull?.id);
-    if (identical(pve, _pveInvalid)) return null;
-
-    // Only the address is required, and only when the switch is on: there is
-    // nothing to dial without it.
-    if (useMonitorHttp && _monitorAddrCtrl.text.selfNotEmptyOrNull == null) {
-      Toast.show('${libL10n.invalid}: Monitor URL');
-      return null;
-    }
-
-    final wol = _wolToSave();
-    if (wol != null) {
-      final wolValidation = wol.validate();
-      if (!wolValidation.$2) {
-        Toast.error(libL10n.fail, body: wolValidation.$1?.toString());
+    final pve = switch (_pve.validate(
+      hasSshUser: _hasPveLoginUser,
+      sshKeyId: selectedKeys.firstOrNull?.id,
+      stored: Stores.pve.fetch(spi?.id),
+    )) {
+      SectionValid(:final value) => value,
+      SectionInvalid(:final error) => () {
+        Toast.show(switch (error) {
+          PveValidationError.missingSshUser =>
+            '${libL10n.empty} ${libL10n.user}: ${l10n.pveAuthToken}',
+          PveValidationError.invalidTokenId => l10n.pveTokenIdInvalid,
+          PveValidationError.missingTokenSecret =>
+            '${libL10n.empty} ${l10n.pveTokenSecret}',
+        });
         return null;
-      }
+      }(),
+    };
+    if (pve == null && _pve.addrCtrl.text.trim().isNotEmpty) return null;
+
+    final monitorHttp = switch (_monitor.validate(
+      enabled: useMonitorHttp,
+      previous: spi?.monitorHttp,
+    )) {
+      SectionValid(:final value) => value,
+      SectionInvalid(:final error) => () {
+        switch (error) {
+          case MonitorValidationError.missingAddr:
+            Toast.show('${libL10n.invalid}: Monitor URL');
+        }
+        return null;
+      }(),
+    };
+    if (useMonitorHttp && monitorHttp == null) return null;
+
+    final wolResult = _wol.validate();
+    final WakeOnLanCfg? wol;
+    switch (wolResult) {
+      case SectionValid(:final value):
+        wol = value;
+      case SectionInvalid(:final error):
+        Toast.error(libL10n.fail, body: error?.toString());
+        return null;
     }
 
-    final bmc = _bmcToSave();
-    if (bmc != null && !bmc.isComplete) {
-      // Which half is missing, since `isComplete` is both and reporting either
-      // as a bad address sent the user back to retype one that was fine.
-      Toast.error(
-        libL10n.fail,
-        body: bmc.uri == null ? l10n.bmcAddrInvalid : l10n.bmcAccountUnset,
-      );
-      return null;
+    final bmcResult = _bmc.validate();
+    final BmcCfg? bmc;
+    switch (bmcResult) {
+      case SectionValid(:final value):
+        bmc = value;
+      case SectionInvalid(:final error):
+        Toast.error(
+          libL10n.fail,
+          body: switch (error) {
+            BmcValidationError.invalidAddr => l10n.bmcAddrInvalid,
+            BmcValidationError.missingAccount => l10n.bmcAccountUnset,
+          },
+        );
+        return null;
     }
 
     final moshBlockedByProxy = _isMoshBlockedByRoute();
@@ -703,6 +635,7 @@ extension _Actions on _ServerEditPageState {
       useMonitorHttp: useMonitorHttp,
       selectedKeyIds: [for (final k in selectedKeys) k.id],
       geo: geo,
+      monitorHttp: monitorHttp,
       pve: pve,
       wol: wol,
       bmc: bmc,
@@ -716,37 +649,20 @@ extension _Actions on _ServerEditPageState {
     _SshRouteMode.command => _proxyCommandCtrl.text.trim().isNotEmpty,
   };
 
-  WakeOnLanCfg? _wolToSave() {
-    final wolEmpty =
-        _wolMacCtrl.text.isEmpty &&
-        _wolIpCtrl.text.isEmpty &&
-        _wolPwdCtrl.text.isEmpty;
-    return wolEmpty
-        ? null
-        : WakeOnLanCfg(
-            mac: _wolMacCtrl.text,
-            ip: _wolIpCtrl.text,
-            pwd: _wolPwdCtrl.text.selfNotEmptyOrNull,
-          );
-  }
-
-  BmcCfg? _bmcToSave() {
-    // An address alone is not enough to reach a BMC, and a half-filled one
-    // would poll forever against nothing — so it is all or nothing
-    final bmcAddr = _bmcAddrCtrl.text.trim();
-    return bmcAddr.isEmpty
-        ? null
-        : BmcCfg(
-            addr: bmcAddr,
-            credId: _bmcCredId.value,
-            certSha256: _bmcCertAddr?.trim() == bmcAddr ? _bmcCert.value : null,
-          );
-  }
-
   /// The server the form describes, defaults applied once. Pure: nothing on
   /// the form is written.
   Spi _buildSpi(_SaveForm form) {
-    final (:local, :selectedKeyIds, :geo, :wol, bmc: _, useSsh: _, useMonitorHttp: _, pve: _) = form;
+    final (
+      :local,
+      :selectedKeyIds,
+      :geo,
+      :monitorHttp,
+      :wol,
+      bmc: _,
+      useSsh: _,
+      useMonitorHttp: _,
+      pve: _,
+    ) = form;
     final proxyCommandText = _proxyCommandCtrl.text.trim();
     final custom = ServerCustom(
       preferTempDev: _preferTempDevCtrl.text.selfNotEmptyOrNull,
@@ -757,30 +673,6 @@ extension _Actions on _ServerEditPageState {
       geo: geo,
       diskCountsNetwork: _diskCountsNetwork.value,
     );
-
-    // Built from the fields whatever the switch says, and the switch travels
-    // beside it as `monitorEnabled`. Off keeps the configuration — that is the
-    // whole of what "off" means here — so turning a method back on is not a
-    // retyping exercise. Only the address is required, and only when the
-    // switch is on: there is nothing to dial without it.
-    final monitorAddr = _monitorAddrCtrl.text.selfNotEmptyOrNull;
-    final monitorHttp = monitorAddr == null
-        ? null
-        : MonitorHttpCredential(
-            addr: monitorAddr,
-            fallbackAddr: _monitorFallbackCtrl.text.selfNotEmptyOrNull,
-            pwd: _monitorPwdCtrl.text.selfNotEmptyOrNull,
-            // Not edited here: kept for the same agent only.
-            // TODO: remove with `MonitorHttpCredential.legacyUser`.
-            legacyUser: spi?.monitorHttp?.addr == monitorAddr
-                ? spi?.monitorHttp?.legacyUser
-                : null,
-            // A pin names the certificate seen at one address: kept for that
-            // address only, so another agent's first connection asks rather
-            // than reporting a changed certificate.
-            certSha256: _monitorCertAddr?.trim() == _monitorTlsAddr ? _monitorCert.value : null,
-            allowInsecure: _monitorAllowInsecure.value,
-          );
 
     // Same rule as the agent above: kept when switched off, and absent only
     // when there is no host to keep.
@@ -882,30 +774,28 @@ extension _Actions on _ServerEditPageState {
     );
   }
 
-  /// Writes [spi], its sudo password, and its PVE/BMC configs.
+  /// Writes [spi], its sudo password, and its PVE/BMC configs atomically.
   /// False when it did not save, having said why.
   Future<bool> _persist(Spi spi, PveConfig? pve, BmcCfg? bmc) async {
+    // What this save writes: a password set while it runs is still pending.
+    final sudoPassword = _pendingSudoPassword;
+    final updateSudoPassword = _sudoPasswordDirty;
     try {
-      if (this.spi == null) {
-        final existsIds = Stores.server.keys();
-        if (existsIds.contains(spi.id)) {
-          Toast.show('${l10n.sameIdServerExist}: ${spi.id}');
-          return false;
-        }
-        if (!_persistPendingSudoPassword()) return false;
-        await ref.read(serversProvider.notifier).addServer(spi);
-      } else {
-        if (!_persistPendingSudoPassword()) return false;
-        await ref.read(serversProvider.notifier).updateServer(this.spi!, spi);
+      await ref.read(serversProvider.notifier).save(
+        this.spi,
+        spi,
+        pve: PveSectionState.keepPinFor(pve, oldSpi: this.spi, nextSpi: spi),
+        bmc: bmc,
+        sudoPassword: sudoPassword,
+        updateSudoPassword: updateSudoPassword,
+      );
+      if (updateSudoPassword && _pendingSudoPassword == sudoPassword) {
+        _sudoPasswordDirty = false;
+        _refreshStoredSudoPasswordState();
       }
-      // A child of the server row, so only once that row exists.
-      Stores.pve.put(spi.id, _pveKeepsPin(pve, spi));
-      _persistLinkedBmc(spi, bmc);
-      if (spi.tags case final savedTags? when savedTags.isNotEmpty) {
-        ref
-            .read(tagRegistryProvider(TagScope.server).notifier)
-            .ensureRegistered(savedTags);
-      }
+    } on DuplicateServerIdException catch (e) {
+      if (mounted) Toast.show('${l10n.sameIdServerExist}: ${e.id}');
+      return false;
     } on DuplicateNameException catch (e) {
       if (mounted) Toast.error(l10n.nameAlreadyExistsFmt(e.name));
       return false;
@@ -914,34 +804,6 @@ extension _Actions on _ServerEditPageState {
       return false;
     }
     return true;
-
-  }
-
-  void _persistLinkedBmc(Spi spi, BmcCfg? bmc) {
-    final existing = Stores.bmcTarget.forServer(spi.id);
-    if (bmc == null) {
-      if (existing != null) Stores.bmcTarget.deleteById(existing.id);
-    } else {
-      final next = BmcTarget(
-        id: existing?.id ?? ShortId.generate(),
-        name: existing?.name.isNotEmpty == true ? existing!.name : spi.name,
-        addr: bmc.addr,
-        credId: bmc.credId,
-        certSha256: bmc.certSha256,
-        serverId: spi.id,
-        // Keep existing BMC tags intact when editing the host; only seed
-        // from the host's tags when creating a new linked target.
-        tags: existing != null ? existing.tags : spi.tags,
-      );
-      if (existing != null) {
-        Stores.bmcTarget.update(existing, next);
-      } else {
-        Stores.bmcTarget.put(next);
-      }
-    }
-    if (mounted) {
-      ref.read(bmcTargetsProvider.notifier).reload();
-    }
   }
 
   /// Closes the funnel `edit opened` began, and is the one place that knows
@@ -950,7 +812,17 @@ extension _Actions on _ServerEditPageState {
   /// what makes "which combinations are actually used" answerable without
   /// any of them being about a particular server.
   void _reportSaved(_SaveForm form) {
-    final (:useSsh, :useMonitorHttp, :local, :selectedKeyIds, :geo, pve: _, wol: _, bmc: _) = form;
+    final (
+      :useSsh,
+      :useMonitorHttp,
+      :local,
+      :selectedKeyIds,
+      :geo,
+      monitorHttp: _,
+      pve: _,
+      wol: _,
+      bmc: _,
+    ) = form;
     String auth() {
       if (selectedKeyIds.isNotEmpty || _keyPath.value != null) return 'key';
       if (_passwordController.text.isNotEmpty) return 'password';
@@ -994,6 +866,7 @@ typedef _SaveForm = ({
   bool useMonitorHttp,
   List<String> selectedKeyIds,
   GeoCoord? geo,
+  MonitorHttpCredential? monitorHttp,
   PveConfig? pve,
   WakeOnLanCfg? wol,
   BmcCfg? bmc,
@@ -1075,11 +948,9 @@ extension _Utils on _ServerEditPageState {
       case ServerEditSection.pve:
         // The API as the server itself sees it, which every transport can
         // reach (`ServerTcpDialer`).
-        if (_pveAddrCtrl.text.trim().isEmpty) {
-          _pveAddrCtrl.text = PveConfig.localAddr;
-        }
+        _pve.ensureLocalAddr();
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          final ctx = _pveKey.currentContext;
+          final ctx = _pve.key.currentContext;
           final object = ctx?.findRenderObject();
           if (ctx == null || !ctx.mounted || object == null) return;
           // The page's own list only. `Scrollable.ensureVisible` walks every
@@ -1162,15 +1033,7 @@ extension _Utils on _ServerEditPageState {
       _geoCtrl.text = custom.geo?.text ?? '';
     }
 
-    final pve = Stores.pve.fetch(spi.id);
-    if (pve != null) {
-      _pveAddrCtrl.text = pve.addr;
-      _pveUseToken.value = pve.auth == PveAuth.token;
-      _pvePwdCtrl.text = pve.pwd ?? '';
-      _pveTokenIdCtrl.text = pve.tokenId ?? '';
-      _pveTokenSecretCtrl.text = pve.tokenSecret ?? '';
-      _pveCert.value = pve.certSha256;
-    }
+    _pve.init(Stores.pve.fetch(spi.id));
 
     final monitorHttp = spi.monitorHttp;
     // The switch, which is configuration *and* the switch: a method with
@@ -1186,37 +1049,17 @@ extension _Utils on _ServerEditPageState {
     _useSsh.value = dialled.sshOn != null;
     _useMonitorHttp.value = dialled.monitorOn != null;
     _preferMonitorHttp.value = dialled.transport == ServerTransport.monitorHttp;
-    if (monitorHttp != null) {
-      _monitorAddrCtrl.text = monitorHttp.addr;
-      _monitorFallbackCtrl.text = monitorHttp.fallbackAddr ?? '';
-      _monitorPwdCtrl.text = monitorHttp.pwd ?? '';
-      _monitorCert.value = monitorHttp.certSha256;
-      _monitorCertAddr = monitorHttp.tlsAddr;
-      _monitorAllowInsecure.value = monitorHttp.allowInsecure;
-    }
+    _monitor.init(monitorHttp);
 
-    final bmc = ref.read(bmcTargetsProvider).forServer(spi.id);
-    if (bmc != null) {
-      _bmcAddrCtrl.text = bmc.addr;
-      _bmcCredId.value = bmc.credId;
-      _bmcCert.value = bmc.certSha256;
-      _bmcCertAddr = bmc.certSha256 != null ? bmc.addr.trim() : null;
-    }
-
-    final wol = spi.wolCfg;
-    if (wol != null) {
-      _wolMacCtrl.text = wol.mac;
-      _wolIpCtrl.text = wol.ip;
-      _wolPwdCtrl.text = wol.pwd ?? '';
-    }
+    _bmc.init(ref.read(bmcTargetsProvider).forServer(spi.id));
+    _wol.init(spi.wolCfg);
 
     _storedSecrets.addAll(
       [
         _passwordController,
-        _pvePwdCtrl,
-        _pveTokenSecretCtrl,
-        _monitorPwdCtrl,
-        _wolPwdCtrl,
+        ..._pve.secretControllers,
+        ..._monitor.secretControllers,
+        ..._wol.secretControllers,
       ].where((c) => c.text.isNotEmpty),
     );
 

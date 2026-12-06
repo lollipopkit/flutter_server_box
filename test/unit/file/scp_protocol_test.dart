@@ -4,8 +4,8 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:server_box/data/model/file/backend/scp.dart';
-import 'package:server_box/data/model/file/backend/scp_protocol.dart';
+import 'package:server_box/data/file/backend/scp.dart';
+import 'package:server_box/data/file/backend/scp_protocol.dart';
 
 /// A scripted `scp`, so the protocol can be exercised without a server.
 ///

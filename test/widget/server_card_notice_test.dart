@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/view/page/server/card/notices.dart';
-import 'package:server_box/view/page/server/metric_row.dart';
+import 'package:server_box/view/widget/status/metric_row.dart';
 
 const _side = BorderSide(color: Color(0xFFFF0000), width: 2);
 
