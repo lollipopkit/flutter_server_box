@@ -14,7 +14,7 @@ import 'package:server_box/data/terminal/ssh_terminal_environment.dart';
 /// be one.
 ///
 /// The same shape the file tab uses for the same reason
-/// (`view/page/storage/tab.dart`): two ways to reach something, and no other
+/// (`view/page/file/tab.dart`): two ways to reach something, and no other
 /// difference the page cares about. [ConsoleSource] is the third: a guest's
 /// console, which has a server behind it but none of a server's extras.
 sealed class TerminalSource {

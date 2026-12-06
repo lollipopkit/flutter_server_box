@@ -44,10 +44,7 @@ void main() {
     Stores.setting.serverStatusUpdateInterval.put(0);
   });
 
-  tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   void addServer({List<String>? tags}) {
     Stores.server.put(

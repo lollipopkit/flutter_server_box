@@ -27,7 +27,7 @@ final class LocalFilePageArgs {
   });
 }
 
-final class SftpPageArgs {
+final class ServerFilePageArgs {
   final Spi spi;
 
   /// Returning a directory rather than browsing one, for "upload to where?".
@@ -49,7 +49,7 @@ final class SftpPageArgs {
   /// the home directory.
   final void Function(String path)? onPathChanged;
 
-  const SftpPageArgs({
+  const ServerFilePageArgs({
     required this.spi,
     this.isSelect = false,
     this.initPath,

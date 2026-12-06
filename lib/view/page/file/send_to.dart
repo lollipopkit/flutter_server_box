@@ -8,9 +8,9 @@ import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/provider/server/single.dart';
+import 'package:server_box/view/page/file/args.dart';
+import 'package:server_box/view/page/file/transfer_announce.dart';
 import 'package:server_box/view/page/routes.dart';
-import 'package:server_box/view/page/storage/args.dart';
-import 'package:server_box/view/page/storage/transfer_announce.dart';
 import 'package:server_box/view/widget/server_picker.dart';
 
 /// Ask where [source] should go, and queue the transfer.
@@ -197,7 +197,7 @@ Future<String?> _pickDir(BuildContext context, _Place place) => switch (place) {
   // agent's file API is still a place a file can be sent to.
   _Server(:final spi) => AppRoutes.openServerFiles(
     context,
-    SftpPageArgs(spi: spi, isSelect: true),
+    ServerFilePageArgs(spi: spi, isSelect: true),
   ),
 };
 

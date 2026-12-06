@@ -56,7 +56,9 @@ void main() {
   });
 
   setUp(() async {
+    final prevHttp = HttpOverrides.current;
     HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = prevHttp);
     hangProbe = null;
     SharedPreferences.setMockInitialValues({});
     await PrefStore.shared.init();

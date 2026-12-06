@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -38,8 +37,7 @@ void main() {
   });
 
   tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
+    await closeTestDb();
     await tempDir.delete(recursive: true);
   });
 

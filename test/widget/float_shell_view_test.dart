@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/data/provider/ai/agent_scope.dart';
 import 'package:server_box/data/provider/ai/agent_shell.dart';
-import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/agent/shell.dart';
 import 'package:server_box/view/page/agent/view.dart';
@@ -27,8 +26,7 @@ void main() {
 
   tearDown(() async {
     AgentChats.reset();
-    await getIt.reset();
-    await SqliteDb.close();
+    await closeTestDb();
   });
 
   /// Past the end of whatever is running.

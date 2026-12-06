@@ -190,7 +190,7 @@ class TerminalCloseAllRequest extends _$TerminalCloseAllRequest {
 
 /// Servers waiting for a file browser. Same reasoning as [TerminalRequests].
 @Riverpod(keepAlive: true)
-class SftpRequests extends _$SftpRequests {
+class FileBrowserRequests extends _$FileBrowserRequests {
   @override
   List<Spi> build() => const [];
 

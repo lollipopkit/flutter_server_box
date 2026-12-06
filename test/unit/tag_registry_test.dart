@@ -38,10 +38,7 @@ void main() {
     await openTestDb();
   });
 
-  tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   group('pure helpers', () {
     test('reconcileTagEntries preserves existing owner keys verbatim and appends discovered sorted', () {

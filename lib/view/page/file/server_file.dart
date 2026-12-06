@@ -17,10 +17,12 @@ import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/stores.dart';
-import 'package:server_box/view/page/storage/file_browser.dart';
-import 'package:server_box/view/page/storage/file_edit.dart';
-import 'package:server_box/view/page/storage/sftp.dart';
-import 'package:server_box/view/page/storage/show_transfers.dart';
+import 'package:server_box/view/page/file/file_browser.dart';
+import 'package:server_box/view/page/file/file_edit.dart';
+import 'package:server_box/view/page/file/sftp.dart';
+import 'package:server_box/view/page/file/show_transfers.dart';
+
+export 'package:server_box/view/page/file/args.dart' show ServerFilePageArgs;
 
 /// Whether a server's files come from its agent rather than over SFTP.
 ///
@@ -53,9 +55,9 @@ bool serverFilesUseAgent(Spi spi, MonitorAccess? granted) {
 class ServerFilePage extends ConsumerWidget {
   const ServerFilePage({super.key, required this.args});
 
-  final SftpPageArgs args;
+  final ServerFilePageArgs args;
 
-  static const route = AppRouteArg<String, SftpPageArgs>(
+  static const route = AppRouteArg<String, ServerFilePageArgs>(
     page: ServerFilePage.new,
     path: '/files/server',
   );
@@ -103,7 +105,7 @@ class ServerFilePage extends ConsumerWidget {
 class _LocalServerFilePage extends StatelessWidget {
   const _LocalServerFilePage({required this.args});
 
-  final SftpPageArgs args;
+  final ServerFilePageArgs args;
 
   /// `/`, or on Windows the drive holding home — `LocalFileBackend` takes
   /// forward slashes everywhere and has no view above the drive letters.
@@ -195,7 +197,7 @@ class _LocalServerFilePage extends StatelessWidget {
 class _MonitorFilePage extends ConsumerStatefulWidget {
   const _MonitorFilePage({required this.args});
 
-  final SftpPageArgs args;
+  final ServerFilePageArgs args;
 
   @override
   ConsumerState<_MonitorFilePage> createState() => _MonitorFilePageState();

@@ -161,7 +161,9 @@ void main() {
 
     setUp(() async {
       // The test binding answers every request 400.
+      final prevHttp = HttpOverrides.current;
       HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = prevHttp);
       historyAsks = 0;
       historyFails = false;
       agent = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

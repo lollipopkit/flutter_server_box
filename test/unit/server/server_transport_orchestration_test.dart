@@ -44,7 +44,9 @@ void main() {
   tearDownAll(() async => tempDir.delete(recursive: true));
 
   setUp(() async {
+    final prevHttp = HttpOverrides.current;
     HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = prevHttp);
     MonitorLoginDevices.store = MemoryDeviceTokenStore();
     MonitorLoginDevices.resetForTest();
     SqliteDb.openInMemory();

@@ -798,30 +798,30 @@ abstract class _$TerminalCloseAllRequest extends $Notifier<bool> {
 
 /// Servers waiting for a file browser. Same reasoning as [TerminalRequests].
 
-@ProviderFor(SftpRequests)
-final sftpRequestsProvider = SftpRequestsProvider._();
+@ProviderFor(FileBrowserRequests)
+final fileBrowserRequestsProvider = FileBrowserRequestsProvider._();
 
 /// Servers waiting for a file browser. Same reasoning as [TerminalRequests].
-final class SftpRequestsProvider
-    extends $NotifierProvider<SftpRequests, List<Spi>> {
+final class FileBrowserRequestsProvider
+    extends $NotifierProvider<FileBrowserRequests, List<Spi>> {
   /// Servers waiting for a file browser. Same reasoning as [TerminalRequests].
-  SftpRequestsProvider._()
+  FileBrowserRequestsProvider._()
     : super(
         from: null,
         argument: null,
         retry: null,
-        name: r'sftpRequestsProvider',
+        name: r'fileBrowserRequestsProvider',
         isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
 
   @override
-  String debugGetCreateSourceHash() => _$sftpRequestsHash();
+  String debugGetCreateSourceHash() => _$fileBrowserRequestsHash();
 
   @$internal
   @override
-  SftpRequests create() => SftpRequests();
+  FileBrowserRequests create() => FileBrowserRequests();
 
   /// {@macro riverpod.override_with_value}
   Override overrideWithValue(List<Spi> value) {
@@ -832,11 +832,12 @@ final class SftpRequestsProvider
   }
 }
 
-String _$sftpRequestsHash() => r'15729dc4f93d09dbc2bd0732e4fbeace921c7b50';
+String _$fileBrowserRequestsHash() =>
+    r'590a4ebf2faa9cb056b13c1fe99465d6dd44087c';
 
 /// Servers waiting for a file browser. Same reasoning as [TerminalRequests].
 
-abstract class _$SftpRequests extends $Notifier<List<Spi>> {
+abstract class _$FileBrowserRequests extends $Notifier<List<Spi>> {
   List<Spi> build();
   @$mustCallSuper
   @override

@@ -1,7 +1,7 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:server_box/view/page/storage/file_pane.dart';
-import 'package:server_box/view/page/storage/transfer_list.dart';
+import 'package:server_box/view/page/file/file_pane.dart';
+import 'package:server_box/view/page/file/transfer_list.dart';
 
 /// Shows the transfers wherever there is room for them.
 ///

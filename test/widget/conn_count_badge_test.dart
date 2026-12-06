@@ -31,10 +31,7 @@ void main() {
     );
   });
 
-  tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   Future<void> pump(WidgetTester tester) async {
     await tester.pumpWidget(

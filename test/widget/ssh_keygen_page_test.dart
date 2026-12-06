@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh/keygen.dart';
-import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/private_key/generate.dart';
 
@@ -28,8 +27,7 @@ void main() {
   });
 
   tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
+    await closeTestDb();
     await tempDir.delete(recursive: true);
   });
 

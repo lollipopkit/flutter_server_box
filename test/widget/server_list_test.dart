@@ -49,10 +49,7 @@ void main() {
     }
   });
 
-  tearDown(() async {
-    await getIt.reset();
-    await SqliteDb.close();
-  });
+  tearDown(closeTestDb);
 
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 24; i++) {
