@@ -253,6 +253,18 @@ abstract final class DesktopStartup {
       await client.ping();
       final token = 'serverbox_${DateTime.now().microsecondsSinceEpoch}';
 
+      // The portal's unique name, looked up before anything is sent. A
+      // stream filtered by the well-known name learns the owner only after
+      // its own lookup's reply is handled, dropping a `Response` read with it.
+      // The request goes to this owner alone, and only it may answer.
+      var portalOwner = await client.getNameOwner(_portalDestination);
+      if (portalOwner == null) {
+        await client.startServiceByName(_portalDestination);
+        portalOwner = await client.getNameOwner(_portalDestination);
+      }
+      if (portalOwner == null) return false;
+      final owner = portalOwner;
+
       // Subscribed before the call, without a path: the portal may answer
       // before its reply arrives. Signals are matched to the returned handle
       // once it is known.
@@ -265,10 +277,10 @@ abstract final class DesktopStartup {
 
       responses = DBusSignalStream(
         client,
-        sender: _portalDestination,
         interface: _requestInterface,
         name: 'Response',
       ).listen((signal) {
+        if (signal.sender != owner) return;
         final path = requestPath;
         if (path == null) {
           early[signal.path] = signal;
@@ -278,7 +290,7 @@ abstract final class DesktopStartup {
       }, onError: fail);
       // A portal that exits never answers.
       owners = client.nameOwnerChanged
-          .where((e) => e.name == _portalDestination && e.newOwner == null)
+          .where((e) => e.name == _portalDestination && e.oldOwner == owner)
           .listen(
             (_) => fail(StateError('Background portal exited')),
             onError: fail,
@@ -290,7 +302,7 @@ abstract final class DesktopStartup {
 
       final portal = DBusRemoteObject(
         client,
-        name: _portalDestination,
+        name: owner,
         path: DBusObjectPath(_portalPath),
       );
       final options = <String, DBusValue>{

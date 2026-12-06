@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dbus/dbus.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -61,6 +62,9 @@ final class _FakePortal extends DBusObject {
   /// Leaves the bus before answering the call.
   bool exitOnRequest = false;
 
+  /// Runs before the call is answered.
+  Future<void> Function(_PortalRequest request)? beforeReply;
+
   @override
   Future<DBusMethodResponse> handleMethodCall(DBusMethodCall call) async {
     if (call.interface != 'org.freedesktop.portal.Background' ||
@@ -78,7 +82,9 @@ final class _FakePortal extends DBusObject {
       '/org/freedesktop/portal/desktop/request/$sender/$token',
     );
     final returned = handle ?? expected;
-    requests.add((expected: expected, handle: returned, options: options));
+    final request = (expected: expected, handle: returned, options: options);
+    requests.add(request);
+    await beforeReply?.call(request);
     return DBusMethodSuccessResponse([returned]);
   }
 
@@ -97,27 +103,103 @@ final class _FakePortal extends DBusObject {
 }
 
 /// Starts a bus owning the portal name and points [DesktopStartup] at it.
-Future<({_FakePortal portal, DBusClient owner, DBusServer server})>
-_startPortal() async {
+Future<
+  ({_FakePortal portal, DBusClient owner, DBusServer server, DBusAddress bus})
+>
+_startPortal({bool coalesce = false}) async {
+  final dir = Directory.systemTemp.createTempSync('sbx_dbus');
   final server = DBusServer();
   final address = await server.listenAddress(
-    DBusAddress.unix(dir: Directory.systemTemp),
+    DBusAddress.unix(path: '${dir.path}/bus'),
   );
+  final proxy = coalesce
+      ? await _CoalescingProxy.start('${dir.path}/bus', '${dir.path}/proxy')
+      : null;
+  final appAddress = proxy == null
+      ? address
+      : DBusAddress.unix(path: '${dir.path}/proxy');
   // dbus.dart reads the uid for EXTERNAL on Linux only; its server ignores it.
-  DBusClient connect() =>
+  DBusClient connect(DBusAddress address) =>
       DBusClient(address, authClient: DBusAuthClient(uid: '0'));
-  final owner = connect();
+  final owner = connect(address);
   final portal = _FakePortal();
   await owner.requestName('org.freedesktop.portal.Desktop');
   await owner.registerObject(portal);
   addTearDown(() async {
     await owner.close();
+    await proxy?.close();
     await server.close();
+    dir.deleteSync(recursive: true);
   });
   DesktopStartup.isLinuxOverride = true;
   DesktopStartup.isFlatpakOverride = true;
-  DesktopStartup.dbusClientOverride = connect;
-  return (portal: portal, owner: owner, server: server);
+  DesktopStartup.dbusClientOverride = () => connect(appAddress);
+  return (portal: portal, owner: owner, server: server, bus: address);
+}
+
+/// Relays a unix socket to the bus at [busPath], handing on what the bus
+/// sends in one write once it has been quiet for a moment, so messages sent
+/// together arrive in one read.
+final class _CoalescingProxy {
+  _CoalescingProxy._(this._server);
+
+  static const _quiet = Duration(milliseconds: 50);
+
+  final ServerSocket _server;
+  final _sockets = <Socket>[];
+
+  static Future<_CoalescingProxy> start(String busPath, String path) async {
+    final proxy = _CoalescingProxy._(
+      await ServerSocket.bind(
+        InternetAddress(path, type: InternetAddressType.unix),
+        0,
+      ),
+    );
+    proxy._server.listen((app) async {
+      final bus = await Socket.connect(
+        InternetAddress(busPath, type: InternetAddressType.unix),
+        0,
+      );
+      proxy._sockets.addAll([app, bus]);
+      // A write after the other side closed fails there; nothing to report.
+      app.done.ignore();
+      bus.done.ignore();
+      final pending = BytesBuilder(copy: false);
+      Timer? flush;
+      var open = true;
+      void close() {
+        if (!open) return;
+        open = false;
+        flush?.cancel();
+        app.destroy();
+        bus.destroy();
+      }
+
+      app.listen(bus.add, onDone: close, onError: (_) => close());
+      bus.listen(
+        (data) {
+          pending.add(data);
+          flush?.cancel();
+          flush = Timer(_quiet, () {
+            if (open) app.add(pending.takeBytes());
+          });
+        },
+        onDone: () {
+          if (open && pending.isNotEmpty) app.add(pending.takeBytes());
+          close();
+        },
+        onError: (_) => close(),
+      );
+    });
+    return proxy;
+  }
+
+  Future<void> close() async {
+    await _server.close();
+    for (final socket in _sockets) {
+      socket.destroy();
+    }
+  }
 }
 
 void main() {
@@ -308,7 +390,7 @@ void main() {
     });
 
     test('waits for consent however long it takes', () async {
-      final (:portal, owner: _, server: _) = await _startPortal();
+      final (:portal, owner: _, server: _, bus: _) = await _startPortal();
       final requested = portal.requests.stream.first;
       var done = false;
       final result = DesktopStartup.setLaunchAtLogin(
@@ -329,7 +411,7 @@ void main() {
     });
 
     test('matches the response to the returned handle', () async {
-      final (:portal, owner: _, server: _) = await _startPortal();
+      final (:portal, owner: _, server: _, bus: _) = await _startPortal();
       portal.handle = DBusObjectPath(
         '/org/freedesktop/portal/desktop/request/legacy/1',
       );
@@ -344,8 +426,48 @@ void main() {
       );
     });
 
+    test('takes a response read together with the name lookup', () async {
+      final (:portal, owner: _, server: _, bus: _) = await _startPortal(
+        coalesce: true,
+      );
+      portal.beforeReply = (request) =>
+          portal.respond(request.handle, 0, autostart: true);
+
+      expect(
+        await DesktopStartup.setLaunchAtLogin(enabled: true, minimized: false),
+        isTrue,
+      );
+    });
+
+    test('ignores a response from another connection', () async {
+      final (:portal, owner: _, server: _, :bus) = await _startPortal();
+      final imposter = DBusClient(
+        bus,
+        authClient: DBusAuthClient(uid: '0'),
+      );
+      addTearDown(imposter.close);
+      portal.beforeReply = (request) async {
+        await imposter.emitSignal(
+          path: request.handle,
+          interface: 'org.freedesktop.portal.Request',
+          name: 'Response',
+          values: [
+            const DBusUint32(0),
+            DBusDict.stringVariant({'autostart': const DBusBoolean(true)}),
+          ],
+        );
+        await imposter.ping();
+        await portal.respond(request.handle, 1);
+      };
+
+      expect(
+        await DesktopStartup.setLaunchAtLogin(enabled: true, minimized: false),
+        isFalse,
+      );
+    });
+
     test('fails on denial', () async {
-      final (:portal, owner: _, server: _) = await _startPortal();
+      final (:portal, owner: _, server: _, bus: _) = await _startPortal();
       portal.requests.stream.listen(
         (request) => portal.respond(request.handle, 1),
       );
@@ -357,7 +479,7 @@ void main() {
     });
 
     test('fails when the portal exits before answering', () async {
-      final (:portal, :owner, server: _) = await _startPortal();
+      final (:portal, :owner, server: _, bus: _) = await _startPortal();
       final requested = portal.requests.stream.first;
       final result = DesktopStartup.setLaunchAtLogin(
         enabled: true,
@@ -370,7 +492,7 @@ void main() {
     });
 
     test('fails when the session bus is lost', () async {
-      final (:portal, owner: _, :server) = await _startPortal();
+      final (:portal, owner: _, :server, bus: _) = await _startPortal();
       DesktopStartup.busCheckInterval = const Duration(milliseconds: 50);
       final requested = portal.requests.stream.first;
       final result = DesktopStartup.setLaunchAtLogin(
@@ -384,7 +506,7 @@ void main() {
     });
 
     test('fails when the portal exits during the call', () async {
-      final (:portal, owner: _, server: _) = await _startPortal();
+      final (:portal, owner: _, server: _, bus: _) = await _startPortal();
       portal.exitOnRequest = true;
 
       expect(
@@ -394,7 +516,7 @@ void main() {
     });
 
     test('asks one request at a time, in order', () async {
-      final (:portal, owner: _, server: _) = await _startPortal();
+      final (:portal, owner: _, server: _, bus: _) = await _startPortal();
       final requests = StreamIterator(portal.requests.stream);
       final first = DesktopStartup.setLaunchAtLogin(
         enabled: true,
