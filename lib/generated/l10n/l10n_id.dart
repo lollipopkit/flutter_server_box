@@ -366,13 +366,13 @@ class AppLocalizationsId extends AppLocalizations {
       'Menutup jendela akan membiarkan aplikasi tetap berjalan di bilah menu atau area notifikasi, dan tetap memantau server Anda. Nonaktifkan ini agar tombol tutup mengakhiri aplikasi.';
 
   @override
-  String get desktopStartup => 'Startup';
+  String get desktopStartup => 'Mulai';
 
   @override
-  String get launchAtLogin => 'Launch at login';
+  String get launchAtLogin => 'Jalankan saat masuk';
 
   @override
-  String get startMinimized => 'Start minimized to tray';
+  String get startMinimized => 'Mulai diminimalkan ke baki sistem';
 
   @override
   String get bgRunNeedsNotification =>

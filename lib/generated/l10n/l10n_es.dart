@@ -368,13 +368,13 @@ class AppLocalizationsEs extends AppLocalizations {
       'Al cerrar la ventana, la aplicación permanece en la bandeja del sistema y sigue supervisando tus servidores. Desactiva esta opción para que el botón de cierre termine la aplicación.';
 
   @override
-  String get desktopStartup => 'Startup';
+  String get desktopStartup => 'Inicio';
 
   @override
-  String get launchAtLogin => 'Launch at login';
+  String get launchAtLogin => 'Iniciar al iniciar sesión';
 
   @override
-  String get startMinimized => 'Start minimized to tray';
+  String get startMinimized => 'Iniciar minimizado en la bandeja';
 
   @override
   String get bgRunNeedsNotification =>

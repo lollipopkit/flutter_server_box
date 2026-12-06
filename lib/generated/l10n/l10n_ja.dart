@@ -353,13 +353,13 @@ class AppLocalizationsJa extends AppLocalizations {
       'ウィンドウを閉じてもアプリはメニューバーまたは通知領域に残り、サーバーの監視を続けます。オフにすると、閉じるボタンでアプリを終了します。';
 
   @override
-  String get desktopStartup => 'Startup';
+  String get desktopStartup => '起動';
 
   @override
-  String get launchAtLogin => 'Launch at login';
+  String get launchAtLogin => 'ログイン時に起動';
 
   @override
-  String get startMinimized => 'Start minimized to tray';
+  String get startMinimized => 'トレイに最小化して起動';
 
   @override
   String get bgRunNeedsNotification =>

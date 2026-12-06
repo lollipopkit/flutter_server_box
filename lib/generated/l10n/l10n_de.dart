@@ -369,13 +369,13 @@ class AppLocalizationsDe extends AppLocalizations {
       'Beim Schließen des Fensters bleibt die App in der Menüleiste oder im Infobereich aktiv und überwacht weiterhin Ihre Server. Deaktivieren Sie diese Option, damit der Schließen-Button die App beendet.';
 
   @override
-  String get desktopStartup => 'Startup';
+  String get desktopStartup => 'Autostart';
 
   @override
-  String get launchAtLogin => 'Launch at login';
+  String get launchAtLogin => 'Bei Anmeldung starten';
 
   @override
-  String get startMinimized => 'Start minimized to tray';
+  String get startMinimized => 'Minimiert im Tray starten';
 
   @override
   String get bgRunNeedsNotification =>

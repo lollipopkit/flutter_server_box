@@ -355,13 +355,13 @@ class AppLocalizationsKo extends AppLocalizations {
       '창을 닫아도 앱이 메뉴 막대 또는 알림 영역에 남아 서버를 계속 모니터링합니다. 끄면 닫기 버튼으로 앱이 종료됩니다.';
 
   @override
-  String get desktopStartup => 'Startup';
+  String get desktopStartup => '시작';
 
   @override
-  String get launchAtLogin => 'Launch at login';
+  String get launchAtLogin => '로그인 시 자동 실행';
 
   @override
-  String get startMinimized => 'Start minimized to tray';
+  String get startMinimized => '트레이로 최소화하여 시작';
 
   @override
   String get bgRunNeedsNotification =>

@@ -367,13 +367,13 @@ class AppLocalizationsAz extends AppLocalizations {
       'Pəncərəni bağladıqda tətbiq menyu sətrində və ya bildiriş sahəsində qalaraq serverlərini izləməyə davam edir. Bağlama düyməsinin tətbiqi sonlandırması üçün bunu söndür.';
 
   @override
-  String get desktopStartup => 'Startup';
+  String get desktopStartup => 'Başlanğıc';
 
   @override
-  String get launchAtLogin => 'Launch at login';
+  String get launchAtLogin => 'Girişdə avtomatik başlat';
 
   @override
-  String get startMinimized => 'Start minimized to tray';
+  String get startMinimized => 'Sistem panelinə kiçildilmiş başlat';
 
   @override
   String get bgRunNeedsNotification =>

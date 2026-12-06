@@ -369,13 +369,13 @@ class AppLocalizationsRu extends AppLocalizations {
       'При закрытии окна приложение остаётся в меню или области уведомлений и продолжает следить за серверами. Отключите эту настройку, чтобы кнопка закрытия завершала работу приложения.';
 
   @override
-  String get desktopStartup => 'Startup';
+  String get desktopStartup => 'Запуск';
 
   @override
-  String get launchAtLogin => 'Launch at login';
+  String get launchAtLogin => 'Запускать при входе в систему';
 
   @override
-  String get startMinimized => 'Start minimized to tray';
+  String get startMinimized => 'Запускать свернутым в системный трей';
 
   @override
   String get bgRunNeedsNotification =>
