@@ -112,42 +112,42 @@ Download packages only from sources you trust.
 
 **Connecting**
 
-- Connect directly over SSH, through a jump host or with a `ProxyCommand`, with [SSH host key and CA certificate verification](https://serverbox.lollipopkit.com/docs/advanced/host-keys/), private key management, LAN SSH discovery, Wake-on-LAN and [bulk JSON import](https://serverbox.lollipopkit.com/docs/advanced/bulk-import/).
-- Connect over HTTP through the [Monitor](https://serverbox.lollipopkit.com/docs/advanced/monitor-agent/) when you do not want to expose a host's SSH port. A server can use both SSH and Monitor, with automatic fallback if one is unavailable.
+- Connect directly over SSH, through a jump host, reusable SSH proxy or `ProxyCommand`, or over **Mosh** with local echo prediction. Supports [SSH host key and CA certificate verification](https://serverbox.lollipopkit.com/docs/advanced/host-keys/), post-quantum SSH (`mlkem768x25519-sha256`, `ssh-mldsa44-ed25519`), `ssh-agent` authentication and forwarding, multi-key auth and private key management (including ECDSA P-384/P-521), host discovery (SSH config, Tailscale, Cloudflare Tunnel, LAN), Wake-on-LAN and [bulk JSON import](https://serverbox.lollipopkit.com/docs/advanced/bulk-import/).
+- Connect over HTTP through the [Monitor](https://serverbox.lollipopkit.com/docs/advanced/monitor-agent/) (with fallback address support) when you do not want to expose a host's SSH port. A server can use both SSH and Monitor, with automatic fallback if one is unavailable.
 - Open a shell on this device or install a Linux userland ([local terminal](https://serverbox.lollipopkit.com/docs/advanced/local-terminal/)) on supported platforms.
 
 **Watching**
 
 - Live and historical charts for CPU, memory, swap, disks, disk I/O and network, plus sensors, GPUs (NVIDIA, AMD), batteries, disk S.M.A.R.T. and [custom commands](https://serverbox.lollipopkit.com/docs/advanced/custom-commands/).
-- See all servers at a glance, filter them by tag or view them on a [globe](https://serverbox.lollipopkit.com/docs/advanced/globe/).
-- Push alerts (with custom threshold rules and notification channels), [home-screen widgets](https://serverbox.lollipopkit.com/docs/advanced/widgets/), a watchOS app and a macOS menu bar tray. The Monitor keeps alerts, widgets and the watch app working while the app is closed.
+- View servers, standalone BMC hosts and **Uptimer** cards in customizable status layouts, manage tags and category filters, share status as a poster or text, or view hosts on a [globe](https://serverbox.lollipopkit.com/docs/advanced/globe/).
+- Push alerts (with custom threshold rules and notification channels), [home-screen widgets](https://serverbox.lollipopkit.com/docs/advanced/widgets/), a watchOS app, and a desktop system tray (macOS, Windows, Linux) with launch at login and start minimized to tray. The Monitor keeps alerts, widgets and the watch app working while the app is closed.
 
 **Working on a server**
 
-- A full terminal with virtual keys on phones, tmux integration, [program status](https://serverbox.lollipopkit.com/docs/advanced/program-status/) indicators and notifications, plus a [workspace](https://serverbox.lollipopkit.com/docs/advanced/workspace/) with split panes that can send input to several terminals at once.
+- A full terminal with virtual keys on phones, **Mosh** transport, tmux integration (including pane zoom), [program status](https://serverbox.lollipopkit.com/docs/advanced/program-status/) indicators and notifications (`OSC 7501`, `OSC 9;4`, `OSC 133`), terminal color and light/dark scheme reporting (`OSC 4/10/11/12`, `CSI ? 996 n`, `DEC Mode 2031`), built-in and custom [terminal palettes](https://serverbox.lollipopkit.com/docs/advanced/terminal-palettes/) (with Palette Studio and JSON import/export), plus a [workspace](https://serverbox.lollipopkit.com/docs/advanced/workspace/) with split panes that can send input to several terminals at once.
 - Browse, upload, download and edit files over SFTP, SCP or the Monitor file API. Markdown files open in a rendered preview.
 - [RDP and VNC](https://serverbox.lollipopkit.com/docs/advanced/remote-desktop/), to the server itself or to a desktop it can reach.
 - Docker and Podman, processes, systemd services, users and groups, firewall rules (`ufw`, `firewalld`), storage management (disks, RAID, ZFS), network shares (SMB, NFS), scheduled tasks, power actions, port forwards and snippets.
-- Virtual machines and containers on libvirt and Proxmox VE (snapshots, hardware, backups, VNC and serial consoles), and a server's hardware over Redfish ([BMC](https://serverbox.lollipopkit.com/docs/advanced/bmc/)).
+- Virtual machines and containers on libvirt and Proxmox VE (snapshots, hardware, backups, VNC and serial consoles), and a server's hardware over Redfish ([BMC](https://serverbox.lollipopkit.com/docs/advanced/bmc/): sensors, power, logs, drives, boot order and virtual media).
 - Benchmarks (YABS) and `iperf`.
 - **Monitor web panel:** a desktop-style web UI served by the Monitor with built-in server tools, Docker Compose [Monitor Apps](https://serverbox.lollipopkit.com/docs/advanced/monitor-apps/), sandboxed third-party [Desk Apps](https://serverbox.lollipopkit.com/docs/advanced/monitor-desk-apps/) (`.fsba`), encrypted [Monitor settings backup](https://serverbox.lollipopkit.com/docs/advanced/monitor-backup/) and [Monitor Agent Mode](https://serverbox.lollipopkit.com/docs/advanced/monitor-agent-mode/).
 
 **AI & Automation**
 
-- A built-in [AI Agent](https://serverbox.lollipopkit.com/docs/advanced/agent/) that works with your servers and the model providers, MCP servers and skills you choose.
-- A built-in [App MCP server](https://serverbox.lollipopkit.com/docs/advanced/app-mcp/) (HTTP and stdio bridge) with scoped tokens so external MCP clients can reach every server ServerBox manages.
+- A built-in [AI Agent](https://serverbox.lollipopkit.com/docs/advanced/agent/) that works with your servers and the model providers, MCP servers and skills you choose, with secret redaction before sending prompts to models and conversation export/import.
+- A built-in [App MCP server](https://serverbox.lollipopkit.com/docs/advanced/app-mcp/) (HTTP and stdio bridge) and a Monitor MCP endpoint with scoped API tokens so external MCP clients can reach the servers ServerBox manages.
 - [`serverbox://` links](https://serverbox.lollipopkit.com/docs/advanced/url-scheme/) to open a server, tool or snippet from Shortcuts, launchers and scripts.
 
 **Making it yours**
 
-- Install [themes and icon packs](https://serverbox.lollipopkit.com/docs/advanced/theme-packages/) from the built-in store, or make your own.
+- Install [themes and icon packs](https://serverbox.lollipopkit.com/docs/advanced/theme-packages/) from the built-in store, design or import [terminal palettes](https://serverbox.lollipopkit.com/docs/advanced/terminal-palettes/), or make your own.
 - Biometric app lock, and encrypted backups and sync via iCloud or WebDAV with a password you choose.
 - iOS, watchOS, Android, macOS, Linux and Windows, in 17 languages.
 
 ## Help
 
 - [ServerBox Monitor](https://github.com/lollipopkit/flutter_server_box/tree/main/monitor) is a component you install on your servers. It is required for features that need to work while the app is closed — **push notifications**, **home-screen widgets**, and the **watch app**. It also offers another way to add a server: the app can connect to it over HTTP instead of SSH, which suits hosts whose SSH port you prefer not to expose, and gives charts historical data from before the app's first connection. Monitor also serves its own web panel.
-- **Agent skills:** This repository includes three skills for AI agents. Add them with
+- **Agent skills:** This repository includes four skills for AI agents. Add them with
 
   ```sh
   npx skills add lollipopkit/flutter_server_box
@@ -156,6 +156,7 @@ Download packages only from sources you trust.
   - [`serverbox-help`](.claude/skills/serverbox-help): using the app and deploying and configuring the Monitor — adding servers, why a feature is missing for a server, permissions, alerts, widgets, backups. The app's own Agent ships with it.
   - [`serverbox-onboarding`](.claude/skills/serverbox-onboarding): working on the code — setting up the Flutter + Rust + Node environment, building and testing, and how the project works.
   - [`serverbox-theme`](.claude/skills/serverbox-theme): making a theme package (`.fsbt`), validating it and publishing it to the theme store.
+  - [`serverbox-webapp`](.claude/skills/serverbox-webapp): packaging a self-hosted web service as a Docker Compose Monitor web app (`store/apps/`) and validating it for the catalog.
 
   Their source is in this repository, so you can read what they will tell your Monitor before installing them.
 
