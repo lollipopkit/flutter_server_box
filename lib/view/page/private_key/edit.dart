@@ -17,8 +17,10 @@ import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/private_key.dart';
+import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/entity_store.dart';
+import 'package:server_box/view/widget/group_title.dart';
 
 const _format = 'text/plain';
 final _whitespaceRegex = RegExp(r'\s+');
@@ -61,7 +63,16 @@ String normalizePrivateKeyText(String key) {
 
 final class PrivateKeyEditPageArgs {
   final PrivateKeyInfo? pki;
-  const PrivateKeyEditPageArgs({this.pki});
+  final bool embedded;
+  final ValueChanged<PrivateKeyInfo>? onSaved;
+  final VoidCallback? onDeleted;
+
+  const PrivateKeyEditPageArgs({
+    this.pki,
+    this.embedded = false,
+    this.onSaved,
+    this.onDeleted,
+  });
 }
 
 class PrivateKeyEditPage extends ConsumerStatefulWidget {
@@ -166,49 +177,149 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
     _focusScope = FocusScope.of(context);
   }
 
+  bool get _embedded => widget.args?.embedded ?? false;
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: _buildAppBar(),
-      body: _buildBody(),
-      floatingActionButton: _buildFAB(),
+    final content = GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: _buildBody(),
+    );
+    if (_embedded) {
+      return Scaffold(
+        body: Column(
+          children: [
+            _buildEmbeddedHeader(context),
+            Expanded(child: content),
+          ],
+        ),
+      );
+    }
+    return Scaffold(appBar: _buildAppBar(), body: content);
+  }
+
+  Widget _buildHeaderTitle(BuildContext context) {
+    final pki = this.pki;
+    final digest = pki == null ? null : describeSshKey(pki.key);
+    final scheme = Theme.of(context).colorScheme;
+    final alg = digest?.shortAlgorithm ?? pki?.type;
+    if (pki == null) {
+      return Text('${libL10n.add} ${l10n.privateKey}');
+    }
+    return Row(
+      children: [
+        Flexible(
+          child: Text(
+            pki.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          ),
+        ),
+        if (alg != null && alg.isNotEmpty) ...[
+          const SizedBox(width: 8),
+          _KeyMetaPill(label: alg),
+        ],
+        if (digest?.isEncrypted ?? false) ...[
+          const SizedBox(width: 6),
+          Icon(Icons.lock_outline, size: 15, color: scheme.primary),
+        ],
+      ],
+    );
+  }
+
+  List<Widget> _buildHeaderActions() {
+    final pki = this.pki;
+    return [
+      if (pki != null) ...[
+        Btn.icon(
+          text: l10n.sshKeyPublicKey,
+          onTap: () => _showPublicKey(pki),
+          icon: const Icon(Icons.public, size: 18),
+        ),
+        Btn.icon(
+          text: libL10n.delete,
+          onTap: () => _onTapDelete(pki),
+          icon: const Icon(Icons.delete_outline, size: 18),
+        ),
+      ],
+      ValBuilder(
+        listenable: _loading,
+        builder: (loading) => Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(4, 0, 10, 0),
+          child: FilledButton(
+            onPressed: loading != null ? null : _onTapSave,
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 15),
+              visualDensity: VisualDensity.compact,
+            ),
+            child: loading != null
+                ? const SizedBox.square(
+                    dimension: 15,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(libL10n.save),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  Widget _buildEmbeddedHeader(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          height: CustomAppBar.appBarHeight,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 2, 0),
+            child: Row(
+              children: [
+                Expanded(child: _buildHeaderTitle(context)),
+                ..._buildHeaderActions(),
+              ],
+            ),
+          ),
+        ),
+        Divider(
+          height: Hairline.thickness,
+          thickness: Hairline.thickness,
+          color: Hairline.color(context),
+        ),
+      ],
     );
   }
 
   CustomAppBar _buildAppBar() {
-    final pki = this.pki;
-    final actions = pki != null
-        ? [
-            IconButton(
-              tooltip: l10n.sshKeyPublicKey,
-              onPressed: () => _showPublicKey(pki),
-              icon: const Icon(Icons.public),
-            ),
-            IconButton(
-              tooltip: libL10n.delete,
-              onPressed: () async {
-                // The dialog answers; the page acts on the answer. See the
-                // snippet editor for why not from inside the button.
-                final confirmed = await context.showSheet<bool>(
-                  title: libL10n.attention,
-                  child: Text(
-                    libL10n.askContinue(
-                      '${libL10n.delete} ${l10n.privateKey}(${pki.name})',
-                    ),
-                  ),
-                  actions: Btn.ok(red: true).toList,
-                );
-                if (confirmed != true || !context.mounted) return;
-                PrivateKeyUnlock.forget(SshCredential.keyRefForId(pki.id));
-                forgetParsedIdentities();
-                await _notifier.delete(pki);
-                context.pop();
-              },
-              icon: const Icon(Icons.delete),
-            ),
-          ]
-        : null;
-    return CustomAppBar(title: Text(libL10n.edit), actions: actions);
+    return CustomAppBar(
+      title: _buildHeaderTitle(context),
+      actions: _buildHeaderActions(),
+    );
+  }
+
+  Future<void> _onTapDelete(PrivateKeyInfo pki) async {
+    // The dialog answers; the page acts on the answer. See the
+    // snippet editor for why not from inside the button.
+    final confirmed = await context.showSheet<bool>(
+      title: libL10n.attention,
+      child: Text(
+        libL10n.askContinue(
+          '${libL10n.delete} ${l10n.privateKey}(${pki.name})',
+        ),
+      ),
+      actions: Btn.ok(red: true).toList,
+    );
+    if (confirmed != true || !mounted) return;
+    PrivateKeyUnlock.forget(SshCredential.keyRefForId(pki.id));
+    forgetParsedIdentities();
+    await _notifier.delete(pki);
+    if (!mounted) return;
+    if (_embedded) {
+      widget.args?.onDeleted?.call();
+    } else {
+      context.pop();
+    }
   }
 
   /// Derives the public half and offers it for copying.
@@ -297,73 +408,285 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
     );
   }
 
-  Widget _buildFAB() {
-    return FloatingActionButton(
-      tooltip: libL10n.save,
-      onPressed: _onTapSave,
-      child: const Icon(Icons.save),
-    );
-  }
-
   Widget _buildBody() {
-    return PageColumns(
-      children: [
-        Input(
-          autoFocus: true,
+    final pki = this.pki;
+    final scheme = Theme.of(context).colorScheme;
+    final serversState = ref.watch(serversProvider);
+    final linkedServers = pki == null
+        ? const <String>[]
+        : [
+            for (final id in serversState.serverOrder)
+              if (serversState.servers[id] case final spi?
+                  when spi.ssh?.keyId == pki.id)
+                spi.name,
+          ];
+    final digest = pki == null ? null : describeSshKey(pki.key);
+
+    return LayoutBuilder(
+      builder: (context, cons) {
+        final pairFields = cons.maxWidth >= 560;
+        final nameInput = Input(
+          autoFocus: pki == null && !_embedded,
           controller: _nameController,
           type: TextInputType.text,
           node: _nameNode,
           onSubmitted: (_) =>
               _focusScope.requestFocus(_keyShown.value ? _keyNode : _pwdNode),
           label: libL10n.name,
-          icon: Icons.info,
+          icon: Icons.info_outline,
           suggestion: true,
-        ),
-        ValBuilder(
-          listenable: _keyShown,
-          builder: (shown) => shown
-              ? Input(
-                  controller: _keyController,
-                  minLines: 3,
-                  maxLines: 10,
-                  type: TextInputType.text,
-                  node: _keyNode,
-                  onSubmitted: (_) => _focusScope.requestFocus(_pwdNode),
-                  label: l10n.privateKey,
-                  icon: Icons.vpn_key,
-                  suggestion: false,
-                )
-              : _buildHiddenKey(),
-        ),
-        TextButton(onPressed: _onTapPickFile, child: Text(libL10n.file)),
-        ValBuilder(
-          listenable: _pwdShown,
-          builder: (shown) => shown
-              ? Input(
-                  controller: _pwdController,
-                  type: TextInputType.text,
-                  node: _pwdNode,
-                  obscureText: true,
-                  label: libL10n.pwd,
-                  icon: Icons.password,
-                  suggestion: false,
-                )
-              : _buildHiddenPwd(),
-        ),
-        Input(
+        );
+        final commentInput = Input(
           controller: _commentController,
           type: TextInputType.text,
           label: l10n.sshKeyComment,
-          icon: Icons.comment,
+          icon: Icons.comment_outlined,
           suggestion: false,
           onSubmitted: (_) => _onTapSave(),
+        );
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (pki != null) ...[
+                    GroupTitle(l10n.sshKeyPublicKey),
+                    CardX(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (digest?.fingerprint case final fp?)
+                                    SelectableText(
+                                      fp,
+                                      style: TextStyle(
+                                        fontFamily: 'monospace',
+                                        fontSize: 12,
+                                        color: scheme.onSurface,
+                                      ),
+                                    )
+                                  else
+                                    Text(
+                                      digest?.keyType ??
+                                          pki.type ??
+                                          libL10n.unknown,
+                                      style: UIs.text12Grey,
+                                    ),
+                                  if (pki.comment ?? digest?.comment case final c?
+                                      when c.isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      c,
+                                      style: UIs.text12Grey,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Btn.row(
+                              mainAxisSize: MainAxisSize.min,
+                              icon: Icon(
+                                Icons.copy_outlined,
+                                size: 15,
+                                color: scheme.primary,
+                              ),
+                              text: l10n.sshKeyPublicKey,
+                              textStyle: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                                color: scheme.primary,
+                              ),
+                              onTap: () => _showPublicKey(pki),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    GroupTitle(
+                      '${libL10n.server} (${linkedServers.length})',
+                    ),
+                    CardX(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        child: linkedServers.isEmpty
+                            ? Text(libL10n.none, style: UIs.text12Grey)
+                            : Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  for (final name in linkedServers)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 9,
+                                        vertical: 4,
+                                      ),
+                                      decoration: ShapeDecoration(
+                                        shape: const StadiumBorder(),
+                                        color: scheme.primaryContainer,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.dns_outlined,
+                                            size: 13,
+                                            color: scheme.onPrimaryContainer,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            name,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w500,
+                                              color: scheme.onPrimaryContainer,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                ],
+                              ),
+                      ),
+                    ),
+                  ],
+                  GroupTitle(l10n.privateKey),
+                  if (pairFields)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: nameInput),
+                        const SizedBox(width: 10),
+                        Expanded(child: commentInput),
+                      ],
+                    )
+                  else ...[
+                    nameInput,
+                    commentInput,
+                  ],
+                  ValBuilder(
+                    listenable: _pwdShown,
+                    builder: (shown) => shown
+                        ? Input(
+                            controller: _pwdController,
+                            type: TextInputType.text,
+                            node: _pwdNode,
+                            obscureText: true,
+                            label: libL10n.pwd,
+                            icon: Icons.password,
+                            suggestion: false,
+                          )
+                        : _buildHiddenPwd(),
+                  ),
+                  ValBuilder(
+                    listenable: _keyShown,
+                    builder: (shown) => shown
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Input(
+                                controller: _keyController,
+                                minLines: 4,
+                                maxLines: 10,
+                                type: TextInputType.text,
+                                node: _keyNode,
+                                onSubmitted: (_) =>
+                                    _focusScope.requestFocus(_pwdNode),
+                                label: l10n.privateKey,
+                                icon: Icons.vpn_key,
+                                suggestion: false,
+                              ),
+                              Align(
+                                alignment: AlignmentDirectional.centerEnd,
+                                child: Btn.row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  icon: Icon(
+                                    Icons.file_open_outlined,
+                                    size: 15,
+                                    color: scheme.primary,
+                                  ),
+                                  text: libL10n.import,
+                                  textStyle: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: scheme.primary,
+                                  ),
+                                  onTap: _onTapPickFile,
+                                ),
+                              ),
+                            ],
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _buildHiddenKey(),
+                              Align(
+                                alignment: AlignmentDirectional.centerEnd,
+                                child: Btn.row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  icon: Icon(
+                                    Icons.file_open_outlined,
+                                    size: 15,
+                                    color: scheme.primary,
+                                  ),
+                                  text: libL10n.import,
+                                  textStyle: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: scheme.primary,
+                                  ),
+                                  onTap: _onTapPickFile,
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+final class _KeyMetaPill extends StatelessWidget {
+  const _KeyMetaPill({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontFamily: 'monospace',
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
+          color: scheme.onSurfaceVariant,
         ),
-        SizedBox(height: MediaQuery.of(context).size.height * 0.1),
-        ValBuilder(
-          listenable: _loading,
-          builder: (val) => val ?? UIs.placeholder,
-        ),
-      ],
+      ),
     );
   }
 }
@@ -482,7 +805,12 @@ extension _Actions on _PrivateKeyEditPageState {
       if (mounted) _loading.value = null;
     }
     if (!mounted) return;
-    context.pop(saved);
+    if (_embedded) {
+      Toast.success(libL10n.saved);
+      widget.args?.onSaved?.call(saved);
+    } else {
+      context.pop(saved);
+    }
   }
 
   Future<void> _onTapPickFile() async {

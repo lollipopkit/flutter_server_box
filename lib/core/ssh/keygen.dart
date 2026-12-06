@@ -240,7 +240,12 @@ SecureRandom _seededRandom() {
 /// What a stored private key says about itself.
 @immutable
 class SshKeyDigest {
-  const SshKeyDigest({this.keyType, this.fingerprint, this.comment});
+  const SshKeyDigest({
+    this.keyType,
+    this.fingerprint,
+    this.comment,
+    this.isEncrypted = false,
+  });
 
   /// `ssh-ed25519`, `ssh-rsa`, … Taken from the public key rather than the PEM
   /// header, which only names the container it is in — every modern key says
@@ -256,6 +261,23 @@ class SshKeyDigest {
   /// the public key does not — which is why a locked key can still be
   /// fingerprinted.
   final String? comment;
+
+  /// Whether the private key PEM requires a passphrase to unlock.
+  final bool isEncrypted;
+
+  /// Compact uppercase algorithm label for list and header badges.
+  String? get shortAlgorithm {
+    final t = keyType;
+    if (t == null || t.isEmpty) return null;
+    if (t == 'ssh-ed25519') return 'ED25519';
+    if (t == 'ssh-mldsa44-ed25519') return 'ML-DSA';
+    if (t == 'ssh-rsa') return 'RSA';
+    if (t.startsWith('ecdsa-sha2-nistp')) {
+      return 'ECDSA ${t.substring('ecdsa-sha2-nistp'.length)}';
+    }
+    if (t.startsWith('ecdsa-')) return 'ECDSA';
+    return t.replaceFirst('ssh-', '').toUpperCase();
+  }
 
   bool get isEmpty => keyType == null && fingerprint == null && comment == null;
 }
@@ -303,11 +325,14 @@ SshKeyDigest _describeSshKey(String pem) {
         keyType: blob == null ? null : SSHHostKey.getType(blob),
         fingerprint: blob == null ? null : sshKeyFingerprint(blob),
         comment: pairs.isEncrypted ? null : _commentOf(pairs.getPrivateKeys()),
+        isEncrypted: pairs.isEncrypted,
       );
     }
     // The older forms keep no public key of their own, so there is nothing to
     // read without opening the key — which is not something a list may do.
-    if (SSHKeyPair.isEncryptedPem(pem)) return const SshKeyDigest();
+    if (SSHKeyPair.isEncryptedPem(pem)) {
+      return const SshKeyDigest(isEncrypted: true);
+    }
     final blob = SSHKeyPair.fromPem(pem).first.toPublicKey().encode();
     return SshKeyDigest(
       keyType: SSHHostKey.getType(blob),
