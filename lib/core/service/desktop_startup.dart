@@ -127,12 +127,19 @@ abstract final class DesktopStartup {
   }
 
   /// Returns whether a Linux `.desktop` autostart entry has been disabled by
-  /// the user via `Hidden=true` or `X-GNOME-Autostart-enabled=false`.
+  /// the user via `Hidden=true` or `X-GNOME-Autostart-enabled=false` inside
+  /// the `[Desktop Entry]` group.
   @visibleForTesting
   static bool isLinuxDesktopEntryDisabled(String content) {
+    var inDesktopEntry = false;
     for (final rawLine in content.split('\n')) {
       final line = rawLine.trim();
       if (line.isEmpty || line.startsWith('#')) continue;
+      if (line.startsWith('[') && line.endsWith(']')) {
+        inDesktopEntry = line == '[Desktop Entry]';
+        continue;
+      }
+      if (!inDesktopEntry) continue;
       final eq = line.indexOf('=');
       if (eq <= 0) continue;
       final key = line.substring(0, eq).trim();
@@ -227,10 +234,14 @@ abstract final class DesktopStartup {
     final client = DBusClient.session();
     StreamSubscription<DBusSignal>? sub;
     try {
+      // `DBusClient.session()` connects lazily; establish the connection before
+      // reading `uniqueName` so the portal request path is valid.
+      await client.ping();
       final token = 'serverbox_${DateTime.now().microsecondsSinceEpoch}';
       final senderName = client.uniqueName
           .replaceFirst(':', '')
           .replaceAll('.', '_');
+      if (senderName.isEmpty) return false;
       final expectedPath = DBusObjectPath(
         '/org/freedesktop/portal/desktop/request/$senderName/$token',
       );

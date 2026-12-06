@@ -146,6 +146,13 @@ void main() {
         ),
         isFalse,
       );
+      expect(
+        DesktopStartup.isLinuxDesktopEntryDisabled(
+          '[Desktop Entry]\nExec=/usr/bin/ServerBox\n'
+          '[Desktop Action extra]\nHidden=true\nX-GNOME-Autostart-enabled=false\n',
+        ),
+        isFalse,
+      );
     });
 
     test('getLaunchAtLogin returns false when Linux .desktop is externally disabled', () async {
