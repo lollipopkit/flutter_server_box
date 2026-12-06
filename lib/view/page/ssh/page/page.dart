@@ -643,7 +643,7 @@ class SSHPageState extends ConsumerState<SSHPage>
                     actions: _buildAppBarActions(),
                   )
                 : null,
-            body: _buildBody(look, hasBg),
+            body: _buildBody(look),
             bottomNavigationBar: isDesktop ? null : _buildBottom(look),
           ),
         );
@@ -786,11 +786,8 @@ class SSHPageState extends ConsumerState<SSHPage>
   String? _bgPath;
   File? _bgFile;
 
-  Widget _buildBody(TerminalLookData look, bool hasBg) {
+  Widget _buildBody(TerminalLookData look) {
     final letterCache = Stores.setting.letterCache.fetch();
-    final theme = hasBg
-        ? look.theme.copyWith(background: Colors.transparent)
-        : look.theme;
     final terminal = SizedBox(
       height: double.infinity,
       child: Padding(
@@ -812,7 +809,7 @@ class SSHPageState extends ConsumerState<SSHPage>
           enableSuggestions: letterCache,
           textStyle: _terminalStyle,
           backgroundOpacity: 0,
-          theme: theme,
+          theme: look.theme,
           deleteDetection: isMobile,
           autofocus: false,
           keyboardAppearance: look.brightness,

@@ -196,11 +196,11 @@ final class TmuxOutputNormalizer {
     }
 
     if (isFinal) {
+      // Without room for its final byte the sequence cannot be passed whole:
+      // dropped like any other oversized one.
       if (_control.length < _maxControlBytes) {
         _control.add(byte);
-      }
-      if (!_isTerminalQuery(_control)) {
-        output.addAll(_control);
+        output.addAll(_normalizeCsi(_control));
       }
       _reset();
       return;
@@ -331,57 +331,18 @@ final class TmuxOutputNormalizer {
     }
   }
 
-  bool _isTerminalQuery(List<int> sequence) {
-    if (sequence.length < 3 || sequence[0] != 0x1b || sequence[1] != 0x5b) {
-      return false;
-    }
-
-    var at = 2;
-    String? prefix;
-    if (sequence[at] == 0x3e || sequence[at] == 0x3d || sequence[at] == 0x3f) {
-      prefix = String.fromCharCode(sequence[at]);
-      at++;
-    }
-
-    var parameterEnd = at;
-    while (parameterEnd < sequence.length - 1) {
-      final byte = sequence[parameterEnd];
-      if (byte < 0x30 || byte > 0x3f) break;
-      parameterEnd++;
-    }
-    final parameters = String.fromCharCodes(
-      sequence.getRange(at, parameterEnd),
-    );
-    final finalByte = sequence.last;
-
-    final isAttributesQuery =
-        finalByte == 0x63 &&
-        (prefix == null || prefix == '>' || prefix == '=') &&
-        (parameters.isEmpty || parameters == '0');
-    final isStatusQuery =
-        finalByte == 0x6e &&
-        (prefix == null || prefix == '?') &&
-        (parameters == '5' || parameters == '6');
-    final firstParameter = parameters.split(';').first;
-    final isWindowOrTextSizeQuery =
-        finalByte == 0x74 &&
-        prefix == null &&
-        const {
-          '14',
-          '16',
-          '18',
-          '19',
-          '20',
-          '21',
-          '22',
-        }.contains(firstParameter);
-    final isKeyboardQuery =
-        finalByte == 0x75 && prefix == '?' && parameters.isEmpty;
-    return isAttributesQuery ||
-        isStatusQuery ||
-        isWindowOrTextSizeQuery ||
-        isKeyboardQuery;
+  /// What of a complete CSI [sequence] reaches the local terminal.
+  List<int> _normalizeCsi(List<int> sequence) {
+    final csi = _Csi.parse(sequence);
+    if (csi == null) return sequence;
+    if (csi.isQuery) return const [];
+    return csi.withoutPrivateMode(_colorSchemeUpdatesMode) ?? sequence;
   }
+
+  /// DEC private mode 2031: while set, xterm reports every light/dark change
+  /// unasked. From here the report would land in whichever pane is active;
+  /// tmux keeps the mode per pane and reports to that pane itself.
+  static const _colorSchemeUpdatesMode = 2031;
 
   bool _isOscQuery(List<int> payload) {
     if (payload.isEmpty) return false;
@@ -389,10 +350,10 @@ final class TmuxOutputNormalizer {
     final separator = text.indexOf(';');
     final code = separator < 0 ? text : text.substring(0, separator);
     final value = separator < 0 ? '' : text.substring(separator + 1);
-    if (const {'10', '11', '12'}.contains(code)) {
-      return value.isEmpty || value.trim() == '?';
-    }
-    if (code == '4') {
+    // `OSC 10;?;?` asks for 10, 11 and 12 in turn. A set in the same sequence
+    // goes with it: xterm does not set these colors.
+    if (const {'10', '11', '12', '4'}.contains(code)) {
+      if (code != '4' && value.isEmpty) return true;
       return value.split(';').any((item) => item.trim() == '?');
     }
     // Its answer would reach the pane after tmux has answered the DA that
@@ -454,6 +415,95 @@ final class TmuxOutputNormalizer {
       if (value[i] != prefix[i]) return false;
     }
     return true;
+  }
+}
+
+/// A complete CSI sequence: `ESC [`, an optional private prefix, parameters,
+/// intermediates and one final byte.
+final class _Csi {
+  _Csi(this.prefix, String parameters, this.intermediates, this.finalByte)
+    : parameters = parameters.split(';');
+
+  final String? prefix;
+
+  /// As written, `;`-separated; empty for none.
+  final List<String> parameters;
+  final String intermediates;
+  final int finalByte;
+
+  /// [parameters] as xterm reads them: `006` is 6, an empty one is null.
+  late final numbers = [for (final p in parameters) int.tryParse(p)];
+
+  bool _only(Set<int?> values) =>
+      numbers.length == 1 && values.contains(numbers.single);
+
+  static _Csi? parse(List<int> sequence) {
+    if (sequence.length < 3 || sequence[0] != 0x1b || sequence[1] != 0x5b) {
+      return null;
+    }
+    var at = 2;
+    String? prefix;
+    final first = sequence[at];
+    if (first == 0x3e || first == 0x3d || first == 0x3f) {
+      prefix = String.fromCharCode(first);
+      at++;
+    }
+    var parameterEnd = at;
+    while (parameterEnd < sequence.length - 1) {
+      final byte = sequence[parameterEnd];
+      if (byte < 0x30 || byte > 0x3f) break;
+      parameterEnd++;
+    }
+    return _Csi(
+      prefix,
+      String.fromCharCodes(sequence.getRange(at, parameterEnd)),
+      String.fromCharCodes(
+        sequence.getRange(parameterEnd, sequence.length - 1),
+      ),
+      sequence.last,
+    );
+  }
+
+  /// A query the local terminal would answer, while tmux answers it for the
+  /// pane: the local answer would be typed into the active pane.
+  bool get isQuery {
+    if (intermediates == r'$') {
+      // DECRQM, ANSI and DEC private.
+      return finalByte == 0x70 && (prefix == null || prefix == '?');
+    }
+    if (intermediates.isNotEmpty) return false;
+    return switch (finalByte) {
+      // Device attributes.
+      0x63 =>
+        (prefix == null || prefix == '>' || prefix == '=') &&
+            _only(const {null, 0}),
+      // Device status, cursor position and the light/dark scheme.
+      0x6e =>
+        ((prefix == null || prefix == '?') && _only(const {5, 6})) ||
+            (prefix == '?' && _only(const {996})),
+      // Window and text area sizes.
+      0x74 =>
+        prefix == null &&
+            const {14, 16, 18, 19, 20, 21, 22}.contains(numbers.first),
+      // Keyboard protocol flags.
+      0x75 => prefix == '?' && _only(const {null}),
+      _ => false,
+    };
+  }
+
+  /// This DECSET/DECRST without [mode]: null when it does not name [mode],
+  /// empty when no other mode is left.
+  List<int>? withoutPrivateMode(int mode) {
+    if (prefix != '?' || intermediates.isNotEmpty) return null;
+    if (finalByte != 0x68 && finalByte != 0x6c) return null;
+    final kept = [
+      for (var i = 0; i < parameters.length; i++)
+        if (numbers[i] != mode) parameters[i],
+    ];
+    if (kept.length == parameters.length) return null;
+    // An empty slot names no mode.
+    if (kept.every((p) => p.isEmpty)) return const [];
+    return [0x1b, 0x5b, 0x3f, ...ascii.encode(kept.join(';')), finalByte];
   }
 }
 

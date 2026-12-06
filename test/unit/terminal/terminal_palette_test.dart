@@ -1247,6 +1247,8 @@ void main() {
         );
         expect(look.opaqueBackground, expected);
         expect(look.background, expected);
+        // What reverse video paints and the terminal reports.
+        expect(look.theme.background, expected);
       },
     );
 
