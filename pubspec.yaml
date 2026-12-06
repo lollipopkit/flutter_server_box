@@ -79,6 +79,8 @@ dependencies:
     path: packages/fl_lib
   # Per-user desktop launch-at-login (exports nativeapi's LaunchAtLogin).
   launch_at_startup: ^0.6.0
+  # D-Bus client for Linux Flatpak Background portal autostart registration.
+  dbus: ^0.7.15
   # The QR scanner, apart from fl_lib so its camera plugins stay out of apps
   # that scan nothing.
   fl_lib_scan:

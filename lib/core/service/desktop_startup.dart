@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:dbus/dbus.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:launch_at_startup/launch_at_startup.dart';
@@ -41,13 +43,38 @@ final class _NativeLaunchAtLoginClient implements LaunchAtLoginClient {
 }
 
 /// Manages desktop startup behavior: CLI minimized flags and per-user
-/// launch-at-login via `launch_at_startup` (`nativeapi`).
+/// launch-at-login via `launch_at_startup` (`nativeapi`) or the XDG Background
+/// portal inside a Flatpak sandbox.
 abstract final class DesktopStartup {
   /// CLI flags that suppress showing the main window at launch.
   static const minimizedFlags = {'--minimized', '--tray', '--hidden'};
 
+  static const _portalDestination = 'org.freedesktop.portal.Desktop';
+  static const _portalPath = '/org/freedesktop/portal/desktop';
+  static const _backgroundInterface = 'org.freedesktop.portal.Background';
+  static const _requestInterface = 'org.freedesktop.portal.Request';
+  static const _portalTimeout = Duration(seconds: 30);
+
   @visibleForTesting
   static LaunchAtLoginClient? Function()? clientFactoryOverride;
+
+  @visibleForTesting
+  static Future<bool> Function({
+    required bool enabled,
+    required List<String> commandline,
+  })?
+  flatpakPortalOverride;
+
+  @visibleForTesting
+  static bool? isFlatpakOverride;
+
+  @visibleForTesting
+  static bool? isLinuxOverride;
+
+  @visibleForTesting
+  static Map<String, String>? environmentOverride;
+
+  static bool get _effectiveIsLinux => isLinuxOverride ?? isLinux;
 
   /// Returns whether [args] asks the app to start hidden in the system tray.
   static bool hasMinimizedFlag(List<String> args) {
@@ -63,31 +90,88 @@ abstract final class DesktopStartup {
     required bool startMinimizedSetting,
   }) => startMinimizedSetting || hasMinimizedFlag(args);
 
-  /// Resolves the executable path and launch arguments for Windows/Linux.
+  /// Returns whether the current process is running inside a Flatpak sandbox.
+  @visibleForTesting
+  static bool isFlatpakSandbox({
+    Map<String, String>? environment,
+    bool? isFlatpak,
+  }) {
+    if (isFlatpak != null) return isFlatpak;
+    if (isFlatpakOverride != null) return isFlatpakOverride!;
+    if (!_effectiveIsLinux) return false;
+    final env = environment ?? environmentOverride ?? Platform.environment;
+    final flatpakId = env['FLATPAK_ID'];
+    if (flatpakId != null && flatpakId.isNotEmpty) return true;
+    return File('/.flatpak-info').existsSync();
+  }
+
+  /// Resolves the per-user XDG autostart `.desktop` path on unsandboxed Linux.
+  @visibleForTesting
+  static String? resolveLinuxAutostartPath({
+    Map<String, String>? environment,
+  }) {
+    final env = environment ?? environmentOverride ?? Platform.environment;
+    final xdgConfig = env['XDG_CONFIG_HOME'];
+    final String? configDir;
+    if (xdgConfig != null && xdgConfig.isNotEmpty) {
+      configDir = xdgConfig;
+    } else {
+      final home = env['HOME'];
+      if (home == null || home.isEmpty) return null;
+      configDir = '$home/.config';
+    }
+    final normalized = configDir.endsWith('/')
+        ? configDir.substring(0, configDir.length - 1)
+        : configDir;
+    return '$normalized/autostart/${Miscs.pkgName}.desktop';
+  }
+
+  /// Returns whether a Linux `.desktop` autostart entry has been disabled by
+  /// the user via `Hidden=true` or `X-GNOME-Autostart-enabled=false`.
+  @visibleForTesting
+  static bool isLinuxDesktopEntryDisabled(String content) {
+    for (final rawLine in content.split('\n')) {
+      final line = rawLine.trim();
+      if (line.isEmpty || line.startsWith('#')) continue;
+      final eq = line.indexOf('=');
+      if (eq <= 0) continue;
+      final key = line.substring(0, eq).trim();
+      final value = line.substring(eq + 1).trim().toLowerCase();
+      if (key == 'Hidden' && value == 'true') return true;
+      if (key == 'X-GNOME-Autostart-enabled' && value == 'false') return true;
+    }
+    return false;
+  }
+
+  /// Checks the existing Linux XDG `.desktop` file on disk for an external
+  /// disable flag (`Hidden=true` or `X-GNOME-Autostart-enabled=false`).
+  static Future<bool> _isLinuxAutostartExternallyDisabled() async {
+    final path = resolveLinuxAutostartPath();
+    if (path == null) return false;
+    try {
+      final file = File(path);
+      if (!await file.exists()) return false;
+      final content = await file.readAsString();
+      return isLinuxDesktopEntryDisabled(content);
+    } catch (e, s) {
+      Loggers.app.warning('Failed to inspect Linux autostart entry', e, s);
+      return false;
+    }
+  }
+
+  /// Resolves the executable path and launch arguments for unsandboxed
+  /// Windows/Linux builds.
   @visibleForTesting
   static ({String executable, List<String> args}) resolveProgram({
     required bool minimized,
     required bool isLinuxPlatform,
     Map<String, String>? environment,
     String? executablePath,
-    bool? isFlatpak,
   }) {
     final extraArgs = minimized ? const ['--minimized'] : const <String>[];
-    final env = environment ?? Platform.environment;
+    final env = environment ?? environmentOverride ?? Platform.environment;
 
     if (isLinuxPlatform) {
-      final flatpakId = env['FLATPAK_ID'];
-      final inFlatpak =
-          isFlatpak ??
-          ((flatpakId != null && flatpakId.isNotEmpty) ||
-              File('/.flatpak-info').existsSync());
-      if (inFlatpak) {
-        final id = (flatpakId != null && flatpakId.isNotEmpty)
-            ? flatpakId
-            : Miscs.pkgName;
-        return (executable: 'flatpak', args: ['run', id, ...extraArgs]);
-      }
-
       final appImage = env['APPIMAGE'];
       if (appImage != null && appImage.isNotEmpty) {
         return (executable: appImage, args: extraArgs);
@@ -125,16 +209,116 @@ abstract final class DesktopStartup {
     return handle == null ? null : _NativeLaunchAtLoginClient(handle);
   }
 
+  /// Registers or removes autostart inside a Flatpak sandbox via the host
+  /// `org.freedesktop.portal.Background` D-Bus portal.
+  static Future<bool> _setFlatpakLaunchAtLogin({
+    required bool enabled,
+    required bool minimized,
+  }) async {
+    final commandline = [
+      BuildData.name,
+      if (minimized) '--minimized',
+    ];
+    final override = flatpakPortalOverride;
+    if (override != null) {
+      return override(enabled: enabled, commandline: commandline);
+    }
+
+    final client = DBusClient.session();
+    StreamSubscription<DBusSignal>? sub;
+    try {
+      final token = 'serverbox_${DateTime.now().microsecondsSinceEpoch}';
+      final senderName = client.uniqueName
+          .replaceFirst(':', '')
+          .replaceAll('.', '_');
+      final expectedPath = DBusObjectPath(
+        '/org/freedesktop/portal/desktop/request/$senderName/$token',
+      );
+
+      final completer = Completer<DBusSignal>();
+      final signals = DBusSignalStream(
+        client,
+        sender: _portalDestination,
+        interface: _requestInterface,
+        name: 'Response',
+        path: expectedPath,
+      );
+      sub = signals.listen((signal) {
+        if (!completer.isCompleted) completer.complete(signal);
+      });
+
+      final portal = DBusRemoteObject(
+        client,
+        name: _portalDestination,
+        path: DBusObjectPath(_portalPath),
+      );
+      final options = <String, DBusValue>{
+        'handle_token': DBusString(token),
+        'autostart': DBusBoolean(enabled),
+        'dbus-activatable': const DBusBoolean(false),
+        if (enabled) 'commandline': DBusArray.string(commandline),
+      };
+
+      final reply = await portal.callMethod(
+        _backgroundInterface,
+        'RequestBackground',
+        [const DBusString(''), DBusDict.stringVariant(options)],
+        replySignature: DBusSignature('o'),
+      );
+
+      // If the portal returned a different request handle path, re-subscribe.
+      final returnedPath = reply.returnValues.firstOrNull;
+      if (returnedPath is DBusObjectPath && returnedPath != expectedPath) {
+        await sub.cancel();
+        final altSignals = DBusSignalStream(
+          client,
+          sender: _portalDestination,
+          interface: _requestInterface,
+          name: 'Response',
+          path: returnedPath,
+        );
+        sub = altSignals.listen((signal) {
+          if (!completer.isCompleted) completer.complete(signal);
+        });
+      }
+
+      final signal = await completer.future.timeout(_portalTimeout);
+      if (signal.values.length < 2) return false;
+      final code = signal.values[0].asUint32();
+      if (code != 0) return false;
+      final results = signal.values[1].asStringVariantDict();
+      final grantedAutostart = results['autostart']?.asBoolean() ?? false;
+      return enabled ? grantedAutostart : !grantedAutostart;
+    } catch (e, s) {
+      Loggers.app.warning('Flatpak Background portal request failed', e, s);
+      return false;
+    } finally {
+      await sub?.cancel();
+      await client.close();
+    }
+  }
+
   /// Queries the OS for whether launch-at-login is currently enabled.
   ///
-  /// Returns `null` when unsupported or if the platform query fails.
+  /// Returns `null` when unsupported, inside a Flatpak sandbox (where the
+  /// Background portal has no read-only status query), or if the query fails.
   static Future<bool?> getLaunchAtLogin() async {
-    if (!isDesktop && clientFactoryOverride == null) return null;
+    if (!isDesktop && clientFactoryOverride == null && isLinuxOverride != true) {
+      return null;
+    }
+    if (isFlatpakSandbox()) return null;
+
     LaunchAtLoginClient? client;
     try {
       client = _createClient();
       if (client == null) return null;
-      return client.isEnabled;
+      final enabled = client.isEnabled;
+      if (enabled && _effectiveIsLinux) {
+        if (await _isLinuxAutostartExternallyDisabled()) {
+          return false;
+        }
+      }
+      return enabled;
     } catch (e, s) {
       Loggers.app.warning('Failed to read launch-at-login state', e, s);
       return null;
@@ -152,17 +336,25 @@ abstract final class DesktopStartup {
     required bool enabled,
     required bool minimized,
   }) async {
-    if (!isDesktop && clientFactoryOverride == null) return false;
+    if (!isDesktop &&
+        clientFactoryOverride == null &&
+        flatpakPortalOverride == null) {
+      return false;
+    }
+    if (isFlatpakSandbox()) {
+      return _setFlatpakLaunchAtLogin(enabled: enabled, minimized: minimized);
+    }
+
     LaunchAtLoginClient? client;
     try {
       client = _createClient();
       if (client == null) return false;
       if (!enabled) return client.disable();
 
-      if (isWindows || isLinux) {
+      if (isWindows || _effectiveIsLinux) {
         final program = resolveProgram(
           minimized: minimized,
-          isLinuxPlatform: isLinux,
+          isLinuxPlatform: _effectiveIsLinux,
         );
         if (!client.setProgram(program.executable, program.args)) {
           return false;
@@ -179,11 +371,13 @@ abstract final class DesktopStartup {
 
   /// Aligns [SettingStore.launchAtLogin] with the OS login-item state.
   ///
-  /// When both sides agree it is enabled on Windows/Linux, refreshes the entry
-  /// so a relocated portable build or changed `startMinimized` setting stays
-  /// in sync.
+  /// When both sides agree it is enabled on unsandboxed Windows/Linux,
+  /// refreshes the entry so a relocated portable build or changed
+  /// `startMinimized` setting stays in sync, without re-enabling a Linux
+  /// `.desktop` entry that the user disabled externally.
   static Future<void> reconcile() async {
     if (!isDesktop && clientFactoryOverride == null) return;
+    if (isFlatpakSandbox()) return;
     final osEnabled = await getLaunchAtLogin();
     if (osEnabled == null) return;
     final stored = Stores.setting.launchAtLogin.fetch();
@@ -191,7 +385,11 @@ abstract final class DesktopStartup {
       await Stores.setting.launchAtLogin.set(osEnabled);
       return;
     }
-    if (osEnabled && (isWindows || isLinux)) {
+    if (osEnabled && (isWindows || _effectiveIsLinux)) {
+      if (_effectiveIsLinux && await _isLinuxAutostartExternallyDisabled()) {
+        await Stores.setting.launchAtLogin.set(false);
+        return;
+      }
       await setLaunchAtLogin(
         enabled: true,
         minimized: Stores.setting.startMinimized.fetch(),

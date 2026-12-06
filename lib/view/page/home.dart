@@ -244,6 +244,19 @@ class _HomePageState extends ConsumerState<HomePage>
     ref.read(currentHomeTabProvider.notifier).update(_tabs[index]);
   }
 
+  void _consumeInitialRequests() {
+    final pendingTab = ref.read(homeTabRequestProvider);
+    if (pendingTab != null) {
+      final index = _tabs.indexOf(pendingTab);
+      if (index >= 0) _onDestinationSelected(index);
+      ref.read(homeTabRequestProvider.notifier).done();
+    }
+    if (ref.read(settingsRequestProvider)) {
+      _openSettings();
+      ref.read(settingsRequestProvider.notifier).done();
+    }
+  }
+
   /// Takes focus from the tab being left, and clears where it was.
   ///
   /// On the focused node rather than on this page's scope: each tab is a
@@ -559,6 +572,9 @@ class _HomePageState extends ConsumerState<HomePage>
     // Explicitly, because the listener above only fires on a change: the first
     // tab is usually already the value, and nothing would have announced it.
     _publishCurrentTab();
+    // Drain requests posted before [HomePage] mounted (e.g. clicking a tray
+    // menu item while the app started minimized to the system tray).
+    _consumeInitialRequests();
     // Held in a field as well as locally: [_consumePending] runs on the
     // resume edge too, where there is no such local to await, and it must not
     // draw over the lock screen either.

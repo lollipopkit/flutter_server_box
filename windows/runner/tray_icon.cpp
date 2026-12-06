@@ -28,6 +28,9 @@ constexpr int kPadding = 5;
 constexpr int kLineGap = 1;
 constexpr int kMinRowWidth = 240;
 constexpr int kMaxRowWidth = 420;
+constexpr UINT_PTR kAddIconRetryTimerId = 1;
+constexpr UINT kAddIconRetryIntervalMs = 2000;
+constexpr int kMaxAddIconRetries = 15;
 
 template <typename T>
 T LoadModuleFunction(HMODULE module, LPCSTR proc_name) {
@@ -505,7 +508,10 @@ bool TrayIcon::AddIcon() {
 
   if (icon_ == nullptr) {
     icon_ = LoadTrayIcon(dpi_);
-    if (icon_ == nullptr) return false;
+    if (icon_ == nullptr) {
+      ScheduleAddIconRetry();
+      return false;
+    }
   }
 
   icon_data_ = {};
@@ -516,13 +522,51 @@ bool TrayIcon::AddIcon() {
   icon_data_.uCallbackMessage = kCallbackMessage;
   icon_data_.hIcon = icon_;
   wcscpy_s(icon_data_.szTip, L"ServerBox");
-  if (!Shell_NotifyIconW(NIM_ADD, &icon_data_)) return false;
+  if (!Shell_NotifyIconW(NIM_ADD, &icon_data_)) {
+    ScheduleAddIconRetry();
+    return false;
+  }
 
+  CancelAddIconRetry();
+  add_icon_retry_count_ = 0;
   icon_added_ = true;
   icon_data_.uVersion = NOTIFYICON_VERSION_4;
   modern_notifications_ =
       Shell_NotifyIconW(NIM_SETVERSION, &icon_data_) != FALSE;
   return true;
+}
+
+void TrayIcon::ScheduleAddIconRetry() {
+  if (destroy_pending_ || window_ == nullptr) return;
+  if (add_icon_retry_count_ >= kMaxAddIconRetries) {
+    CancelAddIconRetry();
+    RevealWindowFallback();
+    return;
+  }
+  if (add_icon_retry_scheduled_) return;
+  if (SetTimer(window_, kAddIconRetryTimerId, kAddIconRetryIntervalMs,
+               nullptr) != 0) {
+    add_icon_retry_scheduled_ = true;
+  } else {
+    RevealWindowFallback();
+  }
+}
+
+void TrayIcon::CancelAddIconRetry() {
+  if (!add_icon_retry_scheduled_) return;
+  if (window_ != nullptr) {
+    KillTimer(window_, kAddIconRetryTimerId);
+  }
+  add_icon_retry_scheduled_ = false;
+}
+
+void TrayIcon::RevealWindowFallback() {
+  if (window_ == nullptr) return;
+  if (!IsWindowVisible(window_)) {
+    ShowWindow(window_, IsIconic(window_) ? SW_RESTORE : SW_SHOW);
+    SetForegroundWindow(window_);
+    NotifyOpen();
+  }
 }
 
 bool TrayIcon::OwnsRowItem(UINT id, ULONG_PTR data) const {
@@ -558,6 +602,8 @@ void TrayIcon::DestroyNow() {
   destroy_pending_ = false;
   pending_payload_.reset();
   refresh_visuals_pending_ = false;
+  CancelAddIconRetry();
+  add_icon_retry_count_ = 0;
   if (icon_added_) {
     Shell_NotifyIconW(NIM_DELETE, &icon_data_);
     icon_added_ = false;
@@ -907,10 +953,23 @@ bool TrayIcon::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam,
     // icon is lost, while this process still believes its previous add exists.
     const bool should_restore =
         !destroy_pending_ && (icon_added_ || menu_ != nullptr);
+    CancelAddIconRetry();
+    add_icon_retry_count_ = 0;
     icon_added_ = false;
     modern_notifications_ = false;
     if (should_restore) {
       RefreshVisualResources();
+      AddIcon();
+    }
+    *result = 0;
+    return true;
+  }
+
+  if (message == WM_TIMER && wparam == kAddIconRetryTimerId &&
+      add_icon_retry_scheduled_) {
+    CancelAddIconRetry();
+    ++add_icon_retry_count_;
+    if (!destroy_pending_ && !icon_added_) {
       AddIcon();
     }
     *result = 0;

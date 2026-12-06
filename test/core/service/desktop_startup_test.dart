@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/service/desktop_startup.dart';
+import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/setting.dart';
 
@@ -42,6 +45,10 @@ final class _FakeLaunchAtLoginClient implements LaunchAtLoginClient {
 void main() {
   tearDown(() {
     DesktopStartup.clientFactoryOverride = null;
+    DesktopStartup.flatpakPortalOverride = null;
+    DesktopStartup.isFlatpakOverride = null;
+    DesktopStartup.isLinuxOverride = null;
+    DesktopStartup.environmentOverride = null;
   });
 
   group('DesktopStartup CLI flags', () {
@@ -82,14 +89,13 @@ void main() {
     });
   });
 
-  group('DesktopStartup resolveProgram', () {
-    test('handles regular binary, AppImage, and Flatpak on Linux', () {
+  group('DesktopStartup resolveProgram & Linux XDG inspection', () {
+    test('handles regular binary and AppImage on Linux', () {
       final regular = DesktopStartup.resolveProgram(
         minimized: false,
         isLinuxPlatform: true,
         environment: const {},
         executablePath: '/opt/ServerBox/ServerBox',
-        isFlatpak: false,
       );
       expect(regular.executable, '/opt/ServerBox/ServerBox');
       expect(regular.args, isEmpty);
@@ -99,44 +105,107 @@ void main() {
         isLinuxPlatform: true,
         environment: const {'APPIMAGE': '/home/u/ServerBox.AppImage'},
         executablePath: '/tmp/.mount_xyz/ServerBox',
-        isFlatpak: false,
       );
       expect(appImage.executable, '/home/u/ServerBox.AppImage');
       expect(appImage.args, ['--minimized']);
-
-      final flatpak = DesktopStartup.resolveProgram(
-        minimized: true,
-        isLinuxPlatform: true,
-        environment: const {'FLATPAK_ID': 'tech.lolli.toolbox'},
-        executablePath: '/app/bin/ServerBox',
-        isFlatpak: true,
-      );
-      expect(flatpak.executable, 'flatpak');
-      expect(flatpak.args, ['run', 'tech.lolli.toolbox', '--minimized']);
-
-      final flatpakFallback = DesktopStartup.resolveProgram(
-        minimized: false,
-        isLinuxPlatform: true,
-        environment: const {},
-        executablePath: '/app/bin/ServerBox',
-        isFlatpak: true,
-      );
-      expect(flatpakFallback.executable, 'flatpak');
-      expect(flatpakFallback.args, ['run', Miscs.pkgName]);
     });
 
     test('ignores Linux env vars on non-Linux platforms', () {
       final win = DesktopStartup.resolveProgram(
         minimized: true,
         isLinuxPlatform: false,
-        environment: const {
-          'APPIMAGE': '/ignored',
-          'FLATPAK_ID': 'ignored.id',
-        },
+        environment: const {'APPIMAGE': '/ignored'},
         executablePath: r'C:\Program Files\ServerBox\ServerBox.exe',
       );
       expect(win.executable, r'C:\Program Files\ServerBox\ServerBox.exe');
       expect(win.args, ['--minimized']);
+    });
+
+    test('isLinuxDesktopEntryDisabled detects Hidden and GNOME disabled flags', () {
+      expect(
+        DesktopStartup.isLinuxDesktopEntryDisabled(
+          '[Desktop Entry]\nExec=/usr/bin/ServerBox\nX-GNOME-Autostart-enabled=true\n',
+        ),
+        isFalse,
+      );
+      expect(
+        DesktopStartup.isLinuxDesktopEntryDisabled(
+          '[Desktop Entry]\nExec=/usr/bin/ServerBox\nHidden=true\n',
+        ),
+        isTrue,
+      );
+      expect(
+        DesktopStartup.isLinuxDesktopEntryDisabled(
+          '[Desktop Entry]\nExec=/usr/bin/ServerBox\nX-GNOME-Autostart-enabled=false\n',
+        ),
+        isTrue,
+      );
+      expect(
+        DesktopStartup.isLinuxDesktopEntryDisabled(
+          '[Desktop Entry]\n# Hidden=true\nExec=/usr/bin/ServerBox\n',
+        ),
+        isFalse,
+      );
+    });
+
+    test('getLaunchAtLogin returns false when Linux .desktop is externally disabled', () async {
+      final tmp = await Directory.systemTemp.createTemp('sb_autostart_');
+      addTearDown(() => tmp.delete(recursive: true));
+
+      final autostartDir = Directory('${tmp.path}/autostart');
+      await autostartDir.create(recursive: true);
+      final desktopFile = File('${autostartDir.path}/${Miscs.pkgName}.desktop');
+      await desktopFile.writeAsString(
+        '[Desktop Entry]\nExec=/usr/bin/ServerBox\nX-GNOME-Autostart-enabled=false\n',
+      );
+
+      DesktopStartup.isLinuxOverride = true;
+      DesktopStartup.isFlatpakOverride = false;
+      DesktopStartup.environmentOverride = {'XDG_CONFIG_HOME': tmp.path};
+      DesktopStartup.clientFactoryOverride = () =>
+          _FakeLaunchAtLoginClient(enabled: true);
+
+      expect(await DesktopStartup.getLaunchAtLogin(), isFalse);
+    });
+  });
+
+  group('DesktopStartup Flatpak portal', () {
+    test('routes Flatpak registration through Background portal and returns null on read', () async {
+      var nativeCalled = false;
+      DesktopStartup.isLinuxOverride = true;
+      DesktopStartup.isFlatpakOverride = true;
+      DesktopStartup.clientFactoryOverride = () {
+        nativeCalled = true;
+        return _FakeLaunchAtLoginClient(enabled: true);
+      };
+
+      bool? requestedEnabled;
+      List<String>? requestedCommandline;
+      var portalResult = true;
+      DesktopStartup.flatpakPortalOverride = ({
+        required bool enabled,
+        required List<String> commandline,
+      }) async {
+        requestedEnabled = enabled;
+        requestedCommandline = commandline;
+        return portalResult;
+      };
+
+      expect(await DesktopStartup.getLaunchAtLogin(), isNull);
+      expect(
+        await DesktopStartup.setLaunchAtLogin(enabled: true, minimized: true),
+        isTrue,
+      );
+      expect(requestedEnabled, isTrue);
+      expect(requestedCommandline, [BuildData.name, '--minimized']);
+
+      portalResult = false;
+      expect(
+        await DesktopStartup.setLaunchAtLogin(enabled: true, minimized: false),
+        isFalse,
+      );
+      expect(requestedCommandline, [BuildData.name]);
+      expect(nativeCalled, isFalse);
     });
   });
 
@@ -147,6 +216,8 @@ void main() {
     });
 
     test('getLaunchAtLogin and setLaunchAtLogin delegate and dispose client', () async {
+      DesktopStartup.isFlatpakOverride = false;
+      DesktopStartup.isLinuxOverride = false;
       final clients = <_FakeLaunchAtLoginClient>[];
       var state = false;
       DesktopStartup.clientFactoryOverride = () {
