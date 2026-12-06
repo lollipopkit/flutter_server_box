@@ -459,7 +459,7 @@ void main() {
     await tester.pump();
     expect(find.text(l10n.bmcCertUnreviewed), findsOneWidget);
 
-    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.text(libL10n.save));
     await settle(tester);
 
     final saved = Stores.bmcTarget.fetchOne('b-edit');
@@ -515,7 +515,7 @@ void main() {
     final nameField = find.widgetWithText(TextField, 'old-name');
     await tester.enterText(nameField, 'renamed-bmc');
     await tester.pump();
-    await tester.tap(find.byType(FloatingActionButton));
+    await tester.tap(find.text(libL10n.save));
     await settle(tester);
 
     final saved = Stores.bmcTarget.fetchOne('b-sync-edit');
