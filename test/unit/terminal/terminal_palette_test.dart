@@ -233,6 +233,95 @@ void main() {
     );
 
     testWidgets(
+      'ServerBox palette follows app theme surface instead of fixed white/black',
+      (tester) async {
+        const roseLightSurface = Color(0xFFFFF8F8);
+        const roseDarkSurface = Color(0xFF1A1112);
+        final prevLight = TerminalLook.appLightTheme;
+        final prevDark = TerminalLook.appDarkTheme;
+        addTearDown(() {
+          TerminalLook.appLightTheme = prevLight;
+          TerminalLook.appDarkTheme = prevDark;
+        });
+
+        final lightTheme = ThemeData(
+          brightness: Brightness.light,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: Colors.pink,
+            brightness: Brightness.light,
+          ).copyWith(surface: roseLightSurface),
+          scaffoldBackgroundColor: roseLightSurface,
+        );
+        final darkTheme = ThemeData(
+          brightness: Brightness.dark,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: Colors.pink,
+            brightness: Brightness.dark,
+          ).copyWith(surface: roseDarkSurface),
+          scaffoldBackgroundColor: roseDarkSurface,
+        );
+        TerminalLook.appLightTheme = lightTheme;
+        TerminalLook.appDarkTheme = darkTheme;
+
+        store.termPaletteLightId.put(TerminalPalettes.serverBoxId);
+        store.termPaletteDarkId.put(TerminalPalettes.serverBoxId);
+        store.termFollowAppBg.put(false);
+        store.termTheme.put(TerminalThemeMode.followApp);
+
+        late TerminalLookData look;
+        late Color lightPreviewBg;
+        late Color darkPreviewBg;
+
+        Future<void> pumpApp(ThemeData theme) async {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: theme,
+              home: Builder(
+                builder: (context) {
+                  look = TerminalLook.resolve(context);
+                  lightPreviewBg = TerminalLook.previewBackgroundOf(
+                    context,
+                    TerminalPalettes.serverBox,
+                    isDark: false,
+                  );
+                  darkPreviewBg = TerminalLook.previewBackgroundOf(
+                    context,
+                    TerminalPalettes.serverBox,
+                    isDark: true,
+                  );
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        // Light mode: uses app light surface instead of fixed #FFFFFF.
+        await pumpApp(lightTheme);
+        expect(look.background, roseLightSurface);
+        expect(look.opaqueBackground, roseLightSurface);
+        expect(look.theme.background, roseLightSurface);
+        expect(lightPreviewBg, roseLightSurface);
+        expect(darkPreviewBg, roseDarkSurface);
+
+        // Dark mode: uses app dark surface instead of fixed #000000.
+        await pumpApp(darkTheme);
+        expect(look.background, roseDarkSurface);
+        expect(look.opaqueBackground, roseDarkSurface);
+        expect(look.theme.background, roseDarkSurface);
+        expect(lightPreviewBg, roseLightSurface);
+        expect(darkPreviewBg, roseDarkSurface);
+
+        // Pin terminal light inside dark app: still uses app light surface.
+        store.termTheme.put(TerminalThemeMode.light);
+        await pumpApp(darkTheme);
+        expect(look.background, roseLightSurface);
+        expect(look.theme.background, roseLightSurface);
+      },
+    );
+
+    testWidgets(
       'TerminalLook.backgroundOf falls back from transparent/translucent '
       'scaffoldBackgroundColor when opaque is required',
       (tester) async {

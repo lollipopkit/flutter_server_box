@@ -103,7 +103,7 @@ final class _TerminalPaletteStudioState extends State<TerminalPaletteStudio> {
         final half = active.half(isDark: isDark);
         final previewBg = TerminalLook.previewBackgroundOf(
           context,
-          half,
+          active,
           isDark: isDark,
         );
 
@@ -798,6 +798,11 @@ final class _PaletteCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final half = palette.half(isDark: isDark);
+    final cardBg = TerminalLook.paletteBackgroundOf(
+      context,
+      palette,
+      isDark: isDark,
+    );
     final selColor = half.selection.a < 0.99
         ? half.selection
         : half.selection.withValues(alpha: 0.45);
@@ -831,7 +836,7 @@ final class _PaletteCard extends StatelessWidget {
             children: [
               Container(
                 height: 48,
-                color: half.background,
+                color: cardBg,
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                 child: Stack(
                   children: [
