@@ -65,7 +65,8 @@ import 'package:server_box/view/widget/terminal_look_scope.dart';
 import 'package:xterm/core.dart';
 import 'package:xterm/ui.dart' hide TerminalThemes;
 
-export 'package:server_box/view/page/ssh/page/args.dart' show SshPageArgs;
+export 'package:server_box/view/page/ssh/page/args.dart'
+    show SshPageArgs, TermSessionLifecycle;
 
 part 'agent_panel.dart';
 part 'init.dart';
@@ -88,6 +89,7 @@ class SSHPage extends ConsumerStatefulWidget {
 }
 
 const _horizonPadding = 7.0;
+const _verticalPadding = 6.0;
 
 /// How tall one row of virtual keys is.
 const _kVirtKeyRowHeight = 37.0;
@@ -126,13 +128,11 @@ class SSHPageState extends ConsumerState<SSHPage>
     isMounted: () => mounted,
     onRedraw: redrawTmuxWindowBar,
     bindForeground: _bindForegroundSession,
+    onForegroundUnbound: _notifyHostLifecycle,
     focusTerminal: () => _focusTerminal(keyboard: false),
     onFallbackShellFailed: () {
       _setConnectionStep(TerminalConnectionStep.shellFailed);
-      TermSessionManager.updateStatus(
-        _sessionId,
-        TermSessionStatus.disconnected,
-      );
+      _reportSessionStatus(TermSessionStatus.disconnected);
     },
     pickSession: _pickTmuxSession,
     showUnavailableToast: () => Toast.show(context.l10n.tmuxNotAvailable),
@@ -171,6 +171,14 @@ class SSHPageState extends ConsumerState<SSHPage>
       : (widget.args.notFromTab && !_adopted)
       ? _SessionOwnership.owned
       : _SessionOwnership.shared;
+
+  /// Whether this page's foreground shell has started, startup input has
+  /// finished, and the session can be safely handed off to another host.
+  bool get isReadyForHandOff =>
+      (_adopted || _connectionStep == TerminalConnectionStep.ready) &&
+      _sessionStatus == TermSessionStatus.connected &&
+      _sess.foreground != null &&
+      _activeStartupInputRunId == null;
 
   /// Gives this page's session to another page — the workspace, a terminal
   /// moved into it — still connected and still running. Called before this
@@ -288,7 +296,16 @@ class SSHPageState extends ConsumerState<SSHPage>
   VoidCallback? _closeReconnecting;
   VoidCallback? _visibilityListener;
   bool _isPickingSnippet = false;
-  TerminalConnectionStep _connectionStep = TerminalConnectionStep.connecting;
+  late TerminalConnectionStep _connectionStep = _adopted
+      ? TerminalConnectionStep.ready
+      : TerminalConnectionStep.connecting;
+  late TermSessionStatus _sessionStatus = _adopted
+      ? (_session != null
+            ? TermSessionStatus.connected
+            : TermSessionStatus.disconnected)
+      : TermSessionStatus.connecting;
+  int _startupInputRunSeq = 0;
+  int? _activeStartupInputRunId;
   String? _connectionFailureDetail;
   bool _moshFallbackAvailable = false;
   bool _openingTerminal = false;
@@ -329,6 +346,20 @@ class SSHPageState extends ConsumerState<SSHPage>
       _connectionFailureDetail = detail;
       _moshFallbackAvailable = moshFallback;
     });
+    _notifyHostLifecycle();
+  }
+
+  void _reportSessionStatus(TermSessionStatus status) {
+    _sessionStatus = status;
+    TermSessionManager.updateStatus(_sessionId, status);
+    _notifyHostLifecycle();
+  }
+
+  void _notifyHostLifecycle() {
+    widget.args.onLifecycleChanged?.call((
+      status: _sessionStatus,
+      handOffReady: isReadyForHandOff,
+    ));
   }
 
   late final String _sessionId = ShortId.generate();
@@ -469,6 +500,11 @@ class SSHPageState extends ConsumerState<SSHPage>
     // shows what the session reports.
     if (widget.args.onSession case final onSession?) {
       WidgetsBinding.instance.addPostFrameCallback((_) => onSession(_sess));
+    }
+    if (widget.args.onLifecycleChanged != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _notifyHostLifecycle();
+      });
     }
     _terminalShell = ref.read(terminalShellProvider.notifier);
     _attachAgentHost();
@@ -758,7 +794,10 @@ class SSHPageState extends ConsumerState<SSHPage>
     final terminal = SizedBox(
       height: double.infinity,
       child: Padding(
-        padding: EdgeInsets.only(left: _horizonPadding, right: _horizonPadding),
+        padding: const EdgeInsets.symmetric(
+          horizontal: _horizonPadding,
+          vertical: _verticalPadding,
+        ),
         child: TerminalView(
           _terminal,
           key: _termKey,

@@ -2248,5 +2248,7 @@
   "termPaletteInvalidColor": "色「{key}」が不足しているか無効です。",
   "termPaletteUnsupportedColorSpace": "非対応の iTerm2 色空間「{space}」です。sRGB と Calibrated のみ対応しています。",
   "termFollowAppBg": "アプリテーマの背景色に合わせる",
-  "termFollowAppBgTip": "ライト／ダークモードが一致しているとき、パレットの背景色ではなくアプリテーマの背景色を使用します。"
+  "termFollowAppBgTip": "ライト／ダークモードが一致しているとき、パレットの背景色ではなくアプリテーマの背景色を使用します。",
+  "termLiveSessions": "{count} 件稼働中",
+  "termNewShellHere": "このサーバーで新規端末"
 }

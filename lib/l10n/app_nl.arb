@@ -2248,5 +2248,7 @@
   "termPaletteInvalidColor": "Ontbrekende of ongeldige kleur \"{key}\".",
   "termPaletteUnsupportedColorSpace": "Niet-ondersteunde iTerm2-kleurruimte \"{space}\". Alleen sRGB en Calibrated worden ondersteund.",
   "termFollowAppBg": "Achtergrond van app-thema volgen",
-  "termFollowAppBgTip": "Gebruik de achtergrondkleur van het app-thema in plaats van het palet wanneer beide dezelfde lichte of donkere modus gebruiken."
+  "termFollowAppBgTip": "Gebruik de achtergrondkleur van het app-thema in plaats van het palet wanneer beide dezelfde lichte of donkere modus gebruiken.",
+  "termLiveSessions": "{count} actief",
+  "termNewShellHere": "Nieuwe terminal hier"
 }

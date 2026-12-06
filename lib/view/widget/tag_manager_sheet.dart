@@ -73,6 +73,7 @@ final class TagOptionChip extends StatelessWidget {
     this.hidden = false,
     this.count,
     this.showZeroCount = false,
+    this.compact = false,
   });
 
   final String label;
@@ -83,57 +84,81 @@ final class TagOptionChip extends StatelessWidget {
   final bool hidden;
   final int? count;
   final bool showZeroCount;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final bg = selected
-        ? scheme.secondaryContainer
-        : scheme.surfaceContainerHigh;
-    final fg = selected
-        ? scheme.onSecondaryContainer
-        : (hidden
-              ? scheme.onSurfaceVariant.withValues(alpha: 0.72)
-              : scheme.onSurface);
-    final border = selected
-        ? scheme.primary.withValues(alpha: 0.45)
-        : Hairline.color(context);
-    final muted = selected
-        ? scheme.onSecondaryContainer.withValues(alpha: 0.72)
-        : scheme.onSurfaceVariant.withValues(alpha: 0.72);
+    final bg = compact
+        ? (selected ? scheme.primaryContainer : Colors.transparent)
+        : (selected ? scheme.secondaryContainer : scheme.surfaceContainerHigh);
+    final fg = compact
+        ? (selected
+              ? scheme.onPrimaryContainer
+              : (hidden
+                    ? scheme.onSurfaceVariant.withValues(alpha: 0.72)
+                    : scheme.onSurfaceVariant))
+        : (selected
+              ? scheme.onSecondaryContainer
+              : (hidden
+                    ? scheme.onSurfaceVariant.withValues(alpha: 0.72)
+                    : scheme.onSurface));
+    final border = compact
+        ? (selected ? Colors.transparent : Hairline.color(context))
+        : (selected
+              ? scheme.primary.withValues(alpha: 0.45)
+              : Hairline.color(context));
+    final muted = compact
+        ? (selected
+              ? scheme.onPrimaryContainer.withValues(alpha: 0.72)
+              : scheme.onSurfaceVariant.withValues(alpha: 0.72))
+        : (selected
+              ? scheme.onSecondaryContainer.withValues(alpha: 0.72)
+              : scheme.onSurfaceVariant.withValues(alpha: 0.72));
     final showCount = count != null && (showZeroCount || count! > 0);
+    final ShapeBorder shape = compact
+        ? StadiumBorder(
+            side: selected
+                ? BorderSide.none
+                : BorderSide(color: border, width: Hairline.thickness),
+          )
+        : RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(color: border),
+          );
 
     final chip = Semantics(
       button: true,
       selected: selected,
       child: Material(
         color: bg,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: border),
-        ),
+        shape: shape,
         clipBehavior: Clip.hardEdge,
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            padding: compact
+                ? const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5)
+                : const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (selected)
+                if (selected && !compact)
                   Icon(Icons.check, size: 14, color: fg)
                 else if (leadingIcon != null)
-                  Icon(leadingIcon, size: 14, color: muted)
+                  Icon(leadingIcon, size: compact ? 12 : 14, color: muted)
                 else if (showHashPrefix)
                   Text(
                     '#',
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: compact ? 11.5 : 12.5,
                       fontWeight: FontWeight.w500,
                       color: muted,
                     ),
                   ),
-                if (selected || leadingIcon != null || showHashPrefix)
+                if ((selected && !compact) ||
+                    leadingIcon != null ||
+                    showHashPrefix)
                   const SizedBox(width: 4),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 200),
@@ -142,7 +167,7 @@ final class TagOptionChip extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: compact ? 12 : 13,
                       fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                       color: fg,
                     ),
@@ -157,7 +182,7 @@ final class TagOptionChip extends StatelessWidget {
                   Text(
                     '$count',
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: compact ? 10.5 : 11.5,
                       color: muted,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),

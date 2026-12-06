@@ -31,6 +31,7 @@ final class TmuxPageController {
     required this.isMounted,
     required this.onRedraw,
     required this.bindForeground,
+    this.onForegroundUnbound,
     required this.focusTerminal,
     required this.onFallbackShellFailed,
     required this.pickSession,
@@ -50,6 +51,7 @@ final class TmuxPageController {
   final bool Function() isMounted;
   final void Function() onRedraw;
   final void Function(ShellSession shell) bindForeground;
+  final void Function()? onForegroundUnbound;
   final void Function() focusTerminal;
   final void Function() onFallbackShellFailed;
   final TmuxSessionPicker pickSession;
@@ -159,9 +161,11 @@ final class TmuxPageController {
   /// according to settings and restore state.
   Future<ShellSession?> openForegroundSession({
     required bool hasInitCommand,
+    bool skipAutoTmux = false,
   }) async {
     final plan = await _resolveForegroundLaunchPlan(
       hasInitCommand: hasInitCommand,
+      skipAutoTmux: skipAutoTmux,
     );
     // Detached meanwhile, the session's tmux state may be another page's.
     if (!_owned) return null;
@@ -268,6 +272,7 @@ final class TmuxPageController {
     }
 
     session.unbindForeground();
+    onForegroundUnbound?.call();
     try {
       oldSession?.close();
     } catch (e, st) {
@@ -292,6 +297,7 @@ final class TmuxPageController {
     session.tmux.clear();
 
     session.unbindForeground();
+    onForegroundUnbound?.call();
     try {
       oldSession?.close();
     } catch (e, st) {
@@ -452,8 +458,9 @@ final class TmuxPageController {
 
   Future<TmuxLaunchPlan> _resolveForegroundLaunchPlan({
     required bool hasInitCommand,
+    bool skipAutoTmux = false,
   }) async {
-    if (!Stores.setting.tmuxAuto.fetch() || !canTmux) {
+    if (!Stores.setting.tmuxAuto.fetch() || !canTmux || skipAutoTmux) {
       return const TmuxLaunchPlan.none();
     }
     // A page opened to run a specific command/snippet runs it in a plain shell.

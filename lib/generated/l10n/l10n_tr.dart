@@ -7948,4 +7948,12 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get tagAllHidden => 'Tüm etiketler gizli';
+
+  @override
+  String termLiveSessions(int count) {
+    return '$count aktif';
+  }
+
+  @override
+  String get termNewShellHere => 'Burada yeni terminal';
 }

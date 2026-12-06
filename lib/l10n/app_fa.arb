@@ -2259,5 +2259,7 @@
   "termPaletteInvalidColor": "رنگ «{key}» وجود ندارد یا نامعتبر است.",
   "termPaletteUnsupportedColorSpace": "فضای رنگی iTerm2 «{space}» پشتیبانی نمی‌شود. فقط sRGB و Calibrated پشتیبانی می‌شوند.",
   "termFollowAppBg": "پیروی از پس‌زمینه پوسته برنامه",
-  "termFollowAppBgTip": "وقتی هر دو در یک حالت روشن یا تیره هستند، به جای رنگ پس‌زمینه پالت از رنگ پس‌زمینه پوسته برنامه استفاده شود."
+  "termFollowAppBgTip": "وقتی هر دو در یک حالت روشن یا تیره هستند، به جای رنگ پس‌زمینه پالت از رنگ پس‌زمینه پوسته برنامه استفاده شود.",
+  "termLiveSessions": "{count} فعال",
+  "termNewShellHere": "ترمینال جدید در همینجا"
 }

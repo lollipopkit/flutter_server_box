@@ -7665,4 +7665,12 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get tagAllHidden => 'すべてのタグが非表示です';
+
+  @override
+  String termLiveSessions(int count) {
+    return '$count 件稼働中';
+  }
+
+  @override
+  String get termNewShellHere => 'このサーバーで新規端末';
 }

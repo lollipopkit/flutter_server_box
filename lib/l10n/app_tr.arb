@@ -2248,5 +2248,7 @@
   "termPaletteInvalidColor": "Eksik veya geçersiz renk: \"{key}\".",
   "termPaletteUnsupportedColorSpace": "Desteklenmeyen iTerm2 renk uzayı: \"{space}\". Yalnızca sRGB ve Calibrated desteklenir.",
   "termFollowAppBg": "Uygulama teması arka planını izle",
-  "termFollowAppBgTip": "Her ikisi de aynı açık veya koyu modu kullandığında palet yerine uygulama temasının arka plan rengini kullanır."
+  "termFollowAppBgTip": "Her ikisi de aynı açık veya koyu modu kullandığında palet yerine uygulama temasının arka plan rengini kullanır.",
+  "termLiveSessions": "{count} aktif",
+  "termNewShellHere": "Burada yeni terminal"
 }

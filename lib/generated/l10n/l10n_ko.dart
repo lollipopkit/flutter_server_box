@@ -7666,4 +7666,12 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get tagAllHidden => '모든 태그가 숨겨져 있습니다';
+
+  @override
+  String termLiveSessions(int count) {
+    return '$count개 활성';
+  }
+
+  @override
+  String get termNewShellHere => '여기서 새 터미널';
 }

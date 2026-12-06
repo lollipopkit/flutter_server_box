@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_lib/theme.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/data/model/terminal/palette.dart';
 import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/res/terminal_palettes.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -194,16 +195,44 @@ abstract final class TerminalLook {
         TerminalThemeMode.followApp => context.isDark,
       };
 
-  static TerminalTheme themeOf(BuildContext context) =>
-      _themeFor(isDark: isDark(context));
+  static TerminalTheme themeOf(BuildContext context) {
+    final dark = isDark(context);
+    final palette = TerminalPalettes.resolve(Stores.setting, isDark: dark);
+    return _themeFor(context, palette: palette, isDark: dark);
+  }
 
-  static TerminalTheme _themeFor({required bool isDark}) {
-    final theme = TerminalPalettes.themeOf(Stores.setting, isDark: isDark);
+  /// Resolves [palette]'s effective opaque background in [isDark] mode.
+  ///
+  /// The built-in `ServerBox` palette follows the app's seed-tinted theme
+  /// surface (for the target brightness) instead of a fixed white/black fill;
+  /// all other palettes keep their own declared background.
+  static Color paletteBackgroundOf(
+    BuildContext context,
+    TerminalPalette palette, {
+    required bool isDark,
+  }) {
+    final rawBg = palette.half(isDark: isDark).background;
+    if (palette.id == TerminalPalettes.serverBoxId) {
+      final brightness = isDark ? Brightness.dark : Brightness.light;
+      final theme = chromeThemeOf(context, brightness: brightness);
+      return _opaqueFrom(theme, theme.scaffoldBackgroundColor, rawBg);
+    }
+    return _ensureOpaque(rawBg, isDark: isDark);
+  }
+
+  static TerminalTheme _themeFor(
+    BuildContext context, {
+    required TerminalPalette palette,
+    required bool isDark,
+  }) {
+    final theme = palette.half(isDark: isDark);
+    final bg = paletteBackgroundOf(context, palette, isDark: isDark);
     // xterm paints both block cursor and selection over glyphs, so an opaque
     // color from a palette would cover the text underneath.
     Color translucent(Color color, double alpha) =>
         color.a < 0.99 ? color : color.withValues(alpha: alpha);
     return theme.copyWith(
+      background: bg,
       cursor: translucent(theme.cursor, 0.55),
       selection: translucent(theme.selection, 0.45),
       selectionCursor: UIs.primaryColor,
@@ -252,8 +281,13 @@ abstract final class TerminalLook {
       final appIsDark = appTheme.brightness == Brightness.dark;
       if (appIsDark == dark) {
         final scaffoldBg = appTheme.scaffoldBackgroundColor;
+        final fallbackBg =
+            TerminalPalettes.resolve(Stores.setting, isDark: dark).id ==
+                TerminalPalettes.serverBoxId
+            ? TerminalPalettes.serverBox.half(isDark: dark).background
+            : theme.background;
         return opaque
-            ? _opaqueFrom(appTheme, scaffoldBg, theme.background)
+            ? _opaqueFrom(appTheme, scaffoldBg, fallbackBg)
             : scaffoldBg;
       }
     }
@@ -264,9 +298,10 @@ abstract final class TerminalLook {
   /// (even when the user previews the opposite half in `followApp` mode).
   static Color previewBackgroundOf(
     BuildContext context,
-    TerminalTheme theme, {
+    TerminalPalette palette, {
     required bool isDark,
   }) {
+    final baseBg = paletteBackgroundOf(context, palette, isDark: isDark);
     if (Stores.setting.termFollowAppBg.fetch()) {
       final appTheme = Theme.of(context);
       final appIsDark = appTheme.brightness == Brightness.dark;
@@ -274,11 +309,11 @@ abstract final class TerminalLook {
         return _opaqueFrom(
           appTheme,
           appTheme.scaffoldBackgroundColor,
-          theme.background,
+          palette.half(isDark: isDark).background,
         );
       }
     }
-    return _ensureOpaque(theme.background, isDark: isDark);
+    return baseBg;
   }
 
   /// The app's own built light and dark themes, populated by `MyApp._buildApp`
@@ -311,7 +346,9 @@ abstract final class TerminalLook {
   /// guaranteed-opaque backgrounds in one pass against the ambient app theme.
   static TerminalLookData resolve(BuildContext context) {
     final dark = isDark(context);
-    final theme = _themeFor(isDark: dark);
+    final palette = TerminalPalettes.resolve(Stores.setting, isDark: dark);
+    final rawBg = palette.half(isDark: dark).background;
+    var theme = _themeFor(context, palette: palette, isDark: dark);
 
     final paletteBg = _ensureOpaque(theme.background, isDark: dark);
     Color background = paletteBg;
@@ -322,7 +359,8 @@ abstract final class TerminalLook {
       if (appIsDark == dark) {
         final scaffoldBg = appTheme.scaffoldBackgroundColor;
         background = scaffoldBg;
-        opaqueBackground = _opaqueFrom(appTheme, scaffoldBg, paletteBg);
+        opaqueBackground = _opaqueFrom(appTheme, scaffoldBg, rawBg);
+        theme = theme.copyWith(background: opaqueBackground);
       }
     }
 

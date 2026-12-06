@@ -248,7 +248,8 @@ void main() {
           )
           .color;
 
-      expect(bgOf(), TerminalPalettes.serverBox.dark.background);
+      // Default ServerBox palette follows the app theme's opaque surface.
+      expect(bgOf(), darkSurface);
 
       // Change palette without pumping a new MaterialApp.
       Stores.setting.termPaletteDarkId.put(TerminalPalettes.catppuccinId);
