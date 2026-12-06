@@ -492,7 +492,7 @@ final class _Csi {
   }
 
   /// This DECSET/DECRST without [mode]: null when it does not name [mode],
-  /// empty when nothing else is left.
+  /// empty when no other mode is left.
   List<int>? withoutPrivateMode(int mode) {
     if (prefix != '?' || intermediates.isNotEmpty) return null;
     if (finalByte != 0x68 && finalByte != 0x6c) return null;
@@ -501,7 +501,8 @@ final class _Csi {
         if (numbers[i] != mode) parameters[i],
     ];
     if (kept.length == parameters.length) return null;
-    if (kept.isEmpty) return const [];
+    // An empty slot names no mode.
+    if (kept.every((p) => p.isEmpty)) return const [];
     return [0x1b, 0x5b, 0x3f, ...ascii.encode(kept.join(';')), finalByte];
   }
 }

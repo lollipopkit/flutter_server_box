@@ -157,9 +157,10 @@ void main() {
       utf8.decode(normalizer(utf8.encode('\x1b[?2031;25l'))),
       '\x1b[?25l',
     );
+    expect(normalizer(utf8.encode('\x1b[?02031;;2031h')), isEmpty);
     expect(
-      utf8.decode(normalizer(utf8.encode('\x1b[?02031;;2031h'))),
-      '\x1b[?h',
+      utf8.decode(normalizer(utf8.encode('\x1b[?;2031;7h'))),
+      '\x1b[?;7h',
     );
     // Not a DEC private mode.
     expect(
