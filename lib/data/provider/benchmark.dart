@@ -369,9 +369,13 @@ class BenchmarkNotifier extends _$BenchmarkNotifier {
   }
 
   /// Stops the run and waits to see it stop.
-  Future<void> cancel() async {
+  ///
+  /// When [runId] is supplied, the cancellation is skipped if the active run
+  /// has since changed to a different run.
+  Future<void> cancel({String? runId}) async {
     final active = state.active;
     if (active == null) return;
+    if (runId != null && active.id != runId) return;
     state = state.copyWith(isBusy: true);
     _timer?.cancel();
 

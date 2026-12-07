@@ -99,6 +99,12 @@ final _monitorSettingsProvider = NotifierProvider.autoDispose
 final class _MonitorSettingsNotifier extends Notifier<_MonitorSettingsState> {
   _MonitorSettingsNotifier(Object _);
 
+  int _settingsEditSeq = 0;
+  int _pushEditSeq = 0;
+
+  int get settingsEditSeq => _settingsEditSeq;
+  int get pushEditSeq => _pushEditSeq;
+
   @override
   _MonitorSettingsState build() => const _MonitorSettingsState();
 
@@ -134,38 +140,61 @@ final class _MonitorSettingsNotifier extends Notifier<_MonitorSettingsState> {
   void setSaving(bool saving) => state = state.copyWith(saving: saving);
 
   void markSettingsDirty() {
+    _settingsEditSeq++;
     if (!state.settingsDirty) state = state.copyWith(settingsDirty: true);
   }
 
   void markPushDirty() {
+    _pushEditSeq++;
     if (!state.pushDirty) state = state.copyWith(pushDirty: true);
   }
 
-  void clearSettingsDirty() => state = state.copyWith(settingsDirty: false);
+  void clearSettingsDirty({int? ifUnchangedSince}) {
+    if (ifUnchangedSince != null && _settingsEditSeq != ifUnchangedSince) {
+      return;
+    }
+    state = state.copyWith(settingsDirty: false);
+  }
 
-  void applySavedPush(MonitorPushList saved) => state = state.copyWith(
-    push: saved,
-    pushes: [...saved.pushes],
-    pushDirty: false,
-  );
+  void applySavedPush(MonitorPushList saved, {int? ifUnchangedSince}) {
+    final unchanged =
+        ifUnchangedSince == null || _pushEditSeq == ifUnchangedSince;
+    state = state.copyWith(
+      push: saved,
+      pushes: unchanged ? [...saved.pushes] : state.pushes,
+      pushDirty: !unchanged,
+    );
+  }
 
-  void setIdlePause(bool value) =>
-      state = state.copyWith(idlePause: value, settingsDirty: true);
+  void setIdlePause(bool value) {
+    _settingsEditSeq++;
+    state = state.copyWith(idlePause: value, settingsDirty: true);
+  }
 
-  void setDiskCountsNetwork(bool value) =>
-      state = state.copyWith(diskCountsNetwork: value, settingsDirty: true);
+  void setDiskCountsNetwork(bool value) {
+    _settingsEditSeq++;
+    state = state.copyWith(diskCountsNetwork: value, settingsDirty: true);
+  }
 
-  void setRetentionEnabled(bool value) =>
-      state = state.copyWith(retentionEnabled: value, settingsDirty: true);
+  void setRetentionEnabled(bool value) {
+    _settingsEditSeq++;
+    state = state.copyWith(retentionEnabled: value, settingsDirty: true);
+  }
 
-  void setRules(List<MonitorRule> rules) =>
-      state = state.copyWith(rules: rules, settingsDirty: true);
+  void setRules(List<MonitorRule> rules) {
+    _settingsEditSeq++;
+    state = state.copyWith(rules: rules, settingsDirty: true);
+  }
 
-  void setPushes(List<MonitorPushEntry> pushes) =>
-      state = state.copyWith(pushes: pushes, pushDirty: true);
+  void setPushes(List<MonitorPushEntry> pushes) {
+    _pushEditSeq++;
+    state = state.copyWith(pushes: pushes, pushDirty: true);
+  }
 
-  void setCors(List<String> cors) =>
-      state = state.copyWith(cors: cors, settingsDirty: true);
+  void setCors(List<String> cors) {
+    _settingsEditSeq++;
+    state = state.copyWith(cors: cors, settingsDirty: true);
+  }
 }
 
 /// The bar's half of [MonitorSettingsView].
@@ -688,16 +717,20 @@ extension on _MonitorSettingsViewState {
 
     final failures = <String>[];
     if (s.settingsDirty) {
+      final settingsSeq = _notifier.settingsEditSeq;
       try {
         await _client.saveSettings(
           _collectSettings(settings, s, retention.value),
         );
-        if (mounted) _notifier.clearSettingsDirty();
+        if (mounted) {
+          _notifier.clearSettingsDirty(ifUnchangedSince: settingsSeq);
+        }
       } catch (e) {
         failures.add('$e');
       }
     }
     if (s.pushDirty) {
+      final pushSeq = _notifier.pushEditSeq;
       try {
         // Answers with the saved set read back: after a reorder the
         // `from_index` an editor needs next are the new positions, so what
@@ -711,7 +744,9 @@ extension on _MonitorSettingsViewState {
             pushRate: rate.isEmpty ? null : rate,
           ),
         );
-        if (mounted) _notifier.applySavedPush(saved);
+        if (mounted) {
+          _notifier.applySavedPush(saved, ifUnchangedSince: pushSeq);
+        }
       } catch (e) {
         failures.add('$e');
       }

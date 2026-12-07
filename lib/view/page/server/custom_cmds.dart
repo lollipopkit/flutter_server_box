@@ -76,18 +76,20 @@ final class _CustomCmdsNotifier extends Notifier<_CustomCmdsState> {
   }
 
   Future<String?> save() async {
-    final cmds = state.cmds;
-    if (cmds == null) return null;
+    final submitted = state.cmds;
+    if (submitted == null) return null;
     state = state.copyWith(saving: true);
     try {
       final system = ref.read(serverProvider(serverId)).status.system;
       final exec = await ref.read(serverProvider(serverId).notifier).ensureExec();
       if (!ref.mounted) return null;
       await CustomCmdManager.save(exec, system, [
-        for (final c in cmds) ffi.CustomCmd(name: c.name, cmd: c.cmd),
+        for (final c in submitted) ffi.CustomCmd(name: c.name, cmd: c.cmd),
       ]);
       if (!ref.mounted) return null;
-      state = state.copyWith(dirty: false);
+      if (identical(state.cmds, submitted)) {
+        state = state.copyWith(dirty: false);
+      }
       return null;
     } catch (e) {
       return '$e';

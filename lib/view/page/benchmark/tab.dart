@@ -152,6 +152,12 @@ final class _BenchmarkTabNotifier extends Notifier<_BenchmarkTabState> {
     );
   }
 
+  void ensureSelected(String serverId, Set<String> availableIds) {
+    final current = state.selectedId;
+    if (current != null && availableIds.contains(current)) return;
+    state = state.copyWith(selectedId: serverId);
+  }
+
   void viewRun(String runId) {
     state = state.copyWith(comparingIds: null, viewingRunId: runId);
   }
@@ -252,6 +258,13 @@ class _BenchmarkTabPageState extends ConsumerState<BenchmarkTabPage> {
     final servers = _servers;
     final byId = _byId;
     final selectedId = _effectiveSelectedId(servers, byId, st);
+    if (selectedId != null && st.selectedId != selectedId) {
+      final availableIds = byId.keys.toSet();
+      Future.microtask(() {
+        if (!mounted) return;
+        _notifier.ensureSelected(selectedId, availableIds);
+      });
+    }
     final selected = selectedId == null ? null : byId[selectedId];
 
     return PaneSettings.listenAll((paneWidth, paneCollapsed) {

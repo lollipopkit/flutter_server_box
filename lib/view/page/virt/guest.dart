@@ -272,6 +272,7 @@ class _VirtGuestViewState extends ConsumerState<VirtGuestView> {
   }
 
   Future<VirtGuestDetail>? _detail;
+  String? _detailGuestId;
 
   /// The state [_detail] was fetched in. A guest that starts gains a display
   /// and interface names, so the detail is fetched again when this changes.
@@ -300,12 +301,10 @@ class _VirtGuestViewState extends ConsumerState<VirtGuestView> {
   void didUpdateWidget(VirtGuestView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.guestId != widget.guestId) {
-      _detail = null;
-      _detailActive = null;
-      _detailRevision = null;
       final nextGuestId = widget.guestId;
       Future.microtask(() {
-        if (mounted) _uiNotifier.switchTo(nextGuestId);
+        if (!mounted) return;
+        _switchTo(nextGuestId);
       });
     }
   }
@@ -737,6 +736,7 @@ extension _GuestActions on _VirtGuestViewState {
 
   void _switchTo(String guestId, {VirtGuestViewKind? view}) {
     _detail = null;
+    _detailGuestId = null;
     _detailActive = null;
     _detailRevision = null;
     _uiNotifier.switchTo(guestId, view: view);
@@ -755,11 +755,14 @@ extension _GuestActions on _VirtGuestViewState {
     final active = known ? state.isActive : null;
     final hardwareChanged = revision != null && revision != _detailRevision;
     if (_detail != null &&
+        _detailGuestId == guest.id &&
         !hardwareChanged &&
         (!known || _detailActive == active)) {
       return;
     }
-    if (_detailActive == true && state == VirtGuestState.stopped) {
+    if (_detailGuestId == guest.id &&
+        _detailActive == true &&
+        state == VirtGuestState.stopped) {
       final container = ProviderScope.containerOf(context, listen: false);
       final serverId = widget.serverId;
       final guestId = guest.id;
@@ -772,7 +775,10 @@ extension _GuestActions on _VirtGuestViewState {
         ),
       );
     }
-    if (known || _detail == null) _detailActive = active;
+    if (known || _detail == null || _detailGuestId != guest.id) {
+      _detailActive = active;
+    }
+    _detailGuestId = guest.id;
     _detailRevision = revision;
     _detail = _notifier.detail(guest.id);
   }

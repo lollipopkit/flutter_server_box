@@ -113,7 +113,7 @@ class BenchmarkRunPage extends ConsumerWidget {
                     child: BenchmarkRunningCard(
                       run: active,
                       busy: state.isBusy,
-                      onCancel: () => _onCancel(context, ref),
+                      onCancel: () => _onCancel(context, ref, active.id),
                     ),
                   ),
                 ),
@@ -131,13 +131,17 @@ class BenchmarkRunPage extends ConsumerWidget {
     );
   }
 
-  Future<void> _onCancel(BuildContext context, WidgetRef ref) async {
+  Future<void> _onCancel(
+    BuildContext context,
+    WidgetRef ref,
+    String runId,
+  ) async {
     final ok = await context.showSheet<bool>(
       title: libL10n.attention,
       child: Text(l10n.benchmarkCancelConfirm),
       actions: Btnx.cancelRedOk,
     );
     if (ok != true || !context.mounted) return;
-    await ref.read(benchmarkProvider(_spi.id).notifier).cancel();
+    await ref.read(benchmarkProvider(_spi.id).notifier).cancel(runId: runId);
   }
 }

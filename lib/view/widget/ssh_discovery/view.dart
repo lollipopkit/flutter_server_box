@@ -179,7 +179,7 @@ final class _SshDiscoveryNotifier extends Notifier<_SshDiscoveryState> {
     String id, {
     required List<DiscoveredSshHost> hosts,
     required String? scope,
-    required Set<String> foundKeys,
+    required Map<String, DiscoveredSshHost> foundHosts,
   }) {
     final nextSources = Map<String, _SourceState>.of(state.sourceStates);
     final prev = nextSources[id] ?? const _SourceState();
@@ -189,10 +189,14 @@ final class _SshDiscoveryNotifier extends Notifier<_SshDiscoveryState> {
       error: null,
       phase: _Phase.done,
     );
-    final nextSelected = Map<String, DiscoveredSshHost>.of(state.selected)
-      ..removeWhere(
-        (key, _) => key.startsWith('$id/') && !foundKeys.contains(key),
-      );
+    final nextSelected = <String, DiscoveredSshHost>{};
+    for (final entry in state.selected.entries) {
+      if (!entry.key.startsWith('$id/')) {
+        nextSelected[entry.key] = entry.value;
+      } else if (foundHosts[entry.key] case final updated?) {
+        nextSelected[entry.key] = updated;
+      }
+    }
     state = state.copyWith(sourceStates: nextSources, selected: nextSelected);
   }
 

@@ -68,6 +68,9 @@ final class _RemoteTaskNotifier extends Notifier<_RemoteTaskState> {
 
   final RemoteTaskRef task;
   StreamSubscription<MonitorAgentEvent>? _events;
+  int _loadSeq = 0;
+  int _eventSeq = 0;
+  int _pendingSeq = 0;
 
   static const _outputLines = 40;
 
@@ -87,25 +90,37 @@ final class _RemoteTaskNotifier extends Notifier<_RemoteTaskState> {
   Future<void> load() async {
     final client = RemoteAgentTasks.client(task.serverId);
     if (client == null) return;
+    final loadSeq = ++_loadSeq;
+    final eventSeq = _eventSeq;
+    final pendingSeq = _pendingSeq;
     try {
       final d = await client.agentFlow(task.flowId);
-      if (!ref.mounted) return;
+      if (!ref.mounted || loadSeq != _loadSeq) return;
+      if (_eventSeq != eventSeq && !state.loading) return;
       state = state.copyWith(
         flow: d.flow,
         entries: d.entries,
-        pending: d.pending,
+        pending: _pendingSeq == pendingSeq ? d.pending : _unset,
         output: d.output?.lines ?? const [],
         error: null,
         loading: false,
       );
     } catch (e) {
-      if (!ref.mounted) return;
+      if (!ref.mounted || loadSeq != _loadSeq) return;
       state = state.copyWith(error: e, loading: false);
     }
   }
 
-  void clearPending() => state = state.copyWith(pending: null);
-  void setFlow(MonitorAgentFlow flow) => state = state.copyWith(flow: flow);
+  void clearPending() {
+    _eventSeq++;
+    _pendingSeq++;
+    state = state.copyWith(pending: null);
+  }
+
+  void setFlow(MonitorAgentFlow flow) {
+    _eventSeq++;
+    state = state.copyWith(flow: flow);
+  }
 
   void _onEvent(MonitorAgentEvent e) {
     if (!ref.mounted) return;
@@ -124,13 +139,17 @@ final class _RemoteTaskNotifier extends Notifier<_RemoteTaskState> {
     if (id != task.flowId) return;
     switch (e) {
       case MonitorAgentFlowEvent(:final flow):
+        _eventSeq++;
         state = state.copyWith(
           flow: flow,
           streaming: !flow.status.active ? null : _unset,
         );
       case MonitorAgentPendingEvent(:final pending):
+        _eventSeq++;
+        _pendingSeq++;
         state = state.copyWith(pending: pending);
       case MonitorAgentOutputEvent(:final lines):
+        _eventSeq++;
         final merged = [...state.output, ...lines];
         state = state.copyWith(
           output: merged.length > _outputLines
@@ -138,6 +157,7 @@ final class _RemoteTaskNotifier extends Notifier<_RemoteTaskState> {
               : merged,
         );
       case MonitorAgentPiEvent(:final event):
+        _eventSeq++;
         _onPiEvent(event);
       case MonitorAgentRemovedEvent() || MonitorAgentResyncEvent():
         break;

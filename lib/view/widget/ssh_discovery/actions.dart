@@ -13,13 +13,13 @@ extension _Actions on _SshDiscoveryViewState {
       );
       if (!mounted) return;
       final found = {
-        for (final h in run.hosts) _SshDiscoveryViewState._keyOf(source, h),
+        for (final h in run.hosts) _SshDiscoveryViewState._keyOf(source, h): h,
       };
       _notifier.markDone(
         source.id,
         hosts: run.hosts,
         scope: run.scope,
-        foundKeys: found,
+        foundHosts: found,
       );
     } on SshDiscoveryException catch (e) {
       if (!mounted) return;
