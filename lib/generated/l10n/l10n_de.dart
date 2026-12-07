@@ -2931,7 +2931,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get remoteDesktopGuideMoreTip =>
-      'Strg+Alt+Entf, Neu verbinden und Vollbild finden Sie hier.';
+      'Strg+Alt+Entf, Neu verbinden und Steuerungen, die nicht in die Symbolleiste passen, finden Sie hier. Bei ausreichend Platz steht Vollbild direkt in der Symbolleiste.';
 
   @override
   String get remoteDesktopGuidePointerTip =>

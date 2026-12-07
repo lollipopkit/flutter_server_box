@@ -2895,7 +2895,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get remoteDesktopGuideMoreTip =>
-      'Ctrl+Alt+Delete, reconnecting and full screen are in here.';
+      'Ctrl+Alt+Delete, reconnecting, and controls that do not fit on the toolbar are in here. Full screen sits on the toolbar when there is room.';
 
   @override
   String get remoteDesktopGuidePointerTip =>

@@ -784,7 +784,7 @@
   "remoteDesktopGuideTouchTip": "1本指でタッチパッドのようにポインターを動かし、タップでクリックします。2本指タップで右クリック、2本指ドラッグでスクロール、ピンチでズームします。2回タップして指を離さずに動かすとドラッグできます。",
   "remoteDesktopGuideKeyboardTip": "画面キーボードを開きます。入力した内容はリモートデスクトップに送信されます。",
   "remoteDesktopGuideViewOnlyTip": "ポインターとキー入力の送信を止め、誤ってクリックせずに画面を確認できます。",
-  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Delete、再接続、全画面表示はここにあります。",
+  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Delete、再接続、ツールバーに収まらない操作はここにあります。十分な幅がある場合、全画面表示はツールバー上の独立したボタンになります。",
   "remoteDesktopGuidePointerTip": "指で触れた場所をクリックするダイレクトポインターにもここで切り替えられます。",
   "remoteDesktopVncClipboardLatin1Only": "VNC のクリップボードは Latin-1 テキストのみ対応しています。",
   "remoteDesktopAddProfile": "プロファイルを追加",

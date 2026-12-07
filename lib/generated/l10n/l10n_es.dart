@@ -2941,7 +2941,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get remoteDesktopGuideMoreTip =>
-      'Aquí están Ctrl+Alt+Supr, reconectar y pantalla completa.';
+      'Aquí están Ctrl+Alt+Supr, reconectar y los controles que no caben en la barra. Si hay espacio, pantalla completa aparece como botón propio en la barra.';
 
   @override
   String get remoteDesktopGuidePointerTip =>

@@ -2906,7 +2906,7 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get remoteDesktopGuideMoreTip =>
-      'Ctrl+Alt+Delete, yenidən qoşulma və tam ekran buradadır.';
+      'Ctrl+Alt+Delete, yenidən qoşulma və alətlər panelinə sığmayan idarəetmələr buradadır. Yer olduqda tam ekran ayrıca panel düyməsi kimi görünür.';
 
   @override
   String get remoteDesktopGuidePointerTip =>

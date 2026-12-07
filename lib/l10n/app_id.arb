@@ -784,7 +784,7 @@
   "remoteDesktopGuideTouchTip": "Satu jari menggerakkan penunjuk seperti touchpad, dan ketukan mengeklik. Ketuk dengan dua jari untuk klik kanan, seret dengan dua jari untuk menggulir, dan cubit untuk memperbesar. Ketuk dua kali dan tahan jari untuk menyeret.",
   "remoteDesktopGuideKeyboardTip": "Membuka keyboard layar. Yang Anda ketik dikirim ke desktop jarak jauh.",
   "remoteDesktopGuideViewOnlyTip": "Berhenti mengirim penunjuk dan tombol, sehingga Anda bisa melihat tanpa tidak sengaja mengeklik.",
-  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Delete, sambung ulang, dan layar penuh ada di sini.",
+  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Delete, sambung ulang, dan kontrol yang tidak muat di bilah alat ada di sini. Layar penuh tampil sebagai tombol tersendiri di bilah alat saat ruang mencukupi.",
   "remoteDesktopGuidePointerTip": "Begitu juga penunjuk langsung, di mana jari mengeklik tempat yang disentuhnya.",
   "remoteDesktopVncClipboardLatin1Only": "Clipboard VNC hanya mendukung teks Latin-1.",
   "remoteDesktopAddProfile": "Tambah profil",

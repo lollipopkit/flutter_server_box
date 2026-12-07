@@ -2927,7 +2927,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get remoteDesktopGuideMoreTip =>
-      'Qui trovi Ctrl+Alt+Canc, la riconnessione e lo schermo intero.';
+      'Qui trovi Ctrl+Alt+Canc, la riconnessione e i controlli che non entrano nella barra. Quando c’è spazio, lo schermo intero è un pulsante dedicato sulla barra.';
 
   @override
   String get remoteDesktopGuidePointerTip =>

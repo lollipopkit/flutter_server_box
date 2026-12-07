@@ -784,7 +784,7 @@
   "remoteDesktopGuideTouchTip": "Um dedo move o ponteiro como um touchpad e um toque clica. Toque com dois dedos para clique direito, arraste com dois para rolar e faça pinça para zoom. Toque duas vezes e mantenha o dedo para arrastar.",
   "remoteDesktopGuideKeyboardTip": "Abre o teclado na tela. O que você digitar é enviado para a área de trabalho remota.",
   "remoteDesktopGuideViewOnlyTip": "Para de enviar o ponteiro e as teclas, para você olhar sem clicar por engano.",
-  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Del, reconectar e tela cheia ficam aqui.",
+  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Del, reconectar e os controles que não cabem na barra ficam aqui. Quando há espaço, tela cheia aparece como botão próprio na barra.",
   "remoteDesktopGuidePointerTip": "Assim como o ponteiro direto, em que o dedo clica onde toca.",
   "remoteDesktopVncClipboardLatin1Only": "A área de transferência VNC só aceita texto Latin-1.",
   "remoteDesktopAddProfile": "Adicionar perfil",

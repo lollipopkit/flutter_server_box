@@ -2920,7 +2920,7 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get remoteDesktopGuideMoreTip =>
-      'Ctrl+Alt+Del, opnieuw verbinden en volledig scherm staan hier.';
+      'Ctrl+Alt+Del, opnieuw verbinden en bedieningselementen die niet op de werkbalk passen staan hier. Bij voldoende ruimte staat volledig scherm als eigen knop op de werkbalk.';
 
   @override
   String get remoteDesktopGuidePointerTip =>

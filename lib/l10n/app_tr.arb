@@ -784,7 +784,7 @@
   "remoteDesktopGuideTouchTip": "Tek parmak işaretçiyi dokunmatik yüzey gibi hareket ettirir, dokunmak tıklar. Sağ tık için iki parmakla dokunun, kaydırmak için iki parmakla sürükleyin, yakınlaştırmak için sıkıştırın. Sürüklemek için iki kez dokunup parmağınızı kaldırmayın.",
   "remoteDesktopGuideKeyboardTip": "Ekran klavyesini açar. Yazdıklarınız uzak masaüstüne gönderilir.",
   "remoteDesktopGuideViewOnlyTip": "İşaretçi ve tuşların gönderilmesini durdurur; yanlışlıkla tıklamadan bakabilirsiniz.",
-  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Delete, yeniden bağlanma ve tam ekran burada.",
+  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Delete, yeniden bağlanma ve araç çubuğuna sığmayan kontroller buradadır. Yer olduğunda tam ekran, araç çubuğunda ayrı bir düğme olarak görünür.",
   "remoteDesktopGuidePointerTip": "Parmağın dokunduğu yeri tıklayan doğrudan işaretçi de burada.",
   "remoteDesktopVncClipboardLatin1Only": "VNC panosu yalnızca Latin-1 metnini destekler.",
   "remoteDesktopAddProfile": "Profil ekle",

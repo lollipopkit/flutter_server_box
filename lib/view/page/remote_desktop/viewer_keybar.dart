@@ -150,6 +150,7 @@ class RemoteDesktopKeybar extends ConsumerWidget {
       label: label,
       enabled: enabled,
       active: activeMods.contains(mod),
+      isToggle: true,
       onTap: () => modNotifier.toggle(mod),
     );
 
@@ -283,12 +284,14 @@ class _KeyCap extends StatelessWidget {
     required this.label,
     required this.enabled,
     required this.active,
+    this.isToggle = false,
     required this.onTap,
   });
 
   final String label;
   final bool enabled;
   final bool active;
+  final bool isToggle;
   final VoidCallback onTap;
 
   @override
@@ -296,30 +299,37 @@ class _KeyCap extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final bg = active ? scheme.primary : scheme.surfaceContainer;
     final fg = active ? scheme.onPrimary : scheme.onSurface;
-    return Opacity(
-      opacity: enabled ? 1 : 0.4,
-      child: Material(
-        color: bg,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(6),
-          side: active
-              ? BorderSide.none
-              : BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(6),
-          onTap: enabled ? onTap : null,
-          child: Container(
-            height: 30,
-            constraints: const BoxConstraints(minWidth: 34),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            alignment: Alignment.center,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: fg,
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      toggled: isToggle ? active : null,
+      child: Opacity(
+        opacity: enabled ? 1 : 0.4,
+        child: Material(
+          color: bg,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(6),
+            side: active
+                ? BorderSide.none
+                : BorderSide(
+                    color: scheme.outlineVariant.withValues(alpha: 0.5),
+                  ),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: enabled ? onTap : null,
+            child: Container(
+              height: 30,
+              constraints: const BoxConstraints(minWidth: 34),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              alignment: Alignment.center,
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                ),
               ),
             ),
           ),

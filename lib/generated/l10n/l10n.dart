@@ -5049,7 +5049,7 @@ abstract class AppLocalizations {
   /// Help text for the remote desktop guide more setting or action.
   ///
   /// In en, this message translates to:
-  /// **'Ctrl+Alt+Delete, reconnecting and full screen are in here.'**
+  /// **'Ctrl+Alt+Delete, reconnecting, and controls that do not fit on the toolbar are in here. Full screen sits on the toolbar when there is room.'**
   String get remoteDesktopGuideMoreTip;
 
   /// Help text for the remote desktop guide pointer setting or action.

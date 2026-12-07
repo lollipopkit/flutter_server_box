@@ -816,7 +816,7 @@
   "remoteDesktopGuideTouchTip": "Bir barmaq göstəricini toxunma paneli kimi hərəkət etdirir, toxunmaq klikləyir. Sağ klik üçün iki barmaqla toxunun, sürüşdürmək üçün iki barmaqla çəkin, böyütmək üçün sıxın. Sürükləmək üçün iki dəfə toxunun və barmağı qaldırmayın.",
   "remoteDesktopGuideKeyboardTip": "Ekran klaviaturasını açır. Yazdıqlarınız uzaq masaüstünə göndərilir.",
   "remoteDesktopGuideViewOnlyTip": "Göstərici və düymələrin göndərilməsini dayandırır ki, təsadüfən klikləmədən baxa biləsiniz.",
-  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Delete, yenidən qoşulma və tam ekran buradadır.",
+  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Delete, yenidən qoşulma və alətlər panelinə sığmayan idarəetmələr buradadır. Yer olduqda tam ekran ayrıca panel düyməsi kimi görünür.",
   "remoteDesktopGuidePointerTip": "Barmağın toxunduğu yeri klikləyən birbaşa göstərici də buradadır.",
   "remoteDesktopVncClipboardLatin1Only": "VNC mübadilə buferi yalnız Latin-1 mətnini dəstəkləyir.",
   "remoteDesktopAddProfile": "Profil əlavə et",

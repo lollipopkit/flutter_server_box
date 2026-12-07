@@ -2891,7 +2891,7 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get remoteDesktopGuideMoreTip =>
-      'Ctrl+Alt+Delete, yeniden bağlanma ve tam ekran burada.';
+      'Ctrl+Alt+Delete, yeniden bağlanma ve araç çubuğuna sığmayan kontroller buradadır. Yer olduğunda tam ekran, araç çubuğunda ayrı bir düğme olarak görünür.';
 
   @override
   String get remoteDesktopGuidePointerTip =>

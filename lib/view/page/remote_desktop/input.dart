@@ -28,12 +28,23 @@ RemoteDesktopKey? remoteDesktopKeyFor(
   RemoteDesktopProtocol.vnc => _vncKey(event.logicalKey),
 };
 
+/// Keyboard layout negotiated with the remote RDP session.
+///
+/// `run_rdp` in `crates/sbm_ffi/src/api/remote_desktop.rs` uses IronRDP's
+/// default keyboard layout (`0x00000409`, US QWERTY). Unmodified soft-keyboard
+/// text bypasses scan-code mapping and uses Unicode events (`sendUnicodeText`);
+/// this layout is only used when combining a typed character with sticky
+/// modifiers (Ctrl/Alt/Win).
+enum RemoteDesktopKeyboardLayout { usQwerty }
+
 /// Maps a single printable ASCII character (from a soft keyboard) to an RDP
-/// scan code or X11 keysym so it can be combined with sticky modifiers.
+/// scan code (using [layout]) or X11 keysym so it can be combined with sticky
+/// modifiers.
 RemoteDesktopKey? remoteDesktopKeyForChar(
   String char,
-  RemoteDesktopProtocol protocol,
-) {
+  RemoteDesktopProtocol protocol, {
+  RemoteDesktopKeyboardLayout layout = RemoteDesktopKeyboardLayout.usQwerty,
+}) {
   if (char.length != 1) return null;
   final rawCodeUnit = char.codeUnitAt(0);
   if (rawCodeUnit < 0x20 || rawCodeUnit > 0x7e) return null;
@@ -41,6 +52,15 @@ RemoteDesktopKey? remoteDesktopKeyForChar(
   if (protocol == RemoteDesktopProtocol.vnc) {
     return RemoteDesktopKey(rawCodeUnit, shift: isUpperLetter);
   }
+  return switch (layout) {
+    RemoteDesktopKeyboardLayout.usQwerty => _rdpUsQwertyChar(
+      char,
+      isUpperLetter: isUpperLetter,
+    ),
+  };
+}
+
+RemoteDesktopKey? _rdpUsQwertyChar(String char, {required bool isUpperLetter}) {
   final lower = char.toLowerCase();
   const rdpAscii = <String, int>{
     '1': 0x02, '2': 0x03, '3': 0x04, '4': 0x05, '5': 0x06,

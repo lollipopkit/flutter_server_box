@@ -1,3 +1,5 @@
+import 'dart:ui' show Tristate;
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -116,5 +118,88 @@ void main() {
     await tester.tap(find.byIcon(Icons.add));
     await tester.pump();
     expect(addCount, 1);
+  });
+
+  testWidgets('RemoteDesktopHub exposes filter selected semantics and keeps edited profile visible under its new route', (
+    tester,
+  ) async {
+    final s1 = spiFixture(id: 's1', name: 'pve-home', ip: '10.0.0.2');
+    const runningOnServer = RemoteDesktopProfile(
+      id: 'p1',
+      serverId: 's1',
+      name: 'Win11 Dev',
+      protocol: RemoteDesktopProtocol.rdp,
+      port: 3389,
+    );
+    // Saved profile was edited to Direct while the session still runs via s1.
+    const editedToDirect = RemoteDesktopProfile(
+      id: 'p1',
+      name: 'Win11 Dev',
+      protocol: RemoteDesktopProtocol.rdp,
+      host: '192.168.1.50',
+      port: 3389,
+    );
+    final runningSession = RemoteDesktopSessionView(
+      profile: runningOnServer,
+      connectionState: ffi.RemoteDesktopConnectionState.connected,
+    );
+
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: app_locale.appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) {
+                app_locale.l10n = AppLocalizations.of(context)!;
+                context.setLibL10n();
+                return RemoteDesktopHub(
+                  profiles: const [editedToDirect],
+                  sessions: RemoteDesktopSessionsState(
+                    sessions: {runningSession.id: runningSession},
+                    activeId: runningSession.id,
+                  ),
+                  servers: {'s1': s1},
+                  onConnectProfile: (_) {},
+                  onEditProfile: (_) {},
+                  onSelectSession: (_) {},
+                  onAddProfile: () {},
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Filter chip exposes selected semantics.
+      final allChip = tester.getSemantics(
+        find.byKey(const ValueKey('rd:hub:filter:all')),
+      );
+      expect(allChip.flagsCollection.isSelected, Tristate.isTrue);
+      final directChipBefore = tester.getSemantics(
+        find.byKey(const ValueKey('rd:hub:filter:direct')),
+      );
+      expect(directChipBefore.flagsCollection.isSelected, Tristate.isFalse);
+
+      // Under Direct filter, the running s1 session is hidden, so the saved
+      // Direct profile remains visible.
+      await tester.tap(find.byKey(const ValueKey('rd:hub:filter:direct')));
+      await tester.pump();
+      expect(
+        tester
+            .getSemantics(find.byKey(const ValueKey('rd:hub:filter:direct')))
+            .flagsCollection
+            .isSelected,
+        Tristate.isTrue,
+      );
+      expect(find.byKey(const ValueKey('rd:hub:session:p1')), findsNothing);
+      expect(find.byKey(const ValueKey('rd:hub:profile:p1')), findsOneWidget);
+    } finally {
+      semantics.dispose();
+    }
   });
 }

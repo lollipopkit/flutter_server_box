@@ -2760,7 +2760,8 @@ class AppLocalizationsJa extends AppLocalizations {
       'ポインターとキー入力の送信を止め、誤ってクリックせずに画面を確認できます。';
 
   @override
-  String get remoteDesktopGuideMoreTip => 'Ctrl+Alt+Delete、再接続、全画面表示はここにあります。';
+  String get remoteDesktopGuideMoreTip =>
+      'Ctrl+Alt+Delete、再接続、ツールバーに収まらない操作はここにあります。十分な幅がある場合、全画面表示はツールバー上の独立したボタンになります。';
 
   @override
   String get remoteDesktopGuidePointerTip =>

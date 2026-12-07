@@ -1,3 +1,5 @@
+import 'dart:ui' show Tristate;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -41,6 +43,14 @@ void main() {
     // Tap sticky Ctrl + Alt, then Tab -> sends Ctrl down, Alt down, Tab down/up, Alt up, Ctrl up.
     await tester.tap(find.byKey(const ValueKey('rd:key:mod:ctrl')));
     await tester.pump();
+    final ctrlSemantics = tester.getSemantics(
+      find.byKey(const ValueKey('rd:key:mod:ctrl')),
+    );
+    expect(ctrlSemantics.flagsCollection.isToggled, Tristate.isTrue);
+    final escSemantics = tester.getSemantics(
+      find.byKey(const ValueKey('rd:key:esc')),
+    );
+    expect(escSemantics.flagsCollection.isToggled, Tristate.none);
     await tester.tap(find.byKey(const ValueKey('rd:key:mod:alt')));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('rd:key:tab')));

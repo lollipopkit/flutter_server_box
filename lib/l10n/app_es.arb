@@ -784,7 +784,7 @@
   "remoteDesktopGuideTouchTip": "Un dedo mueve el puntero como un panel táctil y un toque hace clic. Toca con dos dedos para clic derecho, arrastra con dos para desplazarte y pellizca para hacer zoom. Toca dos veces y mantén el dedo para arrastrar.",
   "remoteDesktopGuideKeyboardTip": "Abre el teclado en pantalla. Lo que escribas se envía al escritorio remoto.",
   "remoteDesktopGuideViewOnlyTip": "Deja de enviar el puntero y las teclas, para mirar sin hacer clic por accidente.",
-  "remoteDesktopGuideMoreTip": "Aquí están Ctrl+Alt+Supr, reconectar y pantalla completa.",
+  "remoteDesktopGuideMoreTip": "Aquí están Ctrl+Alt+Supr, reconectar y los controles que no caben en la barra. Si hay espacio, pantalla completa aparece como botón propio en la barra.",
   "remoteDesktopGuidePointerTip": "También el puntero directo, en el que un dedo hace clic donde toca.",
   "remoteDesktopVncClipboardLatin1Only": "El portapapeles VNC solo admite texto Latin-1.",
   "remoteDesktopAddProfile": "Añadir perfil",

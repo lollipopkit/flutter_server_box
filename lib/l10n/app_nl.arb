@@ -784,7 +784,7 @@
   "remoteDesktopGuideTouchTip": "Eén vinger beweegt de aanwijzer als een touchpad en tikken klikt. Tik met twee vingers voor rechtsklikken, sleep met twee om te scrollen en knijp om te zoomen. Tik twee keer en houd je vinger neer om te slepen.",
   "remoteDesktopGuideKeyboardTip": "Opent het schermtoetsenbord. Wat je typt, wordt naar het externe bureaublad gestuurd.",
   "remoteDesktopGuideViewOnlyTip": "Stopt met het verzenden van aanwijzer en toetsen, zodat je kunt kijken zonder per ongeluk te klikken.",
-  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Del, opnieuw verbinden en volledig scherm staan hier.",
+  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Del, opnieuw verbinden en bedieningselementen die niet op de werkbalk passen staan hier. Bij voldoende ruimte staat volledig scherm als eigen knop op de werkbalk.",
   "remoteDesktopGuidePointerTip": "Net als de directe aanwijzer, waarbij een vinger klikt waar hij tikt.",
   "remoteDesktopVncClipboardLatin1Only": "Het VNC-klembord ondersteunt alleen Latin-1-tekst.",
   "remoteDesktopAddProfile": "Profiel toevoegen",

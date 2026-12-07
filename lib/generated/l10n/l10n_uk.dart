@@ -2913,7 +2913,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get remoteDesktopGuideMoreTip =>
-      'Тут є Ctrl+Alt+Delete, повторне підключення та повноекранний режим.';
+      'Тут є Ctrl+Alt+Delete, повторне підключення та елементи, що не вмістилися на панелі. За наявності місця повноекранний режим винесено окремою кнопкою на панель.';
 
   @override
   String get remoteDesktopGuidePointerTip =>

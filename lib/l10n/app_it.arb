@@ -784,7 +784,7 @@
   "remoteDesktopGuideTouchTip": "Un dito muove il puntatore come un touchpad e un tocco fa clic. Tocca con due dita per il clic destro, trascina con due dita per scorrere e pizzica per lo zoom. Tocca due volte e tieni il dito appoggiato per trascinare.",
   "remoteDesktopGuideKeyboardTip": "Apre la tastiera su schermo. Ciò che digiti viene inviato al desktop remoto.",
   "remoteDesktopGuideViewOnlyTip": "Smette di inviare puntatore e tasti, così puoi guardare senza fare clic per errore.",
-  "remoteDesktopGuideMoreTip": "Qui trovi Ctrl+Alt+Canc, la riconnessione e lo schermo intero.",
+  "remoteDesktopGuideMoreTip": "Qui trovi Ctrl+Alt+Canc, la riconnessione e i controlli che non entrano nella barra. Quando c’è spazio, lo schermo intero è un pulsante dedicato sulla barra.",
   "remoteDesktopGuidePointerTip": "Anche il puntatore diretto, in cui un dito fa clic dove tocca.",
   "remoteDesktopVncClipboardLatin1Only": "Gli appunti VNC supportano solo testo Latin-1.",
   "remoteDesktopAddProfile": "Aggiungi profilo",
