@@ -688,6 +688,49 @@ Future<bool> openRemoteDesktop(
   VoidCallback? onOpening,
   bool switchToTab = true,
 }) async {
+  final sessions = ref.read(remoteDesktopSessionsProvider.notifier);
+  final existing = ref.read(remoteDesktopSessionsProvider).byId(profile.id);
+  if (existing != null) {
+    if (existing.profile.sameEndpointAs(profile)) {
+      sessions.select(profile.id);
+      if (switchToTab) {
+        ref.read(homeTabRequestProvider.notifier).go(AppTab.remoteDesktop);
+      }
+      return true;
+    }
+    final replace = await showRowsSheet<bool>(
+      context,
+      title: profile.name,
+      rows: (sheetContext) => [
+        SheetChoiceTile(
+          key: const ValueKey('rd:connect:replace'),
+          icon: Icons.refresh,
+          title: l10n.remoteDesktopReconnect,
+          subtitle: '${profile.host}:${profile.port}',
+          selected: false,
+          onTap: () => Navigator.of(sheetContext).pop(true),
+        ),
+        SheetChoiceTile(
+          key: const ValueKey('rd:connect:resume'),
+          icon: Icons.play_arrow,
+          title: libL10n.running,
+          subtitle: '${existing.profile.host}:${existing.profile.port}',
+          selected: false,
+          onTap: () => Navigator.of(sheetContext).pop(false),
+        ),
+      ],
+    );
+    if (replace == null || !context.mounted) return false;
+    if (!replace) {
+      sessions.select(profile.id);
+      if (switchToTab) {
+        ref.read(homeTabRequestProvider.notifier).go(AppTab.remoteDesktop);
+      }
+      return true;
+    }
+    await sessions.close(profile.id);
+    if (!context.mounted) return false;
+  }
   var password = sessionPassword?.isNotEmpty == true
       ? sessionPassword
       : profile.password;
@@ -696,9 +739,7 @@ Future<bool> openRemoteDesktop(
     if (password == null) return false;
   }
   onOpening?.call();
-  ref
-      .read(remoteDesktopSessionsProvider.notifier)
-      .open(profile, sessionPassword: password);
+  sessions.open(profile, sessionPassword: password);
   if (switchToTab) {
     ref.read(homeTabRequestProvider.notifier).go(AppTab.remoteDesktop);
   }

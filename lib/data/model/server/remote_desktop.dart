@@ -57,15 +57,18 @@ abstract class RemoteDesktopProfile with _$RemoteDesktopProfile {
     port: protocol.defaultPort,
   );
 
+  /// Whether [other] targets the same remote desktop endpoint and route.
+  bool sameEndpointAs(RemoteDesktopProfile other) =>
+      serverId == other.serverId &&
+      protocol == other.protocol &&
+      host == other.host &&
+      port == other.port;
+
   /// Certificate trust belongs to exactly one RDP endpoint.
   RemoteDesktopProfile clearTrustWhenEndpointChanged(
     RemoteDesktopProfile? previous,
   ) {
-    if (previous == null ||
-        (previous.serverId == serverId &&
-            previous.protocol == protocol &&
-            previous.host == host &&
-            previous.port == port)) {
+    if (previous == null || sameEndpointAs(previous)) {
       return this;
     }
     return copyWith(trustedCertSha256: null);

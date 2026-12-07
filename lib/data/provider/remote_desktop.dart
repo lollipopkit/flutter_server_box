@@ -563,11 +563,7 @@ class RemoteDesktopSessions extends _$RemoteDesktopSessions {
     // certificate is a decision about a connection, and it must not carry a
     // form's contents into the database with it.
     final stored = Stores.remoteDesktop.fetchOneRaw(id);
-    if (stored != null &&
-        stored.serverId == trusted.serverId &&
-        stored.protocol == trusted.protocol &&
-        stored.host == trusted.host &&
-        stored.port == trusted.port) {
+    if (stored != null && stored.sameEndpointAs(trusted)) {
       Stores.remoteDesktop.put(
         stored.copyWith(trustedCertSha256: prompt.sha256),
       );

@@ -10,8 +10,48 @@ import 'package:server_box/data/provider/remote_desktop.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/src/rust/api/remote_desktop.dart' as ffi;
 import 'package:server_box/view/page/remote_desktop/hub.dart';
+import 'package:server_box/view/page/remote_desktop/profile_edit.dart';
 
 import '../../helpers/spi_fixture.dart';
+
+class _FakeRemoteDesktopSessions extends RemoteDesktopSessions {
+  _FakeRemoteDesktopSessions(this._initial);
+
+  final RemoteDesktopSessionsState _initial;
+  final List<String> selected = [];
+  final List<String> closed = [];
+  final List<RemoteDesktopProfile> opened = [];
+
+  @override
+  RemoteDesktopSessionsState build() => _initial;
+
+  @override
+  void select(String id) {
+    selected.add(id);
+    state = state.select(id);
+  }
+
+  @override
+  Future<void> close(String id) async {
+    closed.add(id);
+    state = state.remove(id);
+  }
+
+  @override
+  String open(
+    RemoteDesktopProfile profile, {
+    String? sessionPassword,
+    int width = 1280,
+    int height = 720,
+    int scaleFactor = 100,
+  }) {
+    opened.add(profile);
+    state = state
+        .put(RemoteDesktopSessionView(profile: profile, visible: true))
+        .select(profile.id);
+    return profile.id;
+  }
+}
 
 void main() {
   testWidgets('RemoteDesktopHub filters by server and dispatches connect, edit, select, and add', (
@@ -201,5 +241,94 @@ void main() {
     } finally {
       semantics.dispose();
     }
+  });
+
+  testWidgets('openRemoteDesktop prompts to replace or resume when live session endpoint differs', (
+    tester,
+  ) async {
+    const liveProfile = RemoteDesktopProfile(
+      id: 'p1',
+      serverId: 's1',
+      name: 'Win11 Dev',
+      protocol: RemoteDesktopProtocol.rdp,
+      host: '127.0.0.1',
+      port: 3389,
+      password: 'pw',
+    );
+    const editedProfile = RemoteDesktopProfile(
+      id: 'p1',
+      name: 'Win11 Dev',
+      protocol: RemoteDesktopProtocol.rdp,
+      host: '192.168.1.50',
+      port: 3389,
+      password: 'pw',
+    );
+    final fake = _FakeRemoteDesktopSessions(
+      RemoteDesktopSessionsState(
+        sessions: {
+          'p1': RemoteDesktopSessionView(
+            profile: liveProfile,
+            connectionState: ffi.RemoteDesktopConnectionState.connected,
+          ),
+        },
+        activeId: 'p1',
+      ),
+    );
+
+    late WidgetRef capturedRef;
+    late BuildContext capturedContext;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          remoteDesktopSessionsProvider.overrideWith(() => fake),
+        ],
+        child: MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: app_locale.appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Consumer(
+            builder: (context, ref, _) {
+              app_locale.l10n = AppLocalizations.of(context)!;
+              context.setLibL10n();
+              capturedRef = ref;
+              capturedContext = context;
+              return const Scaffold(body: SizedBox.shrink());
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // 1. Choosing resume focuses existing session without closing/reopening.
+    final resumeFuture = openRemoteDesktop(
+      capturedContext,
+      capturedRef,
+      editedProfile,
+      switchToTab: false,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('rd:connect:replace')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rd:connect:resume')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('rd:connect:resume')));
+    await tester.pumpAndSettle();
+    expect(await resumeFuture, isTrue);
+    expect(fake.selected, ['p1']);
+    expect(fake.closed, isEmpty);
+    expect(fake.opened, isEmpty);
+
+    // 2. Choosing replace closes the old session and opens the edited endpoint.
+    final replaceFuture = openRemoteDesktop(
+      capturedContext,
+      capturedRef,
+      editedProfile,
+      switchToTab: false,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('rd:connect:replace')));
+    await tester.pumpAndSettle();
+    expect(await replaceFuture, isTrue);
+    expect(fake.closed, ['p1']);
+    expect(fake.opened, [editedProfile]);
   });
 }
