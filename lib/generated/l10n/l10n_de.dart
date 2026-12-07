@@ -8090,4 +8090,41 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get sharePlainText => 'Klartext';
+
+  @override
+  String get filePreviewHex => 'Hex';
+
+  @override
+  String get filePreviewText => 'Text';
+
+  @override
+  String get filePreviewTree => 'Baum';
+
+  @override
+  String get filePreviewFormatted => 'Formatiert';
+
+  @override
+  String get filePreviewOpenExternal => 'Mit System-App öffnen';
+
+  @override
+  String get filePreviewHead => 'Anfang';
+
+  @override
+  String get filePreviewTail => 'Ende';
+
+  @override
+  String get filePreviewJumpOffset => 'Zu Offset springen';
+
+  @override
+  String filePreviewTruncated(int count) {
+    return 'Zeige erste $count Einträge';
+  }
+
+  @override
+  String filePreviewDownloading(String name) {
+    return 'Lade $name herunter';
+  }
+
+  @override
+  String get filePreviewNotFound => 'Keine Treffer gefunden';
 }

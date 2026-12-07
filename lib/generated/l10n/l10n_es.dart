@@ -8098,4 +8098,41 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get sharePlainText => 'Texto plano';
+
+  @override
+  String get filePreviewHex => 'Hex';
+
+  @override
+  String get filePreviewText => 'Texto';
+
+  @override
+  String get filePreviewTree => 'Árbol';
+
+  @override
+  String get filePreviewFormatted => 'Formateado';
+
+  @override
+  String get filePreviewOpenExternal => 'Abrir con aplicación del sistema';
+
+  @override
+  String get filePreviewHead => 'Inicio';
+
+  @override
+  String get filePreviewTail => 'Final';
+
+  @override
+  String get filePreviewJumpOffset => 'Ir al desplazamiento';
+
+  @override
+  String filePreviewTruncated(int count) {
+    return 'Mostrando los primeros $count elementos';
+  }
+
+  @override
+  String filePreviewDownloading(String name) {
+    return 'Descargando $name';
+  }
+
+  @override
+  String get filePreviewNotFound => 'No se encontraron coincidencias';
 }

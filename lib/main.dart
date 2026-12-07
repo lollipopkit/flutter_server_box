@@ -56,6 +56,7 @@ import 'package:server_box/data/terminal/session_manager.dart';
 import 'package:server_box/hive/legacy_adapters.dart';
 import 'package:server_box/src/rust/frb_generated.dart';
 import 'package:server_box/view/agent/host.dart';
+import 'package:server_box/view/page/file/file_edit.dart';
 import 'package:server_box/view/page/rescue/launch_failed.dart';
 import 'package:server_box/view/page/rescue/rescue_app.dart';
 import 'package:server_box/view/page/rescue/schema_too_new.dart';
@@ -227,7 +228,7 @@ Future<void> _initApp(ProviderContainer container, List<String> args) async {
   await Paths.init(
     BuildData.name,
     bakName: Miscs.bakFileName,
-    dirs: const {PathDir.img, PathDir.font},
+    dirs: const {PathDir.img, PathDir.font, PathDir.cache},
     fileInUserDocuments: false,
     iosFilesApp: true,
   );
@@ -581,6 +582,8 @@ Future<void> _startBackgroundServices() async {
       })(),
     );
   }
+
+  unawaited(pruneServerStagingDir());
 
   if (isDesktop) {
     unawaited(DesktopStartup.reconcile());

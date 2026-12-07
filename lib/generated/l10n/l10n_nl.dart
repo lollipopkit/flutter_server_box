@@ -8059,4 +8059,41 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get sharePlainText => 'Platte tekst';
+
+  @override
+  String get filePreviewHex => 'Hex';
+
+  @override
+  String get filePreviewText => 'Tekst';
+
+  @override
+  String get filePreviewTree => 'Boom';
+
+  @override
+  String get filePreviewFormatted => 'Geformatteerd';
+
+  @override
+  String get filePreviewOpenExternal => 'Openen met systeem-app';
+
+  @override
+  String get filePreviewHead => 'Begin';
+
+  @override
+  String get filePreviewTail => 'Einde';
+
+  @override
+  String get filePreviewJumpOffset => 'Spring naar offset';
+
+  @override
+  String filePreviewTruncated(int count) {
+    return 'Eerste $count items weergegeven';
+  }
+
+  @override
+  String filePreviewDownloading(String name) {
+    return '$name downloaden';
+  }
+
+  @override
+  String get filePreviewNotFound => 'Geen overeenkomsten gevonden';
 }

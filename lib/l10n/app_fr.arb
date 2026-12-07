@@ -2256,5 +2256,16 @@
   "termLiveSessions": "{count, plural, =1{1 active} other{{count} actives}}",
   "termNewShellHere": "Nouveau terminal ici",
   "hideHostAndIp": "Masquer l’hôte et l’IP",
-  "sharePlainText": "Texte brut"
+  "sharePlainText": "Texte brut",
+  "filePreviewHex": "Hex",
+  "filePreviewText": "Texte",
+  "filePreviewTree": "Arbre",
+  "filePreviewFormatted": "Formaté",
+  "filePreviewOpenExternal": "Ouvrir avec l'application système",
+  "filePreviewHead": "Début",
+  "filePreviewTail": "Fin",
+  "filePreviewJumpOffset": "Aller à l'offset",
+  "filePreviewTruncated": "Affichage des {count} premiers éléments",
+  "filePreviewDownloading": "Téléchargement de {name}",
+  "filePreviewNotFound": "Aucun résultat"
 }

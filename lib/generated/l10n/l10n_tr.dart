@@ -7976,4 +7976,41 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get sharePlainText => 'Düz metin';
+
+  @override
+  String get filePreviewHex => 'Hex';
+
+  @override
+  String get filePreviewText => 'Metin';
+
+  @override
+  String get filePreviewTree => 'Ağaç';
+
+  @override
+  String get filePreviewFormatted => 'Biçimlendirilmiş';
+
+  @override
+  String get filePreviewOpenExternal => 'Sistem uygulamasıyla aç';
+
+  @override
+  String get filePreviewHead => 'Baş';
+
+  @override
+  String get filePreviewTail => 'Son';
+
+  @override
+  String get filePreviewJumpOffset => 'Konuma git';
+
+  @override
+  String filePreviewTruncated(int count) {
+    return 'İlk $count öğe gösteriliyor';
+  }
+
+  @override
+  String filePreviewDownloading(String name) {
+    return '$name indiriliyor';
+  }
+
+  @override
+  String get filePreviewNotFound => 'Eşleşme bulunamadı';
 }

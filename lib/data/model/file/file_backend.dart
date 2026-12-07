@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
@@ -118,26 +119,50 @@ final class FileTooLargeException implements Exception {
   final int size;
 }
 
+/// Thrown by [stageStreamToLocalFile] when the caller cancels an in-flight read.
+final class FileStageCancelled implements Exception {
+  const FileStageCancelled();
+}
+
 /// Streams [source] into a staging file beside [localPath] and renames it over
 /// [localPath] only once complete, leaving any prior copy untouched on failure.
 ///
 /// When [maxBytes] is set, stops reading as soon as cumulative bytes exceed
 /// [maxBytes] (cancelling the source stream), discards the staging file, and
-/// throws [FileTooLargeException].
+/// throws [FileTooLargeException]. When [cancelled] returns true or
+/// [cancelSignal] completes (even while waiting for a stalled stream), stops
+/// immediately, discards the staging file, and throws [FileStageCancelled].
 Future<void> stageStreamToLocalFile(
   Stream<List<int>> source,
   String localPath, {
   int? maxBytes,
+  void Function(int bytes)? onProgress,
+  bool Function()? cancelled,
+  Future<void>? cancelSignal,
+  void Function()? onBeforeCommit,
 }) async {
+  var signalFired = false;
+  if (cancelSignal != null) {
+    unawaited(cancelSignal.then((_) => signalFired = true));
+  }
+  bool isCancelled() => signalFired || (cancelled?.call() ?? false);
+
+  if (isCancelled()) throw const FileStageCancelled();
   final target = File(localPath);
   await target.parent.create(recursive: true);
   final staging = File(stagingNameFor(localPath));
   try {
     final sink = staging.openWrite();
     try {
-      await sink.addStream(
-        maxBytes == null ? source : _capBytes(source, maxBytes),
+      await _pipeToSink(
+        source,
+        sink,
+        maxBytes: maxBytes,
+        onProgress: onProgress,
+        isCancelled: isCancelled,
+        cancelSignal: cancelSignal,
       );
+      if (isCancelled()) throw const FileStageCancelled();
       await sink.close();
     } catch (_) {
       try {
@@ -145,6 +170,13 @@ Future<void> stageStreamToLocalFile(
       } catch (_) {}
       rethrow;
     }
+    // Re-check both cancellation mechanisms right before committing so a
+    // cancellation arriving while `sink.close()` was pending never promotes
+    // the staged file over `localPath`. Once the rename starts, notify the
+    // caller so UI cancellation waits for the commit outcome instead of
+    // reporting cancellation on a file that already landed.
+    if (isCancelled()) throw const FileStageCancelled();
+    onBeforeCommit?.call();
     await staging.rename(localPath);
   } catch (_) {
     if (await staging.exists()) {
@@ -156,13 +188,84 @@ Future<void> stageStreamToLocalFile(
   }
 }
 
-Stream<List<int>> _capBytes(Stream<List<int>> source, int maxBytes) async* {
+Future<void> _pipeToSink(
+  Stream<List<int>> source,
+  IOSink sink, {
+  int? maxBytes,
+  void Function(int bytes)? onProgress,
+  required bool Function() isCancelled,
+  Future<void>? cancelSignal,
+}) async {
   var total = 0;
-  await for (final chunk in source) {
-    total += chunk.length;
-    if (total > maxBytes) throw FileTooLargeException(total);
-    yield chunk;
+  var closed = false;
+  StreamSubscription<List<int>>? sub;
+  late final StreamController<List<int>> controller;
+
+  void fail(Object error, [StackTrace? stack]) {
+    if (closed) return;
+    closed = true;
+    sub?.cancel().ignore();
+    if (!controller.isClosed) {
+      controller.addError(error, stack ?? StackTrace.current);
+      controller.close().ignore();
+    }
   }
+
+  controller = StreamController<List<int>>(
+    onListen: () {
+      sub = source.listen(
+        (chunk) {
+          if (closed) return;
+          try {
+            if (isCancelled()) {
+              fail(const FileStageCancelled());
+              return;
+            }
+            total += chunk.length;
+            if (maxBytes != null && total > maxBytes) {
+              fail(FileTooLargeException(total));
+              return;
+            }
+            onProgress?.call(total);
+            controller.add(chunk);
+          } catch (e, s) {
+            fail(e, s);
+          }
+        },
+        onError: (Object e, StackTrace s) => fail(e, s),
+        onDone: () {
+          if (closed) return;
+          closed = true;
+          if (!controller.isClosed) controller.close().ignore();
+        },
+        cancelOnError: true,
+      );
+    },
+    onPause: () => sub?.pause(),
+    onResume: () => sub?.resume(),
+    onCancel: () {
+      closed = true;
+      return sub?.cancel();
+    },
+  );
+
+  // Observe asynchronous destination write errors immediately so a full disk
+  // or broken pipe aborts a stalled source rather than hanging until EOF.
+  unawaited(sink.done.then<void>((_) {}, onError: (Object e, StackTrace s) => fail(e, s)));
+
+  if (cancelSignal != null) {
+    unawaited(
+      cancelSignal.then((_) {
+        if (!closed) fail(const FileStageCancelled());
+      }),
+    );
+  }
+
+  // `sink.addStream` preserves native Dart stream backpressure by pausing
+  // `controller` (and thus `source`) whenever the underlying file writer
+  // cannot keep up.
+  await sink.addStream(controller.stream);
+  await sink.flush();
 }
 
 /// Best-effort unescalated `stat` on an exclusive [staging] file right before
@@ -344,6 +447,7 @@ class FileBackendTraits {
     this.symlinks = false,
     this.sudoFallback = false,
     this.statFollowsLinks = false,
+    this.randomAccess = true,
   });
 
   /// [FileBackend.stat] resolves links whatever `followLinks` says, so a link
@@ -360,6 +464,10 @@ class FileBackendTraits {
   /// A refused operation can be retried through a shell with sudo. Only a
   /// backend that has a shell behind it can offer this; see `sftp_sudo.dart`.
   final bool sudoFallback;
+
+  /// Whether [FileBackend.read] with a non-zero `offset` seeks efficiently
+  /// rather than retransmitting and discarding the prefix (e.g. `false` for SCP).
+  final bool randomAccess;
 }
 
 /// Somewhere files live.

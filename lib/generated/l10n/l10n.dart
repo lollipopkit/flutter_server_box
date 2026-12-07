@@ -13678,6 +13678,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Plain text'**
   String get sharePlainText;
+
+  /// Toggle label to switch file viewer to hexadecimal inspector mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Hex'**
+  String get filePreviewHex;
+
+  /// Toggle label to switch file viewer to plain text mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Text'**
+  String get filePreviewText;
+
+  /// Segmented tab label for structured tree preview.
+  ///
+  /// In en, this message translates to:
+  /// **'Tree'**
+  String get filePreviewTree;
+
+  /// Segmented tab label for pretty-formatted source preview.
+  ///
+  /// In en, this message translates to:
+  /// **'Formatted'**
+  String get filePreviewFormatted;
+
+  /// Action label to open a file with the OS default application or system share sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Open with System App'**
+  String get filePreviewOpenExternal;
+
+  /// Navigation button tooltip to jump to the start of a large file.
+  ///
+  /// In en, this message translates to:
+  /// **'Head'**
+  String get filePreviewHead;
+
+  /// Navigation button tooltip to jump to the end of a large file.
+  ///
+  /// In en, this message translates to:
+  /// **'Tail'**
+  String get filePreviewTail;
+
+  /// Dialog title for jumping to a percentage or byte offset in a large file.
+  ///
+  /// In en, this message translates to:
+  /// **'Jump to Offset'**
+  String get filePreviewJumpOffset;
+
+  /// Notice indicating only the first N entries or rows are shown.
+  ///
+  /// In en, this message translates to:
+  /// **'Showing first {count} items'**
+  String filePreviewTruncated(int count);
+
+  /// Progress sheet title while downloading a remote file for preview or editing.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading {name}'**
+  String filePreviewDownloading(String name);
+
+  /// Toast message when search in the chunked large-file viewer finds no match.
+  ///
+  /// In en, this message translates to:
+  /// **'No matches found'**
+  String get filePreviewNotFound;
 }
 
 class _AppLocalizationsDelegate

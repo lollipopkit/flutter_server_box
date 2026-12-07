@@ -9,6 +9,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/route.dart';
+import 'package:server_box/data/file/chunked_file_reader.dart';
+import 'package:server_box/data/file/file_preview.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/benchmark/benchmark_run.dart';
 import 'package:server_box/data/model/server/benchmark/yabs_options.dart';
@@ -40,6 +42,8 @@ import 'package:server_box/view/page/bmc/edit.dart';
 import 'package:server_box/view/page/bmc/logs.dart';
 import 'package:server_box/view/page/container/container.dart';
 import 'package:server_box/view/page/file/local.dart';
+import 'package:server_box/view/page/file/preview/file_preview_page.dart';
+import 'package:server_box/view/page/file/preview/large_file_viewer.dart';
 import 'package:server_box/view/page/file/server_file.dart';
 import 'package:server_box/view/page/file/sftp.dart';
 import 'package:server_box/view/page/file/transfer_list.dart';
@@ -387,6 +391,22 @@ void main() {
     'VirtResourceCreatePage': (c) => VirtResourceCreatePage.route.go(
       c,
       VirtResourceCreateArgs(serverId: stored().id, network: false),
+    ),
+    'FilePreviewPage': (c) => FilePreviewPage.route.go(
+      c,
+      FilePreviewArgs(
+        title: 'sample.pdf',
+        nativePath: '${Paths.doc}/sample.pdf',
+        kind: FilePreviewKind.pdf,
+        fileSize: 0,
+      ),
+    ),
+    'LargeFileViewerPage': (c) => LargeFileViewerPage.route.go(
+      c,
+      LargeFileViewerArgs(
+        title: 'big.log',
+        source: LocalChunkedFileSource('${Paths.doc}/big.log', 0),
+      ),
     ),
     'SshProxyEditPage': (c) => SshProxyEditPage.route.go(c),
     'WebAppPage': (c) {

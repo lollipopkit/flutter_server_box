@@ -143,6 +143,8 @@ class ScpFileBackend implements FileBackend {
     // Not a property of SCP but of this connection: escalating means running a
     // shell command, and a session already root has nowhere to escalate to.
     sudoFallback: escalation?.available ?? false,
+    // SCP streams from byte 0 without server-side seeking.
+    randomAccess: false,
   );
 
   @override

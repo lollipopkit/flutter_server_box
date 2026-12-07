@@ -2256,5 +2256,16 @@
   "termLiveSessions": "{count} aktiv",
   "termNewShellHere": "Burada yeni terminal",
   "hideHostAndIp": "Host və IP-ni gizlət",
-  "sharePlainText": "Düz mətn"
+  "sharePlainText": "Düz mətn",
+  "filePreviewHex": "Hex",
+  "filePreviewText": "Mətn",
+  "filePreviewTree": "Ağac",
+  "filePreviewFormatted": "Formatlaşdırılmış",
+  "filePreviewOpenExternal": "Sistem tətbiqi ilə aç",
+  "filePreviewHead": "Başlanğıc",
+  "filePreviewTail": "Son",
+  "filePreviewJumpOffset": "Ofsetə keç",
+  "filePreviewTruncated": "İlk {count} element göstərilir",
+  "filePreviewDownloading": "{name} endirilir",
+  "filePreviewNotFound": "Uyğunluq tapılmadı"
 }

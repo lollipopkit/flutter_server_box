@@ -2267,5 +2267,16 @@
   "termLiveSessions": "{count} فعال",
   "termNewShellHere": "ترمینال جدید در همینجا",
   "hideHostAndIp": "پنهان کردن میزبان و IP",
-  "sharePlainText": "متن ساده"
+  "sharePlainText": "متن ساده",
+  "filePreviewHex": "هگز",
+  "filePreviewText": "متن",
+  "filePreviewTree": "درختی",
+  "filePreviewFormatted": "قالب‌بندی‌شده",
+  "filePreviewOpenExternal": "باز کردن با برنامه سیستم",
+  "filePreviewHead": "ابتدا",
+  "filePreviewTail": "انتها",
+  "filePreviewJumpOffset": "پرش به آفست",
+  "filePreviewTruncated": "نمایش {count} مورد اول",
+  "filePreviewDownloading": "در حال بارگیری {name}",
+  "filePreviewNotFound": "موردی یافت نشد"
 }

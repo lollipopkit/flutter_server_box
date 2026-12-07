@@ -176,8 +176,12 @@
   "@agentImportResult": {
     "description": "Result after importing Agent conversations.",
     "placeholders": {
-      "imported": { "type": "int" },
-      "skipped": { "type": "int" }
+      "imported": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
     }
   },
   "agentSshTerminal": "Terminal",
@@ -9593,16 +9597,43 @@
   "syncStateUpdate": "Update required",
   "syncStateRunning": "Syncing",
   "syncRefused": "LK Cloud refused the sync ({reason})",
-  "@syncRefused": {"placeholders": {"reason": {"type": "String"}}},
+  "@syncRefused": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
   "sshAgent": "ssh-agent",
   "sshAgentForward": "Forward to the server",
   "sshAgentUnset": "No ssh-agent socket can be found from {name}",
-  "@sshAgentUnset": {"placeholders": {"name": {"type": "String"}}},
+  "@sshAgentUnset": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "sshAgentUnsupported": "This device cannot use an ssh-agent",
   "sshAgentNotPipe": "On Windows an ssh-agent is reached through a named pipe, and {path} is not one",
-  "@sshAgentNotPipe": {"placeholders": {"path": {"type": "String"}}},
+  "@sshAgentNotPipe": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
   "sshAgentUnreachable": "Cannot reach the ssh-agent at {path}: {reason}",
-  "@sshAgentUnreachable": {"placeholders": {"path": {"type": "String"}, "reason": {"type": "String"}}},
+  "@sshAgentUnreachable": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
   "bmcLocator": "Locator light",
   "@bmcLocator": {},
   "bmcBoot": "Boot override",
@@ -9630,7 +9661,16 @@
   "bmcNoStorage": "The service reports no storage",
   "@bmcNoStorage": {},
   "bmcClearLogConfirm": "Clear {log} on {server}?",
-  "@bmcClearLogConfirm": {"placeholders": {"log": {"type": "String"}, "server": {"type": "String"}}},
+  "@bmcClearLogConfirm": {
+    "placeholders": {
+      "log": {
+        "type": "String"
+      },
+      "server": {
+        "type": "String"
+      }
+    }
+  },
   "bmcEntriesTruncated": "Only the newest entries are shown",
   "@bmcEntriesTruncated": {},
   "bmcDrivesTruncated": "Only the first drives are shown",
@@ -9652,7 +9692,13 @@
   "monitorMcpCreated": "Token",
   "monitorMcpRevoke": "Revoke",
   "monitorMcpRevokeHint": "Revoke {name}?",
-  "@monitorMcpRevokeHint": {"placeholders": {"name": {"type": "String"}}},
+  "@monitorMcpRevokeHint": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "monitorMcpLastUsed": "Last used",
   "monitorMcpNeverUsed": "Never used",
   "monitorMcpExpires": "Expires",
@@ -9721,12 +9767,24 @@
   "uptimerPushUrl": "Push URL",
   "uptimerRotatePushUrl": "Rotate push URL",
   "uptimerRotatePushUrlConfirm": "Rotate the push URL for {name}? The previous URL stops working immediately.",
-  "@uptimerRotatePushUrlConfirm": {"placeholders": {"name": {"type": "String"}}},
+  "@uptimerRotatePushUrlConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "uptimerPushUrlOnce": "Shown once. Save this URL before closing.",
   "uptimerDowntime": "Downtime",
   "uptimerLoadMore": "Load more",
   "uptimerMinIntervalHint": "Min {sec}s",
-  "@uptimerMinIntervalHint": {"placeholders": {"sec": {"type": "int"}}},
+  "@uptimerMinIntervalHint": {
+    "placeholders": {
+      "sec": {
+        "type": "int"
+      }
+    }
+  },
   "uptimerSchedule": "Schedule",
   "uptimerHttpRequest": "HTTP Request",
   "uptimerResponseValidation": "Response validation",
@@ -9762,7 +9820,13 @@
   "moshServerPath": "mosh-server path",
   "moshUnavailableViaProxy": "Unavailable with jump server, proxy, or ProxyCommand.",
   "moshLastContactFmt": "Mosh · Last contact {sec}s ago",
-  "@moshLastContactFmt": {"placeholders": {"sec": {"type": "int"}}},
+  "@moshLastContactFmt": {
+    "placeholders": {
+      "sec": {
+        "type": "int"
+      }
+    }
+  },
   "moshUseSsh": "Use SSH",
   "moshServerNotFound": "mosh-server was not found on the server.",
   "moshUdpTimeout": "UDP handshake timed out. Ensure UDP ports 60000–61000 are open.",
@@ -9865,7 +9929,9 @@
   "@termLiveSessions": {
     "description": "Compact pill showing how many terminal sessions are running on a server.",
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "termNewShellHere": "New shell here",
@@ -9879,5 +9945,59 @@
   "sharePlainText": "Plain text",
   "@sharePlainText": {
     "description": "Preview mode tab label for plain text status summary on share page."
+  },
+  "filePreviewHex": "Hex",
+  "@filePreviewHex": {
+    "description": "Toggle label to switch file viewer to hexadecimal inspector mode."
+  },
+  "filePreviewText": "Text",
+  "@filePreviewText": {
+    "description": "Toggle label to switch file viewer to plain text mode."
+  },
+  "filePreviewTree": "Tree",
+  "@filePreviewTree": {
+    "description": "Segmented tab label for structured tree preview."
+  },
+  "filePreviewFormatted": "Formatted",
+  "@filePreviewFormatted": {
+    "description": "Segmented tab label for pretty-formatted source preview."
+  },
+  "filePreviewOpenExternal": "Open with System App",
+  "@filePreviewOpenExternal": {
+    "description": "Action label to open a file with the OS default application or system share sheet."
+  },
+  "filePreviewHead": "Head",
+  "@filePreviewHead": {
+    "description": "Navigation button tooltip to jump to the start of a large file."
+  },
+  "filePreviewTail": "Tail",
+  "@filePreviewTail": {
+    "description": "Navigation button tooltip to jump to the end of a large file."
+  },
+  "filePreviewJumpOffset": "Jump to Offset",
+  "@filePreviewJumpOffset": {
+    "description": "Dialog title for jumping to a percentage or byte offset in a large file."
+  },
+  "filePreviewTruncated": "Showing first {count} items",
+  "@filePreviewTruncated": {
+    "description": "Notice indicating only the first N entries or rows are shown.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "filePreviewDownloading": "Downloading {name}",
+  "@filePreviewDownloading": {
+    "description": "Progress sheet title while downloading a remote file for preview or editing.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "filePreviewNotFound": "No matches found",
+  "@filePreviewNotFound": {
+    "description": "Toast message when search in the chunked large-file viewer finds no match."
   }
 }

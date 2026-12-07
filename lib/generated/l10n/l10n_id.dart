@@ -7991,4 +7991,41 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get sharePlainText => 'Teks biasa';
+
+  @override
+  String get filePreviewHex => 'Hex';
+
+  @override
+  String get filePreviewText => 'Teks';
+
+  @override
+  String get filePreviewTree => 'Pohon';
+
+  @override
+  String get filePreviewFormatted => 'Terformat';
+
+  @override
+  String get filePreviewOpenExternal => 'Buka dengan aplikasi sistem';
+
+  @override
+  String get filePreviewHead => 'Awal';
+
+  @override
+  String get filePreviewTail => 'Akhir';
+
+  @override
+  String get filePreviewJumpOffset => 'Lompat ke offset';
+
+  @override
+  String filePreviewTruncated(int count) {
+    return 'Menampilkan $count item pertama';
+  }
+
+  @override
+  String filePreviewDownloading(String name) {
+    return 'Mengunduh $name';
+  }
+
+  @override
+  String get filePreviewNotFound => 'Tidak ada kecocokan';
 }

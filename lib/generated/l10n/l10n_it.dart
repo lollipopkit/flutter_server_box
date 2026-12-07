@@ -8073,4 +8073,41 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get sharePlainText => 'Testo semplice';
+
+  @override
+  String get filePreviewHex => 'Hex';
+
+  @override
+  String get filePreviewText => 'Testo';
+
+  @override
+  String get filePreviewTree => 'Albero';
+
+  @override
+  String get filePreviewFormatted => 'Formattato';
+
+  @override
+  String get filePreviewOpenExternal => 'Apri con app di sistema';
+
+  @override
+  String get filePreviewHead => 'Inizio';
+
+  @override
+  String get filePreviewTail => 'Fine';
+
+  @override
+  String get filePreviewJumpOffset => 'Vai a offset';
+
+  @override
+  String filePreviewTruncated(int count) {
+    return 'Visualizzazione dei primi $count elementi';
+  }
+
+  @override
+  String filePreviewDownloading(String name) {
+    return 'Download di $name';
+  }
+
+  @override
+  String get filePreviewNotFound => 'Nessuna corrispondenza trovata';
 }

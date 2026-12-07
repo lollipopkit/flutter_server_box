@@ -2256,5 +2256,16 @@
   "termLiveSessions": "{count} 件稼働中",
   "termNewShellHere": "このサーバーで新規端末",
   "hideHostAndIp": "ホストと IP を隠す",
-  "sharePlainText": "テキスト"
+  "sharePlainText": "テキスト",
+  "filePreviewHex": "16進数",
+  "filePreviewText": "テキスト",
+  "filePreviewTree": "ツリー",
+  "filePreviewFormatted": "整形済み",
+  "filePreviewOpenExternal": "システムアプリで開く",
+  "filePreviewHead": "先頭",
+  "filePreviewTail": "末尾",
+  "filePreviewJumpOffset": "オフセットへ移動",
+  "filePreviewTruncated": "最初の {count} 件を表示",
+  "filePreviewDownloading": "{name} をダウンロード中",
+  "filePreviewNotFound": "一致する項目がありません"
 }

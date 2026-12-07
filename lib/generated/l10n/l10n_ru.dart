@@ -8047,4 +8047,41 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get sharePlainText => 'Текст';
+
+  @override
+  String get filePreviewHex => 'Hex';
+
+  @override
+  String get filePreviewText => 'Текст';
+
+  @override
+  String get filePreviewTree => 'Дерево';
+
+  @override
+  String get filePreviewFormatted => 'Форматированный';
+
+  @override
+  String get filePreviewOpenExternal => 'Открыть системным приложением';
+
+  @override
+  String get filePreviewHead => 'Начало';
+
+  @override
+  String get filePreviewTail => 'Конец';
+
+  @override
+  String get filePreviewJumpOffset => 'Перейти к смещению';
+
+  @override
+  String filePreviewTruncated(int count) {
+    return 'Показаны первые $count элементов';
+  }
+
+  @override
+  String filePreviewDownloading(String name) {
+    return 'Загрузка $name';
+  }
+
+  @override
+  String get filePreviewNotFound => 'Совпадений не найдено';
 }

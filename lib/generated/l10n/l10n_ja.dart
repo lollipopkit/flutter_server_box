@@ -7693,4 +7693,41 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get sharePlainText => 'テキスト';
+
+  @override
+  String get filePreviewHex => '16進数';
+
+  @override
+  String get filePreviewText => 'テキスト';
+
+  @override
+  String get filePreviewTree => 'ツリー';
+
+  @override
+  String get filePreviewFormatted => '整形済み';
+
+  @override
+  String get filePreviewOpenExternal => 'システムアプリで開く';
+
+  @override
+  String get filePreviewHead => '先頭';
+
+  @override
+  String get filePreviewTail => '末尾';
+
+  @override
+  String get filePreviewJumpOffset => 'オフセットへ移動';
+
+  @override
+  String filePreviewTruncated(int count) {
+    return '最初の $count 件を表示';
+  }
+
+  @override
+  String filePreviewDownloading(String name) {
+    return '$name をダウンロード中';
+  }
+
+  @override
+  String get filePreviewNotFound => '一致する項目がありません';
 }

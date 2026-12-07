@@ -9,10 +9,12 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/files.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
+import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/file/backend/sftp_escalation.dart';
 import 'package:server_box/data/file/backend/sftp_sudo.dart';
 import 'package:server_box/data/file/backend/sftp_timeout.dart';
 import 'package:server_box/data/file/backend/ssh.dart';
+import 'package:server_box/data/file/file_preview.dart';
 import 'package:server_box/data/file/ssh_file_edit.dart';
 import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/model/app/error.dart';
@@ -25,7 +27,6 @@ import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/provider/server/single.dart';
-import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/src/rust/api/files.dart' as files;
@@ -438,7 +439,7 @@ extension _Actions on _SftpPageState {
       ContextMenuAction(
         icon: Icons.edit,
         text: libL10n.edit,
-        onTap: () => _edit(handle, entry, fullPath),
+        onTap: () => _openEntry(handle, entry, fullPath, forceEditor: true),
       ),
       ContextMenuAction(
         icon: Icons.download,
@@ -458,7 +459,7 @@ extension _Actions on _SftpPageState {
     FileBrowserHandle handle,
     FileEntry entry,
     String fullPath,
-  ) => _edit(handle, entry, fullPath);
+  ) => _openEntry(handle, entry, fullPath, forceEditor: false);
 
   void _download(FileEntry entry, String fullPath) {
     context.showSheet(
@@ -667,19 +668,29 @@ extension _Actions on _SftpPageState {
 }
 
 extension _Edit on _SftpPageState {
-  /// Opens a file for editing.
+  /// Previews or edits a remote file over SFTP/SCP.
   ///
-  /// Three ways, in order: the terminal editor somebody configured (#489),
-  /// then — for a file this user cannot read — a `cat` through sudo, and
-  /// otherwise a plain download. All three end with the file back on the
-  /// server if it was changed.
-  Future<void> _edit(
+  /// Uses a configured terminal editor (#489) for text-capable formats or an
+  /// explicit Edit action; otherwise downloads within format-aware caps with a
+  /// cancellable progress sheet and routes through the built-in preview/editor
+  /// pipeline, falling back to the remote chunked viewer for oversized files.
+  Future<void> _openEntry(
     FileBrowserHandle handle,
     FileEntry entry,
-    String remotePath,
-  ) async {
+    String remotePath, {
+    required bool forceEditor,
+  }) async {
+    final kindByName = classifyFilePreviewByName(entry.name);
+    final isTextLike = switch (kindByName) {
+      FilePreviewKind.text ||
+      FilePreviewKind.markdown ||
+      FilePreviewKind.structured ||
+      FilePreviewKind.svg => true,
+      _ => false,
+    };
+
     final editor = Stores.setting.sftpEditor.fetch();
-    if (editor.isNotEmpty) {
+    if (editor.isNotEmpty && (forceEditor || isTextLike)) {
       final cmd = files.filesEditorCommand(
         editor: editor,
         path: remotePath,
@@ -693,7 +704,85 @@ extension _Edit on _SftpPageState {
       return;
     }
 
-    final localPath = serverLocalPath(_spi.id, remotePath);
+    final downloadCap = forceEditor
+        ? FilePreviewLimits.editorMaxBytes()
+        : FilePreviewLimits.downloadCapFor(kindByName);
+    final supportsRandomAccess = handle.backend.traits.randomAccess;
+    // Capture the source reference before opening any viewer or awaiting
+    // confirmations so later downloads use the exact endpoint that was opened.
+    final sourceRef = _refOf(remotePath);
+
+    Future<void> queueDownload() async {
+      try {
+        await LocalFiles.ensure();
+      } catch (e, s) {
+        Loggers.app.warning('Prepare ${Paths.file}', e, s);
+        if (mounted) context.showErrSheet(e, s);
+        return;
+      }
+      if (!mounted) return;
+      final destPath = serverLocalPath(_spi.id, remotePath);
+      final settled = await settleTakenNames(
+        context,
+        const LocalFileBackend(),
+        [(name: entry.name, isDir: false, path: destPath)],
+      );
+      if (settled == null || settled.go.isEmpty || !mounted) return;
+      ref.read(fileTransferProvider.notifier).add(
+        FileTransfer(
+          from: sourceRef,
+          to: LocalFileRef(destPath),
+          replace: settled.replacing.containsKey(destPath),
+          approved: settled.replacing[destPath],
+        ),
+      );
+      Toast.show(libL10n.download);
+    }
+
+    // Known binary formats stream directly in the chunked hex inspector instead
+    // of downloading up to 20 MB first. Probe via `withoutEscalation()` so
+    // permission errors fall through cleanly to the single sudo-capable
+    // `SshFileEdit` coordinator without double sudo prompts.
+    if (downloadCap == null && !_sudoMode.value) {
+      final rawBackend = handle.backend.withoutEscalation();
+      var fallbackToSudoCoordinator = false;
+      FileEntry? fresh;
+      try {
+        fresh = await rawBackend.stat(remotePath, followLinks: true);
+        if (fresh != null && fresh.kind == FileKind.file && fresh.size != null) {
+          await rawBackend.read(remotePath, offset: 0).take(1).drain<void>();
+        }
+      } catch (e, s) {
+        if (_sudoHelper.enabled && isPermissionDenied(e)) {
+          fallbackToSudoCoordinator = true;
+        } else {
+          Loggers.app.warning('Failed to open $remotePath', e, s);
+          if (mounted) Toast.error('${libL10n.fail}: ${entry.name}', body: '$e');
+          return;
+        }
+      }
+      if (!mounted) return;
+      if (!fallbackToSudoCoordinator) {
+        if (fresh == null || fresh.kind != FileKind.file || fresh.size == null) {
+          Toast.error('${libL10n.fail}: ${entry.name}');
+          return;
+        }
+        await openRemoteChunkedViewer(
+          context,
+          backend: rawBackend,
+          remotePath: remotePath,
+          title: entry.name,
+          totalSize: fresh.size!,
+          supportsRandomAccess: supportsRandomAccess,
+          initialHex: true,
+          onDownload: queueDownload,
+        );
+        return;
+      }
+    }
+
+    final effectiveCap = downloadCap ?? FilePreviewLimits.editorMaxBytes();
+    final localPath = serverStagingPath(_spi.id, remotePath);
     final coordinator = SshFileEdit(
       backend: handle.backend,
       sudoHelper: _sudoHelper,
@@ -708,15 +797,22 @@ extension _Edit on _SftpPageState {
       },
     );
 
-    final (opened, err) = await context.showLoadingSheet(
-      timeout: null,
-      fn: () => coordinator.open(
-        remotePath: remotePath,
-        localPath: localPath,
-        maxBytes: Miscs.editorMaxSize,
-      ),
-    );
-    if (err != null || opened == null || !mounted) return;
+    final (opened, err, cancelled) =
+        await runCancellableDownload<SshFileEditOpenResult>(
+          context,
+          fileName: entry.name,
+          fn: (onProgress, isCancelled, cancelSignal, beginCommit) =>
+              coordinator.open(
+                remotePath: remotePath,
+                localPath: localPath,
+                maxBytes: effectiveCap,
+                onProgress: onProgress,
+                cancelled: isCancelled,
+                cancelSignal: cancelSignal,
+                onBeforeCommit: beginCommit,
+              ),
+        );
+    if (cancelled || err != null || opened == null || !mounted) return;
 
     final SshFileEditSession session;
     switch (opened) {
@@ -730,17 +826,45 @@ extension _Edit on _SftpPageState {
       case SshFileEditUnsupported():
         Toast.error('${libL10n.unsupported}: ${entry.name}');
         return;
-      case SshFileEditTooLarge(:final size):
-        showFileTooLargeToast(entry.name, size);
+      case SshFileEditTooLarge(:final size, :final requiresSudo):
+        if (requiresSudo) {
+          // SFTP streaming cannot escalate via sudo; inform the user cleanly.
+          Toast.show(
+            l10n.fileTooLarge(
+              entry.name,
+              size.bytes2Str,
+              effectiveCap.bytes2Str,
+            ),
+          );
+          return;
+        }
+        await openRemoteChunkedViewer(
+          context,
+          backend: handle.backend,
+          remotePath: remotePath,
+          title: entry.name,
+          totalSize: size,
+          supportsRandomAccess: supportsRandomAccess,
+          initialHex: isKnownBinaryPreviewKind(kindByName),
+          onDownload: queueDownload,
+        );
         return;
     }
 
-    await openRemoteFileEditor(
+    await openLocalPreviewOrEditor(
       context,
-      handle: handle,
-      remotePath: remotePath,
-      localPath: localPath,
-      saveBack: () => _saveBack(entry.name, localPath, session),
+      nativePath: localPath,
+      title: entry.name,
+      modified: entry.modified,
+      forceEditor: forceEditor,
+      openEditor: (ctx) => openRemoteFileEditor(
+        ctx,
+        handle: handle,
+        remotePath: remotePath,
+        localPath: localPath,
+        title: entry.name,
+        saveBack: () => _saveBack(entry.name, localPath, session),
+      ),
     );
   }
 

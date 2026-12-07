@@ -7983,4 +7983,41 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get sharePlainText => 'Düz mətn';
+
+  @override
+  String get filePreviewHex => 'Hex';
+
+  @override
+  String get filePreviewText => 'Mətn';
+
+  @override
+  String get filePreviewTree => 'Ağac';
+
+  @override
+  String get filePreviewFormatted => 'Formatlaşdırılmış';
+
+  @override
+  String get filePreviewOpenExternal => 'Sistem tətbiqi ilə aç';
+
+  @override
+  String get filePreviewHead => 'Başlanğıc';
+
+  @override
+  String get filePreviewTail => 'Son';
+
+  @override
+  String get filePreviewJumpOffset => 'Ofsetə keç';
+
+  @override
+  String filePreviewTruncated(int count) {
+    return 'İlk $count element göstərilir';
+  }
+
+  @override
+  String filePreviewDownloading(String name) {
+    return '$name endirilir';
+  }
+
+  @override
+  String get filePreviewNotFound => 'Uyğunluq tapılmadı';
 }

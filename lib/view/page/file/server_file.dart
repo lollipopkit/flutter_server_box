@@ -5,8 +5,11 @@ import 'package:fl_tty/fl_tty.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/local/files.dart';
 import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/file/backend/monitor.dart';
+import 'package:server_box/data/file/file_preview.dart';
+import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
@@ -14,11 +17,12 @@ import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/system.dart';
+import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/provider/server/single.dart';
-import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/file/file_browser.dart';
 import 'package:server_box/view/page/file/file_edit.dart';
+import 'package:server_box/view/page/file/send_to.dart';
 import 'package:server_box/view/page/file/sftp.dart';
 import 'package:server_box/view/page/file/show_transfers.dart';
 
@@ -142,13 +146,15 @@ class _LocalServerFilePage extends StatelessWidget {
         // This device's files are this device's, whichever page lists them:
         // a transfer from here needs no server to reach them.
         refOf: LocalFileRef.new,
-        onOpenFile: (handle, entry, path) => _edit(context, handle, entry, path),
+        onOpenFile: (handle, entry, path) =>
+            _open(context, handle, entry, path, forceEditor: false),
         entryActions: (handle, entry, path) => [
           if (!entry.isDir)
             ContextMenuAction(
               icon: Icons.edit,
               text: libL10n.edit,
-              onTap: () => _edit(context, handle, entry, path),
+              onTap: () =>
+                  _open(context, handle, entry, path, forceEditor: true),
             ),
         ],
       ),
@@ -156,27 +162,37 @@ class _LocalServerFilePage extends StatelessWidget {
   }
 
   /// In place: the file is already on this device.
-  static Future<void> _edit(
+  static Future<void> _open(
     BuildContext context,
     FileBrowserHandle handle,
     FileEntry entry,
-    String path,
-  ) async {
-    final resolved = await resolveEditableFile(
+    String path, {
+    required bool forceEditor,
+  }) async {
+    final resolved = await resolveRegularFile(
       const LocalFileBackend(),
       entry,
       path,
     );
     if (resolved == null || !context.mounted) return;
-    await EditorPage.route.go(
+    final native = LocalFileBackend.nativePath(path);
+    await openLocalPreviewOrEditor(
       context,
-      args: fileEditorArgs(
-        path: LocalFileBackend.nativePath(path),
-        onSave: (_) {
-          Toast.show(libL10n.saved);
-          handle.refresh();
-          return true;
-        },
+      nativePath: native,
+      title: entry.name,
+      modified: resolved.modified,
+      forceEditor: forceEditor,
+      openEditor: (ctx) => EditorPage.route.go(
+        ctx,
+        args: fileEditorArgs(
+          path: native,
+          title: entry.name,
+          onSave: (_) {
+            Toast.show(libL10n.saved);
+            handle.refresh();
+            return true;
+          },
+        ),
       ),
     );
   }
@@ -276,68 +292,165 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
         onPathChanged: _onPathChanged,
         extraActions: (_) => [transfersBarAction(context)],
         refOf: (path) => MonitorFileRef.forServer(_spi, path),
-        onOpenFile: _edit,
+        onOpenFile: (handle, entry, path) =>
+            _open(handle, entry, path, forceEditor: false),
         entryActions: (handle, entry, path) => [
           if (!entry.isDir)
             ContextMenuAction(
               icon: Icons.edit,
               text: libL10n.edit,
-              onTap: () => _edit(handle, entry, path),
+              onTap: () => _open(handle, entry, path, forceEditor: true),
             ),
         ],
       ),
     );
   }
 
-  /// A copy on this device, edited there and written back only if the file
-  /// on the server is still the one that was opened.
-  Future<void> _edit(
+  /// Previews or edits a server file over the agent, falling back to a chunked
+  /// remote viewer when the file exceeds the local staging threshold.
+  Future<void> _open(
     FileBrowserHandle handle,
     FileEntry entry,
-    String path,
-  ) async {
-    final localPath = serverLocalPath(_spi.id, path);
-    final (opened, err) = await context.showLoadingSheet(
-      // A download, which takes as long as the link makes it.
-      timeout: null,
-      fn: () async {
-        // A link lists without a size or target kind: what it points at decides.
-        final resolved = await resolveEditableFile(
-          _backend,
-          entry,
-          path,
-          catchStatErrors: false,
+    String path, {
+    required bool forceEditor,
+  }) async {
+    final resolved = await resolveRegularFile(_backend, entry, path);
+    if (resolved == null || !mounted) return;
+
+    final kindByName = classifyFilePreviewByName(entry.name);
+    final downloadCap = forceEditor
+        ? FilePreviewLimits.editorMaxBytes()
+        : FilePreviewLimits.downloadCapFor(kindByName);
+    final sourceRef = MonitorFileRef.forServer(_spi, path);
+    var knownSize = resolved.size;
+    var effectiveModified = resolved.modified;
+
+    Future<void> queueDownload() async {
+      try {
+        await LocalFiles.ensure();
+      } catch (e, s) {
+        Loggers.app.warning('Prepare ${Paths.file}', e, s);
+        if (mounted) context.showErrSheet(e, s);
+        return;
+      }
+      if (!mounted) return;
+      final destPath = serverLocalPath(_spi.id, path);
+      final settled = await settleTakenNames(
+        context,
+        const LocalFileBackend(),
+        [(name: entry.name, isDir: false, path: destPath)],
+      );
+      if (settled == null || settled.go.isEmpty || !mounted) return;
+      ref.read(fileTransferProvider.notifier).add(
+        FileTransfer(
+          from: sourceRef,
+          to: LocalFileRef(destPath),
+          replace: settled.replacing.containsKey(destPath),
+          approved: settled.replacing[destPath],
+        ),
+      );
+      Toast.show(libL10n.download);
+    }
+
+    if (downloadCap == null || (knownSize != null && knownSize > downloadCap)) {
+      FileEntry? fresh;
+      try {
+        fresh = await _backend.stat(path, followLinks: true);
+      } catch (e, s) {
+        Loggers.app.warning('Failed to stat $path', e, s);
+        if (mounted) Toast.error('${libL10n.fail}: ${entry.name}', body: '$e');
+        return;
+      }
+      if (!mounted) return;
+      if (fresh == null || fresh.kind != FileKind.file || fresh.size == null) {
+        Toast.error('${libL10n.fail}: ${entry.name}');
+        return;
+      }
+      knownSize = fresh.size!;
+      effectiveModified = fresh.modified ?? effectiveModified;
+      // Reapply the staging decision with the refreshed remote size so a file
+      // that shrank below the cap can still open in the editor/preview.
+      if (downloadCap == null || knownSize > downloadCap) {
+        await openRemoteChunkedViewer(
+          context,
+          backend: _backend,
+          remotePath: path,
+          title: entry.name,
+          totalSize: knownSize,
+          supportsRandomAccess: true,
+          initialHex: isKnownBinaryPreviewKind(kindByName),
+          onDownload: queueDownload,
         );
-        if (resolved == null) return null;
+        return;
+      }
+    }
+
+    final stagingPath = serverStagingPath(_spi.id, path);
+    int? oversizedBytes;
+    final (opened, err, cancelled) = await runCancellableDownload<({String? version})?>(
+      context,
+      fileName: entry.name,
+      fn: (onProgress, isCancelled, cancelSignal, beginCommit) async {
         // Before the bytes: a change in between then reads as a change at
         // save, never as one silently overwritten.
         final version = await _backend.versionOf(path);
+        if (isCancelled()) return null;
         try {
           await stageStreamToLocalFile(
             _backend.read(path),
-            localPath,
-            maxBytes: Miscs.editorMaxSize,
+            stagingPath,
+            maxBytes: downloadCap,
+            onProgress: (bytes) => onProgress(bytes, knownSize),
+            cancelled: isCancelled,
+            cancelSignal: cancelSignal,
+            onBeforeCommit: beginCommit,
           );
         } on FileTooLargeException catch (e) {
-          showFileTooLargeToast(entry.name, e.size);
+          final fresh = await _backend.stat(path, followLinks: true);
+          if (fresh?.size == null || fresh!.size! < e.size) {
+            rethrow;
+          }
+          oversizedBytes = fresh.size!;
           return null;
         }
         return (version: version,);
       },
     );
-    if (err != null || opened == null || !mounted) return;
+    if (cancelled || !mounted) return;
+    if (oversizedBytes != null) {
+      await openRemoteChunkedViewer(
+        context,
+        backend: _backend,
+        remotePath: path,
+        title: entry.name,
+        totalSize: oversizedBytes!,
+        supportsRandomAccess: true,
+        initialHex: isKnownBinaryPreviewKind(kindByName),
+        onDownload: queueDownload,
+      );
+      return;
+    }
+    if (err != null || opened == null) return;
     var version = opened.version;
-    await openRemoteFileEditor(
+    await openLocalPreviewOrEditor(
       context,
-      handle: handle,
-      remotePath: path,
-      localPath: localPath,
-      saveBack: () async {
-        final saved = await _saveBack(entry.name, path, localPath, version);
-        if (saved == null) return false;
-        version = saved.version;
-        return true;
-      },
+      nativePath: stagingPath,
+      title: entry.name,
+      modified: effectiveModified,
+      forceEditor: forceEditor,
+      openEditor: (ctx) => openRemoteFileEditor(
+        ctx,
+        handle: handle,
+        remotePath: path,
+        localPath: stagingPath,
+        title: entry.name,
+        saveBack: () async {
+          final saved = await _saveBack(entry.name, path, stagingPath, version);
+          if (saved == null) return false;
+          version = saved.version;
+          return true;
+        },
+      ),
     );
   }
 

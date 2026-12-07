@@ -2256,5 +2256,16 @@
   "termLiveSessions": "{count} aktif",
   "termNewShellHere": "Terminal baru di sini",
   "hideHostAndIp": "Sembunyikan host & IP",
-  "sharePlainText": "Teks biasa"
+  "sharePlainText": "Teks biasa",
+  "filePreviewHex": "Hex",
+  "filePreviewText": "Teks",
+  "filePreviewTree": "Pohon",
+  "filePreviewFormatted": "Terformat",
+  "filePreviewOpenExternal": "Buka dengan aplikasi sistem",
+  "filePreviewHead": "Awal",
+  "filePreviewTail": "Akhir",
+  "filePreviewJumpOffset": "Lompat ke offset",
+  "filePreviewTruncated": "Menampilkan {count} item pertama",
+  "filePreviewDownloading": "Mengunduh {name}",
+  "filePreviewNotFound": "Tidak ada kecocokan"
 }

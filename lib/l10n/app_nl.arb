@@ -2256,5 +2256,16 @@
   "termLiveSessions": "{count} actief",
   "termNewShellHere": "Nieuwe terminal hier",
   "hideHostAndIp": "Host en IP verbergen",
-  "sharePlainText": "Platte tekst"
+  "sharePlainText": "Platte tekst",
+  "filePreviewHex": "Hex",
+  "filePreviewText": "Tekst",
+  "filePreviewTree": "Boom",
+  "filePreviewFormatted": "Geformatteerd",
+  "filePreviewOpenExternal": "Openen met systeem-app",
+  "filePreviewHead": "Begin",
+  "filePreviewTail": "Einde",
+  "filePreviewJumpOffset": "Spring naar offset",
+  "filePreviewTruncated": "Eerste {count} items weergegeven",
+  "filePreviewDownloading": "{name} downloaden",
+  "filePreviewNotFound": "Geen overeenkomsten gevonden"
 }

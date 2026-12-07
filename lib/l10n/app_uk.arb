@@ -2256,5 +2256,16 @@
   "termLiveSessions": "{count} актив.",
   "termNewShellHere": "Новий термінал тут",
   "hideHostAndIp": "Приховати хост і IP",
-  "sharePlainText": "Текст"
+  "sharePlainText": "Текст",
+  "filePreviewHex": "Hex",
+  "filePreviewText": "Текст",
+  "filePreviewTree": "Дерево",
+  "filePreviewFormatted": "Форматований",
+  "filePreviewOpenExternal": "Відкрити системною програмою",
+  "filePreviewHead": "Початок",
+  "filePreviewTail": "Кінець",
+  "filePreviewJumpOffset": "Перейти до зміщення",
+  "filePreviewTruncated": "Показано перші {count} елементів",
+  "filePreviewDownloading": "Завантаження {name}",
+  "filePreviewNotFound": "Збігів не знайдено"
 }

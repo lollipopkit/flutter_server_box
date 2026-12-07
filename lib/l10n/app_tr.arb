@@ -2256,5 +2256,16 @@
   "termLiveSessions": "{count} aktif",
   "termNewShellHere": "Burada yeni terminal",
   "hideHostAndIp": "Ana bilgisayar ve IP gizle",
-  "sharePlainText": "Düz metin"
+  "sharePlainText": "Düz metin",
+  "filePreviewHex": "Hex",
+  "filePreviewText": "Metin",
+  "filePreviewTree": "Ağaç",
+  "filePreviewFormatted": "Biçimlendirilmiş",
+  "filePreviewOpenExternal": "Sistem uygulamasıyla aç",
+  "filePreviewHead": "Baş",
+  "filePreviewTail": "Son",
+  "filePreviewJumpOffset": "Konuma git",
+  "filePreviewTruncated": "İlk {count} öğe gösteriliyor",
+  "filePreviewDownloading": "{name} indiriliyor",
+  "filePreviewNotFound": "Eşleşme bulunamadı"
 }

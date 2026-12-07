@@ -20,6 +20,7 @@ final class _ResilienceBackend implements FileBackend {
   int nextPreSaveStatFailures = 0;
   bool nextPreSaveStatNull = false;
   bool nextWriteOmitsEntry = false;
+  void Function()? onReadStart;
   void Function()? afterWriteRename;
   bool writeThrowsDenied = false;
 
@@ -57,6 +58,7 @@ final class _ResilienceBackend implements FileBackend {
 
   @override
   Stream<List<int>> read(String path, {int offset = 0}) async* {
+    onReadStart?.call();
     final bytes = utf8.encode(content);
     for (var i = offset; i < bytes.length; i += 8) {
       final end = (i + 8 < bytes.length) ? i + 8 : bytes.length;
@@ -155,7 +157,10 @@ void main() {
   test('enforces maxBytes while streaming when file grew after stat', () async {
     backend
       ..reportedStatSize = 5
-      ..content = 'x' * 64;
+      ..content = 'x' * 64
+      // Simulate the file growing before/during read so the post-cap fresh stat
+      // reports the true full size (64) rather than a partial capped count.
+      ..onReadStart = () => backend.reportedStatSize = 64;
     final local = localAt('grown.log');
     await File(local).writeAsString('previous');
 
@@ -165,7 +170,26 @@ void main() {
       maxBytes: 16,
     );
     expect(res, isA<SshFileEditTooLarge>());
-    expect((res as SshFileEditTooLarge).size, greaterThan(16));
+    expect((res as SshFileEditTooLarge).size, 64);
+    expect(await File(local).readAsString(), 'previous');
+  });
+
+  test('propagates retryable error when fresh stat fails after hitting maxBytes', () async {
+    backend
+      ..reportedStatSize = 5
+      ..content = 'x' * 64
+      ..onReadStart = () => backend.nextPreSaveStatFailures = 1;
+    final local = localAt('grown_stat_fail.log');
+    await File(local).writeAsString('previous');
+
+    await expectLater(
+      makeCoordinator().open(
+        remotePath: '/var/log/grown_stat_fail.log',
+        localPath: local,
+        maxBytes: 16,
+      ),
+      throwsA(isA<FileTooLargeException>()),
+    );
     expect(await File(local).readAsString(), 'previous');
   });
 
