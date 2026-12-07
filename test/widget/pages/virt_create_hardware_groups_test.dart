@@ -322,9 +322,11 @@ void main() {
 
       expect(find.text(app_locale.l10n.virtCreateVmidTaken), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('create:kind:lxc')));
+      await tester.pump();
       expect(selectedKind, VirtGuestKind.lxc);
 
       await tester.tap(find.byKey(const ValueKey('hw:step:create-vmid:inc')));
+      await tester.pump();
       expect(changedVmid, 106);
 
       await tester.tap(
@@ -333,6 +335,7 @@ void main() {
           matching: find.text('pve2'),
         ),
       );
+      await tester.pump();
       expect(selectedNode, 'pve2');
     });
   });
@@ -360,6 +363,7 @@ void main() {
 
       expect(find.text(app_locale.l10n.virtCreateSshKeysInvalid), findsOneWidget);
       await tester.enterText(find.byKey(const ValueKey('create:password')), '123456');
+      await tester.pump();
       expect(changed, greaterThan(0));
     });
 
@@ -383,8 +387,10 @@ void main() {
 
       expect(find.text(app_locale.l10n.virtCreateCoresInvalid), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('hw:step:create-cores:inc')));
+      await tester.pump();
       expect(newCores, 3);
       await tester.tap(find.byKey(const ValueKey('hw:step:create-memory:dec')));
+      await tester.pump();
       expect(newMemIdx, 3);
     });
   });
@@ -417,13 +423,16 @@ void main() {
       );
 
       await tester.tap(find.byKey(const ValueKey('create:storage:local-lvm')));
+      await tester.pump();
       expect(pickedPool, pool);
 
       // Decrement is blocked by minBytes floor.
       await tester.tap(find.byKey(const ValueKey('hw:step:create-disk:dec')));
+      await tester.pump();
       expect(nextDiskIdx, isNull);
 
       await tester.tap(find.byKey(const ValueKey('hw:step:create-disk:inc')));
+      await tester.pump();
       expect(nextDiskIdx, 5);
 
       await tester.tap(
@@ -432,6 +441,7 @@ void main() {
           matching: find.text('virtio'),
         ),
       );
+      await tester.pump();
       expect(pickedBus, 'virtio');
     });
 
@@ -458,6 +468,7 @@ void main() {
 
       expect(find.text(app_locale.l10n.virtNetIsolatedTip), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('create:network:none')));
+      await tester.pump();
       expect(nonePicked, isTrue);
 
       await tester.tap(
@@ -466,6 +477,7 @@ void main() {
           matching: find.text('e1000'),
         ),
       );
+      await tester.pump();
       expect(pickedModel, 'e1000');
     });
 
@@ -494,12 +506,15 @@ void main() {
       );
 
       await tester.tap(find.byKey(const ValueKey('hw:toggle:create:start')));
+      await tester.pump();
       expect(startToggled, isTrue);
 
       await tester.tap(find.byKey(const ValueKey('create:submit')));
+      await tester.pump();
       expect(submitted, validSpec);
 
       await tester.tap(find.text(libL10n.cancel));
+      await tester.pump();
       expect(cancelled, isTrue);
 
       // When an issue is present, note is shown and submit is disabled.
@@ -526,6 +541,7 @@ void main() {
         findsOneWidget,
       );
       await tester.tap(find.byKey(const ValueKey('create:submit')));
+      await tester.pump();
       expect(submitted, isNull);
     });
   });

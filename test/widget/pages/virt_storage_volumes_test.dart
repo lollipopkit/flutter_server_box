@@ -32,6 +32,7 @@ const _guestHw = VirtHardware(
   cpu: VirtHwCpu(sockets: 1, cores: 2),
   memory: VirtHwMemory(mib: 2048),
   disks: [
+    VirtHwDisk(key: 'ide0', kind: VirtHwDiskKind.cdrom, cloudInit: true),
     VirtHwDisk(key: 'ide2', kind: VirtHwDiskKind.cdrom),
   ],
   revision: 'r1',

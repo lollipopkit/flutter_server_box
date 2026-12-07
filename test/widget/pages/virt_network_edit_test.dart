@@ -290,6 +290,8 @@ void main() {
     expect(host.managed.single, isA<VirtNetworkEditBridge>());
     final edit = host.managed.single as VirtNetworkEditBridge;
     expect(edit.vlanAware, isTrue);
-    expect(edit.ports, 'eno1');
+    expect(edit.ports, isNull);
+    expect(edit.cidr, isNull);
+    expect(edit.autostart, isNull);
   });
 }

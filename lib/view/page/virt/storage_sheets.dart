@@ -157,7 +157,9 @@ Future<({File file, int size, String name})?> showVirtPoolUploadSheet(
         text: libL10n.upload,
         onTap: () {
           final n = ctrl.text.trim();
-          if (virtUploadIssue(pool, n, size, volumes: vols) != null) return;
+          if (virtUploadIssue(pool, n, size, volumes: readVolumes()) != null) {
+            return;
+          }
           context.popSheet(n);
         },
       ),

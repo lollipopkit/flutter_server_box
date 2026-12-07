@@ -500,7 +500,7 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
       final VirtHwChange change;
       if (iso) {
         final drive = hw.disks.firstWhereOrNull(
-          (d) => d.kind == VirtHwDiskKind.cdrom,
+          (d) => d.kind == VirtHwDiskKind.cdrom && !d.cloudInit,
         );
         if (drive == null) {
           Toast.warn(l10n.virtVolNoCdrom(guest.name));

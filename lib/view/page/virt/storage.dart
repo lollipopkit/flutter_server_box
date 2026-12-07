@@ -365,6 +365,26 @@ class _VirtPoolViewState extends ConsumerState<VirtPoolView>
           const <VirtVolume>[],
     );
     if (picked == null || !mounted) return;
+    List<VirtVolume> currentVols;
+    try {
+      currentVols = await ref.refresh(
+        virtVolumesProvider(poolServerId, pool.id).future,
+      );
+    } catch (e, s) {
+      toastVirtError(e, s, 'Virtualization upload');
+      return;
+    }
+    if (!mounted) return;
+    final uploadIssue = virtUploadIssue(
+      pool,
+      picked.name,
+      picked.size,
+      volumes: currentVols,
+    );
+    if (uploadIssue != null) {
+      Toast.warn(virtResIssueText(uploadIssue) ?? libL10n.fail);
+      return;
+    }
     final lower = picked.name.toLowerCase();
     final template = RegExp(r'\.tar\.(gz|xz|zst)$').hasMatch(lower);
     try {

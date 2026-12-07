@@ -122,7 +122,8 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
     final host = ref.watch(virtHostProvider(widget.serverId));
     final caps = host.data?.capabilities ?? const VirtCapabilities();
     final pve = caps.networkApply;
-    final nets = ref.watch(virtNetworksProvider(widget.serverId)).value;
+    final netsAsync = ref.watch(virtNetworksProvider(widget.serverId));
+    final nets = netsAsync.value;
     final nodes = [
       for (final n in host.data?.host.nodes ?? const <VirtNode>[])
         if (n.online) n.name,
@@ -315,18 +316,34 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
                 ),
               ],
               header: [
+                if (netsAsync.hasError)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 9),
+                    child: VirtErrCard(
+                      netsAsync.error!,
+                      onRetry: _retryInventory,
+                    ),
+                  ),
                 if (pve)
                   Padding(
                     padding: const EdgeInsets.only(top: 9),
                     child: VirtNetworkPendingCard(serverId: widget.serverId, node: node),
                   ),
               ],
-              onRefresh: () async {},
+              onRefresh: _retryInventory,
             ),
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _retryInventory() async {
+    try {
+      final _ = await ref.refresh(virtNetworksProvider(widget.serverId).future);
+    } catch (_) {
+      // The provider error state surfaces through VirtErrCard.
+    }
   }
 
   Future<void> _create(VirtNetworkCreate change, bool pve) async {

@@ -91,7 +91,8 @@ mixin VirtHardwareDevicesMixin<W extends ConsumerStatefulWidget>
               hwIsoPicker(
                 (isos) {
                   bool inDrive(VirtVolume v) =>
-                      v.id == d.source || v.path == d.source;
+                      d.source != null &&
+                      (v.id == d.source || v.path == d.source);
                   return paneChoice([
                     VirtPaneChoice(
                       key: 'hw:media:none',

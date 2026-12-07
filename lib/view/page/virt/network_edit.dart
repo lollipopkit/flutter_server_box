@@ -108,12 +108,18 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
   VirtResourceChange _change(VirtNetwork base) {
     final cidr = _cidr.text.trim();
     if (base.node != null) {
+      final seeded = _seeded ?? base;
+      final ports = _ports.text.trim();
       return VirtNetworkEditBridge(
         base,
-        ports: _ports.text.trim(),
-        cidr: cidr,
-        vlanAware: _vlanAware,
-        autostart: _autostart,
+        ports: ports == seeded.ports.join(' ') ? null : ports,
+        cidr: cidr == (seeded.ipv4Cidr ?? '') ? null : cidr,
+        vlanAware: _vlanAware == (seeded.vlanAware ?? false)
+            ? null
+            : _vlanAware,
+        autostart: _autostart == (seeded.autostart ?? true)
+            ? null
+            : _autostart,
       );
     }
     final bridged = _mode == 'bridge';
