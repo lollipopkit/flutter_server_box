@@ -49,41 +49,148 @@ final _kContentMaxWidth = PageColumns.widthFor(
   spacing: kSettingsGridSpacing,
 );
 
-class _SettingsPageState extends ConsumerState<SettingsPage> {
-  /// Which branch the narrow tabs are inside, innermost last.
-  ///
-  /// The wide menu is one flat column of subjects and needs no such thing —
-  /// what is inside the one being read is a row of tabs over the content. The
-  /// tabs show one level and walk between them. Both read the same tree, and
-  /// both point at the same [_selectedId].
-  final _path = <SettingsNode>[];
+const _unset = Object();
 
-  String? _selectedId;
+final class _SettingsPageUiState {
+  const _SettingsPageUiState({
+    this.path = const [],
+    this.selectedId,
+    this.query = '',
+    this.contentCanPop = false,
+    this.installedRevision = 0,
+  });
+
+  /// Which branch the narrow tabs are inside, innermost last.
+  final List<SettingsNode> path;
+
+  final String? selectedId;
 
   /// What the search field holds, trimmed. Empty is the ordinary state.
-  final _searchCtrl = TextEditingController();
-  final _searchFocus = FocusNode();
-  String _query = '';
+  final String query;
 
-  bool get _searching => _query.isNotEmpty;
+  /// Whether `_contentNav` has a page to go back from, as it last said.
+  final bool contentCanPop;
 
-  /// A wide window has to be showing something from the start, so it opens on
-  /// the first page there is. A narrow one opens on the list and [_path] stays
-  /// empty until a row is picked.
+  final int installedRevision;
+
+  bool get searching => query.isNotEmpty;
+
+  _SettingsPageUiState copyWith({
+    List<SettingsNode>? path,
+    Object? selectedId = _unset,
+    String? query,
+    bool? contentCanPop,
+    int? installedRevision,
+  }) => _SettingsPageUiState(
+    path: path ?? this.path,
+    selectedId: identical(selectedId, _unset)
+        ? this.selectedId
+        : selectedId as String?,
+    query: query ?? this.query,
+    contentCanPop: contentCanPop ?? this.contentCanPop,
+    installedRevision: installedRevision ?? this.installedRevision,
+  );
+}
+
+final _settingsPageProvider = NotifierProvider.autoDispose
+    .family<_SettingsPageNotifier, _SettingsPageUiState, Object>(
+      _SettingsPageNotifier.new,
+    );
+
+final class _SettingsPageNotifier extends Notifier<_SettingsPageUiState> {
+  _SettingsPageNotifier(this.key);
+
+  final Object key;
+
   @override
-  void initState() {
-    super.initState();
-    _selectedId = buildSettingsNodes().firstOrNull?.firstLeaf?.id;
+  _SettingsPageUiState build() {
     // Which appearance rows there are follows what is installed: the icon
     // pack row is one only once a pack is — see [ThemeAppearance.themeRows].
-    ThemePackages.installedChanged.addListener(_onInstalledChanged);
+    void onInstalledChanged() {
+      if (!ref.mounted) return;
+      state = state.copyWith(installedRevision: state.installedRevision + 1);
+    }
+
+    ThemePackages.installedChanged.addListener(onInstalledChanged);
+    ref.onDispose(
+      () => ThemePackages.installedChanged.removeListener(onInstalledChanged),
+    );
+    // A wide window has to be showing something from the start, so it opens on
+    // the first page there is. A narrow one opens on the list and `path` stays
+    // empty until a row is picked.
+    return _SettingsPageUiState(
+      selectedId: buildSettingsNodes().firstOrNull?.firstLeaf?.id,
+    );
   }
 
-  void _onInstalledChanged() => setStateSafe(() {});
+  void select(String id, {bool clearSearch = false}) {
+    state = state.copyWith(
+      selectedId: id,
+      query: clearSearch ? '' : state.query,
+    );
+  }
+
+  void setQuery(String query) {
+    if (query == state.query) return;
+    // A narrow window shows the results where the list is, which is the
+    // root — so a search started there cannot leave a level open under it.
+    state = state.copyWith(
+      query: query,
+      path: query.isNotEmpty ? const [] : state.path,
+    );
+  }
+
+  void openHit(SettingsHit hit) {
+    // Where the narrow tabs have to be for the page to be on screen: inside
+    // its subject, or on the page itself when it has no subject over it.
+    state = state.copyWith(
+      query: '',
+      selectedId: hit.leaf.id,
+      path: [hit.parent ?? hit.leaf],
+    );
+  }
+
+  void openTab(SettingsNode node) {
+    if (node.isLeaf && state.path.isNotEmpty) {
+      state = state.copyWith(selectedId: node.id);
+      return;
+    }
+    final leaf = node.firstLeaf;
+    state = state.copyWith(
+      path: [...state.path, node],
+      selectedId: leaf != null ? leaf.id : state.selectedId,
+    );
+  }
+
+  void popPath() {
+    if (state.path.isEmpty) return;
+    state = state.copyWith(
+      path: state.path.sublist(0, state.path.length - 1),
+    );
+  }
+
+  void popPathIfMatches(Object? keyVal) {
+    if (state.path.isEmpty) return;
+    if (keyVal == state.path.last.id) popPath();
+  }
+
+  void setContentCanPop(bool canPop) {
+    if (canPop == state.contentCanPop) return;
+    state = state.copyWith(contentCanPop: canPop);
+  }
+}
+
+class _SettingsPageState extends ConsumerState<SettingsPage> {
+  final _stateKey = Object();
+  final _searchCtrl = TextEditingController();
+  final _searchFocus = FocusNode();
+
+  _SettingsPageUiState get _ui => ref.read(_settingsPageProvider(_stateKey));
+  _SettingsPageNotifier get _notifier =>
+      ref.read(_settingsPageProvider(_stateKey).notifier);
 
   @override
   void dispose() {
-    ThemePackages.installedChanged.removeListener(_onInstalledChanged);
     _searchCtrl.dispose();
     _searchFocus.dispose();
     super.dispose();
@@ -91,13 +198,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _onSelect(SettingsNode node) async {
     if (!await _leavePushedPages() || !mounted) return;
-    setState(() {
-      if (_searching) {
-        _searchCtrl.clear();
-        _query = '';
-      }
-      _selectedId = node.id;
-    });
+    final searching = _ui.searching;
+    if (searching) _searchCtrl.clear();
+    _notifier.select(node.id, clearSearch: searching);
   }
 
   /// A row of the flat menu, which names a subject rather than a page.
@@ -110,14 +213,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 
   void _onSearch(String value) {
-    final query = value.trim();
-    if (query == _query) return;
-    setState(() {
-      _query = query;
-      // A narrow window shows the results where the list is, which is the
-      // root — so a search started there cannot leave a level open under it.
-      if (query.isNotEmpty) _path.clear();
-    });
+    _notifier.setQuery(value.trim());
   }
 
   void _clearSearch() {
@@ -132,8 +228,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   /// `app.setting` is what tells them apart; it is also the only thing that
   /// answers an untranslated word — `privacy`, `sftp` — in a locale that
   /// spells the title differently.
-  List<SettingsHit> _hits(List<SettingsNode> nodes) {
-    final needle = _query.toLowerCase();
+  List<SettingsHit> _hits(List<SettingsNode> nodes, String query) {
+    final needle = query.toLowerCase();
     // A page's `BetaTag` is part of what it is called: the word was in the
     // title before it became a mark, and searching for it still finds it.
     bool matches(SettingsNode leaf, SettingsNode? parent) =>
@@ -166,16 +262,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   /// the content is showing.
   Future<void> _onHit(SettingsHit hit) async {
     if (!await _leavePushedPages() || !mounted) return;
-    setState(() {
-      _searchCtrl.clear();
-      _query = '';
-      _selectedId = hit.leaf.id;
-      // Where the narrow tabs have to be for the page to be on screen: inside
-      // its subject, or on the page itself when it has no subject over it.
-      _path
-        ..clear()
-        ..add(hit.parent ?? hit.leaf);
-    });
+    _searchCtrl.clear();
+    _notifier.openHit(hit);
   }
 
   /// Jumps directly to the settings page owning [section], closing the search.
@@ -204,12 +292,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   /// The navigator holding the right-hand side, so a selection can reach it.
   final _contentNav = GlobalKey<NavigatorState>();
 
-  /// Whether [_contentNav] has a page to go back from, as it last said; back
-  /// and the swipe are its until it has none.
-  bool _contentCanPop = false;
-
-
-  /// Removes anything pushed on top of the levels [_path] describes, once
+  /// Removes anything pushed on top of the levels `path` describes, once
   /// each page that would lose something agreed; false when one refused.
   ///
   /// The content navigator is driven declaratively — the pages come from the
@@ -232,31 +315,24 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   /// of them on. The same applies to a row of the list.
   Future<void> _onTab(SettingsNode node) async {
     if (!await _leavePushedPages() || !mounted) return;
-    setState(() {
-      if (node.isLeaf && _path.isNotEmpty) {
-        _selectedId = node.id;
-        return;
-      }
-      _path.add(node);
-      final leaf = node.firstLeaf;
-      if (leaf != null) _selectedId = leaf.id;
-    });
+    _notifier.openTab(node);
   }
 
   /// Out one level. What was selected stays selected — it is inside the branch
   /// just left, and that branch is a tab here, lit to say so.
   Future<void> _onTabBack() async {
-    if (_path.isEmpty) return;
+    if (_ui.path.isEmpty) return;
     // The back button lives in the `Scaffold`'s app bar, outside the content
     // navigator — so with the raw editor pushed on top it is still visible and
     // still tappable, and rebuilding the pages underneath would leave the
     // editor on screen describing a level that is no longer showing.
-    if (!await _leavePushedPages() || !mounted || _path.isEmpty) return;
-    setState(_path.removeLast);
+    if (!await _leavePushedPages() || !mounted || _ui.path.isEmpty) return;
+    _notifier.popPath();
   }
 
   @override
   Widget build(BuildContext context) {
+    final ui = ref.watch(_settingsPageProvider(_stateKey));
     final nodes = buildSettingsNodes();
     final leaves = [
       for (final node in nodes) ...node.flattened.where((e) => e.isLeaf),
@@ -264,9 +340,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     // Falls back rather than asserts: a node can go away between builds — the
     // fullscreen one does, on a window that stops being narrow.
     final selected =
-        leaves.firstWhereOrNull((e) => e.id == _selectedId) ?? leaves.first;
+        leaves.firstWhereOrNull((e) => e.id == ui.selectedId) ?? leaves.first;
 
-    final hits = _searching ? _hits(nodes) : const <SettingsHit>[];
+    final hits = ui.searching ? _hits(nodes, ui.query) : const <SettingsHit>[];
 
     final menu = SettingsMenu(
       nodes: nodes,
@@ -281,6 +357,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         // two columns gets two columns here as well.
         final wide = constraints.maxWidth >= AdaptivePanes.kSplitWidth;
         return _buildScaffold(
+          ui: ui,
           wide: wide,
           menu: menu,
           nodes: nodes,

@@ -1,4 +1,5 @@
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
@@ -108,9 +109,27 @@ int _compareContainerText(String? a, String? b) {
   return aValue.compareTo(bValue);
 }
 
+final _containerCollapsedGroupsProvider = NotifierProvider.autoDispose
+    .family<_ContainerCollapsedGroupsNotifier, Set<String>, Object>(
+      _ContainerCollapsedGroupsNotifier.new,
+    );
+
+final class _ContainerCollapsedGroupsNotifier extends Notifier<Set<String>> {
+  _ContainerCollapsedGroupsNotifier(Object _);
+
+  @override
+  Set<String> build() => const <String>{};
+
+  void toggle(String key) {
+    final next = {...state};
+    if (!next.remove(key)) next.add(key);
+    state = next;
+  }
+}
+
 /// Every container on the server in one card: a column header, a bar per
 /// compose project, and a line per container.
-class _ContainerTable extends StatefulWidget {
+class _ContainerTable extends ConsumerStatefulWidget {
   final List<_ContainerGroup> groups;
   final bool showGroupHeaders;
   final ContainerItemTrailingBuilder trailingBuilder;
@@ -124,16 +143,17 @@ class _ContainerTable extends StatefulWidget {
   });
 
   @override
-  State<_ContainerTable> createState() => _ContainerTableState();
+  ConsumerState<_ContainerTable> createState() => _ContainerTableState();
 }
 
-class _ContainerTableState extends State<_ContainerTable> {
-  /// Folded projects, so the default is open. A page whose every group had to
-  /// be opened before it said anything was a page that said nothing.
-  final _collapsed = <String>{};
+class _ContainerTableState extends ConsumerState<_ContainerTable> {
+  final _stateKey = Object();
 
   @override
   Widget build(BuildContext context) {
+    final collapsedSet = ref.watch(
+      _containerCollapsedGroupsProvider(_stateKey),
+    );
     return LayoutBuilder(
       builder: (_, constraints) {
         final wide = constraints.maxWidth >= kContainerTableWideWidth;
@@ -145,7 +165,7 @@ class _ContainerTableState extends State<_ContainerTable> {
           final headed =
               widget.showGroupHeaders &&
               (widget.groups.length > 1 || key != null);
-          final collapsed = key != null && _collapsed.contains(key);
+          final collapsed = key != null && collapsedSet.contains(key);
 
           if (headed) {
             children.add(
@@ -156,9 +176,13 @@ class _ContainerTableState extends State<_ContainerTable> {
                 expanded: !collapsed,
                 onToggle: key == null
                     ? null
-                    : () => setState(() {
-                        if (!_collapsed.remove(key)) _collapsed.add(key);
-                      }),
+                    : () => ref
+                          .read(
+                            _containerCollapsedGroupsProvider(
+                              _stateKey,
+                            ).notifier,
+                          )
+                          .toggle(key),
               ),
             );
           }

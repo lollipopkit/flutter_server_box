@@ -76,6 +76,167 @@ enum _Way {
 
 enum _Phase { idle, starting, running, ended }
 
+const _unset = Object();
+
+final class _UpdateDialogKey {
+  const _UpdateDialogKey({required this.initialAskPassword});
+  final bool initialAskPassword;
+}
+
+final class _UpdateDialogStateData {
+  final bool askPassword;
+  final _Phase phase;
+  final String? error;
+  final MonitorUpdateRun? run;
+  final String? version;
+  final bool away;
+
+  const _UpdateDialogStateData({
+    required this.askPassword,
+    this.phase = _Phase.idle,
+    this.error,
+    this.run,
+    this.version,
+    this.away = false,
+  });
+
+  _UpdateDialogStateData copyWith({
+    bool? askPassword,
+    _Phase? phase,
+    Object? error = _unset,
+    Object? run = _unset,
+    Object? version = _unset,
+    bool? away,
+  }) => _UpdateDialogStateData(
+    askPassword: askPassword ?? this.askPassword,
+    phase: phase ?? this.phase,
+    error: identical(error, _unset) ? this.error : error as String?,
+    run: identical(run, _unset) ? this.run : run as MonitorUpdateRun?,
+    version: identical(version, _unset) ? this.version : version as String?,
+    away: away ?? this.away,
+  );
+}
+
+final _updateDialogProvider = NotifierProvider.autoDispose
+    .family<_UpdateDialogNotifier, _UpdateDialogStateData, _UpdateDialogKey>(
+      _UpdateDialogNotifier.new,
+    );
+
+final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
+  _UpdateDialogNotifier(this._key);
+  final _UpdateDialogKey _key;
+
+  /// How often the agent is asked how the update goes.
+  static const _every = Duration(seconds: 2);
+
+  /// When to stop waiting for an agent that does not come back.
+  static const _giveUp = Duration(minutes: 15);
+
+  MonitorHttpClient? _client;
+  Timer? _timer;
+  DateTime? _since;
+  var _polling = false;
+
+  @override
+  _UpdateDialogStateData build() {
+    ref.onDispose(() {
+      _timer?.cancel();
+      _timer = null;
+      _client?.dispose();
+      _client = null;
+    });
+    return _UpdateDialogStateData(askPassword: _key.initialAskPassword);
+  }
+
+  Future<void> start({
+    required Spi spi,
+    required _Way way,
+    required String user,
+    required String? password,
+  }) async {
+    final monitor = spi.monitorHttp!;
+    state = state.copyWith(phase: _Phase.starting, error: null);
+    _client?.dispose();
+    final client = _client = way == _Way.legacy
+        ? MonitorHttpClient.toUpdate(user.isNotEmpty ? monitor.withLegacyUser(user) : monitor)
+        : MonitorHttpClient(monitor);
+    try {
+      if (way == _Way.legacy) {
+        final out = await client.exec(rust.monitorStartUpdateScript(), stdin: password == null ? null : '$password\n');
+        if (out.exitCode == rust.monitorUpdateSudoRefusedExit()) {
+          throw const MonitorHttpErr(type: MonitorHttpErrType.sudoRefused);
+        }
+        if (out.exitCode != 0) {
+          throw CommandFailed('update', ExecResult(exitCode: out.exitCode, stdout: out.stdout, stderr: out.stderr));
+        }
+      } else {
+        await client.startUpdate(password: password);
+      }
+    } on MonitorHttpErr catch (e) {
+      if (!ref.mounted) return;
+      if (e.type == MonitorHttpErrType.sudoRefused) {
+        // Asked for now where it was not known to be needed (an old agent
+        // does not say), and wrong where it was given.
+        state = state.copyWith(
+          phase: _Phase.idle,
+          error: state.askPassword ? l10n.monitorUpdateSudoRefused : null,
+          askPassword: true,
+        );
+      } else {
+        state = state.copyWith(phase: _Phase.idle, error: e.message ?? '$e');
+      }
+      return;
+    } catch (e) {
+      if (!ref.mounted) return;
+      state = state.copyWith(phase: _Phase.idle, error: '$e');
+      return;
+    }
+    if (!ref.mounted) return;
+    state = state.copyWith(phase: _Phase.running);
+    _since = DateTime.now();
+    _timer = Timer.periodic(_every, (_) => unawaited(_poll(spi)));
+  }
+
+  Future<void> _poll(Spi spi) async {
+    final client = _client;
+    if (client == null || _polling || !ref.mounted || state.phase != _Phase.running) return;
+    _polling = true;
+    try {
+      final update = await client.update();
+      if (!ref.mounted) return;
+      final run = update.run;
+      state = state.copyWith(
+        away: false,
+        run: run ?? state.run,
+        version: update.version,
+      );
+      if (run != null && run.state != MonitorUpdateRunState.running) _end(spi, null);
+    } on MonitorHttpErr catch (e) {
+      // An agent too old to have `/update` answers 404 until the new one is
+      // up; anything else is an agent not answering, mid-restart.
+      if (ref.mounted) state = state.copyWith(away: e.type != MonitorHttpErrType.notFound);
+    } catch (_) {
+      if (ref.mounted) state = state.copyWith(away: true);
+    } finally {
+      _polling = false;
+    }
+    final since = _since;
+    if (ref.mounted && state.phase == _Phase.running && since != null && DateTime.now().difference(since) > _giveUp) {
+      _end(spi, l10n.monitorUpdateNoAnswer);
+    }
+  }
+
+  void _end(Spi spi, String? error) {
+    _timer?.cancel();
+    _timer = null;
+    state = state.copyWith(phase: _Phase.ended, error: error);
+    // The server reconnects now rather than when its back-off allows: its
+    // agent is a new one.
+    TryLimiter.reset(spi.id);
+    unawaited(ref.read(serverConnectionsProvider).refresh(spi: spi));
+  }
+}
+
 class _UpdateDialog extends ConsumerStatefulWidget {
   const _UpdateDialog({required this.spi, required this.reason, required this.access});
 
@@ -88,12 +249,6 @@ class _UpdateDialog extends ConsumerStatefulWidget {
 }
 
 class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
-  /// How often the agent is asked how the update goes.
-  static const _every = Duration(seconds: 2);
-
-  /// When to stop waiting for an agent that does not come back.
-  static const _giveUp = Duration(minutes: 15);
-
   late final MonitorUpdate? _update = switch (widget.reason) {
     MonitorOutdated(:final update) => update,
     MonitorTooOld() => null,
@@ -107,18 +262,7 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
 
   late final _user = TextEditingController(text: widget.spi.monitorHttp?.legacyUser ?? 'admin');
   final _password = TextEditingController();
-  late bool _askPassword = _update?.needsPassword ?? false;
-
-  var _phase = _Phase.idle;
-  String? _error;
-  MonitorHttpClient? _client;
-  Timer? _timer;
-  DateTime? _since;
-  MonitorUpdateRun? _run;
-  String? _version;
-
-  /// The agent is not answering: restarting, most likely.
-  var _away = false;
+  late final _stateKey = _UpdateDialogKey(initialAskPassword: _update?.needsPassword ?? false);
 
   _Way _pickWay() {
     final monitor = widget.spi.monitorHttp;
@@ -133,8 +277,6 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
 
   @override
   void dispose() {
-    _timer?.cancel();
-    _client?.dispose();
     _user.dispose();
     _password.dispose();
     super.dispose();
@@ -142,6 +284,7 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final s = ref.watch(_updateDialogProvider(_stateKey));
     final (why, doc) = switch (widget.reason) {
       MonitorTooOld() => (l10n.monitorAgentTooOldBody, Urls.monitorUpgradeDoc),
       MonitorOutdated(:final running, :final latest) => (l10n.monitorAgentOutdatedBody(latest, running), Urls.monitorInstallDoc),
@@ -158,9 +301,9 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
               children: [
                 Text(why),
                 UIs.height13,
-                ...switch (_phase) {
-                  _Phase.idle || _Phase.starting => _buildHow(),
-                  _Phase.running || _Phase.ended => _buildProgress(),
+                ...switch (s.phase) {
+                  _Phase.idle || _Phase.starting => _buildHow(s),
+                  _Phase.running || _Phase.ended => _buildProgress(s),
                 },
               ],
             ),
@@ -173,19 +316,19 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
           children: [
             TextButton(onPressed: () => doc.launchUrl(), child: Text(libL10n.doc)),
             TextButton(onPressed: context.popSheet, child: Text(libL10n.close)),
-            ?_buildAction(),
+            ?_buildAction(s),
           ],
         ),
       ],
     );
   }
 
-  List<Widget> _buildHow() {
+  List<Widget> _buildHow(_UpdateDialogStateData s) {
     final command = _command;
     if (command == null) {
       return [Text(_install == MonitorInstall.nix ? l10n.monitorUpdateNix : l10n.monitorUpdateDocker)];
     }
-    final error = _error;
+    final error = s.error;
     return [
       if (_way == _Way.agent || _way == _Way.legacy) ...[
         Text(l10n.monitorUpdateAgentHint, style: UIs.text12Grey),
@@ -201,7 +344,7 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
           ),
           Text(l10n.monitorUpdateLegacyHint, style: UIs.text12Grey),
         ],
-        if (_askPassword) ...[
+        if (s.askPassword) ...[
           UIs.height7,
           Input(
             controller: _password,
@@ -232,18 +375,18 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
     ];
   }
 
-  List<Widget> _buildProgress() {
+  List<Widget> _buildProgress(_UpdateDialogStateData s) {
     final scheme = Theme.of(context).colorScheme;
-    final run = _run;
-    final (Widget icon, String text) = switch ((_phase, run?.state)) {
+    final run = s.run;
+    final (Widget icon, String text) = switch ((s.phase, run?.state)) {
       (_Phase.ended, MonitorUpdateRunState.done) => (
         const Icon(Icons.check_circle_outline, color: Colors.green, size: 20),
-        l10n.monitorUpdateDone(_version ?? ''),
+        l10n.monitorUpdateDone(s.version ?? ''),
       ),
-      (_Phase.ended, _) => (Icon(Icons.error_outline, color: scheme.error, size: 20), _error ?? l10n.monitorUpdateFailed),
+      (_Phase.ended, _) => (Icon(Icons.error_outline, color: scheme.error, size: 20), s.error ?? l10n.monitorUpdateFailed),
       _ => (
         const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-        _away ? l10n.monitorUpdateRestarting : l10n.monitorUpdating,
+        s.away ? l10n.monitorUpdateRestarting : l10n.monitorUpdating,
       ),
     };
     final lines = run?.lines ?? const <String>[];
@@ -266,17 +409,26 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
     ];
   }
 
-  Widget? _buildAction() {
-    if (_phase != _Phase.idle && _phase != _Phase.starting) return null;
+  Widget? _buildAction(_UpdateDialogStateData s) {
+    if (s.phase != _Phase.idle && s.phase != _Phase.starting) return null;
     final command = _command;
     if (command == null) return null;
     return switch (_way) {
       _Way.agent || _Way.legacy => FilledButton.icon(
-        icon: _phase == _Phase.starting
+        icon: s.phase == _Phase.starting
             ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
             : const Icon(Icons.system_update_alt, size: 18),
         label: Text(l10n.monitorUpdateNow),
-        onPressed: _phase == _Phase.starting ? null : () => unawaited(_start()),
+        onPressed: s.phase == _Phase.starting
+            ? null
+            : () => unawaited(
+                ref.read(_updateDialogProvider(_stateKey).notifier).start(
+                  spi: widget.spi,
+                  way: _way,
+                  user: _user.text.trim(),
+                  password: s.askPassword ? _password.text : null,
+                ),
+              ),
       ),
       _Way.ssh => FilledButton.icon(
         icon: const Icon(Icons.terminal, size: 18),
@@ -289,100 +441,6 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
       ),
       _Way.shown => null,
     };
-  }
-
-  Future<void> _start() async {
-    final monitor = widget.spi.monitorHttp!;
-    final user = _user.text.trim();
-    final password = _askPassword ? _password.text : null;
-    setState(() {
-      _phase = _Phase.starting;
-      _error = null;
-    });
-    _client?.dispose();
-    final client = _client = _way == _Way.legacy
-        ? MonitorHttpClient.toUpdate(user.isNotEmpty ? monitor.withLegacyUser(user) : monitor)
-        : MonitorHttpClient(monitor);
-    try {
-      if (_way == _Way.legacy) {
-        final out = await client.exec(rust.monitorStartUpdateScript(), stdin: password == null ? null : '$password\n');
-        if (out.exitCode == rust.monitorUpdateSudoRefusedExit()) {
-          throw const MonitorHttpErr(type: MonitorHttpErrType.sudoRefused);
-        }
-        if (out.exitCode != 0) throw CommandFailed('update', ExecResult(exitCode: out.exitCode, stdout: out.stdout, stderr: out.stderr));
-      } else {
-        await client.startUpdate(password: password);
-      }
-    } on MonitorHttpErr catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _phase = _Phase.idle;
-        if (e.type == MonitorHttpErrType.sudoRefused) {
-          // Asked for now where it was not known to be needed (an old agent
-          // does not say), and wrong where it was given.
-          _error = _askPassword ? l10n.monitorUpdateSudoRefused : null;
-          _askPassword = true;
-        } else {
-          _error = e.message ?? '$e';
-        }
-      });
-      return;
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _phase = _Phase.idle;
-        _error = '$e';
-      });
-      return;
-    }
-    if (!mounted) return;
-    setState(() => _phase = _Phase.running);
-    _since = DateTime.now();
-    _timer = Timer.periodic(_every, (_) => unawaited(_poll()));
-  }
-
-  var _polling = false;
-
-  Future<void> _poll() async {
-    final client = _client;
-    if (client == null || _polling || _phase != _Phase.running) return;
-    _polling = true;
-    try {
-      final update = await client.update();
-      if (!mounted) return;
-      final run = update.run;
-      setState(() {
-        _away = false;
-        _run = run ?? _run;
-        _version = update.version;
-      });
-      if (run != null && run.state != MonitorUpdateRunState.running) _end(null);
-    } on MonitorHttpErr catch (e) {
-      // An agent too old to have `/update` answers 404 until the new one is
-      // up; anything else is an agent not answering, mid-restart.
-      if (mounted) setState(() => _away = e.type != MonitorHttpErrType.notFound);
-    } catch (_) {
-      if (mounted) setState(() => _away = true);
-    } finally {
-      _polling = false;
-    }
-    final since = _since;
-    if (mounted && _phase == _Phase.running && since != null && DateTime.now().difference(since) > _giveUp) {
-      _end(l10n.monitorUpdateNoAnswer);
-    }
-  }
-
-  void _end(String? error) {
-    _timer?.cancel();
-    _timer = null;
-    setState(() {
-      _phase = _Phase.ended;
-      _error = error;
-    });
-    // The server reconnects now rather than when its back-off allows: its
-    // agent is a new one.
-    TryLimiter.reset(widget.spi.id);
-    unawaited(ref.read(serverConnectionsProvider).refresh(spi: widget.spi));
   }
 }
 

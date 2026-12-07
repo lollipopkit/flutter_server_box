@@ -110,11 +110,126 @@ enum _SessionOwnership {
   leaveToHost,
 }
 
+const _sshUiUnset = Object();
+
+typedef _SshPageUiKey = ({Object key, bool adopted});
+
+final class _SshPageUiState {
+  const _SshPageUiState({
+    required this.connectionStep,
+    this.connectionFailureDetail,
+    this.moshFallbackAvailable = false,
+    this.introStep,
+    this.introSteps,
+    this.bgFilePath,
+    this.bgFile,
+    this.tmuxRevision = 0,
+    this.virtKeysRevision = 0,
+  });
+
+  final TerminalConnectionStep connectionStep;
+  final String? connectionFailureDetail;
+  final bool moshFallbackAvailable;
+  final int? introStep;
+  final List<VirtKeyIntroStep>? introSteps;
+  final String? bgFilePath;
+  final File? bgFile;
+  final int tmuxRevision;
+  final int virtKeysRevision;
+
+  _SshPageUiState copyWith({
+    TerminalConnectionStep? connectionStep,
+    Object? connectionFailureDetail = _sshUiUnset,
+    bool? moshFallbackAvailable,
+    Object? introStep = _sshUiUnset,
+    Object? introSteps = _sshUiUnset,
+    Object? bgFilePath = _sshUiUnset,
+    Object? bgFile = _sshUiUnset,
+    int? tmuxRevision,
+    int? virtKeysRevision,
+  }) => _SshPageUiState(
+    connectionStep: connectionStep ?? this.connectionStep,
+    connectionFailureDetail: identical(connectionFailureDetail, _sshUiUnset)
+        ? this.connectionFailureDetail
+        : connectionFailureDetail as String?,
+    moshFallbackAvailable: moshFallbackAvailable ?? this.moshFallbackAvailable,
+    introStep: identical(introStep, _sshUiUnset)
+        ? this.introStep
+        : introStep as int?,
+    introSteps: identical(introSteps, _sshUiUnset)
+        ? this.introSteps
+        : introSteps as List<VirtKeyIntroStep>?,
+    bgFilePath: identical(bgFilePath, _sshUiUnset)
+        ? this.bgFilePath
+        : bgFilePath as String?,
+    bgFile: identical(bgFile, _sshUiUnset) ? this.bgFile : bgFile as File?,
+    tmuxRevision: tmuxRevision ?? this.tmuxRevision,
+    virtKeysRevision: virtKeysRevision ?? this.virtKeysRevision,
+  );
+}
+
+final class _SshPageUiNotifier extends Notifier<_SshPageUiState> {
+  _SshPageUiNotifier(this._arg);
+
+  final _SshPageUiKey _arg;
+
+  @override
+  _SshPageUiState build() => _SshPageUiState(
+    connectionStep: _arg.adopted
+        ? TerminalConnectionStep.ready
+        : TerminalConnectionStep.connecting,
+  );
+
+  void setIntroStep(int? step, {List<VirtKeyIntroStep>? steps}) {
+    state = state.copyWith(
+      introStep: step,
+      introSteps: step == null ? null : (steps ?? _sshUiUnset),
+    );
+  }
+
+  void setConnectionStep(
+    TerminalConnectionStep step, {
+    String? detail,
+    bool moshFallback = false,
+  }) {
+    state = state.copyWith(
+      connectionStep: step,
+      connectionFailureDetail: detail,
+      moshFallbackAvailable: moshFallback,
+    );
+  }
+
+  void setMoshFallback(bool value) {
+    if (state.moshFallbackAvailable == value) return;
+    state = state.copyWith(moshFallbackAvailable: value);
+  }
+
+  void setBgFile(String path, File file) {
+    state = state.copyWith(bgFilePath: path, bgFile: file);
+  }
+
+  void bumpTmux() => state = state.copyWith(tmuxRevision: state.tmuxRevision + 1);
+
+  void bumpVirtKeys() =>
+      state = state.copyWith(virtKeysRevision: state.virtKeysRevision + 1);
+}
+
+final _sshPageUiProvider = NotifierProvider.autoDispose
+    .family<_SshPageUiNotifier, _SshPageUiState, _SshPageUiKey>(
+      _SshPageUiNotifier.new,
+    );
+
 class SSHPageState extends ConsumerState<SSHPage>
     with
         AutomaticKeepAliveClientMixin,
         AfterLayoutMixin,
         WidgetsBindingObserver {
+  late final _SshPageUiKey _uiKey = (key: Object(), adopted: _adopted);
+
+  _SshPageUiState get _ui => ref.read(_sshPageUiProvider(_uiKey));
+
+  _SshPageUiNotifier get _uiNotifier =>
+      ref.read(_sshPageUiProvider(_uiKey).notifier);
   /// The terminal and the shell behind it. Handed in when this page is
   /// continuing a session that started elsewhere, and made here otherwise.
   late final TerminalSession _sess =
@@ -149,8 +264,9 @@ class SSHPageState extends ConsumerState<SSHPage>
         canReconnect: () => widget.args.canReconnect,
         isOpeningTerminal: () => _openingTerminal,
         isInitialConnectionReady: () =>
-            _adopted || _connectionStep == TerminalConnectionStep.ready,
-        isMoshFallbackAvailable: () => _moshFallbackAvailable,
+            mounted &&
+            (_adopted || _connectionStep == TerminalConnectionStep.ready),
+        isMoshFallbackAvailable: () => mounted && _moshFallbackAvailable,
         confirmUserReconnect: _confirmUserReconnect,
         onEvent: _handleReconnectEvent,
       );
@@ -175,6 +291,7 @@ class SSHPageState extends ConsumerState<SSHPage>
   /// Whether this page's foreground shell has started, startup input has
   /// finished, and the session can be safely handed off to another host.
   bool get isReadyForHandOff =>
+      mounted &&
       (_adopted || _connectionStep == TerminalConnectionStep.ready) &&
       _sessionStatus == TermSessionStatus.connected &&
       _sess.foreground != null &&
@@ -227,43 +344,29 @@ class SSHPageState extends ConsumerState<SSHPage>
 
   /// Which step of the virtual keys walkthrough is showing, or null when it is
   /// not running — which is every time but the first.
-  int? _introStep;
+  int? get _introStep => _ui.introStep;
 
   /// Built once when the walkthrough starts rather than on every frame, so the
   /// step being shown cannot change out from under the dots counting it.
-  List<VirtKeyIntroStep>? _introSteps;
+  List<VirtKeyIntroStep>? get _introSteps => _ui.introSteps;
 
   /// Held only while waiting for this page to become the visible tab, so it
   /// can be taken off again if the tab is closed first.
   VoidCallback? _introVisibilityListener;
 
   /// Moves the walkthrough, or ends it with a null [step].
-  ///
-  /// Here rather than in the [_VirtualKey] extension the rest of it lives in:
-  /// `setState` is protected and an extension is not a subclass, so this is
-  /// the one line of it that has to be on the class.
   void setIntroStep(int? step, {List<VirtKeyIntroStep>? steps}) {
     if (!mounted) return;
-    setState(() {
-      _introStep = step;
-      if (step == null) {
-        _introSteps = null;
-      } else if (steps != null) {
-        _introSteps = steps;
-      }
-      // Starting and ending it both change how many rows are on screen — see
-      // [_virtKeyPages] — and the strip is as tall as what it shows.
-      _updateVirtKeysHeight();
-    });
+    _uiNotifier.setIntroStep(step, steps: steps);
+    // Starting and ending it both change how many rows are on screen — see
+    // [_virtKeyPages] — and the strip is as tall as what it shows.
+    _updateVirtKeysHeight();
   }
 
   /// Redraws after the native tmux window bar appears or disappears.
-  ///
-  /// The same protected-`setState` rule as [setIntroStep]: the tmux lifecycle
-  /// lives in an extension, but only this class can ask Flutter to redraw it.
   void redrawTmuxWindowBar() {
     if (!mounted) return;
-    setState(() {});
+    _uiNotifier.bumpTmux();
   }
 
   Timer? _virtKeyLongPressTimer;
@@ -296,9 +399,7 @@ class SSHPageState extends ConsumerState<SSHPage>
   VoidCallback? _closeReconnecting;
   VoidCallback? _visibilityListener;
   bool _isPickingSnippet = false;
-  late TerminalConnectionStep _connectionStep = _adopted
-      ? TerminalConnectionStep.ready
-      : TerminalConnectionStep.connecting;
+  TerminalConnectionStep get _connectionStep => _ui.connectionStep;
   late TermSessionStatus _sessionStatus = _adopted
       ? (_session != null
             ? TermSessionStatus.connected
@@ -306,8 +407,12 @@ class SSHPageState extends ConsumerState<SSHPage>
       : TermSessionStatus.connecting;
   int _startupInputRunSeq = 0;
   int? _activeStartupInputRunId;
-  String? _connectionFailureDetail;
-  bool _moshFallbackAvailable = false;
+  String? get _connectionFailureDetail => _ui.connectionFailureDetail;
+  bool get _moshFallbackAvailable => _ui.moshFallbackAvailable;
+  set _moshFallbackAvailable(bool value) {
+    if (!mounted) return;
+    _uiNotifier.setMoshFallback(value);
+  }
   bool _openingTerminal = false;
   bool _retryInitialConnectionOnResume = false;
   bool _keyboardHandlerReady = false;
@@ -335,17 +440,18 @@ class SSHPageState extends ConsumerState<SSHPage>
     String? detail,
     bool moshFallback = false,
   }) {
-    if (!mounted ||
-        (_connectionStep == step &&
-            _connectionFailureDetail == detail &&
-            _moshFallbackAvailable == moshFallback)) {
+    if (!mounted) return;
+    final current = _ui;
+    if (current.connectionStep == step &&
+        current.connectionFailureDetail == detail &&
+        current.moshFallbackAvailable == moshFallback) {
       return;
     }
-    setState(() {
-      _connectionStep = step;
-      _connectionFailureDetail = detail;
-      _moshFallbackAvailable = moshFallback;
-    });
+    _uiNotifier.setConnectionStep(
+      step,
+      detail: detail,
+      moshFallback: moshFallback,
+    );
     _notifyHostLifecycle();
   }
 
@@ -604,6 +710,7 @@ class SSHPageState extends ConsumerState<SSHPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final ui = ref.watch(_sshPageUiProvider(_uiKey));
 
     // Popped out into the floating window, which is then the only view on this
     // terminal. Two `TerminalView`s on one `Terminal` both resize it as they
@@ -617,7 +724,7 @@ class SSHPageState extends ConsumerState<SSHPage>
 
     return TerminalLookScope(
       builder: (context, look) {
-        final bgFile = _bgFileFor(Stores.setting.sshBgImage.fetch());
+        final bgFile = _bgFileFor(Stores.setting.sshBgImage.fetch(), ui);
         final hasBg = bgFile != null;
 
         Widget child = PopScope(
@@ -753,20 +860,21 @@ class SSHPageState extends ConsumerState<SSHPage>
   /// The background image at [path], or null while there is none: looked up
   /// once per path (each picture gets a path of its own), off the UI isolate,
   /// the page drawn again when it is found.
-  File? _bgFileFor(String path) {
+  File? _bgFileFor(String path, _SshPageUiState ui) {
     if (path != _bgPath) {
       _bgPath = path;
-      _bgFile = null;
       if (path.isNotEmpty) {
         final file = File(path);
         unawaited(
           file.exists().then((found) {
-            if (found && mounted && _bgPath == path) setState(() => _bgFile = file);
+            if (found && mounted && _bgPath == path) {
+              _uiNotifier.setBgFile(path, file);
+            }
           }),
         );
       }
     }
-    return _bgFile;
+    return ui.bgFilePath == path ? ui.bgFile : null;
   }
 
   DateTime? _lastMoshWriteErrToastAt;
@@ -784,7 +892,6 @@ class SSHPageState extends ConsumerState<SSHPage>
   }
 
   String? _bgPath;
-  File? _bgFile;
 
   Widget _buildBody(TerminalLookData look) {
     final letterCache = Stores.setting.letterCache.fetch();
@@ -1379,7 +1486,8 @@ class SSHPageState extends ConsumerState<SSHPage>
 
   void _handleVirtKeySettingsChanged() {
     if (!mounted) return;
-    setState(_reloadVirtKeys);
+    _reloadVirtKeys();
+    _uiNotifier.bumpVirtKeys();
   }
 
   Future<void> _insertSudoPassword() async {

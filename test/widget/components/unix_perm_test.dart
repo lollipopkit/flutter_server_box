@@ -1,4 +1,5 @@
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/view/widget/unix_perm.dart';
@@ -40,11 +41,13 @@ void main() {
     final initial = UnixPerm.fromValue(0x1ED); // 755
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
-            width: 360,
-            child: UnixPermEditor(perm: initial, onChanged: changes.add),
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 360,
+              child: UnixPermEditor(perm: initial, onChanged: changes.add),
+            ),
           ),
         ),
       ),

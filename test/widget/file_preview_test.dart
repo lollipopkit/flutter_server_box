@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_lib/generated/l10n/lib_l10n.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/file/archive_inspector.dart';
@@ -26,14 +27,16 @@ void main() {
 
   tearDown(() => dir.delete(recursive: true));
 
-  Widget wrap(Widget home) => MaterialApp(
-    localizationsDelegates: const [
-      AppLocalizations.delegate,
-      LibLocalizations.delegate,
-      ...GlobalMaterialLocalizations.delegates,
-    ],
-    supportedLocales: AppLocalizations.supportedLocales,
-    home: ToastHost(child: home),
+  Widget wrap(Widget home) => ProviderScope(
+    child: MaterialApp(
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        LibLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
+      ],
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: ToastHost(child: home),
+    ),
   );
 
   testWidgets('FilePreviewPage renders JSON tree and switches to formatted text', (

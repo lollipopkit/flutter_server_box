@@ -22,12 +22,74 @@ final class FirewalldView extends ConsumerStatefulWidget {
   ConsumerState<FirewalldView> createState() => _FirewalldViewState();
 }
 
+const _unset = Object();
+
+final class _FirewalldState {
+  const _FirewalldState({this.snapshot, this.zone});
+
+  final FirewalldSnapshot? snapshot;
+  final String? zone;
+
+  _FirewalldState copyWith({
+    FirewalldSnapshot? snapshot,
+    Object? zone = _unset,
+  }) => _FirewalldState(
+    snapshot: snapshot ?? this.snapshot,
+    zone: identical(zone, _unset) ? this.zone : zone as String?,
+  );
+}
+
+final class _FirewalldNotifier extends Notifier<_FirewalldState> {
+  _FirewalldNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+
+  @override
+  _FirewalldState build() => const _FirewalldState();
+
+  void setSnapshot(
+    FirewalldSnapshot snapshot,
+    String? Function(FirewalldSnapshot) firstZone,
+  ) {
+    final zone = snapshot.zone(state.zone ?? '') == null
+        ? firstZone(snapshot)
+        : state.zone;
+    state = _FirewalldState(snapshot: snapshot, zone: zone);
+  }
+
+  void selectZone(String zone) => state = state.copyWith(zone: zone);
+}
+
+final _firewalldProvider = NotifierProvider.autoDispose
+    .family<_FirewalldNotifier, _FirewalldState, Object>(
+      _FirewalldNotifier.new,
+    );
+
+final class _ServiceQueryNotifier extends Notifier<String> {
+  _ServiceQueryNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+
+  @override
+  String build() => '';
+
+  void set(String value) => state = value;
+}
+
+final _serviceQueryProvider = NotifierProvider.autoDispose
+    .family<_ServiceQueryNotifier, String, Object>(_ServiceQueryNotifier.new);
+
 final class _FirewalldViewState extends ConsumerState<FirewalldView>
     with FirewallView<FirewalldView> {
-  FirewalldSnapshot? _snapshot;
+  final _stateKey = Object();
+
+  FirewalldSnapshot? get _snapshot =>
+      ref.read(_firewalldProvider(_stateKey)).snapshot;
 
   /// The zone on screen.
-  String? _zone;
+  String? get _zone => ref.read(_firewalldProvider(_stateKey)).zone;
 
   @override
   FirewallHost get host => widget.host;
@@ -45,15 +107,16 @@ final class _FirewalldViewState extends ConsumerState<FirewalldView>
       (output) => firewalldParse(output: output),
     );
     if (snapshot == null || !mounted) return;
-    setState(() {
-      _snapshot = snapshot;
-      if (snapshot.zone(_zone ?? '') == null) _zone = _firstZone(snapshot);
-    });
+    ref
+        .read(_firewalldProvider(_stateKey).notifier)
+        .setSnapshot(snapshot, _firstZone);
   }
 
   @override
   Widget build(BuildContext context) {
-    final snapshot = _snapshot;
+    watchFirewallView();
+    final state = ref.watch(_firewalldProvider(_stateKey));
+    final snapshot = state.snapshot;
     final ready = snapshot != null && !needsRoot && failure == null;
     return firewallScaffold(
       actions: _buildActions(ready ? snapshot : null),
@@ -197,7 +260,9 @@ extension on _FirewalldViewState {
                     text: zone.name,
                     note: _zoneTags(snapshot, zone).join(' · '),
                     checked: zone.name == _zone,
-                    onTap: () => rebuild(() => _zone = zone.name),
+                    onTap: () => ref
+                        .read(_firewalldProvider(_stateKey).notifier)
+                        .selectZone(zone.name),
                   ),
               ],
               child: ContextMenuButton.value(Text(_zone ?? '')),
@@ -610,7 +675,7 @@ extension on _FirewalldViewState {
         if (!zone.services.contains(name)) name,
     ];
     final ctrl = TextEditingController();
-    var query = '';
+    final queryKey = Object();
     return context.showSheet<String>(
       title: l10n.firewallServices,
       child: DisposeWith(
@@ -618,8 +683,9 @@ extension on _FirewalldViewState {
         child: SizedBox(
           width: (MediaQuery.sizeOf(context).width - 80).clamp(240.0, 440.0),
           height: MediaQuery.sizeOf(context).height * 0.6,
-          child: StatefulBuilder(
-            builder: (context, setDialogState) {
+          child: Consumer(
+            builder: (context, sheetRef, _) {
+              final query = sheetRef.watch(_serviceQueryProvider(queryKey));
               final shown = [
                 for (final name in names)
                   if (name.toLowerCase().contains(query)) name,
@@ -632,8 +698,9 @@ extension on _FirewalldViewState {
                     icon: Icons.search,
                     autoFocus: true,
                     suggestion: false,
-                    onChanged: (v) =>
-                        setDialogState(() => query = v.trim().toLowerCase()),
+                    onChanged: (v) => sheetRef
+                        .read(_serviceQueryProvider(queryKey).notifier)
+                        .set(v.trim().toLowerCase()),
                   ),
                   Expanded(
                     child: ListView.builder(

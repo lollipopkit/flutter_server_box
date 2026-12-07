@@ -273,12 +273,10 @@ void main() {
 
     // issue() states
     expect(state.issue(), isNull);
-    state.rebuild(() => state.needsRoot = true);
+    state.needsRoot = true;
     expect(state.issue(), isA<PullableIssueView>());
-    state.rebuild(() {
-      state.needsRoot = false;
-      state.failure = 'boom';
-    });
+    state.needsRoot = false;
+    state.failure = 'boom';
     expect(state.issue(), isA<PullableIssueView>());
   });
 

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_tty/fl_tty.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/app/feature.dart';
@@ -166,35 +167,58 @@ Future<bool> installRootfs(
 /// that was then cancelled has agreed to nothing, and writing on the tick — as
 /// the port forward warning does, where there is nothing to cancel — would
 /// suppress a warning the user backed out of.
+final _betaNoMoreProvider = NotifierProvider.autoDispose
+    .family<_BetaNoMoreNotifier, bool, Object>(_BetaNoMoreNotifier.new);
+
+final class _BetaNoMoreNotifier extends Notifier<bool> {
+  _BetaNoMoreNotifier(Object _);
+
+  @override
+  bool build() => false;
+
+  void set(bool value) => state = value;
+}
+
 Future<bool> _confirmBeta(BuildContext context) async {
   if (!Feature.linux.beta) return true;
   if (Stores.setting.linuxBetaWarned.fetch()) return true;
-  var noMore = false;
-  final ok = await context.showSheet<bool>(
-    title: libL10n.attention,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Flexible(child: Text(context.l10n.betaTip)),
-        UIs.height13,
-        StatefulBuilder(
-          builder: (_, setState) => Row(
-            children: [
-              Checkbox(
-                value: noMore,
-                onChanged: (v) => setState(() => noMore = v ?? false),
-              ),
-              Expanded(child: Text(l10n.noPromptAgain)),
-            ],
+  final stateKey = Object();
+  final container = ProviderScope.containerOf(context, listen: false);
+  final sub = container.listen(_betaNoMoreProvider(stateKey), (_, _) {});
+  try {
+    final ok = await context.showSheet<bool>(
+      title: libL10n.attention,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(child: Text(context.l10n.betaTip)),
+          UIs.height13,
+          Consumer(
+            builder: (_, ref, _) {
+              final noMore = ref.watch(_betaNoMoreProvider(stateKey));
+              return Row(
+                children: [
+                  Checkbox(
+                    value: noMore,
+                    onChanged: (v) => ref
+                        .read(_betaNoMoreProvider(stateKey).notifier)
+                        .set(v ?? false),
+                  ),
+                  Expanded(child: Text(l10n.noPromptAgain)),
+                ],
+              );
+            },
           ),
-        ),
-      ],
-    ),
-    actions: Btnx.cancelOk,
-  );
-  if (ok != true) return false;
-  if (noMore) Stores.setting.linuxBetaWarned.put(true);
-  return true;
+        ],
+      ),
+      actions: Btnx.cancelOk,
+    );
+    if (ok != true) return false;
+    if (sub.read()) Stores.setting.linuxBetaWarned.put(true);
+    return true;
+  } finally {
+    sub.close();
+  }
 }
 
 /// Removes one Linux system, asking first.

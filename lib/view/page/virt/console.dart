@@ -157,10 +157,66 @@ class _VirtConsoles extends ConsumerStatefulWidget {
   ConsumerState<_VirtConsoles> createState() => _VirtConsolesState();
 }
 
-class _VirtConsolesState extends ConsumerState<_VirtConsoles> {
-  VirtConsoleKind get _kind => widget.kind;
+const _consoleUnset = Object();
 
-  var _opening = false;
+final class _VirtConsoleUiState {
+  const _VirtConsoleUiState({
+    this.opening = false,
+    this.text,
+    this.wakeTick = 0,
+  });
+
+  final bool opening;
+  final SshPageArgs? text;
+  final int wakeTick;
+
+  _VirtConsoleUiState copyWith({
+    bool? opening,
+    Object? text = _consoleUnset,
+    int? wakeTick,
+  }) => _VirtConsoleUiState(
+    opening: opening ?? this.opening,
+    text: identical(text, _consoleUnset) ? this.text : text as SshPageArgs?,
+    wakeTick: wakeTick ?? this.wakeTick,
+  );
+}
+
+final _virtConsoleUiProvider = NotifierProvider.autoDispose
+    .family<_VirtConsoleUiNotifier, _VirtConsoleUiState, Object>(
+      _VirtConsoleUiNotifier.new,
+    );
+
+final class _VirtConsoleUiNotifier extends Notifier<_VirtConsoleUiState> {
+  _VirtConsoleUiNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+
+  @override
+  _VirtConsoleUiState build() => const _VirtConsoleUiState();
+
+  void setOpening(bool opening) {
+    if (state.opening == opening) return;
+    state = state.copyWith(opening: opening);
+  }
+
+  void setText(SshPageArgs? text) {
+    state = state.copyWith(text: text);
+  }
+
+  void bumpWake() {
+    state = state.copyWith(wakeTick: state.wakeTick + 1);
+  }
+}
+
+class _VirtConsolesState extends ConsumerState<_VirtConsoles> {
+  final _stateKey = Object();
+
+  _VirtConsoleUiNotifier get _uiNotifier =>
+      ref.read(_virtConsoleUiProvider(_stateKey).notifier);
+  _VirtConsoleUiState get _uiRead => ref.read(_virtConsoleUiProvider(_stateKey));
+
+  VirtConsoleKind get _kind => widget.kind;
 
   /// What the graphical session was last told about being on screen.
   var _shown = false;
@@ -179,12 +235,8 @@ class _VirtConsolesState extends ConsumerState<_VirtConsoles> {
     widget.guest.id,
   );
 
-  /// The text console on screen here: its page's arguments, null when there
-  /// is none. Cleared whenever it leaves the screen — its page then hands the
-  /// session to [VirtTextConsoles], and showing it again takes it back.
-  SshPageArgs? _text;
-
-  /// [_text]'s page is on screen, for the page's own keyboard and focus.
+  /// The text console's page is on screen, for the page's own keyboard and
+  /// focus.
   final _textVisible = ValueNotifier(false);
   final _textFocus = FocusNode();
 
@@ -237,6 +289,7 @@ class _VirtConsolesState extends ConsumerState<_VirtConsoles> {
 
   @override
   Widget build(BuildContext context) {
+    final ui = ref.watch(_virtConsoleUiProvider(_stateKey));
     final onScreen = ref.watch(
       currentHomeTabProvider.select((tab) => tab == AppTab.virt),
     );
@@ -259,16 +312,18 @@ class _VirtConsolesState extends ConsumerState<_VirtConsoles> {
     }
 
     _syncText(
+      ui: ui,
       shown: onScreen && _kind == VirtConsoleKind.text,
       running: textRunning,
     );
 
-    final text = _text;
+    final text = ui.text;
     final body = switch (_kind) {
       VirtConsoleKind.vnc when vncOpen => _buildVnc(),
       VirtConsoleKind.vnc => _launcher(
         icon: Icons.desktop_windows_outlined,
         text: l10n.connect,
+        opening: ui.opening,
         onTap: _openVnc,
       ),
       VirtConsoleKind.text when text != null && onScreen => _buildText(text),
@@ -277,6 +332,7 @@ class _VirtConsolesState extends ConsumerState<_VirtConsoles> {
       VirtConsoleKind.text => _launcher(
         icon: Icons.terminal,
         text: l10n.connect,
+        opening: ui.opening,
         tip: switch (ref.watch(virtHostProvider(widget.serverId)).kind) {
           VirtHostKind.libvirt => l10n.virtConsoleSerialTip,
           _ => null,
@@ -292,6 +348,7 @@ class _VirtConsolesState extends ConsumerState<_VirtConsoles> {
   Widget _launcher({
     required IconData icon,
     required String text,
+    required bool opening,
     required VoidCallback onTap,
     String? tip,
     VoidCallback? onClose,
@@ -306,7 +363,7 @@ class _VirtConsolesState extends ConsumerState<_VirtConsoles> {
       icon: icon,
       title: widget.guest.name,
       label: tip,
-      action: _opening
+      action: opening
           ? SizedLoading.medium
           : onClose == null
           ? open
@@ -322,26 +379,31 @@ class _VirtConsolesState extends ConsumerState<_VirtConsoles> {
     );
   }
 
-  /// Keeps [_text] to when it can be seen: gone from the screen, its page is
-  /// let go (and parks the session); back, a parked session is taken up.
-  void _syncText({required bool shown, required bool running}) {
+  /// Keeps the text console args to when it can be seen: gone from the screen,
+  /// its page is let go (and parks the session); back, a parked session is
+  /// taken up.
+  void _syncText({
+    required _VirtConsoleUiState ui,
+    required bool shown,
+    required bool running,
+  }) {
     if (_textVisible.value != shown) {
       // After the frame: the page listening to it rebuilds on a change.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _textVisible.value = shown;
       });
     }
-    if ((shown && _text != null) || _wake != null) {
+    if ((shown && ui.text != null) || _wake != null) {
       // The page is built (or gone) this frame; its terminal is there after.
       WidgetsBinding.instance.addPostFrameCallback((_) => _attachWake());
     }
-    if (!shown && _text != null) {
+    if (!shown && ui.text != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() => _text = null);
+        if (mounted) _uiNotifier.setText(null);
       });
-    } else if (shown && _text == null && running && !_opening) {
+    } else if (shown && ui.text == null && running && !ui.opening) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _text == null) _resumeText();
+        if (mounted && _uiRead.text == null) _resumeText();
       });
     }
   }
@@ -373,7 +435,7 @@ class _VirtConsolesState extends ConsumerState<_VirtConsoles> {
   /// the page shows another terminal, none once no page does.
   void _attachWake() {
     if (!mounted) return;
-    final terminal = _text == null || !_textVisible.value
+    final terminal = _uiRead.text == null || !_textVisible.value
         ? null
         : _textPage.currentState?.terminal;
     if (identical(_wake?.terminal, terminal)) return;
@@ -384,7 +446,7 @@ class _VirtConsolesState extends ConsumerState<_VirtConsoles> {
   }
 
   void _onWake() {
-    if (mounted) setState(() {});
+    if (mounted) _uiNotifier.bumpWake();
   }
 
   SshPageArgs _embed(SshPageArgs args) => args.embeddedIn(
@@ -393,23 +455,23 @@ class _VirtConsolesState extends ConsumerState<_VirtConsoles> {
     focusNode: _textFocus,
     // The console hung up, or failed to connect: back to "Connect".
     onSessionEnd: () {
-      if (mounted) setState(() => _text = null);
+      if (mounted) _uiNotifier.setText(null);
     },
   );
 
   void _resumeText() {
     final session = ref.read(virtTextConsolesProvider.notifier).take(_textId);
     if (session == null) return;
-    setState(() {
-      _text = _embed(
+    _uiNotifier.setText(
+      _embed(
         VirtConsoleConnect.resumedTextArgs(session, onLeave: _leaveText()),
-      );
-    });
+      ),
+    );
   }
 
   Future<void> _openText() async {
-    if (_opening) return;
-    setState(() => _opening = true);
+    if (_uiRead.opening) return;
+    _uiNotifier.setOpening(true);
     try {
       final args = await VirtConsoleConnect.textArgs(
         ProviderScope.containerOf(context),
@@ -418,12 +480,12 @@ class _VirtConsolesState extends ConsumerState<_VirtConsoles> {
         onLeave: _leaveText(),
       );
       if (!mounted) return;
-      setState(() => _text = _embed(args));
+      _uiNotifier.setText(_embed(args));
     } catch (e, s) {
       Loggers.app.warning('Opening a text console', e, s);
       Toast.error(libL10n.fail, body: VirtConsoleConnect.describe(e));
     } finally {
-      if (mounted && _opening) setState(() => _opening = false);
+      if (mounted) _uiNotifier.setOpening(false);
     }
   }
 
@@ -471,7 +533,7 @@ class _VirtConsolesState extends ConsumerState<_VirtConsoles> {
   /// Ends the text console: its page goes, and closes the session it leaves.
   void _closeText() {
     _endText = true;
-    setState(() => _text = null);
+    _uiNotifier.setText(null);
   }
 
   /// The terminal, and under it what it is connected through.

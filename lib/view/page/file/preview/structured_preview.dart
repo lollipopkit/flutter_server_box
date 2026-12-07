@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/file/file_preview.dart';
@@ -48,9 +49,83 @@ Future<void> _showFullValueSheet(
   );
 }
 
+final _structuredPreviewProvider = NotifierProvider.autoDispose
+    .family<_StructuredPreviewNotifier, _StructuredPreviewState, Object>(
+      _StructuredPreviewNotifier.new,
+    );
+
+final class _StructuredPreviewState {
+  const _StructuredPreviewState({
+    this.result,
+    this.loading = true,
+    this.mode = _StructuredMode.structured,
+    this.expanded = const {},
+  });
+
+  final StructuredParseResult? result;
+  final bool loading;
+  final _StructuredMode mode;
+
+  /// Keys of expanded tree branches (e.g. `0/2/1`) so large trees stay
+  /// virtualized inside a single `ListView.builder`.
+  final Set<String> expanded;
+
+  _StructuredPreviewState copyWith({
+    StructuredParseResult? result,
+    bool? loading,
+    _StructuredMode? mode,
+    Set<String>? expanded,
+  }) => _StructuredPreviewState(
+    result: result ?? this.result,
+    loading: loading ?? this.loading,
+    mode: mode ?? this.mode,
+    expanded: expanded ?? this.expanded,
+  );
+}
+
+final class _StructuredPreviewNotifier
+    extends Notifier<_StructuredPreviewState> {
+  _StructuredPreviewNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _StructuredPreviewState build() => const _StructuredPreviewState();
+
+  Future<void> load({
+    required String nativePath,
+    required StructuredFormat format,
+    Future<StructuredParseResult> Function(StructuredParseRequest)? loader,
+  }) async {
+    final req = StructuredParseRequest(path: nativePath, format: format);
+    final res = loader != null
+        ? await loader(req)
+        : await compute(parseStructuredFile, req);
+    if (!ref.mounted) return;
+    final expanded = <String>{};
+    // Auto-expand only small root sets so initial build stays instant.
+    if (res.roots.length <= 8) {
+      for (var i = 0; i < res.roots.length; i++) {
+        if (res.roots[i].isBranch && res.roots[i].children.length <= 32) {
+          expanded.add('$i');
+        }
+      }
+    }
+    state = state.copyWith(result: res, loading: false, expanded: expanded);
+  }
+
+  void setMode(_StructuredMode mode) => state = state.copyWith(mode: mode);
+
+  void toggleExpanded(String branchKey) {
+    final next = {...state.expanded};
+    if (!next.remove(branchKey)) next.add(branchKey);
+    state = state.copyWith(expanded: next);
+  }
+}
+
 /// Read-only formatted / virtualized tree / table preview for JSON, JSONL,
 /// YAML, XML, CSV, TSV, and HTML files.
-class StructuredPreviewView extends StatefulWidget {
+class StructuredPreviewView extends ConsumerStatefulWidget {
   const StructuredPreviewView({
     super.key,
     required this.nativePath,
@@ -65,55 +140,38 @@ class StructuredPreviewView extends StatefulWidget {
   final Future<StructuredParseResult> Function(StructuredParseRequest)? loader;
 
   @override
-  State<StructuredPreviewView> createState() => _StructuredPreviewViewState();
+  ConsumerState<StructuredPreviewView> createState() =>
+      _StructuredPreviewViewState();
 }
 
-class _StructuredPreviewViewState extends State<StructuredPreviewView> {
-  StructuredParseResult? _result;
-  var _loading = true;
-  var _mode = _StructuredMode.structured;
-
-  /// Keys of expanded tree branches (e.g. `0/2/1`) so large trees stay
-  /// virtualized inside a single `ListView.builder`.
-  final _expanded = <String>{};
+class _StructuredPreviewViewState extends ConsumerState<StructuredPreviewView> {
+  final _stateKey = Object();
 
   @override
   void initState() {
     super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final req = StructuredParseRequest(
-      path: widget.nativePath,
-      format: widget.format,
-    );
-    final res = widget.loader != null
-        ? await widget.loader!(req)
-        : await compute(parseStructuredFile, req);
-    if (!mounted) return;
-    _expanded.clear();
-    // Auto-expand only small root sets so initial build stays instant.
-    if (res.roots.length <= 8) {
-      for (var i = 0; i < res.roots.length; i++) {
-        if (res.roots[i].isBranch && res.roots[i].children.length <= 32) {
-          _expanded.add('$i');
-        }
-      }
-    }
-    setState(() {
-      _result = res;
-      _loading = false;
+    Future.microtask(() {
+      if (!mounted) return;
+      ref
+          .read(_structuredPreviewProvider(_stateKey).notifier)
+          .load(
+            nativePath: widget.nativePath,
+            format: widget.format,
+            loader: widget.loader,
+          );
     });
   }
 
-  List<_FlatTreeRow> _flattenTree(List<StructuredNode> roots) {
+  List<_FlatTreeRow> _flattenTree(
+    List<StructuredNode> roots,
+    Set<String> expanded,
+  ) {
     final rows = <_FlatTreeRow>[];
     void visit(List<StructuredNode> nodes, int depth, String prefix) {
       for (var i = 0; i < nodes.length; i++) {
         final node = nodes[i];
         final key = prefix.isEmpty ? '$i' : '$prefix/$i';
-        final isExpanded = node.isBranch && _expanded.contains(key);
+        final isExpanded = node.isBranch && expanded.contains(key);
         rows.add(
           _FlatTreeRow(
             key: key,
@@ -134,8 +192,9 @@ class _StructuredPreviewViewState extends State<StructuredPreviewView> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: SizedLoading.medium);
-    final res = _result;
+    final st = ref.watch(_structuredPreviewProvider(_stateKey));
+    if (st.loading) return const Center(child: SizedLoading.medium);
+    final res = st.result;
     if (res == null || res.error != null) {
       return Center(
         child: Padding(
@@ -179,8 +238,10 @@ class _StructuredPreviewViewState extends State<StructuredPreviewView> {
             child: Row(
               children: [
                 SegmentedTabs<_StructuredMode>(
-                  selected: _mode,
-                  onSelected: (v) => setState(() => _mode = v),
+                  selected: st.mode,
+                  onSelected: (v) => ref
+                      .read(_structuredPreviewProvider(_stateKey).notifier)
+                      .setMode(v),
                   segments: [
                     SegmentedTab(
                       value: _StructuredMode.structured,
@@ -211,13 +272,17 @@ class _StructuredPreviewViewState extends State<StructuredPreviewView> {
               ],
             ),
           ),
-        Expanded(child: _buildContent(context, res)),
+        Expanded(child: _buildContent(context, res, st)),
       ],
     );
   }
 
-  Widget _buildContent(BuildContext context, StructuredParseResult res) {
-    if (_mode == _StructuredMode.formatted && res.prettyText != null) {
+  Widget _buildContent(
+    BuildContext context,
+    StructuredParseResult res,
+    _StructuredPreviewState st,
+  ) {
+    if (st.mode == _StructuredMode.formatted && res.prettyText != null) {
       return _VirtualizedMonospaceView(text: res.prettyText!);
     }
     if (res.table case final table?) {
@@ -247,7 +312,7 @@ class _StructuredPreviewViewState extends State<StructuredPreviewView> {
     if (res.roots.isEmpty) {
       return Center(child: Text(libL10n.empty));
     }
-    final rows = _flattenTree(res.roots);
+    final rows = _flattenTree(res.roots, st.expanded);
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
       itemCount: rows.length,
@@ -346,11 +411,9 @@ class _StructuredPreviewViewState extends State<StructuredPreviewView> {
     }
 
     return InkWell(
-      onTap: () => setState(() {
-        if (!_expanded.remove(row.key)) {
-          _expanded.add(row.key);
-        }
-      }),
+      onTap: () => ref
+          .read(_structuredPreviewProvider(_stateKey).notifier)
+          .toggleExpanded(row.key),
       borderRadius: BorderRadius.circular(6),
       child: Padding(
         padding: EdgeInsets.fromLTRB(indent, 4, 8, 4),

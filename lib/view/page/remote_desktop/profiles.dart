@@ -1,9 +1,3 @@
-// The list and the actions on it are laid out by extensions rather than in the
-// state class's own body — see the project's rule on splitting a page into
-// widgets, actions and utils — and selecting a row has to call `setState` from
-// one of them.
-// ignore_for_file: invalid_use_of_protected_member
-
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +7,32 @@ import 'package:server_box/data/model/app/feature.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/provider/remote_desktop.dart';
 import 'package:server_box/view/page/remote_desktop/profile_edit.dart';
+
+/// What the pane is on when it is on a profile being added.
+const _newProfile = #newRemoteDesktopProfile;
+
+final class _ProfilesEditingNotifier extends Notifier<Object?> {
+  _ProfilesEditingNotifier(this._serverId);
+
+  // ignore: unused_field
+  final String _serverId;
+
+  @override
+  Object? build() => null;
+
+  void edit(Object? target) => state = target;
+
+  void clear() => state = null;
+
+  void clearIf(Object expected) {
+    if (ref.mounted && state == expected) state = null;
+  }
+}
+
+final _profilesEditingProvider = NotifierProvider.autoDispose
+    .family<_ProfilesEditingNotifier, Object?, String>(
+      _ProfilesEditingNotifier.new,
+    );
 
 /// One server's remote desktop profiles: a list, and the form each row opens.
 ///
@@ -25,7 +45,7 @@ import 'package:server_box/view/page/remote_desktop/profile_edit.dart';
 /// A profile can be connected or edited directly from its list row.
 /// Inside the remote desktop tab, the enclosing server rail owns the other
 /// column, so this page shows the list and form in that column in turn.
-final class RemoteDesktopProfilesPage extends ConsumerStatefulWidget {
+final class RemoteDesktopProfilesPage extends ConsumerWidget {
   const RemoteDesktopProfilesPage({
     super.key,
     required this.args,
@@ -45,52 +65,37 @@ final class RemoteDesktopProfilesPage extends ConsumerStatefulWidget {
   final ValueChanged<String?>? onTestSessionOpening;
 
   @override
-  ConsumerState<RemoteDesktopProfilesPage> createState() =>
-      _RemoteDesktopProfilesPageState();
-}
-
-/// What the pane is on when it is on a profile being added.
-const _newProfile = #newRemoteDesktopProfile;
-
-class _RemoteDesktopProfilesPageState
-    extends ConsumerState<RemoteDesktopProfilesPage> {
-  /// The id of the profile being edited, [_newProfile] for one being added, or
-  /// null for nothing.
-  ///
-  /// The id rather than the object: the object is replaced on every save, and
-  /// the id is what a session opened from that form is keyed by.
-  Object? _editing;
-
-  @override
-  Widget build(BuildContext context) {
-    final profiles = ref.watch(
-      remoteDesktopProfilesProvider(widget.args.spi.id),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profiles = ref.watch(remoteDesktopProfilesProvider(args.spi.id));
+    final editingKey = ref.watch(_profilesEditingProvider(args.spi.id));
+    final editingNotifier = ref.read(
+      _profilesEditingProvider(args.spi.id).notifier,
     );
-    final editing = switch (_editing) {
+    final editing = switch (editingKey) {
       final String id => profiles.firstWhereOrNull((e) => e.id == id),
       _ => null,
     };
     // A profile deleted from under the pane. Cleared next frame rather than
     // now, because this runs during a build.
-    final gone = _editing is String && editing == null;
+    final gone = editingKey is String && editing == null;
     if (gone) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _editing is String) setState(() => _editing = null);
-      });
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => editingNotifier.clearIf(editingKey),
+      );
     }
 
-    final pane = _editing == null || gone
-        ? _buildList(profiles)
+    final pane = editingKey == null || gone
+        ? _buildList(context, ref, profiles)
         : RemoteDesktopProfileEditPage(
             args: RemoteDesktopProfileEditArgs(
-              serverId: widget.args.spi.id,
+              serverId: args.spi.id,
               profile: editing,
-              onClose: () => setState(() => _editing = null),
-              onTestSessionOpening: widget.onTestSessionOpening,
+              onClose: editingNotifier.clear,
+              onTestSessionOpening: onTestSessionOpening,
             ),
           );
     return NestedNavigator(
-      rootId: gone ? null : _editing,
+      rootId: gone ? null : editingKey,
       rootBuilder: (_) => pane,
     );
   }
@@ -98,35 +103,45 @@ class _RemoteDesktopProfilesPageState
 
 // --- Widgets ---
 
-extension _Widgets on _RemoteDesktopProfilesPageState {
-  Widget _buildList(List<RemoteDesktopProfile> profiles) {
+extension _Widgets on RemoteDesktopProfilesPage {
+  Widget _buildList(
+    BuildContext context,
+    WidgetRef ref,
+    List<RemoteDesktopProfile> profiles,
+  ) {
     return Scaffold(
       appBar: CustomAppBar(
         // Back returns to the tab's session or server picker.
         leading: IconButton(
           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
           icon: const Icon(Icons.arrow_back),
-          onPressed: widget.onBack,
+          onPressed: onBack,
         ),
         title: TwoLineText(
           up: l10n.remoteDesktop,
-          down: widget.args.spi.name,
+          down: args.spi.name,
           mark: Feature.remoteDesktop.mark(),
         ),
         actions: [
           Btn.icon(
             text: libL10n.add,
             icon: const Icon(Icons.add, size: 18),
-            onTap: () => _edit(null),
+            onTap: () => _edit(ref, null),
           ),
         ],
       ),
-      body: profiles.isEmpty ? _empty() : _buildCards(profiles),
+      body: profiles.isEmpty
+          ? _empty(ref)
+          : _buildCards(context, ref, profiles),
     );
   }
 
   /// The whole width: what each profile is and where it points.
-  Widget _buildCards(List<RemoteDesktopProfile> profiles) {
+  Widget _buildCards(
+    BuildContext context,
+    WidgetRef ref,
+    List<RemoteDesktopProfile> profiles,
+  ) {
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 620),
@@ -150,19 +165,28 @@ extension _Widgets on _RemoteDesktopProfilesPageState {
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (_isOpen(profile)) ...[
-                        const _LiveMark(),
-                        const SizedBox(width: 8),
-                      ],
+                      Consumer(
+                        builder: (_, rowRef, _) =>
+                            rowRef.watch(
+                              remoteDesktopSessionsProvider.select(
+                                (state) => state.sessions.containsKey(profile.id),
+                              ),
+                            )
+                            ? const Padding(
+                                padding: EdgeInsets.only(right: 8),
+                                child: _LiveMark(),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
                       if (compact)
                         IconButton(
                           tooltip: l10n.connect,
                           icon: const Icon(Icons.play_arrow),
-                          onPressed: () => _connect(profile),
+                          onPressed: () => _connect(context, ref, profile),
                         )
                       else
                         TextButton.icon(
-                          onPressed: () => _connect(profile),
+                          onPressed: () => _connect(context, ref, profile),
                           icon: const Icon(Icons.play_arrow),
                           label: Text(l10n.connect),
                         ),
@@ -170,18 +194,18 @@ extension _Widgets on _RemoteDesktopProfilesPageState {
                         IconButton(
                           tooltip: libL10n.edit,
                           icon: const Icon(Icons.edit_outlined),
-                          onPressed: () => _edit(profile),
+                          onPressed: () => _edit(ref, profile),
                         )
                       else
                         TextButton.icon(
-                          onPressed: () => _edit(profile),
+                          onPressed: () => _edit(ref, profile),
                           icon: const Icon(Icons.edit_outlined),
                           label: Text(libL10n.edit),
                         ),
                     ],
                   ),
-                  onTap: () => _connect(profile),
-                  onLongPress: () => _showRowMenu(profile, null),
+                  onTap: () => _connect(context, ref, profile),
+                  onLongPress: () => _showRowMenu(context, ref, profile, null),
                 );
               },
             );
@@ -191,19 +215,13 @@ extension _Widgets on _RemoteDesktopProfilesPageState {
     );
   }
 
-  Widget _empty() => EmptyPane(
+  Widget _empty(WidgetRef ref) => EmptyPane(
     icon: Icons.desktop_windows_outlined,
     label: l10n.remoteDesktopNoProfiles,
     action: FilledButton.icon(
-      onPressed: () => _edit(null),
+      onPressed: () => _edit(ref, null),
       icon: const Icon(Icons.add),
       label: Text(l10n.remoteDesktopAddProfile),
-    ),
-  );
-
-  bool _isOpen(RemoteDesktopProfile profile) => ref.watch(
-    remoteDesktopSessionsProvider.select(
-      (state) => state.sessions.containsKey(profile.id),
     ),
   );
 }
@@ -228,38 +246,48 @@ final class _LiveMark extends StatelessWidget {
 
 // --- Actions ---
 
-extension _Actions on _RemoteDesktopProfilesPageState {
-  Future<void> _connect(RemoteDesktopProfile profile) async {
-    if (await openRemoteDesktop(context, ref, profile) && mounted) {
-      widget.onSessionOpened?.call();
+extension _Actions on RemoteDesktopProfilesPage {
+  Future<void> _connect(
+    BuildContext context,
+    WidgetRef ref,
+    RemoteDesktopProfile profile,
+  ) async {
+    if (await openRemoteDesktop(context, ref, profile) && context.mounted) {
+      onSessionOpened?.call();
     }
   }
 
   /// Opens [profile] — or a new one when null — in the editor, in this pane.
-  void _edit(RemoteDesktopProfile? profile) =>
-      setState(() => _editing = profile?.id ?? _newProfile);
+  void _edit(WidgetRef ref, RemoteDesktopProfile? profile) => ref
+      .read(_profilesEditingProvider(args.spi.id).notifier)
+      .edit(profile?.id ?? _newProfile);
 
-  void _showRowMenu(RemoteDesktopProfile profile, Offset? at) {
+  void _showRowMenu(
+    BuildContext context,
+    WidgetRef ref,
+    RemoteDesktopProfile profile,
+    Offset? at,
+  ) {
     showContextMenu(
       context,
       [
         ContextMenuAction(
           text: l10n.connect,
           icon: Icons.play_arrow,
-          onTap: () => _connect(profile),
+          onTap: () => _connect(context, ref, profile),
         ),
         ContextMenuAction(
           text: libL10n.edit,
           icon: Icons.edit_outlined,
           // Selected rather than pushed: this is the row the pane is about to
           // show, and a menu is not a second way to leave the layout.
-          onTap: () => setState(() => _editing = profile.id),
+          onTap: () => _edit(ref, profile),
         ),
         ContextMenuAction(
           text: libL10n.delete,
           icon: Icons.delete_outline,
           destructive: true,
-          onTap: () => _delete(profile),
+          onTap: () => _delete(context, ref, profile),
         ),
       ],
       title: profile.name,
@@ -267,20 +295,22 @@ extension _Actions on _RemoteDesktopProfilesPageState {
     );
   }
 
-  Future<void> _delete(RemoteDesktopProfile profile) async {
+  Future<void> _delete(
+    BuildContext context,
+    WidgetRef ref,
+    RemoteDesktopProfile profile,
+  ) async {
     final confirmed = await context.showSheet<bool>(
       title: libL10n.attention,
       child: Text(l10n.remoteDesktopDeleteProfile(profile.name)),
       actions: Btnx.cancelOk,
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !context.mounted) return;
     // Both read before the wait: the deletion was confirmed, and finishes
     // even if this page is gone by the time the sessions have closed — `ref`
     // is not to be used then. Both providers are kept alive.
     final sessions = ref.read(remoteDesktopSessionsProvider.notifier);
-    final profiles = ref.read(
-      remoteDesktopProfilesProvider(widget.args.spi.id).notifier,
-    );
+    final profiles = ref.read(remoteDesktopProfilesProvider(args.spi.id).notifier);
     await sessions.closeForProfile(profile.id);
     profiles.delete(profile);
   }

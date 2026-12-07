@@ -1,20 +1,13 @@
-// ignore_for_file: invalid_use_of_protected_member
-
 part of 'tab.dart';
 
 extension _Bulk on _ServerPageState {
   /// Puts [cardKey] in or out of the set, and ends selecting when it empties.
   void _toggleSelected(String cardKey) {
     _keys.requestFocus();
-    setState(() {
-      if (!_selected.remove(cardKey)) _selected.add(cardKey);
-    });
+    _uiNotifier.toggleSelected(cardKey);
   }
 
-  void _endSelecting() {
-    if (_selected.isEmpty) return;
-    setState(_selected.clear);
-  }
+  void _endSelecting() => _uiNotifier.clearSelected();
 
   List<String> get _selectedServerIds => [
     for (final key in _selected)
@@ -183,7 +176,7 @@ extension _Bulk on _ServerPageState {
         await uptimerNotifier.deleteMonitor(id, refreshAfter: false);
         deletedUptimers++;
         if (mounted) {
-          setState(() => _selected.remove(UptimerCardItem.keyOf(id)));
+          _uiNotifier.removeSelected(UptimerCardItem.keyOf(id));
         }
       } catch (e, st) {
         if (deletedUptimers > 0) {

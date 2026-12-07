@@ -1,12 +1,54 @@
-// ignore_for_file: invalid_use_of_protected_member
+import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/server/connection_stat.dart';
 import 'package:server_box/data/store/stores.dart';
 
-class ConnectionStatsPage extends StatefulWidget {
+final class _ConnectionStatsState {
+  const _ConnectionStatsState({
+    this.serverStats = const [],
+    this.isLoading = true,
+  });
+
+  final List<ServerConnectionStats> serverStats;
+  final bool isLoading;
+
+  _ConnectionStatsState copyWith({
+    List<ServerConnectionStats>? serverStats,
+    bool? isLoading,
+  }) => _ConnectionStatsState(
+    serverStats: serverStats ?? this.serverStats,
+    isLoading: isLoading ?? this.isLoading,
+  );
+}
+
+final _connectionStatsProvider =
+    NotifierProvider.autoDispose<_ConnectionStatsNotifier, _ConnectionStatsState>(
+      _ConnectionStatsNotifier.new,
+    );
+
+final class _ConnectionStatsNotifier extends Notifier<_ConnectionStatsState> {
+  @override
+  _ConnectionStatsState build() {
+    Future.microtask(load);
+    return const _ConnectionStatsState();
+  }
+
+  Future<void> load() async {
+    if (!ref.mounted) return;
+    state = state.copyWith(isLoading: true);
+    await Future<void>.delayed(Duration.zero);
+    if (!ref.mounted) return;
+    final stats = Stores.connectionStats.getAllServerStats();
+    if (!ref.mounted) return;
+    state = _ConnectionStatsState(serverStats: stats, isLoading: false);
+  }
+}
+
+class ConnectionStatsPage extends ConsumerWidget {
   const ConnectionStatsPage({super.key});
 
   static const route = AppRouteNoArg(
@@ -15,62 +57,61 @@ class ConnectionStatsPage extends StatefulWidget {
   );
 
   @override
-  State<ConnectionStatsPage> createState() => _ConnectionStatsPageState();
-}
-
-class _ConnectionStatsPageState extends State<ConnectionStatsPage> {
-  List<ServerConnectionStats> _serverStats = [];
-  bool _isLoading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadStats();
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(_connectionStatsProvider);
     return Scaffold(
       appBar: CustomAppBar(
         title: Text(l10n.connectionStats),
         actions: [
           IconButton(
-            onPressed: _loadStats,
+            onPressed: () => unawaited(
+              ref.read(_connectionStatsProvider.notifier).load(),
+            ),
             icon: const Icon(Icons.refresh),
             tooltip: libL10n.refresh,
           ),
           IconButton(
-            onPressed: _showClearAllDialog,
+            onPressed: () => _showClearAllDialog(context, ref),
             icon: const Icon(Icons.clear_all, color: Colors.red),
             tooltip: libL10n.clear,
           ),
         ],
       ),
-      body: _buildBody(),
+      body: _buildBody(context, ref, s),
     );
   }
 }
 
-extension _Builds on _ConnectionStatsPageState {
-  Widget _buildBody() {
-    if (_isLoading) {
+extension _Builds on ConnectionStatsPage {
+  Widget _buildBody(
+    BuildContext context,
+    WidgetRef ref,
+    _ConnectionStatsState s,
+  ) {
+    if (s.isLoading) {
       return const Center(child: SizedLoading.large);
     }
-    if (_serverStats.isEmpty) {
+    if (s.serverStats.isEmpty) {
       return Center(child: Text(l10n.noConnectionStatsData));
     }
 
     return ListView.builder(
       scrollCacheExtent: const ScrollCacheExtent.pixels(200),
-      itemCount: _serverStats.length,
-      itemBuilder: (context, index) {
-        final stats = _serverStats[index];
-        return RepaintBoundary(child: _buildServerStatsCard(stats));
+      itemCount: s.serverStats.length,
+      itemBuilder: (_, index) {
+        final stats = s.serverStats[index];
+        return RepaintBoundary(
+          child: _buildServerStatsCard(context, ref, stats),
+        );
       },
     );
   }
 
-  Widget _buildServerStatsCard(ServerConnectionStats stats) {
+  Widget _buildServerStatsCard(
+    BuildContext context,
+    WidgetRef ref,
+    ServerConnectionStats stats,
+  ) {
     final successRate = stats.totalAttempts == 0
         ? libL10n.notAvailable
         : '${(stats.successRate * 100).toStringAsFixed(1)}%';
@@ -161,7 +202,7 @@ extension _Builds on _ConnectionStatsPageState {
                 ),
               ),
               TextButton(
-                onPressed: () => _showServerDetailsDialog(stats),
+                onPressed: () => _showServerDetailsDialog(context, ref, stats),
                 child: Text(l10n.viewDetails),
               ),
             ],
@@ -253,24 +294,12 @@ extension _Builds on _ConnectionStatsPageState {
   }
 }
 
-extension _Actions on _ConnectionStatsPageState {
-  Future<void> _loadStats() async {
-    if (!mounted) return;
-    setState(() {
-      _isLoading = true;
-    });
-    await Future.delayed(Duration.zero);
-    if (!mounted) return;
-
-    final stats = Stores.connectionStats.getAllServerStats();
-    if (!mounted) return;
-    setState(() {
-      _serverStats = stats;
-      _isLoading = false;
-    });
-  }
-
-  void _showServerDetailsDialog(ServerConnectionStats stats) {
+extension _Actions on ConnectionStatsPage {
+  void _showServerDetailsDialog(
+    BuildContext context,
+    WidgetRef ref,
+    ServerConnectionStats stats,
+  ) {
     context.showSheet(
       title: '${stats.serverName} - ${l10n.connectionDetails}',
       child: SizedBox(
@@ -320,7 +349,7 @@ extension _Actions on _ConnectionStatsPageState {
         TextButton(
           onPressed: () {
             context.popSheet();
-            _showClearServerStatsDialog(stats);
+            _showClearServerStatsDialog(context, ref, stats);
           },
           child: Text(
             l10n.clearThisServerStats,
@@ -331,23 +360,33 @@ extension _Actions on _ConnectionStatsPageState {
     );
   }
 
-  void _showClearAllDialog() {
+  void _showClearAllDialog(BuildContext context, WidgetRef ref) {
     _showClearStatsDialog(
+      context,
+      ref,
       title: l10n.clearAllStatsTitle,
       content: l10n.clearAllStatsContent,
       onConfirm: Stores.connectionStats.clearAll,
     );
   }
 
-  void _showClearServerStatsDialog(ServerConnectionStats stats) {
+  void _showClearServerStatsDialog(
+    BuildContext context,
+    WidgetRef ref,
+    ServerConnectionStats stats,
+  ) {
     _showClearStatsDialog(
+      context,
+      ref,
       title: l10n.clearServerStatsTitle(stats.serverName),
       content: l10n.clearServerStatsContent(stats.serverName),
       onConfirm: () => Stores.connectionStats.clearServerStats(stats.serverId),
     );
   }
 
-  void _showClearStatsDialog({
+  void _showClearStatsDialog(
+    BuildContext context,
+    WidgetRef ref, {
     required String title,
     required String content,
     required VoidCallback onConfirm,
@@ -361,12 +400,12 @@ extension _Actions on _ConnectionStatsPageState {
           onTap: () async {
             try {
               onConfirm();
-              await _loadStats();
-              if (mounted) {
+              await ref.read(_connectionStatsProvider.notifier).load();
+              if (context.mounted) {
                 context.popSheet();
               }
             } catch (e, s) {
-              if (!mounted) return;
+              if (!context.mounted) return;
               context.showErrSheet(e, s);
             }
           },

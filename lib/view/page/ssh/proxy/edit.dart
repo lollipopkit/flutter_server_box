@@ -45,7 +45,23 @@ class SshProxyEditPage extends ConsumerStatefulWidget {
   );
 }
 
+final class _PwdRevisionNotifier extends Notifier<int> {
+  _PwdRevisionNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+
+  @override
+  int build() => 0;
+
+  void bump() => state = state + 1;
+}
+
+final _pwdRevisionProvider = NotifierProvider.autoDispose
+    .family<_PwdRevisionNotifier, int, Object>(_PwdRevisionNotifier.new);
+
 class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
+  final _stateKey = Object();
   final _nameCtrl = TextEditingController();
   final _hostCtrl = TextEditingController();
   final _hostFocus = FocusNode();
@@ -152,7 +168,10 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
     }
   }
 
-  void _applySaved(SshProxy saved) => setState(() => _syncFromProxy(saved));
+  void _applySaved(SshProxy saved) {
+    _syncFromProxy(saved);
+    ref.read(_pwdRevisionProvider(_stateKey).notifier).bump();
+  }
 
   @override
   void initState() {
@@ -205,6 +224,7 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
 
   @override
   Widget build(BuildContext context) {
+    final savedRevision = ref.watch(_pwdRevisionProvider(_stateKey));
     final existing = proxy;
     final serversState = ref.watch(serversProvider);
     final orderedServers = serversState.serverOrder.isEmpty
@@ -311,7 +331,7 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
                     onChanged: (_) => _onUserChanged(),
                   ),
                   Input(
-                    key: ValueKey('proxy-pwd-$_pwdRevision'),
+                    key: ValueKey('proxy-pwd-$_pwdRevision-$savedRevision'),
                     controller: _pwdCtrl,
                     label: libL10n.pwd,
                     icon: Icons.password,

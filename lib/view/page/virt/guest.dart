@@ -1,5 +1,3 @@
-// ignore_for_file: invalid_use_of_protected_member
-
 import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
@@ -152,15 +150,113 @@ class VirtGuestView extends ConsumerStatefulWidget {
   ConsumerState<VirtGuestView> createState() => _VirtGuestViewState();
 }
 
-class _VirtGuestViewState extends ConsumerState<VirtGuestView> {
-  late String _guestId = widget.guestId;
-  var _view = VirtGuestViewKind.overview;
+const _guestUnset = Object();
 
-  /// The views of this guest shown so far that hold drafts
-  /// ([VirtGuestViewKind.keepsDraft]): kept, hidden, while another view
-  /// shows, so switching views loses nothing typed. Cleared for another
-  /// guest.
-  final _kept = <VirtGuestViewKind>{};
+final class _VirtGuestUiState {
+  const _VirtGuestUiState({
+    required this.guestId,
+    this.view = VirtGuestViewKind.overview,
+    this.kept = const {},
+    this.console,
+    this.metric = _VirtMetric.cpu,
+    this.window,
+    this.stored,
+    this.detailEpoch = 0,
+  });
+
+  final String guestId;
+  final VirtGuestViewKind view;
+  final Set<VirtGuestViewKind> kept;
+  final VirtConsoleKind? console;
+  final _VirtMetric metric;
+  final VirtHistoryWindow? window;
+  final Future<List<VirtStats>>? stored;
+  final int detailEpoch;
+
+  _VirtGuestUiState copyWith({
+    String? guestId,
+    VirtGuestViewKind? view,
+    Set<VirtGuestViewKind>? kept,
+    Object? console = _guestUnset,
+    _VirtMetric? metric,
+    Object? window = _guestUnset,
+    Object? stored = _guestUnset,
+    int? detailEpoch,
+  }) => _VirtGuestUiState(
+    guestId: guestId ?? this.guestId,
+    view: view ?? this.view,
+    kept: kept ?? this.kept,
+    console: identical(console, _guestUnset)
+        ? this.console
+        : console as VirtConsoleKind?,
+    metric: metric ?? this.metric,
+    window: identical(window, _guestUnset)
+        ? this.window
+        : window as VirtHistoryWindow?,
+    stored: identical(stored, _guestUnset)
+        ? this.stored
+        : stored as Future<List<VirtStats>>?,
+    detailEpoch: detailEpoch ?? this.detailEpoch,
+  );
+}
+
+final _virtGuestUiProvider = NotifierProvider.autoDispose
+    .family<_VirtGuestUiNotifier, _VirtGuestUiState, (Object, String)>(
+      _VirtGuestUiNotifier.new,
+    );
+
+final class _VirtGuestUiNotifier extends Notifier<_VirtGuestUiState> {
+  _VirtGuestUiNotifier(this._key);
+
+  final (Object, String) _key;
+
+  @override
+  _VirtGuestUiState build() => _VirtGuestUiState(guestId: _key.$2);
+
+  void setView(VirtGuestViewKind view) {
+    state = state.copyWith(
+      view: view,
+      kept: view.keepsDraft ? {...state.kept, view} : state.kept,
+    );
+  }
+
+  void setConsole(VirtConsoleKind kind) {
+    state = state.copyWith(console: kind);
+  }
+
+  void setMetric(_VirtMetric metric) {
+    state = state.copyWith(metric: metric);
+  }
+
+  void selectWindow(VirtHistoryWindow? window, Future<List<VirtStats>>? stored) {
+    state = state.copyWith(window: window, stored: stored);
+  }
+
+  void bumpDetail() {
+    state = state.copyWith(detailEpoch: state.detailEpoch + 1);
+  }
+
+  void switchTo(String guestId, {VirtGuestViewKind? view}) {
+    final nextView = view ?? state.view;
+    state = state.copyWith(
+      guestId: guestId,
+      view: nextView,
+      kept: nextView.keepsDraft ? {nextView} : const {},
+      console: null,
+      window: null,
+      stored: null,
+      detailEpoch: state.detailEpoch + 1,
+    );
+  }
+}
+
+class _VirtGuestViewState extends ConsumerState<VirtGuestView> {
+  final _stateKey = Object();
+
+  late final (Object, String) _uiKey = (_stateKey, widget.guestId);
+  _VirtGuestUiNotifier get _uiNotifier =>
+      ref.read(_virtGuestUiProvider(_uiKey).notifier);
+  _VirtGuestUiState get _uiRead => ref.read(_virtGuestUiProvider(_uiKey));
 
   /// A primary scroll controller for each view: the kept ones are in the
   /// tree together, and one controller shared by their scroll views is
@@ -174,16 +270,6 @@ class _VirtGuestViewState extends ConsumerState<VirtGuestView> {
     }
     super.dispose();
   }
-
-  /// The console chosen in the Console segment's second level; null for the
-  /// guest's default ([VirtConsoleView.defaultKind]).
-  VirtConsoleKind? _console;
-  var _metric = _VirtMetric.cpu;
-
-  /// The chart's window: null for this session's samples, otherwise the
-  /// host's stored history over it.
-  VirtHistoryWindow? _window;
-  Future<List<VirtStats>>? _stored;
 
   Future<VirtGuestDetail>? _detail;
 
@@ -213,13 +299,22 @@ class _VirtGuestViewState extends ConsumerState<VirtGuestView> {
   @override
   void didUpdateWidget(VirtGuestView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.guestId != widget.guestId) _switchTo(widget.guestId);
+    if (oldWidget.guestId != widget.guestId) {
+      _detail = null;
+      _detailActive = null;
+      _detailRevision = null;
+      final nextGuestId = widget.guestId;
+      Future.microtask(() {
+        if (mounted) _uiNotifier.switchTo(nextGuestId);
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final ui = ref.watch(_virtGuestUiProvider(_uiKey));
     final st = ref.watch(virtHostProvider(widget.serverId));
-    final guest = st.guest(_guestId);
+    final guest = st.guest(ui.guestId);
     if (guest == null) {
       return Scaffold(
         appBar: _bar(st, null),
@@ -234,8 +329,7 @@ class _VirtGuestViewState extends ConsumerState<VirtGuestView> {
     final views = VirtGuestViewKind.of(guest, st.data?.capabilities);
     // A view the guest does not have (a host that lost a capability, a guest
     // switched to a template): back to the overview.
-    final view = views.contains(_view) ? _view : VirtGuestViewKind.overview;
-    if (view.keepsDraft) _kept.add(view);
+    final view = views.contains(ui.view) ? ui.view : VirtGuestViewKind.overview;
 
     return Scaffold(
       appBar: _bar(st, guest),
@@ -254,7 +348,7 @@ class _VirtGuestViewState extends ConsumerState<VirtGuestView> {
                 future: _detail,
                 builder: (_, snap) => SegmentedTabs<VirtGuestViewKind>(
                   selected: view,
-                  onSelected: (v) => setState(() => _view = v),
+                  onSelected: _uiNotifier.setView,
                   segments: [
                     for (final v in views)
                       SegmentedTab(
@@ -262,7 +356,7 @@ class _VirtGuestViewState extends ConsumerState<VirtGuestView> {
                         label: v.labelFor(guest),
                         icon: v.iconFor(guest),
                         sub: v == VirtGuestViewKind.console
-                            ? _consoleSub(snap.data?.consoles, state)
+                            ? _consoleSub(snap.data?.consoles, state, ui.console)
                             : null,
                       ),
                   ],
@@ -275,14 +369,14 @@ class _VirtGuestViewState extends ConsumerState<VirtGuestView> {
               fit: StackFit.expand,
               children: [
                 for (final v in views)
-                  if (v == view || _kept.contains(v))
+                  if (v == view || ui.kept.contains(v))
                     Visibility(
                       key: ValueKey(v),
                       visible: v == view,
                       maintainState: true,
                       child: PrimaryScrollController(
                         controller: _scrolls[v] ??= ScrollController(),
-                        child: _buildView(v, st, guest, state),
+                        child: _buildView(v, st, guest, state, ui),
                       ),
                     ),
               ],
@@ -298,50 +392,52 @@ class _VirtGuestViewState extends ConsumerState<VirtGuestView> {
     VirtHostState st,
     VirtGuest guest,
     VirtGuestState state,
+    _VirtGuestUiState ui,
   ) {
     return switch (view) {
-VirtGuestViewKind.overview => _buildOverview(st, guest, state),
-        VirtGuestViewKind.hardware => VirtHardwareView(
-          key: ValueKey('hardware:${guest.id}'),
-          serverId: widget.serverId,
-          guest: guest,
-          caps: st.data!.capabilities,
-        ),
-        VirtGuestViewKind.settings => VirtSettingsView(
-          key: ValueKey('settings:${guest.id}'),
-          serverId: widget.serverId,
-          guest: guest,
-          caps: st.data!.capabilities,
-          onDelete: ({required removeDisks}) =>
-              _delete(guest, removeDisks: removeDisks),
-          onCloned: _openGuest,
-        ),
-        VirtGuestViewKind.backup => VirtBackupView(
-          key: ValueKey('backup:${guest.id}'),
-          serverId: widget.serverId,
-          guest: guest,
-          caps: st.data!.capabilities,
-          onOpenGuest: _openGuest,
-          onOpenJob: _openBackupJob,
-        ),
-        VirtGuestViewKind.snapshots => VirtSnapshotsView(
-          key: ValueKey('snapshots:${guest.id}'),
-          serverId: widget.serverId,
-          guest: guest,
-          state: state,
-          caps: st.data!.capabilities,
-        ),
-        VirtGuestViewKind.console => VirtConsoleView(
-          serverId: widget.serverId,
-          guest: guest,
-          state: state,
-          detail: _detail,
-          kind: _console,
-          onStart: _startIfOffered(st, guest),
-          onRetryDetail: () => setState(() {
-            _detail = _notifier.detail(guest.id);
-          }),
-        ),
+      VirtGuestViewKind.overview => _buildOverview(st, guest, state, ui),
+      VirtGuestViewKind.hardware => VirtHardwareView(
+        key: ValueKey('hardware:${guest.id}'),
+        serverId: widget.serverId,
+        guest: guest,
+        caps: st.data!.capabilities,
+      ),
+      VirtGuestViewKind.settings => VirtSettingsView(
+        key: ValueKey('settings:${guest.id}'),
+        serverId: widget.serverId,
+        guest: guest,
+        caps: st.data!.capabilities,
+        onDelete: ({required removeDisks}) =>
+            _delete(guest, removeDisks: removeDisks),
+        onCloned: _openGuest,
+      ),
+      VirtGuestViewKind.backup => VirtBackupView(
+        key: ValueKey('backup:${guest.id}'),
+        serverId: widget.serverId,
+        guest: guest,
+        caps: st.data!.capabilities,
+        onOpenGuest: _openGuest,
+        onOpenJob: _openBackupJob,
+      ),
+      VirtGuestViewKind.snapshots => VirtSnapshotsView(
+        key: ValueKey('snapshots:${guest.id}'),
+        serverId: widget.serverId,
+        guest: guest,
+        state: state,
+        caps: st.data!.capabilities,
+      ),
+      VirtGuestViewKind.console => VirtConsoleView(
+        serverId: widget.serverId,
+        guest: guest,
+        state: state,
+        detail: _detail,
+        kind: ui.console,
+        onStart: _startIfOffered(st, guest),
+        onRetryDetail: () {
+          _detail = _notifier.detail(guest.id);
+          _uiNotifier.bumpDetail();
+        },
+      ),
     };
   }
 
@@ -371,9 +467,7 @@ VirtGuestViewKind.overview => _buildOverview(st, guest, state),
                 Btn.text(
                   key: const ValueKey('virt:template-clone'),
                   text: libL10n.clone,
-                  onTap: () => setState(
-                    () => _view = VirtGuestViewKind.settings,
-                  ),
+                  onTap: () => _uiNotifier.setView(VirtGuestViewKind.settings),
                 ),
             ],
           ),
@@ -512,15 +606,16 @@ VirtGuestViewKind.overview => _buildOverview(st, guest, state),
   SegmentedSub<VirtConsoleKind>? _consoleSub(
     Iterable<VirtConsoleKind>? consoles,
     VirtGuestState state,
+    VirtConsoleKind? selected,
   ) {
     if (!state.isActive || consoles == null || consoles.length < 2) {
       return null;
     }
     return SegmentedSub(
-      selected: consoles.contains(_console)
-          ? _console!
+      selected: consoles.contains(selected)
+          ? selected!
           : VirtConsoleView.defaultKind(consoles),
-      onSelected: (kind) => setState(() => _console = kind),
+      onSelected: _uiNotifier.setConsole,
       segments: [
         for (final kind in VirtConsoleKind.values)
           if (consoles.contains(kind))
@@ -622,8 +717,7 @@ extension _GuestActions on _VirtGuestViewState {
       open(guestId);
       return;
     }
-    _switchTo(guestId);
-    setState(() => _view = VirtGuestViewKind.overview);
+    _switchTo(guestId, view: VirtGuestViewKind.overview);
   }
 
   /// A backup job a plan of this guest's belongs to — one that takes other
@@ -641,17 +735,11 @@ extension _GuestActions on _VirtGuestViewState {
     );
   }
 
-  void _switchTo(String guestId) {
-    setState(() {
-      _guestId = guestId;
-      _kept.clear();
-      _console = null;
-      _window = null;
-      _stored = null;
-      _detail = null;
-      _detailActive = null;
-      _detailRevision = null;
-    });
+  void _switchTo(String guestId, {VirtGuestViewKind? view}) {
+    _detail = null;
+    _detailActive = null;
+    _detailRevision = null;
+    _uiNotifier.switchTo(guestId, view: view);
   }
 
   /// Fetches the detail the first time, and again when the guest has started
@@ -697,7 +785,7 @@ extension _GuestActions on _VirtGuestViewState {
       Toast.success(l10n.virtDeleted(guest.name));
       // Only while this still shows it: a view closed since, or moved to
       // another guest, would close what the user went to instead.
-      if (mounted && _guestId == guest.id) widget.onDeleted?.call();
+      if (mounted && _uiRead.guestId == guest.id) widget.onDeleted?.call();
     } catch (e, s) {
       toastVirtError(e, s, 'Deleting a guest');
     }
@@ -722,12 +810,13 @@ extension _GuestActions on _VirtGuestViewState {
   /// The host's other guests, for the layout with no list beside this.
   Future<void> _showGuests(VirtHostState st) async {
     final guests = st.guests;
+    final currentId = _uiRead.guestId;
     final picked = await showRowsSheet<String>(
       context,
       rows: (ctx) => [
         for (final g in guests)
           ListTile(
-            selected: g.id == _guestId,
+            selected: g.id == currentId,
             leading: VirtStateDot(st.displayState(g), size: 9),
             title: Text(g.name, maxLines: 1, overflow: TextOverflow.ellipsis),
             subtitle: Text(st.displayState(g).label, style: UIs.textGrey),
@@ -735,16 +824,15 @@ extension _GuestActions on _VirtGuestViewState {
           ),
       ],
     );
-    if (picked == null || picked == _guestId || !mounted) return;
+    if (picked == null || !mounted || picked == _uiRead.guestId) return;
     _switchTo(picked);
   }
 
   void _selectWindow(VirtHistoryWindow? window) {
-    setState(() {
-      _window = window;
-      _stored = window == null
-          ? null
-          : _notifier.history(_guestId, window: window);
-    });
+    final guestId = _uiRead.guestId;
+    _uiNotifier.selectWindow(
+      window,
+      window == null ? null : _notifier.history(guestId, window: window),
+    );
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -56,24 +57,75 @@ const _sideWidth = 340.0;
 /// How wide the saved image is, in pixels.
 const _imageWidth = 2160.0;
 
-final class _State extends ConsumerState<ServerStatusSharePage> {
-  final _poster = GlobalKey();
-  final _shown = PosterSection.values.toSet()
-    ..removeAll(PosterSection.offByDefault);
-  var _previewMode = _PreviewMode.poster;
-  late StatusLayoutStyle _style;
-  var _chartMode = DetailChartMode.matrix;
-  var _posterTheme = ThemeMode.system;
-  var _range = HistoryRange.live;
-  final _windows = <HistoryRange, HistoryRangeAnswer>{};
-  final _busy = <HistoryRange>{};
-  var _hideName = false;
-  var _hideSystem = false;
-  var _hideHost = false;
-  var _sharing = false;
-  VoidCallback? _sheetRefresh;
-  late StatusPoster _latestPoster;
-  var _latestStored = false;
+final class _ShareStatusState {
+  const _ShareStatusState({
+    required this.shown,
+    required this.style,
+    this.previewMode = _PreviewMode.poster,
+    this.chartMode = DetailChartMode.matrix,
+    this.posterTheme = ThemeMode.system,
+    this.range = HistoryRange.live,
+    this.windows = const {},
+    this.busy = const {},
+    this.hideName = false,
+    this.hideSystem = false,
+    this.hideHost = false,
+    this.sharing = false,
+  });
+
+  final Set<PosterSection> shown;
+  final _PreviewMode previewMode;
+  final StatusLayoutStyle style;
+  final DetailChartMode chartMode;
+  final ThemeMode posterTheme;
+  final HistoryRange range;
+  final Map<HistoryRange, HistoryRangeAnswer> windows;
+  final Set<HistoryRange> busy;
+  final bool hideName;
+  final bool hideSystem;
+  final bool hideHost;
+  final bool sharing;
+
+  _ShareStatusState copyWith({
+    Set<PosterSection>? shown,
+    _PreviewMode? previewMode,
+    StatusLayoutStyle? style,
+    DetailChartMode? chartMode,
+    ThemeMode? posterTheme,
+    HistoryRange? range,
+    Map<HistoryRange, HistoryRangeAnswer>? windows,
+    Set<HistoryRange>? busy,
+    bool? hideName,
+    bool? hideSystem,
+    bool? hideHost,
+    bool? sharing,
+  }) => _ShareStatusState(
+    shown: shown ?? this.shown,
+    previewMode: previewMode ?? this.previewMode,
+    style: style ?? this.style,
+    chartMode: chartMode ?? this.chartMode,
+    posterTheme: posterTheme ?? this.posterTheme,
+    range: range ?? this.range,
+    windows: windows ?? this.windows,
+    busy: busy ?? this.busy,
+    hideName: hideName ?? this.hideName,
+    hideSystem: hideSystem ?? this.hideSystem,
+    hideHost: hideHost ?? this.hideHost,
+    sharing: sharing ?? this.sharing,
+  );
+}
+
+final _shareStatusProvider = NotifierProvider.autoDispose
+    .family<_ShareStatusNotifier, _ShareStatusState, (Object, String)>(
+      _ShareStatusNotifier.new,
+    );
+
+final class _ShareStatusNotifier extends Notifier<_ShareStatusState> {
+  _ShareStatusNotifier(this.key);
+
+  final (Object, String) key;
+
+  String get _serverId => key.$2;
 
   static const _coreSections = {
     PosterSection.cpu,
@@ -82,38 +134,156 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
     PosterSection.disk,
   };
 
-  String get _id => widget.args.spi.id;
-
   @override
-  void initState() {
-    super.initState();
-    _style = ref.read(statusLayoutStyleProvider);
+  _ShareStatusState build() {
+    final defaultShown = PosterSection.values.toSet()
+      ..removeAll(PosterSection.offByDefault);
+    return _ShareStatusState(
+      shown: defaultShown,
+      style: ref.read(statusLayoutStyleProvider),
+    );
   }
+
+  void setPreviewMode(_PreviewMode v) => state = state.copyWith(previewMode: v);
+
+  void setStyle(StatusLayoutStyle v) => state = state.copyWith(style: v);
+
+  void toggleStyle() => state = state.copyWith(
+    style: state.style == StatusLayoutStyle.bento
+        ? StatusLayoutStyle.crisp
+        : StatusLayoutStyle.bento,
+  );
+
+  void setChartMode(DetailChartMode v) => state = state.copyWith(chartMode: v);
+
+  void toggleChartMode() => state = state.copyWith(
+    chartMode: state.chartMode == DetailChartMode.matrix
+        ? DetailChartMode.focus
+        : DetailChartMode.matrix,
+  );
+
+  void setPosterTheme(ThemeMode v) => state = state.copyWith(posterTheme: v);
+
+  void setHideName(bool v) => state = state.copyWith(hideName: v);
+
+  void setHideSystem(bool v) => state = state.copyWith(hideSystem: v);
+
+  void setHideHost(bool v) => state = state.copyWith(hideHost: v);
+
+  void toggleSection(PosterSection s, bool on) {
+    final next = {...state.shown};
+    if (on) {
+      next.add(s);
+    } else {
+      next.remove(s);
+    }
+    state = state.copyWith(shown: next);
+  }
+
+  void toggleAllSections(List<PosterSection> available, bool allSelected) {
+    final next = allSelected
+        ? {..._coreSections}
+        : {...state.shown, ...available};
+    state = state.copyWith(shown: next);
+  }
+
+  void beginSharing() => state = state.copyWith(
+    sharing: true,
+    previewMode: _PreviewMode.poster,
+  );
+
+  void endSharing(_PreviewMode restoreMode) => state = state.copyWith(
+    sharing: false,
+    previewMode: restoreMode,
+  );
+
+  /// Asks the agent for the window once; it is kept until the page is left.
+  Future<void> selectRange(HistoryRange range) async {
+    state = state.copyWith(range: range);
+    final minutes = range.minutes;
+    if (minutes == null ||
+        state.windows.containsKey(range) ||
+        state.busy.contains(range)) {
+      return;
+    }
+    state = state.copyWith(busy: {...state.busy, range});
+    try {
+      final to = DateTime.now();
+      final samples = await ref
+          .read(serverProvider(_serverId).notifier)
+          .fetchHistoryRange(
+            minutes: minutes,
+            maxPoints: kHistoryRangePoints,
+            from: to.subtract(Duration(minutes: minutes)),
+            to: to,
+          );
+      if (!ref.mounted) return;
+      if (samples.isEmpty) {
+        // No history to draw: kept uncached, so the buttons stay off and
+        // asking again asks the agent again.
+        Toast.error(l10n.noData);
+        // A newer selection is the user's: only this one goes back.
+        if (state.range == range) {
+          state = state.copyWith(range: HistoryRange.live);
+        }
+        return;
+      }
+      state = state.copyWith(
+        windows: {...state.windows, range: (samples: samples, at: to)},
+      );
+    } catch (e, s) {
+      Loggers.app.warning('Share status history ${range.label}', e, s);
+      if (!ref.mounted) return;
+      Toast.error('$e');
+      if (state.range == range) {
+        state = state.copyWith(range: HistoryRange.live);
+      }
+    } finally {
+      if (ref.mounted) {
+        final nextBusy = {...state.busy}..remove(range);
+        state = state.copyWith(busy: nextBusy);
+      }
+    }
+  }
+}
+
+final class _State extends ConsumerState<ServerStatusSharePage> {
+  final _stateKey = Object();
+  final _poster = GlobalKey();
+
+  String get _id => widget.args.spi.id;
+  (Object, String) get _providerKey => (_stateKey, _id);
+  _ShareStatusNotifier get _notifier =>
+      ref.read(_shareStatusProvider(_providerKey).notifier);
 
   @override
   Widget build(BuildContext context) {
     final srv = ref.watch(serverProvider(_id));
+    final s = ref.watch(_shareStatusProvider(_providerKey));
     final stored = srv.capabilities.storedHistory;
     // A server that stops keeping history (its agent switched off) leaves
     // only what this app watched.
-    if (!stored) _range = HistoryRange.live;
-    final window = _range == HistoryRange.live
+    final activeRange = stored ? s.range : HistoryRange.live;
+    final window = activeRange == HistoryRange.live
         ? MetricWindow.live(srv.status.history)
-        : MetricWindow.of(_windows[_range]?.samples ?? const []);
-    final (posterTheme, posterPalette) = _resolvePosterThemeAndPalette(context);
+        : MetricWindow.of(s.windows[activeRange]?.samples ?? const []);
+    final (posterTheme, posterPalette) =
+        _resolvePosterThemeAndPalette(context, s.posterTheme);
     final poster = StatusPoster.of(
       srv,
       window,
-      live: _range == HistoryRange.live,
+      live: activeRange == HistoryRange.live,
       palette: posterPalette,
     );
-    _latestPoster = poster;
-    _latestStored = stored;
-    if (_sheetRefresh != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _sheetRefresh?.call());
-    }
 
-    final preview = _buildPreviewStage(context, srv, poster, posterTheme);
+    final preview = _buildPreviewStage(
+      context,
+      srv,
+      s,
+      activeRange,
+      poster,
+      posterTheme,
+    );
 
     return Scaffold(
       appBar: CustomAppBar(
@@ -129,8 +299,8 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
                   label: l10n.sharePlainText,
                 ),
               ],
-              selected: _previewMode,
-              onSelected: (v) => setState(() => _previewMode = v),
+              selected: s.previewMode,
+              onSelected: _notifier.setPreviewMode,
             ),
           ),
         ],
@@ -145,14 +315,14 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
                   Expanded(child: preview),
                   SizedBox(
                     width: _sideWidth,
-                    child: _side(poster, stored),
+                    child: _side(context, s, activeRange, poster, stored),
                   ),
                 ],
               )
             : Column(
                 children: [
                   Expanded(child: preview),
-                  _phoneDock(poster, stored),
+                  _phoneDock(s, activeRange, poster, stored),
                 ],
               ),
       ),
@@ -161,9 +331,10 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
 
   (ThemeData, SeriesPalette) _resolvePosterThemeAndPalette(
     BuildContext context,
+    ThemeMode posterTheme,
   ) {
     final base = Theme.of(context);
-    final desired = switch (_posterTheme) {
+    final desired = switch (posterTheme) {
       ThemeMode.system => base.brightness,
       ThemeMode.dark => Brightness.dark,
       ThemeMode.light => Brightness.light,
@@ -190,20 +361,22 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
   Widget _buildPreviewStage(
     BuildContext context,
     ServerState srv,
+    _ShareStatusState s,
+    HistoryRange activeRange,
     StatusPoster poster,
     ThemeData posterTheme,
   ) {
     final scheme = Theme.of(context).colorScheme;
-    final loading = _busy.contains(_range);
+    final loading = s.busy.contains(activeRange);
     final summaryText = poster.summary(
-      shown: _shown,
-      range: _range.label,
-      hideName: _hideName,
-      hideSystem: _hideSystem,
-      hideHost: _hideHost,
+      shown: s.shown,
+      range: activeRange.label,
+      hideName: s.hideName,
+      hideSystem: s.hideSystem,
+      hideHost: s.hideHost,
     );
 
-    final stageBody = _previewMode == _PreviewMode.text
+    final stageBody = s.previewMode == _PreviewMode.text
         ? ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
             child: Container(
@@ -252,14 +425,14 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
                   key: _poster,
                   child: StatusPosterCard(
                     poster: poster,
-                    shown: _shown,
-                    range: _range.label,
-                    hideName: _hideName,
-                    hideSystem: _hideSystem,
-                    hideHost: _hideHost,
+                    shown: s.shown,
+                    range: activeRange.label,
+                    hideName: s.hideName,
+                    hideSystem: s.hideSystem,
+                    hideHost: s.hideHost,
                     dot: serverStateDot(srv),
-                    style: _style,
-                    chartMode: _chartMode,
+                    style: s.style,
+                    chartMode: s.chartMode,
                   ),
                 ),
               ),
@@ -281,7 +454,7 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _stageMetaPills(scheme),
+                _stageMetaPills(scheme, s),
                 const SizedBox(height: 11),
                 stageBody,
               ],
@@ -299,7 +472,7 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
     );
   }
 
-  Widget _stageMetaPills(ColorScheme scheme) {
+  Widget _stageMetaPills(ColorScheme scheme, _ShareStatusState s) {
     Widget pill(String text) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
       decoration: BoxDecoration(
@@ -319,10 +492,10 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
       ),
     );
 
-    if (_previewMode == _PreviewMode.text) {
+    if (s.previewMode == _PreviewMode.text) {
       return pill(l10n.sharePlainText);
     }
-    final modeLabel = _chartMode == DetailChartMode.matrix
+    final modeLabel = s.chartMode == DetailChartMode.matrix
         ? '2×2'
         : l10n.trayChart;
     return Wrap(
@@ -330,7 +503,7 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
       runSpacing: 5,
       alignment: WrapAlignment.center,
       children: [
-        pill('${_style.label} · $modeLabel'),
+        pill('${s.style.label} · $modeLabel'),
         pill('PNG · ${_imageWidth.toInt()}px'),
       ],
     );
@@ -338,7 +511,13 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
 
   /// Every option at once, beside the poster: a wide window has the height
   /// the bottom sheet on phones exists to save.
-  Widget _side(StatusPoster poster, bool stored) {
+  Widget _side(
+    BuildContext context,
+    _ShareStatusState s,
+    HistoryRange activeRange,
+    StatusPoster poster,
+    bool stored,
+  ) {
     final scheme = Theme.of(context).colorScheme;
     return Material(
       color: scheme.surfaceContainer,
@@ -353,31 +532,38 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(17, 13, 17, 15),
                 children: _buildInspectorSections(
+                  context,
+                  s,
+                  activeRange,
                   poster,
                   stored,
-                  onChanged: () => setState(() {}),
                 ),
               ),
             ),
             const Divider(height: 1),
-            _actions(poster),
+            _actions(s, activeRange, poster),
           ],
         ),
       ),
     );
   }
 
-  Widget _phoneDock(StatusPoster poster, bool stored) {
+  Widget _phoneDock(
+    _ShareStatusState s,
+    HistoryRange activeRange,
+    StatusPoster poster,
+    bool stored,
+  ) {
     final scheme = Theme.of(context).colorScheme;
     final availableCount = [
-      for (final s in PosterSection.values)
-        if (poster.sections.containsKey(s)) s,
+      for (final sec in PosterSection.values)
+        if (poster.sections.containsKey(sec)) sec,
     ];
-    final selectedCount = availableCount.where(_shown.contains).length;
+    final selectedCount = availableCount.where(s.shown.contains).length;
     final privacyCount = [
-      _hideName,
-      _hideSystem,
-      _hideHost,
+      s.hideName,
+      s.hideSystem,
+      s.hideHost,
     ].where((v) => v).length;
 
     Widget quickPill({
@@ -428,7 +614,8 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
       ),
     );
 
-    final ready = _range == HistoryRange.live || _windows.containsKey(_range);
+    final ready =
+        activeRange == HistoryRange.live || s.windows.containsKey(activeRange);
 
     return Material(
       color: scheme.surfaceContainer,
@@ -449,36 +636,32 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
                   spacing: 7,
                   children: [
                     quickPill(
-                      label: _style.label,
-                      icon: _style.icon,
+                      label: s.style.label,
+                      icon: s.style.icon,
                       active: true,
-                      onTap: () => setState(() {
-                        _style = _style == StatusLayoutStyle.bento
-                            ? StatusLayoutStyle.crisp
-                            : StatusLayoutStyle.bento;
-                      }),
+                      onTap: _notifier.toggleStyle,
                     ),
                     quickPill(
-                      label: _chartMode == DetailChartMode.matrix
+                      label: s.chartMode == DetailChartMode.matrix
                           ? '2×2'
                           : l10n.trayChart,
-                      icon: _chartMode == DetailChartMode.matrix
+                      icon: s.chartMode == DetailChartMode.matrix
                           ? Icons.grid_view_rounded
                           : Icons.show_chart_rounded,
-                      onTap: () => setState(() {
-                        _chartMode = _chartMode == DetailChartMode.matrix
-                            ? DetailChartMode.focus
-                            : DetailChartMode.matrix;
-                      }),
+                      onTap: _notifier.toggleChartMode,
                     ),
                     if (stored)
                       quickPill(
-                        label: _range.label,
+                        label: activeRange.label,
                         icon: Icons.schedule,
-                        active: _range != HistoryRange.live,
+                        active: activeRange != HistoryRange.live,
                         onTap: () {
-                          final idx = _ranges.indexOf(_range);
-                          _selectRange(_ranges[(idx + 1) % _ranges.length]);
+                          final idx = _ranges.indexOf(activeRange);
+                          unawaited(
+                            _notifier.selectRange(
+                              _ranges[(idx + 1) % _ranges.length],
+                            ),
+                          );
                         },
                       ),
                     quickPill(
@@ -501,13 +684,13 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
                 spacing: 9,
                 children: [
                   FilledButton.tonalIcon(
-                    onPressed: ready ? () => _copy(poster) : null,
+                    onPressed: ready ? () => _copy(s, activeRange, poster) : null,
                     icon: const Icon(Icons.content_copy, size: 17),
                     label: Text(libL10n.copy),
                   ),
                   Expanded(
                     child: FilledButton.icon(
-                      onPressed: !ready || _sharing
+                      onPressed: !ready || s.sharing
                           ? null
                           : () => _share(poster),
                       icon: Icon(
@@ -527,49 +710,58 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
   }
 
   void _openCustomizeSheet() {
-    context
-        .showSheet<void>(
-          title: l10n.shareStatus,
-          child: StatefulBuilder(
-            builder: (ctx, setSheetState) {
-              _sheetRefresh = () {
-                if (ctx.mounted) setSheetState(() {});
-              };
-              void refresh() {
-                if (mounted) setState(() {});
-                if (ctx.mounted) setSheetState(() {});
-              }
-
-              return SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: _buildInspectorSections(
-                    _latestPoster,
-                    _latestStored,
-                    onChanged: refresh,
-                  ),
-                ),
-              );
-            },
-          ),
-          actions: [Btn.ok()],
-        )
-        .whenComplete(() => _sheetRefresh = null);
+    context.showSheet<void>(
+      title: l10n.shareStatus,
+      child: Consumer(
+        builder: (ctx, sheetRef, _) {
+          final srv = sheetRef.watch(serverProvider(_id));
+          final s = sheetRef.watch(_shareStatusProvider(_providerKey));
+          final stored = srv.capabilities.storedHistory;
+          final activeRange = stored ? s.range : HistoryRange.live;
+          final window = activeRange == HistoryRange.live
+              ? MetricWindow.live(srv.status.history)
+              : MetricWindow.of(s.windows[activeRange]?.samples ?? const []);
+          final (_, palette) =
+              _resolvePosterThemeAndPalette(ctx, s.posterTheme);
+          final poster = StatusPoster.of(
+            srv,
+            window,
+            live: activeRange == HistoryRange.live,
+            palette: palette,
+          );
+          return SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _buildInspectorSections(
+                ctx,
+                s,
+                activeRange,
+                poster,
+                stored,
+              ),
+            ),
+          );
+        },
+      ),
+      actions: [Btn.ok()],
+    );
   }
 
   List<Widget> _buildInspectorSections(
+    BuildContext context,
+    _ShareStatusState s,
+    HistoryRange activeRange,
     StatusPoster poster,
-    bool stored, {
-    required VoidCallback onChanged,
-  }) {
+    bool stored,
+  ) {
     final scheme = Theme.of(context).colorScheme;
     final available = [
-      for (final s in PosterSection.values)
-        if (poster.sections.containsKey(s)) s,
+      for (final sec in PosterSection.values)
+        if (poster.sections.containsKey(sec)) sec,
     ];
     final allSelected =
-        available.isNotEmpty && available.every(_shown.contains);
+        available.isNotEmpty && available.every(s.shown.contains);
 
     Widget head(String text, {Widget? trailing}) => Padding(
       padding: const EdgeInsets.only(bottom: 9),
@@ -609,11 +801,8 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
                 label: StatusLayoutStyle.crisp.label,
               ),
             ],
-            selected: _style,
-            onSelected: (v) {
-              _style = v;
-              onChanged();
-            },
+            selected: s.style,
+            onSelected: _notifier.setStyle,
           ),
           SegmentedTabs<DetailChartMode>(
             expand: true,
@@ -625,11 +814,8 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
                 label: l10n.trayChart,
               ),
             ],
-            selected: _chartMode,
-            onSelected: (v) {
-              _chartMode = v;
-              onChanged();
-            },
+            selected: s.chartMode,
+            onSelected: _notifier.setChartMode,
           ),
           SegmentedTabs<ThemeMode>(
             expand: true,
@@ -639,23 +825,21 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
               SegmentedTab(value: ThemeMode.dark, label: libL10n.dark),
               SegmentedTab(value: ThemeMode.light, label: libL10n.bright),
             ],
-            selected: _posterTheme,
-            onSelected: (v) {
-              _posterTheme = v;
-              onChanged();
-            },
+            selected: s.posterTheme,
+            onSelected: _notifier.setPosterTheme,
           ),
         ],
       ),
       if (stored) ...[
         const SizedBox(height: 17),
         head(libL10n.time),
-        _rangeTab(onChanged: onChanged),
+        _rangeTab(context, s, activeRange),
       ],
       const SizedBox(height: 17),
       head(
-        '${libL10n.content} (${available.where(_shown.contains).length}/${available.length})',
-        trailing: available.toSet().difference(_coreSections).isNotEmpty
+        '${libL10n.content} (${available.where(s.shown.contains).length}/${available.length})',
+        trailing:
+            available.toSet().difference(_ShareStatusNotifier._coreSections).isNotEmpty
             ? TextButton(
                 style: TextButton.styleFrom(
                   visualDensity: VisualDensity.compact,
@@ -663,16 +847,8 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                onPressed: () {
-                  if (allSelected) {
-                    _shown
-                      ..clear()
-                      ..addAll(_coreSections);
-                  } else {
-                    _shown.addAll(available);
-                  }
-                  onChanged();
-                },
+                onPressed: () =>
+                    _notifier.toggleAllSections(available, allSelected),
                 child: Text(
                   allSelected ? libL10n.reset : libL10n.all,
                   style: const TextStyle(fontSize: 12),
@@ -680,30 +856,35 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
               )
             : null,
       ),
-      _contentTab(poster, onChanged: onChanged),
+      _contentTab(s, poster),
       const SizedBox(height: 17),
       head(l10n.privacy),
-      _privacyTab(onChanged: onChanged),
+      _privacyTab(s),
     ];
   }
 
-  Widget _actions(StatusPoster poster) {
+  Widget _actions(
+    _ShareStatusState s,
+    HistoryRange activeRange,
+    StatusPoster poster,
+  ) {
     // Not over a window still loading, or one that failed: the badge would
     // name a range the figures are not of.
-    final ready = _range == HistoryRange.live || _windows.containsKey(_range);
+    final ready =
+        activeRange == HistoryRange.live || s.windows.containsKey(activeRange);
     return Padding(
       padding: const EdgeInsets.fromLTRB(13, 9, 13, 9),
       child: Row(
         spacing: 9,
         children: [
           FilledButton.tonalIcon(
-            onPressed: ready ? () => _copy(poster) : null,
+            onPressed: ready ? () => _copy(s, activeRange, poster) : null,
             icon: const Icon(Icons.content_copy, size: 17),
             label: Text(libL10n.copy),
           ),
           Expanded(
             child: FilledButton.icon(
-              onPressed: !ready || _sharing ? null : () => _share(poster),
+              onPressed: !ready || s.sharing ? null : () => _share(poster),
               icon: Icon(isDesktop ? Icons.save_alt : Icons.share, size: 17),
               label: Text(isDesktop ? libL10n.save : libL10n.share),
             ),
@@ -713,29 +894,30 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
     );
   }
 
-  Widget _contentTab(StatusPoster poster, {required VoidCallback onChanged}) {
+  Widget _contentTab(_ShareStatusState s, StatusPoster poster) {
     return Wrap(
       spacing: 7,
       runSpacing: 7,
       children: [
-        for (final s in PosterSection.values)
-          if (poster.sections.containsKey(s))
+        for (final sec in PosterSection.values)
+          if (poster.sections.containsKey(sec))
             FilterChip(
-              avatar: Icon(s.icon, size: 16),
-              label: Text(s.label),
+              avatar: Icon(sec.icon, size: 16),
+              label: Text(sec.label),
               showCheckmark: false,
               visualDensity: VisualDensity.compact,
-              selected: _shown.contains(s),
-              onSelected: (on) {
-                on ? _shown.add(s) : _shown.remove(s);
-                onChanged();
-              },
+              selected: s.shown.contains(sec),
+              onSelected: (on) => _notifier.toggleSection(sec, on),
             ),
       ],
     );
   }
 
-  Widget _rangeTab({required VoidCallback onChanged}) {
+  Widget _rangeTab(
+    BuildContext context,
+    _ShareStatusState s,
+    HistoryRange activeRange,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 7,
@@ -746,18 +928,15 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
           segments: [
             for (final r in _ranges) SegmentedTab(value: r, label: r.label),
           ],
-          selected: _range,
-          onSelected: (r) {
-            _selectRange(r);
-            onChanged();
-          },
+          selected: activeRange,
+          onSelected: (r) => unawaited(_notifier.selectRange(r)),
         ),
-        if (_busy.contains(_range)) const LinearProgressIndicator(),
+        if (s.busy.contains(activeRange)) const LinearProgressIndicator(),
       ],
     );
   }
 
-  Widget _privacyTab({required VoidCallback onChanged}) {
+  Widget _privacyTab(_ShareStatusState s) {
     return Column(
       children: [
         SwitchListTile(
@@ -765,108 +944,59 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
           contentPadding: EdgeInsets.zero,
           secondary: const Icon(Icons.visibility_off, size: 20),
           title: Text(l10n.hideServerName),
-          value: _hideName,
-          onChanged: (v) {
-            _hideName = v;
-            onChanged();
-          },
+          value: s.hideName,
+          onChanged: _notifier.setHideName,
         ),
         SwitchListTile(
           dense: true,
           contentPadding: EdgeInsets.zero,
           secondary: const Icon(Icons.badge, size: 20),
           title: Text(l10n.hideSystemVersion),
-          value: _hideSystem,
-          onChanged: (v) {
-            _hideSystem = v;
-            onChanged();
-          },
+          value: s.hideSystem,
+          onChanged: _notifier.setHideSystem,
         ),
         SwitchListTile(
           dense: true,
           contentPadding: EdgeInsets.zero,
           secondary: const Icon(Icons.dns_outlined, size: 20),
           title: Text(l10n.hideHostAndIp),
-          value: _hideHost,
-          onChanged: (v) {
-            _hideHost = v;
-            onChanged();
-          },
+          value: s.hideHost,
+          onChanged: _notifier.setHideHost,
         ),
       ],
     );
   }
 
-  /// Asks the agent for the window once; it is kept until the page is left.
-  Future<void> _selectRange(HistoryRange range) async {
-    setState(() => _range = range);
-    _sheetRefresh?.call();
-    final minutes = range.minutes;
-    if (minutes == null ||
-        _windows.containsKey(range) ||
-        _busy.contains(range)) {
-      return;
-    }
-    setState(() => _busy.add(range));
-    _sheetRefresh?.call();
-    try {
-      final to = DateTime.now();
-      final samples = await ref
-          .read(serverProvider(_id).notifier)
-          .fetchHistoryRange(
-            minutes: minutes,
-            maxPoints: kHistoryRangePoints,
-            from: to.subtract(Duration(minutes: minutes)),
-            to: to,
-          );
-      if (!mounted) return;
-      if (samples.isEmpty) {
-        // No history to draw: kept uncached, so the buttons stay off and
-        // asking again asks the agent again.
-        Toast.error(l10n.noData);
-        // A newer selection is the user's: only this one goes back.
-        if (_range == range) setState(() => _range = HistoryRange.live);
-        return;
-      }
-      setState(() => _windows[range] = (samples: samples, at: to));
-    } catch (e, s) {
-      Loggers.app.warning('Share status history ${range.label}', e, s);
-      if (!mounted) return;
-      Toast.error('$e');
-      if (_range == range) setState(() => _range = HistoryRange.live);
-    } finally {
-      if (mounted) {
-        setState(() => _busy.remove(range));
-        _sheetRefresh?.call();
-      }
-    }
-  }
-
-  void _copy(StatusPoster poster) {
+  void _copy(
+    _ShareStatusState s,
+    HistoryRange activeRange,
+    StatusPoster poster,
+  ) {
     final text = poster.summary(
-      shown: _shown,
-      range: _range.label,
-      hideName: _hideName,
-      hideSystem: _hideSystem,
-      hideHost: _hideHost,
+      shown: s.shown,
+      range: activeRange.label,
+      hideName: s.hideName,
+      hideSystem: s.hideSystem,
+      hideHost: s.hideHost,
     );
     Pfs.copy(text);
     Toast.success(libL10n.success);
   }
 
   Future<void> _share(StatusPoster poster) async {
-    final prevMode = _previewMode;
-    setState(() => _sharing = true);
+    final current = ref.read(_shareStatusProvider(_providerKey));
+    final prevMode = current.previewMode;
+    _notifier.beginSharing();
     try {
-      if (_previewMode != _PreviewMode.poster) {
-        setState(() => _previewMode = _PreviewMode.poster);
+      if (prevMode != _PreviewMode.poster) {
         await WidgetsBinding.instance.endOfFrame;
         if (!mounted) return;
       }
       final png = await _png();
       if (png == null || !mounted) return;
+      final hideName = ref.read(_shareStatusProvider(_providerKey)).hideName;
       final name =
-          'serverbox-${_hideName ? 'status' : _fileSafe(poster.name)}-'
+          'serverbox-${hideName ? 'status' : _fileSafe(poster.name)}-'
           '${DateTime.now().millisecondsSinceEpoch ~/ 1000}.png';
       if (isDesktop) {
         // A folder, then the file written here, as the rescue page's export
@@ -892,12 +1022,7 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
       Loggers.app.warning('Share status', e, s);
       if (mounted) context.showErrSheet(e, s);
     } finally {
-      if (mounted) {
-        setState(() {
-          _sharing = false;
-          if (prevMode != _PreviewMode.poster) _previewMode = prevMode;
-        });
-      }
+      if (mounted) _notifier.endSharing(prevMode);
     }
   }
 

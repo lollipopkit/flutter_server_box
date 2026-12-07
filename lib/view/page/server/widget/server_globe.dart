@@ -63,27 +63,33 @@ class ServerGlobe extends ConsumerStatefulWidget {
 /// card by.
 const _kCardSize = Size(136, 46);
 
-class _ServerGlobeState extends ConsumerState<ServerGlobe> {
-  final _located = <String, ResolvedGeo>{};
+final class _ServerGlobeData {
+  const _ServerGlobeData({
+    this.located = const {},
+    this.unplaceable = const {},
+  });
+
+  final Map<String, ResolvedGeo> located;
 
   /// Servers nothing could place and why, remembered so the chain is not
   /// walked again on every rebuild — for a name that does not resolve that is
   /// a DNS query per frame.
-  ///
-  /// The reason is kept rather than a bare set because it is what the strip
-  /// along the bottom says. "Unknown" over a tab of LAN servers is true and
-  /// useless: it is the ordinary state of an install with nothing on the
-  /// public internet, and nothing on screen said so.
-  final _unplaceable = <String, GeoMiss>{};
+  final Map<String, GeoMiss> unplaceable;
+}
 
-  /// What each id was resolved *from*, so an edited address is looked up
-  /// again.
-  ///
-  /// [_located] is keyed by id because that is what the caller hands over, but
-  /// an id is not what decides where a server is. Editing either the address or
-  /// the manual coordinate leaves `widget.ids` unchanged, so both inputs have
-  /// to travel with the answer or the old dot stays where it was for as long as
-  /// this widget lives.
+final _serverGlobeProvider = NotifierProvider.autoDispose
+    .family<_ServerGlobeNotifier, _ServerGlobeData, Object>(
+      _ServerGlobeNotifier.new,
+    );
+
+final class _ServerGlobeNotifier extends Notifier<_ServerGlobeData> {
+  _ServerGlobeNotifier(this.key);
+
+  final Object key;
+
+  List<String> _ids = const [];
+
+  /// What each id was resolved *from*, so an edited address is looked up again.
   final _resolvedFrom = <String, ({String? host, GeoCoord? manual})>{};
 
   /// One at a time, not `Future.wait`. Fifty servers behind fifty names is
@@ -93,53 +99,39 @@ class _ServerGlobeState extends ConsumerState<ServerGlobe> {
   bool _resolving = false;
 
   /// Set when something asks to resolve while a pass is already running.
-  ///
-  /// A pass takes as long as its slowest DNS timeout; a server added or a tag
-  /// picked in that window is resolved by the pass this queues, not dropped.
   bool _resolveAgain = false;
 
   /// Bumped by [_onGeoData], so a pass that ran against the previous data
   /// does not commit its answers as settled.
   int _geoGen = 0;
 
-  @override
-  void initState() {
-    super.initState();
-    // Installed or removed from anywhere — the strip's own button, the settings
-    // page in another tab — and every answer this holds was reached against the
-    // data that changed. `_resolvedFrom` is cleared with it so the pass is not
-    // a no-op for every server it already settled.
-    GeoData.shared.revision.addListener(_onGeoData);
-    unawaited(_resolve());
-  }
-
-  @override
-  void dispose() {
-    GeoData.shared.revision.removeListener(_onGeoData);
-    super.dispose();
-  }
-
-  void _onGeoData() {
-    if (!mounted) return;
-    _geoGen++;
-    _resolvedFrom.clear();
-    _located.clear();
-    _unplaceable.clear();
-    unawaited(_resolve());
-  }
-
-  @override
-  void didUpdateWidget(ServerGlobe old) {
-    super.didUpdateWidget(old);
-    // Server edits are covered by the provider listener in [build]. A parent
-    // rebuild with the same ids therefore has no new resolution input.
-    if (!listEquals(old.ids, widget.ids)) unawaited(_resolve());
-  }
-
   /// What [_reportPlacements] last said, so an unchanged answer is not repeated.
   String? _reported;
 
-  Future<void> _resolve() async {
+  @override
+  _ServerGlobeData build() {
+    GeoData.shared.revision.addListener(_onGeoData);
+    ref.onDispose(() => GeoData.shared.revision.removeListener(_onGeoData));
+    ref.listen(serversProvider.select((s) => s.servers), (_, _) {
+      unawaited(resolve());
+    });
+    return const _ServerGlobeData();
+  }
+
+  void syncIds(List<String> ids) {
+    _ids = List.of(ids);
+    unawaited(resolve());
+  }
+
+  void _onGeoData() {
+    if (!ref.mounted) return;
+    _geoGen++;
+    _resolvedFrom.clear();
+    state = const _ServerGlobeData();
+    unawaited(resolve());
+  }
+
+  Future<void> resolve() async {
     if (_resolving) {
       _resolveAgain = true;
       return;
@@ -149,54 +141,31 @@ class _ServerGlobeState extends ConsumerState<ServerGlobe> {
       do {
         _resolveAgain = false;
         await _resolvePass();
-      } while (_resolveAgain && mounted);
+      } while (_resolveAgain && ref.mounted);
     } finally {
       _resolving = false;
     }
-    if (mounted) _reportPlacements();
+    if (ref.mounted) _reportPlacements();
   }
 
   /// How the servers on screen were placed, as counts.
-  ///
-  /// A summary rather than a crumb per server: a pass runs every time the globe
-  /// is opened and every time the list it is given changes, so per-server would
-  /// be tens of events for one look at a sphere. What is worth knowing is a
-  /// proportion — how many the city data placed, how many were placed only
-  /// because the machine reported its own address, how many nothing could place
-  /// at all — and that is a property of the pass rather than of any server.
-  ///
-  /// Counts only, and deliberately: where a server is is location data about
-  /// the user's machines, and a crumb is written to be published — see
-  /// [Breadcrumb]. Even the country a server is in is not sent.
-  ///
-  /// Sent once per answer. Late arrivals change it — a machine that reports its
-  /// own address several minutes in moves from [GeoMiss.private] to
-  /// [GeoSource.selfReported] — and those are the passes worth hearing about,
-  /// while the ones that reach the same answer again are not.
   void _reportPlacements() {
     if (!Diag.enabled) return;
-    // Keyed by the enums' own names, so a source or a miss added later is
-    // counted without a second list here to fall behind it. The two share no
-    // name, which is what lets them share one map.
     final counts = <String, int>{
       for (final source in GeoSource.values) source.name: 0,
       for (final miss in GeoMiss.values) miss.name: 0,
     };
-    for (final id in widget.ids) {
-      final source = _located[id]?.source;
+    for (final id in _ids) {
+      final source = state.located[id]?.source;
       if (source != null) {
         counts[source.name] = counts[source.name]! + 1;
         continue;
       }
-      // Neither placed nor missed: a server deleted while the pass ran, or the
-      // globe switched off under it. Counted by `servers` and by nothing else.
-      final miss = _unplaceable[id];
+      final miss = state.unplaceable[id];
       if (miss != null) counts[miss.name] = counts[miss.name]! + 1;
     }
     final data = {
-      // How many are on the globe at once, which is the number
-      // `GlobeView.labelLimit` is a guess about.
-      'servers': '${widget.ids.length}',
+      'servers': '${_ids.length}',
       for (final entry in counts.entries) entry.key: '${entry.value}',
     };
     final summary = data.toString();
@@ -215,49 +184,35 @@ class _ServerGlobeState extends ConsumerState<ServerGlobe> {
     final resolvedFrom = <String, ({String? host, GeoCoord? manual})>{};
     final cleared = <String>{};
 
-    for (final id in widget.ids) {
-      if (!mounted) return;
+    for (final id in _ids) {
+      if (!ref.mounted) return;
       final servers = ref.read(serversProvider).servers;
       final spi = servers[id];
       if (spi == null) continue;
 
-      // What the answer on hand was derived from. The manual coordinate is the
-      // first link in the resolution chain, so changing or removing it is as
-      // significant as editing the address below it.
       final from = (host: IpGeo.shared.geoHostOf(spi), manual: spi.custom?.geo);
       final known = _resolvedFrom[id] == from;
-      // A settled answer is not asked about again — except a private miss on a
-      // server that can now be asked where it is, or a self-reported answer
-      // whose seven-day lease can now be refreshed from a later status poll.
       final canReadWhereItIs = _canReadWhereItIs(id);
-      final placed = _located[id];
+      final placed = state.located[id];
       final refreshSelfReported =
           placed?.source == GeoSource.selfReported && canReadWhereItIs;
       final settled =
           (placed != null && !refreshSelfReported) ||
-          (_unplaceable.containsKey(id) && !canReadWhereItIs);
+          (state.unplaceable.containsKey(id) && !canReadWhereItIs);
       if (known && settled) continue;
 
-      // `IpGeo.shared.locate` reads the stored self address before returning. Replace
-      // an expired one first, otherwise this pass would faithfully resolve the
-      // same stale address and mark it settled for another seven days.
       if (refreshSelfReported) _readWhereItIs(id);
       var found = await IpGeo.shared.locate(spi);
-      // A LAN address places nothing, and this is the first point at which
-      // that is known. What the machine said about its own interfaces is
-      // already in hand by then — the status poll collected it.
+      if (!ref.mounted) return;
       if (found.miss == GeoMiss.private && _readWhereItIs(id)) {
         found = await IpGeo.shared.locate(spi);
+        if (!ref.mounted) return;
       }
-      if (!mounted) return;
       resolvedFrom[id] = from;
       final geo = found.geo;
       if (geo != null) {
         located[id] = geo;
       } else {
-        // Null only when the globe is off, in which case this widget is not
-        // on screen — but it is a state the type allows, and treating it as
-        // a reason would put a caption on the strip claiming one.
         final miss = found.miss;
         if (miss == null) {
           cleared.add(id);
@@ -267,62 +222,67 @@ class _ServerGlobeState extends ConsumerState<ServerGlobe> {
       }
     }
 
-    if (!mounted || resolvedFrom.isEmpty || gen != _geoGen) return;
-    setState(() {
-      _resolvedFrom.addAll(resolvedFrom);
-      for (final id in located.keys) {
-        _unplaceable.remove(id);
-      }
-      for (final id in unplaceable.keys) {
-        _located.remove(id);
-      }
-      // Neither placed nor missed: the globe was switched off under the pass.
-      for (final id in cleared) {
-        _located.remove(id);
-        _unplaceable.remove(id);
-      }
-      _located.addAll(located);
-      _unplaceable.addAll(unplaceable);
-    });
+    if (!ref.mounted || resolvedFrom.isEmpty || gen != _geoGen) return;
+    _resolvedFrom.addAll(resolvedFrom);
+    final nextLocated = {...state.located};
+    final nextUnplaceable = {...state.unplaceable};
+    for (final id in located.keys) {
+      nextUnplaceable.remove(id);
+    }
+    for (final id in unplaceable.keys) {
+      nextLocated.remove(id);
+    }
+    for (final id in cleared) {
+      nextLocated.remove(id);
+      nextUnplaceable.remove(id);
+    }
+    nextLocated.addAll(located);
+    nextUnplaceable.addAll(unplaceable);
+    state = _ServerGlobeData(
+      located: nextLocated,
+      unplaceable: nextUnplaceable,
+    );
   }
 
-  /// Whether [id] has an address on hand that nothing has read yet.
-  ///
-  /// The status poll is what collects it, so a server that has not reported
-  /// yet is not refused permanently — it is left for a later pass, which is
-  /// what the listener in [build] exists to cause.
   bool _canReadWhereItIs(String id) {
     if (!Stores.selfAddr.isStale(id)) return false;
     return ref.read(serverProvider(id)).status.ips.isNotEmpty;
   }
 
-  /// Records what the machine reported about its own addresses.
-  ///
-  /// Nothing is run on the server here: `ip` is a key in the status manifest,
-  /// so this is reading a field the poll already filled — over SSH or from a
-  /// monitor agent's `/metrics`, identically. That is the whole reason it is a
-  /// manifest command; see [SelfAddr].
-  ///
-  /// Returns whether anything worth another lookup came back. A machine with
-  /// only private addresses records null — it will not grow a public one, and
-  /// [SelfAddrStore] remembering that is what stops this being reconsidered on
-  /// every pass.
   bool _readWhereItIs(String id) {
     if (!_canReadWhereItIs(id)) return false;
     final addr = SelfAddr.pick(ref.read(serverProvider(id)).status.ips);
     Stores.selfAddr.put(id, addr);
     return addr != null;
   }
+}
+
+class _ServerGlobeState extends ConsumerState<ServerGlobe> {
+  final _stateKey = Object();
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() {
+      if (!mounted) return;
+      ref.read(_serverGlobeProvider(_stateKey).notifier).syncIds(widget.ids);
+    });
+  }
+
+  @override
+  void didUpdateWidget(ServerGlobe old) {
+    super.didUpdateWidget(old);
+    if (!listEquals(old.ids, widget.ids)) {
+      Future.microtask(() {
+        if (!mounted) return;
+        ref.read(_serverGlobeProvider(_stateKey).notifier).syncIds(widget.ids);
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    // An editor updates this provider directly. `didUpdateWidget` covers the
-    // parent changing the visible ids, but a Consumer rebuilding from its own
-    // dependency is not given that callback, so the changed resolution inputs
-    // need their own listener.
-    ref.listen(serversProvider.select((s) => s.servers), (_, _) {
-      unawaited(_resolve());
-    });
+    final globe = ref.watch(_serverGlobeProvider(_stateKey));
     final servers = ref.watch(serversProvider.select((s) => s.servers));
 
     final items = <GlobeItem>[];
@@ -331,23 +291,15 @@ class _ServerGlobeState extends ConsumerState<ServerGlobe> {
     for (final id in widget.ids) {
       final spi = servers[id];
       if (spi == null) continue;
-      final geo = _located[id];
+      final geo = globe.located[id];
       if (geo == null) {
         // Only once it is known there is no answer. While the lookup is still
         // running the server is neither on the globe nor in the strip, because
         // putting it in the strip and then taking it out again reads as a
         // glitch rather than as a result.
-        final miss = _unplaceable[id];
+        final miss = globe.unplaceable[id];
         if (miss != null) {
           if (miss == GeoMiss.private) {
-            // The globe is usually opened before the servers on it have
-            // finished connecting, and a machine cannot be asked where it is
-            // until one of them has. Nothing else here looks again — a settled
-            // miss is never re-resolved — so this is what causes the pass that
-            // does the asking.
-            // Watching the addresses rather than the connection: what this
-            // waits for is the *extended* poll that carries them, which lands
-            // some time after the server is up.
             _listenForSelfAddr(id);
           }
           misses.add(miss);
@@ -406,7 +358,7 @@ class _ServerGlobeState extends ConsumerState<ServerGlobe> {
   void _listenForSelfAddr(String id) {
     ref.listen(serverProvider(id).select((s) => s.status.ips), (_, ips) {
       if (ips.isNotEmpty && Stores.selfAddr.isStale(id)) {
-        unawaited(_resolve());
+        unawaited(ref.read(_serverGlobeProvider(_stateKey).notifier).resolve());
       }
     });
   }

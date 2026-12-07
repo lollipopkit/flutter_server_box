@@ -45,24 +45,160 @@ final class ScheduledTasksPage extends ConsumerStatefulWidget {
   ConsumerState<ScheduledTasksPage> createState() => _ScheduledTasksPageState();
 }
 
+const _unset = Object();
+
+final class _ScheduledTasksState {
+  const _ScheduledTasksState({
+    this.catalog,
+    this.busy = false,
+    this.unsupported = false,
+    this.unavailable = false,
+    this.failure,
+    this.query = '',
+    this.tick = 0,
+  });
+
+  final CronCatalog? catalog;
+  final bool busy;
+  final bool unsupported;
+  final bool unavailable;
+  final String? failure;
+  final String query;
+  final int tick;
+
+  _ScheduledTasksState copyWith({
+    Object? catalog = _unset,
+    bool? busy,
+    bool? unsupported,
+    bool? unavailable,
+    Object? failure = _unset,
+    String? query,
+    int? tick,
+  }) {
+    return _ScheduledTasksState(
+      catalog: identical(catalog, _unset)
+          ? this.catalog
+          : catalog as CronCatalog?,
+      busy: busy ?? this.busy,
+      unsupported: unsupported ?? this.unsupported,
+      unavailable: unavailable ?? this.unavailable,
+      failure: identical(failure, _unset) ? this.failure : failure as String?,
+      query: query ?? this.query,
+      tick: tick ?? this.tick,
+    );
+  }
+}
+
+final _scheduledTasksProvider = NotifierProvider.autoDispose
+    .family<_ScheduledTasksNotifier, _ScheduledTasksState, Object>(
+      _ScheduledTasksNotifier.new,
+    );
+
+final class _ScheduledTasksNotifier extends Notifier<_ScheduledTasksState> {
+  _ScheduledTasksNotifier(Object _);
+
+  @override
+  _ScheduledTasksState build() => const _ScheduledTasksState();
+
+  void setQuery(String value) => state = state.copyWith(query: value);
+
+  void bumpTick() {
+    if (!ref.mounted || state.catalog == null) return;
+    state = state.copyWith(tick: state.tick + 1);
+  }
+
+  void setUnsupported() => state = state.copyWith(
+    unsupported: true,
+    unavailable: false,
+    failure: null,
+    catalog: null,
+  );
+
+  void beginRefresh() => state = state.copyWith(
+    busy: true,
+    unsupported: false,
+    unavailable: false,
+    failure: null,
+  );
+
+  void setCatalog(CronCatalog catalog) =>
+      state = state.copyWith(catalog: catalog);
+
+  void setUnavailable(bool unavailable, String message) =>
+      state = state.copyWith(unavailable: unavailable, failure: message);
+
+  void setFailure(String message) => state = state.copyWith(failure: message);
+
+  void setBusy(bool value) {
+    if (!ref.mounted || state.busy == value) return;
+    state = state.copyWith(busy: value);
+  }
+}
+
+final class _TaskEditorStateData {
+  const _TaskEditorStateData({
+    this.macro,
+    required this.enabled,
+    this.fieldRevision = 0,
+  });
+
+  final String? macro;
+  final bool enabled;
+  final int fieldRevision;
+
+  _TaskEditorStateData copyWith({
+    Object? macro = _unset,
+    bool? enabled,
+    int? fieldRevision,
+  }) {
+    return _TaskEditorStateData(
+      macro: identical(macro, _unset) ? this.macro : macro as String?,
+      enabled: enabled ?? this.enabled,
+      fieldRevision: fieldRevision ?? this.fieldRevision,
+    );
+  }
+}
+
+final _taskEditorProvider = NotifierProvider.autoDispose
+    .family<_TaskEditorNotifier, _TaskEditorStateData, (Object, String?, bool)>(
+      _TaskEditorNotifier.new,
+    );
+
+final class _TaskEditorNotifier extends Notifier<_TaskEditorStateData> {
+  _TaskEditorNotifier(this._arg);
+
+  final (Object, String?, bool) _arg;
+
+  @override
+  _TaskEditorStateData build() =>
+      _TaskEditorStateData(macro: _arg.$2, enabled: _arg.$3);
+
+  void setEnabled(bool value) => state = state.copyWith(enabled: value);
+
+  void setMacro(String? value) =>
+      state = state.copyWith(macro: value, fieldRevision: state.fieldRevision + 1);
+
+  void bumpFields() =>
+      state = state.copyWith(fieldRevision: state.fieldRevision + 1);
+}
+
 final class _ScheduledTasksPageState extends ConsumerState<ScheduledTasksPage> {
+  final _stateKey = Object();
   late final _provider = serverProvider(widget.args.spi.id);
   final _searchCtrl = TextEditingController();
-
-  CronCatalog? _catalog;
-  bool _busy = false;
-  bool _unsupported = false;
-  bool _unavailable = false;
-  String? _failure;
-  String _query = '';
   Timer? _ticker;
+
+  _ScheduledTasksNotifier get _uiNotifier =>
+      ref.read(_scheduledTasksProvider(_stateKey).notifier);
+
+  _ScheduledTasksState get _ui => ref.read(_scheduledTasksProvider(_stateKey));
 
   @override
   void initState() {
     super.initState();
     Future.microtask(_refresh);
     _ticker = Timer.periodic(_kTick, (_) {
-      if (mounted && _catalog != null) setState(() {});
+      if (mounted) _uiNotifier.bumpTick();
     });
   }
 
@@ -73,26 +209,24 @@ final class _ScheduledTasksPageState extends ConsumerState<ScheduledTasksPage> {
     super.dispose();
   }
 
-  void _rebuild(VoidCallback update) {
-    if (mounted) setState(update);
-  }
-
   @override
   Widget build(BuildContext context) {
+    final ui = ref.watch(_scheduledTasksProvider(_stateKey));
     final system = ref.watch(_provider.select((state) => state.status.system));
     final supported = system == SystemType.linux;
-    final catalog = _catalog;
+    final catalog = ui.catalog;
     final canMutate =
         supported &&
-        !_unsupported &&
-        !_unavailable &&
-        _failure == null &&
+        !ui.unsupported &&
+        !ui.unavailable &&
+        ui.failure == null &&
         catalog != null;
     // Of the room this page is given, not of the window: in a pane the page
     // is narrower than the window, and asking the window put the desktop
     // toolbar in a 556pt column and overflowed it.
     return LayoutBuilder(
       builder: (_, cons) => _buildScaffold(
+        ui,
         catalog,
         canMutate: canMutate,
         wide: cons.maxWidth >= _kWideWidth,
@@ -101,6 +235,7 @@ final class _ScheduledTasksPageState extends ConsumerState<ScheduledTasksPage> {
   }
 
   Widget _buildScaffold(
+    _ScheduledTasksState ui,
     CronCatalog? catalog, {
     required bool canMutate,
     required bool wide,
@@ -115,7 +250,7 @@ final class _ScheduledTasksPageState extends ConsumerState<ScheduledTasksPage> {
               icon: const Icon(Icons.code, size: 18),
               onTap: () => _showRaw(catalog),
             ),
-          if (_busy)
+          if (ui.busy)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 11),
               child: SizedBox.square(
@@ -131,11 +266,11 @@ final class _ScheduledTasksPageState extends ConsumerState<ScheduledTasksPage> {
             ),
         ],
       ),
-      body: _buildBody(wide: wide),
+      body: _buildBody(ui, wide: wide),
       floatingActionButton: canMutate && !wide
           ? FloatingActionButton(
               tooltip: l10n.scheduledTaskAdd,
-              onPressed: _busy ? null : () => _editTask(),
+              onPressed: ui.busy ? null : () => _editTask(),
               child: const Icon(Icons.add_alarm),
             )
           : null,
@@ -146,8 +281,8 @@ final class _ScheduledTasksPageState extends ConsumerState<ScheduledTasksPage> {
 // --- Widget builders ---
 
 extension on _ScheduledTasksPageState {
-  Widget _buildBody({required bool wide}) {
-    if (_unsupported) {
+  Widget _buildBody(_ScheduledTasksState ui, {required bool wide}) {
+    if (ui.unsupported) {
       return PullableIssueView(
         title: libL10n.unsupported,
         explain: l10n.scheduledTaskLinuxOnly,
@@ -155,16 +290,16 @@ extension on _ScheduledTasksPageState {
         onRetry: _refresh,
       );
     }
-    if (_unavailable) {
+    if (ui.unavailable) {
       return PullableIssueView(
         title: libL10n.unsupported,
         explain: l10n.scheduledTaskUnavailable,
-        detail: _failure,
+        detail: ui.failure,
         icon: Icons.timer_off_outlined,
         onRetry: _refresh,
       );
     }
-    if (_failure case final failure?) {
+    if (ui.failure case final failure?) {
       return PullableIssueView(
         title: libL10n.fail,
         detail: failure,
@@ -172,7 +307,7 @@ extension on _ScheduledTasksPageState {
         onRetry: _refresh,
       );
     }
-    final catalog = _catalog;
+    final catalog = ui.catalog;
     if (catalog == null) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -183,15 +318,15 @@ extension on _ScheduledTasksPageState {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildToolbar(catalog, wide: wide),
-        if (_busy)
+        _buildToolbar(ui, catalog, wide: wide),
+        if (ui.busy)
           const LinearProgressIndicator(minHeight: 2)
         else
           Divider(height: 2, color: Hairline.color(context)),
         Expanded(
           child: RefreshIndicator(
             onRefresh: _refresh,
-            child: _buildList(catalog, wide: wide),
+            child: _buildList(ui, catalog, wide: wide),
           ),
         ),
       ],
@@ -201,7 +336,11 @@ extension on _ScheduledTasksPageState {
   /// Whose crontab this is, how much is in it, and the two ways to narrow it
   /// or add to it. The user is first because it is what every line here
   /// belongs to: a crontab is per account, and the page shows one account's.
-  Widget _buildToolbar(CronCatalog catalog, {required bool wide}) {
+  Widget _buildToolbar(
+    _ScheduledTasksState ui,
+    CronCatalog catalog, {
+    required bool wide,
+  }) {
     final jobs = catalog.document.jobs;
     final enabledCount = jobs.where((job) => job.enabled).length;
     // An account name is as long as someone made it and a translated summary
@@ -263,7 +402,7 @@ extension on _ScheduledTasksPageState {
           ),
           const SizedBox(width: 11),
           FilledButton.tonalIcon(
-            onPressed: _busy ? null : () => _editTask(),
+            onPressed: ui.busy ? null : () => _editTask(),
             icon: const Icon(Icons.add_alarm, size: 18),
             label: Text(l10n.scheduledTaskAdd),
           ),
@@ -303,7 +442,11 @@ extension on _ScheduledTasksPageState {
   /// The split is the page's whole shape: a disabled line is a comment in the
   /// file and runs never, so putting it in one list with the rest would make
   /// "when does this run" a per-row question.
-  Widget _buildList(CronCatalog catalog, {required bool wide}) {
+  Widget _buildList(
+    _ScheduledTasksState ui,
+    CronCatalog catalog, {
+    required bool wide,
+  }) {
     final clock = catalog.clock ?? CronClock.device;
     final nowWall = clock.nowWall();
     final all = [
@@ -329,7 +472,7 @@ extension on _ScheduledTasksPageState {
               label: l10n.scheduledTaskEmptyFmt(catalog.user),
               action: Btn.text(
                 text: l10n.scheduledTaskAdd,
-                onTap: _busy ? null : () => _editTask(),
+                onTap: ui.busy ? null : () => _editTask(),
               ),
             ),
           ),
@@ -341,9 +484,9 @@ extension on _ScheduledTasksPageState {
     // preserved lines are about the whole file and would answer a question
     // nobody asked — the banner worst of all, since the task it names may be
     // one the filter has just taken off the page.
-    final filtering = _query.trim().isNotEmpty;
+    final filtering = ui.query.trim().isNotEmpty;
     final shown = filtering
-        ? all.where((task) => _matches(task.job)).toList()
+        ? all.where((task) => _matches(ui.query, task.job)).toList()
         : all;
     final enabled = shown.where((task) => task.job.enabled).toList();
     final disabled = shown.where((task) => !task.job.enabled).toList();
@@ -372,7 +515,7 @@ extension on _ScheduledTasksPageState {
           SliverList.builder(
             itemCount: enabled.length,
             itemBuilder: (_, i) =>
-                _buildTask(enabled[i], clock: clock, wide: wide),
+                _buildTask(ui, enabled[i], clock: clock, wide: wide),
           ),
         ],
         if (disabled.isNotEmpty) ...[
@@ -382,7 +525,7 @@ extension on _ScheduledTasksPageState {
           SliverList.builder(
             itemCount: disabled.length,
             itemBuilder: (_, i) =>
-                _buildTask(disabled[i], clock: clock, wide: wide),
+                _buildTask(ui, disabled[i], clock: clock, wide: wide),
           ),
         ],
         if (preserved.isNotEmpty)
@@ -518,25 +661,34 @@ extension on _ScheduledTasksPageState {
     ).paddingOnly(left: _kPad, right: _kPad, top: 11);
   }
 
-  Widget _buildTask(_Task task, {required CronClock clock, required bool wide}) {
+  Widget _buildTask(
+    _ScheduledTasksState ui,
+    _Task task, {
+    required CronClock clock,
+    required bool wide,
+  }) {
     return CardX(
       child: InkWell(
-        onTap: _busy ? null : () => _editTask(task.job),
+        onTap: ui.busy ? null : () => _editTask(task.job),
         child: wide
-            ? _buildWideTask(task, clock: clock)
-            : _buildNarrowTask(task, clock: clock),
+            ? _buildWideTask(ui, task, clock: clock)
+            : _buildNarrowTask(ui, task, clock: clock),
       ),
     ).paddingSymmetric(horizontal: _kPad);
   }
 
-  Widget _buildWideTask(_Task task, {required CronClock clock}) {
+  Widget _buildWideTask(
+    _ScheduledTasksState ui,
+    _Task task, {
+    required CronClock clock,
+  }) {
     final job = task.job;
     final title = _title(task);
     return Padding(
       padding: const EdgeInsets.fromLTRB(7, 7, 9, 7),
       child: Row(
         children: [
-          _buildSwitch(job),
+          _buildSwitch(ui, job),
           const SizedBox(width: 11),
           Expanded(
             child: Column(
@@ -576,13 +728,17 @@ extension on _ScheduledTasksPageState {
           // The menu is three dots at the end of a line that ends in an
           // ellipsis of its own; without a gap the two read as one.
           const SizedBox(width: 11),
-          _buildMenu(job),
+          _buildMenu(ui, job),
         ],
       ),
     );
   }
 
-  Widget _buildNarrowTask(_Task task, {required CronClock clock}) {
+  Widget _buildNarrowTask(
+    _ScheduledTasksState ui,
+    _Task task, {
+    required CronClock clock,
+  }) {
     final job = task.job;
     final title = _title(task);
     return Padding(
@@ -605,9 +761,9 @@ extension on _ScheduledTasksPageState {
                 ),
               ),
               const SizedBox(width: 9),
-              _buildSwitch(job),
+              _buildSwitch(ui, job),
               const SizedBox(width: 7),
-              _buildMenu(job),
+              _buildMenu(ui, job),
             ],
           ),
           _buildCommand(job),
@@ -661,19 +817,19 @@ extension on _ScheduledTasksPageState {
     );
   }
 
-  Widget _buildSwitch(CronJob job) {
+  Widget _buildSwitch(_ScheduledTasksState ui, CronJob job) {
     return SwitchX(
       value: job.enabled,
-      onChanged: _busy ? null : (enabled) => _setTaskEnabled(job, enabled),
+      onChanged: ui.busy ? null : (enabled) => _setTaskEnabled(job, enabled),
     );
   }
 
-  Widget _buildMenu(CronJob job) {
+  Widget _buildMenu(_ScheduledTasksState ui, CronJob job) {
     return ContextMenuButton(
       // A save is one write of the whole file, and [_save] refuses a second
       // one while it is in flight: left on, this would take an edit through
       // the whole sheet and then drop it without saying so.
-      enabled: !_busy,
+      enabled: !ui.busy,
       tooltip: libL10n.more,
       actions: () => [
         ContextMenuAction(
@@ -829,46 +985,33 @@ extension on _ScheduledTasksPageState {
 
 extension on _ScheduledTasksPageState {
   Future<void> _refresh() async {
-    if (!mounted || _busy) return;
+    if (!mounted || _ui.busy) return;
     final system = ref.read(_provider).status.system;
     if (system != SystemType.linux) {
-      _rebuild(() {
-        _unsupported = true;
-        _unavailable = false;
-        _failure = null;
-        _catalog = null;
-      });
+      _uiNotifier.setUnsupported();
       return;
     }
 
-    _rebuild(() {
-      _busy = true;
-      _unsupported = false;
-      _unavailable = false;
-      _failure = null;
-    });
+    _uiNotifier.beginRefresh();
     try {
       final exec = await ref.read(_provider.notifier).ensureExec();
       final catalog = await CronManager.list(exec);
       if (!mounted) return;
-      _rebuild(() => _catalog = catalog);
+      _uiNotifier.setCatalog(catalog);
     } on CronManagerException catch (e, s) {
       Loggers.app.warning('List cron tasks for ${widget.args.spi.id}', e, s);
       if (!mounted) return;
-      _rebuild(() {
-        _unavailable = e.unavailable;
-        _failure = e.message;
-      });
+      _uiNotifier.setUnavailable(e.unavailable, e.message);
     } catch (e, s) {
       Loggers.app.warning('List cron tasks for ${widget.args.spi.id}', e, s);
-      if (mounted) _rebuild(() => _failure = '$e');
+      if (mounted) _uiNotifier.setFailure('$e');
     } finally {
-      if (mounted) _rebuild(() => _busy = false);
+      if (mounted) _uiNotifier.setBusy(false);
     }
   }
 
   Future<void> _editTask([CronJob? task]) async {
-    final catalog = _catalog;
+    final catalog = _ui.catalog;
     if (catalog == null) return;
     final edit = await _showEditor(catalog, task);
     if (edit == null || !mounted) return;
@@ -882,13 +1025,13 @@ extension on _ScheduledTasksPageState {
   }
 
   Future<void> _setTaskEnabled(CronJob task, bool enabled) async {
-    final catalog = _catalog;
+    final catalog = _ui.catalog;
     if (catalog == null) return;
     await _save(catalog.document.setEnabled(task, enabled));
   }
 
   Future<void> _deleteTask(CronJob task) async {
-    final catalog = _catalog;
+    final catalog = _ui.catalog;
     if (catalog == null) return;
     final confirmed = await context.showSheet<bool>(
       title: libL10n.attention,
@@ -905,26 +1048,27 @@ extension on _ScheduledTasksPageState {
   }
 
   Future<void> _save(CronDocument document) async {
-    final catalog = _catalog;
-    if (catalog == null || _busy) return;
-    _rebuild(() => _busy = true);
+    final ui = _ui;
+    final catalog = ui.catalog;
+    if (catalog == null || ui.busy) return;
+    _uiNotifier.setBusy(true);
     try {
       final exec = await ref.read(_provider.notifier).ensureExec();
       await CronManager.save(exec, document);
       if (!mounted) return;
-      _rebuild(() {
-        _catalog = CronCatalog(
+      _uiNotifier.setCatalog(
+        CronCatalog(
           user: catalog.user,
           document: document,
           clock: catalog.clock,
-        );
-      });
+        ),
+      );
       Toast.success(libL10n.saved);
     } catch (e, s) {
       Loggers.app.warning('Save cron tasks for ${widget.args.spi.id}', e, s);
       if (mounted) Toast.error(libL10n.saveFailed, body: '$e');
     } finally {
-      if (mounted) _rebuild(() => _busy = false);
+      if (mounted) _uiNotifier.setBusy(false);
     }
   }
 
@@ -991,8 +1135,8 @@ extension on _ScheduledTasksPageState {
 // --- Utils ---
 
 extension on _ScheduledTasksPageState {
-  bool _matches(CronJob job) {
-    final query = _query.trim().toLowerCase();
+  bool _matches(String rawQuery, CronJob job) {
+    final query = rawQuery.trim().toLowerCase();
     if (query.isEmpty) return true;
     return job.command.toLowerCase().contains(query) ||
         job.schedule.toLowerCase().contains(query) ||
@@ -1039,17 +1183,17 @@ String _clockLabel(DateTime wall, DateTime nowWall) {
 /// what a cron expression is, and because the box a value goes in is the only
 /// thing that says which field it is. Pasting a whole expression into any of
 /// them spreads it across the rest.
-final class _TaskEditor extends StatefulWidget {
+final class _TaskEditor extends ConsumerStatefulWidget {
   const _TaskEditor({required this.job, required this.clock});
 
   final CronJob? job;
   final CronClock clock;
 
   @override
-  State<_TaskEditor> createState() => _TaskEditorState();
+  ConsumerState<_TaskEditor> createState() => _TaskEditorState();
 }
 
-final class _TaskEditorState extends State<_TaskEditor> {
+final class _TaskEditorState extends ConsumerState<_TaskEditor> {
   /// What the presets offer, in the order the list reads: the boot macro, then
   /// from most often to least. Each is labelled by what it means, so there is
   /// nothing to translate that the list itself does not translate.
@@ -1066,12 +1210,10 @@ final class _TaskEditorState extends State<_TaskEditor> {
 
   late final _commandCtrl = TextEditingController(text: widget.job?.command);
   late final List<TextEditingController> _fieldCtrls;
+  late final (Object, String?, bool) _stateKey;
 
-  /// Non-null when the schedule is one of crond's macros, which is a whole
-  /// expression and not five fields.
-  String? _macro;
-
-  late bool _enabled = widget.job?.enabled ?? true;
+  _TaskEditorNotifier get _notifier =>
+      ref.read(_taskEditorProvider(_stateKey).notifier);
 
   @override
   void initState() {
@@ -1080,7 +1222,8 @@ final class _TaskEditorState extends State<_TaskEditor> {
     final fields = schedule.startsWith('@')
         ? const ['0', '2', '*', '*', '*']
         : schedule.split(RegExp(r'\s+'));
-    _macro = schedule.startsWith('@') ? schedule : null;
+    final initialMacro = schedule.startsWith('@') ? schedule : null;
+    _stateKey = (Object(), initialMacro, widget.job?.enabled ?? true);
     _fieldCtrls = List.generate(
       _fieldCount,
       (i) => TextEditingController(text: i < fields.length ? fields[i] : '*'),
@@ -1096,12 +1239,13 @@ final class _TaskEditorState extends State<_TaskEditor> {
     super.dispose();
   }
 
-  String get _expression =>
-      _macro ?? _fieldCtrls.map((ctrl) => ctrl.text.trim()).join(' ');
+  String _expressionOf(String? macro) =>
+      macro ?? _fieldCtrls.map((ctrl) => ctrl.text.trim()).join(' ');
 
   @override
   Widget build(BuildContext context) {
-    final expression = _expression;
+    final editor = ref.watch(_taskEditorProvider(_stateKey));
+    final expression = _expressionOf(editor.macro);
     final schedule = CronSchedule.tryParse(expression);
 
     final body = Column(
@@ -1136,10 +1280,10 @@ final class _TaskEditorState extends State<_TaskEditor> {
             duration: Durations.short4,
             switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeIn,
-            child: _macro != null
+            child: editor.macro != null
                 ? KeyedSubtree(
                     key: const ValueKey('macro'),
-                    child: _buildMacroField(),
+                    child: _buildMacroField(editor.macro!),
                   )
                 : KeyedSubtree(
                     key: const ValueKey('fields'),
@@ -1157,8 +1301,8 @@ final class _TaskEditorState extends State<_TaskEditor> {
         Row(
           children: [
             SwitchX(
-              value: _enabled,
-              onChanged: (value) => setState(() => _enabled = value),
+              value: editor.enabled,
+              onChanged: _notifier.setEnabled,
             ),
             const SizedBox(width: 13),
             Expanded(
@@ -1365,21 +1509,21 @@ final class _TaskEditorState extends State<_TaskEditor> {
 
   /// A macro is a whole expression, so it is shown as one and left as it was
   /// found. Clearing it hands the schedule back to the five fields.
-  Widget _buildMacroField() {
+  Widget _buildMacroField(String macro) {
     return _box(
       padding: const EdgeInsets.fromLTRB(13, 5, 5, 5),
       child: Row(
         children: [
           Expanded(
             child: Text(
-              _macro ?? '',
+              macro,
               style: const TextStyle(fontFamily: 'monospace', fontSize: 14),
             ),
           ),
           Btn.icon(
             text: libL10n.clear,
             icon: const Icon(Icons.close, size: 16),
-            onTap: () => setState(() => _macro = null),
+            onTap: () => _notifier.setMacro(null),
           ),
         ],
       ),
@@ -1431,17 +1575,15 @@ final class _TaskEditorState extends State<_TaskEditor> {
   }
 
   void _applyPreset(String preset) {
-    setState(() {
-      if (preset.startsWith('@')) {
-        _macro = preset;
-        return;
-      }
-      _macro = null;
-      final fields = preset.split(' ');
-      for (var i = 0; i < _fieldCount; i++) {
-        _fieldCtrls[i].text = i < fields.length ? fields[i] : '*';
-      }
-    });
+    if (preset.startsWith('@')) {
+      _notifier.setMacro(preset);
+      return;
+    }
+    final fields = preset.split(' ');
+    for (var i = 0; i < _fieldCount; i++) {
+      _fieldCtrls[i].text = i < fields.length ? fields[i] : '*';
+    }
+    _notifier.setMacro(null);
   }
 
   /// A whole expression pasted into one box is spread over the boxes after it,
@@ -1453,11 +1595,12 @@ final class _TaskEditorState extends State<_TaskEditor> {
         _fieldCtrls[index + i].text = parts[i];
       }
     }
-    setState(() {});
+    _notifier.bumpFields();
   }
 
   void _submit() {
-    final schedule = _expression.trim();
+    final editor = ref.read(_taskEditorProvider(_stateKey));
+    final schedule = _expressionOf(editor.macro).trim();
     final command = _commandCtrl.text.trim();
     final error = CronDocument.validate(schedule: schedule, command: command);
     if (error != null) {
@@ -1466,7 +1609,7 @@ final class _TaskEditorState extends State<_TaskEditor> {
     }
     Navigator.of(
       context,
-    ).pop((schedule: schedule, command: command, enabled: _enabled));
+    ).pop((schedule: schedule, command: command, enabled: editor.enabled));
   }
 }
 
@@ -1474,6 +1617,6 @@ extension on _ScheduledTasksPageState {
   Widget _searchPill() => SearchPill(
     controller: _searchCtrl,
     hint: l10n.scheduledTaskFilterHint,
-    onChanged: (value) => _rebuild(() => _query = value),
+    onChanged: _uiNotifier.setQuery,
   );
 }

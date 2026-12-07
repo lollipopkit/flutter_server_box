@@ -1,10 +1,9 @@
-// ignore_for_file: invalid_use_of_protected_member
-
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:server_box/core/extension/context/locale.dart';
@@ -12,6 +11,56 @@ import 'package:server_box/data/store/db_rescue.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/rescue/scaffold.dart';
+
+final class _SchemaTooNewState {
+  const _SchemaTooNewState({
+    this.wipeStarted = false,
+    this.wipedOk = false,
+    this.busy = false,
+  });
+
+  /// True once the wipe has been *attempted*, which is what makes the export
+  /// controls meaningless: `DbRescue.wipe` closes the connection before it
+  /// deletes anything, so there is nothing left to read either way.
+  final bool wipeStarted;
+
+  /// True once it also succeeded.
+  ///
+  /// Separate from [wipeStarted] because the two answers differ, and the
+  /// difference is the whole message: a delete that failed leaves a database on
+  /// disk that this build still cannot open. Telling that user their data is
+  /// gone is wrong in both directions — it is not gone, and the app is not
+  /// usable.
+  final bool wipedOk;
+
+  final bool busy;
+
+  _SchemaTooNewState copyWith({
+    bool? wipeStarted,
+    bool? wipedOk,
+    bool? busy,
+  }) => _SchemaTooNewState(
+    wipeStarted: wipeStarted ?? this.wipeStarted,
+    wipedOk: wipedOk ?? this.wipedOk,
+    busy: busy ?? this.busy,
+  );
+}
+
+final _schemaTooNewProvider =
+    NotifierProvider.autoDispose<_SchemaTooNewNotifier, _SchemaTooNewState>(
+      _SchemaTooNewNotifier.new,
+    );
+
+final class _SchemaTooNewNotifier extends Notifier<_SchemaTooNewState> {
+  @override
+  _SchemaTooNewState build() => const _SchemaTooNewState();
+
+  void setBusy(bool busy) => state = state.copyWith(busy: busy);
+
+  void startWipe() => state = state.copyWith(busy: true, wipeStarted: true);
+
+  void markWipedOk() => state = state.copyWith(wipedOk: true);
+}
 
 /// The whole app, when the stored data was written by a newer build.
 ///
@@ -31,48 +80,48 @@ import 'package:server_box/view/page/rescue/scaffold.dart';
 /// because `Stores.init` succeeded, and nothing after `_migrateStorage` ran — so it
 /// touches the database only through [DbRescue] and reads no store, no provider
 /// and no setting.
-class SchemaTooNewPage extends StatefulWidget {
+class SchemaTooNewPage extends StatelessWidget {
   const SchemaTooNewPage({super.key, required this.err});
 
   final SchemaTooNewException err;
 
   @override
-  State<SchemaTooNewPage> createState() => _SchemaTooNewPageState();
+  Widget build(BuildContext context) {
+    // Self-contained scope because [RescueApp] runs without the app's root
+    // ProviderScope.
+    return ProviderScope(child: _SchemaTooNewBody(err: err));
+  }
 }
 
-class _SchemaTooNewPageState extends State<SchemaTooNewPage> {
-  /// True once the wipe has been *attempted*, which is what makes the export
-  /// controls meaningless: `DbRescue.wipe` closes the connection before it
-  /// deletes anything, so there is nothing left to read either way.
-  bool _wipeStarted = false;
+class _SchemaTooNewBody extends ConsumerWidget {
+  const _SchemaTooNewBody({required this.err});
 
-  /// True once it also succeeded.
-  ///
-  /// Separate from [_wipeStarted] because the two answers differ, and the
-  /// difference is the whole message: a delete that failed leaves a database on
-  /// disk that this build still cannot open. Telling that user their data is
-  /// gone is wrong in both directions — it is not gone, and the app is not
-  /// usable.
-  bool _wipedOk = false;
-
-  bool _busy = false;
+  final SchemaTooNewException err;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    final state = ref.watch(_schemaTooNewProvider);
     return RescueScaffold(
-      children: _wipeStarted ? _doneBody(l10n) : _explainBody(l10n),
+      children: state.wipeStarted
+          ? _doneBody(context, l10n, state)
+          : _explainBody(context, ref, l10n, state),
     );
   }
 
-  List<Widget> _explainBody(AppLocalizations l10n) => [
+  List<Widget> _explainBody(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l10n,
+    _SchemaTooNewState state,
+  ) => [
     RescueHeader(
       icon: Icons.history_toggle_off,
       title: l10n.schemaTooNewTitle,
     ),
     UIs.height13,
     Text(
-      l10n.schemaTooNewBody(widget.err.stored, widget.err.supported),
+      l10n.schemaTooNewBody(err.stored, err.supported),
       style: UIs.textGrey,
       textAlign: TextAlign.center,
     ),
@@ -90,24 +139,24 @@ class _SchemaTooNewPageState extends State<SchemaTooNewPage> {
     // screen is three greyed-out buttons and no motion for however long tens of
     // megabytes take, which reads as the app having hung — the thing the
     // isolate was added to prevent.
-    if (_busy) ...[
+    if (state.busy) ...[
       const LinearProgressIndicator(),
       UIs.height13,
     ],
     FilledButton.icon(
-      onPressed: _busy ? null : _onExportEncrypted,
+      onPressed: state.busy ? null : () => _onExportEncrypted(context, ref),
       icon: const Icon(Icons.lock_outline),
       label: Text(libL10n.backup),
     ),
     UIs.height7,
     TextButton.icon(
-      onPressed: _busy ? null : _onExportPlain,
+      onPressed: state.busy ? null : () => _onExportPlain(context, ref),
       icon: const Icon(Icons.lock_open, size: 18),
       label: Text(l10n.schemaTooNewExportPlain),
     ),
     UIs.height13,
     TextButton.icon(
-      onPressed: _busy ? null : _onWipe,
+      onPressed: state.busy ? null : () => _onWipe(context, ref),
       style: TextButton.styleFrom(
         foregroundColor: Theme.of(context).colorScheme.error,
       ),
@@ -116,15 +165,19 @@ class _SchemaTooNewPageState extends State<SchemaTooNewPage> {
     ),
   ];
 
-  List<Widget> _doneBody(AppLocalizations l10n) => [
+  List<Widget> _doneBody(
+    BuildContext context,
+    AppLocalizations l10n,
+    _SchemaTooNewState state,
+  ) => [
     Icon(
-      _wipedOk ? Icons.check_circle_outline : Icons.error_outline,
+      state.wipedOk ? Icons.check_circle_outline : Icons.error_outline,
       size: 57,
-      color: _wipedOk ? null : Theme.of(context).colorScheme.error,
+      color: state.wipedOk ? null : Theme.of(context).colorScheme.error,
     ),
     UIs.height13,
     Text(
-      _wipedOk ? l10n.schemaTooNewWipeDone : l10n.schemaTooNewWipeFailed,
+      state.wipedOk ? l10n.schemaTooNewWipeDone : l10n.schemaTooNewWipeFailed,
       style: const TextStyle(fontSize: 17),
       textAlign: TextAlign.center,
     ),
@@ -135,14 +188,14 @@ class _SchemaTooNewPageState extends State<SchemaTooNewPage> {
     // force-quit actually helps. Saying so without offering it leaves the user
     // stuck on a screen that has told them what to do and cannot let them.
     FilledButton.icon(
-      onPressed: _busy ? null : _onQuit,
+      onPressed: state.busy ? null : _onQuit,
       icon: const Icon(Icons.power_settings_new),
       label: Text(libL10n.exit),
     ),
   ];
 }
 
-extension _Actions on _SchemaTooNewPageState {
+extension _Actions on _SchemaTooNewBody {
   /// The copy's name.
   ///
   /// Named for the version that wrote the data, since that is what a future
@@ -150,24 +203,24 @@ extension _Actions on _SchemaTooNewPageState {
   /// export into the same directory sits beside the first.
   String _outName(String suffix) {
     final at = DateTime.now().ymdhms(ymdSep: '', hmsSep: '', sep: '-');
-    return 'serverbox-rescue-v${widget.err.stored}-$at$suffix.db';
+    return 'serverbox-rescue-v${err.stored}-$at$suffix.db';
   }
 
-  Future<void> _onExportEncrypted() async {
+  Future<void> _onExportEncrypted(BuildContext context, WidgetRef ref) async {
     final pwd = await context.showPwdSheet(title: libL10n.pwd);
-    if (pwd == null || pwd.isEmpty) return;
-    await _export(password: pwd, suffix: '');
+    if (pwd == null || pwd.isEmpty || !context.mounted) return;
+    await _export(context, ref, password: pwd, suffix: '');
   }
 
-  Future<void> _onExportPlain() async {
+  Future<void> _onExportPlain(BuildContext context, WidgetRef ref) async {
     final l10n = context.l10n;
     final ok = await context.showSheet<bool>(
       title: libL10n.attention,
       child: Text(l10n.schemaTooNewPlainWarn),
       actions: Btnx.cancelRedOk,
     );
-    if (ok != true) return;
-    await _export(password: null, suffix: '-plain');
+    if (ok != true || !context.mounted) return;
+    await _export(context, ref, password: null, suffix: '-plain');
   }
 
   /// Writes the copy and hands it to the user: into a directory they pick on
@@ -176,7 +229,12 @@ extension _Actions on _SchemaTooNewPageState {
   /// Handed over rather than merely written, because a file inside the app's
   /// container is not somewhere the user can reach on iOS — and reaching it is
   /// the entire point of making it.
-  Future<void> _export({required String? password, required String suffix}) async {
+  Future<void> _export(
+    BuildContext context,
+    WidgetRef ref, {
+    required String? password,
+    required String suffix,
+  }) async {
     // Asked before the export, so a cancel costs nothing and no copy of the
     // database exists while the picker is open.
     //
@@ -198,8 +256,8 @@ extension _Actions on _SchemaTooNewPageState {
 
     // Both callers reach here after awaiting a dialog, and desktop has awaited
     // the picker as well.
-    if (!mounted) return;
-    setState(() => _busy = true);
+    if (!context.mounted) return;
+    ref.read(_schemaTooNewProvider.notifier).setBusy(true);
     String? savedTo;
     Object? error;
     // A temp directory, not `Paths.doc`, and removed on every platform: this
@@ -238,10 +296,12 @@ extension _Actions on _SchemaTooNewPageState {
       } catch (e, s) {
         Loggers.app.warning('Could not remove the rescue temp directory', e, s);
       }
-      if (mounted) setState(() => _busy = false);
+      if (context.mounted) {
+        ref.read(_schemaTooNewProvider.notifier).setBusy(false);
+      }
     }
 
-    if (!mounted) return;
+    if (!context.mounted) return;
     if (error != null) {
       await context.showSheet(
         title: libL10n.fail,
@@ -339,37 +399,38 @@ extension _Actions on _SchemaTooNewPageState {
     if (isDesktop) exit(0);
   }
 
-  Future<void> _onWipe() async {
+  Future<void> _onWipe(BuildContext context, WidgetRef ref) async {
     final l10n = context.l10n;
     final ok = await context.showSheet<bool>(
       title: libL10n.attention,
       child: Text(l10n.schemaTooNewWipeConfirm),
       actions: Btnx.cancelRedOk,
     );
-    if (ok != true) return;
+    if (ok != true || !context.mounted) return;
 
     // Before the call, not after it: `wipe` closes the connection first and
     // deletes second, so a delete that fails leaves the database shut with the
     // export buttons still on screen. Tapping one then reports "the database is
     // not open", which is both true and useless — and it was the user's last
     // chance to get the data out.
-    setState(() {
-      _busy = true;
-      _wipeStarted = true;
-    });
+    ref.read(_schemaTooNewProvider.notifier).startWipe();
     try {
       await DbRescue.wipe();
-      if (mounted) setState(() => _wipedOk = true);
+      if (context.mounted) {
+        ref.read(_schemaTooNewProvider.notifier).markWipedOk();
+      }
     } catch (e, s) {
       Loggers.app.warning('Rescue wipe failed', e, s);
-      if (mounted) {
+      if (context.mounted) {
         await context.showSheet(
           title: libL10n.fail,
           child: Text('$e'),
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (context.mounted) {
+        ref.read(_schemaTooNewProvider.notifier).setBusy(false);
+      }
     }
   }
 }

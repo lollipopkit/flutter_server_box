@@ -74,7 +74,7 @@ class ServerOpenFuncBar extends ConsumerWidget {
             topStrip: topStrip,
             trailing: displayIp == null
                 ? null
-                : _TopPublicIpPill(key: ValueKey(id), ip: displayIp),
+                : _TopPublicIpPill(key: ValueKey(id), id: id, ip: displayIp),
           ),
         ),
       ),
@@ -121,26 +121,35 @@ class ServerOpenFuncBar extends ConsumerWidget {
   }
 }
 
-class _TopPublicIpPill extends StatefulWidget {
-  const _TopPublicIpPill({super.key, required this.ip});
+final _topIpShownProvider = NotifierProvider.autoDispose
+    .family<_TopIpShownNotifier, bool, String>(_TopIpShownNotifier.new);
 
-  final String ip;
+final class _TopIpShownNotifier extends Notifier<bool> {
+  _TopIpShownNotifier(this.id);
+
+  final String id;
 
   @override
-  State<_TopPublicIpPill> createState() => _TopPublicIpPillState();
+  bool build() => false;
+
+  void toggle() => state = !state;
 }
 
-class _TopPublicIpPillState extends State<_TopPublicIpPill> {
-  bool _shown = false;
+class _TopPublicIpPill extends ConsumerWidget {
+  const _TopPublicIpPill({super.key, required this.id, required this.ip});
+
+  final String id;
+  final String ip;
 
   static String _maskIp(String ip) =>
       ip.replaceAll(RegExp(r'[0-9a-zA-Z]'), '•');
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final shown = ref.watch(_topIpShownProvider(id));
     final scheme = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(8);
-    final label = _shown ? widget.ip : _maskIp(widget.ip);
+    final label = shown ? ip : _maskIp(ip);
     return Material(
       color: scheme.onSurface.withValues(alpha: context.isDark ? 0.05 : 0.045),
       shape: RoundedRectangleBorder(
@@ -153,9 +162,9 @@ class _TopPublicIpPillState extends State<_TopPublicIpPill> {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         borderRadius: radius,
-        onTap: () => setState(() => _shown = !_shown),
+        onTap: () => ref.read(_topIpShownProvider(id).notifier).toggle(),
         onLongPress: () {
-          Pfs.copy(widget.ip);
+          Pfs.copy(ip);
           Toast.success(libL10n.success);
         },
         child: Padding(
@@ -164,7 +173,7 @@ class _TopPublicIpPillState extends State<_TopPublicIpPill> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                _shown
+                shown
                     ? Icons.visibility_off_outlined
                     : Icons.visibility_outlined,
                 size: 13.5,

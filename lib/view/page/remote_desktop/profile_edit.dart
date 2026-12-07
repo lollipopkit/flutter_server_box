@@ -1,9 +1,3 @@
-// The form's fields are laid out by extensions rather than in the state class's
-// own body — see the project's rule on splitting a page into widgets, actions
-// and utils — and a switch that changes what the form shows has to call
-// `setState` from one of them.
-// ignore_for_file: invalid_use_of_protected_member
-
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -55,6 +49,66 @@ final class RemoteDesktopProfileEditArgs {
   final ValueChanged<String?>? onTestSessionOpening;
 }
 
+typedef _ProfileFormKey = ({
+  Object id,
+  RemoteDesktopProtocol protocol,
+  bool viewOnly,
+  bool shared,
+  bool savePassword,
+});
+
+final class _ProfileFormState {
+  const _ProfileFormState({
+    required this.protocol,
+    required this.viewOnly,
+    required this.shared,
+    required this.savePassword,
+  });
+
+  final RemoteDesktopProtocol protocol;
+  final bool viewOnly;
+  final bool shared;
+  final bool savePassword;
+
+  _ProfileFormState copyWith({
+    RemoteDesktopProtocol? protocol,
+    bool? viewOnly,
+    bool? shared,
+    bool? savePassword,
+  }) => _ProfileFormState(
+    protocol: protocol ?? this.protocol,
+    viewOnly: viewOnly ?? this.viewOnly,
+    shared: shared ?? this.shared,
+    savePassword: savePassword ?? this.savePassword,
+  );
+}
+
+final class _ProfileFormNotifier extends Notifier<_ProfileFormState> {
+  _ProfileFormNotifier(this._key);
+
+  final _ProfileFormKey _key;
+
+  @override
+  _ProfileFormState build() => _ProfileFormState(
+    protocol: _key.protocol,
+    viewOnly: _key.viewOnly,
+    shared: _key.shared,
+    savePassword: _key.savePassword,
+  );
+
+  void setProtocol(RemoteDesktopProtocol value) =>
+      state = state.copyWith(protocol: value);
+  void setViewOnly(bool value) => state = state.copyWith(viewOnly: value);
+  void setShared(bool value) => state = state.copyWith(shared: value);
+  void setSavePassword(bool value) =>
+      state = state.copyWith(savePassword: value);
+}
+
+final _profileFormProvider = NotifierProvider.autoDispose
+    .family<_ProfileFormNotifier, _ProfileFormState, _ProfileFormKey>(
+      _ProfileFormNotifier.new,
+    );
+
 class _RemoteDesktopProfileEditPageState
     extends ConsumerState<RemoteDesktopProfileEditPage> {
   late final TextEditingController _name;
@@ -63,10 +117,7 @@ class _RemoteDesktopProfileEditPageState
   late final TextEditingController _username;
   late final TextEditingController _domain;
   late final TextEditingController _password;
-  late RemoteDesktopProtocol _protocol;
-  late bool _viewOnly;
-  late bool _shared;
-  late bool _savePassword;
+  late final _ProfileFormKey _formKey;
 
   /// Opened with a saved password, shown only after [AppAuth.confirm].
   late final bool _storedPassword;
@@ -83,18 +134,22 @@ class _RemoteDesktopProfileEditPageState
   void initState() {
     super.initState();
     final existing = widget.args.profile;
-    _protocol = existing?.protocol ?? RemoteDesktopProtocol.rdp;
+    final protocol = existing?.protocol ?? RemoteDesktopProtocol.rdp;
+    _formKey = (
+      id: Object(),
+      protocol: protocol,
+      viewOnly: existing?.viewOnly ?? false,
+      shared: existing?.shared ?? true,
+      savePassword: existing?.password != null,
+    );
     _name = TextEditingController(text: existing?.name ?? '');
     _host = TextEditingController(text: existing?.host ?? '127.0.0.1');
     _port = TextEditingController(
-      text: (existing?.port ?? _protocol.defaultPort).toString(),
+      text: (existing?.port ?? protocol.defaultPort).toString(),
     );
     _username = TextEditingController(text: existing?.username ?? '');
     _domain = TextEditingController(text: existing?.domain ?? '');
     _password = TextEditingController(text: existing?.password ?? '');
-    _viewOnly = existing?.viewOnly ?? false;
-    _shared = existing?.shared ?? true;
-    _savePassword = existing?.password != null;
     _storedPassword = existing?.password?.isNotEmpty ?? false;
   }
 
@@ -137,6 +192,8 @@ class _RemoteDesktopProfileEditPageState
 
 extension _Widgets on _RemoteDesktopProfileEditPageState {
   Widget _buildForm() {
+    final form = ref.watch(_profileFormProvider(_formKey));
+    final notifier = ref.read(_profileFormProvider(_formKey).notifier);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(13, 7, 13, 34),
       child: Center(
@@ -152,9 +209,9 @@ extension _Widgets on _RemoteDesktopProfileEditPageState {
               ),
               GroupTitle(
                 context.l10n.connection,
-                right: _protocol.name.toUpperCase(),
+                right: form.protocol.name.toUpperCase(),
               ),
-              _buildProtocolPicker(),
+              _buildProtocolPicker(form.protocol, notifier),
               Row(
                 children: [
                   Expanded(
@@ -181,7 +238,7 @@ extension _Widgets on _RemoteDesktopProfileEditPageState {
                 child: Text(l10n.remoteDesktopTargetTip, style: UIs.text12Grey),
               ),
               GroupTitle(context.l10n.authShort),
-              if (_protocol == RemoteDesktopProtocol.rdp) ...[
+              if (form.protocol == RemoteDesktopProtocol.rdp) ...[
                 Input(
                   controller: _username,
                   label: libL10n.user,
@@ -196,7 +253,7 @@ extension _Widgets on _RemoteDesktopProfileEditPageState {
               Input(
                 controller: _password,
                 label: l10n.remoteDesktopPassword,
-                hint: _protocol == RemoteDesktopProtocol.vnc
+                hint: form.protocol == RemoteDesktopProtocol.vnc
                     ? l10n.remoteDesktopVncPasswordHint
                     : null,
                 icon: Icons.password,
@@ -208,22 +265,22 @@ extension _Widgets on _RemoteDesktopProfileEditPageState {
                 title: l10n.remoteDesktopSavePassword,
                 subtitle: l10n.remoteDesktopSavePasswordTip,
                 icon: Icons.save_outlined,
-                value: _savePassword,
-                onChanged: (value) => setState(() => _savePassword = value),
+                value: form.savePassword,
+                onChanged: notifier.setSavePassword,
               ),
               GroupTitle(context.l10n.behaviour),
               _buildSwitch(
                 title: l10n.remoteDesktopViewOnly,
                 icon: Icons.visibility_outlined,
-                value: _viewOnly,
-                onChanged: (value) => setState(() => _viewOnly = value),
+                value: form.viewOnly,
+                onChanged: notifier.setViewOnly,
               ),
-              if (_protocol == RemoteDesktopProtocol.vnc)
+              if (form.protocol == RemoteDesktopProtocol.vnc)
                 _buildSwitch(
                   title: l10n.remoteDesktopShareSession,
                   icon: Icons.people_outline,
-                  value: _shared,
-                  onChanged: (value) => setState(() => _shared = value),
+                  value: form.shared,
+                  onChanged: notifier.setShared,
                 ),
             ],
           ),
@@ -246,7 +303,10 @@ extension _Widgets on _RemoteDesktopProfileEditPageState {
     onTap: () => onChanged(!value),
   ).cardx;
 
-  Widget _buildProtocolPicker() {
+  Widget _buildProtocolPicker(
+    RemoteDesktopProtocol protocol,
+    _ProfileFormNotifier notifier,
+  ) {
     return CardX(
       child: Padding(
         padding: const EdgeInsets.all(13),
@@ -267,15 +327,13 @@ extension _Widgets on _RemoteDesktopProfileEditPageState {
                 SegmentedTab(value: RemoteDesktopProtocol.rdp, label: 'RDP'),
                 SegmentedTab(value: RemoteDesktopProtocol.vnc, label: 'VNC'),
               ],
-              selected: _protocol,
+              selected: protocol,
               onSelected: (next) {
-                setState(() {
-                  final oldDefault = _protocol.defaultPort.toString();
-                  _protocol = next;
-                  if (_port.text.isEmpty || _port.text == oldDefault) {
-                    _port.text = next.defaultPort.toString();
-                  }
-                });
+                final oldDefault = protocol.defaultPort.toString();
+                notifier.setProtocol(next);
+                if (_port.text.isEmpty || _port.text == oldDefault) {
+                  _port.text = next.defaultPort.toString();
+                }
               },
             ),
           ],
@@ -410,13 +468,14 @@ extension _Utils on _RemoteDesktopProfileEditPageState {
   /// session about to open will present. Saving excludes it when the save
   /// switch is off, which is the whole point of that switch.
   RemoteDesktopProfile? _draft({bool connecting = false}) {
+    final form = ref.read(_profileFormProvider(_formKey));
     final port = int.tryParse(_port.text.trim());
-    final withPassword = _savePassword || connecting;
+    final withPassword = form.savePassword || connecting;
     final error = validateRemoteDesktopProfileInput(
       name: _name.text,
       host: _host.text,
       port: port,
-      protocol: _protocol,
+      protocol: form.protocol,
       username: _username.text,
       domain: _domain.text,
       password: withPassword ? _password.text : '',
@@ -430,18 +489,18 @@ extension _Utils on _RemoteDesktopProfileEditPageState {
       id: _id,
       serverId: widget.args.serverId,
       name: _name.text.trim(),
-      protocol: _protocol,
+      protocol: form.protocol,
       host: _host.text.trim(),
       port: port!,
-      username: _protocol == RemoteDesktopProtocol.rdp
+      username: form.protocol == RemoteDesktopProtocol.rdp
           ? _emptyToNull(_username.text)
           : null,
-      domain: _protocol == RemoteDesktopProtocol.rdp
+      domain: form.protocol == RemoteDesktopProtocol.rdp
           ? _emptyToNull(_domain.text)
           : null,
-      password: _savePassword ? _emptyToNull(_password.text) : null,
-      viewOnly: _viewOnly,
-      shared: _protocol == RemoteDesktopProtocol.vnc ? _shared : true,
+      password: form.savePassword ? _emptyToNull(_password.text) : null,
+      viewOnly: form.viewOnly,
+      shared: form.protocol == RemoteDesktopProtocol.vnc ? form.shared : true,
       trustedCertSha256: existing?.trustedCertSha256,
     ).clearTrustWhenEndpointChanged(existing);
   }

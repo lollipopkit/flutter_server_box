@@ -1,57 +1,44 @@
-// ignore_for_file: invalid_use_of_protected_member
-
 part of 'view.dart';
 
 extension _Actions on _SshDiscoveryViewState {
   /// Runs [source] with what it was given: its token, or the picked file.
   Future<void> _run(SshDiscovery source) async {
     if (!mounted) return;
-    final st = _states[source.id]!;
+    final st = _ui.stateOf(source.id);
     if (st.phase == _Phase.running) return;
-    setState(() => st.phase = _Phase.running);
+    _notifier.markRunning(source.id);
     try {
       final run = await source.discover(
-        input: source.credential == null ? st.file : st.token.text,
+        input: source.credential == null ? st.file : _tokenCtrl(source.id).text,
       );
       if (!mounted) return;
       final found = {
         for (final h in run.hosts) _SshDiscoveryViewState._keyOf(source, h),
       };
-      setState(() {
-        st
-          ..hosts = run.hosts
-          ..scope = run.scope ?? st.scope
-          ..error = null
-          ..phase = _Phase.done;
-        // A host gone from this source's list cannot stay checked unseen.
-        _selected.removeWhere(
-          (key, _) => key.startsWith('${source.id}/') && !found.contains(key),
-        );
-      });
+      _notifier.markDone(
+        source.id,
+        hosts: run.hosts,
+        scope: run.scope,
+        foundKeys: found,
+      );
     } on SshDiscoveryException catch (e) {
       if (!mounted) return;
-      setState(() {
-        st
-          ..error = e
-          ..phase = _Phase.failed;
-      });
+      _notifier.markFailed(source.id, e);
     } catch (e, s) {
       Loggers.app.warning('Discovery ${source.id}', e, s);
       if (!mounted) return;
-      setState(() {
-        st
-          ..error = SshDiscoveryException(l10n.discoveryFailed, tip: '$e')
-          ..phase = _Phase.failed;
-      });
+      _notifier.markFailed(
+        source.id,
+        SshDiscoveryException(l10n.discoveryFailed, tip: '$e'),
+      );
     }
   }
 
   /// A source asking for a token goes back to its field; one that runs by
   /// itself runs again.
   void _retry(SshDiscovery source) {
-    final st = _states[source.id]!;
     if (source.credential != null) {
-      setState(() => st.phase = _Phase.idle);
+      _notifier.markIdle(source.id);
       return;
     }
     _run(source);
@@ -62,22 +49,17 @@ extension _Actions on _SshDiscoveryViewState {
       type: FileType.any,
       dialogTitle: source.label,
     );
+    if (!mounted) return;
     if (picked?.path case final path?) {
-      _states[source.id]!.file = path;
+      _notifier.setFile(source.id, path);
       await _run(source);
     }
   }
 
   /// Forgets the token and what it found.
   void _disconnect(SshDiscovery source) {
-    final st = _states[source.id]!;
-    setState(() {
-      st
-        ..token.clear()
-        ..hosts = const []
-        ..phase = _Phase.idle;
-      _selected.removeWhere((key, _) => key.startsWith('${source.id}/'));
-    });
+    _tokenCtrl(source.id).clear();
+    _notifier.disconnectSource(source.id);
   }
 
   /// Adds every checked host with the servers it jumps through, and this
@@ -88,17 +70,17 @@ extension _Actions on _SshDiscoveryViewState {
   /// checked at several addresses becomes one server, its other address the
   /// alternate, as the user picks.
   Future<void> _addSelected() async {
-    setState(() => _adding = true);
+    _notifier.setAdding(true);
     final notifier = ref.read(serversProvider.notifier);
     var added = 0;
     try {
-      if (_selfSelected) {
-        _selfSelected = false;
+      if (_ui.selfSelected) {
         final hasLocal = ref
             .read(serversProvider)
             .servers
             .values
             .any((e) => e.local);
+        var selfWasAdded = false;
         if (!hasLocal &&
             await _add(
               notifier,
@@ -108,9 +90,11 @@ extension _Actions on _SshDiscoveryViewState {
                 local: true,
               ),
             )) {
-          _selfAdded = true;
+          selfWasAdded = true;
           added++;
         }
+        if (!mounted) return;
+        _notifier.clearSelfSelection(added: selfWasAdded);
       }
 
       final merged = await _mergeByHostKey();
@@ -133,21 +117,22 @@ extension _Actions on _SshDiscoveryViewState {
           failed.add(spi.id);
         }
       }
+      if (!mounted) return;
+      final addedKeys = <String>[];
       for (final MapEntry(:key, value: h) in merged.hosts.entries) {
         if (failed.contains(plan.ids[h.server.id])) continue;
         // Its other addresses went into it, and are done with it.
-        for (final k in [key, ...?merged.into[key]]) {
-          _selected.remove(k);
-          _added.add(k);
-        }
+        addedKeys.add(key);
+        addedKeys.addAll(merged.into[key] ?? const []);
       }
+      if (addedKeys.isNotEmpty) _notifier.markAdded(addedKeys);
     } finally {
-      if (mounted) setState(() => _adding = false);
+      if (mounted) _notifier.setAdding(false);
       if (added > 0) Toast.success(l10n.discoveryAddedN(added));
     }
   }
 
-  /// [_selected] with each account on one machine once, keyed as it was, and
+  /// Selected hosts with each account on one machine once, keyed as it was, and
   /// what [into] which key went. A host already a server leaves the
   /// selection, marked as one. Null when the user dismissed the choice of
   /// addresses, or the view went away.
@@ -155,7 +140,7 @@ extension _Actions on _SshDiscoveryViewState {
     ({Map<String, DiscoveredSshHost> hosts, Map<String, List<String>> into})?
   >
   _mergeByHostKey() async {
-    final selected = Map.of(_selected);
+    final selected = Map.of(_ui.selected);
     final servers = {
       for (final e in ref.read(serversProvider).servers.values) e.id: e,
     };
@@ -200,17 +185,19 @@ extension _Actions on _SshDiscoveryViewState {
       known,
       servers,
     );
-    for (final key in grouped.known) {
-      selected.remove(key);
-      _selected.remove(key);
-      _known.add(key);
+    if (grouped.known.isNotEmpty) {
+      for (final key in grouped.known) {
+        selected.remove(key);
+      }
+      _notifier.markKnown(grouped.known);
     }
     final into = <String, List<String>>{};
     if (grouped.groups.isEmpty) return (hosts: selected, into: into);
 
     // The first source listed leads by default.
+    final sources = _ui.sources;
     int order(String key) =>
-        _sources.indexWhere((s) => key.startsWith('${s.id}/'));
+        sources.indexWhere((s) => key.startsWith('${s.id}/'));
     for (final group in grouped.groups) {
       group.sort((a, b) => order(a).compareTo(order(b)));
     }
@@ -226,6 +213,7 @@ extension _Actions on _SshDiscoveryViewState {
     ]);
     if (choices == null || !mounted) return null;
 
+    final currentSelected = _ui.selected;
     for (final (g, group) in grouped.groups.indexed) {
       final (:primary, :alternate) = choices[g];
       final main = selected[group[primary]]!;
@@ -238,9 +226,9 @@ extension _Actions on _SshDiscoveryViewState {
         selected.remove(key);
       }
       // The account is whichever entry named it; the group shares one.
-      final named = group.map((k) => selected[k] ?? _selected[k]!).firstWhereOrNull(
-        (h) => h.userKnown,
-      );
+      final named = group
+          .map((k) => selected[k] ?? currentSelected[k]!)
+          .firstWhereOrNull((h) => h.userKnown);
       final user = (named ?? main).server.ssh!.user;
       selected[group[primary]] = main.withServer(
         main.server.copyWith(
@@ -277,7 +265,7 @@ extension _Actions on _SshDiscoveryViewState {
   /// The source a selection key came from, by its label.
   String _labelOf(String key) {
     final id = key.substring(0, key.indexOf('/'));
-    return _sources.firstWhereOrNull((s) => s.id == id)?.label ?? id;
+    return _ui.sources.firstWhereOrNull((s) => s.id == id)?.label ?? id;
   }
 
   Future<bool> _add(ServersNotifier notifier, Spi spi) async {

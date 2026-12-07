@@ -1285,9 +1285,10 @@ extension on _ServerDetailPageState {
     await showRowsSheet<void>(
       context,
       rows: (_) => [
-        StatefulBuilder(
-          builder: (_, setSheetState) {
-            final currentSrv = ref.read(serverProvider(widget.args.spi.id));
+        Consumer(
+          builder: (_, sheetRef, _) {
+            sheetRef.watch(_detailViewProvider(_viewKey));
+            final currentSrv = sheetRef.read(serverProvider(widget.args.spi.id));
             final devices = MetricDevices.of(
               currentSrv,
               kind,
@@ -1310,10 +1311,7 @@ extension on _ServerDetailPageState {
                     trailing: plotted.contains(name)
                         ? Icon(Icons.check, color: scheme.primary)
                         : null,
-                    onTap: () {
-                      _toggleDevice(kind, name, plotted);
-                      setSheetState(() {});
-                    },
+                    onTap: () => _toggleDevice(kind, name, plotted),
                   ),
               ],
             );

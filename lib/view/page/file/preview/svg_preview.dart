@@ -1,11 +1,26 @@
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
+final _svgBackdropProvider = NotifierProvider.autoDispose
+    .family<_SvgBackdropNotifier, bool?, String>(_SvgBackdropNotifier.new);
+
+final class _SvgBackdropNotifier extends Notifier<bool?> {
+  _SvgBackdropNotifier(this.nativePath);
+
+  final String nativePath;
+
+  @override
+  bool? build() => null;
+
+  void setDark(bool dark) => state = dark;
+}
+
 /// Interactive vector SVG preview with zoom/pan and light/dark canvas toggle.
-class SvgPreviewView extends StatefulWidget {
+class SvgPreviewView extends ConsumerWidget {
   const SvgPreviewView({
     super.key,
     required this.nativePath,
@@ -16,15 +31,8 @@ class SvgPreviewView extends StatefulWidget {
   final int fileSize;
 
   @override
-  State<SvgPreviewView> createState() => _SvgPreviewViewState();
-}
-
-class _SvgPreviewViewState extends State<SvgPreviewView> {
-  bool? _darkBackdrop;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = _darkBackdrop ?? context.isDark;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final dark = ref.watch(_svgBackdropProvider(nativePath)) ?? context.isDark;
     final cs = Theme.of(context).colorScheme;
     return Column(
       children: [
@@ -45,7 +53,7 @@ class _SvgPreviewViewState extends State<SvgPreviewView> {
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: SvgPicture.file(
-                        File(widget.nativePath),
+                        File(nativePath),
                         fit: BoxFit.contain,
                         placeholderBuilder: (_) =>
                             const Center(child: SizedLoading.medium),
@@ -73,7 +81,9 @@ class _SvgPreviewViewState extends State<SvgPreviewView> {
                       dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
                       size: 18,
                     ),
-                    onTap: () => setState(() => _darkBackdrop = !dark),
+                    onTap: () => ref
+                        .read(_svgBackdropProvider(nativePath).notifier)
+                        .setDark(!dark),
                   ),
                 ),
               ),
@@ -101,7 +111,7 @@ class _SvgPreviewViewState extends State<SvgPreviewView> {
               ),
               const Spacer(),
               Text(
-                widget.fileSize.bytes2Str,
+                fileSize.bytes2Str,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: cs.onSurfaceVariant,
                 ),

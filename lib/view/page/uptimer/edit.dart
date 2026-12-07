@@ -51,34 +51,243 @@ void _probeRegexWorker((SendPort, String, String) args) {
   reply.send(RegExp(pattern).hasMatch(text));
 }
 
+const _unset = Object();
+
+final class _UptimerEditKey {
+  final _UptimerEditState initial;
+  _UptimerEditKey(this.initial);
+}
+
+final class _UptimerEditState {
+  final UptimerMonitorType type;
+  final String groupName;
+  final bool customInterval;
+  final bool intervalTouched;
+  final UptimerHttpMethod httpMethod;
+  final bool followRedirects;
+  final Map<String, String> headers;
+  final UptimerKeywordMode keywordMode;
+  final UptimerKeywordMode forbiddenKeywordMode;
+  final UptimerUnknownWire unknown;
+  final bool showOnStatusPage;
+  final bool isActive;
+  final bool initialIsActive;
+  final bool initialWasPaused;
+  final bool expandHttpReq;
+  final bool expandHttpRule;
+  final bool saving;
+  final bool loadingConfig;
+  final bool hydratedConfig;
+  final Object? loadError;
+  final bool probing;
+  final ({bool ok, String label})? probeResult;
+  final int validationTick;
+
+  const _UptimerEditState({
+    this.type = UptimerMonitorType.http,
+    this.groupName = '',
+    this.customInterval = false,
+    this.intervalTouched = false,
+    this.httpMethod = UptimerHttpMethod.get,
+    this.followRedirects = true,
+    this.headers = const {},
+    this.keywordMode = UptimerKeywordMode.contains,
+    this.forbiddenKeywordMode = UptimerKeywordMode.contains,
+    this.unknown = const UptimerUnknownWire(),
+    this.showOnStatusPage = false,
+    this.isActive = true,
+    this.initialIsActive = true,
+    this.initialWasPaused = false,
+    this.expandHttpReq = false,
+    this.expandHttpRule = false,
+    this.saving = false,
+    this.loadingConfig = false,
+    this.hydratedConfig = false,
+    this.loadError,
+    this.probing = false,
+    this.probeResult,
+    this.validationTick = 0,
+  });
+
+  _UptimerEditState copyWith({
+    UptimerMonitorType? type,
+    String? groupName,
+    bool? customInterval,
+    bool? intervalTouched,
+    UptimerHttpMethod? httpMethod,
+    bool? followRedirects,
+    Map<String, String>? headers,
+    UptimerKeywordMode? keywordMode,
+    UptimerKeywordMode? forbiddenKeywordMode,
+    UptimerUnknownWire? unknown,
+    bool? showOnStatusPage,
+    bool? isActive,
+    bool? initialIsActive,
+    bool? initialWasPaused,
+    bool? expandHttpReq,
+    bool? expandHttpRule,
+    bool? saving,
+    bool? loadingConfig,
+    bool? hydratedConfig,
+    Object? loadError = _unset,
+    bool? probing,
+    Object? probeResult = _unset,
+    int? validationTick,
+  }) => _UptimerEditState(
+    type: type ?? this.type,
+    groupName: groupName ?? this.groupName,
+    customInterval: customInterval ?? this.customInterval,
+    intervalTouched: intervalTouched ?? this.intervalTouched,
+    httpMethod: httpMethod ?? this.httpMethod,
+    followRedirects: followRedirects ?? this.followRedirects,
+    headers: headers ?? this.headers,
+    keywordMode: keywordMode ?? this.keywordMode,
+    forbiddenKeywordMode: forbiddenKeywordMode ?? this.forbiddenKeywordMode,
+    unknown: unknown ?? this.unknown,
+    showOnStatusPage: showOnStatusPage ?? this.showOnStatusPage,
+    isActive: isActive ?? this.isActive,
+    initialIsActive: initialIsActive ?? this.initialIsActive,
+    initialWasPaused: initialWasPaused ?? this.initialWasPaused,
+    expandHttpReq: expandHttpReq ?? this.expandHttpReq,
+    expandHttpRule: expandHttpRule ?? this.expandHttpRule,
+    saving: saving ?? this.saving,
+    loadingConfig: loadingConfig ?? this.loadingConfig,
+    hydratedConfig: hydratedConfig ?? this.hydratedConfig,
+    loadError: identical(loadError, _unset) ? this.loadError : loadError,
+    probing: probing ?? this.probing,
+    probeResult: identical(probeResult, _unset)
+        ? this.probeResult
+        : probeResult as ({bool ok, String label})?,
+    validationTick: validationTick ?? this.validationTick,
+  );
+}
+
+final _uptimerEditProvider = NotifierProvider.autoDispose
+    .family<_UptimerEditNotifier, _UptimerEditState, _UptimerEditKey>(
+      _UptimerEditNotifier.new,
+    );
+
+final class _UptimerEditNotifier extends Notifier<_UptimerEditState> {
+  _UptimerEditNotifier(this._key);
+  final _UptimerEditKey _key;
+
+  @override
+  _UptimerEditState build() => _key.initial;
+
+  void startLoadingConfig() =>
+      state = state.copyWith(loadingConfig: true, loadError: null);
+
+  void applyLoadedConfig(_UptimerEditState next) => state = next;
+
+  void setLoadError(Object error) =>
+      state = state.copyWith(loadingConfig: false, loadError: error);
+
+  void clearProbe() {
+    if (state.probing || state.probeResult != null) {
+      state = state.copyWith(probing: false, probeResult: null);
+    }
+  }
+
+  void startProbe() => state = state.copyWith(probing: true, probeResult: null);
+
+  void setProbeResult(({bool ok, String label}) result) =>
+      state = state.copyWith(probeResult: result);
+
+  void finishProbe() => state = state.copyWith(probing: false);
+
+  void timeoutProbe(String label) => state = state.copyWith(
+    probing: false,
+    probeResult: (ok: false, label: label),
+  );
+
+  void applyQuotaMinInterval(bool customInterval) =>
+      state = state.copyWith(customInterval: customInterval);
+
+  void setGroupName(String groupName) =>
+      state = state.copyWith(groupName: groupName);
+
+  void setType(UptimerMonitorType type) =>
+      state = state.copyWith(type: type, probing: false, probeResult: null);
+
+  void selectPresetInterval() =>
+      state = state.copyWith(customInterval: false, intervalTouched: true);
+
+  void selectCustomInterval() =>
+      state = state.copyWith(customInterval: true, intervalTouched: true);
+
+  void notifyFieldsChanged() =>
+      state = state.copyWith(validationTick: state.validationTick + 1);
+
+  void setShowOnStatusPage(bool v) =>
+      state = state.copyWith(showOnStatusPage: v);
+
+  void toggleShowOnStatusPage() =>
+      state = state.copyWith(showOnStatusPage: !state.showOnStatusPage);
+
+  void setActive(bool v) => state = state.copyWith(isActive: v);
+
+  void toggleActive() => state = state.copyWith(isActive: !state.isActive);
+
+  void setExpandHttpReq(bool v) => state = state.copyWith(expandHttpReq: v);
+
+  void setExpandHttpRule(bool v) => state = state.copyWith(expandHttpRule: v);
+
+  void setHttpMethod(UptimerHttpMethod m) => state = state.copyWith(
+    httpMethod: m,
+    unknown: state.unknown.withoutHttpMethod(),
+    probing: false,
+    probeResult: null,
+  );
+
+  void setFollowRedirects(bool v) => state = state.copyWith(
+    followRedirects: v,
+    probing: false,
+    probeResult: null,
+  );
+
+  void toggleFollowRedirects() => state = state.copyWith(
+    followRedirects: !state.followRedirects,
+    probing: false,
+    probeResult: null,
+  );
+
+  void setHeaders(Map<String, String> headers) => state = state.copyWith(
+    headers: headers,
+    probing: false,
+    probeResult: null,
+  );
+
+  void setKeywordMode(UptimerKeywordMode mode) => state = state.copyWith(
+    keywordMode: mode,
+    unknown: state.unknown.withoutKeywordMode(),
+    probing: false,
+    probeResult: null,
+  );
+
+  void setForbiddenKeywordMode(UptimerKeywordMode mode) =>
+      state = state.copyWith(
+        forbiddenKeywordMode: mode,
+        unknown: state.unknown.withoutForbiddenKeywordMode(),
+        probing: false,
+        probeResult: null,
+      );
+
+  void setSaving(bool saving) => state = state.copyWith(saving: saving);
+
+  void reconcileActiveBaseline(UptimerMonitorConfig persisted) =>
+      state = state.copyWith(
+        initialIsActive: persisted.isActive,
+        initialWasPaused: persisted.status == UptimerMonitorStatus.paused,
+      );
+}
+
 final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
   final _ctrls = UptimerEditControllers();
   late final Listenable _summaryListenable;
   late final List<TextEditingController> _probeInputs;
+  late final _UptimerEditKey _stateKey;
 
-  UptimerMonitorType _type = UptimerMonitorType.http;
-  String _groupName = '';
-  bool _customInterval = false;
-  bool _intervalTouched = false;
-  UptimerHttpMethod _httpMethod = UptimerHttpMethod.get;
-  bool _followRedirects = true;
-  Map<String, String> _headers = {};
-  UptimerKeywordMode _keywordMode = UptimerKeywordMode.contains;
-  UptimerKeywordMode _forbiddenKeywordMode = UptimerKeywordMode.contains;
-  UptimerUnknownWire _unknown = const UptimerUnknownWire();
-  bool _showOnStatusPage = false;
-  bool _isActive = true;
-  bool _initialIsActive = true;
-  bool _initialWasPaused = false;
-  bool _expandHttpReq = false;
-  bool _expandHttpRule = false;
-  bool _saving = false;
-  bool _loadingConfig = false;
-  bool _hydratedConfig = false;
   bool _applyingConfig = false;
-  Object? _loadError;
-  bool _probing = false;
-  ({bool ok, String label})? _probeResult;
   int _probeGen = 0;
   Timer? _probeDeadline;
   Dio? _probeDio;
@@ -89,8 +298,12 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
 
   int? get _editingId => widget.args?.config?.id ?? widget.args?.card?.id;
   bool get _isEditing => _editingId != null;
-  bool get _canSubmit =>
-      !_saving && !_loadingConfig && (!_isEditing || _hydratedConfig);
+  _UptimerEditState get _editState => ref.read(_uptimerEditProvider(_stateKey));
+  _UptimerEditNotifier get _notifier =>
+      ref.read(_uptimerEditProvider(_stateKey).notifier);
+
+  bool _canSubmit(_UptimerEditState s) =>
+      !s.saving && !s.loadingConfig && (!_isEditing || s.hydratedConfig);
 
   @override
   void initState() {
@@ -120,25 +333,37 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
     final card = widget.args?.card;
     final cfg =
         widget.args?.config ?? (card != null ? state.configs[card.id] : null);
+    final _UptimerEditState initial;
     if (cfg != null) {
-      _applyConfig(cfg, minInterval: minInterval);
-      _hydratedConfig = true;
+      initial = _buildConfigState(
+        const _UptimerEditState(),
+        cfg,
+        minInterval: minInterval,
+      );
     } else if (card != null) {
       _ctrls.name.text = card.name;
-      _type = card.type;
       _ctrls.displayUrl.text = card.displayUrl ?? '';
-      _groupName = card.groupName ?? '';
-      _showOnStatusPage = card.isPublic;
-      _isActive = card.status != UptimerMonitorStatus.paused;
-      _initialIsActive = _isActive;
-      _initialWasPaused = card.status == UptimerMonitorStatus.paused;
+      final active = card.status != UptimerMonitorStatus.paused;
       // Start in loading state synchronously so frame 0 never flashes an
       // unhydrated form before `_loadInitial` runs.
-      _loadingConfig = true;
+      initial = _UptimerEditState(
+        type: card.type,
+        groupName: card.groupName ?? '',
+        showOnStatusPage: card.isPublic,
+        isActive: active,
+        initialIsActive: active,
+        initialWasPaused: card.status == UptimerMonitorStatus.paused,
+        loadingConfig: true,
+      );
     } else if (minInterval > 60) {
       _ctrls.interval.text = '$minInterval';
-      _customInterval = !kUptimerIntervalPresets.contains(minInterval);
+      initial = _UptimerEditState(
+        customInterval: !kUptimerIntervalPresets.contains(minInterval),
+      );
+    } else {
+      initial = const _UptimerEditState();
     }
+    _stateKey = _UptimerEditKey(initial);
     for (final ctrl in _probeInputs) {
       ctrl.addListener(_onProbeInputChanged);
     }
@@ -148,12 +373,10 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
   Future<void> _loadInitial() async {
     if (!mounted) return;
     final notifier = ref.read(uptimerProvider.notifier);
-    if (_editingId case final id? when !_hydratedConfig) {
-      if (!_loadingConfig || _loadError != null) {
-        setState(() {
-          _loadingConfig = true;
-          _loadError = null;
-        });
+    final s = _editState;
+    if (_editingId case final id? when !s.hydratedConfig) {
+      if (!s.loadingConfig || s.loadError != null) {
+        _notifier.startLoadingConfig();
       }
       try {
         final cfg = await notifier.ensureConfig(id, rethrowOnError: true);
@@ -161,63 +384,68 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
         if (cfg != null) {
           final minInterval =
               ref.read(uptimerProvider).quota?.minIntervalSec ?? 60;
-          _applyConfig(cfg, minInterval: minInterval);
-          setState(() {
-            _hydratedConfig = true;
-            _loadingConfig = false;
-            _loadError = null;
-          });
+          final next = _buildConfigState(_editState, cfg, minInterval: minInterval);
+          _notifier.applyLoadedConfig(next);
         } else {
-          setState(() {
-            _loadingConfig = false;
-            _loadError = StateError('Monitor #$id not found');
-          });
+          _notifier.setLoadError(StateError('Monitor #$id not found'));
         }
       } catch (e) {
         if (!mounted) return;
-        setState(() {
-          _loadingConfig = false;
-          _loadError = e;
-        });
+        _notifier.setLoadError(e);
       }
     } else {
       unawaited(notifier.loadConfigs());
     }
   }
 
-  void _applyConfig(UptimerMonitorConfig cfg, {required int minInterval}) {
+  _UptimerEditState _buildConfigState(
+    _UptimerEditState base,
+    UptimerMonitorConfig cfg, {
+    required int minInterval,
+  }) {
     _applyingConfig = true;
     try {
       _ctrls.applyConfig(cfg);
-      _type = cfg.type;
-      _groupName = cfg.groupName ?? '';
-      _customInterval =
-          cfg.intervalSec < minInterval ||
-          !kUptimerIntervalPresets.contains(cfg.intervalSec);
-      _httpMethod = UptimerHttpMethod.fromWire(cfg.httpMethod);
-      _unknown = UptimerUnknownWire.of(cfg);
-      _followRedirects = cfg.followRedirects;
-      _headers = cfg.httpHeaders == null
-          ? {}
+      final httpMethod = UptimerHttpMethod.fromWire(cfg.httpMethod);
+      final unknown = UptimerUnknownWire.of(cfg);
+      final headers = cfg.httpHeaders == null
+          ? const <String, String>{}
           : sanitizeUptimerHeaders(cfg.httpHeaders!);
-      _keywordMode = UptimerKeywordMode.fromWire(cfg.responseKeywordMode);
-      _forbiddenKeywordMode = UptimerKeywordMode.fromWire(
-        cfg.responseForbiddenKeywordMode,
+      final initialIsActive = cfg.isActive;
+      final initialWasPaused = cfg.status == UptimerMonitorStatus.paused;
+      return base.copyWith(
+        type: cfg.type,
+        groupName: cfg.groupName ?? '',
+        customInterval:
+            cfg.intervalSec < minInterval ||
+            !kUptimerIntervalPresets.contains(cfg.intervalSec),
+        httpMethod: httpMethod,
+        unknown: unknown,
+        followRedirects: cfg.followRedirects,
+        headers: headers,
+        keywordMode: UptimerKeywordMode.fromWire(cfg.responseKeywordMode),
+        forbiddenKeywordMode: UptimerKeywordMode.fromWire(
+          cfg.responseForbiddenKeywordMode,
+        ),
+        showOnStatusPage: cfg.showOnStatusPage,
+        initialIsActive: initialIsActive,
+        initialWasPaused: initialWasPaused,
+        isActive: initialIsActive && !initialWasPaused,
+        expandHttpReq:
+            httpMethod != UptimerHttpMethod.get ||
+            unknown.httpMethod != null ||
+            !cfg.followRedirects ||
+            headers.isNotEmpty ||
+            (cfg.httpBody != null && cfg.httpBody!.isNotEmpty),
+        expandHttpRule:
+            cfg.expectedStatus != null ||
+            cfg.forbiddenStatus != null ||
+            cfg.responseKeyword != null ||
+            cfg.responseForbiddenKeyword != null,
+        hydratedConfig: true,
+        loadingConfig: false,
+        loadError: null,
       );
-      _showOnStatusPage = cfg.showOnStatusPage;
-      _reconcileActiveBaseline(cfg);
-      _isActive = _initialIsActive && !_initialWasPaused;
-      _expandHttpReq =
-          _httpMethod != UptimerHttpMethod.get ||
-          _unknown.httpMethod != null ||
-          !cfg.followRedirects ||
-          _headers.isNotEmpty ||
-          (cfg.httpBody != null && cfg.httpBody!.isNotEmpty);
-      _expandHttpRule =
-          cfg.expectedStatus != null ||
-          cfg.forbiddenStatus != null ||
-          cfg.responseKeyword != null ||
-          cfg.responseForbiddenKeyword != null;
     } finally {
       _applyingConfig = false;
     }
@@ -225,7 +453,8 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
 
   void _onProbeInputChanged() {
     if (_applyingConfig) return;
-    if (_probing || _probeResult != null) {
+    final s = _editState;
+    if (s.probing || s.probeResult != null) {
       _cancelProbe();
     }
   }
@@ -252,17 +481,9 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
   void _cancelProbe({bool updateState = true}) {
     _probeGen++;
     _abortActiveProbeResources();
-    if (updateState && mounted && (_probing || _probeResult != null)) {
-      setState(() {
-        _probing = false;
-        _probeResult = null;
-      });
+    if (updateState && mounted) {
+      _notifier.clearProbe();
     }
-  }
-
-  void _reconcileActiveBaseline(UptimerMonitorConfig persisted) {
-    _initialIsActive = persisted.isActive;
-    _initialWasPaused = persisted.status == UptimerMonitorStatus.paused;
   }
 
   @override
@@ -277,28 +498,30 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
 
   @override
   Widget build(BuildContext context) {
+    final s = ref.watch(_uptimerEditProvider(_stateKey));
     ref.listen<int?>(uptimerProvider.select((s) => s.quota?.minIntervalSec), (
       _,
       nextMin,
     ) {
-      if (nextMin == null || _isEditing || _intervalTouched) return;
+      if (nextMin == null || _isEditing || _editState.intervalTouched) return;
       final current = int.tryParse(_ctrls.interval.text.trim()) ?? 0;
       if (current < nextMin) {
-        setState(() {
-          _ctrls.interval.text = '$nextMin';
-          _customInterval = !kUptimerIntervalPresets.contains(nextMin);
-        });
+        _ctrls.interval.text = '$nextMin';
+        _notifier.applyQuotaMinInterval(
+          !kUptimerIntervalPresets.contains(nextMin),
+        );
       }
     });
     ref.listen(tagRegistryProvider(TagScope.server), (prev, next) {
-      if (_groupName.isEmpty) return;
+      final groupName = _editState.groupName;
+      if (groupName.isEmpty) return;
       final nextGroup = resolveSingleTagOnRegistryChange(
-        _groupName,
+        groupName,
         prev,
         next,
       );
-      if (nextGroup != _groupName) {
-        setState(() => _groupName = nextGroup);
+      if (nextGroup != groupName) {
+        _notifier.setGroupName(nextGroup);
       }
     });
     final quota = ref.watch(uptimerProvider.select((s) => s.quota));
@@ -315,38 +538,42 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
           if (_isEditing)
             IconButton(
               tooltip: libL10n.delete,
-              onPressed: (_saving || _loadingConfig) ? null : _onDelete,
+              onPressed: (s.saving || s.loadingConfig) ? null : _onDelete,
               icon: const Icon(Icons.delete),
             ),
-          _buildSaveBtn(minInterval),
+          _buildSaveBtn(s, minInterval),
         ],
       ),
       body: GestureDetector(
         onTap: () => FocusScope.of(context).unfocus(),
-        child: _buildBody(context, minInterval),
+        child: _buildBody(context, s, minInterval),
       ),
     );
   }
 
   /// Mirrors `ServerEditPage._buildSaveBtn`: a compact filled button in the
   /// AppBar instead of a FAB floating over the last row of the form.
-  Widget _buildSaveBtn(int minInterval) {
+  Widget _buildSaveBtn(_UptimerEditState s, int minInterval) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 7),
       child: FilledButton(
-        onPressed: _canSubmit ? () => _onSave(minInterval) : null,
+        onPressed: _canSubmit(s) ? () => _onSave(minInterval) : null,
         style: FilledButton.styleFrom(
           padding: const EdgeInsets.symmetric(horizontal: 17),
           visualDensity: VisualDensity.compact,
         ),
-        child: _saving ? kUptimerCircularLoading : Text(libL10n.save),
+        child: s.saving ? kUptimerCircularLoading : Text(libL10n.save),
       ),
     );
   }
 
-  Widget _buildBody(BuildContext context, int minInterval) {
-    if (_loadingConfig ||
-        (_isEditing && !_hydratedConfig && _loadError == null)) {
+  Widget _buildBody(
+    BuildContext context,
+    _UptimerEditState s,
+    int minInterval,
+  ) {
+    if (s.loadingConfig ||
+        (_isEditing && !s.hydratedConfig && s.loadError == null)) {
       return const Center(
         child: SizedLoading(
           28,
@@ -355,9 +582,9 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
         ),
       );
     }
-    if (_isEditing && !_hydratedConfig && _loadError != null) {
+    if (_isEditing && !s.hydratedConfig && s.loadError != null) {
       return UptimerEditLoadError(
-        error: _loadError!,
+        error: s.loadError!,
         onRetry: () => unawaited(_loadInitial()),
       );
     }
@@ -379,7 +606,7 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
           leading: const Icon(Icons.folder_outlined),
           title: Text(l10n.uptimerGroup),
           subtitle: Text(
-            _groupName.isEmpty ? libL10n.none : _groupName,
+            s.groupName.isEmpty ? libL10n.none : s.groupName,
             style: UIs.textGrey,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -389,124 +616,86 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
         ).cardx,
         UptimerTargetSection(
           isEditing: _isEditing,
-          saving: _saving,
-          type: _type,
+          saving: s.saving,
+          type: s.type,
           targetCtrl: _ctrls.target,
           onTypeChanged: (t) {
             _cancelProbe(updateState: false);
-            setState(() {
-              _type = t;
-              _probing = false;
-              _probeResult = null;
-            });
+            _notifier.setType(t);
           },
           onRotatePushUrl: _onRotatePushUrl,
         ),
         UptimerScheduleSection(
-          type: _type,
+          type: s.type,
           minInterval: minInterval,
-          customInterval: _customInterval,
+          customInterval: s.customInterval,
           intervalCtrl: _ctrls.interval,
           graceCtrl: _ctrls.grace,
           timeoutCtrl: _ctrls.timeout,
-          onPresetSelected: (preset) => setState(() {
-            _customInterval = false;
-            _intervalTouched = true;
+          onPresetSelected: (preset) {
             _ctrls.interval.text = '$preset';
-          }),
-          onCustomSelected: () => setState(() {
-            _customInterval = true;
-            _intervalTouched = true;
-          }),
-          onCustomIntervalChanged: () => setState(() {
-            // Keep custom input open while typing prefixes of presets
-            // (e.g. typing "3000" passes through "300").
-            _customInterval = true;
-            _intervalTouched = true;
-          }),
-          onFieldChanged: () => setState(() {}),
+            _notifier.selectPresetInterval();
+          },
+          onCustomSelected: _notifier.selectCustomInterval,
+          onCustomIntervalChanged: _notifier.selectCustomInterval,
+          onFieldChanged: _notifier.notifyFieldsChanged,
         ),
         UptimerBehaviourSection(
           isEditing: _isEditing,
-          saving: _saving,
-          showOnStatusPage: _showOnStatusPage,
-          onShowOnStatusPageChanged: (v) =>
-              setState(() => _showOnStatusPage = v),
-          onToggleShowOnStatusPage: () =>
-              setState(() => _showOnStatusPage = !_showOnStatusPage),
-          isActive: _isActive,
-          onActiveChanged: (v) => setState(() => _isActive = v),
-          onToggleActive: () => setState(() => _isActive = !_isActive),
+          saving: s.saving,
+          showOnStatusPage: s.showOnStatusPage,
+          onShowOnStatusPageChanged: _notifier.setShowOnStatusPage,
+          onToggleShowOnStatusPage: _notifier.toggleShowOnStatusPage,
+          isActive: s.isActive,
+          onActiveChanged: _notifier.setActive,
+          onToggleActive: _notifier.toggleActive,
           displayUrlCtrl: _ctrls.displayUrl,
         ),
-        if (_type == UptimerMonitorType.http)
+        if (s.type == UptimerMonitorType.http)
           UptimerHttpOptionalSection(
-            hydratedConfig: _hydratedConfig,
-            expandHttpReq: _expandHttpReq,
-            expandHttpRule: _expandHttpRule,
-            onExpandHttpReqChanged: (v) => _expandHttpReq = v,
-            onExpandHttpRuleChanged: (v) => _expandHttpRule = v,
-            httpMethod: _httpMethod,
+            hydratedConfig: s.hydratedConfig,
+            expandHttpReq: s.expandHttpReq,
+            expandHttpRule: s.expandHttpRule,
+            onExpandHttpReqChanged: _notifier.setExpandHttpReq,
+            onExpandHttpRuleChanged: _notifier.setExpandHttpRule,
+            httpMethod: s.httpMethod,
             onHttpMethodChanged: (m) {
               _cancelProbe(updateState: false);
-              setState(() {
-                _httpMethod = m;
-                _unknown = _unknown.withoutHttpMethod();
-                _probing = false;
-                _probeResult = null;
-              });
+              _notifier.setHttpMethod(m);
             },
-            followRedirects: _followRedirects,
+            followRedirects: s.followRedirects,
             onFollowRedirectsChanged: (v) {
               _cancelProbe(updateState: false);
-              setState(() {
-                _followRedirects = v;
-                _probing = false;
-                _probeResult = null;
-              });
+              _notifier.setFollowRedirects(v);
             },
             onToggleFollowRedirects: () {
               _cancelProbe(updateState: false);
-              setState(() {
-                _followRedirects = !_followRedirects;
-                _probing = false;
-                _probeResult = null;
-              });
+              _notifier.toggleFollowRedirects();
             },
-            headers: _headers,
+            headers: s.headers,
             onEditHeaders: () => unawaited(_editHeaders()),
             bodyCtrl: _ctrls.body,
             expectedStatusCtrl: _ctrls.expectedStatus,
             forbiddenStatusCtrl: _ctrls.forbiddenStatus,
             keywordCtrl: _ctrls.keyword,
-            keywordMode: _keywordMode,
+            keywordMode: s.keywordMode,
             onKeywordModeChanged: (v) {
               _cancelProbe(updateState: false);
-              setState(() {
-                _keywordMode = v;
-                _unknown = _unknown.withoutKeywordMode();
-                _probing = false;
-                _probeResult = null;
-              });
+              _notifier.setKeywordMode(v);
             },
             forbiddenKeywordCtrl: _ctrls.forbiddenKeyword,
-            forbiddenKeywordMode: _forbiddenKeywordMode,
+            forbiddenKeywordMode: s.forbiddenKeywordMode,
             onForbiddenKeywordModeChanged: (v) {
               _cancelProbe(updateState: false);
-              setState(() {
-                _forbiddenKeywordMode = v;
-                _unknown = _unknown.withoutForbiddenKeywordMode();
-                _probing = false;
-                _probeResult = null;
-              });
+              _notifier.setForbiddenKeywordMode(v);
             },
-            onValidationChanged: () => setState(() {}),
-            unknown: _unknown,
+            onValidationChanged: _notifier.notifyFieldsChanged,
+            unknown: s.unknown,
           ),
       ],
     );
 
-    final summaryAside = _buildSummaryCard(context);
+    final summaryAside = _buildSummaryCard(context, s);
 
     return LayoutBuilder(
       builder: (context, cons) {
@@ -549,7 +738,7 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
     );
   }
 
-  Widget _buildSummaryCard(BuildContext context) {
+  Widget _buildSummaryCard(BuildContext context, _UptimerEditState s) {
     final scheme = Theme.of(context).colorScheme;
     return ListenableBuilder(
       listenable: _summaryListenable,
@@ -562,23 +751,23 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
         final forbidden = _ctrls.forbiddenStatus.text.trim();
         final keyword = _ctrls.keyword.text.trim();
         final forbiddenKeyword = _ctrls.forbiddenKeyword.text.trim();
-        final method = _unknown.httpMethod ?? _httpMethod.wire;
-        final keywordModeLabel = _unknown.keywordMode ?? _keywordMode.wire;
+        final method = s.unknown.httpMethod ?? s.httpMethod.wire;
+        final keywordModeLabel = s.unknown.keywordMode ?? s.keywordMode.wire;
         final forbiddenKeywordModeLabel =
-            _unknown.forbiddenKeywordMode ?? _forbiddenKeywordMode.wire;
+            s.unknown.forbiddenKeywordMode ?? s.forbiddenKeywordMode.wire;
 
-        final stateLabel = _isActive
+        final stateLabel = s.isActive
             ? l10n.uptimerActive
             : l10n.uptimerStatusPaused;
         final specLines = <String>[
-          switch (_type) {
+          switch (s.type) {
             UptimerMonitorType.http =>
               '$method ${target.isEmpty ? 'https://…' : target}',
             UptimerMonitorType.tcp =>
               'TCP ${target.isEmpty ? 'host:port' : target}',
             UptimerMonitorType.heartbeat => 'PUSH heartbeat',
           },
-          if (_type == UptimerMonitorType.http) ...[
+          if (s.type == UptimerMonitorType.http) ...[
             '${l10n.uptimerExpectedStatus}: ${expected.isEmpty ? '200-299' : expected}',
             if (forbidden.isNotEmpty)
               '${l10n.uptimerForbiddenStatus}: $forbidden',
@@ -586,7 +775,7 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
             if (forbiddenKeyword.isNotEmpty)
               '${l10n.uptimerForbiddenKeyword} ($forbiddenKeywordModeLabel): "$forbiddenKeyword"',
           ],
-          if (_type == UptimerMonitorType.heartbeat)
+          if (s.type == UptimerMonitorType.heartbeat)
             '${l10n.uptimerInterval}: ${intervalSec != null && intervalSec > 0 ? formatDurationSec(intervalSec) : '—'}'
                 ' · ${l10n.uptimerGracePeriod}: ${graceSec != null && graceSec >= 0 ? formatDurationSec(graceSec) : '—'}'
                 ' · $stateLabel'
@@ -597,8 +786,8 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
         ];
 
         final canProbe =
-            !_probing &&
-            _type != UptimerMonitorType.heartbeat &&
+            !s.probing &&
+            s.type != UptimerMonitorType.heartbeat &&
             target.isNotEmpty;
 
         return CardX(
@@ -611,13 +800,13 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
                 Row(
                   children: [
                     Icon(
-                      uptimerTypeIcon(_type),
+                      uptimerTypeIcon(s.type),
                       size: 16,
                       color: scheme.primary,
                     ),
                     const SizedBox(width: 6),
                     Text(
-                      _type.shortLabel,
+                      s.type.shortLabel,
                       style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -629,7 +818,7 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
                       height: 8,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: _isActive
+                        color: s.isActive
                             ? StatePalette.running
                             : scheme.outlineVariant,
                       ),
@@ -657,13 +846,13 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
                     ),
                   ),
                 ),
-                if (_showOnStatusPage || _groupName.isNotEmpty) ...[
+                if (s.showOnStatusPage || s.groupName.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Wrap(
                     spacing: 6,
                     runSpacing: 6,
                     children: [
-                      if (_groupName.isNotEmpty)
+                      if (s.groupName.isNotEmpty)
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
@@ -674,7 +863,7 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
                             color: scheme.primaryContainer,
                           ),
                           child: Text(
-                            _groupName,
+                            s.groupName,
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w500,
@@ -682,7 +871,7 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
                             ),
                           ),
                         ),
-                      if (_showOnStatusPage)
+                      if (s.showOnStatusPage)
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
@@ -703,11 +892,11 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
                     ],
                   ),
                 ],
-                if (_type != UptimerMonitorType.heartbeat) ...[
+                if (s.type != UptimerMonitorType.heartbeat) ...[
                   const SizedBox(height: 12),
                   FilledButton.tonalIcon(
                     onPressed: canProbe ? _runProbe : null,
-                    icon: _probing
+                    icon: s.probing
                         ? const SizedBox.square(
                             dimension: 14,
                             child: CircularProgressIndicator(strokeWidth: 2),
@@ -715,7 +904,7 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
                         : const Icon(Icons.bolt, size: 17),
                     label: Text(l10n.uptimerTest),
                   ),
-                  if (_probeResult case final res?) ...[
+                  if (s.probeResult case final res?) ...[
                     const SizedBox(height: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -754,8 +943,9 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
   }
 
   Future<void> _runProbe() async {
+    final s = _editState;
     final target = _ctrls.target.text.trim();
-    if (target.isEmpty || _probing) return;
+    if (target.isEmpty || s.probing) return;
 
     _cancelProbe(updateState: false);
     final gen = _probeGen;
@@ -769,35 +959,26 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
     final deadlineAt = DateTime.now().add(timeout);
     var timedOut = false;
 
-    setState(() {
-      _probing = true;
-      _probeResult = null;
-    });
+    _notifier.startProbe();
 
     _probeDeadline = Timer(timeout, () {
       if (gen != _probeGen) return;
       timedOut = true;
       _abortActiveProbeResources();
       if (mounted) {
-        setState(() {
-          _probing = false;
-          _probeResult = (
-            ok: false,
-            label: 'Timeout (${formatLatencyMs(timeoutMs)})',
-          );
-        });
+        _notifier.timeoutProbe('Timeout (${formatLatencyMs(timeoutMs)})');
       }
     });
 
     final sw = Stopwatch()..start();
     try {
-      if (_type == UptimerMonitorType.http) {
+      if (s.type == UptimerMonitorType.http) {
         final uri = Uri.tryParse(target);
         if (uri == null ||
             (uri.scheme != 'http' && uri.scheme != 'https') ||
             uri.host.isEmpty) {
           if (mounted && gen == _probeGen && !timedOut) {
-            setState(() => _probeResult = (ok: false, label: libL10n.invalid));
+            _notifier.setProbeResult((ok: false, label: libL10n.invalid));
           }
           return;
         }
@@ -809,10 +990,10 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
         final hasKeyword = rawKeyword.trim().isNotEmpty;
         final hasForbiddenKeyword = rawForbiddenKeyword.trim().isNotEmpty;
         final keywordIsRegex =
-            hasKeyword && _keywordMode == UptimerKeywordMode.regex;
+            hasKeyword && s.keywordMode == UptimerKeywordMode.regex;
         final forbiddenKeywordIsRegex =
             hasForbiddenKeyword &&
-            _forbiddenKeywordMode == UptimerKeywordMode.regex;
+            s.forbiddenKeywordMode == UptimerKeywordMode.regex;
         try {
           expectedRules = UptimerStatusRule.parseInput(
             _ctrls.expectedStatus.text,
@@ -824,12 +1005,13 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
           if (forbiddenKeywordIsRegex) RegExp(rawForbiddenKeyword);
         } on FormatException catch (e) {
           if (mounted && gen == _probeGen && !timedOut) {
-            setState(() => _probeResult = (ok: false, label: e.message));
+            _notifier.setProbeResult((ok: false, label: e.message));
           }
           return;
         }
 
         final res = await _runHttpProbe(
+          s: s,
           gen: gen,
           uri: uri,
           cancel: cancel,
@@ -846,12 +1028,12 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
           sw: sw,
         );
         if (mounted && gen == _probeGen && !timedOut) {
-          setState(() => _probeResult = res);
+          _notifier.setProbeResult(res);
         }
-      } else if (_type == UptimerMonitorType.tcp) {
+      } else if (s.type == UptimerMonitorType.tcp) {
         if (!isValidUptimerTcpTarget(target)) {
           if (mounted && gen == _probeGen && !timedOut) {
-            setState(() => _probeResult = (ok: false, label: libL10n.invalid));
+            _notifier.setProbeResult((ok: false, label: libL10n.invalid));
           }
           return;
         }
@@ -877,32 +1059,29 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
         sw.stop();
         socket.destroy();
         if (mounted && gen == _probeGen && !timedOut) {
-          setState(() {
-            _probeResult = (
-              ok: true,
-              label: 'TCP OK · ${formatLatencyMs(sw.elapsedMilliseconds)}',
-            );
-          });
+          _notifier.setProbeResult((
+            ok: true,
+            label: 'TCP OK · ${formatLatencyMs(sw.elapsedMilliseconds)}',
+          ));
         }
       }
     } catch (e) {
       if (mounted && gen == _probeGen && !timedOut && !cancel.isCancelled) {
-        setState(
-          () => _probeResult = (
-            ok: false,
-            label: _probeErrorMessage(e, timeoutMs),
-          ),
-        );
+        _notifier.setProbeResult((
+          ok: false,
+          label: _probeErrorMessage(e, timeoutMs),
+        ));
       }
     } finally {
       if (gen == _probeGen) {
         _abortActiveProbeResources();
-        if (mounted && !timedOut) setState(() => _probing = false);
+        if (mounted && !timedOut) _notifier.finishProbe();
       }
     }
   }
 
   Future<({bool ok, String label})> _runHttpProbe({
+    required _UptimerEditState s,
     required int gen,
     required Uri uri,
     required CancelToken cancel,
@@ -940,12 +1119,12 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
     _probeDio = dio;
     try {
       var currentUri = uri;
-      var currentMethod = _unknown.httpMethod ?? _httpMethod.wire;
+      var currentMethod = s.unknown.httpMethod ?? s.httpMethod.wire;
       final currentHeaders = Map<String, String>.from(
-        sanitizeUptimerHeaders(_headers),
+        sanitizeUptimerHeaders(s.headers),
       );
       Object? currentData =
-          (_httpMethod.hasBody || _unknown.httpMethod != null) &&
+          (s.httpMethod.hasBody || s.unknown.httpMethod != null) &&
               _ctrls.body.text.isNotEmpty
           ? _ctrls.body.text
           : null;
@@ -971,7 +1150,7 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
         final code = resp.statusCode ?? 0;
         final location = resp.headers.value(HttpHeaders.locationHeader);
         final isRedirect =
-            _followRedirects &&
+            s.followRedirects &&
             location != null &&
             location.isNotEmpty &&
             (code == 301 ||
@@ -1194,26 +1373,22 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
       context,
       scope: TagScope.server,
       title: l10n.uptimerGroup,
-      current: _groupName,
+      current: _editState.groupName,
       allowClear: true,
     );
     if (result != null && mounted) {
-      setState(() => _groupName = result);
+      _notifier.setGroupName(result);
     }
   }
 
   Future<void> _editHeaders() async {
     final res = await KvEditor.route.go(
       context,
-      KvEditorArgs(data: Map<String, String>.from(_headers)),
+      KvEditorArgs(data: Map<String, String>.from(_editState.headers)),
     );
     if (res == null || !mounted) return;
     _cancelProbe(updateState: false);
-    setState(() {
-      _headers = sanitizeUptimerHeaders(res);
-      _probing = false;
-      _probeResult = null;
-    });
+    _notifier.setHeaders(sanitizeUptimerHeaders(res));
   }
 
   Future<void> _showPushUrl(String name, String? token) async {
@@ -1224,49 +1399,51 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
 
   Future<void> _onRotatePushUrl() async {
     final id = _editingId;
-    if (id == null || _saving || _loadingConfig) return;
+    final s = _editState;
+    if (id == null || s.saving || s.loadingConfig) return;
     final name = _ctrls.name.text.trim();
     final confirmed = await context.showSheet<bool>(
       title: l10n.uptimerRotatePushUrl,
       child: Text(l10n.uptimerRotatePushUrlConfirm(name)),
       actions: Btnx.cancelRedOk,
     );
-    if (confirmed != true || !mounted || _saving) return;
+    if (confirmed != true || !mounted || _editState.saving) return;
 
-    setState(() => _saving = true);
+    _notifier.setSaving(true);
     try {
       final mutation = await ref
           .read(uptimerProvider.notifier)
           .rotatePushToken(id);
       if (!mounted) return;
-      setState(() => _saving = false);
+      _notifier.setSaving(false);
       await _showPushUrl(name, mutation.pushToken);
     } catch (e) {
       if (mounted) Toast.show(uptimerErrorMessage(e));
     } finally {
-      if (mounted && _saving) setState(() => _saving = false);
+      if (mounted && _editState.saving) _notifier.setSaving(false);
     }
   }
 
   Future<void> _onSave(int minInterval) async {
-    if (!_canSubmit) return;
-    final submittedActive = _isActive;
+    final s = _editState;
+    if (!_canSubmit(s)) return;
+    final submittedActive = s.isActive;
     final result = validateAndBuildUptimerPayload(
       isEditing: _isEditing,
-      type: _type,
+      type: s.type,
       ctrls: _ctrls,
-      rawGroupName: _groupName,
+      rawGroupName: s.groupName,
       minInterval: minInterval,
-      showOnStatusPage: _showOnStatusPage,
+      showOnStatusPage: s.showOnStatusPage,
       submittedActive: submittedActive,
-      initialIsActive: _initialIsActive,
-      initialWasPaused: _initialWasPaused,
-      httpMethod: _httpMethod,
-      followRedirects: _followRedirects,
-      rawHeaders: _headers,
-      keywordMode: _keywordMode,
-      forbiddenKeywordMode: _forbiddenKeywordMode,
-      unknown: _unknown,
+      initialIsActive: s.initialIsActive,
+      initialWasPaused: s.initialWasPaused,
+      httpMethod: s.httpMethod,
+      followRedirects: s.followRedirects,
+      rawHeaders: s.headers,
+      keywordMode: s.keywordMode,
+      forbiddenKeywordMode: s.forbiddenKeywordMode,
+      unknown: s.unknown,
     );
     if (result case UptimerPayloadInvalid(:final message)) {
       Toast.show(message);
@@ -1274,44 +1451,45 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
     }
 
     final preRegistry = ref.read(tagRegistryProvider(TagScope.server));
-    final preGroup = _groupName;
+    final preGroup = s.groupName;
     final tagRegistryNotifier = ref.read(
       tagRegistryProvider(TagScope.server).notifier,
     );
 
-    setState(() => _saving = true);
+    _notifier.setSaving(true);
     try {
       await tagRegistryNotifier.runSerialized(() async {
         if (!mounted) return;
+        final cur = _editState;
         final liveRegistry = ref.read(tagRegistryProvider(TagScope.server));
-        final effectiveGroup = _groupName != preGroup
-            ? _groupName
+        final effectiveGroup = cur.groupName != preGroup
+            ? cur.groupName
             : resolveSingleTagOnRegistryChange(
                 preGroup,
                 preRegistry,
                 liveRegistry,
               );
-        if (effectiveGroup != _groupName) {
-          setState(() => _groupName = effectiveGroup);
+        if (effectiveGroup != cur.groupName) {
+          _notifier.setGroupName(effectiveGroup);
         }
         final rebuilt = effectiveGroup == preGroup
             ? result
             : validateAndBuildUptimerPayload(
                 isEditing: _isEditing,
-                type: _type,
+                type: cur.type,
                 ctrls: _ctrls,
                 rawGroupName: effectiveGroup,
                 minInterval: minInterval,
-                showOnStatusPage: _showOnStatusPage,
+                showOnStatusPage: cur.showOnStatusPage,
                 submittedActive: submittedActive,
-                initialIsActive: _initialIsActive,
-                initialWasPaused: _initialWasPaused,
-                httpMethod: _httpMethod,
-                followRedirects: _followRedirects,
-                rawHeaders: _headers,
-                keywordMode: _keywordMode,
-                forbiddenKeywordMode: _forbiddenKeywordMode,
-                unknown: _unknown,
+                initialIsActive: cur.initialIsActive,
+                initialWasPaused: cur.initialWasPaused,
+                httpMethod: cur.httpMethod,
+                followRedirects: cur.followRedirects,
+                rawHeaders: cur.headers,
+                keywordMode: cur.keywordMode,
+                forbiddenKeywordMode: cur.forbiddenKeywordMode,
+                unknown: cur.unknown,
               );
         final activePayload = switch (rebuilt) {
           UptimerPayloadInvalid(:final message) => () {
@@ -1325,11 +1503,16 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
         final notifier = ref.read(uptimerProvider.notifier);
         if (_editingId case final id?) {
           final updated = await notifier.updateMonitor(id, activePayload);
-          _reconcileActiveBaseline(updated);
-          if (submittedActive && _initialWasPaused) {
-            _reconcileActiveBaseline(await notifier.resumeMonitor(id));
-          } else if (!submittedActive && !_initialWasPaused) {
-            _reconcileActiveBaseline(await notifier.pauseMonitor(id));
+          if (!mounted) return;
+          _notifier.reconcileActiveBaseline(updated);
+          if (submittedActive && _editState.initialWasPaused) {
+            final resumed = await notifier.resumeMonitor(id);
+            if (!mounted) return;
+            _notifier.reconcileActiveBaseline(resumed);
+          } else if (!submittedActive && !_editState.initialWasPaused) {
+            final paused = await notifier.pauseMonitor(id);
+            if (!mounted) return;
+            _notifier.reconcileActiveBaseline(paused);
           }
           if (!mounted) return;
           if (committedGroup.isNotEmpty) {
@@ -1342,7 +1525,7 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
           if (committedGroup.isNotEmpty) {
             tagRegistryNotifier.ensureRegistered([committedGroup]);
           }
-          setState(() => _saving = false);
+          _notifier.setSaving(false);
           await _showPushUrl(mutation.monitor.name, mutation.pushToken);
           if (mounted) Navigator.of(context).pop(UptimerEditResult.saved);
         }
@@ -1351,33 +1534,34 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
       if (!mounted) return;
       if (_editingId case final id?) {
         final latest = ref.read(uptimerProvider).configs[id];
-        if (latest != null) _reconcileActiveBaseline(latest);
+        if (latest != null) _notifier.reconcileActiveBaseline(latest);
       }
       Toast.show(uptimerErrorMessage(e));
     } finally {
-      if (mounted && _saving) setState(() => _saving = false);
+      if (mounted && _editState.saving) _notifier.setSaving(false);
     }
   }
 
   Future<void> _onDelete() async {
     final id = _editingId;
-    if (id == null || _saving || _loadingConfig) return;
+    final s = _editState;
+    if (id == null || s.saving || s.loadingConfig) return;
     final name = _ctrls.name.text.trim();
     final confirmed = await context.showSheet<bool>(
       title: libL10n.attention,
       child: Text(libL10n.askContinue('${libL10n.delete} $name')),
       actions: Btnx.cancelRedOk,
     );
-    if (confirmed != true || !mounted || _saving) return;
+    if (confirmed != true || !mounted || _editState.saving) return;
 
-    setState(() => _saving = true);
+    _notifier.setSaving(true);
     try {
       await ref.read(uptimerProvider.notifier).deleteMonitor(id);
       if (mounted) Navigator.of(context).pop(UptimerEditResult.deleted);
     } catch (e) {
       if (mounted) Toast.show(uptimerErrorMessage(e));
     } finally {
-      if (mounted && _saving) setState(() => _saving = false);
+      if (mounted && _editState.saving) _notifier.setSaving(false);
     }
   }
 }

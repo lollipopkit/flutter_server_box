@@ -1,5 +1,3 @@
-// ignore_for_file: invalid_use_of_protected_member
-
 import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
@@ -49,37 +47,182 @@ class VirtTabPage extends ConsumerStatefulWidget {
   ConsumerState<VirtTabPage> createState() => _VirtTabPageState();
 }
 
+const _tabUnset = Object();
+
+final class _VirtTabState {
+  const _VirtTabState({
+    this.hostId,
+    this.selectionHostId,
+    this.section = VirtSection.guests,
+    this.guestId,
+    this.poolId,
+    this.netId,
+    this.jobId,
+    this.creating = false,
+    this.showHosts = false,
+  });
+
+  final String? hostId;
+  final String? selectionHostId;
+  final VirtSection section;
+  final String? guestId;
+  final String? poolId;
+  final String? netId;
+  final String? jobId;
+  final bool creating;
+  final bool showHosts;
+
+  _VirtTabState copyWith({
+    Object? hostId = _tabUnset,
+    Object? selectionHostId = _tabUnset,
+    VirtSection? section,
+    Object? guestId = _tabUnset,
+    Object? poolId = _tabUnset,
+    Object? netId = _tabUnset,
+    Object? jobId = _tabUnset,
+    bool? creating,
+    bool? showHosts,
+  }) => _VirtTabState(
+    hostId: identical(hostId, _tabUnset) ? this.hostId : hostId as String?,
+    selectionHostId: identical(selectionHostId, _tabUnset)
+        ? this.selectionHostId
+        : selectionHostId as String?,
+    section: section ?? this.section,
+    guestId: identical(guestId, _tabUnset) ? this.guestId : guestId as String?,
+    poolId: identical(poolId, _tabUnset) ? this.poolId : poolId as String?,
+    netId: identical(netId, _tabUnset) ? this.netId : netId as String?,
+    jobId: identical(jobId, _tabUnset) ? this.jobId : jobId as String?,
+    creating: creating ?? this.creating,
+    showHosts: showHosts ?? this.showHosts,
+  );
+}
+
+final _virtTabProvider = NotifierProvider.autoDispose
+    .family<_VirtTabNotifier, _VirtTabState, Object>(_VirtTabNotifier.new);
+
+final class _VirtTabNotifier extends Notifier<_VirtTabState> {
+  _VirtTabNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+
+  @override
+  _VirtTabState build() => const _VirtTabState();
+
+  _VirtTabState _baseForHost(String? hostId) {
+    if (state.selectionHostId == hostId) return state;
+    return state.copyWith(
+      selectionHostId: hostId,
+      guestId: null,
+      poolId: null,
+      netId: null,
+      jobId: null,
+      creating: false,
+    );
+  }
+
+  void selectHost(String id, {VirtCapabilities? caps}) {
+    final section = caps != null && !state.section.availableOn(caps)
+        ? VirtSection.guests
+        : state.section;
+    state = state.copyWith(
+      hostId: id,
+      selectionHostId: id,
+      section: section,
+      guestId: null,
+      poolId: null,
+      netId: null,
+      jobId: null,
+      creating: false,
+      showHosts: false,
+    );
+  }
+
+  void syncHost(String? hostId, {VirtCapabilities? caps}) {
+    if (state.selectionHostId == hostId) return;
+    final base = _baseForHost(hostId);
+    final section = caps != null && !base.section.availableOn(caps)
+        ? VirtSection.guests
+        : base.section;
+    state = base.copyWith(section: section);
+  }
+
+  void toggleShowHosts() {
+    state = state.copyWith(showHosts: !state.showHosts);
+  }
+
+  void selectSection(String? hostId, VirtSection section) {
+    state = _baseForHost(hostId).copyWith(section: section, creating: false);
+  }
+
+  void clampSection(VirtCapabilities caps) {
+    if (state.section.availableOn(caps)) return;
+    state = state.copyWith(section: VirtSection.guests, creating: false);
+  }
+
+  void setCreating(String? hostId, VirtSection section, bool creating) {
+    state = _baseForHost(hostId).copyWith(section: section, creating: creating);
+  }
+
+  void cancelCreating() {
+    state = state.copyWith(creating: false);
+  }
+
+  void closeDetail(VirtSection section) {
+    state = switch (section) {
+      VirtSection.guests => state.copyWith(creating: false, guestId: null),
+      VirtSection.storage => state.copyWith(creating: false, poolId: null),
+      VirtSection.network => state.copyWith(creating: false, netId: null),
+      VirtSection.backup => state.copyWith(creating: false, jobId: null),
+    };
+  }
+
+  void openGuest(String hostId, String guestId) {
+    state = _baseForHost(hostId).copyWith(
+      section: VirtSection.guests,
+      guestId: guestId,
+      creating: false,
+    );
+  }
+
+  void openBackupJob(String hostId, String jobId) {
+    state = _baseForHost(hostId).copyWith(
+      section: VirtSection.backup,
+      jobId: jobId,
+      creating: false,
+    );
+  }
+
+  void openResource(String hostId, VirtSection section, String id) {
+    final base = _baseForHost(hostId).copyWith(
+      section: section,
+      creating: false,
+    );
+    state = switch (section) {
+      VirtSection.guests => base.copyWith(guestId: id),
+      VirtSection.storage => base.copyWith(poolId: id),
+      VirtSection.network => base.copyWith(netId: id),
+      VirtSection.backup => base.copyWith(jobId: id),
+    };
+  }
+
+  void clearSectionId(VirtSection section) {
+    state = switch (section) {
+      VirtSection.guests => state.copyWith(guestId: null),
+      VirtSection.storage => state.copyWith(poolId: null),
+      VirtSection.network => state.copyWith(netId: null),
+      VirtSection.backup => state.copyWith(jobId: null),
+    };
+  }
+}
+
 class _VirtTabPageState extends ConsumerState<VirtTabPage>
     with AutomaticKeepAliveClientMixin {
-  /// The host chosen, or null for "the first there is".
-  String? _hostId;
-
-  /// The host the selection below belongs to: the one last on screen. The
-  /// host on screen can change without being chosen (see [_resolveHost]),
-  /// and an id open on one host is not the same thing on another — a VMID,
-  /// a pool or network name.
-  String? _shownHostId;
-
-  /// The guest open beside the list. Null while nothing is — which is what
-  /// tells `NestedNavigator` a change is the detail closing.
-  String? _guestId;
-
-  /// The section on screen, and what is open beside it in the others.
-  var _section = VirtSection.guests;
-  String? _poolId;
-  String? _netId;
-  String? _jobId;
-
-  /// Something new is being filled in beside the list — a guest, a pool or
-  /// a network, as the section on screen says (two columns; one column
-  /// pushes a page instead). Takes the place of what is open there.
-  bool _creating = false;
-
-  /// The host switcher, opened inside the list column (two columns only; one
-  /// column raises it as a sheet instead).
-  bool _showHosts = false;
-
+  final _stateKey = Object();
   final _search = InlineSearchController();
+
+  _VirtTabNotifier get _uiNotifier =>
+      ref.read(_virtTabProvider(_stateKey).notifier);
 
   /// Kept alive like the other home tabs: switching away and back keeps the
   /// host and guest chosen, and a graphical console open here stays open —
@@ -118,31 +261,54 @@ class _VirtTabPageState extends ConsumerState<VirtTabPage>
   Widget build(BuildContext context) {
     super.build(context);
     ref.listen(virtHostRequestProvider, (_, _) => _drainRequest());
+    ref.listen(virtHostsProvider, (_, next) {
+      final resolved = _resolveHost(next, ref.read(_virtTabProvider(_stateKey)).hostId);
+      final resolvedCaps = resolved == null
+          ? null
+          : ref.read(virtHostProvider(resolved)).data?.capabilities;
+      _uiNotifier.syncHost(resolved, caps: resolvedCaps);
+    });
+    final ui = ref.watch(_virtTabProvider(_stateKey));
     final hosts = ref.watch(virtHostsProvider);
     // Watched here, on this page's element: the list builder below runs on
     // the pane's, where a watch would subscribe the wrong widget.
     final servers = ref.watch(serversProvider).servers;
-    final hostId = _resolveHost(hosts);
-    // Before anything reads the selection: what was open belongs to the host
-    // shown before, whether it was switched away from or went away.
-    if (hostId != _shownHostId) {
-      _shownHostId = hostId;
-      _clearSelection();
-    }
+    final hostId = _resolveHost(hosts, ui.hostId);
     final caps = hostId == null
         ? null
         : ref.watch(
             virtHostProvider(hostId).select((s) => s.data?.capabilities),
           );
+    if (hostId != null) {
+      ref.listen(
+        virtHostProvider(hostId).select((s) => s.data?.capabilities),
+        (_, nextCaps) {
+          if (nextCaps != null) _uiNotifier.clampSection(nextCaps);
+        },
+      );
+    }
+    // Before anything reads the selection: what was open belongs to the host
+    // shown before, whether it was switched away from or went away.
+    final sameHost = hostId != null && ui.selectionHostId == hostId;
+    final rawSection = sameHost ? ui.section : VirtSection.guests;
     // A section the host does not have (the host changed, or its answer
     // did) is the guests, which every host has — here, where the list, the
     // detail and every action read it, so none of them acts on the other.
     // Kept while the host's answer is not in yet.
-    if (caps != null && !_section.availableOn(caps)) {
-      _section = VirtSection.guests;
-      _creating = false;
-    }
-    final refreshing = hostId != null && _refreshing(hostId);
+    final section = caps != null && !rawSection.availableOn(caps)
+        ? VirtSection.guests
+        : rawSection;
+    final creating = sameHost && ui.creating && section == rawSection;
+    final openId = !sameHost
+        ? null
+        : switch (section) {
+            VirtSection.guests => ui.guestId,
+            VirtSection.storage => ui.poolId,
+            VirtSection.network => ui.netId,
+            VirtSection.backup => ui.jobId,
+          };
+    final guestId = sameHost ? ui.guestId : null;
+    final refreshing = hostId != null && _refreshing(hostId, section);
 
     return PaneSettings.listenAll((paneWidth, paneCollapsed) {
       return AdaptivePanes.detail(
@@ -156,20 +322,29 @@ class _VirtTabPageState extends ConsumerState<VirtTabPage>
         // column animates as a way back. Keyed on the host and the section
         // as well, because the same id on two hosts is two different guests
         // and a pool may share a network's name.
-        detailId: switch (_openId) {
-          _ when _creating && hostId != null => '$hostId/${_section.name}/create',
-          final id? when hostId != null => '$hostId/${_section.name}/$id',
-          _ => null,
-        },
-        onCloseDetail: () => setState(() {
-          _creating = false;
-          _closeDetail();
-        }),
+        detailId: hostId == null
+            ? null
+            : creating
+            ? '$hostId/${section.name}/create'
+            : openId == null
+            ? null
+            : '$hostId/${section.name}/$openId',
+        onCloseDetail: () => _uiNotifier.closeDetail(section),
         // A widget with its own `ref`: this builder runs on the pane's
         // element, not this page's.
-        detailBuilder: (_) => _buildDetail(hostId),
-        listBuilder: (_, split) =>
-            _buildList(hosts, servers, hostId, split, caps, refreshing),
+        detailBuilder: (_) => _buildDetail(hostId, section, creating, openId),
+        listBuilder: (_, split) => _buildList(
+          hosts,
+          servers,
+          hostId,
+          split,
+          caps,
+          refreshing,
+          section: section,
+          openId: openId,
+          guestId: guestId,
+          showHosts: ui.showHosts,
+        ),
       );
     });
   }
@@ -178,74 +353,41 @@ class _VirtTabPageState extends ConsumerState<VirtTabPage>
   /// the first. A host can stop being one — its PVE row deleted, a re-probe
   /// that no longer finds virsh — and the tab moves on rather than showing a
   /// server that has nothing here.
-  String? _resolveHost(VirtHostsState hosts) {
-    final chosen = _hostId;
+  String? _resolveHost(VirtHostsState hosts, String? chosen) {
     if (chosen != null && hosts.hosts.containsKey(chosen)) return chosen;
     return hosts.hostIds.firstOrNull;
   }
 
-  /// What is open beside the list in the section on screen. The backup
-  /// section's id is a job's, or the empty string for a new one.
-  String? get _openId => switch (_section) {
-    VirtSection.guests => _guestId,
-    VirtSection.storage => _poolId,
-    VirtSection.network => _netId,
-    VirtSection.backup => _jobId,
-  };
-
-  /// Nothing open, nothing being made: what [_shownHostId] had.
-  void _clearSelection() {
-    _guestId = null;
-    _poolId = null;
-    _netId = null;
-    _jobId = null;
-    _creating = false;
-  }
-
-  void _closeDetail() {
-    switch (_section) {
-      case VirtSection.guests:
-        _guestId = null;
-      case VirtSection.storage:
-        _poolId = null;
-      case VirtSection.network:
-        _netId = null;
-      case VirtSection.backup:
-        _jobId = null;
-    }
-  }
-
-  Widget _buildDetail(String? hostId) {
-    if (_creating && hostId != null) {
-      final key = ValueKey('$hostId/${_section.name}/create');
-      void cancel() => setState(() => _creating = false);
-      return switch (_section) {
+  Widget _buildDetail(
+    String? hostId,
+    VirtSection section,
+    bool creating,
+    String? openId,
+  ) {
+    if (creating && hostId != null) {
+      final key = ValueKey('$hostId/${section.name}/create');
+      void cancel() => _uiNotifier.cancelCreating();
+      return switch (section) {
         VirtSection.guests => VirtCreateView(
           key: key,
           serverId: hostId,
           onCancel: cancel,
-          onCreated: (id) => setState(() {
-            _creating = false;
-            _guestId = id;
-          }),
+          onCreated: (id) =>
+              _uiNotifier.openResource(hostId, VirtSection.guests, id),
         ),
         VirtSection.storage => VirtPoolCreateView(
           key: key,
           serverId: hostId,
           onCancel: cancel,
-          onCreated: (id) => setState(() {
-            _creating = false;
-            _poolId = id;
-          }),
+          onCreated: (id) =>
+              _uiNotifier.openResource(hostId, VirtSection.storage, id),
         ),
         VirtSection.network => VirtNetworkCreateView(
           key: key,
           serverId: hostId,
           onCancel: cancel,
-          onCreated: (id) => setState(() {
-            _creating = false;
-            _netId = id;
-          }),
+          onCreated: (id) =>
+              _uiNotifier.openResource(hostId, VirtSection.network, id),
         ),
         // A new backup job is the editor with no id, saved into the list.
         VirtSection.backup => VirtBackupJobView(
@@ -257,45 +399,42 @@ class _VirtTabPageState extends ConsumerState<VirtTabPage>
         ),
       };
     }
-    final id = _openId;
+    final id = openId;
     if (hostId == null || id == null) {
-      return EmptyPane(icon: _section.icon);
+      return EmptyPane(icon: section.icon);
     }
-    final key = ValueKey('$hostId/${_section.name}/$id');
-    return switch (_section) {
+    final key = ValueKey('$hostId/${section.name}/$id');
+    return switch (section) {
       VirtSection.guests => VirtGuestView(
         key: key,
         serverId: hostId,
         guestId: id,
-        onDeleted: () => setState(() => _guestId = null),
+        onDeleted: () => _uiNotifier.clearSectionId(VirtSection.guests),
         onOpenGuest: (guestId) => _openGuest(hostId, guestId, true),
         // The job in the Backup section, beside its list; the guest stays
         // open under the guests section for the way back.
-        onOpenBackupJob: (jobId) => setState(() {
-          _section = VirtSection.backup;
-          _jobId = jobId;
-          _creating = false;
-        }),
+        onOpenBackupJob: (jobId) => _uiNotifier.openBackupJob(hostId, jobId),
       ),
       VirtSection.storage => VirtPoolView(
         key: key,
         serverId: hostId,
         poolId: id,
-        onDeleted: () => setState(() => _poolId = null),
+        onDeleted: () => _uiNotifier.clearSectionId(VirtSection.storage),
       ),
       VirtSection.network => VirtNetworkView(
         key: key,
         serverId: hostId,
         netId: id,
         onOpenGuest: (guestId) => _openGuest(hostId, guestId, true),
-        onDeleted: () => setState(() => _netId = null),
+        onDeleted: () => _uiNotifier.clearSectionId(VirtSection.network),
       ),
       VirtSection.backup => VirtBackupJobView(
         key: key,
         serverId: hostId,
         jobId: id,
-        onSwitch: (jobId) => setState(() => _jobId = jobId),
-        onDeleted: () => setState(() => _jobId = null),
+        onSwitch: (jobId) =>
+            _uiNotifier.openResource(hostId, VirtSection.backup, jobId),
+        onDeleted: () => _uiNotifier.clearSectionId(VirtSection.backup),
       ),
     };
   }
@@ -330,29 +469,26 @@ extension _Actions on _VirtTabPageState {
 
   void _selectHost(String id) {
     if (!mounted) return;
-    // What was open is cleared by `build` when the host on screen changes.
-    setState(() {
-      _hostId = id;
-      _showHosts = false;
-    });
+    final caps = ref.read(virtHostProvider(id)).data?.capabilities;
+    _uiNotifier.selectHost(id, caps: caps);
   }
 
-  void _selectSection(VirtSection section) {
-    setState(() {
-      _section = section;
-      _creating = false;
-    });
+  void _selectSection(String? hostId, VirtSection section) {
+    _uiNotifier.selectSection(hostId, section);
   }
 
   /// The form for a new guest, pool, network or backup job — whichever the
   /// section on screen lists: beside the list with two columns, over it with
   /// one — and then what was made, as it would be opened from the list.
-  Future<void> _startCreate(String hostId, bool split) async {
+  Future<void> _startCreate(
+    String hostId,
+    VirtSection section,
+    bool split,
+  ) async {
     if (split) {
-      setState(() => _creating = true);
+      _uiNotifier.setCreating(hostId, section, true);
       return;
     }
-    final section = _section;
     if (section == VirtSection.backup) {
       await VirtBackupJobPage.route.go(
         context,
@@ -376,18 +512,14 @@ extension _Actions on _VirtTabPageState {
       VirtSection.backup => null,
     };
     if (id == null || !mounted) return;
-    _openResource(hostId, id, false);
+    _openResource(hostId, section, id, false);
   }
 
   /// Opens [guestId]: beside the list with two columns, over it with one.
   /// From another section (a guest on a network), with the guest list.
   void _openGuest(String hostId, String guestId, bool split) {
     if (split) {
-      setState(() {
-        _section = VirtSection.guests;
-        _guestId = guestId;
-        _creating = false;
-      });
+      _uiNotifier.openGuest(hostId, guestId);
       return;
     }
     VirtGuestPage.route.go(
@@ -398,24 +530,17 @@ extension _Actions on _VirtTabPageState {
 
   /// Opens the pool or network [id] of the section on screen, as [_openGuest]
   /// opens a guest.
-  void _openResource(String hostId, String id, bool split) {
+  void _openResource(
+    String hostId,
+    VirtSection section,
+    String id,
+    bool split,
+  ) {
     if (split) {
-      setState(() {
-        _creating = false;
-        switch (_section) {
-          case VirtSection.guests:
-            _guestId = id;
-          case VirtSection.storage:
-            _poolId = id;
-          case VirtSection.network:
-            _netId = id;
-          case VirtSection.backup:
-            _jobId = id;
-        }
-      });
+      _uiNotifier.openResource(hostId, section, id);
       return;
     }
-    switch (_section) {
+    switch (section) {
       case VirtSection.guests:
         _openGuest(hostId, id, split);
       case VirtSection.storage:
@@ -439,11 +564,11 @@ extension _Actions on _VirtTabPageState {
   /// Whether what the refresh button asks for is being read: the host, and
   /// the section on screen's own list. Watched on this page's element — see
   /// `build`.
-  bool _refreshing(String hostId) {
+  bool _refreshing(String hostId, VirtSection section) {
     if (ref.watch(virtHostProvider(hostId).select((s) => s.loading))) {
       return true;
     }
-    return switch (_section) {
+    return switch (section) {
       VirtSection.guests => false,
       VirtSection.storage => ref.watch(
         virtStoragePoolsProvider(hostId).select((a) => a.isLoading),
@@ -458,13 +583,13 @@ extension _Actions on _VirtTabPageState {
   }
 
   /// Asks the host again, and what the section on screen lists with it.
-  void _refresh(String hostId) {
+  void _refresh(String hostId, VirtSection section, String? guestId) {
     unawaited(ref.read(virtHostProvider(hostId).notifier).refresh());
-    switch (_section) {
+    switch (section) {
       case VirtSection.guests:
         // The open guest's configuration too: a pull does that on a touch
         // screen, and a pointer has no pull — this button is its refresh.
-        if (_guestId case final id?) {
+        if (guestId case final id?) {
           ref.invalidate(virtHardwareProvider(hostId, id));
           // PVE's cloud-init is in the same configuration. A draft stays on
           // the read it was made from.

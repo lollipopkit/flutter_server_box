@@ -1,13 +1,135 @@
-// ignore_for_file: invalid_use_of_protected_member
-
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show llmL10n;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/monitor/monitor_api_token.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+
+const _unset = Object();
+
+typedef _ApiTokensKey = ({Object token, MonitorHttpCredential monitor});
+
+final class _MonitorApiTokensState {
+  final List<MonitorApiToken>? tokens;
+  final MonitorMcpPolicy? policy;
+  final String? error;
+
+  const _MonitorApiTokensState({this.tokens, this.policy, this.error});
+
+  _MonitorApiTokensState copyWith({
+    Object? tokens = _unset,
+    Object? policy = _unset,
+    Object? error = _unset,
+  }) => _MonitorApiTokensState(
+    tokens: identical(tokens, _unset)
+        ? this.tokens
+        : tokens as List<MonitorApiToken>?,
+    policy: identical(policy, _unset)
+        ? this.policy
+        : policy as MonitorMcpPolicy?,
+    error: identical(error, _unset) ? this.error : error as String?,
+  );
+}
+
+final _apiTokensProvider = NotifierProvider.autoDispose
+    .family<_MonitorApiTokensNotifier, _MonitorApiTokensState, _ApiTokensKey>(
+      _MonitorApiTokensNotifier.new,
+    );
+
+final class _MonitorApiTokensNotifier extends Notifier<_MonitorApiTokensState> {
+  _MonitorApiTokensNotifier(this._key);
+  final _ApiTokensKey _key;
+
+  late MonitorClientLease _lease;
+  var _loadSeq = 0;
+
+  MonitorHttpClient get client => _lease.client;
+
+  @override
+  _MonitorApiTokensState build() {
+    final lease = _lease = MonitorClientLease(_key.monitor);
+    ref.onDispose(lease.release);
+    Future.microtask(load);
+    return const _MonitorApiTokensState();
+  }
+
+  Future<void> load() async {
+    if (!ref.mounted) return;
+    final lease = _lease;
+    final client = lease.client;
+    final seq = ++_loadSeq;
+    bool current() => ref.mounted && identical(lease, _lease) && seq == _loadSeq;
+    try {
+      final results = await Future.wait([
+        client.apiTokens(),
+        client.mcpPolicy(),
+      ]);
+      if (!current()) return;
+      state = state.copyWith(
+        tokens: results[0] as List<MonitorApiToken>,
+        policy: results[1] as MonitorMcpPolicy,
+        error: null,
+      );
+    } catch (e) {
+      if (!current()) return;
+      state = state.copyWith(error: monitorTokenErrText(e));
+    }
+  }
+
+  void setPolicy(MonitorMcpPolicy policy) =>
+      state = state.copyWith(policy: policy);
+}
+
+final class _PermFieldsKey {
+  final Set<String> initialScopes;
+  final String initialMode;
+
+  _PermFieldsKey({required this.initialScopes, required this.initialMode});
+}
+
+final class _PermFieldsState {
+  final Set<String> scopes;
+  final String mode;
+
+  const _PermFieldsState({required this.scopes, required this.mode});
+
+  _PermFieldsState copyWith({Set<String>? scopes, String? mode}) =>
+      _PermFieldsState(
+        scopes: scopes ?? this.scopes,
+        mode: mode ?? this.mode,
+      );
+}
+
+final _permFieldsProvider = NotifierProvider.autoDispose
+    .family<_PermFieldsNotifier, _PermFieldsState, _PermFieldsKey>(
+      _PermFieldsNotifier.new,
+    );
+
+final class _PermFieldsNotifier extends Notifier<_PermFieldsState> {
+  _PermFieldsNotifier(this._key);
+  final _PermFieldsKey _key;
+
+  @override
+  _PermFieldsState build() => _PermFieldsState(
+    scopes: {..._key.initialScopes},
+    mode: _key.initialMode,
+  );
+
+  void setScope(String scope, bool enabled) {
+    final next = {...state.scopes};
+    if (enabled) {
+      next.add(scope);
+    } else {
+      next.remove(scope);
+    }
+    state = state.copyWith(scopes: next);
+  }
+
+  void setMode(String mode) => state = state.copyWith(mode: mode);
+}
 
 /// MCP access (`/api/v1/api-tokens*`, #1681): endpoint URL, global permission
 /// ceiling, and per-token scopes and command rules.
@@ -17,7 +139,7 @@ final class MonitorApiTokensArgs {
   const MonitorApiTokensArgs(this.monitor);
 }
 
-final class MonitorApiTokensPage extends StatefulWidget {
+final class MonitorApiTokensPage extends ConsumerStatefulWidget {
   final MonitorApiTokensArgs args;
 
   const MonitorApiTokensPage({super.key, required this.args});
@@ -28,48 +150,15 @@ final class MonitorApiTokensPage extends StatefulWidget {
   );
 
   @override
-  State<MonitorApiTokensPage> createState() => _MonitorApiTokensPageState();
+  ConsumerState<MonitorApiTokensPage> createState() =>
+      _MonitorApiTokensPageState();
 }
 
-final class _MonitorApiTokensPageState extends State<MonitorApiTokensPage> {
-  /// One per credential, so an answer to an earlier one is told apart even
-  /// when the shared client behind both is the same.
-  late var _lease = MonitorClientLease(widget.args.monitor);
-  MonitorHttpClient get _client => _lease.client;
+final class _MonitorApiTokensPageState
+    extends ConsumerState<MonitorApiTokensPage> {
+  final _stateKey = Object();
 
-  /// The latest [_load]; an earlier one still answering is dropped.
-  var _loadSeq = 0;
-
-  List<MonitorApiToken>? _tokens;
-  MonitorMcpPolicy? _policy;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void didUpdateWidget(covariant MonitorApiTokensPage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.args.monitor == oldWidget.args.monitor) return;
-    final nextLease = MonitorClientLease(widget.args.monitor);
-    _lease.release();
-    _lease = nextLease;
-    setState(() {
-      _tokens = null;
-      _policy = null;
-      _error = null;
-    });
-    _load();
-  }
-
-  @override
-  void dispose() {
-    _lease.release();
-    super.dispose();
-  }
+  _ApiTokensKey get _key => (token: _stateKey, monitor: widget.args.monitor);
 
   @override
   Widget build(BuildContext context) => _buildPage(context);
@@ -79,8 +168,12 @@ final class _MonitorApiTokensPageState extends State<MonitorApiTokensPage> {
 
 extension on _MonitorApiTokensPageState {
   Widget _buildPage(BuildContext context) {
-    final tokens = _tokens;
-    final policy = _policy;
+    final key = _key;
+    final s = ref.watch(_apiTokensProvider(key));
+    final notifier = ref.read(_apiTokensProvider(key).notifier);
+    final client = notifier.client;
+    final tokens = s.tokens;
+    final policy = s.policy;
     return Scaffold(
       appBar: CustomAppBar(
         title: Text(l10n.monitorMcpAccess),
@@ -88,12 +181,16 @@ extension on _MonitorApiTokensPageState {
           IconButton(
             tooltip: l10n.monitorMcpNewToken,
             icon: const Icon(Icons.add),
-            onPressed: (tokens != null && _error == null) ? _create : null,
+            onPressed: (tokens != null && s.error == null) ? _create : null,
           ),
         ],
       ),
-      body: _error != null
-          ? PageIssueView(title: libL10n.error, detail: _error!, onRetry: _load)
+      body: s.error != null
+          ? PageIssueView(
+              title: libL10n.error,
+              detail: s.error!,
+              onRetry: notifier.load,
+            )
           : tokens == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(
@@ -102,10 +199,10 @@ extension on _MonitorApiTokensPageState {
                 ListTile(
                   leading: const Icon(Icons.link),
                   title: Text(l10n.monitorMcpEndpoint),
-                  subtitle: Text(_client.mcpEndpointUrl, style: UIs.textGrey),
+                  subtitle: Text(client.mcpEndpointUrl, style: UIs.textGrey),
                   trailing: Btn.icon(
                     icon: const Icon(Icons.copy, size: 18),
-                    onTap: () => Pfs.copy(_client.mcpEndpointUrl),
+                    onTap: () => Pfs.copy(client.mcpEndpointUrl),
                   ),
                 ).cardx,
                 if (policy != null)
@@ -159,66 +256,51 @@ extension on _MonitorApiTokensPageState {
 // --- Actions ---
 
 extension on _MonitorApiTokensPageState {
-  Future<void> _load() async {
-    final lease = _lease;
-    final client = lease.client;
-    final seq = ++_loadSeq;
-    bool current() => mounted && identical(lease, _lease) && seq == _loadSeq;
-    try {
-      final results = await Future.wait([
-        client.apiTokens(),
-        client.mcpPolicy(),
-      ]);
-      if (!current()) return;
-      setState(() {
-        _tokens = results[0] as List<MonitorApiToken>;
-        _policy = results[1] as MonitorMcpPolicy;
-        _error = null;
-      });
-    } catch (e) {
-      if (!current()) return;
-      setState(() => _error = monitorTokenErrText(e));
-    }
-  }
+  bool _isSameKey(_ApiTokensKey key) =>
+      mounted && widget.args.monitor == key.monitor;
 
   Future<void> _editGlobalPolicy(MonitorMcpPolicy current) async {
-    final lease = _lease;
-    final client = lease.client;
-    final edited = await _askPolicy(context, current);
-    if (edited == null || !mounted || !identical(lease, _lease)) return;
+    final key = _key;
+    final notifier = ref.read(_apiTokensProvider(key).notifier);
+    final client = notifier.client;
+    final edited = await _askPolicy(context, ref, current);
+    if (edited == null || !_isSameKey(key)) return;
     try {
       final saved = await client.saveMcpPolicy(
         scopes: edited.scopes,
         commands: edited.commands,
       );
-      if (!mounted || !identical(lease, _lease)) return;
-      setState(() => _policy = saved);
+      if (!_isSameKey(key)) return;
+      notifier.setPolicy(saved);
       Toast.show(libL10n.saved);
     } catch (e) {
-      if (!mounted || !identical(lease, _lease)) return;
+      if (!_isSameKey(key)) return;
       Toast.show(monitorTokenErrText(e));
     }
   }
 
   Future<void> _create() async {
-    final lease = _lease;
-    final client = lease.client;
+    final key = _key;
+    final notifier = ref.read(_apiTokensProvider(key).notifier);
+    final client = notifier.client;
     final secret = await _askAndMintToken(
       context,
+      ref,
       client,
-      isActive: () => mounted && identical(lease, _lease),
+      isActive: () => _isSameKey(key),
     );
-    if (secret == null || !mounted || !identical(lease, _lease)) return;
+    if (secret == null || !_isSameKey(key)) return;
     await _showToken(context, secret);
-    if (!mounted || !identical(lease, _lease)) return;
-    await _load();
+    if (!_isSameKey(key)) return;
+    await notifier.load();
   }
 
   Future<void> _editToken(MonitorApiToken token) async {
-    final lease = _lease;
-    final client = lease.client;
-    final edited = await _askEditToken(context, token);
-    if (edited == null || !mounted || !identical(lease, _lease)) return;
+    final key = _key;
+    final notifier = ref.read(_apiTokensProvider(key).notifier);
+    final client = notifier.client;
+    final edited = await _askEditToken(context, ref, token);
+    if (edited == null || !_isSameKey(key)) return;
     try {
       await client.updateApiToken(
         token.id,
@@ -226,30 +308,31 @@ extension on _MonitorApiTokensPageState {
         scopes: edited.scopes,
         commands: edited.commands,
       );
-      if (!mounted || !identical(lease, _lease)) return;
-      await _load();
+      if (!_isSameKey(key)) return;
+      await notifier.load();
       Toast.show(libL10n.saved);
     } catch (e) {
-      if (!mounted || !identical(lease, _lease)) return;
+      if (!_isSameKey(key)) return;
       Toast.show(monitorTokenErrText(e));
     }
   }
 
   Future<void> _revoke(MonitorApiToken token) async {
-    final lease = _lease;
-    final client = lease.client;
+    final key = _key;
+    final notifier = ref.read(_apiTokensProvider(key).notifier);
+    final client = notifier.client;
     final ok = await context.showSheet<bool>(
       title: l10n.monitorMcpRevoke,
       child: Text(l10n.monitorMcpRevokeHint(token.name)),
       actions: Btnx.cancelOk,
     );
-    if (ok != true || !mounted || !identical(lease, _lease)) return;
+    if (ok != true || !_isSameKey(key)) return;
     try {
       await client.revokeApiToken(token.id);
-      if (!mounted || !identical(lease, _lease)) return;
-      await _load();
+      if (!_isSameKey(key)) return;
+      await notifier.load();
     } catch (e) {
-      if (!mounted || !identical(lease, _lease)) return;
+      if (!_isSameKey(key)) return;
       Toast.show(monitorTokenErrText(e));
     }
   }
@@ -332,10 +415,10 @@ Widget _buildPermissionFields({
   required Set<String> scopes,
   Set<String>? configScopes,
   required String mode,
+  required void Function(String scope, bool enabled) onScopeChanged,
   required ValueChanged<String> onModeChanged,
   required TextEditingController denyCtrl,
   required TextEditingController allowCtrl,
-  required StateSetter setSheet,
 }) {
   return Column(
     mainAxisSize: MainAxisSize.min,
@@ -354,9 +437,7 @@ Widget _buildPermissionFields({
               onSelected:
                   (configScopes != null && !configScopes.contains(scope))
                   ? null
-                  : (on) => setSheet(() {
-                      on ? scopes.add(scope) : scopes.remove(scope);
-                    }),
+                  : (on) => onScopeChanged(scope, on),
             ),
         ],
       ),
@@ -374,7 +455,7 @@ Widget _buildPermissionFields({
             ),
           ],
           selected: {mode},
-          onSelectionChanged: (next) => setSheet(() => onModeChanged(next.first)),
+          onSelectionChanged: (next) => onModeChanged(next.first),
         ),
         UIs.height7,
         Input(
@@ -408,14 +489,17 @@ final class _EditedPolicy {
 
 Future<_EditedPolicy?> _askPolicy(
   BuildContext context,
+  WidgetRef ref,
   MonitorMcpPolicy initial,
 ) async {
   final configScopes = {...initial.configScopes};
-  final scopes = {
-    for (final s in initial.scopes)
-      if (configScopes.contains(s)) s,
-  };
-  var mode = initial.commands.mode;
+  final permKey = _PermFieldsKey(
+    initialScopes: {
+      for (final s in initial.scopes)
+        if (configScopes.contains(s)) s,
+    },
+    initialMode: initial.commands.mode,
+  );
   final denyCtrl = TextEditingController(text: initial.commands.deny.join('\n'));
   final allowCtrl = TextEditingController(
     text: initial.commands.allow.join('\n'),
@@ -423,35 +507,44 @@ Future<_EditedPolicy?> _askPolicy(
 
   return context.showSheet<_EditedPolicy>(
     title: l10n.monitorMcpGlobalPolicy,
-    child: StatefulBuilder(
-      builder: (context, setSheet) => DisposeWith(
-        notifiers: [denyCtrl, allowCtrl],
-        child: SingleChildScrollView(
-          child: _buildPermissionFields(
-            scopes: scopes,
-            configScopes: configScopes,
-            mode: mode,
-            onModeChanged: (m) => mode = m,
-            denyCtrl: denyCtrl,
-            allowCtrl: allowCtrl,
-            setSheet: setSheet,
-          ),
-        ),
+    child: DisposeWith(
+      notifiers: [denyCtrl, allowCtrl],
+      child: Consumer(
+        builder: (_, sheetRef, _) {
+          final perm = sheetRef.watch(_permFieldsProvider(permKey));
+          final permNotifier = sheetRef.read(
+            _permFieldsProvider(permKey).notifier,
+          );
+          return SingleChildScrollView(
+            child: _buildPermissionFields(
+              scopes: perm.scopes,
+              configScopes: configScopes,
+              mode: perm.mode,
+              onScopeChanged: permNotifier.setScope,
+              onModeChanged: permNotifier.setMode,
+              denyCtrl: denyCtrl,
+              allowCtrl: allowCtrl,
+            ),
+          );
+        },
       ),
     ),
     actions: [
       Btn.cancel(),
       Btn.ok(
-        onTap: () => context.popSheet(
-          _EditedPolicy(
-            _orderedScopes(scopes),
-            MonitorMcpCommandPolicy(
-              mode: mode,
-              allow: _parseLines(allowCtrl.text),
-              deny: _parseLines(denyCtrl.text),
+        onTap: () {
+          final perm = ref.read(_permFieldsProvider(permKey));
+          context.popSheet(
+            _EditedPolicy(
+              _orderedScopes(perm.scopes),
+              MonitorMcpCommandPolicy(
+                mode: perm.mode,
+                allow: _parseLines(allowCtrl.text),
+                deny: _parseLines(denyCtrl.text),
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     ],
   );
@@ -459,6 +552,7 @@ Future<_EditedPolicy?> _askPolicy(
 
 Future<String?> _askAndMintToken(
   BuildContext context,
+  WidgetRef ref,
   MonitorHttpClient client, {
   required bool Function() isActive,
 }) async {
@@ -467,69 +561,76 @@ Future<String?> _askAndMintToken(
   final passwordCtrl = TextEditingController();
   final denyCtrl = TextEditingController();
   final allowCtrl = TextEditingController();
-  final scopes = {...MonitorApiToken.allScopes};
-  var mode = MonitorMcpCommandPolicy.modeAllowAll;
+  final permKey = _PermFieldsKey(
+    initialScopes: {...MonitorApiToken.allScopes},
+    initialMode: MonitorMcpCommandPolicy.modeAllowAll,
+  );
   var submitting = false;
   BuildContext? sheetContext;
 
   return context.showSheet<String>(
     title: l10n.monitorMcpNewToken,
-    child: StatefulBuilder(
-      builder: (innerContext, setSheet) {
-        sheetContext = innerContext;
-        return DisposeWith(
-        notifiers: [nameCtrl, daysCtrl, passwordCtrl, denyCtrl, allowCtrl],
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Input(
-                controller: nameCtrl,
-                label: libL10n.name,
-                icon: Icons.label_outline,
-                autoFocus: true,
-              ),
-              Input(
-                controller: daysCtrl,
-                label: l10n.monitorMcpDays,
-                icon: Icons.timer_outlined,
-                type: TextInputType.number,
-                suggestion: false,
-              ),
-              Input(
-                controller: passwordCtrl,
-                label: l10n.monitorCurrentPassword,
-                icon: Icons.password,
-                obscureText: true,
-                suggestion: false,
-              ),
-              UIs.height7,
-              _buildPermissionFields(
-                scopes: scopes,
-                mode: mode,
-                onModeChanged: (m) => mode = m,
-                denyCtrl: denyCtrl,
-                allowCtrl: allowCtrl,
-                setSheet: setSheet,
-              ),
-            ],
-          ),
-        ),
-      );
-      },
+    child: DisposeWith(
+      notifiers: [nameCtrl, daysCtrl, passwordCtrl, denyCtrl, allowCtrl],
+      child: Consumer(
+        builder: (innerContext, sheetRef, _) {
+          sheetContext = innerContext;
+          final perm = sheetRef.watch(_permFieldsProvider(permKey));
+          final permNotifier = sheetRef.read(
+            _permFieldsProvider(permKey).notifier,
+          );
+          return SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Input(
+                  controller: nameCtrl,
+                  label: libL10n.name,
+                  icon: Icons.label_outline,
+                  autoFocus: true,
+                ),
+                Input(
+                  controller: daysCtrl,
+                  label: l10n.monitorMcpDays,
+                  icon: Icons.timer_outlined,
+                  type: TextInputType.number,
+                  suggestion: false,
+                ),
+                Input(
+                  controller: passwordCtrl,
+                  label: l10n.monitorCurrentPassword,
+                  icon: Icons.password,
+                  obscureText: true,
+                  suggestion: false,
+                ),
+                UIs.height7,
+                _buildPermissionFields(
+                  scopes: perm.scopes,
+                  mode: perm.mode,
+                  onScopeChanged: permNotifier.setScope,
+                  onModeChanged: permNotifier.setMode,
+                  denyCtrl: denyCtrl,
+                  allowCtrl: allowCtrl,
+                ),
+              ],
+            ),
+          );
+        },
+      ),
     ),
     actions: [
       Btn.cancel(),
       Btn.ok(
         onTap: () async {
           if (submitting || !isActive()) return;
+          final perm = ref.read(_permFieldsProvider(permKey));
           final trimmed = nameCtrl.text.trim();
           final life = int.tryParse(daysCtrl.text.trim());
           if (trimmed.isEmpty) {
             Toast.show(l10n.monitorMcpNameRequired);
             return;
           }
-          if (scopes.isEmpty) {
+          if (perm.scopes.isEmpty) {
             Toast.show(l10n.monitorMcpScopesRequired);
             return;
           }
@@ -546,9 +647,9 @@ Future<String?> _askAndMintToken(
             final created = await client.createApiToken(
               name: trimmed,
               password: passwordCtrl.text,
-              scopes: _orderedScopes(scopes),
+              scopes: _orderedScopes(perm.scopes),
               commands: MonitorMcpCommandPolicy(
-                mode: mode,
+                mode: perm.mode,
                 allow: _parseLines(allowCtrl.text),
                 deny: _parseLines(denyCtrl.text),
               ),
@@ -581,6 +682,7 @@ final class _EditedToken {
 
 Future<_EditedToken?> _askEditToken(
   BuildContext context,
+  WidgetRef ref,
   MonitorApiToken token,
 ) async {
   final nameCtrl = TextEditingController(text: token.name);
@@ -588,56 +690,65 @@ Future<_EditedToken?> _askEditToken(
   final allowCtrl = TextEditingController(
     text: token.commands.allow.join('\n'),
   );
-  final scopes = {...token.scopes};
-  var mode = token.commands.mode;
+  final permKey = _PermFieldsKey(
+    initialScopes: {...token.scopes},
+    initialMode: token.commands.mode,
+  );
 
   return context.showSheet<_EditedToken>(
     title: token.name,
-    child: StatefulBuilder(
-      builder: (context, setSheet) => DisposeWith(
-        notifiers: [nameCtrl, denyCtrl, allowCtrl],
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Input(
-                controller: nameCtrl,
-                label: libL10n.name,
-                icon: Icons.label_outline,
-              ),
-              UIs.height7,
-              _buildPermissionFields(
-                scopes: scopes,
-                mode: mode,
-                onModeChanged: (m) => mode = m,
-                denyCtrl: denyCtrl,
-                allowCtrl: allowCtrl,
-                setSheet: setSheet,
-              ),
-            ],
-          ),
-        ),
+    child: DisposeWith(
+      notifiers: [nameCtrl, denyCtrl, allowCtrl],
+      child: Consumer(
+        builder: (_, sheetRef, _) {
+          final perm = sheetRef.watch(_permFieldsProvider(permKey));
+          final permNotifier = sheetRef.read(
+            _permFieldsProvider(permKey).notifier,
+          );
+          return SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Input(
+                  controller: nameCtrl,
+                  label: libL10n.name,
+                  icon: Icons.label_outline,
+                ),
+                UIs.height7,
+                _buildPermissionFields(
+                  scopes: perm.scopes,
+                  mode: perm.mode,
+                  onScopeChanged: permNotifier.setScope,
+                  onModeChanged: permNotifier.setMode,
+                  denyCtrl: denyCtrl,
+                  allowCtrl: allowCtrl,
+                ),
+              ],
+            ),
+          );
+        },
       ),
     ),
     actions: [
       Btn.cancel(),
       Btn.ok(
         onTap: () {
+          final perm = ref.read(_permFieldsProvider(permKey));
           final trimmed = nameCtrl.text.trim();
           if (trimmed.isEmpty) {
             Toast.show(l10n.monitorMcpNameRequired);
             return;
           }
-          if (scopes.isEmpty) {
+          if (perm.scopes.isEmpty) {
             Toast.show(l10n.monitorMcpScopesRequired);
             return;
           }
           context.popSheet(
             _EditedToken(
               trimmed,
-              _orderedScopes(scopes),
+              _orderedScopes(perm.scopes),
               MonitorMcpCommandPolicy(
-                mode: mode,
+                mode: perm.mode,
                 allow: _parseLines(allowCtrl.text),
                 deny: _parseLines(denyCtrl.text),
               ),

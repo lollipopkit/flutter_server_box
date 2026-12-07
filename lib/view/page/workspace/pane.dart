@@ -619,7 +619,41 @@ class _TabStrip extends StatelessWidget {
   }
 }
 
-class _StripTab extends StatefulWidget {
+final _wsTabHoverProvider = NotifierProvider.autoDispose
+    .family<_WsTabHoverNotifier, bool, String>(_WsTabHoverNotifier.new);
+
+final class _WsTabHoverNotifier extends Notifier<bool> {
+  _WsTabHoverNotifier(this.tabId);
+
+  final String tabId;
+
+  @override
+  bool build() => false;
+
+  void set(bool value) => state = value;
+}
+
+final _wsDropZoneHoverProvider = NotifierProvider.autoDispose
+    .family<_WsDropZoneHoverNotifier, WsDropZone?, String>(
+      _WsDropZoneHoverNotifier.new,
+    );
+
+final class _WsDropZoneHoverNotifier extends Notifier<WsDropZone?> {
+  _WsDropZoneHoverNotifier(this.paneId);
+
+  final String paneId;
+
+  @override
+  WsDropZone? build() => null;
+
+  void set(WsDropZone? zone) => state = zone;
+
+  void clearIf(WsDropZone zone) {
+    if (state == zone) state = null;
+  }
+}
+
+class _StripTab extends ConsumerStatefulWidget {
   const _StripTab({
     super.key,
     required this.pane,
@@ -632,12 +666,10 @@ class _StripTab extends StatefulWidget {
   final Spi? spi;
 
   @override
-  State<_StripTab> createState() => _StripTabState();
+  ConsumerState<_StripTab> createState() => _StripTabState();
 }
 
-class _StripTabState extends State<_StripTab> {
-  var _hover = false;
-
+class _StripTabState extends ConsumerState<_StripTab> {
   bool get _on => widget.pane.pane.activeId == widget.tab.id;
 
   @override
@@ -677,6 +709,7 @@ class _StripTabState extends State<_StripTab> {
   Widget build(BuildContext context) {
     final pane = widget.pane;
     final tab = widget.tab;
+    final hover = ref.watch(_wsTabHoverProvider(tab.id));
     final on = pane.pane.activeId == tab.id;
     final scheme = Theme.of(context).colorScheme;
     final style = _tabStyle(context);
@@ -695,7 +728,7 @@ class _StripTabState extends State<_StripTab> {
       decoration: BoxDecoration(
         color: on
             ? style.fill
-            : _hover
+            : hover
             ? scheme.onSurface.withValues(alpha: 0.06)
             : style.fill.withValues(alpha: 0),
         borderRadius: style.radius,
@@ -733,7 +766,7 @@ class _StripTabState extends State<_StripTab> {
           ],
           const SizedBox(width: 3),
           Opacity(
-            opacity: on || _hover ? 1 : 0,
+            opacity: on || hover ? 1 : 0,
             child: SizedBox.square(
               dimension: 22,
               child: IconButton(
@@ -755,8 +788,8 @@ class _StripTabState extends State<_StripTab> {
       button: true,
       label: '${tab.view.label} · ${widget.spi?.name ?? ''}',
       child: MouseRegion(
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
+        onEnter: (_) => ref.read(_wsTabHoverProvider(tab.id).notifier).set(true),
+        onExit: (_) => ref.read(_wsTabHoverProvider(tab.id).notifier).set(false),
         child: Listener(
           // A middle click closes, as on every tab strip with a mouse.
           onPointerDown: (e) {
@@ -798,22 +831,17 @@ class _StripTabState extends State<_StripTab> {
 
 /// Where a dragged tab can land on a pane: an edge to split it, the middle
 /// to join it.
-class _DropZones extends StatefulWidget {
+class _DropZones extends ConsumerWidget {
   const _DropZones({required this.pane});
 
   final _Pane pane;
 
   @override
-  State<_DropZones> createState() => _DropZonesState();
-}
-
-class _DropZonesState extends State<_DropZones> {
-  WsDropZone? _hover;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final paneId = pane.pane.id;
+    final hover = ref.watch(_wsDropZoneHoverProvider(paneId));
     return ValueListenableBuilder(
-      valueListenable: widget.pane.host._drag,
+      valueListenable: pane.host._drag,
       builder: (context, drag, _) {
         if (drag == null) return const SizedBox.shrink();
         return LayoutBuilder(
@@ -829,24 +857,26 @@ class _DropZonesState extends State<_DropZones> {
             };
             return Stack(
               children: [
-                if (_hover case final z?) _highlight(context, z, w, h),
+                if (hover case final z?) _highlight(context, z, w, h),
                 for (final z in WsDropZone.values)
                   Positioned.fromRect(
                     rect: zone(z),
                     child: DragTarget<_WsDrag>(
                       onWillAcceptWithDetails: (_) {
-                        setState(() => _hover = z);
+                        ref.read(_wsDropZoneHoverProvider(paneId).notifier).set(z);
                         return true;
                       },
-                      onLeave: (_) {
-                        if (_hover == z) setState(() => _hover = null);
-                      },
+                      onLeave: (_) => ref
+                          .read(_wsDropZoneHoverProvider(paneId).notifier)
+                          .clearIf(z),
                       onAcceptWithDetails: (d) {
-                        setState(() => _hover = null);
-                        widget.pane.host._ws.dropTab(
+                        ref
+                            .read(_wsDropZoneHoverProvider(paneId).notifier)
+                            .set(null);
+                        pane.host._ws.dropTab(
                           d.data.paneId,
                           d.data.tabId,
-                          widget.pane.pane.id,
+                          paneId,
                           z,
                         );
                       },

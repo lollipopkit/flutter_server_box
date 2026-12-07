@@ -8,9 +8,136 @@ import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/src/rust/api/bmc.dart';
 import 'package:server_box/view/page/bmc/common.dart';
 
+const _unset = Object();
+
+typedef _BmcEndpoint = ({String addr, String? credId, String? certSha256});
+
+typedef _BmcLogsKey = ({
+  String targetId,
+  String addr,
+  String? credId,
+  String? certSha256,
+  int gen,
+});
+
+_BmcEndpoint _endpointOf(BmcTarget t) => (
+  addr: t.addr.trim(),
+  credId: t.credId,
+  certSha256: t.certSha256,
+);
+
+final class _BmcLogsState {
+  final List<LogService>? services;
+  final LogService? picked;
+  final LogPage? page;
+  final String? err;
+  final bool loading;
+
+  const _BmcLogsState({
+    this.services,
+    this.picked,
+    this.page,
+    this.err,
+    this.loading = false,
+  });
+
+  _BmcLogsState copyWith({
+    Object? services = _unset,
+    Object? picked = _unset,
+    Object? page = _unset,
+    Object? err = _unset,
+    bool? loading,
+  }) => _BmcLogsState(
+    services: identical(services, _unset)
+        ? this.services
+        : services as List<LogService>?,
+    picked: identical(picked, _unset) ? this.picked : picked as LogService?,
+    page: identical(page, _unset) ? this.page : page as LogPage?,
+    err: identical(err, _unset) ? this.err : err as String?,
+    loading: loading ?? this.loading,
+  );
+}
+
+final _bmcLogsProvider = NotifierProvider.autoDispose
+    .family<_BmcLogsNotifier, _BmcLogsState, _BmcLogsKey>(_BmcLogsNotifier.new);
+
+final class _BmcLogsNotifier extends Notifier<_BmcLogsState> {
+  _BmcLogsNotifier(this._key);
+  final _BmcLogsKey _key;
+
+  /// Rises on every read, so a slow answer for a previous log is dropped.
+  var _read = 0;
+
+  BmcNotifier get _bmc => ref.read(bmcProvider(_key.targetId).notifier);
+
+  bool _isCurrent() {
+    if (!ref.mounted) return false;
+    final target = ref.read(bmcTargetsProvider).targets[_key.targetId];
+    if (target != null) {
+      final ep = _endpointOf(target);
+      if (ep.addr != _key.addr ||
+          ep.credId != _key.credId ||
+          ep.certSha256 != _key.certSha256) {
+        return false;
+      }
+    }
+    return _bmc.endpointGeneration == _key.gen;
+  }
+
+  @override
+  _BmcLogsState build() {
+    Future.microtask(loadServices);
+    return const _BmcLogsState(loading: true);
+  }
+
+  Future<void> loadServices() async {
+    if (!_isCurrent()) return;
+    final read = ++_read;
+    state = state.copyWith(loading: true, err: null);
+    try {
+      final services = await _bmc.logServices();
+      if (!_isCurrent() || read != _read) return;
+      state = state.copyWith(services: services, loading: false);
+      if (services.isNotEmpty) await pick(services.first);
+    } catch (e) {
+      if (!_isCurrent() || read != _read) return;
+      state = state.copyWith(err: bmcErrorText(e), loading: false);
+    }
+  }
+
+  /// Reads [service]. [keep] leaves what is shown up while it is read again,
+  /// so a refresh that fails leaves the entries it has, with the reason.
+  Future<void> pick(LogService service, {bool keep = false}) async {
+    if (!_isCurrent()) return;
+    final read = ++_read;
+    state = state.copyWith(
+      picked: service,
+      page: keep ? state.page : null,
+      err: null,
+      loading: true,
+    );
+    try {
+      final page = await _bmc.logEntries(service, expectedGeneration: _key.gen);
+      if (!_isCurrent() || read != _read) return;
+      state = state.copyWith(page: page, loading: false);
+    } catch (e) {
+      if (!_isCurrent() || read != _read) return;
+      state = state.copyWith(err: bmcErrorText(e), loading: false);
+    }
+  }
+
+  Future<void> reload() async {
+    final picked = state.picked;
+    if (state.services == null || picked == null || !_isCurrent()) {
+      return loadServices();
+    }
+    await pick(picked, keep: true);
+  }
+}
+
 /// The logs a BMC keeps — the machine's event log first, then the BMC's own —
 /// one at a time, newest entry first.
-final class BmcLogsPage extends ConsumerStatefulWidget {
+final class BmcLogsPage extends ConsumerWidget {
   final BmcTargetRequiredArgs args;
 
   const BmcLogsPage({super.key, required this.args});
@@ -21,73 +148,27 @@ final class BmcLogsPage extends ConsumerStatefulWidget {
   );
 
   @override
-  ConsumerState<BmcLogsPage> createState() => _BmcLogsPageState();
-}
-
-typedef _BmcEndpoint = ({String addr, String? credId, String? certSha256});
-
-final class _BmcLogsPageState extends ConsumerState<BmcLogsPage> {
-  List<LogService>? _services;
-  LogService? _picked;
-  LogPage? _page;
-  String? _err;
-  var _loading = false;
-  _BmcEndpoint? _activeEndpoint;
-  int? _activeGen;
-  int? _servicesGen;
-
-  /// Rises on every read or endpoint change, so a slow answer for a previous
-  /// log or endpoint is dropped.
-  var _read = 0;
-
-  BmcTarget get _target =>
-      ref.read(bmcTargetsProvider).targets[widget.args.target.id] ??
-      widget.args.target;
-  BmcNotifier get _bmc => ref.read(bmcProvider(widget.args.target.id).notifier);
-
-  static _BmcEndpoint _endpointOf(BmcTarget t) => (
-    addr: t.addr.trim(),
-    credId: t.credId,
-    certSha256: t.certSha256,
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    _activeEndpoint = _endpointOf(_target);
-    _activeGen = _bmc.endpointGeneration;
-    Future.microtask(_loadServices);
-  }
-
-  void _invalidateForReload(_BmcEndpoint endpoint, int generation) {
-    _activeEndpoint = endpoint;
-    _activeGen = generation;
-    _read++;
-    _services = null;
-    _servicesGen = null;
-    _picked = null;
-    _page = null;
-    _err = null;
-    _loading = true;
-    Future.microtask(_loadServices);
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final target = ref.watch(
       bmcTargetsProvider.select(
-        (s) => s.targets[widget.args.target.id] ?? widget.args.target,
+        (s) => s.targets[args.target.id] ?? args.target,
       ),
     );
     // Watched so the session lives while this page does and rebuilds whenever
     // the underlying notifier reconnects (e.g. shared credential rotation).
     ref.watch(bmcProvider(target.id));
-    final endpoint = _endpointOf(target);
-    final currentGen = _bmc.endpointGeneration;
-    if (_activeEndpoint != endpoint || _activeGen != currentGen) {
-      _invalidateForReload(endpoint, currentGen);
-    }
-    final picked = _picked;
+    final bmc = ref.read(bmcProvider(target.id).notifier);
+    final ep = _endpointOf(target);
+    final key = (
+      targetId: target.id,
+      addr: ep.addr,
+      credId: ep.credId,
+      certSha256: ep.certSha256,
+      gen: bmc.endpointGeneration,
+    );
+    final s = ref.watch(_bmcLogsProvider(key));
+    final notifier = ref.read(_bmcLogsProvider(key).notifier);
+    final picked = s.picked;
     return Scaffold(
       appBar: CustomAppBar(
         title: TwoLineText(up: libL10n.logs, down: target.name),
@@ -96,53 +177,59 @@ final class _BmcLogsPageState extends ConsumerState<BmcLogsPage> {
             Btn.icon(
               text: libL10n.clear,
               icon: const Icon(Icons.delete_sweep),
-              onTap: _loading ? null : () => _clear(picked!),
+              onTap: s.loading
+                  ? null
+                  : () => _clear(context, ref, target, key, picked!),
             ),
           Btn.icon(
             text: libL10n.refresh,
             icon: const Icon(Icons.refresh),
-            onTap: _loading ? null : _reload,
+            onTap: s.loading ? null : notifier.reload,
           ),
         ],
       ),
-      body: _buildBody(),
+      body: _buildBody(s, notifier),
     );
   }
 
-  Widget _buildBody() {
-    final services = _services;
+  Widget _buildBody(_BmcLogsState s, _BmcLogsNotifier notifier) {
+    final services = s.services;
     if (services == null) {
-      return _err != null ? _buildErr() : _buildLoading();
+      return s.err != null ? _buildErr(s.err!) : _buildLoading();
     }
     if (services.isEmpty) return Center(child: Text(libL10n.empty));
     return Column(
       children: [
-        if (services.length > 1) _buildPicker(services),
+        if (services.length > 1) _buildPicker(services, s.picked, notifier),
         // The last read, and why it may be old.
-        if (_page != null && _err != null)
+        if (s.page != null && s.err != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 7),
             child: Text(
-              _err!,
+              s.err!,
               style: const TextStyle(color: Colors.red),
               textAlign: TextAlign.center,
             ),
           ),
-        Expanded(child: _buildEntries()),
+        Expanded(child: _buildEntries(s)),
       ],
     );
   }
 
   Widget _buildLoading() => const Center(child: SizedLoading.medium);
 
-  Widget _buildErr() => Center(
+  Widget _buildErr(String err) => Center(
     child: Padding(
       padding: const EdgeInsets.all(17),
-      child: Text(_err!, textAlign: TextAlign.center),
+      child: Text(err, textAlign: TextAlign.center),
     ),
   );
 
-  Widget _buildPicker(List<LogService> services) {
+  Widget _buildPicker(
+    List<LogService> services,
+    LogService? picked,
+    _BmcLogsNotifier notifier,
+  ) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
@@ -152,17 +239,17 @@ final class _BmcLogsPageState extends ConsumerState<BmcLogsPage> {
           for (final s in services)
             ChoiceChip(
               label: Text(_serviceName(s)),
-              selected: s == _picked,
-              onSelected: (_) => _pick(s),
+              selected: s == picked,
+              onSelected: (_) => notifier.pick(s),
             ),
         ],
       ),
     );
   }
 
-  Widget _buildEntries() {
-    final page = _page;
-    if (page == null) return _err != null ? _buildErr() : _buildLoading();
+  Widget _buildEntries(_BmcLogsState s) {
+    final page = s.page;
+    if (page == null) return s.err != null ? _buildErr(s.err!) : _buildLoading();
     final entries = page.entries;
     if (entries.isEmpty && !page.truncated) {
       return Center(child: Text(libL10n.empty));
@@ -206,124 +293,44 @@ final class _BmcLogsPageState extends ConsumerState<BmcLogsPage> {
 
   String _serviceName(LogService s) => s.name ?? s.id ?? s.path;
 
-  Future<void> _loadServices() async {
-    final endpoint = _endpointOf(_target);
-    final startGen = _bmc.endpointGeneration;
-    _activeEndpoint = endpoint;
-    _activeGen = startGen;
-    final read = ++_read;
-    setState(() {
-      _loading = true;
-      _err = null;
-    });
-    try {
-      final services = await _bmc.logServices();
-      if (!mounted ||
-          read != _read ||
-          _endpointOf(_target) != endpoint ||
-          _bmc.endpointGeneration != startGen) {
-        return;
-      }
-      setState(() {
-        _services = services;
-        _servicesGen = startGen;
-        _loading = false;
-      });
-      if (services.isNotEmpty) await _pick(services.first);
-    } catch (e) {
-      if (!mounted ||
-          read != _read ||
-          _endpointOf(_target) != endpoint ||
-          _bmc.endpointGeneration != startGen) {
-        return;
-      }
-      setState(() {
-        _err = bmcErrorText(e);
-        _loading = false;
-      });
-    }
-  }
-
-  /// Reads [service]. [keep] leaves what is shown up while it is read again,
-  /// so a refresh that fails leaves the entries it has, with the reason.
-  Future<void> _pick(LogService service, {bool keep = false}) async {
-    final endpoint = _endpointOf(_target);
-    final currentGen = _bmc.endpointGeneration;
-    if (_servicesGen != currentGen) {
-      setState(() => _invalidateForReload(endpoint, currentGen));
-      return;
-    }
-    final gen = _servicesGen;
-    final read = ++_read;
-    setState(() {
-      _picked = service;
-      if (!keep) _page = null;
-      _err = null;
-      _loading = true;
-    });
-    try {
-      final page = await _bmc.logEntries(service, expectedGeneration: gen);
-      if (!mounted ||
-          read != _read ||
-          _endpointOf(_target) != endpoint ||
-          _bmc.endpointGeneration != gen) {
-        return;
-      }
-      setState(() {
-        _page = page;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted ||
-          read != _read ||
-          _endpointOf(_target) != endpoint ||
-          _bmc.endpointGeneration != gen) {
-        return;
-      }
-      setState(() {
-        _err = bmcErrorText(e);
-        _loading = false;
-      });
-    }
-  }
-
-  Future<void> _reload() async {
-    final picked = _picked;
-    if (_services == null ||
-        picked == null ||
-        _servicesGen != _bmc.endpointGeneration) {
-      return _loadServices();
-    }
-    await _pick(picked, keep: true);
-  }
-
-  Future<void> _clear(LogService service) async {
-    final endpoint = _endpointOf(_target);
-    final currentGen = _bmc.endpointGeneration;
-    if (_servicesGen != currentGen) {
-      setState(() => _invalidateForReload(endpoint, currentGen));
-      return;
-    }
-    final gen = _servicesGen;
+  Future<void> _clear(
+    BuildContext context,
+    WidgetRef ref,
+    BmcTarget target,
+    _BmcLogsKey key,
+    LogService service,
+  ) async {
+    final bmc = ref.read(bmcProvider(key.targetId).notifier);
+    if (bmc.endpointGeneration != key.gen) return;
     final ok = await context.showSheet<bool>(
       title: libL10n.clear,
-      child: Text(l10n.bmcClearLogConfirm(_serviceName(service), _target.name)),
+      child: Text(l10n.bmcClearLogConfirm(_serviceName(service), target.name)),
       actions: Btnx.cancelRedOk,
     );
-    if (ok != true || !mounted) return;
-    if (_endpointOf(_target) != endpoint ||
-        _servicesGen != gen ||
-        _bmc.endpointGeneration != gen) {
+    if (ok != true || !context.mounted) return;
+    final current =
+        ref.read(bmcTargetsProvider).targets[key.targetId] ?? args.target;
+    final currentEp = _endpointOf(current);
+    if (currentEp.addr != key.addr ||
+        currentEp.credId != key.credId ||
+        currentEp.certSha256 != key.certSha256 ||
+        bmc.endpointGeneration != key.gen) {
       Toast.error(libL10n.fail, body: l10n.bmcStaleWrite);
       return;
     }
     if (await context.bmcRun(
-          () => _bmc.clearLog(service, expectedGeneration: gen),
+          () => bmc.clearLog(service, expectedGeneration: key.gen),
         ) &&
-        mounted &&
-        _endpointOf(_target) == endpoint &&
-        _bmc.endpointGeneration == gen) {
-      await _pick(service, keep: true);
+        context.mounted) {
+      final after =
+          ref.read(bmcTargetsProvider).targets[key.targetId] ?? args.target;
+      final afterEp = _endpointOf(after);
+      if (afterEp.addr == key.addr &&
+          afterEp.credId == key.credId &&
+          afterEp.certSha256 == key.certSha256 &&
+          bmc.endpointGeneration == key.gen) {
+        await ref.read(_bmcLogsProvider(key).notifier).pick(service, keep: true);
+      }
     }
   }
 }

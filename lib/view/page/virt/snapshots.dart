@@ -54,24 +54,112 @@ class VirtSnapshotsView extends ConsumerStatefulWidget {
   ConsumerState<VirtSnapshotsView> createState() => _VirtSnapshotsViewState();
 }
 
+const _snapUnset = Object();
+
+final class _VirtSnapshotsUiState {
+  const _VirtSnapshotsUiState({
+    this.creating = false,
+    this.memory = true,
+    this.form = VirtSnapshotForm.internal,
+    this.pool,
+    this.diffs = const {},
+    this.textRevision = 0,
+  });
+
+  final bool creating;
+  final bool memory;
+  final VirtSnapshotForm form;
+  final String? pool;
+  final Map<String, AsyncValue<List<VirtSnapDiff>>> diffs;
+  final int textRevision;
+
+  _VirtSnapshotsUiState copyWith({
+    bool? creating,
+    bool? memory,
+    VirtSnapshotForm? form,
+    Object? pool = _snapUnset,
+    Map<String, AsyncValue<List<VirtSnapDiff>>>? diffs,
+    int? textRevision,
+  }) => _VirtSnapshotsUiState(
+    creating: creating ?? this.creating,
+    memory: memory ?? this.memory,
+    form: form ?? this.form,
+    pool: identical(pool, _snapUnset) ? this.pool : pool as String?,
+    diffs: diffs ?? this.diffs,
+    textRevision: textRevision ?? this.textRevision,
+  );
+}
+
+final _virtSnapshotsUiProvider = NotifierProvider.autoDispose
+    .family<_VirtSnapshotsUiNotifier, _VirtSnapshotsUiState, Object>(
+      _VirtSnapshotsUiNotifier.new,
+    );
+
+final class _VirtSnapshotsUiNotifier extends Notifier<_VirtSnapshotsUiState> {
+  _VirtSnapshotsUiNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+
+  @override
+  _VirtSnapshotsUiState build() => const _VirtSnapshotsUiState();
+
+  void openForm(VirtSnapshotForm form) {
+    state = state.copyWith(memory: true, creating: true, form: form);
+  }
+
+  void setCreating(bool creating) {
+    state = state.copyWith(creating: creating);
+  }
+
+  void setForm(VirtSnapshotForm form) {
+    state = state.copyWith(form: form);
+  }
+
+  void setMemory(bool memory) {
+    state = state.copyWith(memory: memory);
+  }
+
+  void setPool(String? pool) {
+    state = state.copyWith(pool: pool);
+  }
+
+  void bumpText() {
+    state = state.copyWith(textRevision: state.textRevision + 1);
+  }
+
+  void putDiff(String name, AsyncValue<List<VirtSnapDiff>> value) {
+    state = state.copyWith(diffs: {...state.diffs, name: value});
+  }
+}
+
+final _virtRevertStartProvider = NotifierProvider.autoDispose
+    .family<_VirtRevertStartNotifier, bool, (Object, bool)>(
+      _VirtRevertStartNotifier.new,
+    );
+
+final class _VirtRevertStartNotifier extends Notifier<bool> {
+  _VirtRevertStartNotifier(this._key);
+
+  final (Object, bool) _key;
+
+  @override
+  bool build() => _key.$2;
+
+  void set(bool value) => state = value;
+}
+
 class _VirtSnapshotsViewState extends ConsumerState<VirtSnapshotsView>
     with VirtPaneRows<VirtSnapshotsView> {
-  /// [setState] for the extension below, which may not call it itself.
-  void _setState(VoidCallback fn) => setState(fn);
+  final _stateKey = Object();
 
-  /// The new-snapshot form is open.
-  bool _creating = false;
+  _VirtSnapshotsUiNotifier get _uiNotifier =>
+      ref.read(_virtSnapshotsUiProvider(_stateKey).notifier);
+  _VirtSnapshotsUiState get _uiRead =>
+      ref.read(_virtSnapshotsUiProvider(_stateKey));
+
   final _name = TextEditingController();
   final _desc = TextEditingController();
-  bool _memory = true;
-
-  VirtSnapshotForm _form = VirtSnapshotForm.internal;
-
-  /// The pool an external snapshot's overlays go in; null: beside each disk.
-  String? _pool;
-
-  /// The diff read per snapshot, and which row asked for it.
-  final _diffs = <String, AsyncValue<List<VirtSnapDiff>>>{};
 
   VirtHostNotifier get _notifier =>
       ref.read(virtHostProvider(widget.serverId).notifier);
@@ -94,6 +182,7 @@ class _VirtSnapshotsViewState extends ConsumerState<VirtSnapshotsView>
 
   @override
   Widget build(BuildContext context) {
+    final ui = ref.watch(_virtSnapshotsUiProvider(_stateKey));
     final snaps = ref.watch(_provider);
     if (snaps.error case final e?) {
       return buildPaneError(e, onRetry: () => ref.invalidate(_provider));
@@ -112,7 +201,7 @@ class _VirtSnapshotsViewState extends ConsumerState<VirtSnapshotsView>
         : null;
     return buildPaneGroups(
       [
-        _snapshotGroup(list, chain?.value, busy),
+        _snapshotGroup(ui, list, chain?.value, busy),
         if (chain != null && list != null) _chainGroup(chain, list),
       ],
       // What the view shows besides the list is read on its own: the chain
@@ -131,6 +220,7 @@ class _VirtSnapshotsViewState extends ConsumerState<VirtSnapshotsView>
   /// The count, what reverting costs, the form or the way to it, and the
   /// tree.
   VirtPaneGroup _snapshotGroup(
+    _VirtSnapshotsUiState ui,
     List<VirtGuestSnapshot>? list,
     VirtSnapChain? chain,
     bool busy,
@@ -158,8 +248,8 @@ class _VirtSnapshotsViewState extends ConsumerState<VirtSnapshotsView>
         else ...[
           if (unsupported != null)
             paneCallout(l10n.virtSnapshotNoSupport, unsupported)
-          else if (_creating)
-            ..._formRows(list, chain, busy)
+          else if (ui.creating)
+            ..._formRows(ui, list, chain, busy)
           else
             paneEmpty(
               // What a snapshot taken now keeps, as the design's empty row
@@ -182,7 +272,7 @@ class _VirtSnapshotsViewState extends ConsumerState<VirtSnapshotsView>
             paneText(l10n.virtSnapshotNone)
           else
             for (final (snap, depth) in virtSnapshotTree(list))
-              ..._snapshotRows(snap, depth, list, busy),
+              ..._snapshotRows(ui, snap, depth, list, busy),
         ],
       ],
     );
@@ -219,12 +309,13 @@ class _VirtSnapshotsViewState extends ConsumerState<VirtSnapshotsView>
   /// and description, the kind where the host has two, what the picked kind
   /// keeps, and the actions.
   List<Widget> _formRows(
+    _VirtSnapshotsUiState ui,
     List<VirtGuestSnapshot> list,
     VirtSnapChain? chain,
     bool busy,
   ) {
-    final external = _form == VirtSnapshotForm.external;
-    final memory = _memoryOf(_form);
+    final external = ui.form == VirtSnapshotForm.external;
+    final memory = _memoryOf(ui.form);
     final issue = virtSnapshotNameIssue(_name.text.trim(), list);
     final nameError = switch (issue) {
       VirtSnapshotNameIssue.invalid => l10n.virtSnapshotNameInvalid,
@@ -246,7 +337,7 @@ class _VirtSnapshotsViewState extends ConsumerState<VirtSnapshotsView>
           };
     final pools = chain?.pools ?? const <String>[];
     final externalRefusal = chain?.externalRefusal;
-    void close() => setState(() => _creating = false);
+    void close() => _uiNotifier.setCreating(false);
     return [
       paneDisc(
         'snapshot:form',
@@ -263,7 +354,7 @@ class _VirtSnapshotsViewState extends ConsumerState<VirtSnapshotsView>
         noWrap: true,
         suggestion: false,
         errorText: nameError,
-        onChanged: (_) => setState(() {}),
+        onChanged: (_) => _uiNotifier.bumpText(),
       )], indent: true),
       paneInputRow([Input(
         key: const ValueKey('snapshot:desc'),
@@ -282,7 +373,7 @@ class _VirtSnapshotsViewState extends ConsumerState<VirtSnapshotsView>
             icon: Icons.save_outlined,
             label: l10n.virtSnapshotFormInternal,
             selected: !external,
-            onTap: () => setState(() => _form = VirtSnapshotForm.internal),
+            onTap: () => _uiNotifier.setForm(VirtSnapshotForm.internal),
           ),
           VirtPaneChoice(
             key: 'snapshot:form:${VirtSnapshotForm.external}',
@@ -292,7 +383,7 @@ class _VirtSnapshotsViewState extends ConsumerState<VirtSnapshotsView>
             selected: external,
             onTap: externalRefusal != null
                 ? null
-                : () => setState(() => _form = VirtSnapshotForm.external),
+                : () => _uiNotifier.setForm(VirtSnapshotForm.external),
           ),
         ], indent: true),
         if (external) ...[
@@ -307,7 +398,7 @@ class _VirtSnapshotsViewState extends ConsumerState<VirtSnapshotsView>
             ),
           if (pools.isNotEmpty) ...[
             paneText(l10n.virtSnapshotOverlayPool, indent: true),
-            _poolChoice(pools),
+            _poolChoice(ui, pools),
           ],
         ],
       ],
@@ -317,12 +408,12 @@ class _VirtSnapshotsViewState extends ConsumerState<VirtSnapshotsView>
           child: paneToggle(
             Icons.memory,
             l10n.virtSnapshotMemory,
-            memory == VirtSnapshotMemory.always || _memory,
+            memory == VirtSnapshotMemory.always || ui.memory,
             key: 'snapshot:memory',
             note: memoryNote,
             indent: true,
             onChanged: memory == VirtSnapshotMemory.optional
-                ? (v) => setState(() => _memory = v)
+                ? _uiNotifier.setMemory
                 : null,
           ),
         )
@@ -342,8 +433,8 @@ class _VirtSnapshotsViewState extends ConsumerState<VirtSnapshotsView>
 
   /// Where an external snapshot's overlays go: beside each disk (no
   /// `--diskspec`, libvirt's own placement), or a pool that holds files.
-  Widget _poolChoice(List<String> pools) {
-    final picked = pools.contains(_pool) ? _pool : null;
+  Widget _poolChoice(_VirtSnapshotsUiState ui, List<String> pools) {
+    final picked = pools.contains(ui.pool) ? ui.pool : null;
     return KeyedSubtree(
       key: const ValueKey('snapshot:pool'),
       child: paneChoice([
@@ -353,7 +444,7 @@ class _VirtSnapshotsViewState extends ConsumerState<VirtSnapshotsView>
           icon: Icons.folder_copy_outlined,
           label: l10n.virtSnapshotOverlayBeside,
           selected: picked == null,
-          onTap: () => setState(() => _pool = null),
+          onTap: () => _uiNotifier.setPool(null),
         ),
         for (final p in pools)
           VirtPaneChoice(
@@ -361,7 +452,7 @@ class _VirtSnapshotsViewState extends ConsumerState<VirtSnapshotsView>
             icon: Icons.storage_outlined,
             label: p,
             selected: p == picked,
-            onTap: () => setState(() => _pool = p),
+            onTap: () => _uiNotifier.setPool(p),
           ),
       ], indent: true),
     );
@@ -370,6 +461,7 @@ class _VirtSnapshotsViewState extends ConsumerState<VirtSnapshotsView>
   /// One snapshot: what it holds and when; open, where it came from, what a
   /// revert would change, and what can be done with it.
   List<Widget> _snapshotRows(
+    _VirtSnapshotsUiState ui,
     VirtGuestSnapshot snap,
     int depth,
     List<VirtGuestSnapshot> all,
@@ -433,7 +525,7 @@ class _VirtSnapshotsViewState extends ConsumerState<VirtSnapshotsView>
           paneText(l10n.virtSnapshotRevertHasChildren, indent: true, error: true)
         else if (snap.external)
           paneText(l10n.virtSnapshotRevertChain, indent: true),
-        if (_diffs[snap.name] case final diff?)
+        if (ui.diffs[snap.name] case final diff?)
           paneBox(indent: true, child: _buildDiff(diff)),
         paneActions([
           VirtPaneAction(
@@ -634,33 +726,31 @@ extension _SnapshotActions on _VirtSnapshotsViewState {
     _name.text = 'snap-$n';
     _desc.clear();
     final chain = ref.read(_chainProvider).value;
-    _setState(() {
-      _memory = true;
-      _creating = true;
-      _form = _defaultForm(list, chain);
-    });
+    _uiNotifier.openForm(_defaultForm(list, chain));
   }
 
   Future<void> _create(VirtSnapshotMemory memory) async {
+    final ui = _uiRead;
     final name = _name.text.trim();
     final desc = _desc.text.trim();
-    _setState(() => _creating = false);
+    _uiNotifier.setCreating(false);
     await _run(
       () => _notifier.createSnapshot(
         widget.guest.id,
         name: name,
         description: desc.isEmpty ? null : desc,
-        form: _form,
+        form: ui.form,
         // What the picker shows: a pool gone from the list is "beside each
         // disk", not a name the host no longer has.
         overlayPool:
-            _form == VirtSnapshotForm.external &&
-                (ref.read(_chainProvider).value?.pools.contains(_pool) ?? false)
-            ? _pool
+            ui.form == VirtSnapshotForm.external &&
+                (ref.read(_chainProvider).value?.pools.contains(ui.pool) ??
+                    false)
+            ? ui.pool
             : null,
         memory: switch (memory) {
           VirtSnapshotMemory.none => false,
-          VirtSnapshotMemory.optional => _memory,
+          VirtSnapshotMemory.optional => ui.memory,
           VirtSnapshotMemory.always => true,
         },
       ),
@@ -671,7 +761,7 @@ extension _SnapshotActions on _VirtSnapshotsViewState {
   /// the row. Read again on every press: the guest changes under it.
   Future<void> _readDiff(VirtGuestSnapshot snap) async {
     void put(AsyncValue<List<VirtSnapDiff>> v) {
-      if (mounted) _setState(() => _diffs[snap.name] = v);
+      if (mounted) _uiNotifier.putDiff(snap.name, v);
     }
 
     put(const AsyncLoading());
@@ -691,6 +781,7 @@ extension _SnapshotActions on _VirtSnapshotsViewState {
   Future<void> _revert(VirtGuestSnapshot snap) async {
     final guest = widget.guest;
     final stops = !snap.withMemory && widget.state.isActive;
+    final startKey = (Object(), stops);
     var start = stops;
     // The design shows the revert with what it changes; a read that fails is
     // shown in the dialog rather than holding the revert up.
@@ -701,54 +792,65 @@ extension _SnapshotActions on _VirtSnapshotsViewState {
     if (!mounted) return;
     final ok = await context.showSheet<bool>(
       title: libL10n.attention,
-      child: StatefulBuilder(
-        builder: (context, setDialog) => SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(l10n.virtSnapshotRevertAsk(guest.name, snap.name)),
-              if (diff is List<VirtSnapDiff>) ...[
-                UIs.height13,
-                if (diff.isEmpty)
-                  Text(l10n.virtSnapshotDiffNone, style: UIs.text12Grey)
-                else ...[
-                  Text(
-                    l10n.virtSnapshotDiffAsk(snap.name),
-                    style: UIs.text12Bold,
-                  ),
-                  UIs.height7,
-                  for (final d in diff)
+      child: Consumer(
+        builder: (context, sheetRef, _) {
+          final startChecked = sheetRef.watch(
+            _virtRevertStartProvider(startKey),
+          );
+          return SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(l10n.virtSnapshotRevertAsk(guest.name, snap.name)),
+                if (diff is List<VirtSnapDiff>) ...[
+                  UIs.height13,
+                  if (diff.isEmpty)
+                    Text(l10n.virtSnapshotDiffNone, style: UIs.text12Grey)
+                  else ...[
                     Text(
-                      '${d.key}: ${_diffLine(d)}',
-                      style: const TextStyle(fontSize: 12),
+                      l10n.virtSnapshotDiffAsk(snap.name),
+                      style: UIs.text12Bold,
                     ),
+                    UIs.height7,
+                    for (final d in diff)
+                      Text(
+                        '${d.key}: ${_diffLine(d)}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                  ],
+                ] else ...[
+                  UIs.height13,
+                  Text(
+                    l10n.virtSnapshotDiffHost('$diff'),
+                    style: UIs.text12Grey,
+                  ),
                 ],
-              ] else ...[
-                UIs.height13,
-                Text(
-                  l10n.virtSnapshotDiffHost('$diff'),
-                  style: UIs.text12Grey,
-                ),
+                if (stops) ...[
+                  UIs.height13,
+                  Text(
+                    l10n.virtSnapshotRevertStops(guest.name),
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                  CheckboxListTile(
+                    key: const ValueKey('snapshot:startAfter'),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: startChecked,
+                    title: Text(l10n.virtSnapshotStartAfter),
+                    onChanged: (v) {
+                      final next = v ?? false;
+                      start = next;
+                      sheetRef
+                          .read(_virtRevertStartProvider(startKey).notifier)
+                          .set(next);
+                    },
+                  ),
+                ],
               ],
-              if (stops) ...[
-                UIs.height13,
-                Text(
-                  l10n.virtSnapshotRevertStops(guest.name),
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-                CheckboxListTile(
-                  key: const ValueKey('snapshot:startAfter'),
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  value: start,
-                  title: Text(l10n.virtSnapshotStartAfter),
-                  onChanged: (v) => setDialog(() => start = v ?? false),
-                ),
-              ],
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
       actions: stops ? Btnx.cancelRedOk : Btnx.cancelOk,
     );

@@ -26,26 +26,65 @@ class _MemDraft {
   final int? swapMib;
 }
 
+const _unset = Object();
+
+final class _CpuMemDraftState {
+  const _CpuMemDraftState({this.cpu, this.mem});
+
+  final _CpuDraft? cpu;
+  final _MemDraft? mem;
+
+  _CpuMemDraftState copyWith({
+    Object? cpu = _unset,
+    Object? mem = _unset,
+  }) => _CpuMemDraftState(
+    cpu: identical(cpu, _unset) ? this.cpu : cpu as _CpuDraft?,
+    mem: identical(mem, _unset) ? this.mem : mem as _MemDraft?,
+  );
+}
+
+final _cpuMemDraftProvider = NotifierProvider.autoDispose
+    .family<_CpuMemDraftNotifier, _CpuMemDraftState, Object>(
+      _CpuMemDraftNotifier.new,
+    );
+
+final class _CpuMemDraftNotifier extends Notifier<_CpuMemDraftState> {
+  _CpuMemDraftNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _CpuMemDraftState build() => const _CpuMemDraftState();
+
+  void setCpu(_CpuDraft? value) => state = state.copyWith(cpu: value);
+  void setMem(_MemDraft? value) => state = state.copyWith(mem: value);
+}
+
 /// CPU and Memory groups for [VirtHardwareView].
 mixin VirtHardwareCpuMemMixin<W extends ConsumerStatefulWidget>
     on ConsumerState<W>, VirtPaneRows<W>, VirtEditPane<W>, VirtHardwareBaseMixin<W> {
-  _CpuDraft? _cpu;
-  _MemDraft? _mem;
+  final _cpuMemKey = Object();
+
+  _CpuMemDraftNotifier get _cpuMemNotifier =>
+      ref.read(_cpuMemDraftProvider(_cpuMemKey).notifier);
 
   // --- CPU ---
 
   VirtPaneGroup cpuGroup(VirtHardware hw, bool busy) {
+    final cpuDraft = ref.watch(
+      _cpuMemDraftProvider(_cpuMemKey).select((s) => s.cpu),
+    );
     final saved = _CpuDraft(hw.cpu.sockets, hw.cpu.cores, hw.cpu.online);
-    final d = _cpu ?? saved;
+    final d = cpuDraft ?? saved;
     final threads = hw.cpu.threads;
     final total = d.sockets * d.cores * threads;
     final maxCpus = hw.limits.hostCpus ?? 4096;
-    void edit(_CpuDraft next) => setState(() {
+    void edit(_CpuDraft next) {
       hwDrafted.putIfAbsent('cpu', () => hw);
-      _cpu = next;
-    });
+      _cpuMemNotifier.setCpu(next);
+    }
     final changed =
-        _cpu != null &&
+        cpuDraft != null &&
         (d.sockets != saved.sockets ||
             d.cores != saved.cores ||
             d.online != saved.online);
@@ -159,10 +198,10 @@ mixin VirtHardwareCpuMemMixin<W extends ConsumerStatefulWidget>
             VirtPaneAction(
               libL10n.cancel,
               icon: Icons.close,
-              onTap: () => setState(() {
-                _cpu = null;
+              onTap: () {
                 hwDrafted.remove('cpu');
-              }),
+                _cpuMemNotifier.setCpu(null);
+              },
             ),
             VirtPaneAction(
               libL10n.save,
@@ -179,7 +218,7 @@ mixin VirtHardwareCpuMemMixin<W extends ConsumerStatefulWidget>
                         cores: d.cores,
                         online: d.online,
                       ),
-                      () => _cpu = null,
+                      () => _cpuMemNotifier.setCpu(null),
                     ),
             ),
           ]),
@@ -217,18 +256,21 @@ mixin VirtHardwareCpuMemMixin<W extends ConsumerStatefulWidget>
       mib < 1024 || (!up && mib == 1024) ? 256 : 1024;
 
   VirtPaneGroup memGroup(VirtHardware hw, bool busy) {
+    final memDraft = ref.watch(
+      _cpuMemDraftProvider(_cpuMemKey).select((s) => s.mem),
+    );
     final saved = _MemDraft(
       hw.memory.mib,
       hw.memory.minMib,
       hw.memory.swapMib,
     );
-    final d = _mem ?? saved;
-    void edit(_MemDraft next) => setState(() {
+    final d = memDraft ?? saved;
+    void edit(_MemDraft next) {
       hwDrafted.putIfAbsent('mem', () => hw);
-      _mem = next;
-    });
+      _cpuMemNotifier.setMem(next);
+    }
     final changed =
-        _mem != null &&
+        memDraft != null &&
         (d.mib != saved.mib ||
             d.minMib != saved.minMib ||
             d.swapMib != saved.swapMib);
@@ -359,10 +401,10 @@ mixin VirtHardwareCpuMemMixin<W extends ConsumerStatefulWidget>
             VirtPaneAction(
               libL10n.cancel,
               icon: Icons.close,
-              onTap: () => setState(() {
-                _mem = null;
+              onTap: () {
                 hwDrafted.remove('mem');
-              }),
+                _cpuMemNotifier.setMem(null);
+              },
             ),
             VirtPaneAction(
               libL10n.save,
@@ -384,7 +426,7 @@ mixin VirtHardwareCpuMemMixin<W extends ConsumerStatefulWidget>
                         minMib: d.minMib,
                         swapMib: d.swapMib,
                       ),
-                      () => _mem = null,
+                      () => _cpuMemNotifier.setMem(null),
                     ),
             ),
           ]),

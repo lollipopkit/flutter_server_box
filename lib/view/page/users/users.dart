@@ -53,29 +53,208 @@ final class UsersPage extends ConsumerStatefulWidget {
   ConsumerState<UsersPage> createState() => _UsersPageState();
 }
 
+const _unset = Object();
+
+final class _UsersUiState {
+  const _UsersUiState({
+    this.catalog,
+    this.subject = _Subject.users,
+    this.filter = _UserFilter.all,
+    this.sort = _UserSort.uid,
+    this.groupFilter = _GroupFilter.all,
+    this.groupSort = _GroupSort.gid,
+    this.searching = false,
+    this.query = '',
+    this.systemExpanded = true,
+    this.groupSystemExpanded = true,
+    this.busy = false,
+    this.unsupported = false,
+    this.failure,
+  });
+
+  final UserCatalog? catalog;
+  final _Subject subject;
+  final _UserFilter filter;
+  final _UserSort sort;
+  final _GroupFilter groupFilter;
+  final _GroupSort groupSort;
+  final bool searching;
+  final String query;
+  final bool systemExpanded;
+  final bool groupSystemExpanded;
+  final bool busy;
+  final bool unsupported;
+  final String? failure;
+
+  _UsersUiState copyWith({
+    Object? catalog = _unset,
+    _Subject? subject,
+    _UserFilter? filter,
+    _UserSort? sort,
+    _GroupFilter? groupFilter,
+    _GroupSort? groupSort,
+    bool? searching,
+    String? query,
+    bool? systemExpanded,
+    bool? groupSystemExpanded,
+    bool? busy,
+    bool? unsupported,
+    Object? failure = _unset,
+  }) {
+    return _UsersUiState(
+      catalog: identical(catalog, _unset)
+          ? this.catalog
+          : catalog as UserCatalog?,
+      subject: subject ?? this.subject,
+      filter: filter ?? this.filter,
+      sort: sort ?? this.sort,
+      groupFilter: groupFilter ?? this.groupFilter,
+      groupSort: groupSort ?? this.groupSort,
+      searching: searching ?? this.searching,
+      query: query ?? this.query,
+      systemExpanded: systemExpanded ?? this.systemExpanded,
+      groupSystemExpanded: groupSystemExpanded ?? this.groupSystemExpanded,
+      busy: busy ?? this.busy,
+      unsupported: unsupported ?? this.unsupported,
+      failure: identical(failure, _unset) ? this.failure : failure as String?,
+    );
+  }
+}
+
+final _usersUiProvider = NotifierProvider.autoDispose
+    .family<_UsersUiNotifier, _UsersUiState, Object>(_UsersUiNotifier.new);
+
+final class _UsersUiNotifier extends Notifier<_UsersUiState> {
+  _UsersUiNotifier(Object _);
+
+  @override
+  _UsersUiState build() => const _UsersUiState();
+
+  void setBusy(bool value) {
+    if (!ref.mounted || state.busy == value) return;
+    state = state.copyWith(busy: value);
+  }
+
+  void setSubject(_Subject subject) => state = state.copyWith(subject: subject);
+
+  void setFilter(_UserFilter filter) => state = state.copyWith(filter: filter);
+
+  void setSort(_UserSort sort) => state = state.copyWith(sort: sort);
+
+  void setGroupFilter(_GroupFilter filter) =>
+      state = state.copyWith(groupFilter: filter);
+
+  void setGroupSort(_GroupSort sort) =>
+      state = state.copyWith(groupSort: sort);
+
+  void setQuery(String value) => state = state.copyWith(query: value);
+
+  bool toggleSearch() {
+    final next = !state.searching;
+    state = state.copyWith(
+      searching: next,
+      query: next ? state.query : '',
+    );
+    return next;
+  }
+
+  void toggleSystemExpanded() =>
+      state = state.copyWith(systemExpanded: !state.systemExpanded);
+
+  void toggleGroupSystemExpanded() =>
+      state = state.copyWith(groupSystemExpanded: !state.groupSystemExpanded);
+
+  void setUnsupported() =>
+      state = state.copyWith(unsupported: true, failure: null, catalog: null);
+
+  void beginRefresh() => state = state.copyWith(unsupported: false, failure: null);
+
+  void setCatalog(UserCatalog catalog) =>
+      state = state.copyWith(catalog: catalog);
+
+  void setFailure(String message) => state = state.copyWith(failure: message);
+}
+
+final _usersBoolFlagProvider = NotifierProvider.autoDispose
+    .family<_UsersBoolFlagNotifier, bool, (Object, bool)>(
+      _UsersBoolFlagNotifier.new,
+    );
+
+final class _UsersBoolFlagNotifier extends Notifier<bool> {
+  _UsersBoolFlagNotifier(this._arg);
+
+  final (Object, bool) _arg;
+
+  @override
+  bool build() => _arg.$2;
+
+  void set(bool value) => state = value;
+}
+
+final class _UserEditorStateData {
+  const _UserEditorStateData({
+    this.createHome = true,
+    this.moveHome = false,
+    required this.systemAccount,
+  });
+
+  final bool createHome;
+  final bool moveHome;
+  final bool systemAccount;
+
+  _UserEditorStateData copyWith({
+    bool? createHome,
+    bool? moveHome,
+    bool? systemAccount,
+  }) {
+    return _UserEditorStateData(
+      createHome: createHome ?? this.createHome,
+      moveHome: moveHome ?? this.moveHome,
+      systemAccount: systemAccount ?? this.systemAccount,
+    );
+  }
+}
+
+final _userEditorProvider = NotifierProvider.autoDispose
+    .family<_UserEditorNotifier, _UserEditorStateData, (Object, bool)>(
+      _UserEditorNotifier.new,
+    );
+
+final class _UserEditorNotifier extends Notifier<_UserEditorStateData> {
+  _UserEditorNotifier(this._arg);
+
+  final (Object, bool) _arg;
+
+  @override
+  _UserEditorStateData build() => _UserEditorStateData(systemAccount: _arg.$2);
+
+  void setSystemAccount(bool value) {
+    state = state.copyWith(
+      systemAccount: value,
+      createHome: value ? false : state.createHome,
+    );
+  }
+
+  void setCreateHome(bool value) => state = state.copyWith(createHome: value);
+
+  void setMoveHome(bool value) => state = state.copyWith(moveHome: value);
+}
+
 final class _UsersPageState extends ConsumerState<UsersPage> {
+  final _stateKey = Object();
   late final _provider = serverProvider(widget.args.spi.id);
   final _searchCtrl = TextEditingController();
-
-  UserCatalog? _catalog;
-  _Subject _subject = _Subject.users;
-  _UserFilter _filter = _UserFilter.all;
-  _UserSort _sort = _UserSort.uid;
-  _GroupFilter _groupFilter = _GroupFilter.all;
-  _GroupSort _groupSort = _GroupSort.gid;
-  bool _searching = false;
-  String _query = '';
-  bool _systemExpanded = true;
-  bool _groupSystemExpanded = true;
   final _ops = PendingOps();
   bool _refreshQueued = false;
   Future<void>? _refreshing;
-  bool get _busy => _ops.isBusy;
-  bool _unsupported = false;
-  String? _failure;
+
+  _UsersUiNotifier get _uiNotifier =>
+      ref.read(_usersUiProvider(_stateKey).notifier);
+
+  _UsersUiState get _ui => ref.read(_usersUiProvider(_stateKey));
 
   void _onOpsChanged() {
-    if (mounted) setState(() {});
+    if (mounted) _uiNotifier.setBusy(_ops.isBusy);
   }
 
   @override
@@ -93,33 +272,34 @@ final class _UsersPageState extends ConsumerState<UsersPage> {
     super.dispose();
   }
 
-  void _rebuild(VoidCallback update) => setState(update);
-
   @override
   Widget build(BuildContext context) {
+    final ui = ref.watch(_usersUiProvider(_stateKey));
     final system = ref.watch(_provider.select((state) => state.status.system));
     final supported = system == SystemType.linux;
     final canMutate =
-        supported && !_unsupported && _failure == null && _catalog != null;
+        supported && !ui.unsupported && ui.failure == null && ui.catalog != null;
     return Scaffold(
       appBar: CustomAppBar(
         title: TwoLineText(
-          up: _subject == _Subject.users ? l10n.systemUsers : l10n.systemGroups,
+          up: ui.subject == _Subject.users
+              ? l10n.systemUsers
+              : l10n.systemGroups,
           down: widget.args.spi.name,
         ),
-        actions: _buildActions(canMutate),
+        actions: _buildActions(ui, canMutate),
       ),
-      body: RefreshIndicator(onRefresh: _refresh, child: _buildBody()),
+      body: RefreshIndicator(onRefresh: _refresh, child: _buildBody(ui)),
       floatingActionButton: canMutate
           ? FloatingActionButton(
               tooltip: libL10n.add,
-              onPressed: _busy
+              onPressed: ui.busy
                   ? null
-                  : _subject == _Subject.users
+                  : ui.subject == _Subject.users
                   ? () => _editUser()
                   : () => _editGroup(),
               child: Icon(
-                _subject == _Subject.users
+                ui.subject == _Subject.users
                     ? Icons.person_add_alt_1
                     : Icons.group_add,
               ),
@@ -132,17 +312,17 @@ final class _UsersPageState extends ConsumerState<UsersPage> {
 // --- Widget builders ---
 
 extension on _UsersPageState {
-  List<Widget> _buildActions(bool canMutate) {
+  List<Widget> _buildActions(_UsersUiState ui, bool canMutate) {
     return [
       Btn.icon(
         text: libL10n.search,
-        icon: Icon(_searching ? Icons.search_off : Icons.search, size: 18),
+        icon: Icon(ui.searching ? Icons.search_off : Icons.search, size: 18),
         onTap: canMutate ? _toggleSearch : null,
       ),
       ContextMenuButton(
         tooltip: libL10n.sort,
         enabled: canMutate,
-        actions: () => _subject == _Subject.users
+        actions: () => ui.subject == _Subject.users
             ? [
                 for (final (sort, text) in [
                   (_UserSort.uid, l10n.userUid),
@@ -150,8 +330,8 @@ extension on _UsersPageState {
                 ])
                   ContextMenuAction(
                     text: text,
-                    checked: sort == _sort,
-                    onTap: () => _rebuild(() => _sort = sort),
+                    checked: sort == ui.sort,
+                    onTap: () => _uiNotifier.setSort(sort),
                   ),
               ]
             : [
@@ -161,8 +341,8 @@ extension on _UsersPageState {
                 ])
                   ContextMenuAction(
                     text: text,
-                    checked: sort == _groupSort,
-                    onTap: () => _rebuild(() => _groupSort = sort),
+                    checked: sort == ui.groupSort,
+                    onTap: () => _uiNotifier.setGroupSort(sort),
                   ),
               ],
         child: const Padding(
@@ -174,13 +354,13 @@ extension on _UsersPageState {
         Btn.icon(
           text: libL10n.refresh,
           icon: const Icon(Icons.refresh, size: 18),
-          onTap: _busy ? null : _refresh,
+          onTap: ui.busy ? null : _refresh,
         ),
     ];
   }
 
-  Widget _buildBody() {
-    if (_unsupported) {
+  Widget _buildBody(_UsersUiState ui) {
+    if (ui.unsupported) {
       return PullableIssueView(
         title: libL10n.unsupported,
         explain: l10n.userManagerLinuxOnly,
@@ -188,7 +368,7 @@ extension on _UsersPageState {
         onRetry: _refresh,
       );
     }
-    if (_failure case final failure?) {
+    if (ui.failure case final failure?) {
       return PullableIssueView(
         title: libL10n.fail,
         detail: failure,
@@ -196,7 +376,7 @@ extension on _UsersPageState {
         onRetry: _refresh,
       );
     }
-    final catalog = _catalog;
+    final catalog = ui.catalog;
     if (catalog == null) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -207,20 +387,21 @@ extension on _UsersPageState {
     return LayoutBuilder(
       builder: (_, constraints) {
         final wide = constraints.maxWidth >= _kWideWidth;
-        final users = _visibleUsers(catalog);
-        final groups = _visibleGroups(catalog);
-        final empty = _subject == _Subject.users ? users.isEmpty : groups.isEmpty;
+        final users = _visibleUsers(catalog, ui);
+        final groups = _visibleGroups(catalog, ui);
+        final empty =
+            ui.subject == _Subject.users ? users.isEmpty : groups.isEmpty;
         return CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            SliverToBoxAdapter(child: _buildSearchField()),
-            SliverToBoxAdapter(child: _buildSubjectTabs()),
+            SliverToBoxAdapter(child: _buildSearchField(ui)),
+            SliverToBoxAdapter(child: _buildSubjectTabs(ui)),
             SliverToBoxAdapter(
-              child: _subject == _Subject.users
-                  ? _buildFilters(catalog, wide: wide)
-                  : _buildGroupFilters(catalog),
+              child: ui.subject == _Subject.users
+                  ? _buildFilters(catalog, ui, wide: wide)
+                  : _buildGroupFilters(catalog, ui),
             ),
-            if (_busy)
+            if (ui.busy)
               const SliverToBoxAdapter(
                 child: LinearProgressIndicator(minHeight: 2),
               ),
@@ -228,10 +409,10 @@ extension on _UsersPageState {
               SliverToBoxAdapter(
                 child: CenterGreyTitle(libL10n.empty).paddingOnly(top: 80),
               )
-            else if (_subject == _Subject.users)
-              ..._buildSections(catalog, users, wide: wide)
+            else if (ui.subject == _Subject.users)
+              ..._buildSections(catalog, users, ui, wide: wide)
             else
-              ..._buildGroupSections(catalog, groups, wide: wide),
+              ..._buildGroupSections(catalog, groups, ui, wide: wide),
             const SliverToBoxAdapter(child: SizedBox(height: 90)),
           ],
         );
@@ -246,17 +427,17 @@ extension on _UsersPageState {
   /// honest and keeps a hidden text field out of the focus order. [AnimatedSize]
   /// animates the swap either way, so nothing has to be kept in the tree for
   /// the sake of the exit.
-  Widget _buildSearchField() {
+  Widget _buildSearchField(_UsersUiState ui) {
     return AnimatedSize(
       duration: context.motion(const Duration(milliseconds: 200)),
       curve: Curves.easeOutCubic,
       alignment: Alignment.topCenter,
-      child: _searching
+      child: ui.searching
           ? SizedBox(
               height: 40,
               child: InlineSearchField(
                 controller: _searchCtrl,
-                onChanged: (value) => _rebuild(() => _query = value),
+                onChanged: _uiNotifier.setQuery,
                 onClose: _toggleSearch,
               ),
             )
@@ -264,7 +445,7 @@ extension on _UsersPageState {
     );
   }
 
-  Widget _buildSubjectTabs() {
+  Widget _buildSubjectTabs(_UsersUiState ui) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(13, 8, 13, 0),
       child: SegmentedTabs<_Subject>(
@@ -272,15 +453,15 @@ extension on _UsersPageState {
         segments: [
           SegmentedTab(
             value: _Subject.users,
-            label: '${l10n.systemUsers} ${_catalog?.users.length ?? 0}',
+            label: '${l10n.systemUsers} ${ui.catalog?.users.length ?? 0}',
           ),
           SegmentedTab(
             value: _Subject.groups,
-            label: '${l10n.systemGroups} ${_catalog?.groups.length ?? 0}',
+            label: '${l10n.systemGroups} ${ui.catalog?.groups.length ?? 0}',
           ),
         ],
-        selected: _subject,
-        onSelected: (subject) => _rebuild(() => _subject = subject),
+        selected: ui.subject,
+        onSelected: _uiNotifier.setSubject,
       ),
     );
   }
@@ -297,11 +478,15 @@ extension on _UsersPageState {
   /// No current-account segment at either width: that account's row is
   /// highlighted and carries its own badge, so it would repeat on every screen
   /// what one row already says.
-  Widget _buildFilters(UserCatalog catalog, {required bool wide}) {
+  Widget _buildFilters(
+    UserCatalog catalog,
+    _UsersUiState ui, {
+    required bool wide,
+  }) {
     final filters = _UserFilter.values
         .where(
           (filter) =>
-              wide || filter != _UserFilter.disabled || _filter == filter,
+              wide || filter != _UserFilter.disabled || ui.filter == filter,
         )
         .toList(growable: false);
     return Padding(
@@ -315,13 +500,13 @@ extension on _UsersPageState {
               label: '${_filterLabel(filter)} ${_filterCount(catalog, filter)}',
             ),
         ],
-        selected: _filter,
-        onSelected: (filter) => _rebuild(() => _filter = filter),
+        selected: ui.filter,
+        onSelected: _uiNotifier.setFilter,
       ),
     );
   }
 
-  Widget _buildGroupFilters(UserCatalog catalog) {
+  Widget _buildGroupFilters(UserCatalog catalog, _UsersUiState ui) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
       child: SegmentedTabs<_GroupFilter>(
@@ -334,8 +519,8 @@ extension on _UsersPageState {
                   '${_groupFilterLabel(filter)} ${_groupFilterCount(catalog, filter)}',
             ),
         ],
-        selected: _groupFilter,
-        onSelected: (filter) => _rebuild(() => _groupFilter = filter),
+        selected: ui.groupFilter,
+        onSelected: _uiNotifier.setGroupFilter,
       ),
     );
   }
@@ -344,13 +529,14 @@ extension on _UsersPageState {
   /// gap inside a card that is still drawing its own background.
   List<Widget> _buildSections(
     UserCatalog catalog,
-    List<SystemUser> users, {
+    List<SystemUser> users,
+    _UsersUiState ui, {
     required bool wide,
   }) {
     // Sections say what a filter has already said, so they only earn their
     // place when everything is on screen.
-    if (_filter != _UserFilter.all) {
-      return [_buildSectionCard(catalog, null, users, wide: wide)];
+    if (ui.filter != _UserFilter.all) {
+      return [_buildSectionCard(catalog, null, users, ui, wide: wide)];
     }
 
     final regular = users
@@ -366,6 +552,7 @@ extension on _UsersPageState {
           catalog,
           _SectionSpec(title: l10n.userRegularAccount, users: regular),
           regular,
+          ui,
           wide: wide,
         ),
       if (system.isNotEmpty)
@@ -375,9 +562,10 @@ extension on _UsersPageState {
             title: libL10n.system,
             users: system,
             collapsible: true,
-            expanded: _systemExpanded,
+            expanded: ui.systemExpanded,
           ),
-          _systemExpanded ? system : const [],
+          ui.systemExpanded ? system : const [],
+          ui,
           wide: wide,
         ),
     ];
@@ -386,7 +574,8 @@ extension on _UsersPageState {
   Widget _buildSectionCard(
     UserCatalog catalog,
     _SectionSpec? section,
-    List<SystemUser> users, {
+    List<SystemUser> users,
+    _UsersUiState ui, {
     required bool wide,
   }) {
     final theme = Theme.of(context);
@@ -410,6 +599,7 @@ extension on _UsersPageState {
               itemBuilder: (_, index) => _buildUser(
                 users[index],
                 catalog,
+                ui,
                 wide: wide,
                 last: index == users.length - 1,
               ),
@@ -499,14 +689,15 @@ extension on _UsersPageState {
     );
     if (!section.collapsible) return header;
     return InkWell(
-      onTap: () => _rebuild(() => _systemExpanded = !_systemExpanded),
+      onTap: _uiNotifier.toggleSystemExpanded,
       child: header,
     );
   }
 
   Widget _buildUser(
     SystemUser user,
-    UserCatalog catalog, {
+    UserCatalog catalog,
+    _UsersUiState ui, {
     required bool wide,
     required bool last,
   }) {
@@ -565,7 +756,7 @@ extension on _UsersPageState {
             ),
           ],
           if (wide)
-            _buildUserMenu(user, isCurrent: isCurrent)
+            _buildUserMenu(user, isCurrent: isCurrent, busy: ui.busy)
           else
             SizedBox(
               width: 24,
@@ -615,8 +806,12 @@ extension on _UsersPageState {
     );
   }
 
-  Widget _buildUserMenu(SystemUser user, {required bool isCurrent}) {
-    if (!UserManager.validName(user.name) || _busy) {
+  Widget _buildUserMenu(
+    SystemUser user, {
+    required bool isCurrent,
+    required bool busy,
+  }) {
+    if (!UserManager.validName(user.name) || busy) {
       return const SizedBox(width: 24);
     }
     return SizedBox(
@@ -669,13 +864,9 @@ extension on _UsersPageState {
   }
 
   void _toggleSearch() {
-    _rebuild(() {
-      _searching = !_searching;
-      if (!_searching) {
-        _searchCtrl.clear();
-        _query = '';
-      }
-    });
+    if (!_uiNotifier.toggleSearch()) {
+      _searchCtrl.clear();
+    }
   }
 
   String _filterLabel(_UserFilter filter) => switch (filter) {
@@ -700,8 +891,8 @@ extension on _UsersPageState {
     };
   }
 
-  List<SystemUser> _visibleUsers(UserCatalog catalog) {
-    final filtered = switch (_filter) {
+  List<SystemUser> _visibleUsers(UserCatalog catalog, _UsersUiState ui) {
+    final filtered = switch (ui.filter) {
       _UserFilter.all => catalog.users,
       _UserFilter.regular => catalog.users
           .where((user) => !user.isSystem(catalog.uidMin))
@@ -714,7 +905,7 @@ extension on _UsersPageState {
           .toList(),
     };
 
-    final query = _query.trim().toLowerCase();
+    final query = ui.query.trim().toLowerCase();
     final matched = query.isEmpty
         ? [...filtered]
         : filtered
@@ -725,7 +916,7 @@ extension on _UsersPageState {
               )
               .toList();
 
-    matched.sort(switch (_sort) {
+    matched.sort(switch (ui.sort) {
       _UserSort.uid => (a, b) => a.uid.compareTo(b.uid),
       _UserSort.name => (a, b) =>
           a.name.toLowerCase().compareTo(b.name.toLowerCase()),
@@ -753,11 +944,12 @@ extension on _UsersPageState {
 
   List<Widget> _buildGroupSections(
     UserCatalog catalog,
-    List<SystemGroup> groups, {
+    List<SystemGroup> groups,
+    _UsersUiState ui, {
     required bool wide,
   }) {
-    if (_groupFilter != _GroupFilter.all) {
-      return [_buildGroupSectionCard(catalog, null, groups, wide: wide)];
+    if (ui.groupFilter != _GroupFilter.all) {
+      return [_buildGroupSectionCard(catalog, null, groups, ui, wide: wide)];
     }
 
     final regular = groups
@@ -773,6 +965,7 @@ extension on _UsersPageState {
           catalog,
           _GroupSectionSpec(title: l10n.userRegularGroup, groups: regular),
           regular,
+          ui,
           wide: wide,
         ),
       if (system.isNotEmpty)
@@ -782,9 +975,10 @@ extension on _UsersPageState {
             title: libL10n.system,
             groups: system,
             collapsible: true,
-            expanded: _groupSystemExpanded,
+            expanded: ui.groupSystemExpanded,
           ),
-          _groupSystemExpanded ? system : const [],
+          ui.groupSystemExpanded ? system : const [],
+          ui,
           wide: wide,
         ),
     ];
@@ -793,7 +987,8 @@ extension on _UsersPageState {
   Widget _buildGroupSectionCard(
     UserCatalog catalog,
     _GroupSectionSpec? section,
-    List<SystemGroup> groups, {
+    List<SystemGroup> groups,
+    _UsersUiState ui, {
     required bool wide,
   }) {
     final theme = Theme.of(context);
@@ -817,6 +1012,7 @@ extension on _UsersPageState {
               itemBuilder: (_, index) => _buildGroup(
                 groups[index],
                 catalog,
+                ui,
                 wide: wide,
                 last: index == groups.length - 1,
               ),
@@ -858,14 +1054,15 @@ extension on _UsersPageState {
     );
     if (!section.collapsible) return header;
     return InkWell(
-      onTap: () => _rebuild(() => _groupSystemExpanded = !_groupSystemExpanded),
+      onTap: _uiNotifier.toggleGroupSystemExpanded,
       child: header,
     );
   }
 
   Widget _buildGroup(
     SystemGroup group,
-    UserCatalog catalog, {
+    UserCatalog catalog,
+    _UsersUiState ui, {
     required bool wide,
     required bool last,
   }) {
@@ -917,7 +1114,7 @@ extension on _UsersPageState {
             ),
           ],
           if (wide)
-            _buildGroupMenu(group)
+            _buildGroupMenu(group, busy: ui.busy)
           else
             SizedBox(
               width: 24,
@@ -956,8 +1153,8 @@ extension on _UsersPageState {
     );
   }
 
-  Widget _buildGroupMenu(SystemGroup group) {
-    if (_busy) return const SizedBox(width: 24);
+  Widget _buildGroupMenu(SystemGroup group, {required bool busy}) {
+    if (busy) return const SizedBox(width: 24);
     return SizedBox(
       width: 24,
       child: ContextMenuButton(
@@ -999,8 +1196,8 @@ extension on _UsersPageState {
     };
   }
 
-  List<SystemGroup> _visibleGroups(UserCatalog catalog) {
-    final filtered = switch (_groupFilter) {
+  List<SystemGroup> _visibleGroups(UserCatalog catalog, _UsersUiState ui) {
+    final filtered = switch (ui.groupFilter) {
       _GroupFilter.all => catalog.groups,
       _GroupFilter.regular => catalog.groups
           .where((group) => !group.isSystem(catalog.gidMin))
@@ -1010,7 +1207,7 @@ extension on _UsersPageState {
           .toList(),
     };
 
-    final query = _query.trim().toLowerCase();
+    final query = ui.query.trim().toLowerCase();
     final matched = query.isEmpty
         ? [...filtered]
         : filtered
@@ -1024,7 +1221,7 @@ extension on _UsersPageState {
               )
               .toList();
 
-    matched.sort(switch (_groupSort) {
+    matched.sort(switch (ui.groupSort) {
       _GroupSort.gid => (a, b) => a.gid.compareTo(b.gid),
       _GroupSort.name => (a, b) =>
           a.name.toLowerCase().compareTo(b.name.toLowerCase()),
@@ -1084,28 +1281,21 @@ extension on _UsersPageState {
     }
     final system = ref.read(_provider).status.system;
     if (system != SystemType.linux) {
-      _rebuild(() {
-        _unsupported = true;
-        _failure = null;
-        _catalog = null;
-      });
+      _uiNotifier.setUnsupported();
       return;
     }
 
     late final Future<void> refreshing;
     refreshing = _ops.run('refresh', () async {
-      _rebuild(() {
-        _unsupported = false;
-        _failure = null;
-      });
+      _uiNotifier.beginRefresh();
       try {
         final exec = await ref.read(_provider.notifier).ensureExec();
         final catalog = await UserManager.list(exec);
         if (!mounted) return;
-        _rebuild(() => _catalog = catalog);
+        _uiNotifier.setCatalog(catalog);
       } catch (e, s) {
         Loggers.app.warning('List users for ${widget.args.spi.id}', e, s);
-        if (mounted) _rebuild(() => _failure = '$e');
+        if (mounted) _uiNotifier.setFailure('$e');
       }
     });
     _refreshing = refreshing;
@@ -1123,7 +1313,7 @@ extension on _UsersPageState {
     for (var r = _refreshing; r != null; r = _refreshing) {
       await r;
     }
-    return mounted ? _catalog : null;
+    return mounted ? _ui.catalog : null;
   }
 
   Future<bool> _editUser([SystemUser? stale]) async {
@@ -1148,32 +1338,40 @@ extension on _UsersPageState {
       (u) => u.name == stale.name,
     );
     if (user == null || !mounted) return false;
-    var removeHome = false;
-    final confirmed = await context.showSheet<bool>(
-      title: libL10n.attention,
-      child: StatefulBuilder(
-        builder: (context, setDialogState) => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(libL10n.delFmt(libL10n.user, user.name)),
-            CheckboxListTile(
-              value: removeHome,
-              title: Text(l10n.userRemoveHome),
-              contentPadding: EdgeInsets.zero,
-              onChanged: (value) {
-                setDialogState(() => removeHome = value ?? false);
-              },
-            ),
-          ],
+    final stateKey = (Object(), false);
+    final sub = ref.listenManual(_usersBoolFlagProvider(stateKey), (_, _) {});
+    try {
+      final confirmed = await context.showSheet<bool>(
+        title: libL10n.attention,
+        child: Consumer(
+          builder: (_, sheetRef, _) {
+            final removeHome = sheetRef.watch(_usersBoolFlagProvider(stateKey));
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(libL10n.delFmt(libL10n.user, user.name)),
+                CheckboxListTile(
+                  value: removeHome,
+                  title: Text(l10n.userRemoveHome),
+                  contentPadding: EdgeInsets.zero,
+                  onChanged: (value) => sheetRef
+                      .read(_usersBoolFlagProvider(stateKey).notifier)
+                      .set(value ?? false),
+                ),
+              ],
+            );
+          },
         ),
-      ),
-      actions: Btnx.cancelRedOk,
-    );
-    if (confirmed != true || !mounted) return false;
-    final script = UserManager.deleteScript(user, removeHome: removeHome);
-    if (!await _runMutation(script)) return false;
-    unawaited(_refresh());
-    return true;
+        actions: Btnx.cancelRedOk,
+      );
+      if (confirmed != true || !mounted) return false;
+      final script = UserManager.deleteScript(user, removeHome: sub.read());
+      if (!await _runMutation(script)) return false;
+      unawaited(_refresh());
+      return true;
+    } finally {
+      sub.close();
+    }
   }
 
   void _openGroupDetail(SystemGroup group, UserCatalog catalog) {
@@ -1232,13 +1430,13 @@ extension on _UsersPageState {
     final result = await _ops.run<bool>('mutate', () async {
       try {
         final exec = await ref.read(_provider.notifier).ensureExec();
-        final isRoot =
-            widget.args.spi.isRoot || _catalog?.currentUser == 'root';
         if (!mounted) return false;
+        final currentUser = _ui.catalog?.currentUser;
+        final isRoot = widget.args.spi.isRoot || currentUser == 'root';
         final res = await SudoPassword.retry(
           context,
           widget.args.spi.id,
-          label: widget.args.spi.ssh?.user ?? _catalog?.currentUser,
+          label: widget.args.spi.ssh?.user ?? currentUser,
           attempt: (password) => PrivilegedExec.run(
             exec,
             script,
@@ -1271,7 +1469,7 @@ extension on _UsersPageState {
 
 extension on _UsersPageState {
   Future<UserDraft?> _showEditor(SystemUser? user) {
-    final catalog = _catalog;
+    final catalog = _ui.catalog;
     if (catalog == null) return Future.value(null);
     return showResizableSheet<UserDraft>(
       context,
@@ -1281,7 +1479,7 @@ extension on _UsersPageState {
   }
 
   Future<GroupDraft?> _showGroupEditor(SystemGroup? group) {
-    final catalog = _catalog;
+    final catalog = _ui.catalog;
     if (catalog == null) return Future.value(null);
     return showResizableSheet<GroupDraft>(
       context,
@@ -1291,17 +1489,21 @@ extension on _UsersPageState {
   }
 }
 
-final class _UserEditor extends StatefulWidget {
+final class _UserEditor extends ConsumerStatefulWidget {
   const _UserEditor({required this.user, required this.catalog});
 
   final SystemUser? user;
   final UserCatalog catalog;
 
   @override
-  State<_UserEditor> createState() => _UserEditorState();
+  ConsumerState<_UserEditor> createState() => _UserEditorState();
 }
 
-final class _UserEditorState extends State<_UserEditor> {
+final class _UserEditorState extends ConsumerState<_UserEditor> {
+  late final _stateKey = (
+    Object(),
+    widget.user?.isSystem(widget.catalog.uidMin) ?? false,
+  );
   late final _nameCtrl = TextEditingController(text: widget.user?.name ?? '');
   late final _commentCtrl = TextEditingController(
     text: widget.user?.comment ?? '',
@@ -1318,11 +1520,6 @@ final class _UserEditorState extends State<_UserEditor> {
   );
   final _passwordCtrl = TextEditingController();
 
-  var _createHome = true;
-  var _moveHome = false;
-  late var _systemAccount =
-      widget.user?.isSystem(widget.catalog.uidMin) ?? false;
-
   @override
   void dispose() {
     _nameCtrl.dispose();
@@ -1336,6 +1533,7 @@ final class _UserEditorState extends State<_UserEditor> {
   }
 
   void _submit() {
+    final editor = ref.read(_userEditorProvider(_stateKey));
     final groups = _groupsCtrl.text
         .split(',')
         .map((value) => value.trim())
@@ -1351,9 +1549,9 @@ final class _UserEditorState extends State<_UserEditor> {
       shell: _shellCtrl.text.trim(),
       primaryGroup: _primaryGroupCtrl.text.trim(),
       supplementaryGroups: groups,
-      createHome: _createHome,
-      moveHome: _moveHome,
-      system: _systemAccount,
+      createHome: editor.createHome,
+      moveHome: editor.moveHome,
+      system: editor.systemAccount,
       password: password.isEmpty ? null : password,
     );
     final duplicate =
@@ -1370,6 +1568,8 @@ final class _UserEditorState extends State<_UserEditor> {
   @override
   Widget build(BuildContext context) {
     final user = widget.user;
+    final editor = ref.watch(_userEditorProvider(_stateKey));
+    final notifier = ref.read(_userEditorProvider(_stateKey).notifier);
     return SheetScaffold(
       title: Text(user == null ? libL10n.add : libL10n.edit),
       actions: [
@@ -1438,26 +1638,21 @@ final class _UserEditorState extends State<_UserEditor> {
             ),
             if (user == null)
               SwitchListTile(
-                value: _systemAccount,
+                value: editor.systemAccount,
                 title: Text(l10n.userSystemAccount),
-                onChanged: (value) {
-                  setState(() {
-                    _systemAccount = value;
-                    if (value) _createHome = false;
-                  });
-                },
+                onChanged: notifier.setSystemAccount,
               ),
             if (user == null)
               SwitchListTile(
-                value: _createHome,
+                value: editor.createHome,
                 title: Text(l10n.userCreateHome),
-                onChanged: (value) => setState(() => _createHome = value),
+                onChanged: notifier.setCreateHome,
               ),
             if (user != null)
               SwitchListTile(
-                value: _moveHome,
+                value: editor.moveHome,
                 title: Text(l10n.userMoveHome),
-                onChanged: (value) => setState(() => _moveHome = value),
+                onChanged: notifier.setMoveHome,
               ),
           ],
         ),
@@ -1466,23 +1661,25 @@ final class _UserEditorState extends State<_UserEditor> {
   }
 }
 
-final class _GroupEditor extends StatefulWidget {
+final class _GroupEditor extends ConsumerStatefulWidget {
   const _GroupEditor({required this.group, required this.catalog});
 
   final SystemGroup? group;
   final UserCatalog catalog;
 
   @override
-  State<_GroupEditor> createState() => _GroupEditorState();
+  ConsumerState<_GroupEditor> createState() => _GroupEditorState();
 }
 
-final class _GroupEditorState extends State<_GroupEditor> {
+final class _GroupEditorState extends ConsumerState<_GroupEditor> {
+  late final _stateKey = (
+    Object(),
+    widget.group?.isSystem(widget.catalog.gidMin) ?? false,
+  );
   late final _nameCtrl = TextEditingController(text: widget.group?.name ?? '');
   late final _membersCtrl = TextEditingController(
     text: widget.group?.members.join(',') ?? '',
   );
-  late var _systemGroup =
-      widget.group?.isSystem(widget.catalog.gidMin) ?? false;
 
   @override
   void dispose() {
@@ -1493,6 +1690,7 @@ final class _GroupEditorState extends State<_GroupEditor> {
 
   void _submit() {
     final group = widget.group;
+    final systemGroup = ref.read(_usersBoolFlagProvider(_stateKey));
     final members = _membersCtrl.text
         .split(RegExp(r'[\s,]+'))
         .map((value) => value.trim())
@@ -1503,7 +1701,7 @@ final class _GroupEditorState extends State<_GroupEditor> {
     final draft = GroupDraft(
       name: group?.name ?? _nameCtrl.text.trim(),
       members: members,
-      system: _systemGroup,
+      system: systemGroup,
     );
     final duplicate =
         group == null &&
@@ -1523,6 +1721,7 @@ final class _GroupEditorState extends State<_GroupEditor> {
   @override
   Widget build(BuildContext context) {
     final group = widget.group;
+    final systemGroup = ref.watch(_usersBoolFlagProvider(_stateKey));
     return SheetScaffold(
       title: Text(group == null ? libL10n.add : libL10n.edit),
       actions: [
@@ -1550,9 +1749,11 @@ final class _GroupEditorState extends State<_GroupEditor> {
             ),
             if (group == null)
               SwitchListTile(
-                value: _systemGroup,
+                value: systemGroup,
                 title: Text(l10n.userSystemGroup),
-                onChanged: (value) => setState(() => _systemGroup = value),
+                onChanged: (value) => ref
+                    .read(_usersBoolFlagProvider(_stateKey).notifier)
+                    .set(value),
               ),
           ],
         ),

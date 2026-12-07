@@ -252,6 +252,7 @@ String distLegalPlain(AppLocalizations l10n) => l10n.distIconIntroLegal;
 /// under the thumb is one that gets dismissed without a glance.
 Future<bool> confirmDistIconTerms(BuildContext context) async {
   final l10n = context.l10n;
+  final stateKey = Object();
   final agreed = await context.showSheet<bool>(
     title: l10n.distIcon,
     childBuilder: (ctx) => ConstrainedBox(
@@ -260,7 +261,7 @@ Future<bool> confirmDistIconTerms(BuildContext context) async {
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.5),
       child: SingleChildScrollView(child: _DistTerms(l10n: l10n)),
     ),
-    actionsBuilder: (_) => [Btn.cancel(), const _DelayedOk()],
+    actionsBuilder: (_) => [Btn.cancel(), _DelayedOk(stateKey: stateKey)],
   );
   // Dismissing by tapping outside is not agreement.
   return agreed == true;
@@ -301,45 +302,52 @@ class _DistTerms extends StatelessWidget {
   }
 }
 
+final _delayedOkProvider = NotifierProvider.autoDispose
+    .family<_DelayedOkNotifier, int, Object>(_DelayedOkNotifier.new);
+
+final class _DelayedOkNotifier extends Notifier<int> {
+  _DelayedOkNotifier(Object _);
+
+  Timer? _timer;
+
+  @override
+  int build() {
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!ref.mounted) {
+        t.cancel();
+        return;
+      }
+      final next = state - 1;
+      state = next;
+      if (next <= 0) t.cancel();
+    });
+    ref.onDispose(() {
+      _timer?.cancel();
+      _timer = null;
+    });
+    return _kReadPause.inSeconds;
+  }
+}
+
 /// An OK button that cannot be pressed for [_kReadPause], counting down.
 ///
 /// Its own widget so the timer lives with the thing it disables, and so the
 /// dialog around it stays a plain `showSheet` call.
-class _DelayedOk extends StatefulWidget {
-  const _DelayedOk();
+class _DelayedOk extends ConsumerWidget {
+  const _DelayedOk({required this.stateKey});
+
+  final Object stateKey;
 
   @override
-  State<_DelayedOk> createState() => _DelayedOkState();
-}
-
-class _DelayedOkState extends State<_DelayedOk> {
-  Timer? _timer;
-  int _left = _kReadPause.inSeconds;
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted) return;
-      setState(() => _left--);
-      if (_left <= 0) t.cancel();
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final ready = _left <= 0;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final left = ref.watch(_delayedOkProvider(stateKey));
+    final ready = left <= 0;
     return TextButton(
       // Null, not a no-op: a button that looks pressable and does nothing is
       // worse than one that looks unavailable.
       onPressed: ready ? () => Navigator.of(context).pop(true) : null,
-      child: Text(ready ? libL10n.ok : '${libL10n.ok} ($_left)'),
+      child: Text(ready ? libL10n.ok : '${libL10n.ok} ($left)'),
     );
   }
 }

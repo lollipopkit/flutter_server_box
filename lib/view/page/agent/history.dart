@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show Chats, ChatMeta, Llm, LlmStores;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/server/monitor/monitor_agent.dart';
@@ -49,6 +50,103 @@ BarAction agentSettingsAction(BuildContext context) => BarAction(
   ),
 );
 
+const _unset = Object();
+
+final _agentHistorySearchProvider = NotifierProvider.autoDispose
+    .family<_AgentHistorySearchNotifier, _AgentHistorySearchState, Object>(
+      _AgentHistorySearchNotifier.new,
+    );
+
+final class _AgentHistorySearchState {
+  const _AgentHistorySearchState({
+    this.found,
+    this.remoteFound,
+    this.searching = false,
+  });
+
+  /// The chats whose conversation mentions what was typed, as the search
+  /// last answered; null while nothing is typed.
+  final Set<String>? found;
+
+  /// Per server, its tasks that match what was typed, as the agents last
+  /// answered; null while nothing is typed or before they have.
+  final Map<String, List<MonitorAgentFlow>>? remoteFound;
+
+  /// The servers are being searched for what was typed.
+  final bool searching;
+
+  _AgentHistorySearchState copyWith({
+    Object? found = _unset,
+    Object? remoteFound = _unset,
+    bool? searching,
+  }) => _AgentHistorySearchState(
+    found: identical(found, _unset) ? this.found : found as Set<String>?,
+    remoteFound: identical(remoteFound, _unset)
+        ? this.remoteFound
+        : remoteFound as Map<String, List<MonitorAgentFlow>>?,
+    searching: searching ?? this.searching,
+  );
+}
+
+final class _AgentHistorySearchNotifier
+    extends Notifier<_AgentHistorySearchState> {
+  _AgentHistorySearchNotifier(this.key);
+
+  final Object key;
+  var _query = 0;
+
+  @override
+  _AgentHistorySearchState build() => const _AgentHistorySearchState();
+
+  /// Asks the chats themselves, not only their titles: what a conversation was
+  /// about is usually in it rather than in its name.
+  Future<void> search({required String needle, required String? scope}) async {
+    final query = ++_query;
+    if (needle.isEmpty) {
+      state = const _AgentHistorySearchState();
+      return;
+    }
+    final withRemote = scope == null;
+    if (withRemote) state = state.copyWith(searching: true);
+    try {
+      final (hits, remote) = await (
+        _searchLocal(needle, scope),
+        withRemote
+            ? RemoteAgentTasks.search(needle)
+            : Future.value(<String, List<MonitorAgentFlow>>{}),
+      ).wait;
+      if (!ref.mounted || query != _query) return;
+      state = _AgentHistorySearchState(
+        found: {for (final m in hits) m.id},
+        remoteFound: remote,
+        searching: false,
+      );
+    } catch (e, s) {
+      Loggers.app.warning('Search Agent chats', e, s);
+      if (ref.mounted && query == _query) {
+        state = state.copyWith(searching: false);
+      }
+    }
+  }
+
+  /// Every local scope the list is showing, with one session scan across all
+  /// scopes when viewing the app-wide Agent.
+  static Future<List<ChatMeta>> _searchLocal(
+    String needle,
+    String? scope,
+  ) async {
+    if (scope != null) return Chats.search(needle, scope: scope);
+    final q = needle.toLowerCase();
+    final hits = await Llm.sessionsContaining(needle);
+    return [
+      for (final m in LlmStores.chat.all(anyScope: true))
+        if ((m.title?.toLowerCase().contains(q) ?? false) ||
+            hits.contains(m.id))
+          m,
+    ];
+  }
+}
+
 /// The Agent's chats, as a sheet you opened or as the column that is always
 /// beside the page — see [AgentChats].
 ///
@@ -58,7 +156,7 @@ BarAction agentSettingsAction(BuildContext context) => BarAction(
 ///
 /// [inSheet] is the difference between the two: a sheet is done once you have
 /// picked something from it, so picking closes it. The column stays.
-class AgentHistoryPanel extends StatefulWidget {
+class AgentHistoryPanel extends ConsumerStatefulWidget {
   const AgentHistoryPanel({super.key, required this.inSheet, this.scope});
 
   final bool inSheet;
@@ -92,23 +190,14 @@ class AgentHistoryPanel extends StatefulWidget {
   }
 
   @override
-  State<AgentHistoryPanel> createState() => _AgentHistoryPanelState();
+  ConsumerState<AgentHistoryPanel> createState() => _AgentHistoryPanelState();
 }
 
-class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
+class _AgentHistoryPanelState extends ConsumerState<AgentHistoryPanel> {
+  final _stateKey = Object();
+
   /// The rail's search: what is typed, and whether the row is a field at all.
   final _search = InlineSearchController();
-
-  /// The chats whose conversation mentions what was typed, as the search
-  /// last answered; null while nothing is typed.
-  Set<String>? _found;
-
-  /// Per server, its tasks that match what was typed, as the agents last
-  /// answered; null while nothing is typed or before they have.
-  Map<String, List<MonitorAgentFlow>>? _remoteFound;
-
-  /// The servers are being searched for what was typed.
-  bool _searching = false;
 
   /// Rows the panel's list has held: one it had not arrives with a motion,
   /// unless it is part of what the panel opened with. Kept by what the list
@@ -116,7 +205,6 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
   final _known = <String>{};
   final _arriving = <String>{};
   bool _primed = false;
-  var _query = 0;
 
   /// Shared across sidebar and sheet instances so concurrent imports or exports
   /// cannot overlap from two open history panels.
@@ -162,49 +250,12 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
     super.dispose();
   }
 
-  /// Asks the chats themselves, not only their titles: what a conversation was
-  /// about is usually in it rather than in its name.
-  Future<void> _searchChanged() async {
-    final needle = _search.needle;
-    final query = ++_query;
-    if (needle.isEmpty) {
-      setState(() {
-        _found = null;
-        _remoteFound = null;
-        _searching = false;
-      });
-      return;
-    }
-    if (_withRemote) setState(() => _searching = true);
-    try {
-      final (hits, remote) = await (
-        _searchLocal(needle),
-        _withRemote ? RemoteAgentTasks.search(needle) : Future.value(<String, List<MonitorAgentFlow>>{}),
-      ).wait;
-      if (!mounted || query != _query) return;
-      setState(() {
-        _found = {for (final m in hits) m.id};
-        _remoteFound = remote;
-        _searching = false;
-      });
-    } catch (e, s) {
-      Loggers.app.warning('Search Agent chats', e, s);
-      if (mounted && query == _query) {
-        setState(() => _searching = false);
-      }
-    }
-  }
-
-  /// Every local scope the list is showing, with one session scan across all
-  /// scopes when viewing the app-wide Agent.
-  Future<List<ChatMeta>> _searchLocal(String needle) async {
-    if (_scope != null) return Chats.search(needle, scope: _scope);
-    final q = needle.toLowerCase();
-    final hits = await Llm.sessionsContaining(needle);
-    return [
-      for (final m in LlmStores.chat.all(anyScope: true))
-        if ((m.title?.toLowerCase().contains(q) ?? false) || hits.contains(m.id)) m,
-    ];
+  void _searchChanged() {
+    unawaited(
+      ref
+          .read(_agentHistorySearchProvider(_stateKey).notifier)
+          .search(needle: _search.needle, scope: _scope),
+    );
   }
 
   // ------------------------------------------------------------------ actions
@@ -504,6 +555,7 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final current = AgentChats.of(_scope);
+    final searchState = ref.watch(_agentHistorySearchProvider(_stateKey));
     // The same rail as the terminal and file tabs: a right-aligned row of
     // actions, a heading with a rule running to the edge, and one line per
     // entry. Transparent, so it shows the `Scaffold`'s background in a column
@@ -526,7 +578,9 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
       builder: (context, _) {
         final chats = _localChats();
         final needle = _search.needle;
-        final found = _found;
+        final found = searchState.found;
+        final remoteFound = searchState.remoteFound;
+        final searching = searchState.searching;
         final remoteServers = _withRemote
             ? RemoteAgentTasks.servers()
             : const <({String id, String name})>[];
@@ -567,7 +621,7 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
             if (source == null || source == server.id)
               // Typed: what the agent found in all its tasks, once it has
               // answered; the pages read until then.
-              for (final flow in switch (_remoteFound?[server.id]) {
+              for (final flow in switch (remoteFound?[server.id]) {
                 final found? when needle.isNotEmpty => found,
                 _ => [
                   for (final f in RemoteAgentTasks.tasks.value[server.id] ?? const <MonitorAgentFlow>[])
@@ -667,7 +721,7 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
               SideBarSection(context.l10n.askAiHistory),
               // A server's first page, or a search of them, on its way: the
               // rows it brings are not there yet.
-              if (_searching || remoteLoading)
+              if (searching || remoteLoading)
                 const Padding(
                   padding: EdgeInsets.fromLTRB(13, 0, 13, 7),
                   child: LinearProgressIndicator(minHeight: 2),
@@ -675,7 +729,7 @@ class _AgentHistoryPanelState extends State<AgentHistoryPanel> {
               // Two different nothings: no chats at all, and none that match
               // what was typed. The second says what was typed, since that is
               // the thing to change.
-              if (rows.isEmpty && unread.isEmpty && !remoteLoading && !_searching)
+              if (rows.isEmpty && unread.isEmpty && !remoteLoading && !searching)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
                   child: Text(

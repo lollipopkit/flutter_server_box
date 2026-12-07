@@ -1,11 +1,10 @@
-// ignore_for_file: invalid_use_of_protected_member
-
 import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/server/benchmark/benchmark_run.dart';
@@ -18,6 +17,87 @@ import 'package:server_box/view/page/benchmark/compare.dart';
 import 'package:server_box/view/page/benchmark/log_view.dart';
 import 'package:server_box/view/page/benchmark/metrics.dart';
 
+const _unset = Object();
+
+typedef _ResultKey = ({Object token, BenchmarkRun initial});
+
+final _benchmarkResultProvider = NotifierProvider.autoDispose
+    .family<_BenchmarkResultNotifier, _BenchmarkResultState, _ResultKey>(
+      _BenchmarkResultNotifier.new,
+    );
+
+final class _BenchmarkResultState {
+  const _BenchmarkResultState({
+    required this.run,
+    this.fioMetric = _FioMetric.throughput,
+    this.netModeFilter,
+    this.tick = 0,
+  });
+
+  final BenchmarkRun run;
+  final _FioMetric fioMetric;
+  final String? netModeFilter; // null means All
+  final int tick;
+
+  _BenchmarkResultState copyWith({
+    BenchmarkRun? run,
+    _FioMetric? fioMetric,
+    Object? netModeFilter = _unset,
+    int? tick,
+  }) => _BenchmarkResultState(
+    run: run ?? this.run,
+    fioMetric: fioMetric ?? this.fioMetric,
+    netModeFilter: identical(netModeFilter, _unset)
+        ? this.netModeFilter
+        : netModeFilter as String?,
+    tick: tick ?? this.tick,
+  );
+}
+
+final class _BenchmarkResultNotifier extends Notifier<_BenchmarkResultState> {
+  _BenchmarkResultNotifier(this.key);
+
+  final _ResultKey key;
+  Timer? _tick;
+
+  @override
+  _BenchmarkResultState build() {
+    ref.onDispose(() {
+      _tick?.cancel();
+      _tick = null;
+    });
+    if (key.initial.status == BenchmarkStatus.running) {
+      _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!ref.mounted) {
+          _tick?.cancel();
+          _tick = null;
+          return;
+        }
+        final fresh = Stores.benchmark.get(key.initial.id);
+        if (fresh == null) {
+          _tick?.cancel();
+          _tick = null;
+          return;
+        }
+        state = state.copyWith(run: fresh, tick: state.tick + 1);
+        if (fresh.status.isTerminal) {
+          _tick?.cancel();
+          _tick = null;
+        }
+      });
+    }
+    return _BenchmarkResultState(run: key.initial);
+  }
+
+  void setFioMetric(_FioMetric metric) {
+    state = state.copyWith(fioMetric: metric);
+  }
+
+  void setNetModeFilter(String? mode) {
+    state = state.copyWith(netModeFilter: mode);
+  }
+}
+
 /// One benchmark's numbers.
 ///
 /// Stateful because a run can still be going when this is opened: the history
@@ -25,7 +105,7 @@ import 'package:server_box/view/page/benchmark/metrics.dart';
 /// three minutes into fio. The record handed in is a snapshot, and a snapshot
 /// of a running benchmark has an empty log, no result, and an elapsed time that
 /// stopped the instant the page was built.
-class BenchmarkResultPage extends StatefulWidget {
+class BenchmarkResultPage extends ConsumerStatefulWidget {
   const BenchmarkResultPage({
     super.key,
     required this.args,
@@ -49,16 +129,22 @@ class BenchmarkResultPage extends StatefulWidget {
   );
 
   @override
-  State<BenchmarkResultPage> createState() => _BenchmarkResultPageState();
+  ConsumerState<BenchmarkResultPage> createState() =>
+      _BenchmarkResultPageState();
 }
 
 enum _FioMetric { throughput, iops }
 
-class _BenchmarkResultPageState extends State<BenchmarkResultPage> {
-  late BenchmarkRun _run = widget.args;
-  Timer? _tick;
-  var _fioMetric = _FioMetric.throughput;
-  String? _netModeFilter; // null means All
+class _BenchmarkResultPageState extends ConsumerState<BenchmarkResultPage> {
+  late _ResultKey _stateKey = (token: Object(), initial: widget.args);
+
+  _BenchmarkResultState get _st => ref.read(_benchmarkResultProvider(_stateKey));
+  _BenchmarkResultNotifier get _notifier =>
+      ref.read(_benchmarkResultProvider(_stateKey).notifier);
+
+  BenchmarkRun get _run => _st.run;
+  _FioMetric get _fioMetric => _st.fioMetric;
+  String? get _netModeFilter => _st.netModeFilter;
 
   YabsResult? get _result => _run.result;
 
@@ -72,48 +158,16 @@ class _BenchmarkResultPageState extends State<BenchmarkResultPage> {
   }
 
   @override
-  void initState() {
-    super.initState();
-    if (_run.status == BenchmarkStatus.running) _startTicking();
-  }
-
-  @override
   void didUpdateWidget(BenchmarkResultPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.args.id != widget.args.id) {
-      _tick?.cancel();
-      _tick = null;
-      _run = widget.args;
-      if (_run.status == BenchmarkStatus.running) _startTicking();
+      _stateKey = (token: Object(), initial: widget.args);
     }
-  }
-
-  void _startTicking() {
-    _tick?.cancel();
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      final fresh = Stores.benchmark.get(_run.id);
-      if (!mounted) return;
-      if (fresh == null) {
-        _tick?.cancel();
-        _tick = null;
-        return;
-      }
-      setState(() => _run = fresh);
-      if (_run.status.isTerminal) {
-        _tick?.cancel();
-        _tick = null;
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _tick?.cancel();
-    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(_benchmarkResultProvider(_stateKey));
     final serverName = _resolvedServerName;
     final canCompare =
         (widget.showCompare ?? true) &&
@@ -610,7 +664,7 @@ extension _Sections on _BenchmarkResultPageState {
           ),
           SegmentedTab(value: _FioMetric.iops, label: l10n.benchmarkIops),
         ],
-        onSelected: (v) => setState(() => _fioMetric = v),
+        onSelected: (v) => _notifier.setFioMetric(v),
       ),
       children: [
         if (hasChartData) ...[
@@ -901,7 +955,7 @@ extension _Sections on _BenchmarkResultPageState {
                 for (final m in modes) SegmentedTab(value: m, label: m),
               ],
               onSelected: (v) =>
-                  setState(() => _netModeFilter = v == '__all__' ? null : v),
+                  _notifier.setNetModeFilter(v == '__all__' ? null : v),
             )
           : null,
       children: [

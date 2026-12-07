@@ -92,6 +92,30 @@ class _NoticeBody extends StatelessWidget {
   }
 }
 
+final class _CountdownTickNotifier extends Notifier<int> {
+  Timer? _tick;
+
+  @override
+  int build() {
+    // Often enough that the number changes on the second, not up to a second
+    // late; the ring is redrawn no more than that.
+    _tick = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (!ref.mounted) return;
+      state = state + 1;
+    });
+    ref.onDispose(() {
+      _tick?.cancel();
+      _tick = null;
+    });
+    return 0;
+  }
+}
+
+final _countdownTickProvider =
+    NotifierProvider.autoDispose<_CountdownTickNotifier, int>(
+      _CountdownTickNotifier.new,
+    );
+
 /// The seconds left before session [id] closes, as text or as a ring that
 /// empties.
 ///
@@ -99,7 +123,7 @@ class _NoticeBody extends StatelessWidget {
 /// down here, so it cannot drift from what actually closes the session. With
 /// no deadline — the app was off screen, and the countdown waits for it — it
 /// shows what was left when it went.
-class SessionKeepAliveCountdown extends ConsumerStatefulWidget {
+class SessionKeepAliveCountdown extends ConsumerWidget {
   const SessionKeepAliveCountdown({
     super.key,
     required this.id,
@@ -112,37 +136,10 @@ class SessionKeepAliveCountdown extends ConsumerStatefulWidget {
   final bool ring;
 
   @override
-  ConsumerState<SessionKeepAliveCountdown> createState() =>
-      _SessionKeepAliveCountdownState();
-}
-
-class _SessionKeepAliveCountdownState
-    extends ConsumerState<SessionKeepAliveCountdown> {
-  Timer? _tick;
-
-  @override
-  void initState() {
-    super.initState();
-    // Often enough that the number changes on the second, not up to a second
-    // late; the ring is redrawn no more than that.
-    _tick = Timer.periodic(
-      const Duration(milliseconds: 250),
-      (_) => setState(() {}),
-    );
-  }
-
-  @override
-  void dispose() {
-    _tick?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(_countdownTickProvider);
     final (deadline, paused) = ref.watch(
-      sessionKeepAliveProvider.select(
-        (s) => (s[widget.id]?.deadline, s[widget.id]?.paused),
-      ),
+      sessionKeepAliveProvider.select((s) => (s[id]?.deadline, s[id]?.paused)),
     );
     const grace = SessionKeepAlive.grace;
     final left = deadline == null
@@ -153,7 +150,7 @@ class _SessionKeepAliveCountdownState
               deadline.difference(clock.now()).inMicroseconds,
             ),
           );
-    if (widget.ring) {
+    if (ring) {
       return SizedBox.square(
         dimension: 15,
         child: CircularProgressIndicator(

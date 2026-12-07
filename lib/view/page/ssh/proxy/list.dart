@@ -14,6 +14,49 @@ import 'package:server_box/view/widget/search_pill.dart';
 import 'package:server_box/view/widget/status/server_side_tile.dart';
 
 const _newProxy = #newSshProxy;
+const _unset = Object();
+
+final class _SshProxiesListState {
+  const _SshProxiesListState({this.query = '', this.selected});
+
+  final String query;
+  final Object? selected;
+
+  _SshProxiesListState copyWith({String? query, Object? selected = _unset}) =>
+      _SshProxiesListState(
+        query: query ?? this.query,
+        selected: identical(selected, _unset) ? this.selected : selected,
+      );
+}
+
+final class _SshProxiesListNotifier extends Notifier<_SshProxiesListState> {
+  _SshProxiesListNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+
+  @override
+  _SshProxiesListState build() => const _SshProxiesListState();
+
+  void setQuery(String value) => state = state.copyWith(query: value);
+
+  void selectTarget(Object? target) => state = state.copyWith(selected: target);
+
+  void selectIfUnset(Object target) {
+    if (state.selected == null) state = state.copyWith(selected: target);
+  }
+
+  void clearSelectedIf(Object expected) {
+    if (ref.mounted && state.selected == expected) {
+      state = state.copyWith(selected: null);
+    }
+  }
+}
+
+final _sshProxiesListProvider = NotifierProvider.autoDispose
+    .family<_SshProxiesListNotifier, _SshProxiesListState, Object>(
+      _SshProxiesListNotifier.new,
+    );
 
 /// Lists reusable SSH proxies (SOCKS5 / HTTP CONNECT).
 class SshProxiesListPage extends ConsumerStatefulWidget {
@@ -24,15 +67,14 @@ class SshProxiesListPage extends ConsumerStatefulWidget {
 }
 
 class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
+  final _stateKey = Object();
   final _searchCtrl = TextEditingController();
-  String _query = '';
-
-  /// Selected proxy id in wide master-detail mode, [_newProxy] when creating
-  /// inline, or null to default to the first visible proxy.
-  Object? _selected;
   bool _editorDirty = false;
   Object? _editorTarget;
   GlobalKey _editorKey = GlobalKey();
+
+  _SshProxiesListNotifier get _uiNotifier =>
+      ref.read(_sshProxiesListProvider(_stateKey).notifier);
 
   GlobalKey _keyForEditor(Object target) {
     if (_editorTarget != target) {
@@ -43,10 +85,8 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
   }
 
   void _selectTarget(Object? target) {
-    setState(() {
-      _selected = target;
-      _editorDirty = false;
-    });
+    _editorDirty = false;
+    _uiNotifier.selectTarget(target);
   }
 
   @override
@@ -57,10 +97,11 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
 
   @override
   Widget build(BuildContext context) {
+    final ui = ref.watch(_sshProxiesListProvider(_stateKey));
     final proxies = ref.watch(sshProxyProvider).proxies;
     final servers = ref.watch(serversProvider).servers.values;
 
-    final needle = _query.trim().toLowerCase();
+    final needle = ui.query.trim().toLowerCase();
     final filtered = [
       for (final proxy in proxies)
         if (_matches(proxy, needle)) proxy,
@@ -74,11 +115,11 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
     }
 
     SshProxy? activeProxy;
-    if (_selected case final String id) {
+    if (ui.selected case final String id) {
       activeProxy = proxies.firstWhereOrNull((p) => p.id == id);
       if (activeProxy == null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _selected == id) setState(() => _selected = null);
+          if (mounted) _uiNotifier.clearSelectedIf(id);
         });
       }
     }
@@ -89,7 +130,7 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
         child: LayoutBuilder(
           builder: (context, cons) {
             final wide = cons.maxWidth >= 720;
-            final isCreating = _selected == _newProxy;
+            final isCreating = ui.selected == _newProxy;
             final detailProxy = isCreating
                 ? null
                 : (activeProxy ??
@@ -101,7 +142,12 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
               selectedProxy: detailProxy,
             );
             if (!wide) {
-              final narrow = _buildNarrow(context, filtered, usageCount);
+              final narrow = _buildNarrow(
+                context,
+                ui.query,
+                filtered,
+                usageCount,
+              );
               if (editor == null || (!_editorDirty && !isCreating)) {
                 return narrow;
               }
@@ -119,6 +165,7 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
             }
             return _buildWide(
               context,
+              query: ui.query,
               filtered: filtered,
               usageCount: usageCount,
               selectedProxy: detailProxy,
@@ -163,9 +210,7 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
           embedded: true,
           onDirtyChanged: (dirty) {
             _editorDirty = dirty;
-            if (dirty && _selected == null) {
-              setState(() => _selected = selectedProxy.id);
-            }
+            if (dirty) _uiNotifier.selectIfUnset(selectedProxy.id);
           },
           onSaved: (saved) => _selectTarget(saved.id),
           onDeleted: () => _selectTarget(null),
@@ -185,6 +230,7 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
 
   Widget _buildWide(
     BuildContext context, {
+    required String query,
     required List<SshProxy> filtered,
     required Map<String, int> usageCount,
     required SshProxy? selectedProxy,
@@ -193,6 +239,7 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
   }) {
     final hairline = Hairline.color(context);
     final scheme = Theme.of(context).colorScheme;
+    final trimmedQuery = query.trim();
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -205,12 +252,12 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
                 child: filtered.isEmpty
                     ? Center(
                         child: EmptyMark(
-                          icon: _query.trim().isEmpty
+                          icon: trimmedQuery.isEmpty
                               ? Icons.alt_route
                               : Icons.search_off,
-                          label: _query.trim().isEmpty
+                          label: trimmedQuery.isEmpty
                               ? libL10n.empty
-                              : _query.trim(),
+                              : trimmedQuery,
                         ),
                       )
                     : ListView.builder(
@@ -275,11 +322,12 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
 
   Widget _buildNarrow(
     BuildContext context,
+    String rawQuery,
     List<SshProxy> filtered,
     Map<String, int> usageCount,
   ) {
     final scheme = Theme.of(context).colorScheme;
-    final query = _query.trim();
+    final query = rawQuery.trim();
     return Column(
       children: [
         _buildSearchHeader(context, wide: false),
@@ -368,7 +416,7 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
                     controller: _searchCtrl,
                     hint: libL10n.search,
                     compact: true,
-                    onChanged: (v) => setState(() => _query = v),
+                    onChanged: _uiNotifier.setQuery,
                   ),
                 ),
                 const SizedBox(width: 4),

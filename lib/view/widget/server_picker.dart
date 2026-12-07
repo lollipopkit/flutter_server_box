@@ -1,5 +1,3 @@
-// ignore_for_file: invalid_use_of_protected_member
-
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -203,18 +201,138 @@ class _ServerPickerSheet extends ConsumerStatefulWidget {
   ConsumerState<_ServerPickerSheet> createState() => _ServerPickerSheetState();
 }
 
+final class _ServerPickerState {
+  const _ServerPickerState({
+    this.needle = '',
+    this.tag = TagSwitcher.kDefaultTag,
+    this.onlySelected = false,
+    this.chosen = const <String>{},
+    this.sortRevision = 0,
+  });
+
+  final String needle;
+  final String tag;
+  final bool onlySelected;
+  final Set<String> chosen;
+  final int sortRevision;
+
+  _ServerPickerState copyWith({
+    String? needle,
+    String? tag,
+    bool? onlySelected,
+    Set<String>? chosen,
+    int? sortRevision,
+  }) {
+    return _ServerPickerState(
+      needle: needle ?? this.needle,
+      tag: tag ?? this.tag,
+      onlySelected: onlySelected ?? this.onlySelected,
+      chosen: chosen ?? this.chosen,
+      sortRevision: sortRevision ?? this.sortRevision,
+    );
+  }
+}
+
+final _serverPickerProvider = NotifierProvider.autoDispose
+    .family<_ServerPickerNotifier, _ServerPickerState, (Object, Set<String>)>(
+      _ServerPickerNotifier.new,
+    );
+
+final class _ServerPickerNotifier extends Notifier<_ServerPickerState> {
+  _ServerPickerNotifier(this._arg);
+
+  final (Object, Set<String>) _arg;
+
+  @override
+  _ServerPickerState build() {
+    ref.listen(tagRegistryProvider(TagScope.server), (prev, next) {
+      final rename = next.lastRename;
+      if (rename != null &&
+          rename != prev?.lastRename &&
+          state.tag == rename.from) {
+        final resolved = next.isEnabled(rename.to)
+            ? rename.to
+            : TagSwitcher.kDefaultTag;
+        if (resolved != state.tag) {
+          state = state.copyWith(tag: resolved);
+        }
+      }
+    });
+    return _ServerPickerState(chosen: Set<String>.unmodifiable(_arg.$2));
+  }
+
+  void setNeedle(String value) {
+    if (state.needle == value) return;
+    state = state.copyWith(needle: value);
+  }
+
+  void setTag(String value) {
+    if (state.tag == value) return;
+    state = state.copyWith(tag: value);
+  }
+
+  void setOnlySelected(bool value) {
+    if (state.onlySelected == value) return;
+    state = state.copyWith(onlySelected: value);
+  }
+
+  void toggleOnlySelected() {
+    state = state.copyWith(onlySelected: !state.onlySelected);
+  }
+
+  void toggleChosen(String id) {
+    final next = {...state.chosen};
+    if (!next.remove(id)) next.add(id);
+    state = state.copyWith(chosen: Set<String>.unmodifiable(next));
+  }
+
+  void toggleVisible({
+    required List<Spi> shown,
+    required List<Spi> all,
+    required bool allShownSelected,
+    required bool clearable,
+  }) {
+    final next = {...state.chosen};
+    if (allShownSelected) {
+      final offeredIds = {for (final s in all) s.id};
+      for (final spi in shown) {
+        final remaining = next.where(offeredIds.contains).length;
+        if (!clearable && remaining <= 1) break;
+        next.remove(spi.id);
+      }
+    } else {
+      for (final spi in shown) {
+        next.add(spi.id);
+      }
+    }
+    state = state.copyWith(chosen: Set<String>.unmodifiable(next));
+  }
+
+  void resetFilters() {
+    state = state.copyWith(
+      needle: '',
+      tag: TagSwitcher.kDefaultTag,
+      onlySelected: false,
+    );
+  }
+
+  void bumpSort() {
+    state = state.copyWith(sortRevision: state.sortRevision + 1);
+  }
+}
+
 class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
   final _searchCtrl = TextEditingController();
   final _searchFocus = FocusNode();
-  var _needle = '';
-  var _tag = TagSwitcher.kDefaultTag;
-  var _onlySelected = false;
-
-  /// Ticked ids, for [_ServerPickerSheet.multi].
-  late final _chosen = {...?widget.multi?.initial};
+  late final _stateKey = (Object(), widget.multi?.initial ?? const <String>{});
 
   /// The servers offered, in order, as of the last build.
   var _all = const <Spi>[];
+
+  _ServerPickerNotifier get _notifier =>
+      ref.read(_serverPickerProvider(_stateKey).notifier);
+
+  _ServerPickerState get _ui => ref.read(_serverPickerProvider(_stateKey));
 
   @override
   void dispose() {
@@ -225,17 +343,7 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(tagRegistryProvider(TagScope.server), (prev, next) {
-      final rename = next.lastRename;
-      if (rename != null &&
-          rename != prev?.lastRename &&
-          _tag == rename.from) {
-        final resolved = next.isEnabled(rename.to)
-            ? rename.to
-            : TagSwitcher.kDefaultTag;
-        if (resolved != _tag) setState(() => _tag = resolved);
-      }
-    });
+    final ui = ref.watch(_serverPickerProvider(_stateKey));
     final order = ref.watch(serversProvider.select((s) => s.serverOrder));
     final byId = {for (final spi in Stores.server.fetch()) spi.id: spi};
     final registry = ref.watch(tagRegistryProvider(TagScope.server));
@@ -271,16 +379,16 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
         ungroupedCount > 0 &&
         (tags.isNotEmpty || ungroupedCount < offered.length);
 
-    final activeTag = switch (_tag) {
+    final activeTag = switch (ui.tag) {
       final t when isAllTagFilter(t) => t,
       final t when isUngroupedTagFilter(t) =>
         showUngrouped ? t : TagSwitcher.kDefaultTag,
       final t when tags.contains(t) => t,
       _ => TagSwitcher.kDefaultTag,
     };
-    if (activeTag != _tag) {
+    if (activeTag != ui.tag) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _tag != activeTag) setState(() => _tag = activeTag);
+        if (mounted) _notifier.setTag(activeTag);
       });
     }
 
@@ -304,27 +412,27 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
 
     final selectedCount = widget.multi == null
         ? 0
-        : _all.where((s) => _chosen.contains(s.id)).length;
-    final effectiveOnlySelected = _onlySelected && selectedCount > 0;
-    if (_onlySelected && selectedCount == 0) {
+        : _all.where((s) => ui.chosen.contains(s.id)).length;
+    final effectiveOnlySelected = ui.onlySelected && selectedCount > 0;
+    if (ui.onlySelected && selectedCount == 0) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _onlySelected) setState(() => _onlySelected = false);
+        if (mounted) _notifier.setOnlySelected(false);
       });
     }
 
     final shown = [
       for (final spi in _all)
-        if ((!effectiveOnlySelected || _chosen.contains(spi.id)) &&
+        if ((!effectiveOnlySelected || ui.chosen.contains(spi.id)) &&
             matchesTagFilter(activeTag, spi.tags) &&
-            _matchesNeedle(spi))
+            _matchesNeedle(spi, ui.needle))
           spi,
     ];
     // Rows with fixed names: under a filter they would read as results.
-    final extras = _needle.isEmpty && isAllTagFilter(activeTag)
+    final extras = ui.needle.isEmpty && isAllTagFilter(activeTag)
         ? widget.single?.extras ?? const <_ExtraRow>[]
         : const <_ExtraRow>[];
     final hasFilter =
-        _needle.isNotEmpty ||
+        ui.needle.isNotEmpty ||
         !isAllTagFilter(activeTag) ||
         effectiveOnlySelected;
 
@@ -355,12 +463,13 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
           Expanded(
             child: shown.isEmpty && extras.isEmpty
                 ? _buildEmpty(hasFilter)
-                : _buildList(extras, shown, registry),
+                : _buildList(extras, shown, registry, ui),
           ),
           if (widget.multi case final multi?)
             _buildMultiFooter(
               multi: multi,
               shown: shown,
+              chosen: ui.chosen,
               selectedCount: selectedCount,
               onlySelected: effectiveOnlySelected,
             ),
@@ -371,19 +480,19 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
 
   /// Name, tags and address, because a server is remembered by whichever of
   /// them the person happens to hold on to.
-  bool _matchesNeedle(Spi spi) {
-    if (_needle.isEmpty) return true;
-    if (spi.name.toLowerCase().contains(_needle)) return true;
-    if (spi.id.toLowerCase().contains(_needle)) return true;
+  bool _matchesNeedle(Spi spi, String needle) {
+    if (needle.isEmpty) return true;
+    if (spi.name.toLowerCase().contains(needle)) return true;
+    if (spi.id.toLowerCase().contains(needle)) return true;
     if (spi.tags?.any(
           (t) =>
-              t.toLowerCase().contains(_needle) ||
-              '#${t.toLowerCase()}'.contains(_needle),
+              t.toLowerCase().contains(needle) ||
+              '#${t.toLowerCase()}'.contains(needle),
         ) ??
         false) {
       return true;
     }
-    return _addrOf(spi).toLowerCase().contains(_needle);
+    return _addrOf(spi).toLowerCase().contains(needle);
   }
 
   /// This device has no address of its own; one parked in its settings is
@@ -393,9 +502,9 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
 }
 
 extension _Actions on _ServerPickerSheetState {
-  bool _isSelected(Spi spi) => switch (widget.multi) {
+  bool _isSelected(Spi spi, Set<String> chosen) => switch (widget.multi) {
     null => spi.id == widget.single?.selectedId,
-    _ => _chosen.contains(spi.id),
+    _ => chosen.contains(spi.id),
   };
 
   void _onTap(Spi spi) {
@@ -403,50 +512,42 @@ extension _Actions on _ServerPickerSheetState {
       context.popSheet(single.answerOf(spi));
       return;
     }
-    final on = _chosen.contains(spi.id);
-    final last = _all.where((s) => _chosen.contains(s.id)).length == 1;
+    final chosen = _ui.chosen;
+    final on = chosen.contains(spi.id);
+    final last = _all.where((s) => chosen.contains(s.id)).length == 1;
     if (on && last && !widget.multi!.clearable) return;
-    setState(() => on ? _chosen.remove(spi.id) : _chosen.add(spi.id));
+    _notifier.toggleChosen(spi.id);
   }
 
   void _toggleVisible(List<Spi> shown, bool allShownSelected) {
     final multi = widget.multi;
     if (multi == null || shown.isEmpty) return;
-    setState(() {
-      if (allShownSelected) {
-        final offeredIds = {for (final s in _all) s.id};
-        for (final spi in shown) {
-          final remaining = _chosen.where(offeredIds.contains).length;
-          if (!multi.clearable && remaining <= 1) break;
-          _chosen.remove(spi.id);
-        }
-      } else {
-        for (final spi in shown) {
-          _chosen.add(spi.id);
-        }
-      }
-    });
+    _notifier.toggleVisible(
+      shown: shown,
+      all: _all,
+      allShownSelected: allShownSelected,
+      clearable: multi.clearable,
+    );
   }
 
   void _clearSearch() {
     _searchCtrl.clear();
-    setState(() => _needle = '');
+    _notifier.setNeedle('');
     _searchFocus.requestFocus();
   }
 
   void _resetFilters() {
     _searchCtrl.clear();
-    setState(() {
-      _needle = '';
-      _tag = TagSwitcher.kDefaultTag;
-      _onlySelected = false;
-    });
+    _notifier.resetFilters();
   }
 
-  void _confirm() => context.popSheet([
-    for (final spi in _all)
-      if (_chosen.contains(spi.id)) spi,
-  ]);
+  void _confirm() {
+    final chosen = _ui.chosen;
+    context.popSheet([
+      for (final spi in _all)
+        if (chosen.contains(spi.id)) spi,
+    ]);
+  }
 }
 
 extension _Widgets on _ServerPickerSheetState {
@@ -493,7 +594,7 @@ extension _Widgets on _ServerPickerSheetState {
                         suggestion: false,
                         noWrap: true,
                         onChanged: (v) =>
-                            setState(() => _needle = v.trim().toLowerCase()),
+                            _notifier.setNeedle(v.trim().toLowerCase()),
                       ),
                     ),
                     if (hasInput)
@@ -567,7 +668,7 @@ extension _Widgets on _ServerPickerSheetState {
                 selected: isAllTagFilter(activeTag),
                 count: totalCount,
                 showZeroCount: true,
-                onTap: () => setState(() => _tag = TagSwitcher.kDefaultTag),
+                onTap: () => _notifier.setTag(TagSwitcher.kDefaultTag),
               ),
               for (final tag in tags)
                 TagOptionChip(
@@ -575,7 +676,7 @@ extension _Widgets on _ServerPickerSheetState {
                   label: tag,
                   selected: tag == activeTag,
                   count: tagCounts[tag] ?? 0,
-                  onTap: () => setState(() => _tag = tag),
+                  onTap: () => _notifier.setTag(tag),
                 ),
               if (ungroupedCount > 0)
                 TagOptionChip(
@@ -585,7 +686,7 @@ extension _Widgets on _ServerPickerSheetState {
                   showHashPrefix: false,
                   selected: isUngroupedTagFilter(activeTag),
                   count: ungroupedCount,
-                  onTap: () => setState(() => _tag = kUngroupedTag),
+                  onTap: () => _notifier.setTag(kUngroupedTag),
                 ),
             ],
           ),
@@ -599,7 +700,7 @@ extension _Widgets on _ServerPickerSheetState {
     context,
     title: libL10n.sort,
     rows: (ctx) => serverSortRows(ctx, activeTag, () {
-      if (mounted) setState(() {});
+      if (mounted) _notifier.bumpSort();
     }),
   );
 
@@ -632,6 +733,7 @@ extension _Widgets on _ServerPickerSheetState {
     List<_ExtraRow> extras,
     List<Spi> shown,
     TagRegistryState registry,
+    _ServerPickerState ui,
   ) {
     final divided = extras.isNotEmpty && shown.isNotEmpty;
     final lead = extras.length + (divided ? 1 : 0);
@@ -646,7 +748,7 @@ extension _Widgets on _ServerPickerSheetState {
             child: _hairline(),
           );
         }
-        return _buildTile(shown[i - lead], registry);
+        return _buildTile(shown[i - lead], registry, ui.chosen);
       },
     );
   }
@@ -685,9 +787,9 @@ extension _Widgets on _ServerPickerSheetState {
     );
   }
 
-  Widget _buildTile(Spi spi, TagRegistryState registry) {
+  Widget _buildTile(Spi spi, TagRegistryState registry, Set<String> chosen) {
     final scheme = Theme.of(context).colorScheme;
-    final selected = _isSelected(spi);
+    final selected = _isSelected(spi, chosen);
     final trailing = widget.trailingOf?.call(spi);
     // Null rather than an empty box when marks are off — see [distIcon]: a
     // zero-sized widget still reserves the whole leading column.
@@ -787,12 +889,13 @@ extension _Widgets on _ServerPickerSheetState {
   Widget _buildMultiFooter({
     required _Multi multi,
     required List<Spi> shown,
+    required Set<String> chosen,
     required int selectedCount,
     required bool onlySelected,
   }) {
     final scheme = Theme.of(context).colorScheme;
     final allShownSelected =
-        shown.isNotEmpty && shown.every((s) => _chosen.contains(s.id));
+        shown.isNotEmpty && shown.every((s) => chosen.contains(s.id));
     final canClearShown =
         !allShownSelected || multi.clearable || selectedCount > shown.length;
 
@@ -826,8 +929,7 @@ extension _Widgets on _ServerPickerSheetState {
                     child: InkWell(
                       onTap: selectedCount == 0
                           ? null
-                          : () =>
-                                setState(() => _onlySelected = !_onlySelected),
+                          : _notifier.toggleOnlySelected,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,

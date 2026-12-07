@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/sync/failure.dart';
@@ -35,7 +36,75 @@ Future<WebdavEditOutcome?> showWebdavSettingSheet(
   return result;
 }
 
-final class _WebdavSettingSheet extends StatefulWidget {
+const _unset = Object();
+
+final class _WebdavSheetState {
+  const _WebdavSheetState({
+    this.busy = false,
+    this.committing = false,
+    this.error,
+  });
+
+  final bool busy;
+  final bool committing;
+  final String? error;
+
+  _WebdavSheetState copyWith({
+    bool? busy,
+    bool? committing,
+    Object? error = _unset,
+  }) => _WebdavSheetState(
+    busy: busy ?? this.busy,
+    committing: committing ?? this.committing,
+    error: identical(error, _unset) ? this.error : error as String?,
+  );
+}
+
+typedef _WebdavSheetArg = ({Object key, String? initialError});
+
+final _webdavSheetProvider = NotifierProvider.autoDispose
+    .family<_WebdavSheetNotifier, _WebdavSheetState, _WebdavSheetArg>(
+      _WebdavSheetNotifier.new,
+    );
+
+final class _WebdavSheetNotifier extends Notifier<_WebdavSheetState> {
+  _WebdavSheetNotifier(this.arg);
+
+  final _WebdavSheetArg arg;
+
+  @override
+  _WebdavSheetState build() => _WebdavSheetState(error: arg.initialError);
+
+  void clearError() {
+    if (state.error != null) state = state.copyWith(error: null);
+  }
+
+  void setError(String error) {
+    state = state.copyWith(error: error);
+  }
+
+  void startTest() {
+    state = state.copyWith(busy: true, error: null);
+  }
+
+  void testFailed(String error) {
+    state = state.copyWith(busy: false, error: error);
+  }
+
+  void startCommitting() {
+    state = state.copyWith(busy: true, committing: true);
+  }
+
+  void finishCommitting() {
+    state = state.copyWith(committing: false);
+  }
+
+  void commitFailed(String error) {
+    state = state.copyWith(busy: false, committing: false, error: error);
+  }
+}
+
+final class _WebdavSettingSheet extends ConsumerStatefulWidget {
   const _WebdavSettingSheet({
     required this.initialError,
     required this.onEdited,
@@ -47,10 +116,16 @@ final class _WebdavSettingSheet extends StatefulWidget {
   final ValueSetter<Future<WebdavEditOutcome?>> onCommitStarted;
 
   @override
-  State<_WebdavSettingSheet> createState() => _WebdavSettingSheetState();
+  ConsumerState<_WebdavSettingSheet> createState() =>
+      _WebdavSettingSheetState();
 }
 
-final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
+final class _WebdavSettingSheetState
+    extends ConsumerState<_WebdavSettingSheet> {
+  late final _WebdavSheetArg _stateArg = (
+    key: Object(),
+    initialError: widget.initialError,
+  );
   final _hasSaved = SyncRemotes.hasWebdav;
   late final _url = TextEditingController(text: SyncRemotes.webdavUrl ?? '');
   late final _user = TextEditingController(text: SyncRemotes.webdavUser ?? '');
@@ -59,10 +134,10 @@ final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
   final _nodeUser = FocusNode();
   final _nodePwd = FocusNode();
 
-  bool _busy = false;
-  bool _committing = false;
-  late String? _error = widget.initialError;
   CancelToken? _activeCancel;
+
+  _WebdavSheetNotifier get _notifier =>
+      ref.read(_webdavSheetProvider(_stateArg).notifier);
 
   @override
   void dispose() {
@@ -77,7 +152,7 @@ final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
   }
 
   void _clearError(String _) {
-    if (_error != null) setState(() => _error = null);
+    _notifier.clearError();
   }
 
   /// Null when the settings could not be written; the editor stays open with
@@ -147,15 +222,11 @@ final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
   void _commitFailed(Object e, StackTrace s) {
     Loggers.app.warning('WebDAV settings write failed', e, s);
     if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _committing = false;
-      _error = syncFailureText(e) ?? '$e';
-    });
+    _notifier.commitFailed(syncFailureText(e) ?? '$e');
   }
 
   Future<void> _submit() async {
-    if (_busy) return;
+    if (ref.read(_webdavSheetProvider(_stateArg)).busy) return;
     final url = _url.text.trim();
     final user = _user.text.trim();
     final pwd = _pwd.text;
@@ -164,14 +235,11 @@ final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
         parsed == null ||
         (parsed.scheme != 'http' && parsed.scheme != 'https') ||
         parsed.host.isEmpty) {
-      setState(() => _error = libL10n.invalidUrl);
+      _notifier.setError(libL10n.invalidUrl);
       return;
     }
     final cancel = _activeCancel = CancelToken();
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
+    _notifier.startTest();
     try {
       await Webdav.test(url, user, pwd, cancelToken: cancel);
     } catch (e, s) {
@@ -179,29 +247,28 @@ final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
         Loggers.app.warning('WebDAV test failed', e, s);
       }
       if (mounted && !cancel.isCancelled) {
-        setState(() {
-          _busy = false;
-          _error = e is FormatException
+        _notifier.testFailed(
+          e is FormatException
               ? libL10n.invalidUrl
-              : (syncFailureText(e) ?? '$e');
-        });
+              : (syncFailureText(e) ?? '$e'),
+        );
       }
       return;
     } finally {
       if (identical(_activeCancel, cancel)) _activeCancel = null;
     }
     if (!mounted || cancel.isCancelled) return;
-    setState(() => _committing = true);
+    _notifier.startCommitting();
     final commit = _commitSave(url, user, pwd);
     widget.onCommitStarted(commit);
     final outcome = await commit;
     if (outcome == null || !mounted) return;
-    setState(() => _committing = false);
+    _notifier.finishCommitting();
     context.popSheet(outcome);
   }
 
   Future<void> _remove() async {
-    if (_busy) return;
+    if (ref.read(_webdavSheetProvider(_stateArg)).busy) return;
     final activeBeforeConfirm = PrefProps.webdavSync.get();
     final confirmed = await context.showSheet<bool>(
       title: '${libL10n.delete} WebDAV',
@@ -213,24 +280,24 @@ final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
       actions: Btnx.cancelRedOk,
     );
     if (confirmed != true || !mounted) return;
-    setState(() {
-      _busy = true;
-      _committing = true;
-    });
+    _notifier.startCommitting();
     final commit = _commitRemove();
     widget.onCommitStarted(commit);
     final outcome = await commit;
     if (outcome == null || !mounted) return;
-    setState(() => _committing = false);
+    _notifier.finishCommitting();
     context.popSheet(outcome);
   }
 
   @override
   Widget build(BuildContext context) {
+    final sheetState = ref.watch(_webdavSheetProvider(_stateArg));
+    final busy = sheetState.busy;
+    final committing = sheetState.committing;
+    final errText = sheetState.error;
     final scheme = Theme.of(context).colorScheme;
-    final errText = _error;
     return PopScope(
-      canPop: !_committing,
+      canPop: !committing,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) _activeCancel?.cancel();
       },
@@ -239,14 +306,14 @@ final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
         actions: [
           if (_hasSaved)
             TextButton(
-              onPressed: _busy ? null : _remove,
+              onPressed: busy ? null : _remove,
               child: Text(
                 libL10n.delete,
-                style: TextStyle(color: _busy ? null : scheme.error),
+                style: TextStyle(color: busy ? null : scheme.error),
               ),
             ),
           TextButton(
-            onPressed: _committing
+            onPressed: committing
                 ? null
                 : () {
                     _activeCancel?.cancel();
@@ -255,8 +322,8 @@ final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
             child: Text(libL10n.cancel),
           ),
           FilledButton.tonal(
-            onPressed: _busy ? null : _submit,
-            child: _busy ? SizedLoading.small : Text(libL10n.save),
+            onPressed: busy ? null : _submit,
+            child: busy ? SizedLoading.small : Text(libL10n.save),
           ),
         ],
         child: SingleChildScrollView(
@@ -305,7 +372,7 @@ final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
                 node: _nodeUrl,
                 type: TextInputType.url,
                 suggestion: false,
-                enabled: !_busy,
+                enabled: !busy,
                 onChanged: _clearError,
                 onSubmitted: (_) =>
                     FocusScope.of(context).requestFocus(_nodeUser),
@@ -316,7 +383,7 @@ final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
                 controller: _user,
                 node: _nodeUser,
                 suggestion: false,
-                enabled: !_busy,
+                enabled: !busy,
                 onChanged: _clearError,
                 onSubmitted: (_) =>
                     FocusScope.of(context).requestFocus(_nodePwd),
@@ -331,7 +398,7 @@ final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
                     ? AppAuth.confirm
                     : null,
                 suggestion: false,
-                enabled: !_busy,
+                enabled: !busy,
                 onChanged: _clearError,
                 onSubmitted: (_) => _submit(),
               ),

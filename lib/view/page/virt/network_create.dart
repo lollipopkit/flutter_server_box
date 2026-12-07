@@ -14,6 +14,67 @@ import 'package:server_box/view/page/virt/edit_pane.dart';
 import 'package:server_box/view/page/virt/network_pending.dart';
 import 'package:server_box/view/widget/progress_line.dart';
 
+const _unset = Object();
+
+final class _NetCreateState {
+  const _NetCreateState({
+    this.mode,
+    this.node,
+    this.dhcp = true,
+    this.vlanAware = false,
+    this.creating = false,
+    this.rangeTyped = false,
+    this.rev = 0,
+  });
+
+  final String? mode;
+  final String? node;
+  final bool dhcp;
+  final bool vlanAware;
+  final bool creating;
+  final bool rangeTyped;
+  final int rev;
+
+  _NetCreateState copyWith({
+    Object? mode = _unset,
+    Object? node = _unset,
+    bool? dhcp,
+    bool? vlanAware,
+    bool? creating,
+    bool? rangeTyped,
+    int? rev,
+  }) => _NetCreateState(
+    mode: identical(mode, _unset) ? this.mode : mode as String?,
+    node: identical(node, _unset) ? this.node : node as String?,
+    dhcp: dhcp ?? this.dhcp,
+    vlanAware: vlanAware ?? this.vlanAware,
+    creating: creating ?? this.creating,
+    rangeTyped: rangeTyped ?? this.rangeTyped,
+    rev: rev ?? this.rev,
+  );
+}
+
+final _netCreateProvider = NotifierProvider.autoDispose
+    .family<_NetCreateNotifier, _NetCreateState, Object>(_NetCreateNotifier.new);
+
+final class _NetCreateNotifier extends Notifier<_NetCreateState> {
+  _NetCreateNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _NetCreateState build() => const _NetCreateState();
+
+  void setMode(String value) => state = state.copyWith(mode: value);
+  void setNode(String value) => state = state.copyWith(node: value);
+  void setDhcp(bool value) => state = state.copyWith(dhcp: value);
+  void setVlanAware(bool value) => state = state.copyWith(vlanAware: value);
+  void setCreating(bool value) => state = state.copyWith(creating: value);
+  void markRangeTyped() =>
+      state = state.copyWith(rangeTyped: true, rev: state.rev + 1);
+  void bump() => state = state.copyWith(rev: state.rev + 1);
+}
+
 /// A new network — the design's form in the detail pane: libvirt's virtual
 /// network (NAT, routed, isolated, or a host bridge's), or a PVE Linux
 /// bridge, which waits in the node's pending configuration until applied.
@@ -40,29 +101,28 @@ class VirtNetworkCreateView extends ConsumerStatefulWidget {
 
 class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
     with VirtPaneRows<VirtNetworkCreateView> {
+  final _stateKey = Object();
   final _name = TextEditingController();
   final _bridge = TextEditingController();
   final _cidr = TextEditingController();
   final _dhcpStart = TextEditingController();
   final _dhcpEnd = TextEditingController();
-  String? _mode;
-  String? _node;
-  var _dhcp = true;
-  var _vlanAware = false;
-  var _creating = false;
 
-  /// The DHCP range was typed, not filled from the address.
-  var _rangeTyped = false;
+  _NetCreateNotifier get _notifier =>
+      ref.read(_netCreateProvider(_stateKey).notifier);
 
   @override
   void initState() {
     super.initState();
-    unawaited(
-      ref
-          .read(virtNetworksProvider(widget.serverId).future)
-          .then(_applyPrefill)
-          .catchError((Object _) {}),
-    );
+    Future.microtask(() async {
+      if (!mounted) return;
+      try {
+        final nets = await ref.read(
+          virtNetworksProvider(widget.serverId).future,
+        );
+        _applyPrefill(nets);
+      } catch (_) {}
+    });
   }
 
   void _applyPrefill(List<VirtNetwork> nets) {
@@ -70,9 +130,10 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
     final host = ref.read(virtHostProvider(widget.serverId));
     final pve = host.data?.capabilities.networkApply ?? false;
     final node =
-        _node ??
+        ref.read(_netCreateProvider(_stateKey)).node ??
         host.data?.host.nodes.firstWhereOrNull((n) => n.online)?.name;
-    setState(() => _prefill(pve, nets, node));
+    _prefill(pve, nets, node);
+    _notifier.bump();
   }
 
   @override
@@ -115,7 +176,7 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
   }
 
   void _fillRange() {
-    if (_rangeTyped) return;
+    if (ref.read(_netCreateProvider(_stateKey)).rangeTyped) return;
     final r = virtDefaultDhcpRange(_cidr.text);
     _dhcpStart.text = r?.$1 ?? '';
     _dhcpEnd.text = r?.$2 ?? '';
@@ -123,6 +184,7 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
 
   @override
   Widget build(BuildContext context) {
+    final form = ref.watch(_netCreateProvider(_stateKey));
     final host = ref.watch(virtHostProvider(widget.serverId));
     final caps = host.data?.capabilities ?? const VirtCapabilities();
     final pve = caps.networkApply;
@@ -132,11 +194,15 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
       for (final n in host.data?.host.nodes ?? const <VirtNode>[])
         if (n.online) n.name,
     ];
-    final node = pve ? (nodes.contains(_node) ? _node : nodes.firstOrNull) : null;
+    final node = pve
+        ? (nodes.contains(form.node) ? form.node : nodes.firstOrNull)
+        : null;
     final modes = caps.networkModes;
-    final mode = modes.contains(_mode) ? _mode! : modes.firstOrNull ?? 'nat';
+    final mode = modes.contains(form.mode)
+        ? form.mode!
+        : modes.firstOrNull ?? 'nat';
     final hostBridge = !pve && mode == 'bridge';
-    final dhcp = !pve && !hostBridge && _dhcp;
+    final dhcp = !pve && !hostBridge && form.dhcp;
     final change = VirtNetworkCreate(
       name: _name.text.trim(),
       mode: mode,
@@ -145,7 +211,7 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
       cidr: hostBridge ? null : _cidr.text.trim(),
       dhcpStart: dhcp ? _dhcpStart.text.trim() : null,
       dhcpEnd: dhcp ? _dhcpEnd.text.trim() : null,
-      vlanAware: pve && _vlanAware,
+      vlanAware: pve && form.vlanAware,
     );
     final issue = virtResourceIssue(
       change,
@@ -155,7 +221,7 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
     String? on(Set<VirtResIssue> which) => which.contains(issue)
         ? virtResIssueText(issue)
         : null;
-    final ready = nets != null && issue == null && !_creating;
+    final ready = nets != null && issue == null && !form.creating;
     return Scaffold(
       appBar: virtResourceBar(
         name: pve ? l10n.virtNetNewBridge : l10n.virtNetNew,
@@ -171,7 +237,7 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
       ),
       body: Column(
         children: [
-          SizedBox(height: 3, child: _creating ? const ProgressLine() : null),
+          SizedBox(height: 3, child: form.creating ? const ProgressLine() : null),
           Expanded(
             child: buildPaneGroups(
               [
@@ -194,7 +260,7 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
                       errorText: _name.text.isEmpty
                           ? null
                           : on(const {VirtResIssue.nameInvalid, VirtResIssue.nameTaken}),
-                      onChanged: (_) => setState(() {}),
+                      onChanged: (_) => _notifier.bump(),
                     )]),
                     if (pve && nodes.length > 1)
                       paneSeg(
@@ -203,7 +269,7 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
                         nodes,
                         node,
                         key: 'net:new:node',
-                        onSelected: (n) => setState(() => _node = n),
+                        onSelected: _notifier.setNode,
                       ),
                     if (!pve)
                       paneChoice([
@@ -229,7 +295,7 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
                               _ => l10n.virtNetBridgedTip,
                             },
                             selected: m == mode,
-                            onTap: () => setState(() => _mode = m),
+                            onTap: () => _notifier.setMode(m),
                           ),
                       ]),
                     if (pve || hostBridge)
@@ -242,7 +308,7 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
                         noWrap: true,
                         suggestion: false,
                         errorText: on(const {VirtResIssue.bridgeInvalid}),
-                        onChanged: (_) => setState(() {}),
+                        onChanged: (_) => _notifier.bump(),
                       )]),
                     if (!hostBridge)
                       paneInputRow([Input(
@@ -257,18 +323,21 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
                           VirtResIssue.cidrInvalid,
                           VirtResIssue.subnetTaken,
                         }),
-                        onChanged: (_) => setState(_fillRange),
+                        onChanged: (_) {
+                          _fillRange();
+                          _notifier.bump();
+                        },
                       )]),
                     if (!pve && !hostBridge) ...[
                       paneToggle(
                         Icons.dns_outlined,
                         'DHCP',
-                        _dhcp,
+                        form.dhcp,
                         key: 'net:new:dhcp',
                         note: l10n.virtNetDhcpTip,
-                        onChanged: (v) => setState(() => _dhcp = v),
+                        onChanged: _notifier.setDhcp,
                       ),
-                      if (_dhcp)
+                      if (form.dhcp)
                         paneInputRow([
                           Input(
                             key: const ValueKey('net:new:dhcp:start'),
@@ -278,7 +347,7 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
                             noWrap: true,
                             suggestion: false,
                             errorText: on(const {VirtResIssue.dhcpInvalid}),
-                            onChanged: (_) => setState(() => _rangeTyped = true),
+                            onChanged: (_) => _notifier.markRangeTyped(),
                           ),
                           Input(
                             key: const ValueKey('net:new:dhcp:end'),
@@ -286,7 +355,7 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
                             label: '–',
                             noWrap: true,
                             suggestion: false,
-                            onChanged: (_) => setState(() => _rangeTyped = true),
+                            onChanged: (_) => _notifier.markRangeTyped(),
                           ),
                         ]),
                     ],
@@ -294,10 +363,10 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
                       paneToggle(
                         Icons.segment,
                         l10n.virtNetVlanAware,
-                        _vlanAware,
+                        form.vlanAware,
                         key: 'net:new:vlan',
                         note: l10n.virtNetVlanTip,
-                        onChanged: (v) => setState(() => _vlanAware = v),
+                        onChanged: _notifier.setVlanAware,
                       ),
                       paneText(l10n.virtNetPveApplyNote),
                     ],
@@ -354,10 +423,10 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
   }
 
   Future<void> _create(VirtNetworkCreate change, bool pve) async {
-    setState(() => _creating = true);
+    _notifier.setCreating(true);
     final ok = await virtManage(ref, widget.serverId, change);
     if (!mounted) return;
-    setState(() => _creating = false);
+    _notifier.setCreating(false);
     if (ok) widget.onCreated(pve ? '${change.node}/${change.name}' : change.name);
   }
 }

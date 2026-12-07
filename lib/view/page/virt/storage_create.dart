@@ -12,6 +12,53 @@ import 'package:server_box/view/page/virt/common.dart';
 import 'package:server_box/view/page/virt/edit_pane.dart';
 import 'package:server_box/view/widget/progress_line.dart';
 
+const _unset = Object();
+
+final class _PoolCreateState {
+  const _PoolCreateState({
+    this.type,
+    this.node,
+    this.creating = false,
+    this.rev = 0,
+  });
+
+  final String? type;
+  final String? node;
+  final bool creating;
+  final int rev;
+
+  _PoolCreateState copyWith({
+    Object? type = _unset,
+    Object? node = _unset,
+    bool? creating,
+    int? rev,
+  }) => _PoolCreateState(
+    type: identical(type, _unset) ? this.type : type as String?,
+    node: identical(node, _unset) ? this.node : node as String?,
+    creating: creating ?? this.creating,
+    rev: rev ?? this.rev,
+  );
+}
+
+final _poolCreateProvider = NotifierProvider.autoDispose
+    .family<_PoolCreateNotifier, _PoolCreateState, Object>(
+      _PoolCreateNotifier.new,
+    );
+
+final class _PoolCreateNotifier extends Notifier<_PoolCreateState> {
+  _PoolCreateNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _PoolCreateState build() => const _PoolCreateState();
+
+  void setType(String value) => state = state.copyWith(type: value);
+  void setNode(String value) => state = state.copyWith(node: value);
+  void setCreating(bool value) => state = state.copyWith(creating: value);
+  void bump() => state = state.copyWith(rev: state.rev + 1);
+}
+
 /// A new pool (libvirt) or storage (PVE) — the design's form in the detail
 /// pane: a name, what it is, where it comes from.
 class VirtPoolCreateView extends ConsumerStatefulWidget {
@@ -36,12 +83,13 @@ class VirtPoolCreateView extends ConsumerStatefulWidget {
 
 class _VirtPoolCreateViewState extends ConsumerState<VirtPoolCreateView>
     with VirtPaneRows<VirtPoolCreateView> {
+  final _stateKey = Object();
   final _name = TextEditingController();
   final _source = TextEditingController();
   final _mount = TextEditingController();
-  String? _type;
-  String? _node;
-  var _creating = false;
+
+  _PoolCreateNotifier get _notifier =>
+      ref.read(_poolCreateProvider(_stateKey).notifier);
 
   @override
   void dispose() {
@@ -53,16 +101,17 @@ class _VirtPoolCreateViewState extends ConsumerState<VirtPoolCreateView>
 
   @override
   Widget build(BuildContext context) {
+    final form = ref.watch(_poolCreateProvider(_stateKey));
     final host = ref.watch(virtHostProvider(widget.serverId));
     final caps = host.data?.capabilities ?? const VirtCapabilities();
     final pve = host.kind == VirtHostKind.pve;
     final types = caps.poolTypes;
-    final type = types.contains(_type) ? _type! : types.firstOrNull;
+    final type = types.contains(form.type) ? form.type! : types.firstOrNull;
     final nodes = [
       for (final n in host.data?.host.nodes ?? const <VirtNode>[])
         if (n.online) n.name,
     ];
-    final node = nodes.contains(_node) ? _node : nodes.firstOrNull;
+    final node = nodes.contains(form.node) ? form.node : nodes.firstOrNull;
     final pools = ref.watch(virtStoragePoolsProvider(widget.serverId)).value ?? const [];
     final name = _name.text.trim();
     // A netfs pool is mounted somewhere of its own; the form offers one.
@@ -104,7 +153,7 @@ class _VirtPoolCreateViewState extends ConsumerState<VirtPoolCreateView>
     final ready =
         change != null &&
         issue == null &&
-        !_creating &&
+        !form.creating &&
         (!pve || (node != null && node.isNotEmpty));
     return Scaffold(
       appBar: virtResourceBar(
@@ -121,7 +170,7 @@ class _VirtPoolCreateViewState extends ConsumerState<VirtPoolCreateView>
       ),
       body: Column(
         children: [
-          SizedBox(height: 3, child: _creating ? const ProgressLine() : null),
+          SizedBox(height: 3, child: form.creating ? const ProgressLine() : null),
           Expanded(
             child: buildPaneGroups(
               [
@@ -141,7 +190,7 @@ class _VirtPoolCreateViewState extends ConsumerState<VirtPoolCreateView>
                       noWrap: true,
                       suggestion: false,
                       errorText: name.isEmpty ? null : nameIssue,
-                      onChanged: (_) => setState(() {}),
+                      onChanged: (_) => _notifier.bump(),
                     )]),
                     if (pve && nodes.length > 1)
                       paneSeg(
@@ -150,7 +199,7 @@ class _VirtPoolCreateViewState extends ConsumerState<VirtPoolCreateView>
                         nodes,
                         node,
                         key: 'pool:new:node',
-                        onSelected: (n) => setState(() => _node = n),
+                        onSelected: _notifier.setNode,
                       ),
                     paneChoice([
                       for (final t in types)
@@ -160,7 +209,7 @@ class _VirtPoolCreateViewState extends ConsumerState<VirtPoolCreateView>
                           label: _typeLabel(t),
                           sub: t,
                           selected: t == type,
-                          onTap: () => setState(() => _type = t),
+                          onTap: () => _notifier.setType(t),
                         ),
                     ]),
                     paneInputRow([Input(
@@ -172,7 +221,7 @@ class _VirtPoolCreateViewState extends ConsumerState<VirtPoolCreateView>
                       noWrap: true,
                       suggestion: false,
                       errorText: sourceIssue,
-                      onChanged: (_) => setState(() {}),
+                      onChanged: (_) => _notifier.bump(),
                     )]),
                     if (type == 'netfs')
                       paneInputRow([Input(
@@ -186,7 +235,7 @@ class _VirtPoolCreateViewState extends ConsumerState<VirtPoolCreateView>
                         errorText: issue == VirtResIssue.targetInvalid
                             ? virtResIssueText(issue)
                             : null,
-                        onChanged: (_) => setState(() {}),
+                        onChanged: (_) => _notifier.bump(),
                       )]),
                     if (type == 'logical') paneText(l10n.virtPoolLogicalNote),
                     paneActions([
@@ -231,7 +280,7 @@ class _VirtPoolCreateViewState extends ConsumerState<VirtPoolCreateView>
   };
 
   Future<void> _create(VirtPoolCreate change, bool pve) async {
-    setState(() => _creating = true);
+    _notifier.setCreating(true);
     try {
       await ref.read(virtHostProvider(widget.serverId).notifier).manage(change);
       if (!mounted) return;
@@ -240,7 +289,7 @@ class _VirtPoolCreateViewState extends ConsumerState<VirtPoolCreateView>
     } catch (e, s) {
       toastVirtError(e, s, 'Virtualization new pool');
     } finally {
-      if (mounted) setState(() => _creating = false);
+      if (mounted) _notifier.setCreating(false);
     }
   }
 }

@@ -29,11 +29,23 @@ class MonitorAppsView extends ConsumerStatefulWidget {
   ConsumerState<MonitorAppsView> createState() => _MonitorAppsViewState();
 }
 
+final _monitorAppsUpdatesOnlyProvider = NotifierProvider.autoDispose
+    .family<_MonitorAppsUpdatesOnlyNotifier, bool, Object>(
+      _MonitorAppsUpdatesOnlyNotifier.new,
+    );
+
+final class _MonitorAppsUpdatesOnlyNotifier extends Notifier<bool> {
+  _MonitorAppsUpdatesOnlyNotifier(Object _);
+
+  @override
+  bool build() => false;
+
+  void toggle() => state = !state;
+}
+
 class _MonitorAppsViewState extends ConsumerState<MonitorAppsView> {
   final _search = InlineSearchController();
-
-  /// Only the apps the catalog has a newer version of.
-  var _updatesOnly = false;
+  final _stateKey = Object();
 
   @override
   void dispose() {
@@ -47,6 +59,7 @@ class _MonitorAppsViewState extends ConsumerState<MonitorAppsView> {
 
   @override
   Widget build(BuildContext context) {
+    final updatesOnly = ref.watch(_monitorAppsUpdatesOnlyProvider(_stateKey));
     final servers = [
       for (final spi in widget.servers)
         if (ref.watch(webAppsProvider(spi.id)) case final state when state.offered) (spi: spi, state: state),
@@ -60,8 +73,8 @@ class _MonitorAppsViewState extends ConsumerState<MonitorAppsView> {
             BarAction(
               icon: Icons.system_update_alt,
               label: l10n.monitorUpdatesOnly,
-              color: _updatesOnly ? scheme.primary : null,
-              onTap: () => setState(() => _updatesOnly = !_updatesOnly),
+              color: updatesOnly ? scheme.primary : null,
+              onTap: () => ref.read(_monitorAppsUpdatesOnlyProvider(_stateKey).notifier).toggle(),
             ),
             BarAction(
               icon: Icons.refresh,
@@ -72,12 +85,12 @@ class _MonitorAppsViewState extends ConsumerState<MonitorAppsView> {
           search: _search,
           searchHint: l10n.webApps,
         ),
-        body: _buildList(servers),
+        body: _buildList(servers, updatesOnly),
       ),
     );
   }
 
-  Widget _buildList(List<({Spi spi, WebAppsState state})> servers) {
+  Widget _buildList(List<({Spi spi, WebAppsState state})> servers, bool updatesOnly) {
     final needle = _search.needle;
     final locale = Localizations.localeOf(context).toLanguageTag();
     final groups = <({Spi spi, String? error, List<MonitorWebApp> apps, List<MonitorDeskApp> deskApps})>[];
@@ -94,7 +107,7 @@ class _MonitorAppsViewState extends ConsumerState<MonitorAppsView> {
       }
       final matched = [
         for (final app in apps)
-          if ((!_updatesOnly || app.updatable) &&
+          if ((!updatesOnly || app.updatable) &&
               (needle.isEmpty ||
                   app.titleIn(locale).toLowerCase().contains(needle) ||
                   spi.name.toLowerCase().contains(needle)))
@@ -103,7 +116,7 @@ class _MonitorAppsViewState extends ConsumerState<MonitorAppsView> {
       // Stable: the agent's order within each half.
       final ordered = [...matched.where((a) => a.updatable), ...matched.where((a) => !a.updatable)];
       final desk = [
-        if (!_updatesOnly)
+        if (!updatesOnly)
           for (final app in state.deskApps ?? const <MonitorDeskApp>[])
             if (needle.isEmpty ||
                 app.titleIn(locale).toLowerCase().contains(needle) ||
@@ -118,7 +131,7 @@ class _MonitorAppsViewState extends ConsumerState<MonitorAppsView> {
         icon: needle.isEmpty ? Icons.apps : Icons.search_off,
         label: needle.isNotEmpty
             ? _search.needle
-            : _updatesOnly
+            : updatesOnly
             ? l10n.monitorNoUpdates
             : l10n.webAppsEmpty,
       );

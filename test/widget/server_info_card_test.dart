@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/view/page/server/detail/info_card.dart';
@@ -15,12 +16,14 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: ServerDetailInfoCard(
-            icon: Icons.info_outline,
-            title: 'About',
-            rows: [(k: 'Public IP', v: ipv6, secret: true)],
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: ServerDetailInfoCard(
+              icon: Icons.info_outline,
+              title: 'About',
+              rows: [(k: 'Public IP', v: ipv6, secret: true)],
+            ),
           ),
         ),
       ),

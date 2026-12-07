@@ -1,5 +1,3 @@
-// ignore_for_file: invalid_use_of_protected_member
-
 part of 'tab.dart';
 
 extension _Actions on _ServerPageState {
@@ -64,7 +62,7 @@ extension _Actions on _ServerPageState {
     final key = ServerCardItem.keyOf(srv.spi.id);
 
     _keys.requestFocus();
-    setState(() => _menuId = key);
+    _uiNotifier.setMenuId(key);
     unawaited(
       showServerActions(
         context,
@@ -76,8 +74,7 @@ extension _Actions on _ServerPageState {
             : null,
         onSelect: isMobile ? () => _toggleSelected(key) : null,
       ).whenComplete(() {
-        if (!mounted || _menuId != key) return;
-        setState(() => _menuId = null);
+        if (mounted) _uiNotifier.clearMenuIdIf(key);
       }),
     );
   }
@@ -91,7 +88,7 @@ extension _Actions on _ServerPageState {
     final key = BmcCardItem.keyOf(target.id);
 
     _keys.requestFocus();
-    setState(() => _menuId = key);
+    _uiNotifier.setMenuId(key);
     final actions = <ContextMenuAction>[
       ContextMenuAction(
         text: libL10n.refresh,
@@ -144,8 +141,7 @@ extension _Actions on _ServerPageState {
         actions,
         at: at ?? (sheet ? null : contextMenuAnchorBelow(ctx)),
       ).whenComplete(() {
-        if (!mounted || _menuId != key) return;
-        setState(() => _menuId = null);
+        if (mounted) _uiNotifier.clearMenuIdIf(key);
       }),
     );
   }
@@ -173,7 +169,7 @@ extension _Actions on _ServerPageState {
     final isPaused = monitor.status == UptimerMonitorStatus.paused;
 
     _keys.requestFocus();
-    setState(() => _menuId = key);
+    _uiNotifier.setMenuId(key);
     final actions = <ContextMenuAction>[
       ContextMenuAction(
         text: l10n.uptimerTest,
@@ -220,8 +216,7 @@ extension _Actions on _ServerPageState {
         actions,
         at: at ?? (sheet ? null : contextMenuAnchorBelow(ctx)),
       ).whenComplete(() {
-        if (!mounted || _menuId != key) return;
-        setState(() => _menuId = null);
+        if (mounted) _uiNotifier.clearMenuIdIf(key);
       }),
     );
   }
@@ -382,11 +377,11 @@ extension _Utils on _ServerPageState {
   ServerMetricKind? _promotedOf(String id) => ServerPromoted.of(id);
 
   void _promote(String id, ServerMetricKind kind) {
-    if (ServerPromoted.put(id, kind)) setState(() {});
+    if (ServerPromoted.put(id, kind)) _uiNotifier.bump();
   }
 
   void _toggleExpanded(String id) {
     ServerCardExpanded.toggle(id);
-    setState(() {});
+    _uiNotifier.bump();
   }
 }

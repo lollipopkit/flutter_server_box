@@ -49,17 +49,75 @@ final class ServicesPage extends ConsumerStatefulWidget {
   ConsumerState<ServicesPage> createState() => _ServicesPageState();
 }
 
+const _unset = Object();
+
+final class _ServicesUiState {
+  const _ServicesUiState({
+    this.query = '',
+    this.statusFilter,
+    this.selected,
+  });
+
+  final String query;
+  final _StatusFilter? statusFilter;
+
+  /// The unit open in the pane. Only read while the page is wide enough for
+  /// one; below that a unit opens as a page of its own.
+  final String? selected;
+
+  _ServicesUiState copyWith({
+    String? query,
+    Object? statusFilter = _unset,
+    Object? selected = _unset,
+  }) {
+    return _ServicesUiState(
+      query: query ?? this.query,
+      statusFilter: identical(statusFilter, _unset)
+          ? this.statusFilter
+          : statusFilter as _StatusFilter?,
+      selected: identical(selected, _unset)
+          ? this.selected
+          : selected as String?,
+    );
+  }
+}
+
+final _servicesUiProvider = NotifierProvider.autoDispose
+    .family<_ServicesUiNotifier, _ServicesUiState, Object>(
+      _ServicesUiNotifier.new,
+    );
+
+final class _ServicesUiNotifier extends Notifier<_ServicesUiState> {
+  _ServicesUiNotifier(Object _);
+
+  @override
+  _ServicesUiState build() => const _ServicesUiState();
+
+  void setQuery(String value) {
+    if (state.query == value) return;
+    state = state.copyWith(query: value);
+  }
+
+  void toggleStatusFilter(_StatusFilter filter) {
+    state = state.copyWith(
+      statusFilter: state.statusFilter == filter ? null : filter,
+    );
+  }
+
+  void select(String? unitKey) {
+    if (state.selected == unitKey) return;
+    state = state.copyWith(selected: unitKey);
+  }
+}
+
 final class _ServicesPageState extends ConsumerState<ServicesPage> {
+  final _stateKey = Object();
   late final _pro = servicesProvider(widget.args.spi.id);
   late final _notifier = ref.read(_pro.notifier);
   final _searchCtrl = TextEditingController();
 
-  String _query = '';
-  _StatusFilter? _statusFilter;
-
-  /// The unit open in the pane. Only read while the page is wide enough for
-  /// one; below that a unit opens as a page of its own.
-  String? _selected;
+  _ServicesUiNotifier get _uiNotifier =>
+      ref.read(_servicesUiProvider(_stateKey).notifier);
 
   @override
   void initState() {
@@ -73,12 +131,9 @@ final class _ServicesPageState extends ConsumerState<ServicesPage> {
     super.dispose();
   }
 
-  void _rebuild(VoidCallback update) {
-    if (mounted) setState(update);
-  }
-
   @override
   Widget build(BuildContext context) {
+    final ui = ref.watch(_servicesUiProvider(_stateKey));
     final manager = ref.watch(_pro.select((pro) => pro.manager));
     final isBusy = ref.watch(_pro.select((pro) => pro.isBusy));
     final actions = [
@@ -104,12 +159,13 @@ final class _ServicesPageState extends ConsumerState<ServicesPage> {
       body: LayoutBuilder(
         builder: (context, constraints) {
           final split = constraints.maxWidth >= _kSplitWidth;
-          final selected = split && _selected != null
-              ? _notifier.unitFor(_selected!)
+          final selected = split && ui.selected != null
+              ? _notifier.unitFor(ui.selected!)
               : null;
           // Beside an open unit the list only selects, whatever width it
           // has left: the columns would repeat what the pane shows.
           final list = _buildBody(
+            ui,
             table: selected == null && constraints.maxWidth >= _kTableWidth,
             split: split,
           );
@@ -125,7 +181,7 @@ final class _ServicesPageState extends ConsumerState<ServicesPage> {
                   key: ValueKey(selected.key),
                   spi: widget.args.spi,
                   unitKey: selected.key,
-                  onClose: () => _rebuild(() => _selected = null),
+                  onClose: () => _uiNotifier.select(null),
                 ),
               ),
             ],
@@ -139,7 +195,11 @@ final class _ServicesPageState extends ConsumerState<ServicesPage> {
 // --- Widget builders ---
 
 extension on _ServicesPageState {
-  Widget _buildBody({required bool table, required bool split}) {
+  Widget _buildBody(
+    _ServicesUiState ui, {
+    required bool table,
+    required bool split,
+  }) {
     final failure = ref.watch(_pro.select((pro) => pro.failure));
     final isBusy = ref.watch(_pro.select((pro) => pro.isBusy));
     if (failure != null) {
@@ -156,12 +216,12 @@ extension on _ServicesPageState {
       _pro.select((pro) => (pro.notice, pro.noticeDetail)),
     );
     final scoped = _notifier.filteredUnits;
-    final visible = _visible(scoped);
+    final visible = _visible(scoped, ui);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildToolbar(scoped, manager: manager, table: table),
+        _buildToolbar(scoped, ui, manager: manager, table: table),
         if (notice.$1 case final value?) _buildNotice(value, notice.$2),
         Divider(height: 1, color: Hairline.color(context)),
         Expanded(
@@ -171,6 +231,7 @@ extension on _ServicesPageState {
                 ? const Center(child: UIs.centerLoading)
                 : _buildList(
                     visible,
+                    ui,
                     table: table,
                     split: split,
                     showScope: manager?.supportsUserScope == true,
@@ -240,21 +301,23 @@ extension on _ServicesPageState {
   /// search takes a line of its own, and the counts drop their words for
   /// everything but "failed", which is the one worth reading.
   Widget _buildToolbar(
-    List<ServiceUnit> units, {
+    List<ServiceUnit> units,
+    _ServicesUiState ui, {
     required ServiceManagerType? manager,
     required bool table,
   }) {
     int count(_StatusFilter filter) => units.where(_matcher(filter)).length;
     final failed = count(_StatusFilter.failed);
     final chips = <Widget>[
-      if (failed > 0 || _statusFilter == _StatusFilter.failed)
-        _statusChip(_StatusFilter.failed, '$failed failed', failed > 0),
+      if (failed > 0 || ui.statusFilter == _StatusFilter.failed)
+        _statusChip(_StatusFilter.failed, '$failed failed', failed > 0, ui),
       _statusChip(
         _StatusFilter.running,
         table
             ? '${count(_StatusFilter.running)} running'
             : '${count(_StatusFilter.running)}',
         false,
+        ui,
       ),
       _statusChip(
         _StatusFilter.inactive,
@@ -262,15 +325,17 @@ extension on _ServicesPageState {
             ? '${count(_StatusFilter.inactive)} inactive'
             : '${count(_StatusFilter.inactive)}',
         false,
+        ui,
       ),
       // Offered where there is room for it, and kept wherever it is the
       // filter in force: a filter with no chip is one there is no way out of.
       if ((table && count(_StatusFilter.disabled) > 0) ||
-          _statusFilter == _StatusFilter.disabled)
+          ui.statusFilter == _StatusFilter.disabled)
         _statusChip(
           _StatusFilter.disabled,
           '${count(_StatusFilter.disabled)} disabled',
           false,
+          ui,
         ),
     ];
     final scope = manager?.supportsUserScope == true
@@ -322,9 +387,14 @@ extension on _ServicesPageState {
     );
   }
 
-  Widget _statusChip(_StatusFilter filter, String label, bool alarming) {
+  Widget _statusChip(
+    _StatusFilter filter,
+    String label,
+    bool alarming,
+    _ServicesUiState ui,
+  ) {
     final scheme = Theme.of(context).colorScheme;
-    final selected = _statusFilter == filter;
+    final selected = ui.statusFilter == filter;
     final dot = switch (filter) {
       _StatusFilter.failed => ServiceUi.failed,
       _StatusFilter.running => ServiceUi.running,
@@ -348,9 +418,7 @@ extension on _ServicesPageState {
       shape: StadiumBorder(side: border),
       child: InkWell(
         customBorder: const StadiumBorder(),
-        onTap: () => _rebuild(
-          () => _statusFilter = selected ? null : filter,
-        ),
+        onTap: () => _uiNotifier.toggleStatusFilter(filter),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
           child: Row(
@@ -386,7 +454,8 @@ extension on _ServicesPageState {
   /// everything else below. Once a count has been picked as a filter the list
   /// already is what that heading would say, and it goes.
   Widget _buildList(
-    List<ServiceUnit> units, {
+    List<ServiceUnit> units,
+    _ServicesUiState ui, {
     required bool table,
     required bool split,
     required bool showScope,
@@ -397,7 +466,7 @@ extension on _ServicesPageState {
         children: [CenterGreyTitle(libL10n.empty).paddingOnly(top: 80)],
       );
     }
-    final grouped = _statusFilter == null;
+    final grouped = ui.statusFilter == null;
     final attention = grouped
         ? units.where((u) => u.needsAttention).toList()
         : const <ServiceUnit>[];
@@ -413,7 +482,12 @@ extension on _ServicesPageState {
       if (attention && unit.state == ServiceState.failed && !split) {
         return _buildFailedCard(unit);
       }
-      return _buildStackedRow(unit, attention: attention, split: split);
+      return _buildStackedRow(
+        unit,
+        attention: attention,
+        split: split,
+        selected: split && ui.selected == unit.key,
+      );
     }
 
     return CustomScrollView(
@@ -606,6 +680,7 @@ extension on _ServicesPageState {
     ServiceUnit unit, {
     required bool attention,
     required bool split,
+    required bool selected,
   }) {
     final time = ServiceUi.timeLabel(context, unit);
     // A unit that needs attention is tinted already; it does not also need
@@ -614,7 +689,7 @@ extension on _ServicesPageState {
     return _rowFrame(
       unit,
       attention: attention,
-      selected: split && _selected == unit.key,
+      selected: selected,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           _kPad,
@@ -863,9 +938,9 @@ extension on _ServicesPageState {
     _StatusFilter.disabled => (u) => u.startup == 'disabled',
   };
 
-  List<ServiceUnit> _visible(List<ServiceUnit> units) {
-    final filter = _statusFilter;
-    final needle = _query.trim().toLowerCase();
+  List<ServiceUnit> _visible(List<ServiceUnit> units, _ServicesUiState ui) {
+    final filter = ui.statusFilter;
+    final needle = ui.query.trim().toLowerCase();
     return units
         .where((u) => filter == null || _matcher(filter)(u))
         .where(
@@ -913,7 +988,7 @@ extension on _ServicesPageState {
     final box = context.findRenderObject() as RenderBox?;
     final pageWidth = box?.hasSize == true ? box!.size.width : width;
     if (pageWidth >= _kSplitWidth) {
-      _rebuild(() => _selected = unit.key);
+      _uiNotifier.select(unit.key);
       return;
     }
     ServiceDetailPage.route.go(
@@ -930,6 +1005,6 @@ extension on _ServicesPageState {
   Widget _searchPill() => SearchPill(
     controller: _searchCtrl,
     hint: context.l10n.serviceSearchHint,
-    onChanged: (value) => _rebuild(() => _query = value),
+    onChanged: _uiNotifier.setQuery,
   );
 }

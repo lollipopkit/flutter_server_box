@@ -31,17 +31,82 @@ class RemoteDesktopTabPage extends ConsumerStatefulWidget {
       _RemoteDesktopTabPageState();
 }
 
+const _unset = Object();
+
+final class _RemoteDesktopTabUiState {
+  const _RemoteDesktopTabUiState({
+    this.selectedServerId,
+    this.showPicker = false,
+    this.sortVersion = 0,
+  });
+
+  final String? selectedServerId;
+  final bool showPicker;
+  final int sortVersion;
+
+  _RemoteDesktopTabUiState copyWith({
+    Object? selectedServerId = _unset,
+    bool? showPicker,
+    int? sortVersion,
+  }) => _RemoteDesktopTabUiState(
+    selectedServerId: identical(selectedServerId, _unset)
+        ? this.selectedServerId
+        : selectedServerId as String?,
+    showPicker: showPicker ?? this.showPicker,
+    sortVersion: sortVersion ?? this.sortVersion,
+  );
+}
+
+final class _RemoteDesktopTabUiNotifier
+    extends Notifier<_RemoteDesktopTabUiState> {
+  _RemoteDesktopTabUiNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+  late final _sortBySetting = Stores.setting.remoteDesktopSortBy.listenable();
+  late final _sortAscSetting = Stores.setting.remoteDesktopSortAsc.listenable();
+
+  @override
+  _RemoteDesktopTabUiState build() {
+    _sortBySetting.addListener(_onSortChanged);
+    _sortAscSetting.addListener(_onSortChanged);
+    ref.onDispose(() {
+      _sortBySetting.removeListener(_onSortChanged);
+      _sortAscSetting.removeListener(_onSortChanged);
+    });
+    return const _RemoteDesktopTabUiState();
+  }
+
+  void _onSortChanged() {
+    if (!ref.mounted) return;
+    state = state.copyWith(sortVersion: state.sortVersion + 1);
+  }
+
+  void selectServer(String serverId) =>
+      state = state.copyWith(selectedServerId: serverId, showPicker: false);
+
+  void showActiveSession() =>
+      state = state.copyWith(selectedServerId: null, showPicker: false);
+
+  void openPicker() =>
+      state = state.copyWith(selectedServerId: null, showPicker: true);
+
+  void clearSelection() => state = state.copyWith(selectedServerId: null);
+}
+
+final _remoteDesktopTabUiProvider = NotifierProvider.autoDispose
+    .family<_RemoteDesktopTabUiNotifier, _RemoteDesktopTabUiState, Object>(
+      _RemoteDesktopTabUiNotifier.new,
+    );
+
 class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
+  final _stateKey = Object();
   String? _shownCertificate;
-  String? _selectedServerId;
-  bool _showPicker = false;
   String? _testingSessionId;
   late final _sortPref = ServerPickerSortPref(
     sortBy: Stores.setting.remoteDesktopSortBy,
     sortAsc: Stores.setting.remoteDesktopSortAsc,
   );
-  late final _sortBySetting = Stores.setting.remoteDesktopSortBy.listenable();
-  late final _sortAscSetting = Stores.setting.remoteDesktopSortAsc.listenable();
 
   /// Read once and kept, because [dispose] cannot read it.
   ///
@@ -53,12 +118,16 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
   /// it is reached.
   late final RemoteDesktopSessions _sessions;
 
+  _RemoteDesktopTabUiState get _ui =>
+      ref.read(_remoteDesktopTabUiProvider(_stateKey));
+
+  _RemoteDesktopTabUiNotifier get _uiNotifier =>
+      ref.read(_remoteDesktopTabUiProvider(_stateKey).notifier);
+
   @override
   void initState() {
     super.initState();
     _sessions = ref.read(remoteDesktopSessionsProvider.notifier);
-    _sortBySetting.addListener(_onListViewChanged);
-    _sortAscSetting.addListener(_onListViewChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _sessions.setSurfaceVisible(
@@ -81,18 +150,13 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
 
   @override
   void dispose() {
-    _sortBySetting.removeListener(_onListViewChanged);
-    _sortAscSetting.removeListener(_onListViewChanged);
     _sessions.setSurfaceVisible(false);
     super.dispose();
   }
 
-  void _onListViewChanged() {
-    if (mounted) setState(() {});
-  }
-
   @override
   Widget build(BuildContext context) {
+    final ui = ref.watch(_remoteDesktopTabUiProvider(_stateKey));
     final state = ref.watch(remoteDesktopSessionsProvider);
     final servers = ref.watch(serversProvider);
     final order = _sortPref.read().apply(servers.serverOrder, servers.servers);
@@ -109,10 +173,11 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
       (_, _) => _drainServerRequest(),
     );
     ref.listen(currentHomeTabProvider, (_, tab) {
+      final current = _ui;
       _sessions.setSurfaceVisible(
         tab == AppTab.remoteDesktop &&
-            _selectedServerId == null &&
-            !_showPicker,
+            current.selectedServerId == null &&
+            !current.showPicker,
       );
     });
     ref.listen(remoteDesktopSessionsProvider, (previous, next) {
@@ -123,11 +188,9 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
           activeId == _testingSessionId) {
         return;
       }
-      if (_selectedServerId == null && !_showPicker) return;
-      setState(() {
-        _selectedServerId = null;
-        _showPicker = false;
-      });
+      final current = _ui;
+      if (current.selectedServerId == null && !current.showPicker) return;
+      _uiNotifier.showActiveSession();
       _sessions.setSurfaceVisible(
         ref.read(currentHomeTabProvider) == AppTab.remoteDesktop,
       );
@@ -148,12 +211,12 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
       },
     );
     return SbPaneList(
-      sideBuilder: (_) => _buildRail(state, servers, groups),
+      sideBuilder: (_) => _buildRail(ui, state, servers, groups),
       builder: (_, split) {
-        final surface = _buildSurface(state, servers, groups, split);
+        final surface = _buildSurface(ui, state, servers, groups, split);
         return RemoteDesktopPaneSlide(
           child: NestedNavigator(
-            rootId: _surfaceId(state, split),
+            rootId: _surfaceId(ui, state, split),
             rootBuilder: (_) => surface,
           ),
         );
@@ -161,26 +224,32 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
     );
   }
 
-  Object _surfaceId(RemoteDesktopSessionsState state, bool split) {
-    if (_selectedServerId case final id?) return ('server', id);
-    if (!split && (_showPicker || state.active == null)) return #picker;
+  Object _surfaceId(
+    _RemoteDesktopTabUiState ui,
+    RemoteDesktopSessionsState state,
+    bool split,
+  ) {
+    if (ui.selectedServerId case final id?) return ('server', id);
+    if (!split && (ui.showPicker || state.active == null)) return #picker;
     if (state.activeId case final id?) return ('session', id);
     return #empty;
   }
 
   Widget _buildRail(
+    _RemoteDesktopTabUiState ui,
     RemoteDesktopSessionsState state,
     ServersState servers,
     List<TagGroup<String>> groups,
-  ) => Scaffold(body: _rail(state, servers, groups));
+  ) => Scaffold(body: _rail(ui, state, servers, groups));
 
   Widget _buildSurface(
+    _RemoteDesktopTabUiState ui,
     RemoteDesktopSessionsState state,
     ServersState servers,
     List<TagGroup<String>> groups,
     bool split,
   ) {
-    if (_selectedServerId case final serverId?) {
+    if (ui.selectedServerId case final serverId?) {
       if (servers.servers[serverId] case final spi?) {
         return RemoteDesktopProfilesPage(
           key: ValueKey(serverId),
@@ -191,7 +260,7 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
         );
       }
     }
-    if (!split && (_showPicker || state.active == null)) {
+    if (!split && (ui.showPicker || state.active == null)) {
       return _buildPicker(state, servers, groups);
     }
     final active = state.active;
@@ -279,6 +348,7 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
   Widget _empty() => const EmptyPane(icon: Icons.desktop_windows_outlined);
 
   Widget _rail(
+    _RemoteDesktopTabUiState ui,
     RemoteDesktopSessionsState state,
     ServersState servers,
     List<TagGroup<String>> groups,
@@ -288,7 +358,7 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
     children: [
       if (state.ordered.isNotEmpty) SideBarSection(libL10n.running),
       for (final session in state.ordered)
-        _sessionTile(state, session),
+        _sessionTile(ui, state, session),
       for (final group in groups) ...[
         if (group.label case final label?) SideBarSection(label),
         for (final id in group.items)
@@ -296,7 +366,7 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
             ServerSideTile(
               key: ValueKey('server:$id'),
               spi: spi,
-              selected: _selectedServerId == id,
+              selected: ui.selectedServerId == id,
               onTap: () => _selectServer(spi),
             ),
       ],
@@ -307,13 +377,14 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
   /// [railRow]: how the connection is doing, which a connected one leaves to
   /// the ordinary live colours.
   Widget _sessionTile(
+    _RemoteDesktopTabUiState ui,
     RemoteDesktopSessionsState state,
     RemoteDesktopSessionView session,
   ) {
     final scheme = Theme.of(context).colorScheme;
     final selected =
-        _selectedServerId == null &&
-        !_showPicker &&
+        ui.selectedServerId == null &&
+        !ui.showPicker &&
         state.activeId == session.id;
     final row = railRow(
       serverId: session.profile.serverId,
@@ -358,10 +429,7 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
   }
 
   void _selectServer(Spi spi) {
-    setState(() {
-      _selectedServerId = spi.id;
-      _showPicker = false;
-    });
+    _uiNotifier.selectServer(spi.id);
     _sessions.setSurfaceVisible(false);
   }
 
@@ -371,25 +439,19 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
   }
 
   void _showActiveSession() {
-    setState(() {
-      _selectedServerId = null;
-      _showPicker = false;
-    });
+    _uiNotifier.showActiveSession();
     _sessions.setSurfaceVisible(
       ref.read(currentHomeTabProvider) == AppTab.remoteDesktop,
     );
   }
 
   void _openPicker() {
-    setState(() {
-      _selectedServerId = null;
-      _showPicker = true;
-    });
+    _uiNotifier.openPicker();
     _sessions.setSurfaceVisible(false);
   }
 
   void _clearSelection() {
-    setState(() => _selectedServerId = null);
+    _uiNotifier.clearSelection();
     _sessions.setSurfaceVisible(
       ref.read(currentHomeTabProvider) == AppTab.remoteDesktop,
     );

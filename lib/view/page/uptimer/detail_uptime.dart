@@ -1,4 +1,5 @@
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/uptimer/uptimer.dart';
@@ -10,8 +11,28 @@ import 'package:server_box/view/page/uptimer/detail_sections.dart';
 import 'package:server_box/view/widget/status/detail_transition.dart';
 import 'package:server_box/view/widget/status/element_flight.dart';
 
+final _inspectedHeartbeatProvider = NotifierProvider.autoDispose
+    .family<_InspectedHeartbeatNotifier, int?, int>(
+      _InspectedHeartbeatNotifier.new,
+    );
+
+final class _InspectedHeartbeatNotifier extends Notifier<int?> {
+  _InspectedHeartbeatNotifier(int _);
+
+  @override
+  int? build() => null;
+
+  void toggle(int? checkedAt) {
+    if (checkedAt == null || state == checkedAt) {
+      state = null;
+    } else {
+      state = checkedAt;
+    }
+  }
+}
+
 /// Uptime percentage, interactive heartbeat strip, and 60-day rollup bar card.
-final class UptimerUptimeCard extends StatefulWidget {
+final class UptimerUptimeCard extends ConsumerWidget {
   final UptimerMonitorCard monitor;
   final UptimerDetailState detail;
   final bool bare;
@@ -32,24 +53,8 @@ final class UptimerUptimeCard extends StatefulWidget {
   });
 
   @override
-  State<UptimerUptimeCard> createState() => _UptimerUptimeCardState();
-}
-
-final class _UptimerUptimeCardState extends State<UptimerUptimeCard> {
-  int? _inspectedCheckedAt;
-
-  @override
-  void didUpdateWidget(covariant UptimerUptimeCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.monitor.id != widget.monitor.id) {
-      _inspectedCheckedAt = null;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final monitor = widget.monitor;
-    final detail = widget.detail;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final inspectedCheckedAt = ref.watch(_inspectedHeartbeatProvider(monitor.id));
     final scheme = Theme.of(context).colorScheme;
     final totals =
         detail.currentUptime ??
@@ -58,12 +63,12 @@ final class _UptimerUptimeCardState extends State<UptimerUptimeCard> {
     // slot mapping as [UptimerHeartbeatStrip] so 60s polls relocate the same
     // check cleanly.
     const stripCount = 45;
-    final inspectedSlot = _inspectedCheckedAt == null
+    final inspectedSlot = inspectedCheckedAt == null
         ? null
         : UptimerHeartbeatStrip.slotOf(
             monitor.heartbeats,
             stripCount,
-            _inspectedCheckedAt!,
+            inspectedCheckedAt,
           );
     final inspectedIndex = inspectedSlot?.index;
     final inspected = inspectedSlot?.beat;
@@ -82,7 +87,7 @@ final class _UptimerUptimeCardState extends State<UptimerUptimeCard> {
                   SegmentedTab(value: r, label: r.wire),
               ],
               selected: detail.range,
-              onSelected: widget.onRangeSelected,
+              onSelected: onRangeSelected,
             ),
             const SizedBox(height: 13),
             Row(
@@ -136,19 +141,19 @@ final class _UptimerUptimeCardState extends State<UptimerUptimeCard> {
             ),
             if (detail.uptimeError case final err?) ...[
               const SizedBox(height: 8),
-              UptimerInlineError(error: err, onRetry: widget.onRetry),
+              UptimerInlineError(error: err, onRetry: onRetry),
             ],
             if (monitor.heartbeats.isNotEmpty) ...[
               const SizedBox(height: 11),
               IgnorePointer(
-                ignoring: widget.hideStrip,
+                ignoring: hideStrip,
                 child: Opacity(
-                  opacity: widget.hideStrip ? 0 : 1,
+                  opacity: hideStrip ? 0 : 1,
                   child: FlightAnchor(
-                    binding: widget.stripAnchor,
+                    binding: stripAnchor,
                     child: UptimerStripHero(
                       monitorId: monitor.id,
-                      enabled: !widget.bare,
+                      enabled: !bare,
                       child: UptimerHeartbeatStrip(
                         heartbeats: monitor.heartbeats,
                         count: stripCount,
@@ -156,14 +161,9 @@ final class _UptimerUptimeCardState extends State<UptimerUptimeCard> {
                         gap: 2,
                         radius: 2.5,
                         selectedIndex: inspectedIndex,
-                        onSelect: (_, beat) => setState(() {
-                          if (beat == null ||
-                              _inspectedCheckedAt == beat.checkedAt) {
-                            _inspectedCheckedAt = null;
-                          } else {
-                            _inspectedCheckedAt = beat.checkedAt;
-                          }
-                        }),
+                        onSelect: (_, beat) => ref
+                            .read(_inspectedHeartbeatProvider(monitor.id).notifier)
+                            .toggle(beat?.checkedAt),
                       ),
                     ),
                   ),

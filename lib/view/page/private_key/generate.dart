@@ -28,21 +28,58 @@ class PrivateKeyGeneratePage extends ConsumerStatefulWidget {
   );
 }
 
+final class _PrivateKeyGenerateState {
+  const _PrivateKeyGenerateState({
+    this.algorithm = SshKeyAlgorithm.ed25519,
+    this.working = false,
+    this.publicLine,
+  });
+
+  final SshKeyAlgorithm algorithm;
+  final bool working;
+  final String? publicLine;
+
+  _PrivateKeyGenerateState copyWith({
+    SshKeyAlgorithm? algorithm,
+    bool? working,
+    String? publicLine,
+  }) => _PrivateKeyGenerateState(
+    algorithm: algorithm ?? this.algorithm,
+    working: working ?? this.working,
+    publicLine: publicLine ?? this.publicLine,
+  );
+}
+
+final class _PrivateKeyGenerateNotifier
+    extends Notifier<_PrivateKeyGenerateState> {
+  _PrivateKeyGenerateNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+
+  @override
+  _PrivateKeyGenerateState build() => const _PrivateKeyGenerateState();
+
+  void setAlgorithm(SshKeyAlgorithm value) =>
+      state = state.copyWith(algorithm: value);
+  void setWorking(bool value) => state = state.copyWith(working: value);
+  void setPublicLine(String value) => state = state.copyWith(publicLine: value);
+}
+
+final _privateKeyGenerateProvider = NotifierProvider.autoDispose
+    .family<_PrivateKeyGenerateNotifier, _PrivateKeyGenerateState, Object>(
+      _PrivateKeyGenerateNotifier.new,
+    );
+
 class _PrivateKeyGeneratePageState
     extends ConsumerState<PrivateKeyGeneratePage> {
+  final _stateKey = Object();
   final _nameController = TextEditingController();
   final _commentController = TextEditingController();
   final _pwdController = TextEditingController();
 
   /// Closes the algorithm list once a choice has been made.
   final _algorithmTile = ExpansibleController();
-
-  var _algorithm = SshKeyAlgorithm.ed25519;
-  var _working = false;
-
-  /// The line to put on the server, once there is one. Its presence is what
-  /// decides which half of the page is showing.
-  String? _publicLine;
 
   @override
   void dispose() {
@@ -55,14 +92,17 @@ class _PrivateKeyGeneratePageState
 
   @override
   Widget build(BuildContext context) {
+    final ui = ref.watch(_privateKeyGenerateProvider(_stateKey));
     return Scaffold(
       appBar: CustomAppBar(title: Text(l10n.sshKeyGenerate)),
-      body: _publicLine == null ? _buildForm() : _buildResult(),
-      floatingActionButton: _publicLine == null
+      body: ui.publicLine == null
+          ? _buildForm(ui)
+          : _buildResult(ui.publicLine!),
+      floatingActionButton: ui.publicLine == null
           ? FloatingActionButton(
               tooltip: l10n.sshKeyGenerate,
-              onPressed: _working ? null : _onGenerate,
-              child: _working
+              onPressed: ui.working ? null : _onGenerate,
+              child: ui.working
                   ? SizedLoading.small
                   : const Icon(Icons.vpn_key),
             )
@@ -70,7 +110,7 @@ class _PrivateKeyGeneratePageState
     );
   }
 
-  Widget _buildForm() {
+  Widget _buildForm(_PrivateKeyGenerateState ui) {
     return PageColumns(
       children: [
         Input(
@@ -89,18 +129,20 @@ class _PrivateKeyGeneratePageState
           controller: _algorithmTile,
           leading: const Icon(Icons.key),
           title: Text(l10n.sshKeyAlgorithm),
-          subtitle: Text(_algorithmLabel(_algorithm), style: UIs.textGrey),
+          subtitle: Text(_algorithmLabel(ui.algorithm), style: UIs.textGrey),
           shape: const RoundedRectangleBorder(),
           collapsedShape: const RoundedRectangleBorder(),
           children: [
             RadioGroup<SshKeyAlgorithm>(
-              groupValue: _algorithm,
+              groupValue: ui.algorithm,
               onChanged: (value) {
                 // Guarded here rather than by a null `onChanged`: RadioGroup
                 // takes a non-nullable callback, and disabling the tiles while
                 // a key is being generated is what this is for.
-                if (_working || value == null) return;
-                setState(() => _algorithm = value);
+                if (ui.working || value == null) return;
+                ref
+                    .read(_privateKeyGenerateProvider(_stateKey).notifier)
+                    .setAlgorithm(value);
                 // The choice is made, so the list has done its job — leaving
                 // it open would cover the rest of the form with rows nobody
                 // is reading any more.
@@ -112,7 +154,7 @@ class _PrivateKeyGeneratePageState
                     if (algorithm.isSupported)
                       RadioListTile<SshKeyAlgorithm>(
                         value: algorithm,
-                        enabled: !_working,
+                        enabled: !ui.working,
                         title: Text(_algorithmLabel(algorithm)),
                         subtitle: Text(
                           _algorithmSubtitle(algorithm),
@@ -146,7 +188,7 @@ class _PrivateKeyGeneratePageState
         ),
         // RSA searches for primes and takes seconds on a phone. A spinning
         // button with nothing beside it reads as a button that did not work.
-        if (_working)
+        if (ui.working)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Text(l10n.sshKeyGenerating, style: UIs.textGrey),
@@ -155,7 +197,7 @@ class _PrivateKeyGeneratePageState
     );
   }
 
-  Widget _buildResult() {
+  Widget _buildResult(String publicLine) {
     return PageColumns(
       children: [
         ListTile(
@@ -166,7 +208,7 @@ class _PrivateKeyGeneratePageState
             tooltip: libL10n.copy,
             icon: const Icon(Icons.copy),
             onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: _publicLine!));
+              await Clipboard.setData(ClipboardData(text: publicLine));
               Toast.success(libL10n.success);
             },
           ),
@@ -174,7 +216,7 @@ class _PrivateKeyGeneratePageState
         Padding(
           padding: const EdgeInsets.all(12),
           child: SelectableText(
-            _publicLine!,
+            publicLine,
             style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
           ),
         ).cardx,
@@ -218,7 +260,9 @@ class _PrivateKeyGeneratePageState
       return;
     }
     FocusScope.of(context).unfocus();
-    setState(() => _working = true);
+    final uiNotifier = ref.read(_privateKeyGenerateProvider(_stateKey).notifier);
+    final algorithm = ref.read(_privateKeyGenerateProvider(_stateKey)).algorithm;
+    uiNotifier.setWorking(true);
     try {
       final typed = _commentController.text.trim();
       // The name is what the person will recognise it by, and an OpenSSH
@@ -226,7 +270,7 @@ class _PrivateKeyGeneratePageState
       // nothing about where the key came from.
       final comment = typed.isEmpty ? name : typed;
       final key = await generateSshKey(
-        algorithm: _algorithm,
+        algorithm: algorithm,
         comment: comment,
         passphrase: _pwdController.text.isEmpty ? null : _pwdController.text,
       );
@@ -252,7 +296,7 @@ class _PrivateKeyGeneratePageState
             ),
           );
       if (!mounted) return;
-      setState(() => _publicLine = key.publicLine);
+      uiNotifier.setPublicLine(key.publicLine);
     } on DuplicateNameException catch (e) {
       // The name is unique in the schema, so this is where a collision is
       // found. The page stays open on the name that has to change — and the
@@ -262,7 +306,7 @@ class _PrivateKeyGeneratePageState
       Toast.error(e.toString());
       rethrow;
     } finally {
-      if (mounted) setState(() => _working = false);
+      if (mounted) uiNotifier.setWorking(false);
     }
   }
 }

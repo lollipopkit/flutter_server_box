@@ -1162,42 +1162,36 @@ final class _SlopPointerState extends MultiDragPointerState {
   }
 }
 
+final _paneDropAltProvider = NotifierProvider.autoDispose<
+    _PaneDropAltNotifier, bool>(_PaneDropAltNotifier.new);
+
+final class _PaneDropAltNotifier extends Notifier<bool> {
+  @override
+  bool build() {
+    bool onKey(KeyEvent _) {
+      final next = HardwareKeyboard.instance.isAltPressed;
+      if (ref.mounted && next != state) state = next;
+      return false;
+    }
+
+    HardwareKeyboard.instance.addHandler(onKey);
+    ref.onDispose(() => HardwareKeyboard.instance.removeHandler(onKey));
+    return HardwareKeyboard.instance.isAltPressed;
+  }
+}
+
 /// Drop target highlight overlay that reacts live to Alt/Option key presses so
 /// the Copy/Move indicator matches what releasing the mouse will actually do.
-final class _PaneDropOverlay extends StatefulWidget {
+final class _PaneDropOverlay extends ConsumerWidget {
   const _PaneDropOverlay({required this.targetLabel});
 
   final String targetLabel;
 
   @override
-  State<_PaneDropOverlay> createState() => _PaneDropOverlayState();
-}
-
-class _PaneDropOverlayState extends State<_PaneDropOverlay> {
-  var _move = HardwareKeyboard.instance.isAltPressed;
-
-  bool _onKey(KeyEvent _) {
-    final next = HardwareKeyboard.instance.isAltPressed;
-    if (next != _move && mounted) setState(() => _move = next);
-    return false;
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    HardwareKeyboard.instance.addHandler(_onKey);
-  }
-
-  @override
-  void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onKey);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final verb = _move ? l10n.move : libL10n.copy;
-    return _DropOverlayView(pillText: '$verb → ${widget.targetLabel}');
+  Widget build(BuildContext context, WidgetRef ref) {
+    final move = ref.watch(_paneDropAltProvider);
+    final verb = move ? l10n.move : libL10n.copy;
+    return _DropOverlayView(pillText: '$verb → $targetLabel');
   }
 }
 

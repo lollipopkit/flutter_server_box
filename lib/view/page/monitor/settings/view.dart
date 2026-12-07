@@ -1,7 +1,6 @@
-// ignore_for_file: invalid_use_of_protected_member
-
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show llmL10n;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
@@ -15,6 +14,159 @@ import 'package:server_box/view/page/monitor/settings/api_tokens.dart';
 import 'package:server_box/view/page/monitor/settings/lists.dart';
 import 'package:server_box/view/page/monitor/settings/password.dart';
 import 'package:server_box/view/page/monitor/settings/widgets.dart';
+
+const _unset = Object();
+
+final class _MonitorSettingsState {
+  final bool agentMode;
+  final bool mcp;
+  final MonitorSettings? settings;
+  final MonitorPushList? push;
+  final bool idlePause;
+  final bool? diskCountsNetwork;
+  final bool retentionEnabled;
+  final List<MonitorRule> rules;
+  final List<String> cors;
+  final List<MonitorPushEntry> pushes;
+  final String? err;
+  final bool refused;
+  final bool saving;
+  final bool settingsDirty;
+  final bool pushDirty;
+
+  const _MonitorSettingsState({
+    this.agentMode = false,
+    this.mcp = false,
+    this.settings,
+    this.push,
+    this.idlePause = true,
+    this.diskCountsNetwork,
+    this.retentionEnabled = false,
+    this.rules = const [],
+    this.cors = const [],
+    this.pushes = const [],
+    this.err,
+    this.refused = false,
+    this.saving = false,
+    this.settingsDirty = false,
+    this.pushDirty = false,
+  });
+
+  _MonitorSettingsState copyWith({
+    bool? agentMode,
+    bool? mcp,
+    Object? settings = _unset,
+    Object? push = _unset,
+    bool? idlePause,
+    Object? diskCountsNetwork = _unset,
+    bool? retentionEnabled,
+    List<MonitorRule>? rules,
+    List<String>? cors,
+    List<MonitorPushEntry>? pushes,
+    Object? err = _unset,
+    bool? refused,
+    bool? saving,
+    bool? settingsDirty,
+    bool? pushDirty,
+  }) => _MonitorSettingsState(
+    agentMode: agentMode ?? this.agentMode,
+    mcp: mcp ?? this.mcp,
+    settings: identical(settings, _unset)
+        ? this.settings
+        : settings as MonitorSettings?,
+    push: identical(push, _unset) ? this.push : push as MonitorPushList?,
+    idlePause: idlePause ?? this.idlePause,
+    diskCountsNetwork: identical(diskCountsNetwork, _unset)
+        ? this.diskCountsNetwork
+        : diskCountsNetwork as bool?,
+    retentionEnabled: retentionEnabled ?? this.retentionEnabled,
+    rules: rules ?? this.rules,
+    cors: cors ?? this.cors,
+    pushes: pushes ?? this.pushes,
+    err: identical(err, _unset) ? this.err : err as String?,
+    refused: refused ?? this.refused,
+    saving: saving ?? this.saving,
+    settingsDirty: settingsDirty ?? this.settingsDirty,
+    pushDirty: pushDirty ?? this.pushDirty,
+  );
+}
+
+final _monitorSettingsProvider = NotifierProvider.autoDispose
+    .family<_MonitorSettingsNotifier, _MonitorSettingsState, Object>(
+      _MonitorSettingsNotifier.new,
+    );
+
+final class _MonitorSettingsNotifier extends Notifier<_MonitorSettingsState> {
+  _MonitorSettingsNotifier(Object _);
+
+  @override
+  _MonitorSettingsState build() => const _MonitorSettingsState();
+
+  void startLoad() => state = state.copyWith(
+    err: null,
+    refused: false,
+    settings: null,
+  );
+
+  void setCapabilities({required bool agentMode, required bool mcp}) =>
+      state = state.copyWith(agentMode: agentMode, mcp: mcp);
+
+  void setRefused() => state = state.copyWith(refused: true);
+
+  void applyLoaded({
+    required MonitorSettings settings,
+    required MonitorPushList push,
+  }) => state = state.copyWith(
+    settings: settings,
+    push: push,
+    idlePause: settings.idlePauseEnabled,
+    diskCountsNetwork: settings.diskCountsNetwork,
+    retentionEnabled: settings.dataRetention != null,
+    rules: [...settings.rules],
+    cors: [...settings.corsAllowedOrigins],
+    pushes: [...push.pushes],
+    settingsDirty: false,
+    pushDirty: false,
+  );
+
+  void setError(String err) => state = state.copyWith(err: err);
+
+  void setSaving(bool saving) => state = state.copyWith(saving: saving);
+
+  void markSettingsDirty() {
+    if (!state.settingsDirty) state = state.copyWith(settingsDirty: true);
+  }
+
+  void markPushDirty() {
+    if (!state.pushDirty) state = state.copyWith(pushDirty: true);
+  }
+
+  void clearSettingsDirty() => state = state.copyWith(settingsDirty: false);
+
+  void applySavedPush(MonitorPushList saved) => state = state.copyWith(
+    push: saved,
+    pushes: [...saved.pushes],
+    pushDirty: false,
+  );
+
+  void setIdlePause(bool value) =>
+      state = state.copyWith(idlePause: value, settingsDirty: true);
+
+  void setDiskCountsNetwork(bool value) =>
+      state = state.copyWith(diskCountsNetwork: value, settingsDirty: true);
+
+  void setRetentionEnabled(bool value) =>
+      state = state.copyWith(retentionEnabled: value, settingsDirty: true);
+
+  void setRules(List<MonitorRule> rules) =>
+      state = state.copyWith(rules: rules, settingsDirty: true);
+
+  void setPushes(List<MonitorPushEntry> pushes) =>
+      state = state.copyWith(pushes: pushes, pushDirty: true);
+
+  void setCors(List<String> cors) =>
+      state = state.copyWith(cors: cors, settingsDirty: true);
+}
 
 /// The bar's half of [MonitorSettingsView].
 ///
@@ -75,7 +227,7 @@ final class MonitorSettingsController extends ChangeNotifier {
 /// borrowing `ServerNotifier`'s: what this edits is the agent's own
 /// configuration, which is asked of `Spix.monitor` directly —
 /// `ServerConnectCredential.fromSpi` may answer SSH for a server that has both.
-final class MonitorSettingsView extends StatefulWidget {
+final class MonitorSettingsView extends ConsumerStatefulWidget {
   final MonitorHttpCredential monitor;
 
   /// Driven by this view, read by whoever draws the bar. Optional, because a
@@ -94,10 +246,13 @@ final class MonitorSettingsView extends StatefulWidget {
   });
 
   @override
-  State<MonitorSettingsView> createState() => _MonitorSettingsViewState();
+  ConsumerState<MonitorSettingsView> createState() =>
+      _MonitorSettingsViewState();
 }
 
-final class _MonitorSettingsViewState extends State<MonitorSettingsView> {
+final class _MonitorSettingsViewState
+    extends ConsumerState<MonitorSettingsView> {
+  final _stateKey = Object();
   late var _lease = MonitorClientLease(widget.monitor);
   MonitorHttpClient get _client => _lease.client;
 
@@ -105,12 +260,7 @@ final class _MonitorSettingsViewState extends State<MonitorSettingsView> {
   /// after the credential was edited under this view, which the tab's key does
   /// not catch because the server is the same — must not land in the form.
   var _loadGeneration = 0;
-
-  /// Whether the agent offers Agent mode to this account.
-  bool _agentMode = false;
-
-  /// Whether the agent offers MCP access (`/api-tokens*`, `/mcp`).
-  bool _mcp = false;
+  var _applying = false;
 
   final _intervalCtrl = TextEditingController();
   final _extendedCtrl = TextEditingController();
@@ -121,59 +271,14 @@ final class _MonitorSettingsViewState extends State<MonitorSettingsView> {
   final _maxDbSizeCtrl = TextEditingController();
   final _pushRateCtrl = TextEditingController();
 
-  /// What the agent answered with, kept for [MonitorSettings.liveFields] and
-  /// its retention defaults — neither of which this page may invent.
-  MonitorSettings? _settings;
-  MonitorPushList? _push;
+  _MonitorSettingsNotifier get _notifier =>
+      ref.read(_monitorSettingsProvider(_stateKey).notifier);
 
-  var _idlePause = true;
-
-  /// Null where the agent is older than the setting: not shown, not sent.
-  bool? _diskCountsNetwork;
-  var _retentionEnabled = false;
-  var _rules = <MonitorRule>[];
-  var _cors = <String>[];
-  var _pushes = <MonitorPushEntry>[];
-
-  String? _err;
-
-  /// The agent refuses this connection (plaintext HTTP): every route here,
-  /// reading the settings included, would answer 403 — so the page says why
-  /// instead of asking.
-  var _refused = false;
-
-  // Through setters so every assignment reaches the controller, of which there
-  // are a dozen scattered across the form below. A `_syncController()` call
-  // beside each one is a call that will eventually be forgotten beside a new
-  // one.
-  var _savingValue = false;
-  var _settingsDirtyValue = false;
-  var _pushDirtyValue = false;
-
-  // Write-only: what reads it is the bar, which belongs to the host and asks
-  // the controller.
-  set _saving(bool value) {
-    _savingValue = value;
-    _syncController();
-  }
-
-  bool get _settingsDirty => _settingsDirtyValue;
-  set _settingsDirty(bool value) {
-    _settingsDirtyValue = value;
-    _syncController();
-  }
-
-  bool get _pushDirty => _pushDirtyValue;
-  set _pushDirty(bool value) {
-    _pushDirtyValue = value;
-    _syncController();
-  }
-
-  void _syncController() {
+  void _syncController(_MonitorSettingsState s) {
     widget.controller?._set(
-      ready: _settings != null && _err == null,
-      saving: _savingValue,
-      dirty: _settingsDirtyValue || _pushDirtyValue,
+      ready: s.settings != null && s.err == null,
+      saving: s.saving,
+      dirty: s.settingsDirty || s.pushDirty,
     );
   }
 
@@ -196,7 +301,7 @@ final class _MonitorSettingsViewState extends State<MonitorSettingsView> {
     // The controller outlives any one view — the tab keeps one per server — so
     // a fresh view has to say so, or the bar goes on showing the save button
     // and the dirty flag the previous one left behind.
-    _syncController();
+    _syncController(const _MonitorSettingsState());
     Future.microtask(_load);
   }
 
@@ -235,20 +340,26 @@ final class _MonitorSettingsViewState extends State<MonitorSettingsView> {
   }
 
   @override
-  Widget build(BuildContext context) => _buildBody();
+  Widget build(BuildContext context) {
+    ref.listen(_monitorSettingsProvider(_stateKey), (_, next) {
+      _syncController(next);
+    });
+    final s = ref.watch(_monitorSettingsProvider(_stateKey));
+    return _buildBody(s);
+  }
 }
 
 // --- Widget build ---
 
 extension on _MonitorSettingsViewState {
-  Widget _buildBody() {
-    final err = _err;
+  Widget _buildBody(_MonitorSettingsState s) {
+    final err = s.err;
     if (err != null) {
       return PageIssueView(title: libL10n.error, detail: err, onRetry: _load);
     }
-    if (_refused) return _buildRefused();
+    if (s.refused) return _buildRefused();
 
-    final settings = _settings;
+    final settings = s.settings;
     if (settings == null) return UIs.centerLoading;
 
     // The same grid the server editor lays its form out in, rather than a
@@ -268,12 +379,12 @@ extension on _MonitorSettingsViewState {
     // where one group ends is a gap belonging to nothing.
     return PageColumns(
       children: [
-        _buildCollection(settings),
-        _buildAlerts(settings),
-        _buildRetention(),
-        _buildCors(),
-        if (_agentMode) _buildAgent(),
-        _buildAccess(),
+        _buildCollection(settings, s),
+        _buildAlerts(settings, s),
+        _buildRetention(s),
+        _buildCors(s),
+        if (s.agentMode) _buildAgent(),
+        _buildAccess(s),
       ],
     );
   }
@@ -295,7 +406,7 @@ extension on _MonitorSettingsViewState {
   }
 
   /// The agent's one account.
-  Widget _buildAccess() {
+  Widget _buildAccess(_MonitorSettingsState s) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -306,7 +417,7 @@ extension on _MonitorSettingsViewState {
           trailing: const Icon(Icons.keyboard_arrow_right),
           onTap: _changeOwnPassword,
         ).cardx,
-        if (_mcp)
+        if (s.mcp)
           ListTile(
             leading: const Icon(Icons.hub_outlined),
             title: Text(l10n.monitorMcpAccess),
@@ -342,7 +453,7 @@ extension on _MonitorSettingsViewState {
     );
   }
 
-  Widget _buildCollection(MonitorSettings settings) {
+  Widget _buildCollection(MonitorSettings settings, _MonitorSettingsState s) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -368,11 +479,8 @@ extension on _MonitorSettingsViewState {
           leading: const Icon(Icons.pause_circle_outline),
           title: TipText(l10n.idlePause, l10n.idlePauseTip),
           trailing: SwitchX(
-            value: _idlePause,
-            onChanged: (value) => setState(() {
-              _idlePause = value;
-              _settingsDirty = true;
-            }),
+            value: s.idlePause,
+            onChanged: _notifier.setIdlePause,
           ),
         ).cardx,
         MonitorUi.effectNote(settings, 'idle_pause_enabled'),
@@ -389,7 +497,7 @@ extension on _MonitorSettingsViewState {
         // `live_fields` is the agent's answer and has changed before, and the
         // day it moves one of these two the mark has to land on the right box.
         MonitorUi.effectNote(settings, 'idle_pause_threshold_secs'),
-        if (_diskCountsNetwork case final counts?) ...[
+        if (s.diskCountsNetwork case final counts?) ...[
           ListTile(
             leading: const Icon(Icons.lan_outlined),
             title: TipText(
@@ -398,10 +506,7 @@ extension on _MonitorSettingsViewState {
             ),
             trailing: SwitchX(
               value: counts,
-              onChanged: (value) => setState(() {
-                _diskCountsNetwork = value;
-                _settingsDirty = true;
-              }),
+              onChanged: _notifier.setDiskCountsNetwork,
             ),
           ).cardx,
           MonitorUi.effectNote(settings, 'disk_counts_network'),
@@ -416,7 +521,7 @@ extension on _MonitorSettingsViewState {
   /// something is wrong and a channel decides who hears about it, and either
   /// one alone does nothing. Each is a row that opens a page — laid out here
   /// the two lists were most of the form.
-  Widget _buildAlerts(MonitorSettings settings) {
+  Widget _buildAlerts(MonitorSettings settings, _MonitorSettingsState s) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -424,34 +529,28 @@ extension on _MonitorSettingsViewState {
         MonitorUi.navTile(
           icon: MingCute.alert_line,
           title: l10n.monitoringRules,
-          names: [for (final rule in _rules) rule.name],
+          names: [for (final rule in s.rules) rule.name],
           onTap: () => MonitorRulesPage.route.go(
             context,
             MonitorRulesArgs(
-              rules: _rules,
+              rules: s.rules,
               settings: settings,
-              onChanged: (rules) => setState(() {
-                _rules = rules;
-                _settingsDirty = true;
-              }),
+              onChanged: _notifier.setRules,
             ),
           ),
         ),
         MonitorUi.navTile(
           icon: MingCute.notification_line,
           title: l10n.pushChannels,
-          names: [for (final entry in _pushes) entry.name],
+          names: [for (final entry in s.pushes) entry.name],
           onTap: () => MonitorPushListPage.route.go(
             context,
             MonitorPushListArgs(
-              pushes: _pushes,
-              push: _push,
+              pushes: s.pushes,
+              push: s.push,
               rateCtrl: _pushRateCtrl,
               client: _client,
-              onChanged: (pushes) => setState(() {
-                _pushes = pushes;
-                _pushDirty = true;
-              }),
+              onChanged: _notifier.setPushes,
             ),
           ),
         ),
@@ -465,7 +564,7 @@ extension on _MonitorSettingsViewState {
   /// which origins the agent answers, which is nothing to do with when it
   /// alerts. One row under a heading is what the server editor gives PVE and
   /// BMC too.
-  Widget _buildCors() {
+  Widget _buildCors(_MonitorSettingsState s) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -473,15 +572,12 @@ extension on _MonitorSettingsViewState {
         MonitorUi.navTile(
           icon: MingCute.web_line,
           title: l10n.corsOrigins,
-          names: _cors,
+          names: s.cors,
           onTap: () => MonitorCorsPage.route.go(
             context,
             MonitorCorsArgs(
-              origins: _cors,
-              onChanged: (origins) => setState(() {
-                _cors = origins;
-                _settingsDirty = true;
-              }),
+              origins: s.cors,
+              onChanged: _notifier.setCors,
             ),
           ),
         ),
@@ -489,7 +585,7 @@ extension on _MonitorSettingsViewState {
     );
   }
 
-  Widget _buildRetention() {
+  Widget _buildRetention(_MonitorSettingsState s) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -498,14 +594,11 @@ extension on _MonitorSettingsViewState {
           leading: const Icon(Icons.auto_delete_outlined),
           title: TipText(l10n.dataRetention, l10n.dataRetentionTip),
           trailing: SwitchX(
-            value: _retentionEnabled,
-            onChanged: (value) => setState(() {
-              _retentionEnabled = value;
-              _settingsDirty = true;
-            }),
+            value: s.retentionEnabled,
+            onChanged: _notifier.setRetentionEnabled,
           ),
         ).cardx,
-        if (_retentionEnabled) ...[
+        if (s.retentionEnabled) ...[
           Input(
             controller: _metricsDaysCtrl,
             label: '${l10n.retentionMetrics} (${libL10n.day})',
@@ -545,25 +638,22 @@ extension on _MonitorSettingsViewState {
 
 extension on _MonitorSettingsViewState {
   Future<void> _load() async {
+    if (!mounted) return;
     final generation = ++_loadGeneration;
     final client = _client;
-    setState(() {
-      _err = null;
-      _refused = false;
-      _settings = null;
-    });
-    _syncController();
+    _notifier.startLoad();
     try {
       // First: over a refused connection every request below is a 403, which
       // would be shown as an error rather than as the reason.
       final caps = await client.capabilities();
       final access = caps.access;
       if (!mounted || generation != _loadGeneration) return;
-      _agentMode = caps.features.contains(MonitorFeature.agentMode);
-      _mcp = caps.features.contains(MonitorFeature.mcp);
+      _notifier.setCapabilities(
+        agentMode: caps.features.contains(MonitorFeature.agentMode),
+        mcp: caps.features.contains(MonitorFeature.mcp),
+      );
       if (!access.ok) {
-        setState(() => _refused = true);
-        _syncController();
+        _notifier.setRefused();
         return;
       }
       // Sequential rather than concurrent: both go through the same session,
@@ -572,43 +662,42 @@ extension on _MonitorSettingsViewState {
       final settings = await client.settings();
       final push = await client.push();
       if (!mounted || generation != _loadGeneration) return;
-      setState(() {
-        _settings = settings;
-        _push = push;
-        _apply(settings, push);
-      });
+      _applyControllers(settings, push);
+      _notifier.applyLoaded(settings: settings, push: push);
     } catch (e) {
       if (!mounted || generation != _loadGeneration) return;
-      setState(() => _err = '$e');
+      _notifier.setError('$e');
     }
-    _syncController();
   }
 
   Future<void> _save() async {
-    final settings = _settings;
+    final s = ref.read(_monitorSettingsProvider(_stateKey));
+    final settings = s.settings;
     if (settings == null) return;
 
     // Before either request: a rejected field must not leave the push half
     // saved and the settings half not, which is what validating inside the
     // first request would do.
-    final retention = _retention();
+    final retention = _retention(s.retentionEnabled);
     if (retention.invalid case final field?) {
       Toast.show('${libL10n.invalid}: $field');
       return;
     }
 
-    setState(() => _saving = true);
+    _notifier.setSaving(true);
 
     final failures = <String>[];
-    if (_settingsDirty) {
+    if (s.settingsDirty) {
       try {
-        await _client.saveSettings(_collectSettings(settings, retention.value));
-        _settingsDirty = false;
+        await _client.saveSettings(
+          _collectSettings(settings, s, retention.value),
+        );
+        if (mounted) _notifier.clearSettingsDirty();
       } catch (e) {
         failures.add('$e');
       }
     }
-    if (_pushDirty) {
+    if (s.pushDirty) {
       try {
         // Answers with the saved set read back: after a reorder the
         // `from_index` an editor needs next are the new positions, so what
@@ -617,18 +706,19 @@ extension on _MonitorSettingsViewState {
         final saved = await _client.savePush(
           // Blank is the agent's default of one a minute, expressed as null —
           // an empty string is not a rate it can read.
-          MonitorPushList(pushes: _pushes, pushRate: rate.isEmpty ? null : rate),
+          MonitorPushList(
+            pushes: s.pushes,
+            pushRate: rate.isEmpty ? null : rate,
+          ),
         );
-        _push = saved;
-        _pushes = [...saved.pushes];
-        _pushDirty = false;
+        if (mounted) _notifier.applySavedPush(saved);
       } catch (e) {
         failures.add('$e');
       }
     }
 
     if (!mounted) return;
-    setState(() => _saving = false);
+    _notifier.setSaving(false);
     if (failures.isEmpty) {
       Toast.show(libL10n.saved);
     } else {
@@ -647,34 +737,35 @@ extension on _MonitorSettingsViewState {
 // --- Utils ---
 
 extension on _MonitorSettingsViewState {
-  void _markSettingsDirty() => _settingsDirty = true;
-  void _markPushDirty() => _pushDirty = true;
+  void _markSettingsDirty() {
+    if (!_applying) _notifier.markSettingsDirty();
+  }
 
-  void _apply(MonitorSettings settings, MonitorPushList push) {
-    _intervalCtrl.text = '${settings.intervalSeconds}';
-    _extendedCtrl.text = settings.extendedIntervalSecs?.toString() ?? '';
-    _idlePause = settings.idlePauseEnabled;
-    _diskCountsNetwork = settings.diskCountsNetwork;
-    _idleThresholdCtrl.text = settings.idlePauseThresholdSecs?.toString() ?? '';
-    _rules = [...settings.rules];
-    _cors = [...settings.corsAllowedOrigins];
+  void _markPushDirty() {
+    if (!_applying) _notifier.markPushDirty();
+  }
 
-    // Switched off, the boxes show the agent's own defaults, so switching it
-    // on is a save away rather than four fields to fill in. Absent means no
-    // cleanup runs at all, which is why this is a switch and not four blanks.
-    _retentionEnabled = settings.dataRetention != null;
-    final retention = settings.dataRetention ?? settings.dataRetentionDefaults;
-    _metricsDaysCtrl.text = '${retention.metricsDays}';
-    _alertsDaysCtrl.text = '${retention.alertsDays}';
-    _cleanupHoursCtrl.text = '${retention.cleanupIntervalHours}';
-    _maxDbSizeCtrl.text = '${retention.maxDbSizeMb}';
+  void _applyControllers(MonitorSettings settings, MonitorPushList push) {
+    _applying = true;
+    try {
+      _intervalCtrl.text = '${settings.intervalSeconds}';
+      _extendedCtrl.text = settings.extendedIntervalSecs?.toString() ?? '';
+      _idleThresholdCtrl.text =
+          settings.idlePauseThresholdSecs?.toString() ?? '';
 
-    _pushes = [...push.pushes];
-    _pushRateCtrl.text = push.pushRate ?? '';
+      // Switched off, the boxes show the agent's own defaults, so switching it
+      // on is a save away rather than four fields to fill in. Absent means no
+      // cleanup runs at all, which is why this is a switch and not four blanks.
+      final retention = settings.dataRetention ?? settings.dataRetentionDefaults;
+      _metricsDaysCtrl.text = '${retention.metricsDays}';
+      _alertsDaysCtrl.text = '${retention.alertsDays}';
+      _cleanupHoursCtrl.text = '${retention.cleanupIntervalHours}';
+      _maxDbSizeCtrl.text = '${retention.maxDbSizeMb}';
 
-    // Filling the boxes fires their listeners; nothing here is a user edit.
-    _settingsDirty = false;
-    _pushDirty = false;
+      _pushRateCtrl.text = push.pushRate ?? '';
+    } finally {
+      _applying = false;
+    }
   }
 
   /// The retention fields, or the label of the first one the agent would
@@ -685,8 +776,10 @@ extension on _MonitorSettingsViewState {
   /// exists to avoid — and a blank size cap became 0, which is not a default
   /// but *no cap at all*. The bounds mirror `DataRetentionConfig::validate`;
   /// the agent checks them again, and would have, but never saw the blank.
-  ({MonitorDataRetention? value, String? invalid}) _retention() {
-    if (!_retentionEnabled) return (value: null, invalid: null);
+  ({MonitorDataRetention? value, String? invalid}) _retention(
+    bool retentionEnabled,
+  ) {
+    if (!retentionEnabled) return (value: null, invalid: null);
 
     final metrics = int.tryParse(_metricsDaysCtrl.text.trim());
     if (metrics == null || metrics < 1) {
@@ -719,18 +812,19 @@ extension on _MonitorSettingsViewState {
 
   MonitorSettings _collectSettings(
     MonitorSettings loaded,
+    _MonitorSettingsState s,
     MonitorDataRetention? retention,
   ) {
     return loaded.copyWith(
       intervalSeconds:
           int.tryParse(_intervalCtrl.text.trim()) ?? loaded.intervalSeconds,
       extendedIntervalSecs: () => int.tryParse(_extendedCtrl.text.trim()),
-      idlePauseEnabled: _idlePause,
+      idlePauseEnabled: s.idlePause,
       idlePauseThresholdSecs: () => int.tryParse(_idleThresholdCtrl.text.trim()),
-      rules: _rules,
+      rules: s.rules,
       dataRetention: () => retention,
-      corsAllowedOrigins: _cors,
-      diskCountsNetwork: _diskCountsNetwork,
+      corsAllowedOrigins: s.cors,
+      diskCountsNetwork: s.diskCountsNetwork,
     );
   }
 }

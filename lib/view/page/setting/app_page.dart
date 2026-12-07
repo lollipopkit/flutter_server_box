@@ -203,27 +203,109 @@ final class AppSettingsPage extends ConsumerStatefulWidget {
   ConsumerState<AppSettingsPage> createState() => _AppSettingsPageState();
 }
 
-final class _AppSettingsPageState extends AppSettingsHost<AppSettingsPage> {
+const _unset = Object();
 
-  /// The kept crash report, read once in [initState]. Null again after it is
-  /// dropped, which is what makes its group disappear.
-  String? _savedCrashReport;
+final class _AppSettingsState {
+  const _AppSettingsState({
+    this.savedCrashReport,
+    this.bioAuthAvail,
+    this.revision = 0,
+  });
+
+  final String? savedCrashReport;
+  final bool? bioAuthAvail;
+  final int revision;
+
+  _AppSettingsState copyWith({
+    Object? savedCrashReport = _unset,
+    Object? bioAuthAvail = _unset,
+    int? revision,
+  }) => _AppSettingsState(
+    savedCrashReport: identical(savedCrashReport, _unset)
+        ? this.savedCrashReport
+        : savedCrashReport as String?,
+    bioAuthAvail: identical(bioAuthAvail, _unset)
+        ? this.bioAuthAvail
+        : bioAuthAvail as bool?,
+    revision: revision ?? this.revision,
+  );
+}
+
+final _appSettingsProvider = NotifierProvider.autoDispose
+    .family<_AppSettingsNotifier, _AppSettingsState, Object>(
+      _AppSettingsNotifier.new,
+    );
+
+final class _AppSettingsNotifier extends Notifier<_AppSettingsState> {
+  _AppSettingsNotifier(this.key);
+
+  final Object key;
 
   @override
-  String? get savedCrashReport => _savedCrashReport;
+  _AppSettingsState build() {
+    Future.microtask(_loadInitial);
+    return const _AppSettingsState();
+  }
+
+  void _loadInitial() {
+    // Both of these decide whether a whole group exists, so they are answered
+    // once here rather than by a builder inside a row: a row that arrived a
+    // frame later left a heading and a hairline with nothing under them.
+    unawaited(
+      CrashReport.saved().then((report) {
+        if (!ref.mounted || report == null) return;
+        state = state.copyWith(savedCrashReport: report);
+      }),
+    );
+    unawaited(
+      PlatformPublicSettings.bioAuthAvailable.then((avail) {
+        if (!ref.mounted || !avail) return;
+        state = state.copyWith(bioAuthAvail: true);
+      }),
+    );
+  }
+
+  Future<void> refreshRootfsManifest() async {
+    final changed = await RootfsManifestSource.refresh();
+    if (changed && ref.mounted) {
+      state = state.copyWith(revision: state.revision + 1);
+    }
+  }
+
+  void clearSavedCrashReport() {
+    state = state.copyWith(
+      savedCrashReport: null,
+      revision: state.revision + 1,
+    );
+  }
+
+  void bumpRevision() {
+    state = state.copyWith(revision: state.revision + 1);
+  }
+}
+
+final class _AppSettingsPageState extends AppSettingsHost<AppSettingsPage> {
+  final _stateKey = Object();
+
+  @override
+  String? get savedCrashReport =>
+      ref.read(_appSettingsProvider(_stateKey)).savedCrashReport;
 
   @override
   void clearSavedCrashReport() {
-    _savedCrashReport = null;
-    refresh();
+    if (!mounted) return;
+    ref.read(_appSettingsProvider(_stateKey).notifier).clearSavedCrashReport();
   }
 
-  /// Whether this device can ask for a fingerprint or a face. Null until the
-  /// platform has answered, which is not a row and not a group.
-  bool? _bioAuthAvail;
+  @override
+  bool? get bioAuthAvail =>
+      ref.read(_appSettingsProvider(_stateKey)).bioAuthAvail;
 
   @override
-  bool? get bioAuthAvail => _bioAuthAvail;
+  void refresh() {
+    if (!mounted) return;
+    ref.read(_appSettingsProvider(_stateKey).notifier).bumpRevision();
+  }
 
   @override
   late final serverLogoCtrl = TextEditingController(
@@ -245,26 +327,15 @@ final class _AppSettingsPageState extends AppSettingsHost<AppSettingsPage> {
     // Not awaited and not shown. What is in force already works, and a refresh
     // that changes nothing — the ordinary case — should look like nothing.
     if (widget.section == SettingsSection.linux && Rootfs.isAvailable) {
-      RootfsManifestSource.refresh().then((changed) {
-        if (changed && mounted) setState(() {});
+      Future.microtask(() {
+        if (!mounted) return;
+        unawaited(
+          ref
+              .read(_appSettingsProvider(_stateKey).notifier)
+              .refreshRootfsManifest(),
+        );
       });
     }
-
-    // Both of these decide whether a whole group exists, so they are answered
-    // once here rather than by a builder inside a row: a row that arrived a
-    // frame later left a heading and a hairline with nothing under them.
-    unawaited(
-      CrashReport.saved().then((report) {
-        if (!mounted || report == null) return;
-        setState(() => _savedCrashReport = report);
-      }),
-    );
-    unawaited(
-      PlatformPublicSettings.bioAuthAvailable.then((avail) {
-        if (!mounted || !avail) return;
-        setState(() => _bioAuthAvail = true);
-      }),
-    );
   }
 
   @override
@@ -396,6 +467,7 @@ final class _AppSettingsPageState extends AppSettingsHost<AppSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(_appSettingsProvider(_stateKey));
     if (widget.search case final search?) return _buildSearch(search);
 
     // The grid rather than one tall column. A settings row is a label at one

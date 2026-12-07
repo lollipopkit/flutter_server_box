@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
@@ -664,34 +665,33 @@ extension SshSettingEntries on AppSettingsHost {
         // The dialog's own state, so nothing outlives it: a notifier disposed
         // when this returns would still be listened to through its exit
         // animation.
-        String? keyError;
-        String? hostsError;
-        late StateSetter setErrors;
-        void onSave() {
+        final stateKey = Object();
+        void onSave(BuildContext sheetCtx, WidgetRef sheetRef) {
           final ca = HostCertAuthority.parse(
             keyCtrl.text,
             hosts: hostsCtrl.text,
           );
           final prop = setting.sshHostCertAuthorities;
           final list = prop.get();
-          setErrors(() {
-            keyError = ca.key == null
-                ? l10n.hostCertAuthorityInvalid
-                : list.any(ca.sameAs)
-                ? l10n.hostCertAuthorityExists
-                : null;
-            hostsError = ca.hasHosts ? null : l10n.hostCertAuthorityNoHosts;
-          });
+          final keyError = ca.key == null
+              ? l10n.hostCertAuthorityInvalid
+              : list.any(ca.sameAs)
+              ? l10n.hostCertAuthorityExists
+              : null;
+          final hostsError = ca.hasHosts ? null : l10n.hostCertAuthorityNoHosts;
+          sheetRef
+              .read(_hostCaErrorsProvider(stateKey).notifier)
+              .set(key: keyError, hosts: hostsError);
           if (keyError != null || hostsError != null) return;
           prop.put([...list, ca]);
-          context.popSheet();
+          sheetCtx.popSheet();
         }
 
         await context.showSheet(
           title: libL10n.add,
-          child: StatefulBuilder(
-            builder: (context, setState) {
-              setErrors = setState;
+          child: Consumer(
+            builder: (sheetCtx, sheetRef, _) {
+              final errors = sheetRef.watch(_hostCaErrorsProvider(stateKey));
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -702,25 +702,48 @@ extension SshSettingEntries on AppSettingsHost {
                     hint: 'ssh-ed25519 AAAA... ca@example.com',
                     maxLines: 3,
                     suggestion: false,
-                    errorText: keyError,
+                    errorText: errors.key,
                   ),
                   Input(
                     controller: hostsCtrl,
                     label: libL10n.host,
                     hint: '*.example.com,!bastion.example.com',
                     suggestion: false,
-                    errorText: hostsError,
-                    onSubmitted: (_) => onSave(),
+                    errorText: errors.hosts,
+                    onSubmitted: (_) => onSave(sheetCtx, sheetRef),
                   ),
                 ],
               );
             },
           ),
-          actions: Btn.ok(onTap: onSave).toList,
+          actions: [
+            Consumer(
+              builder: (btnCtx, actionRef, _) =>
+                  Btn.ok(onTap: () => onSave(btnCtx, actionRef)),
+            ),
+          ],
         );
       } finally {
         disposeAfterExit(hostsCtrl);
       }
     });
   }
+}
+
+typedef _HostCaErrors = ({String? key, String? hosts});
+
+final _hostCaErrorsProvider = NotifierProvider.autoDispose
+    .family<_HostCaErrorsNotifier, _HostCaErrors, Object>(
+      _HostCaErrorsNotifier.new,
+    );
+
+final class _HostCaErrorsNotifier extends Notifier<_HostCaErrors> {
+  _HostCaErrorsNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _HostCaErrors build() => (key: null, hosts: null);
+
+  void set({String? key, String? hosts}) => state = (key: key, hosts: hosts);
 }

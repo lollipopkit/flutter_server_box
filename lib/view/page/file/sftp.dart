@@ -77,13 +77,17 @@ class _SftpPageState extends ConsumerState<SftpPage> {
   /// directory is not going to be any more readable than the last.
   final _sudoMode = false.vn;
 
+  final _stateKey = Object();
+
   /// The home directory, the remembered path, and the SFTP channel, because
   /// the browser wants a backend and a place to start and both of those take a
   /// round trip.
   ///
   /// Replaceable, so that a connection that failed can be tried again without
   /// closing the page and opening it.
-  late Future<_SftpStart> _start = _opening();
+  Future<_SftpStart>? _activeStart;
+
+  Future<_SftpStart> _ensureStart() => _activeStart ??= _opening();
 
   /// The server this page was opened on, as the route named it.
   ///
@@ -121,7 +125,8 @@ class _SftpPageState extends ConsumerState<SftpPage> {
 
   @override
   void dispose() {
-    _release(_start);
+    final active = _activeStart;
+    if (active != null) _release(active);
     _sudoMode.dispose();
     super.dispose();
   }
@@ -132,11 +137,12 @@ class _SftpPageState extends ConsumerState<SftpPage> {
       start.then((start) => start.backend.close()).ignore();
 
   void _retry() {
-    _release(_start);
+    if (!mounted) return;
+    final previous = _activeStart;
+    if (previous != null) _release(previous);
     final started = _opening();
-    setStateSafe(() {
-      _start = started;
-    });
+    _activeStart = started;
+    ref.read(_sftpStartProvider(_stateKey).notifier).set(started);
   }
 
   void _openTerminal() {
@@ -153,12 +159,13 @@ class _SftpPageState extends ConsumerState<SftpPage> {
 
   @override
   Widget build(BuildContext context) {
+    final start = ref.watch(_sftpStartProvider(_stateKey)) ?? _ensureStart();
     ref.listen(serverProvider(_spi.id).select((s) => s.spi), (_, next) {
       final opened = _openedOn;
       if (opened != null && !sameFileEndpoint(opened, next)) _retry();
     });
     return FutureWidget(
-      future: _start,
+      future: start,
       loading: _buildPlaceholder(UIs.centerLoading),
       error: (e, _) {
         final isPwChange =
@@ -255,6 +262,22 @@ class _SftpStart {
   /// Where to open: what the caller asked for, else where this server was left
   /// last time, else home.
   final String path;
+}
+
+final _sftpStartProvider = NotifierProvider.autoDispose
+    .family<_SftpStartNotifier, Future<_SftpStart>?, Object>(
+      _SftpStartNotifier.new,
+    );
+
+final class _SftpStartNotifier extends Notifier<Future<_SftpStart>?> {
+  _SftpStartNotifier(this.key);
+
+  final Object key;
+
+  @override
+  Future<_SftpStart>? build() => null;
+
+  void set(Future<_SftpStart> start) => state = start;
 }
 
 extension _Open on _SftpPageState {

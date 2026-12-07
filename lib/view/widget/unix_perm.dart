@@ -1,4 +1,5 @@
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 final class UnixPermOp {
@@ -98,7 +99,27 @@ final class UnixPerm {
   );
 }
 
-final class UnixPermEditor extends StatefulWidget {
+final _unixPermProvider = NotifierProvider.autoDispose
+    .family<_UnixPermNotifier, UnixPerm, (Object, UnixPerm)>(
+      _UnixPermNotifier.new,
+    );
+
+final class _UnixPermNotifier extends Notifier<UnixPerm> {
+  _UnixPermNotifier(this._arg);
+
+  final (Object, UnixPerm) _arg;
+
+  @override
+  UnixPerm build() => _arg.$2;
+
+  UnixPerm setScope(UnixPermScope scope, UnixPermOp rwx) {
+    final next = state.copyWithScope(scope, rwx);
+    state = next;
+    return next;
+  }
+}
+
+final class UnixPermEditor extends ConsumerStatefulWidget {
   final UnixPerm perm;
   final void Function(UnixPerm) onChanged;
 
@@ -109,20 +130,15 @@ final class UnixPermEditor extends StatefulWidget {
   });
 
   @override
-  State<UnixPermEditor> createState() => _UnixPermEditorState();
+  ConsumerState<UnixPermEditor> createState() => _UnixPermEditorState();
 }
 
-final class _UnixPermEditorState extends State<UnixPermEditor> {
-  late UnixPerm perm;
-
-  @override
-  void initState() {
-    super.initState();
-    perm = widget.perm;
-  }
+final class _UnixPermEditorState extends ConsumerState<UnixPermEditor> {
+  late final _stateKey = (Object(), widget.perm);
 
   @override
   Widget build(BuildContext context) {
+    final perm = ref.watch(_unixPermProvider(_stateKey));
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -143,28 +159,20 @@ final class _UnixPermEditorState extends State<UnixPermEditor> {
   }
 
   Widget _buildRow(UnixPermScope scope, UnixPermOp rwx) {
+    void update(UnixPermOp nextOp) {
+      final updated = ref
+          .read(_unixPermProvider(_stateKey).notifier)
+          .setScope(scope, nextOp);
+      widget.onChanged(updated);
+    }
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         SizedBox(width: 7, child: Text(scope.title)),
-        _buildSwitch(rwx.r, (v) {
-          setState(() {
-            perm = perm.copyWithScope(scope, rwx.copyWith(r: v));
-            widget.onChanged(perm);
-          });
-        }),
-        _buildSwitch(rwx.w, (v) {
-          setState(() {
-            perm = perm.copyWithScope(scope, rwx.copyWith(w: v));
-            widget.onChanged(perm);
-          });
-        }),
-        _buildSwitch(rwx.x, (v) {
-          setState(() {
-            perm = perm.copyWithScope(scope, rwx.copyWith(x: v));
-            widget.onChanged(perm);
-          });
-        }),
+        _buildSwitch(rwx.r, (v) => update(rwx.copyWith(r: v))),
+        _buildSwitch(rwx.w, (v) => update(rwx.copyWith(w: v))),
+        _buildSwitch(rwx.x, (v) => update(rwx.copyWith(x: v))),
       ],
     );
   }

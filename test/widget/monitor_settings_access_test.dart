@@ -6,6 +6,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
@@ -76,21 +77,23 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.runAsync(() => HttpOverrides.runWithHttpOverrides(() async {
       await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: app_locale.appLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Builder(
-            builder: (context) {
-              app_locale.l10n = AppLocalizations.of(context)!;
-              return Scaffold(
-                body: MonitorSettingsView(
-                  monitor: MonitorHttpCredential(
-                    addr: 'http://127.0.0.1:${server.port}',
-                    pwd: 'pw',
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: app_locale.appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) {
+                app_locale.l10n = AppLocalizations.of(context)!;
+                return Scaffold(
+                  body: MonitorSettingsView(
+                    monitor: MonitorHttpCredential(
+                      addr: 'http://127.0.0.1:${server.port}',
+                      pwd: 'pw',
+                    ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       );

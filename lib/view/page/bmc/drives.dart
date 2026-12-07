@@ -2,15 +2,76 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/provider/bmc/bmc.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/src/rust/api/bmc.dart';
 import 'package:server_box/view/page/bmc/common.dart';
 
+const _unset = Object();
+
+typedef _BmcDrivesKey = ({String targetId, String addr});
+
+final class _BmcDrivesState {
+  final StorageReport? report;
+  final String? err;
+  final bool loading;
+
+  const _BmcDrivesState({this.report, this.err, this.loading = false});
+
+  _BmcDrivesState copyWith({
+    Object? report = _unset,
+    Object? err = _unset,
+    bool? loading,
+  }) => _BmcDrivesState(
+    report: identical(report, _unset) ? this.report : report as StorageReport?,
+    err: identical(err, _unset) ? this.err : err as String?,
+    loading: loading ?? this.loading,
+  );
+}
+
+final _bmcDrivesProvider = NotifierProvider.autoDispose
+    .family<_BmcDrivesNotifier, _BmcDrivesState, _BmcDrivesKey>(
+      _BmcDrivesNotifier.new,
+    );
+
+final class _BmcDrivesNotifier extends Notifier<_BmcDrivesState> {
+  _BmcDrivesNotifier(this._key);
+  final _BmcDrivesKey _key;
+
+  var _read = 0;
+
+  @override
+  _BmcDrivesState build() {
+    Future.microtask(load);
+    return const _BmcDrivesState(loading: true);
+  }
+
+  Future<void> load() async {
+    if (!ref.mounted) return;
+    final read = ++_read;
+    state = state.copyWith(loading: true, err: null);
+    try {
+      final report = await ref.read(bmcProvider(_key.targetId).notifier).storage();
+      if (!ref.mounted || read != _read) return;
+      final currentAddr =
+          (ref.read(bmcTargetsProvider).targets[_key.targetId]?.addr ?? _key.addr)
+              .trim();
+      if (currentAddr != _key.addr) return;
+      state = state.copyWith(report: report, loading: false);
+    } catch (e) {
+      if (!ref.mounted || read != _read) return;
+      final currentAddr =
+          (ref.read(bmcTargetsProvider).targets[_key.targetId]?.addr ?? _key.addr)
+              .trim();
+      if (currentAddr != _key.addr) return;
+      state = state.copyWith(err: bmcErrorText(e), loading: false);
+    }
+  }
+}
+
 /// The drives the BMC sees, whatever the host OS is doing: the ones to look
 /// at first.
-final class BmcDrivesPage extends ConsumerStatefulWidget {
+final class BmcDrivesPage extends ConsumerWidget {
   final BmcTargetRequiredArgs args;
 
   const BmcDrivesPage({super.key, required this.args});
@@ -21,47 +82,16 @@ final class BmcDrivesPage extends ConsumerStatefulWidget {
   );
 
   @override
-  ConsumerState<BmcDrivesPage> createState() => _BmcDrivesPageState();
-}
-
-final class _BmcDrivesPageState extends ConsumerState<BmcDrivesPage> {
-  StorageReport? _report;
-  String? _loadedAddr;
-  String? _activeAddr;
-  String? _err;
-  var _loading = false;
-  var _read = 0;
-
-  String get _targetId => widget.args.target.id;
-  BmcTarget get _currentTarget =>
-      ref.read(bmcTargetsProvider).targets[_targetId] ?? widget.args.target;
-
-  @override
-  void initState() {
-    super.initState();
-    _activeAddr = _currentTarget.addr.trim();
-    Future.microtask(_load);
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final targetId = args.target.id;
     final target = ref.watch(
-      bmcTargetsProvider.select(
-        (s) => s.targets[_targetId] ?? widget.args.target,
-      ),
+      bmcTargetsProvider.select((s) => s.targets[targetId] ?? args.target),
     );
     final currentAddr = target.addr.trim();
-    if (_activeAddr != currentAddr) {
-      _activeAddr = currentAddr;
-      _read++;
-      _report = null;
-      _loadedAddr = null;
-      _err = null;
-      _loading = true;
-      Future.microtask(_load);
-    }
     // Watched so the session lives while this page does.
-    ref.watch(bmcProvider(_targetId).select((s) => s.hasData));
+    ref.watch(bmcProvider(targetId).select((s) => s.hasData));
+    final key = (targetId: targetId, addr: currentAddr);
+    final s = ref.watch(_bmcDrivesProvider(key));
     return Scaffold(
       appBar: CustomAppBar(
         title: TwoLineText(up: l10n.bmcDrives, down: target.name),
@@ -69,28 +99,30 @@ final class _BmcDrivesPageState extends ConsumerState<BmcDrivesPage> {
           Btn.icon(
             text: libL10n.refresh,
             icon: const Icon(Icons.refresh),
-            onTap: _loading ? null : _load,
+            onTap: s.loading
+                ? null
+                : () => ref.read(_bmcDrivesProvider(key).notifier).load(),
           ),
         ],
       ),
-      body: _buildBody(currentAddr),
+      body: _buildBody(s),
     );
   }
 
-  Widget _buildBody(String currentAddr) {
-    final report = _loadedAddr == currentAddr ? _report : null;
+  Widget _buildBody(_BmcDrivesState s) {
+    final report = s.report;
     if (report == null) {
       return Center(
-        child: _err == null
+        child: s.err == null
             ? SizedLoading.medium
             : Padding(
                 padding: const EdgeInsets.all(17),
-                child: Text(_err!, textAlign: TextAlign.center),
+                child: Text(s.err!, textAlign: TextAlign.center),
               ),
       );
     }
     if (report.unsupported) return Center(child: Text(l10n.bmcNoStorage));
-    if (report.drives.isEmpty && _err == null) {
+    if (report.drives.isEmpty && s.err == null) {
       return Center(child: Text(libL10n.empty));
     }
     // Failing first: what anyone opens this for.
@@ -102,7 +134,7 @@ final class _BmcDrivesPageState extends ConsumerState<BmcDrivesPage> {
       padding: const EdgeInsets.only(bottom: 17),
       children: [
         // The last answer, and why it may be old.
-        if (_err != null) _buildNotice(_err!, bad: true),
+        if (s.err != null) _buildNotice(s.err!, bad: true),
         for (final d in drives) _buildDrive(d),
         if (report.truncated) _buildNotice(l10n.bmcDrivesTruncated),
       ],
@@ -145,33 +177,5 @@ final class _BmcDrivesPageState extends ConsumerState<BmcDrivesPage> {
         _ => null,
       },
     );
-  }
-
-  Future<void> _load() async {
-    final addr = _currentTarget.addr.trim();
-    final read = ++_read;
-    setState(() {
-      _loading = true;
-      _err = null;
-    });
-    try {
-      final report = await ref.read(bmcProvider(_targetId).notifier).storage();
-      if (!mounted || read != _read || _currentTarget.addr.trim() != addr) {
-        return;
-      }
-      setState(() {
-        _report = report;
-        _loadedAddr = addr;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted || read != _read || _currentTarget.addr.trim() != addr) {
-        return;
-      }
-      setState(() {
-        _err = bmcErrorText(e);
-        _loading = false;
-      });
-    }
   }
 }

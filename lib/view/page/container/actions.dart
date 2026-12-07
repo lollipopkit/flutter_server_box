@@ -133,70 +133,90 @@ extension on _ContainerPageState {
     final unusedTaggedCount = containerImages == null
         ? null
         : countUnusedTaggedImages(images, containerImages);
-    var allUnused = false;
-    final confirmed = await context.showSheet<bool>(
-      title: l10n.pruneImages,
-      child: StatefulBuilder(
-        builder: (_, setState) {
-          return SingleChildScrollView(
-            child: ContainerImagePruneOptionsView(
-              danglingCount: danglingCount,
-              unusedTaggedCount: unusedTaggedCount,
-              allUnused: allUnused,
-              onAllUnusedChanged: (value) =>
-                  setState(() => allUnused = value),
-              commandPreview: _containerNotifier.imagePruneCommand(
+    final stateKey = Object();
+    final sub = ref.listenManual(_containerBoolFlagProvider(stateKey), (_, _) {});
+    try {
+      final confirmed = await context.showSheet<bool>(
+        title: l10n.pruneImages,
+        child: Consumer(
+          builder: (_, sheetRef, _) {
+            final allUnused = sheetRef.watch(
+              _containerBoolFlagProvider(stateKey),
+            );
+            return SingleChildScrollView(
+              child: ContainerImagePruneOptionsView(
+                danglingCount: danglingCount,
+                unusedTaggedCount: unusedTaggedCount,
                 allUnused: allUnused,
+                onAllUnusedChanged: (value) => sheetRef
+                    .read(_containerBoolFlagProvider(stateKey).notifier)
+                    .set(value),
+                commandPreview: _containerNotifier.imagePruneCommand(
+                  allUnused: allUnused,
+                ),
               ),
-            ),
-          );
-        },
-      ),
-      actions: Btnx.cancelRedOk,
-    );
-    if (confirmed == true && mounted) {
-      await _execContainerAction(
-        ({password}) => _containerNotifier.pruneImages(
-          allUnused: allUnused,
-          password: password,
+            );
+          },
         ),
+        actions: Btnx.cancelRedOk,
       );
+      if (confirmed == true && mounted) {
+        final allUnused = sub.read();
+        await _execContainerAction(
+          ({password}) => _containerNotifier.pruneImages(
+            allUnused: allUnused,
+            password: password,
+          ),
+        );
+      }
+    } finally {
+      sub.close();
     }
   }
 
   Future<void> _showSystemPruneDialog() async {
-    var allUnusedImages = false;
-    var includeVolumes = false;
-    final confirmed = await context.showSheet<bool>(
-      title: l10n.pruneUnusedData,
-      child: StatefulBuilder(
-        builder: (_, setState) {
-          return SingleChildScrollView(
-            child: ContainerSystemPruneOptionsView(
-              allUnusedImages: allUnusedImages,
-              includeVolumes: includeVolumes,
-              onAllUnusedImagesChanged: (value) =>
-                  setState(() => allUnusedImages = value),
-              onIncludeVolumesChanged: (value) =>
-                  setState(() => includeVolumes = value),
-              commandPreview: _containerNotifier.systemPruneCommand(
-                allUnusedImages: allUnusedImages,
-                includeVolumes: includeVolumes,
-              ),
-            ),
-          );
-        },
-      ),
-      actions: Btnx.cancelRedOk,
+    final stateKey = Object();
+    final sub = ref.listenManual(
+      _systemPruneOptionsProvider(stateKey),
+      (_, _) {},
     );
-    if (confirmed == true && mounted) {
-      await _execContainerAction(
-        ({password}) => _containerNotifier.pruneSystem(
-          allUnusedImages: allUnusedImages,
-          includeVolumes: includeVolumes,
-          password: password,
+    try {
+      final confirmed = await context.showSheet<bool>(
+        title: l10n.pruneUnusedData,
+        child: Consumer(
+          builder: (_, sheetRef, _) {
+            final opts = sheetRef.watch(_systemPruneOptionsProvider(stateKey));
+            final notifier = sheetRef.read(
+              _systemPruneOptionsProvider(stateKey).notifier,
+            );
+            return SingleChildScrollView(
+              child: ContainerSystemPruneOptionsView(
+                allUnusedImages: opts.allUnusedImages,
+                includeVolumes: opts.includeVolumes,
+                onAllUnusedImagesChanged: notifier.setAllUnusedImages,
+                onIncludeVolumesChanged: notifier.setIncludeVolumes,
+                commandPreview: _containerNotifier.systemPruneCommand(
+                  allUnusedImages: opts.allUnusedImages,
+                  includeVolumes: opts.includeVolumes,
+                ),
+              ),
+            );
+          },
         ),
+        actions: Btnx.cancelRedOk,
       );
+      if (confirmed == true && mounted) {
+        final opts = sub.read();
+        await _execContainerAction(
+          ({password}) => _containerNotifier.pruneSystem(
+            allUnusedImages: opts.allUnusedImages,
+            includeVolumes: opts.includeVolumes,
+            password: password,
+          ),
+        );
+      }
+    } finally {
+      sub.close();
     }
   }
 
@@ -322,45 +342,63 @@ extension on _ContainerPageState {
     }
     switch (item) {
       case ContainerMenu.rm:
-        var force = false;
-        await context.showSheet(
-          title: libL10n.attention,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                libL10n.askContinue(
-                  '${libL10n.delete} Container(${dItem.name})',
-                ),
-              ),
-              UIs.height13,
-              Row(
-                children: [
-                  StatefulBuilder(
-                    builder: (_, setState) {
-                      return Checkbox(
-                        value: force,
-                        onChanged: (val) =>
-                            setState(() => force = val ?? false),
-                      );
-                    },
-                  ),
-                  Text(libL10n.force),
-                ],
-              ),
-            ],
-          ),
-          actions: Btn.ok(
-            onTap: () async {
-              context.popSheet();
-              await _execContainerAction(
-                ({password}) =>
-                    _containerNotifier.delete(id, force, password: password),
-              );
-            },
-            red: true,
-          ).toList,
+        final stateKey = Object();
+        final sub = ref.listenManual(
+          _containerBoolFlagProvider(stateKey),
+          (_, _) {},
         );
+        try {
+          await context.showSheet(
+            title: libL10n.attention,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  libL10n.askContinue(
+                    '${libL10n.delete} Container(${dItem.name})',
+                  ),
+                ),
+                UIs.height13,
+                Row(
+                  children: [
+                    Consumer(
+                      builder: (_, sheetRef, _) {
+                        final force = sheetRef.watch(
+                          _containerBoolFlagProvider(stateKey),
+                        );
+                        return Checkbox(
+                          value: force,
+                          onChanged: (val) => sheetRef
+                              .read(
+                                _containerBoolFlagProvider(stateKey).notifier,
+                              )
+                              .set(val ?? false),
+                        );
+                      },
+                    ),
+                    Text(libL10n.force),
+                  ],
+                ),
+              ],
+            ),
+            actions: Btn.ok(
+              onTap: () async {
+                final force = sub.read();
+                context.popSheet();
+                await _execContainerAction(
+                  ({password}) => _containerNotifier.delete(
+                    id,
+                    force,
+                    password: password,
+                  ),
+                );
+              },
+              red: true,
+            ).toList,
+          );
+        } finally {
+          sub.close();
+        }
         break;
       case ContainerMenu.start:
         await _execContainerAction(
@@ -458,4 +496,57 @@ extension on _ContainerPageState {
       }
     }
   }
+}
+
+final _containerBoolFlagProvider = NotifierProvider.autoDispose
+    .family<_ContainerBoolFlagNotifier, bool, Object>(
+      _ContainerBoolFlagNotifier.new,
+    );
+
+final class _ContainerBoolFlagNotifier extends Notifier<bool> {
+  _ContainerBoolFlagNotifier(Object _);
+
+  @override
+  bool build() => false;
+
+  void set(bool value) => state = value;
+}
+
+final class _SystemPruneOptionsState {
+  final bool allUnusedImages;
+  final bool includeVolumes;
+
+  const _SystemPruneOptionsState({
+    this.allUnusedImages = false,
+    this.includeVolumes = false,
+  });
+
+  _SystemPruneOptionsState copyWith({
+    bool? allUnusedImages,
+    bool? includeVolumes,
+  }) {
+    return _SystemPruneOptionsState(
+      allUnusedImages: allUnusedImages ?? this.allUnusedImages,
+      includeVolumes: includeVolumes ?? this.includeVolumes,
+    );
+  }
+}
+
+final _systemPruneOptionsProvider = NotifierProvider.autoDispose
+    .family<_SystemPruneOptionsNotifier, _SystemPruneOptionsState, Object>(
+      _SystemPruneOptionsNotifier.new,
+    );
+
+final class _SystemPruneOptionsNotifier
+    extends Notifier<_SystemPruneOptionsState> {
+  _SystemPruneOptionsNotifier(Object _);
+
+  @override
+  _SystemPruneOptionsState build() => const _SystemPruneOptionsState();
+
+  void setAllUnusedImages(bool value) =>
+      state = state.copyWith(allUnusedImages: value);
+
+  void setIncludeVolumes(bool value) =>
+      state = state.copyWith(includeVolumes: value);
 }

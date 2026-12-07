@@ -1,13 +1,69 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/file/archive_inspector.dart';
 import 'package:server_box/data/file/file_preview.dart';
 
+final _archivePreviewProvider = NotifierProvider.autoDispose
+    .family<_ArchivePreviewNotifier, _ArchivePreviewState, Object>(
+      _ArchivePreviewNotifier.new,
+    );
+
+final class _ArchivePreviewState {
+  const _ArchivePreviewState({
+    this.result,
+    this.loading = true,
+    this.currentDir = '',
+  });
+
+  final ArchiveInspectResult? result;
+  final bool loading;
+  final String currentDir;
+
+  _ArchivePreviewState copyWith({
+    ArchiveInspectResult? result,
+    bool? loading,
+    String? currentDir,
+  }) => _ArchivePreviewState(
+    result: result ?? this.result,
+    loading: loading ?? this.loading,
+    currentDir: currentDir ?? this.currentDir,
+  );
+}
+
+final class _ArchivePreviewNotifier extends Notifier<_ArchivePreviewState> {
+  _ArchivePreviewNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _ArchivePreviewState build() => const _ArchivePreviewState();
+
+  Future<void> load({
+    required String nativePath,
+    required String fileName,
+    Future<ArchiveInspectResult> Function(ArchiveInspectRequest)? loader,
+  }) async {
+    final req = ArchiveInspectRequest(
+      path: nativePath,
+      name: fileName,
+      maxInputBytes: FilePreviewLimits.archiveMaxBytes(),
+    );
+    final res = loader != null
+        ? await loader(req)
+        : await compute(inspectArchiveFile, req);
+    if (!ref.mounted) return;
+    state = state.copyWith(result: res, loading: false);
+  }
+
+  void setCurrentDir(String dir) => state = state.copyWith(currentDir: dir);
+}
+
 /// Read-only hierarchical archive browser for `.zip`, `.tar`, `.gz`, `.bz2`,
 /// `.tar.gz`, `.tar.bz2`, etc.
-class ArchivePreviewView extends StatefulWidget {
+class ArchivePreviewView extends ConsumerStatefulWidget {
   const ArchivePreviewView({
     super.key,
     required this.nativePath,
@@ -20,40 +76,32 @@ class ArchivePreviewView extends StatefulWidget {
   final Future<ArchiveInspectResult> Function(ArchiveInspectRequest)? loader;
 
   @override
-  State<ArchivePreviewView> createState() => _ArchivePreviewViewState();
+  ConsumerState<ArchivePreviewView> createState() => _ArchivePreviewViewState();
 }
 
-class _ArchivePreviewViewState extends State<ArchivePreviewView> {
-  ArchiveInspectResult? _result;
-  var _loading = true;
-  var _currentDir = '';
+class _ArchivePreviewViewState extends ConsumerState<ArchivePreviewView> {
+  final _stateKey = Object();
 
   @override
   void initState() {
     super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final req = ArchiveInspectRequest(
-      path: widget.nativePath,
-      name: widget.fileName,
-      maxInputBytes: FilePreviewLimits.archiveMaxBytes(),
-    );
-    final res = widget.loader != null
-        ? await widget.loader!(req)
-        : await compute(inspectArchiveFile, req);
-    if (!mounted) return;
-    setState(() {
-      _result = res;
-      _loading = false;
+    Future.microtask(() {
+      if (!mounted) return;
+      ref
+          .read(_archivePreviewProvider(_stateKey).notifier)
+          .load(
+            nativePath: widget.nativePath,
+            fileName: widget.fileName,
+            loader: widget.loader,
+          );
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: SizedLoading.medium);
-    final res = _result;
+    final st = ref.watch(_archivePreviewProvider(_stateKey));
+    if (st.loading) return const Center(child: SizedLoading.medium);
+    final res = st.result;
     final cs = Theme.of(context).colorScheme;
     if (res == null || res.error != null) {
       return Center(
@@ -68,8 +116,11 @@ class _ArchivePreviewViewState extends State<ArchivePreviewView> {
       );
     }
 
-    final items = listArchiveDirectory(res.entries, _currentDir);
-    final segments = _currentDir.isEmpty ? const <String>[] : _currentDir.split('/');
+    final notifier = ref.read(_archivePreviewProvider(_stateKey).notifier);
+    final items = listArchiveDirectory(res.entries, st.currentDir);
+    final segments = st.currentDir.isEmpty
+        ? const <String>[]
+        : st.currentDir.split('/');
 
     return Column(
       children: [
@@ -129,7 +180,7 @@ class _ArchivePreviewViewState extends State<ArchivePreviewView> {
             child: Row(
               children: [
                 TextButton(
-                  onPressed: () => setState(() => _currentDir = ''),
+                  onPressed: () => notifier.setCurrentDir(''),
                   child: const Text('/'),
                 ),
                 for (var i = 0; i < segments.length; i++) ...[
@@ -137,8 +188,8 @@ class _ArchivePreviewViewState extends State<ArchivePreviewView> {
                   TextButton(
                     onPressed: i == segments.length - 1
                         ? null
-                        : () => setState(
-                            () => _currentDir = segments.take(i + 1).join('/'),
+                        : () => notifier.setCurrentDir(
+                            segments.take(i + 1).join('/'),
                           ),
                     child: Text(segments[i]),
                   ),
@@ -188,7 +239,7 @@ class _ArchivePreviewViewState extends State<ArchivePreviewView> {
                               ),
                             ),
                       onTap: item.isDir
-                          ? () => setState(() => _currentDir = item.path)
+                          ? () => notifier.setCurrentDir(item.path)
                           : null,
                     );
                   },

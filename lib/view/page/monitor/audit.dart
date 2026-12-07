@@ -9,82 +9,119 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/monitor_overview.dart';
 import 'package:server_box/view/page/monitor/common.dart';
 
+const _unset = Object();
+
+final class _MonitorAuditState {
+  final String? kind;
+  final String? result;
+  final List<MonitorAuditEntry> entries;
+  final int? next;
+  final bool loading;
+  final Object? error;
+
+  const _MonitorAuditState({
+    this.kind,
+    this.result,
+    this.entries = const [],
+    this.next,
+    this.loading = false,
+    this.error,
+  });
+
+  _MonitorAuditState copyWith({
+    Object? kind = _unset,
+    Object? result = _unset,
+    List<MonitorAuditEntry>? entries,
+    Object? next = _unset,
+    bool? loading,
+    Object? error = _unset,
+  }) => _MonitorAuditState(
+    kind: identical(kind, _unset) ? this.kind : kind as String?,
+    result: identical(result, _unset) ? this.result : result as String?,
+    entries: entries ?? this.entries,
+    next: identical(next, _unset) ? this.next : next as int?,
+    loading: loading ?? this.loading,
+    error: identical(error, _unset) ? this.error : error,
+  );
+}
+
+final _monitorAuditProvider = NotifierProvider.autoDispose
+    .family<_MonitorAuditNotifier, _MonitorAuditState, String>(
+      _MonitorAuditNotifier.new,
+    );
+
+final class _MonitorAuditNotifier extends Notifier<_MonitorAuditState> {
+  _MonitorAuditNotifier(this.spiId);
+  final String spiId;
+
+  /// Rises with every fresh read, so a page for an older filter is dropped.
+  var _generation = 0;
+
+  @override
+  _MonitorAuditState build() {
+    Future.microtask(reload);
+    return const _MonitorAuditState(loading: true);
+  }
+
+  Future<void> reload() async {
+    if (!ref.mounted) return;
+    _generation++;
+    state = state.copyWith(entries: const [], next: null, error: null);
+    await load();
+  }
+
+  Future<void> load() async {
+    if (!ref.mounted) return;
+    final generation = _generation;
+    state = state.copyWith(loading: true);
+    try {
+      final page = await ref
+          .read(monitorOverviewProvider(spiId).notifier)
+          .audit(before: state.next, kind: state.kind, result: state.result);
+      if (!ref.mounted || generation != _generation) return;
+      state = state.copyWith(
+        entries: [...state.entries, ...page.entries],
+        next: page.next,
+        loading: false,
+      );
+    } catch (e) {
+      if (!ref.mounted || generation != _generation) return;
+      state = state.copyWith(error: e, loading: false);
+    }
+  }
+
+  void filter({String? kind, String? result}) {
+    state = state.copyWith(kind: kind, result: result);
+    unawaited(reload());
+  }
+}
+
 /// One agent's audit log, newest first: sign-ins, terminals, commands, file
 /// writes, deployments and the rest, each with where it came from. Read a
 /// page at a time, narrowed by the chips over it.
-class MonitorAuditView extends ConsumerStatefulWidget {
+class MonitorAuditView extends ConsumerWidget {
   const MonitorAuditView({super.key, required this.spi, required this.bar});
 
   final Spi spi;
   final MonitorBar bar;
 
   @override
-  ConsumerState<MonitorAuditView> createState() => _MonitorAuditViewState();
-}
-
-class _MonitorAuditViewState extends ConsumerState<MonitorAuditView> {
-  String? _kind;
-  String? _result;
-  final _entries = <MonitorAuditEntry>[];
-  int? _next;
-  var _loading = false;
-  Object? _error;
-
-  /// Rises with every fresh read, so a page for an older filter is dropped.
-  var _generation = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_reload());
-  }
-
-  MonitorOverviewNotifier get _agent => ref.read(monitorOverviewProvider(widget.spi.id).notifier);
-
-  Future<void> _reload() async {
-    _generation++;
-    setState(() {
-      _entries.clear();
-      _next = null;
-      _error = null;
-    });
-    await _load();
-  }
-
-  Future<void> _load() async {
-    final generation = _generation;
-    setState(() => _loading = true);
-    try {
-      final page = await _agent.audit(before: _next, kind: _kind, result: _result);
-      if (!mounted || generation != _generation) return;
-      setState(() {
-        _entries.addAll(page.entries);
-        _next = page.next;
-      });
-    } catch (e) {
-      if (!mounted || generation != _generation) return;
-      setState(() => _error = e);
-    } finally {
-      if (mounted && generation == _generation) setState(() => _loading = false);
-    }
-  }
-
-  void _filter({String? kind, String? result}) {
-    _kind = kind;
-    _result = result;
-    unawaited(_reload());
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     // Watched so the agent's client lives while this does.
-    ref.watch(monitorOverviewProvider(widget.spi.id));
+    ref.watch(monitorOverviewProvider(spi.id));
+    final auditState = ref.watch(_monitorAuditProvider(spi.id));
+    final notifier = ref.read(_monitorAuditProvider(spi.id).notifier);
     return Scaffold(
-      appBar: widget.bar([
-        BarAction(icon: Icons.refresh, label: libL10n.refresh, loading: _loading, onTap: () => unawaited(_reload())),
+      appBar: bar([
+        BarAction(
+          icon: Icons.refresh,
+          label: libL10n.refresh,
+          loading: auditState.loading,
+          onTap: () => unawaited(notifier.reload()),
+        ),
       ]),
       body: MonitorList(
-        onRefresh: _reload,
+        onRefresh: notifier.reload,
         children: [
           UIs.height7,
           _Chips(
@@ -93,8 +130,8 @@ class _MonitorAuditViewState extends ConsumerState<MonitorAuditView> {
               (null, libL10n.all),
               for (final kind in MonitorAuditKind.all) (kind, auditKindLabel(kind)),
             ],
-            selected: _kind,
-            onSelected: (kind) => _filter(kind: kind, result: _result),
+            selected: auditState.kind,
+            onSelected: (kind) => notifier.filter(kind: kind, result: auditState.result),
           ),
           UIs.height7,
           _Chips(
@@ -103,22 +140,26 @@ class _MonitorAuditViewState extends ConsumerState<MonitorAuditView> {
               (null, libL10n.all),
               for (final result in const ['ok', 'denied', 'error']) (result, auditResultLabel(result)),
             ],
-            selected: _result,
-            onSelected: (result) => _filter(kind: _kind, result: result),
+            selected: auditState.result,
+            onSelected: (result) => notifier.filter(kind: auditState.kind, result: result),
           ),
-          ..._buildEntries(),
+          ..._buildEntries(context, auditState, notifier),
         ],
       ),
     );
   }
 
-  List<Widget> _buildEntries() {
-    if (_entries.isEmpty) {
-      if (_loading) return const [SizedBox(height: 120, child: UIs.centerLoading)];
-      if (_error case final error?) {
+  List<Widget> _buildEntries(
+    BuildContext context,
+    _MonitorAuditState auditState,
+    _MonitorAuditNotifier notifier,
+  ) {
+    if (auditState.entries.isEmpty) {
+      if (auditState.loading) return const [SizedBox(height: 120, child: UIs.centerLoading)];
+      if (auditState.error case final error?) {
         return [
           MonitorGroup(
-            title: widget.spi.name,
+            title: spi.name,
             children: [
               MonitorRow(
                 leading: Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error),
@@ -129,25 +170,25 @@ class _MonitorAuditViewState extends ConsumerState<MonitorAuditView> {
           ),
         ];
       }
-      return [MonitorGroup(title: widget.spi.name, empty: l10n.monitorAuditEmpty, children: const [])];
+      return [MonitorGroup(title: spi.name, empty: l10n.monitorAuditEmpty, children: const [])];
     }
     return [
       MonitorGroup(
-        title: widget.spi.name,
+        title: spi.name,
         children: [
-          for (final (entry, times) in collapseAuditRuns(_entries))
+          for (final (entry, times) in collapseAuditRuns(auditState.entries))
             _AuditRow(key: ValueKey(entry.id), entry: entry, times: times),
         ],
       ),
-      if (_next != null)
+      if (auditState.next != null)
         Padding(
           padding: const EdgeInsets.only(top: 9),
           child: Center(
-            child: _loading
+            child: auditState.loading
                 ? UIs.smallLinearLoading
                 : TextButton.icon(
                     icon: const Icon(Icons.expand_more),
-                    onPressed: () => unawaited(_load()),
+                    onPressed: () => unawaited(notifier.load()),
                     label: Text(l10n.monitorLoadMore),
                   ),
           ),

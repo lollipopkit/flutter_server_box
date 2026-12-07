@@ -151,28 +151,31 @@ void main() {
     VoidCallback? onStop,
   }) async {
     await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('en'),
-        localizationsDelegates: app_locale.appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Builder(
-          builder: (context) {
-            app_locale.l10n = AppLocalizations.of(context)!;
-            context.setLibL10n();
-            return Scaffold(
-              body: Padding(
-                padding: const EdgeInsets.all(16),
-                child: RemoteComposer(
-                  serverId: serverId,
-                  hint: hint,
-                  flow: flow,
-                  blocked: blocked,
-                  onSend: onSend,
-                  onStop: onStop,
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: app_locale.appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) {
+              app_locale.l10n = AppLocalizations.of(context)!;
+              context.setLibL10n();
+              return Scaffold(
+                body: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: RemoteComposer(
+                    serverId: serverId,
+                    hint: hint,
+                    flow: flow,
+                    blocked: blocked,
+                    onSend: onSend,
+                    onStop: onStop,
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );

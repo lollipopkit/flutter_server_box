@@ -10,71 +10,102 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/monitor_overview.dart';
 import 'package:server_box/view/page/monitor/common.dart';
 
+const _unset = Object();
+
+final class _MonitorLiveState {
+  final MonitorLive? live;
+  final Object? error;
+  final bool loading;
+
+  const _MonitorLiveState({this.live, this.error, this.loading = false});
+
+  _MonitorLiveState copyWith({
+    Object? live = _unset,
+    Object? error = _unset,
+    bool? loading,
+  }) => _MonitorLiveState(
+    live: identical(live, _unset) ? this.live : live as MonitorLive?,
+    error: identical(error, _unset) ? this.error : error,
+    loading: loading ?? this.loading,
+  );
+}
+
+final _monitorLiveProvider = NotifierProvider.autoDispose
+    .family<_MonitorLiveNotifier, _MonitorLiveState, String>(
+      _MonitorLiveNotifier.new,
+    );
+
+final class _MonitorLiveNotifier extends Notifier<_MonitorLiveState> {
+  _MonitorLiveNotifier(this.spiId);
+  final String spiId;
+
+  @override
+  _MonitorLiveState build() {
+    Future.microtask(load);
+    return const _MonitorLiveState(loading: true);
+  }
+
+  Future<void> load() async {
+    if (!ref.mounted) return;
+    state = state.copyWith(loading: true);
+    try {
+      final live = await ref.read(monitorOverviewProvider(spiId).notifier).live();
+      if (!ref.mounted) return;
+      state = state.copyWith(live: live, error: null, loading: false);
+    } catch (e) {
+      if (!ref.mounted) return;
+      state = state.copyWith(error: e, loading: false);
+    }
+  }
+}
+
 /// What is signed in to one agent and open on it: terminal sessions,
 /// connections and ports relayed through it, the watches' and widgets'
 /// tokens, and the devices that signed in with the password. Each can be
 /// ended, revoked or forgotten here.
-class MonitorLiveView extends ConsumerStatefulWidget {
+class MonitorLiveView extends ConsumerWidget {
   const MonitorLiveView({super.key, required this.spi, required this.bar});
 
   final Spi spi;
   final MonitorBar bar;
 
   @override
-  ConsumerState<MonitorLiveView> createState() => _MonitorLiveViewState();
-}
-
-class _MonitorLiveViewState extends ConsumerState<MonitorLiveView> {
-  MonitorLive? _live;
-  Object? _error;
-  var _loading = false;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_load());
-  }
-
-  MonitorOverviewNotifier get _agent => ref.read(monitorOverviewProvider(widget.spi.id).notifier);
-
-  Future<void> _load() async {
-    setState(() => _loading = true);
-    try {
-      final live = await _agent.live();
-      if (!mounted) return;
-      setState(() {
-        _live = live;
-        _error = null;
-      });
-    } catch (e) {
-      if (mounted) setState(() => _error = e);
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     // Watched so the agent's client lives while this does.
-    ref.watch(monitorOverviewProvider(widget.spi.id));
+    ref.watch(monitorOverviewProvider(spi.id));
+    final liveState = ref.watch(_monitorLiveProvider(spi.id));
+    final notifier = ref.read(_monitorLiveProvider(spi.id).notifier);
     return Scaffold(
-      appBar: widget.bar([
-        BarAction(icon: Icons.refresh, label: libL10n.refresh, loading: _loading, onTap: () => unawaited(_load())),
+      appBar: bar([
+        BarAction(
+          icon: Icons.refresh,
+          label: libL10n.refresh,
+          loading: liveState.loading,
+          onTap: () => unawaited(notifier.load()),
+        ),
       ]),
-      body: _buildBody(),
+      body: _buildBody(context, ref, liveState, notifier),
     );
   }
 
-  Widget _buildBody() {
-    final live = _live;
+  Widget _buildBody(
+    BuildContext context,
+    WidgetRef ref,
+    _MonitorLiveState liveState,
+    _MonitorLiveNotifier notifier,
+  ) {
+    final live = liveState.live;
     if (live == null) {
-      if (_error case final error?) return EmptyPane(icon: Icons.error_outline, label: '${libL10n.fail}: $error');
+      if (liveState.error case final error?) {
+        return EmptyPane(icon: Icons.error_outline, label: '${libL10n.fail}: $error');
+      }
       return UIs.centerLoading;
     }
+    MonitorOverviewNotifier agent() => ref.read(monitorOverviewProvider(spi.id).notifier);
     String ago(DateTime? at) => at?.toAgoStr() ?? '';
     String line(Iterable<String?> parts) => parts.whereType<String>().where((p) => p.isNotEmpty).join(' · ');
     return MonitorList(
-      onRefresh: _load,
+      onRefresh: notifier.load,
       children: [
         MonitorGroup(
           title: l10n.monitorLiveSessions,
@@ -95,7 +126,9 @@ class _MonitorLiveViewState extends ConsumerState<MonitorLiveView> {
                 trailing: MonitorRowAction(
                   icon: Icons.close,
                   tooltip: l10n.monitorLiveEnd,
-                  onPressed: () => unawaited(_act(l10n.monitorLiveEndSessionConfirm(s.what), () => _agent.endSession(s.id))),
+                  onPressed: () => unawaited(
+                    _act(context, ref, l10n.monitorLiveEndSessionConfirm(s.what), () => agent().endSession(s.id)),
+                  ),
                 ),
               ),
           ],
@@ -114,8 +147,9 @@ class _MonitorLiveViewState extends ConsumerState<MonitorLiveView> {
                 trailing: MonitorRowAction(
                   icon: Icons.close,
                   tooltip: l10n.monitorLiveEnd,
-                  onPressed: () =>
-                      unawaited(_act(l10n.monitorLiveEndConnectionConfirm(c.target), () => _agent.endConnection(c.id))),
+                  onPressed: () => unawaited(
+                    _act(context, ref, l10n.monitorLiveEndConnectionConfirm(c.target), () => agent().endConnection(c.id)),
+                  ),
                 ),
               ),
           ],
@@ -134,8 +168,14 @@ class _MonitorLiveViewState extends ConsumerState<MonitorLiveView> {
                 trailing: MonitorRowAction(
                   icon: Icons.link_off,
                   tooltip: l10n.monitorLiveRevoke,
-                  onPressed: () =>
-                      unawaited(_act(l10n.monitorLiveRevokeConfirm(t.clientId), () => _agent.revokeWatchToken(t.clientId))),
+                  onPressed: () => unawaited(
+                    _act(
+                      context,
+                      ref,
+                      l10n.monitorLiveRevokeConfirm(t.clientId),
+                      () => agent().revokeWatchToken(t.clientId),
+                    ),
+                  ),
                 ),
               ),
           ],
@@ -157,8 +197,10 @@ class _MonitorLiveViewState extends ConsumerState<MonitorLiveView> {
                   tooltip: l10n.monitorLiveForget,
                   onPressed: () => unawaited(
                     _act(
+                      context,
+                      ref,
                       l10n.monitorLiveForgetConfirm(d.label.isEmpty ? libL10n.unknown : d.label),
-                      () => _agent.forgetDevice(d.id),
+                      () => agent().forgetDevice(d.id),
                     ),
                   ),
                 ),
@@ -169,13 +211,18 @@ class _MonitorLiveViewState extends ConsumerState<MonitorLiveView> {
     );
   }
 
-  Future<void> _act(String confirm, Future<void> Function() run) async {
+  Future<void> _act(
+    BuildContext context,
+    WidgetRef ref,
+    String confirm,
+    Future<void> Function() run,
+  ) async {
     final ok = await context.showSheet<bool>(
       title: libL10n.attention,
       child: Text(confirm),
       actions: Btnx.cancelRedOk,
     );
-    if (ok != true || !mounted) return;
+    if (ok != true || !context.mounted) return;
     try {
       await run();
     } on MonitorHttpErr catch (e) {
@@ -184,7 +231,8 @@ class _MonitorLiveViewState extends ConsumerState<MonitorLiveView> {
     } catch (e) {
       Toast.show(libL10n.fail, body: '$e');
     }
-    await _load();
+    if (!context.mounted) return;
+    await ref.read(_monitorLiveProvider(spi.id).notifier).load();
   }
 
   /// A device by what it called itself: a phone, a computer, a browser.

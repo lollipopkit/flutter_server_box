@@ -17,6 +17,49 @@ import 'package:server_box/view/widget/search_pill.dart';
 import 'package:server_box/view/widget/status/server_side_tile.dart';
 
 const _newKey = #newKey;
+const _unset = Object();
+
+final class _PrivateKeysListState {
+  const _PrivateKeysListState({this.query = '', this.selected});
+
+  final String query;
+  final Object? selected;
+
+  _PrivateKeysListState copyWith({String? query, Object? selected = _unset}) =>
+      _PrivateKeysListState(
+        query: query ?? this.query,
+        selected: identical(selected, _unset) ? this.selected : selected,
+      );
+}
+
+final class _PrivateKeysListNotifier extends Notifier<_PrivateKeysListState> {
+  _PrivateKeysListNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+
+  @override
+  _PrivateKeysListState build() => const _PrivateKeysListState();
+
+  void setQuery(String value) => state = state.copyWith(query: value);
+
+  void selectTarget(Object? target) => state = state.copyWith(selected: target);
+
+  void selectIfUnset(Object target) {
+    if (state.selected == null) state = state.copyWith(selected: target);
+  }
+
+  void clearSelectedIf(Object expected) {
+    if (ref.mounted && state.selected == expected) {
+      state = state.copyWith(selected: null);
+    }
+  }
+}
+
+final _privateKeysListProvider = NotifierProvider.autoDispose
+    .family<_PrivateKeysListNotifier, _PrivateKeysListState, Object>(
+      _PrivateKeysListNotifier.new,
+    );
 
 class PrivateKeysListPage extends ConsumerStatefulWidget {
   const PrivateKeysListPage({super.key});
@@ -27,15 +70,14 @@ class PrivateKeysListPage extends ConsumerStatefulWidget {
 
 class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
     with AfterLayoutMixin {
+  final _stateKey = Object();
   final _searchCtrl = TextEditingController();
-  String _query = '';
-
-  /// Selected key id in wide master-detail mode, [_newKey] when importing
-  /// inline, or null to default to the first visible key.
-  Object? _selected;
   bool _editorDirty = false;
   Object? _editorTarget;
   GlobalKey _editorKey = GlobalKey();
+
+  _PrivateKeysListNotifier get _uiNotifier =>
+      ref.read(_privateKeysListProvider(_stateKey).notifier);
 
   GlobalKey _keyForEditor(Object target) {
     if (_editorTarget != target) {
@@ -46,10 +88,8 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
   }
 
   void _selectTarget(Object? target) {
-    setState(() {
-      _selected = target;
-      _editorDirty = false;
-    });
+    _editorDirty = false;
+    _uiNotifier.selectTarget(target);
   }
 
   @override
@@ -60,6 +100,7 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
 
   @override
   Widget build(BuildContext context) {
+    final ui = ref.watch(_privateKeysListProvider(_stateKey));
     final pkis = ref.watch(privateKeyProvider).keys;
     final servers = ref.watch(serversProvider).servers;
     final usageCount = <String, int>{};
@@ -71,18 +112,18 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
       }
     }
 
-    final needle = _query.trim().toLowerCase();
+    final needle = ui.query.trim().toLowerCase();
     final filtered = [
       for (final item in pkis)
         if (_matches(item, needle)) item,
     ];
 
     PrivateKeyInfo? activeKey;
-    if (_selected case final String id) {
+    if (ui.selected case final String id) {
       activeKey = pkis.firstWhereOrNull((k) => k.id == id);
       if (activeKey == null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _selected == id) setState(() => _selected = null);
+          if (mounted) _uiNotifier.clearSelectedIf(id);
         });
       }
     }
@@ -93,7 +134,7 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
         child: LayoutBuilder(
           builder: (context, cons) {
             final wide = cons.maxWidth >= 720;
-            final isCreating = _selected == _newKey;
+            final isCreating = ui.selected == _newKey;
             final detailKey = isCreating
                 ? null
                 : (activeKey ??
@@ -103,7 +144,12 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
               selectedKey: detailKey,
             );
             if (!wide) {
-              final narrow = _buildNarrow(context, filtered, usageCount);
+              final narrow = _buildNarrow(
+                context,
+                ui.query,
+                filtered,
+                usageCount,
+              );
               if (editor == null || (!_editorDirty && !isCreating)) {
                 return narrow;
               }
@@ -121,6 +167,7 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
             }
             return _buildWide(
               context,
+              query: ui.query,
               filtered: filtered,
               usageCount: usageCount,
               selectedKey: detailKey,
@@ -155,9 +202,7 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
           embedded: true,
           onDirtyChanged: (dirty) {
             _editorDirty = dirty;
-            if (dirty && _selected == null) {
-              setState(() => _selected = selectedKey.id);
-            }
+            if (dirty) _uiNotifier.selectIfUnset(selectedKey.id);
           },
           onSaved: (saved) => _selectTarget(saved.id),
           onDeleted: () => _selectTarget(null),
@@ -186,6 +231,7 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
 
   Widget _buildWide(
     BuildContext context, {
+    required String query,
     required List<PrivateKeyInfo> filtered,
     required Map<String, int> usageCount,
     required PrivateKeyInfo? selectedKey,
@@ -193,6 +239,7 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
     required Widget? editor,
   }) {
     final hairline = Hairline.color(context);
+    final trimmedQuery = query.trim();
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -205,12 +252,12 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
                 child: filtered.isEmpty
                     ? Center(
                         child: EmptyMark(
-                          icon: _query.trim().isEmpty
+                          icon: trimmedQuery.isEmpty
                               ? Icons.vpn_key_outlined
                               : Icons.search_off,
-                          label: _query.trim().isEmpty
+                          label: trimmedQuery.isEmpty
                               ? libL10n.empty
-                              : _query.trim(),
+                              : trimmedQuery,
                         ),
                       )
                     : ListView.builder(
@@ -248,10 +295,11 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
 
   Widget _buildNarrow(
     BuildContext context,
+    String rawQuery,
     List<PrivateKeyInfo> filtered,
     Map<String, int> usageCount,
   ) {
-    final query = _query.trim();
+    final query = rawQuery.trim();
     return Column(
       children: [
         _buildSearchHeader(context, wide: false),
@@ -297,7 +345,7 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
                     controller: _searchCtrl,
                     hint: libL10n.search,
                     compact: true,
-                    onChanged: (v) => setState(() => _query = v),
+                    onChanged: _uiNotifier.setQuery,
                   ),
                 ),
                 const SizedBox(width: 4),

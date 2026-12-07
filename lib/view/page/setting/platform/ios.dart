@@ -1,4 +1,5 @@
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plain_notification_token/plain_notification_token.dart';
 import 'package:server_box/core/chan.dart';
@@ -172,22 +173,32 @@ class _AutoUpdateHomeWidgetTile extends StatelessWidget {
   }
 }
 
-class _WatchAppTile extends StatefulWidget {
-  const _WatchAppTile();
+final _watchPairedProvider = FutureProvider.autoDispose<bool>(
+  (_) => WatchSync.instance.isWatchPaired,
+  retry: (_, _) => null,
+);
 
+final _watchSyncRevisionProvider =
+    NotifierProvider.autoDispose<_WatchSyncRevisionNotifier, int>(
+      _WatchSyncRevisionNotifier.new,
+    );
+
+final class _WatchSyncRevisionNotifier extends Notifier<int> {
   @override
-  State<_WatchAppTile> createState() => _WatchAppTileState();
+  int build() => 0;
+
+  void bump() => state = state + 1;
 }
 
-class _WatchAppTileState extends State<_WatchAppTile> {
-  late final _watchPairedFuture = WatchSync.instance.isWatchPaired;
+class _WatchAppTile extends ConsumerWidget {
+  const _WatchAppTile();
 
   static bool _watchable(Spi spi) => spi.monitor != null;
 
   List<Spi> get _monitorServers =>
       Stores.server.fetch().where(_watchable).toList();
 
-  Future<void> _onTapWatchApp() async {
+  Future<void> _onTapWatchApp(BuildContext context, WidgetRef ref) async {
     final servers = _monitorServers;
     if (servers.isEmpty) {
       Toast.show(l10n.watchNoMonitorServer);
@@ -225,21 +236,24 @@ class _WatchAppTileState extends State<_WatchAppTile> {
       ...offered.where((id) => !shown.contains(id)),
     ];
     WatchSync.instance.updateExclusions(next);
-    if (mounted) setState(() {});
+    if (context.mounted) {
+      ref.read(_watchSyncRevisionProvider.notifier).bump();
+    }
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(_watchSyncRevisionProvider);
+    final pairedAsync = ref.watch(_watchPairedProvider);
     final count = WatchSync.syncedServerIds().length;
     return ListTile(
       leading: const Icon(Icons.watch_outlined),
       title: Text(l10n.appleWatchApp),
-      subtitle: FutureWidget<bool>(
-        future: _watchPairedFuture,
-        loading: Text(l10n.watchServers, style: UIs.textGrey),
+      subtitle: pairedAsync.when(
+        loading: () => Text(l10n.watchServers, style: UIs.textGrey),
         error: (e, _) => Text('${libL10n.error}: $e', style: UIs.textGrey),
-        success: (paired) => Text(
-          paired == true ? l10n.watchServers : l10n.watchNotPaired,
+        data: (paired) => Text(
+          paired ? l10n.watchServers : l10n.watchNotPaired,
           style: UIs.textGrey,
         ),
       ),
@@ -251,7 +265,7 @@ class _WatchAppTileState extends State<_WatchAppTile> {
           const Icon(Icons.keyboard_arrow_right),
         ],
       ),
-      onTap: _onTapWatchApp,
+      onTap: () => _onTapWatchApp(context, ref),
     );
   }
 }

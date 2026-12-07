@@ -14,12 +14,81 @@ import 'package:server_box/view/page/firewall/firewalld.dart';
 import 'package:server_box/view/page/firewall/ufw.dart';
 import 'package:server_box/view/widget/pullable_issue.dart';
 
+const _unset = Object();
+
+final class _FirewallProbeState {
+  const _FirewallProbeState({
+    this.probe,
+    this.kind,
+    this.unsupported = false,
+    this.failure,
+  });
+
+  final FirewallProbeResult? probe;
+  final FirewallKind? kind;
+  final bool unsupported;
+  final String? failure;
+
+  _FirewallProbeState copyWith({
+    Object? probe = _unset,
+    Object? kind = _unset,
+    bool? unsupported,
+    Object? failure = _unset,
+  }) => _FirewallProbeState(
+    probe: identical(probe, _unset) ? this.probe : probe as FirewallProbeResult?,
+    kind: identical(kind, _unset) ? this.kind : kind as FirewallKind?,
+    unsupported: unsupported ?? this.unsupported,
+    failure: identical(failure, _unset) ? this.failure : failure as String?,
+  );
+}
+
+final class _FirewallProbeNotifier extends Notifier<_FirewallProbeState> {
+  _FirewallProbeNotifier(this._serverId);
+
+  final String _serverId;
+
+  @override
+  _FirewallProbeState build() {
+    Future.microtask(runProbe);
+    return const _FirewallProbeState();
+  }
+
+  void selectKind(FirewallKind kind) => state = state.copyWith(kind: kind);
+
+  Future<void> runProbe() async {
+    if (!ref.mounted) return;
+    if (ref.read(serverProvider(_serverId)).status.system != SystemType.linux) {
+      state = state.copyWith(unsupported: true);
+      return;
+    }
+    state = state.copyWith(unsupported: false, failure: null, probe: null);
+    try {
+      final exec = await ref
+          .read(serverProvider(_serverId).notifier)
+          .ensureExec();
+      if (!ref.mounted) return;
+      final probe = await FirewallProbe.run(exec);
+      if (!ref.mounted) return;
+      state = state.copyWith(probe: probe, kind: probe.preferred);
+    } catch (e, s) {
+      Loggers.app.warning('Probe firewall on $_serverId', e, s);
+      if (!ref.mounted) return;
+      state = state.copyWith(failure: '$e');
+    }
+  }
+}
+
+final _firewallProbeProvider = NotifierProvider.autoDispose
+    .family<_FirewallProbeNotifier, _FirewallProbeState, String>(
+      _FirewallProbeNotifier.new,
+    );
+
 /// A server's firewall: ufw or firewalld, whichever it has.
 ///
 /// This page only finds out which, and how this app reaches the server; the
 /// firewall's own page takes it from there. Both check every change against
 /// that before making it.
-final class FirewallPage extends ConsumerStatefulWidget {
+final class FirewallPage extends ConsumerWidget {
   const FirewallPage({super.key, required this.args});
 
   final SpiRequiredArgs args;
@@ -30,33 +99,19 @@ final class FirewallPage extends ConsumerStatefulWidget {
   );
 
   @override
-  ConsumerState<FirewallPage> createState() => _FirewallPageState();
-}
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = _firewallProbeProvider(args.spi.id);
+    final state = ref.watch(provider);
+    final notifier = ref.read(provider.notifier);
 
-final class _FirewallPageState extends ConsumerState<FirewallPage> {
-  late final _provider = serverProvider(widget.args.spi.id);
-
-  FirewallProbeResult? _probe;
-  FirewallKind? _kind;
-  bool _unsupported = false;
-  String? _failure;
-
-  @override
-  void initState() {
-    super.initState();
-    Future.microtask(_runProbe);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final probe = _probe;
-    final kind = _kind;
+    final probe = state.probe;
+    final kind = state.kind;
     if (probe != null && kind != null) {
       final host = FirewallHost(
-        spi: widget.args.spi,
+        spi: args.spi,
         probe: probe,
-        accesses: _accessesFor(widget.args.spi, probe),
-        onSwitch: (kind) => setState(() => _kind = kind),
+        accesses: _accessesFor(args.spi, probe),
+        onSwitch: notifier.selectKind,
       );
       return switch (kind) {
         FirewallKind.ufw => UfwView(key: const ValueKey('ufw'), host: host),
@@ -68,26 +123,26 @@ final class _FirewallPageState extends ConsumerState<FirewallPage> {
     }
 
     final Widget body;
-    if (_unsupported) {
+    if (state.unsupported) {
       body = PullableIssueView(
         title: libL10n.unsupported,
         explain: l10n.firewallLinuxOnly,
         icon: Icons.not_interested,
-        onRetry: _runProbe,
+        onRetry: notifier.runProbe,
       );
-    } else if (_failure case final failure?) {
+    } else if (state.failure case final failure?) {
       body = PullableIssueView(
         title: libL10n.fail,
         detail: failure,
         icon: Icons.error_outline,
-        onRetry: _runProbe,
+        onRetry: notifier.runProbe,
       );
     } else if (probe != null) {
       body = PullableIssueView(
         title: libL10n.unsupported,
         explain: l10n.firewallNoneInstalled,
         icon: Icons.shield_outlined,
-        onRetry: _runProbe,
+        onRetry: notifier.runProbe,
       );
     } else {
       body = ListView(
@@ -97,35 +152,10 @@ final class _FirewallPageState extends ConsumerState<FirewallPage> {
     }
     return Scaffold(
       appBar: CustomAppBar(
-        title: TwoLineText(up: l10n.firewall, down: widget.args.spi.name),
+        title: TwoLineText(up: l10n.firewall, down: args.spi.name),
       ),
-      body: RefreshIndicator(onRefresh: _runProbe, child: body),
+      body: RefreshIndicator(onRefresh: notifier.runProbe, child: body),
     );
-  }
-
-  Future<void> _runProbe() async {
-    if (!mounted) return;
-    if (ref.read(_provider).status.system != SystemType.linux) {
-      setState(() => _unsupported = true);
-      return;
-    }
-    setState(() {
-      _unsupported = false;
-      _failure = null;
-      _probe = null;
-    });
-    try {
-      final exec = await ref.read(_provider.notifier).ensureExec();
-      final probe = await FirewallProbe.run(exec);
-      if (!mounted) return;
-      setState(() {
-        _probe = probe;
-        _kind = probe.preferred;
-      });
-    } catch (e, s) {
-      Loggers.app.warning('Probe firewall on ${widget.args.spi.id}', e, s);
-      if (mounted) setState(() => _failure = '$e');
-    }
   }
 }
 

@@ -12,6 +12,7 @@
 /// these run, so the branch itself is only reachable on a device.
 library;
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
@@ -78,10 +79,12 @@ void main() {
     // channel and answers null in a test; the tile under test does not need
     // either.
     await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: const IosSettingsPage(embedded: true),
+      ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const IosSettingsPage(embedded: true),
+        ),
       ),
     );
     await tester.pump();
