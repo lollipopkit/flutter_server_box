@@ -8135,4 +8135,10 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'No se encontraron coincidencias';
+
+  @override
+  String get remoteDesktopShortcuts => 'Atajos';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Ocultar barra';
 }

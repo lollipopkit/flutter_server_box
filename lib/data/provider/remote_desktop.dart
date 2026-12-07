@@ -4,6 +4,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/ssh/local_tunnel.dart';
@@ -305,6 +306,31 @@ class RemoteDesktopProfiles extends _$RemoteDesktopProfiles {
   void delete(RemoteDesktopProfile profile) {
     Stores.remoteDesktop.delete(profile);
     reload();
+  }
+}
+
+/// All saved remote desktop profiles across every server, sorted by name.
+final allRemoteDesktopProfilesProvider =
+    NotifierProvider<AllRemoteDesktopProfiles, List<RemoteDesktopProfile>>(
+      AllRemoteDesktopProfiles.new,
+    );
+
+class AllRemoteDesktopProfiles extends Notifier<List<RemoteDesktopProfile>> {
+  static List<RemoteDesktopProfile> _readSorted() {
+    final all = Stores.remoteDesktop.readAll();
+    all.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return all;
+  }
+
+  @override
+  List<RemoteDesktopProfile> build() {
+    final sub = Stores.remoteDesktop.watch().listen((_) {
+      if (!ref.mounted) return;
+      final next = _readSorted();
+      if (!listEquals(state, next)) state = next;
+    });
+    ref.onDispose(() => unawaited(sub.cancel()));
+    return _readSorted();
   }
 }
 

@@ -8096,4 +8096,10 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'Geen overeenkomsten gevonden';
+
+  @override
+  String get remoteDesktopShortcuts => 'Sneltoetsen';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Werkbalk verbergen';
 }

@@ -2267,5 +2267,7 @@
   "filePreviewJumpOffset": "Ir al desplazamiento",
   "filePreviewTruncated": "Mostrando los primeros {count} elementos",
   "filePreviewDownloading": "Descargando {name}",
-  "filePreviewNotFound": "No se encontraron coincidencias"
+  "filePreviewNotFound": "No se encontraron coincidencias",
+  "remoteDesktopShortcuts": "Atajos",
+  "remoteDesktopHideToolbar": "Ocultar barra"
 }

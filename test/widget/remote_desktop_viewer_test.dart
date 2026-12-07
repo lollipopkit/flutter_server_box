@@ -886,7 +886,7 @@ void main() {
       );
       expect(sessions.buttons, [1]);
 
-      await tester.tap(find.byIcon(Icons.mouse));
+      await tester.tap(find.byIcon(Icons.lock_open));
       await tester.pump();
       // Released while the desktop still takes input, and nothing after.
       expect(sessions.buttons, [1, 0]);

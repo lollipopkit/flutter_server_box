@@ -7731,4 +7731,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => '일치하는 항목 없음';
+
+  @override
+  String get remoteDesktopShortcuts => '단축키';
+
+  @override
+  String get remoteDesktopHideToolbar => '도구 모음 숨기기';
 }

@@ -7602,6 +7602,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => '未找到匹配项';
+
+  @override
+  String get remoteDesktopShortcuts => '快捷键';
+
+  @override
+  String get remoteDesktopHideToolbar => '收起工具栏';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -15206,4 +15212,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get filePreviewNotFound => '找不到符合項目';
+
+  @override
+  String get remoteDesktopShortcuts => '快捷鍵';
+
+  @override
+  String get remoteDesktopHideToolbar => '收起工具列';
 }

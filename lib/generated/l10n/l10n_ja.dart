@@ -7730,4 +7730,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => '一致する項目がありません';
+
+  @override
+  String get remoteDesktopShortcuts => 'ショートカット';
+
+  @override
+  String get remoteDesktopHideToolbar => 'ツールバーを隠す';
 }

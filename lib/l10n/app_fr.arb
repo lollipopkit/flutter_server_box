@@ -2267,5 +2267,7 @@
   "filePreviewJumpOffset": "Aller à l'offset",
   "filePreviewTruncated": "Affichage des {count} premiers éléments",
   "filePreviewDownloading": "Téléchargement de {name}",
-  "filePreviewNotFound": "Aucun résultat"
+  "filePreviewNotFound": "Aucun résultat",
+  "remoteDesktopShortcuts": "Raccourcis",
+  "remoteDesktopHideToolbar": "Masquer la barre"
 }

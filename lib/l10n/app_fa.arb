@@ -2278,5 +2278,7 @@
   "filePreviewJumpOffset": "پرش به آفست",
   "filePreviewTruncated": "نمایش {count} مورد اول",
   "filePreviewDownloading": "در حال بارگیری {name}",
-  "filePreviewNotFound": "موردی یافت نشد"
+  "filePreviewNotFound": "موردی یافت نشد",
+  "remoteDesktopShortcuts": "میانبرها",
+  "remoteDesktopHideToolbar": "پنهان کردن نوار ابزار"
 }

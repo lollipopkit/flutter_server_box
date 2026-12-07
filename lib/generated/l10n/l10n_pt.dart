@@ -8104,4 +8104,10 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'Nenhuma correspondência encontrada';
+
+  @override
+  String get remoteDesktopShortcuts => 'Atalhos';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Ocultar barra';
 }

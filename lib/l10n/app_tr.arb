@@ -2267,5 +2267,7 @@
   "filePreviewJumpOffset": "Konuma git",
   "filePreviewTruncated": "İlk {count} öğe gösteriliyor",
   "filePreviewDownloading": "{name} indiriliyor",
-  "filePreviewNotFound": "Eşleşme bulunamadı"
+  "filePreviewNotFound": "Eşleşme bulunamadı",
+  "remoteDesktopShortcuts": "Kısayollar",
+  "remoteDesktopHideToolbar": "Araç çubuğunu gizle"
 }

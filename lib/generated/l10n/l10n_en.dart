@@ -8024,4 +8024,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'No matches found';
+
+  @override
+  String get remoteDesktopShortcuts => 'Shortcuts';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Hide toolbar';
 }

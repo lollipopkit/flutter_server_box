@@ -8110,4 +8110,10 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'Nessuna corrispondenza trovata';
+
+  @override
+  String get remoteDesktopShortcuts => 'Scorciatoie';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Nascondi barra';
 }

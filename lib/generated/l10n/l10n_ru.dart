@@ -8084,4 +8084,10 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'Совпадений не найдено';
+
+  @override
+  String get remoteDesktopShortcuts => 'Горячие клавиши';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Скрыть панель';
 }

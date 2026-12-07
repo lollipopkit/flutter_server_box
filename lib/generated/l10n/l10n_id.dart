@@ -8028,4 +8028,10 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'Tidak ada kecocokan';
+
+  @override
+  String get remoteDesktopShortcuts => 'Pintasan';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Sembunyikan bilah';
 }

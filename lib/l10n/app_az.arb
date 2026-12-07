@@ -2267,5 +2267,7 @@
   "filePreviewJumpOffset": "Ofsetə keç",
   "filePreviewTruncated": "İlk {count} element göstərilir",
   "filePreviewDownloading": "{name} endirilir",
-  "filePreviewNotFound": "Uyğunluq tapılmadı"
+  "filePreviewNotFound": "Uyğunluq tapılmadı",
+  "remoteDesktopShortcuts": "Qısayollar",
+  "remoteDesktopHideToolbar": "Alət panelini gizlət"
 }

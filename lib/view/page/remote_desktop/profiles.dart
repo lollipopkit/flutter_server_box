@@ -11,14 +11,15 @@ import 'package:server_box/view/page/remote_desktop/profile_edit.dart';
 /// What the pane is on when it is on a profile being added.
 const _newProfile = #newRemoteDesktopProfile;
 
-final class _ProfilesEditingNotifier extends Notifier<Object?> {
-  _ProfilesEditingNotifier(this._serverId);
+typedef _ProfilesEditingKey = ({String serverId, Object? initial, int token});
 
-  // ignore: unused_field
-  final String _serverId;
+final class _ProfilesEditingNotifier extends Notifier<Object?> {
+  _ProfilesEditingNotifier(this._key);
+
+  final _ProfilesEditingKey _key;
 
   @override
-  Object? build() => null;
+  Object? build() => _key.initial;
 
   void edit(Object? target) => state = target;
 
@@ -30,7 +31,7 @@ final class _ProfilesEditingNotifier extends Notifier<Object?> {
 }
 
 final _profilesEditingProvider = NotifierProvider.autoDispose
-    .family<_ProfilesEditingNotifier, Object?, String>(
+    .family<_ProfilesEditingNotifier, Object?, _ProfilesEditingKey>(
       _ProfilesEditingNotifier.new,
     );
 
@@ -52,6 +53,9 @@ final class RemoteDesktopProfilesPage extends ConsumerWidget {
     required this.onBack,
     this.onSessionOpened,
     this.onTestSessionOpening,
+    this.initialEditingProfileId,
+    this.initialNewProfile = false,
+    this.editToken = 0,
   });
 
   final SpiRequiredArgs args;
@@ -63,13 +67,22 @@ final class RemoteDesktopProfilesPage extends ConsumerWidget {
   final VoidCallback onBack;
   final VoidCallback? onSessionOpened;
   final ValueChanged<String?>? onTestSessionOpening;
+  final String? initialEditingProfileId;
+  final bool initialNewProfile;
+  final int editToken;
+
+  _ProfilesEditingKey get _providerKey => (
+    serverId: args.spi.id,
+    initial: initialNewProfile ? _newProfile : initialEditingProfileId,
+    token: editToken,
+  );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profiles = ref.watch(remoteDesktopProfilesProvider(args.spi.id));
-    final editingKey = ref.watch(_profilesEditingProvider(args.spi.id));
+    final editingKey = ref.watch(_profilesEditingProvider(_providerKey));
     final editingNotifier = ref.read(
-      _profilesEditingProvider(args.spi.id).notifier,
+      _profilesEditingProvider(_providerKey).notifier,
     );
     final editing = switch (editingKey) {
       final String id => profiles.firstWhereOrNull((e) => e.id == id),
@@ -259,7 +272,7 @@ extension _Actions on RemoteDesktopProfilesPage {
 
   /// Opens [profile] — or a new one when null — in the editor, in this pane.
   void _edit(WidgetRef ref, RemoteDesktopProfile? profile) => ref
-      .read(_profilesEditingProvider(args.spi.id).notifier)
+      .read(_profilesEditingProvider(_providerKey).notifier)
       .edit(profile?.id ?? _newProfile);
 
   void _showRowMenu(

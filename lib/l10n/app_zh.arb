@@ -2267,5 +2267,7 @@
   "filePreviewJumpOffset": "跳转到偏移",
   "filePreviewTruncated": "仅显示前 {count} 项",
   "filePreviewDownloading": "正在下载 {name}",
-  "filePreviewNotFound": "未找到匹配项"
+  "filePreviewNotFound": "未找到匹配项",
+  "remoteDesktopShortcuts": "快捷键",
+  "remoteDesktopHideToolbar": "收起工具栏"
 }

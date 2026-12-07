@@ -2267,5 +2267,7 @@
   "filePreviewJumpOffset": "Перейти до зміщення",
   "filePreviewTruncated": "Показано перші {count} елементів",
   "filePreviewDownloading": "Завантаження {name}",
-  "filePreviewNotFound": "Збігів не знайдено"
+  "filePreviewNotFound": "Збігів не знайдено",
+  "remoteDesktopShortcuts": "Гарячі клавіші",
+  "remoteDesktopHideToolbar": "Сховати панель"
 }

@@ -2267,5 +2267,7 @@
   "filePreviewJumpOffset": "Spring naar offset",
   "filePreviewTruncated": "Eerste {count} items weergegeven",
   "filePreviewDownloading": "{name} downloaden",
-  "filePreviewNotFound": "Geen overeenkomsten gevonden"
+  "filePreviewNotFound": "Geen overeenkomsten gevonden",
+  "remoteDesktopShortcuts": "Sneltoetsen",
+  "remoteDesktopHideToolbar": "Werkbalk verbergen"
 }

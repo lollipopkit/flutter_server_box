@@ -8083,4 +8083,10 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'Збігів не знайдено';
+
+  @override
+  String get remoteDesktopShortcuts => 'Гарячі клавіші';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Сховати панель';
 }

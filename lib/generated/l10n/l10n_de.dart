@@ -8127,4 +8127,10 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'Keine Treffer gefunden';
+
+  @override
+  String get remoteDesktopShortcuts => 'Tastenkürzel';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Symbolleiste ausblenden';
 }

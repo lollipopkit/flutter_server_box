@@ -8150,4 +8150,10 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'Aucun résultat';
+
+  @override
+  String get remoteDesktopShortcuts => 'Raccourcis';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Masquer la barre';
 }

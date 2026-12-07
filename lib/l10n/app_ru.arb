@@ -2267,5 +2267,7 @@
   "filePreviewJumpOffset": "Перейти к смещению",
   "filePreviewTruncated": "Показаны первые {count} элементов",
   "filePreviewDownloading": "Загрузка {name}",
-  "filePreviewNotFound": "Совпадений не найдено"
+  "filePreviewNotFound": "Совпадений не найдено",
+  "remoteDesktopShortcuts": "Горячие клавиши",
+  "remoteDesktopHideToolbar": "Скрыть панель"
 }

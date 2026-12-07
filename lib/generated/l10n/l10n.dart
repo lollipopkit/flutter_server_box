@@ -13744,6 +13744,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No matches found'**
   String get filePreviewNotFound;
+
+  /// No description provided for @remoteDesktopShortcuts.
+  ///
+  /// In en, this message translates to:
+  /// **'Shortcuts'**
+  String get remoteDesktopShortcuts;
+
+  /// No description provided for @remoteDesktopHideToolbar.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide toolbar'**
+  String get remoteDesktopHideToolbar;
 }
 
 class _AppLocalizationsDelegate

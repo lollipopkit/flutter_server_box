@@ -9999,5 +9999,7 @@
   "filePreviewNotFound": "No matches found",
   "@filePreviewNotFound": {
     "description": "Toast message when search in the chunked large-file viewer finds no match."
-  }
+  },
+  "remoteDesktopShortcuts": "Shortcuts",
+  "remoteDesktopHideToolbar": "Hide toolbar"
 }

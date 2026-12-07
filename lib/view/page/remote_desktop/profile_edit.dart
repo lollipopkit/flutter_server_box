@@ -5,8 +5,10 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/remote_desktop.dart';
+import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/src/rust/api/desktop.dart' as ffi;
 import 'package:server_box/view/widget/group_title.dart';
@@ -211,6 +213,7 @@ extension _Widgets on _RemoteDesktopProfileEditPageState {
                 context.l10n.connection,
                 right: form.protocol.name.toUpperCase(),
               ),
+              _buildTunnelStrip(form.protocol),
               _buildProtocolPicker(form.protocol, notifier),
               Row(
                 children: [
@@ -232,10 +235,6 @@ extension _Widgets on _RemoteDesktopProfileEditPageState {
                     ),
                   ),
                 ],
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(3, 0, 3, 7),
-                child: Text(l10n.remoteDesktopTargetTip, style: UIs.text12Grey),
               ),
               GroupTitle(context.l10n.authShort),
               if (form.protocol == RemoteDesktopProtocol.rdp) ...[
@@ -286,6 +285,72 @@ extension _Widgets on _RemoteDesktopProfileEditPageState {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildTunnelStrip(RemoteDesktopProtocol protocol) {
+    final spi = ref.watch(
+      serversProvider.select((s) => s.servers[widget.args.serverId]),
+    );
+    final serverName = spi?.name ?? widget.args.serverId;
+    final transportPrefix = switch (spi?.transport) {
+      ServerTransport.monitorHttp => 'Monitor',
+      ServerTransport.local => 'Local',
+      ServerTransport.ssh || null => 'SSH',
+    };
+    final scheme = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: Listenable.merge([_host, _port]),
+      builder: (_, _) {
+        final host = _host.text.trim().isEmpty ? '127.0.0.1' : _host.text.trim();
+        final port = _port.text.trim().isEmpty
+            ? '${protocol.defaultPort}'
+            : _port.text.trim();
+        return CardX(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+            child: Row(
+              key: const ValueKey('rd:edit:tunnel'),
+              children: [
+                Icon(Icons.shield_outlined, size: 16, color: scheme.primary),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text(
+                    '$transportPrefix · $serverName',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Icon(
+                    Icons.arrow_forward,
+                    size: 14,
+                    color: scheme.primary,
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    '$host:$port',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 

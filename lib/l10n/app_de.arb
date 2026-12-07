@@ -2267,5 +2267,7 @@
   "filePreviewJumpOffset": "Zu Offset springen",
   "filePreviewTruncated": "Zeige erste {count} Einträge",
   "filePreviewDownloading": "Lade {name} herunter",
-  "filePreviewNotFound": "Keine Treffer gefunden"
+  "filePreviewNotFound": "Keine Treffer gefunden",
+  "remoteDesktopShortcuts": "Tastenkürzel",
+  "remoteDesktopHideToolbar": "Symbolleiste ausblenden"
 }

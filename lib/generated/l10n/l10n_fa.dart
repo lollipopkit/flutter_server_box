@@ -8080,4 +8080,10 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'موردی یافت نشد';
+
+  @override
+  String get remoteDesktopShortcuts => 'میانبرها';
+
+  @override
+  String get remoteDesktopHideToolbar => 'پنهان کردن نوار ابزار';
 }

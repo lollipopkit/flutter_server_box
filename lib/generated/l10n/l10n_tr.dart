@@ -8013,4 +8013,10 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'Eşleşme bulunamadı';
+
+  @override
+  String get remoteDesktopShortcuts => 'Kısayollar';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Araç çubuğunu gizle';
 }

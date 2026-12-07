@@ -17,6 +17,7 @@ import 'package:server_box/view/page/remote_desktop/frame_decoder.dart';
 import 'package:server_box/view/page/remote_desktop/geometry.dart';
 import 'package:server_box/view/page/remote_desktop/input.dart';
 import 'package:server_box/view/page/remote_desktop/viewer_canvas.dart';
+import 'package:server_box/view/page/remote_desktop/viewer_keybar.dart';
 import 'package:server_box/view/page/remote_desktop/viewer_toolbar.dart';
 
 export 'package:server_box/view/page/remote_desktop/viewer_toolbar.dart'
@@ -71,6 +72,8 @@ final class _ViewerUiState {
     this.customScale = 1,
     this.pan = Offset.zero,
     this.touchMode = RemoteDesktopTouchMode.trackpad,
+    this.keybarOpen = false,
+    this.hudHidden = false,
     this.cursorRevision = 0,
   });
 
@@ -78,6 +81,8 @@ final class _ViewerUiState {
   final double customScale;
   final Offset pan;
   final RemoteDesktopTouchMode touchMode;
+  final bool keybarOpen;
+  final bool hudHidden;
   final int cursorRevision;
 
   _ViewerUiState copyWith({
@@ -85,12 +90,16 @@ final class _ViewerUiState {
     double? customScale,
     Offset? pan,
     RemoteDesktopTouchMode? touchMode,
+    bool? keybarOpen,
+    bool? hudHidden,
     int? cursorRevision,
   }) => _ViewerUiState(
     scaleMode: scaleMode ?? this.scaleMode,
     customScale: customScale ?? this.customScale,
     pan: pan ?? this.pan,
     touchMode: touchMode ?? this.touchMode,
+    keybarOpen: keybarOpen ?? this.keybarOpen,
+    hudHidden: hudHidden ?? this.hudHidden,
     cursorRevision: cursorRevision ?? this.cursorRevision,
   );
 }
@@ -117,6 +126,12 @@ final class _ViewerUiNotifier extends Notifier<_ViewerUiState> {
         ? RemoteDesktopTouchMode.direct
         : RemoteDesktopTouchMode.trackpad,
   );
+
+  void toggleKeybar() => state = state.copyWith(keybarOpen: !state.keybarOpen);
+
+  void setHudHidden(bool hidden) => state = state.copyWith(hudHidden: hidden);
+
+  void reset() => state = const _ViewerUiState();
 
   void bumpCursor() =>
       state = state.copyWith(cursorRevision: state.cursorRevision + 1);
@@ -209,6 +224,9 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
     _endLongPress();
     _directPointer = null;
     _frame.reset();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(_viewerUiProvider(_uiKey).notifier).reset();
+    });
   }
 
   @override
@@ -306,87 +324,188 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
       );
     }
     final notifier = ref.read(remoteDesktopSessionsProvider.notifier);
+    final connected =
+        session.connectionState == ffi.RemoteDesktopConnectionState.connected;
+    final toolbar = RemoteDesktopViewerToolbar(
+      session: session,
+      fullScreen: widget.fullScreen,
+      showName: widget.showName,
+      switcher: widget.switcher,
+      scaleMode: uiState.scaleMode,
+      customScale: uiState.customScale,
+      touchMode: uiState.touchMode,
+      viewOnlyKey: _viewOnlyKey,
+      keyboardKey: _keyboardKey,
+      moreKey: _moreKey,
+      keybarOpen: uiState.keybarOpen,
+      onToggleKeybar: uiNotifier.toggleKeybar,
+      onCollapseHud: widget.fullScreen
+          ? () => uiNotifier.setHudHidden(true)
+          : null,
+      onToggleViewOnly: () => _setViewOnly(session, !session.viewOnly),
+      onShowKeyboard: _showKeyboard,
+      onSetScaleMode: uiNotifier.setScaleMode,
+      onSetCustomScale: uiNotifier.setCustomScale,
+      onToggleFullScreen: _toggleFullScreen,
+      onSendClipboard: () =>
+          sendRemoteDesktopClipboard(context, notifier, session),
+      onSendCtrlAltDelete: () =>
+          sendRemoteDesktopCtrlAltDelete(notifier, session),
+      onToggleTouchMode: uiNotifier.toggleTouchMode,
+      onReconnect: () => notifier.reconnect(session.id),
+      onCloseSession: () => _closeSession(session),
+    );
+    final canvas = Stack(
+      children: [
+        Positioned.fill(
+          child: RemoteDesktopViewerCanvas(
+            session: session,
+            frame: _frame,
+            scaleMode: uiState.scaleMode,
+            customScale: uiState.customScale,
+            pan: uiState.pan,
+            keyboardFocus: _keyboardFocus,
+            canvasKey: _canvasKey,
+            pointer: _pointer,
+            pointerOr: _pointerOr,
+            failureText: session.certificate == null
+                ? session.failure?.text
+                : null,
+            onPlacePointer: _placePointer,
+            onPointerDown: (e, t) => _pointerDown(e, t, session),
+            onPointerMove: (e, t) => _pointerMove(e, t, session),
+            onPointerUp: (e, t) => _pointerUp(e, t, session),
+            onPointerHover: (e, t) => _pointerHover(e, t, session),
+            onPointerCancel: (e) => _pointerCancel(e, session),
+            onPointerSignal: (e, t) => _pointerSignal(e, t, session),
+            onCustomScaleChanged: uiNotifier.setCustomScale,
+            onTwoFingerScroll: (transform, delta) {
+              final point = _pointerOr(transform);
+              if (point != null) {
+                sendRemoteDesktopWheel(notifier, session.id, point, delta);
+              }
+            },
+            onResize: (w, h, scale, physW, physH) => notifier.resize(
+              session.id,
+              w,
+              h,
+              scaleFactor: scale,
+              physicalWidthMm: physW,
+              physicalHeightMm: physH,
+            ),
+            onReconnect: () => unawaited(notifier.reconnect(session.id)),
+            cursorBuilder: (transform) => _drawsCursor
+                ? CustomPaint(
+                    key: RemoteDesktopViewer.cursorKey,
+                    painter: _CursorPainter(
+                      pointer: _pointer,
+                      transform: transform,
+                      cursor: session.cursor,
+                      image: _cursorImage,
+                    ),
+                  )
+                : null,
+          ),
+        ),
+        if (session.viewOnly)
+          Positioned(
+            left: 11,
+            bottom: 11,
+            child: IgnorePointer(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.primary.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.lock,
+                      size: 13,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      context.l10n.remoteDesktopViewOnly,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        if (widget.fullScreen && !uiState.hudHidden)
+          Positioned(
+            top: 9,
+            left: 13,
+            right: 13,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.outlineVariant.withValues(alpha: 0.55),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.34),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(13),
+                child: toolbar,
+              ),
+            ),
+          ),
+        if (widget.fullScreen && uiState.hudHidden)
+          Positioned(
+            top: 9,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: RemoteDesktopFullscreenHudPill(
+                key: const ValueKey('rd:hud:pill'),
+                name: session.profile.name,
+                connectionState: session.connectionState,
+                onExpand: () => uiNotifier.setHudHidden(false),
+              ),
+            ),
+          ),
+      ],
+    );
     // Material rather than a bare colour: the hidden IME field below needs
     // one, and a host page is not obliged to provide it.
     return Material(
       color: Colors.black,
       child: Column(
         children: [
-          if (!widget.fullScreen || !isMobile)
-            RemoteDesktopViewerToolbar(
-              session: session,
-              fullScreen: widget.fullScreen,
-              showName: widget.showName,
-              switcher: widget.switcher,
-              scaleMode: uiState.scaleMode,
-              customScale: uiState.customScale,
-              touchMode: uiState.touchMode,
-              viewOnlyKey: _viewOnlyKey,
-              keyboardKey: _keyboardKey,
-              moreKey: _moreKey,
-              onToggleViewOnly: () => _setViewOnly(session, !session.viewOnly),
-              onShowKeyboard: _showKeyboard,
-              onSetScaleMode: uiNotifier.setScaleMode,
-              onSetCustomScale: uiNotifier.setCustomScale,
-              onToggleFullScreen: _toggleFullScreen,
-              onSendClipboard: () =>
-                  sendRemoteDesktopClipboard(context, notifier, session),
+          if (!widget.fullScreen) toolbar,
+          Expanded(child: canvas),
+          if (uiState.keybarOpen && !session.viewOnly)
+            RemoteDesktopKeybar(
+              scopeKey: (_uiKey, session.id),
+              protocol: session.profile.protocol,
+              enabled: connected && !session.viewOnly,
+              onSendKey: (code, down, {extended = false}) =>
+                  notifier.sendKey(session.id, code, down, extended: extended),
               onSendCtrlAltDelete: () =>
                   sendRemoteDesktopCtrlAltDelete(notifier, session),
-              onToggleTouchMode: uiNotifier.toggleTouchMode,
-              onReconnect: () => notifier.reconnect(session.id),
-              onCloseSession: () => _closeSession(session),
             ),
-          Expanded(
-            child: RemoteDesktopViewerCanvas(
-              session: session,
-              frame: _frame,
-              scaleMode: uiState.scaleMode,
-              customScale: uiState.customScale,
-              pan: uiState.pan,
-              keyboardFocus: _keyboardFocus,
-              canvasKey: _canvasKey,
-              pointer: _pointer,
-              pointerOr: _pointerOr,
-              failureText: session.certificate == null
-                  ? session.failure?.text
-                  : null,
-              onPlacePointer: _placePointer,
-              onPointerDown: (e, t) => _pointerDown(e, t, session),
-              onPointerMove: (e, t) => _pointerMove(e, t, session),
-              onPointerUp: (e, t) => _pointerUp(e, t, session),
-              onPointerHover: (e, t) => _pointerHover(e, t, session),
-              onPointerCancel: (e) => _pointerCancel(e, session),
-              onPointerSignal: (e, t) => _pointerSignal(e, t, session),
-              onCustomScaleChanged: uiNotifier.setCustomScale,
-              onTwoFingerScroll: (transform, delta) {
-                final point = _pointerOr(transform);
-                if (point != null) {
-                  sendRemoteDesktopWheel(notifier, session.id, point, delta);
-                }
-              },
-              onResize: (w, h, scale, physW, physH) => notifier.resize(
-                session.id,
-                w,
-                h,
-                scaleFactor: scale,
-                physicalWidthMm: physW,
-                physicalHeightMm: physH,
-              ),
-              onReconnect: () => unawaited(notifier.reconnect(session.id)),
-              cursorBuilder: (transform) => _drawsCursor
-                  ? CustomPaint(
-                      key: RemoteDesktopViewer.cursorKey,
-                      painter: _CursorPainter(
-                        pointer: _pointer,
-                        transform: transform,
-                        cursor: session.cursor,
-                        image: _cursorImage,
-                      ),
-                    )
-                  : null,
-            ),
-          ),
           RemoteDesktopImeField(
             focusNode: _imeFocus,
             controller: _imeController,

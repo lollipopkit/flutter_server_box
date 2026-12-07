@@ -8020,4 +8020,10 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'Uyğunluq tapılmadı';
+
+  @override
+  String get remoteDesktopShortcuts => 'Qısayollar';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Alət panelini gizlət';
 }

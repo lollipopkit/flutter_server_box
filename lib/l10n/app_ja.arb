@@ -2267,5 +2267,7 @@
   "filePreviewJumpOffset": "オフセットへ移動",
   "filePreviewTruncated": "最初の {count} 件を表示",
   "filePreviewDownloading": "{name} をダウンロード中",
-  "filePreviewNotFound": "一致する項目がありません"
+  "filePreviewNotFound": "一致する項目がありません",
+  "remoteDesktopShortcuts": "ショートカット",
+  "remoteDesktopHideToolbar": "ツールバーを隠す"
 }

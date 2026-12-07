@@ -2267,5 +2267,7 @@
   "filePreviewJumpOffset": "Ir para deslocamento",
   "filePreviewTruncated": "Exibindo os primeiros {count} itens",
   "filePreviewDownloading": "Baixando {name}",
-  "filePreviewNotFound": "Nenhuma correspondência encontrada"
+  "filePreviewNotFound": "Nenhuma correspondência encontrada",
+  "remoteDesktopShortcuts": "Atalhos",
+  "remoteDesktopHideToolbar": "Ocultar barra"
 }
