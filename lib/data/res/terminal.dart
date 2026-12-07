@@ -10,60 +10,8 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:xterm_plus/ui.dart';
 
 abstract final class TerminalThemes {
-  static const dark = TerminalTheme(
-    cursor: Color.fromARGB(137, 174, 175, 173),
-    selectionCursor: Color(0xff8b2252),
-    selection: Color.fromARGB(147, 174, 175, 173),
-    foreground: Color(0XFFCCCCCC),
-    background: Colors.black,
-    searchHitBackground: Color(0XFFFFFF2B),
-    searchHitBackgroundCurrent: Color(0XFF31FF26),
-    searchHitForeground: Color(0XFF000000),
-    red: Color.fromARGB(255, 194, 54, 33),
-    green: Color.fromARGB(255, 37, 188, 36),
-    yellow: Color.fromARGB(255, 173, 173, 39),
-    blue: Color.fromARGB(255, 73, 46, 225),
-    magenta: Color.fromARGB(255, 211, 56, 211),
-    cyan: Color.fromARGB(255, 51, 187, 200),
-    white: Color.fromARGB(255, 203, 204, 205),
-    brightBlack: Color.fromARGB(255, 129, 131, 131),
-    brightRed: Color.fromARGB(255, 252, 57, 31),
-    brightGreen: Color.fromARGB(255, 49, 231, 34),
-    brightYellow: Color.fromARGB(255, 234, 236, 35),
-    brightBlue: Color.fromARGB(255, 88, 51, 255),
-    brightMagenta: Color.fromARGB(255, 249, 53, 248),
-    brightCyan: Color.fromARGB(255, 20, 240, 240),
-    brightWhite: Color.fromARGB(255, 233, 235, 235),
-    black: Color(0xFF4A4D50),
-  );
-  static const light = TerminalTheme(
-    cursor: Color.fromARGB(153, 174, 175, 173),
-    selectionCursor: Color(0xff8b2252),
-    selection: Color.fromARGB(102, 174, 175, 173),
-    foreground: Color(0XFF000000),
-    background: Color(0XFFFFFFFF),
-    searchHitBackground: Color(0XFFFFFF2B),
-    searchHitBackgroundCurrent: Color(0XFF31FF26),
-    searchHitForeground: Color(0XFF000000),
-    // Independent of the dark 16-color set: those values are washed out on a
-    // light background, which is what made full-screen TUI menus hard to read.
-    red: Color(0xFFB42318),
-    green: Color(0xFF1A7F37),
-    yellow: Color(0xFF8A6D00),
-    blue: Color(0xFF1E40AF),
-    magenta: Color(0xFFA21CAF),
-    cyan: Color(0xFF0E7490),
-    white: Color(0xFF4B5563),
-    brightBlack: Color(0xFF4B4B4B),
-    brightRed: Color(0xFF9B1C1C),
-    brightGreen: Color(0xFF166534),
-    brightYellow: Color(0xFF7A5C00),
-    brightBlue: Color(0xFF1E3A8A),
-    brightMagenta: Color(0xFF9D174D),
-    brightCyan: Color(0xFF155E75),
-    brightWhite: Color(0xFF334155),
-    black: Color(0xFF1A1A1A),
-  );
+  static const dark = TerminalPaletteDefaults.defaultDark;
+  static const light = TerminalPaletteDefaults.defaultLight;
 }
 
 extension TerminalThemeX on TerminalTheme {

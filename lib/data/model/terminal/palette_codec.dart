@@ -3,9 +3,8 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/terminal/palette.dart';
-import 'package:server_box/data/res/terminal.dart';
 import 'package:xml/xml.dart';
-import 'package:xterm_plus/ui.dart' hide TerminalThemes;
+import 'package:xterm_plus/ui.dart';
 
 /// How a palette file was read, and whether a missing half had to be filled in.
 final class TerminalPaletteParseResult {
@@ -314,8 +313,8 @@ abstract final class TerminalPaletteCodec {
         palette: TerminalPalette(
           id: uniqueId(name, const {}),
           name: name,
-          dark: isDark ? theme : TerminalThemes.dark,
-          light: isDark ? TerminalThemes.light : theme,
+          dark: isDark ? theme : TerminalPaletteDefaults.defaultDark,
+          light: isDark ? TerminalPaletteDefaults.defaultLight : theme,
         ),
         filledOppositeHalf: true,
         filledHalfIsDark: isDark,
@@ -619,8 +618,8 @@ abstract final class TerminalPaletteCodec {
       palette: TerminalPalette(
         id: uniqueId(name, const {}),
         name: name,
-        dark: isDark ? theme : TerminalThemes.dark,
-        light: isDark ? TerminalThemes.light : theme,
+        dark: isDark ? theme : TerminalPaletteDefaults.defaultDark,
+        light: isDark ? TerminalPaletteDefaults.defaultLight : theme,
       ),
       filledOppositeHalf: true,
       filledHalfIsDark: isDark,
