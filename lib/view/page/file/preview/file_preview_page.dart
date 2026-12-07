@@ -189,13 +189,34 @@ class _FilePreviewPageState extends State<FilePreviewPage> {
 
   void _openHex(BuildContext context) => _openChunked(context, initialHex: true);
 
-  void _openChunked(BuildContext context, {required bool initialHex}) {
+  Future<void> _openChunked(
+    BuildContext context, {
+    required bool initialHex,
+  }) async {
     final args = widget.args;
-    LargeFileViewerPage.route.go(
+    final FileStat stat;
+    try {
+      stat = await File(args.nativePath).stat();
+    } catch (e) {
+      if (context.mounted) Toast.error('${libL10n.fail}: ${args.title}', body: '$e');
+      return;
+    }
+    if (!context.mounted) return;
+    if (stat.type == FileSystemEntityType.notFound) {
+      Toast.error('${libL10n.fail}: ${args.title}');
+      return;
+    }
+    if (mounted && stat.size != _fileSize) {
+      setState(() {
+        _fileSize = stat.size;
+        _modified = stat.modified;
+      });
+    }
+    await LargeFileViewerPage.route.go(
       context,
       LargeFileViewerArgs(
         title: args.title,
-        source: LocalChunkedFileSource(args.nativePath, _fileSize),
+        source: LocalChunkedFileSource(args.nativePath, stat.size),
         nativePath: args.nativePath,
         mimeType: args.mimeType,
         initialHex: initialHex,

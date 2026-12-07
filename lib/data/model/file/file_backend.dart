@@ -447,6 +447,7 @@ class FileBackendTraits {
     this.symlinks = false,
     this.sudoFallback = false,
     this.statFollowsLinks = false,
+    this.randomAccess = true,
   });
 
   /// [FileBackend.stat] resolves links whatever `followLinks` says, so a link
@@ -463,6 +464,10 @@ class FileBackendTraits {
   /// A refused operation can be retried through a shell with sudo. Only a
   /// backend that has a shell behind it can offer this; see `sftp_sudo.dart`.
   final bool sudoFallback;
+
+  /// Whether [FileBackend.read] with a non-zero `offset` seeks efficiently
+  /// rather than retransmitting and discarding the prefix (e.g. `false` for SCP).
+  final bool randomAccess;
 }
 
 /// Somewhere files live.

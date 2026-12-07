@@ -275,25 +275,65 @@ String mimeTypeForPreview(String name, [Uint8List? head]) {
 }
 
 /// Whether [sample] looks like valid UTF-8 text (no NUL bytes, and valid UTF-8).
-/// When [truncated] is true, tolerates up to 3 trailing bytes of a multi-byte
-/// UTF-8 character split by the prefix read boundary.
+/// When [truncated] is true, tolerates only a valid incomplete trailing
+/// multi-byte UTF-8 sequence split by the prefix read boundary (rejecting
+/// invalid trailing bytes such as `0xFF` or stray continuation bytes).
 bool isLikelyUtf8Text(Uint8List sample, {bool truncated = false}) {
   if (sample.isEmpty) return true;
   for (var i = 0; i < sample.length; i++) {
     if (sample[i] == 0) return false;
   }
-  final maxTrim = truncated ? 3 : 0;
+  try {
+    utf8.decode(sample, allowMalformed: false);
+    return true;
+  } on FormatException {
+    if (!truncated) return false;
+  }
   final end = sample.length;
-  for (var trim = 0; trim <= maxTrim && end - trim > 0; trim++) {
-    final slice = trim == 0
-        ? sample
-        : Uint8List.sublistView(sample, 0, end - trim);
+  for (var trim = 1; trim <= 3 && end - trim >= 0; trim++) {
+    final cut = end - trim;
+    if (!_isValidIncompleteUtf8Suffix(sample, cut)) continue;
+    if (cut == 0) return true;
     try {
-      utf8.decode(slice, allowMalformed: false);
+      utf8.decode(Uint8List.sublistView(sample, 0, cut), allowMalformed: false);
       return true;
     } on FormatException {
-      if (trim == maxTrim) return false;
+      return false;
     }
+  }
+  return false;
+}
+
+/// Whether `bytes[start..]` is a valid non-empty prefix of an incomplete
+/// multi-byte UTF-8 sequence per RFC 3629 (could be completed into a legal
+/// scalar value by appending 1..3 continuation bytes).
+bool _isValidIncompleteUtf8Suffix(Uint8List bytes, int start) {
+  final len = bytes.length - start;
+  if (len <= 0 || len > 3) return false;
+  final b0 = bytes[start];
+  if (b0 >= 0xC2 && b0 <= 0xDF) {
+    return len == 1;
+  }
+  if (b0 >= 0xE0 && b0 <= 0xEF) {
+    if (len == 1) return true;
+    if (len != 2) return false;
+    final b1 = bytes[start + 1];
+    if (b0 == 0xE0) return b1 >= 0xA0 && b1 <= 0xBF;
+    if (b0 == 0xED) return b1 >= 0x80 && b1 <= 0x9F;
+    return b1 >= 0x80 && b1 <= 0xBF;
+  }
+  if (b0 >= 0xF0 && b0 <= 0xF4) {
+    if (len == 1) return true;
+    final b1 = bytes[start + 1];
+    final b1Ok = switch (b0) {
+      0xF0 => b1 >= 0x90 && b1 <= 0xBF,
+      0xF4 => b1 >= 0x80 && b1 <= 0x8F,
+      _ => b1 >= 0x80 && b1 <= 0xBF,
+    };
+    if (!b1Ok) return false;
+    if (len == 2) return true;
+    final b2 = bytes[start + 2];
+    return b2 >= 0x80 && b2 <= 0xBF;
   }
   return false;
 }

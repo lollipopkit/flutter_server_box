@@ -2,6 +2,14 @@ import 'dart:convert';
 
 import 'package:server_box/data/file/file_preview.dart';
 import 'package:xml/xml.dart';
+// `package:yaml`'s public `loadYaml` eagerly hashes collection-valued mapping
+// keys with unmemoized `deepHashCode` before any node budget applies. Inspect
+// the libyaml event stream from `Parser` first to reject collection keys and
+// cap event count linearly.
+// ignore: implementation_imports
+import 'package:yaml/src/event.dart' as yaml_event;
+// ignore: implementation_imports
+import 'package:yaml/src/parser.dart' as yaml_parser;
 import 'package:yaml/yaml.dart';
 
 /// Maximum rows parsed into a table preview for CSV/TSV files.
@@ -188,7 +196,16 @@ StructuredParseResult _parseJsonl(String text) {
   );
 }
 
+const _kMaxYamlParserEvents = 100000;
+
 StructuredParseResult _parseYaml(String text) {
+  // Inspect the libyaml event stream linearly before `loadYaml` constructs
+  // `YamlMap`s so collection-valued (or collection-alias) mapping keys cannot
+  // trigger exponential `deepHashCode` expansion before `_NodeBudget` applies.
+  final rejection = _validateYamlForPreview(text);
+  if (rejection != null) {
+    return StructuredParseResult(format: StructuredFormat.yaml, error: rejection);
+  }
   // Traverse `YamlMap` / `YamlList` directly under `_NodeBudget` and cycle
   // detection instead of deep-copying first, preventing YAML alias bombs
   // (Billion Laughs) and cyclic anchors from causing OOM or StackOverflow.
@@ -201,6 +218,80 @@ StructuredParseResult _parseYaml(String text) {
     prettyText: _capPretty(text, budget),
     truncated: budget.truncated,
   );
+}
+
+final class _YamlFrame {
+  _YamlFrame({required this.isMapping});
+
+  final bool isMapping;
+  var expectingKey = true;
+}
+
+/// Validates [text] using `package:yaml`'s libyaml [yaml_parser.Parser] event
+/// stream in bounded linear time, returning an error message if the document
+/// exceeds [_kMaxYamlParserEvents] or uses a collection-valued mapping key.
+String? _validateYamlForPreview(String text) {
+  final parser = yaml_parser.Parser(text);
+  final stack = <_YamlFrame>[];
+  final collectionAnchors = <String>{};
+  var eventCount = 0;
+
+  void finishValueInParent() {
+    if (stack.isNotEmpty && stack.last.isMapping) {
+      stack.last.expectingKey = !stack.last.expectingKey;
+    }
+  }
+
+  while (!parser.isDone) {
+    if (++eventCount > _kMaxYamlParserEvents) {
+      return 'YAML document exceeds structured preview complexity limit.';
+    }
+    final event = parser.parse();
+    switch (event.type) {
+      case yaml_event.EventType.streamStart:
+      case yaml_event.EventType.documentStart:
+      case yaml_event.EventType.documentEnd:
+        break;
+      case yaml_event.EventType.streamEnd:
+        return null;
+      case yaml_event.EventType.mappingStart:
+        if (stack.isNotEmpty &&
+            stack.last.isMapping &&
+            stack.last.expectingKey) {
+          return 'Collection-valued YAML mapping keys are not supported in structured preview.';
+        }
+        final anchor = (event as yaml_event.MappingStartEvent).anchor;
+        if (anchor != null) collectionAnchors.add(anchor);
+        stack.add(_YamlFrame(isMapping: true));
+      case yaml_event.EventType.sequenceStart:
+        if (stack.isNotEmpty &&
+            stack.last.isMapping &&
+            stack.last.expectingKey) {
+          return 'Collection-valued YAML mapping keys are not supported in structured preview.';
+        }
+        final anchor = (event as yaml_event.SequenceStartEvent).anchor;
+        if (anchor != null) collectionAnchors.add(anchor);
+        stack.add(_YamlFrame(isMapping: false));
+      case yaml_event.EventType.mappingEnd:
+      case yaml_event.EventType.sequenceEnd:
+        if (stack.isNotEmpty) stack.removeLast();
+        finishValueInParent();
+      case yaml_event.EventType.scalar:
+        final anchor = (event as yaml_event.ScalarEvent).anchor;
+        if (anchor != null) collectionAnchors.remove(anchor);
+        finishValueInParent();
+      case yaml_event.EventType.alias:
+        final name = (event as yaml_event.AliasEvent).name;
+        if (stack.isNotEmpty &&
+            stack.last.isMapping &&
+            stack.last.expectingKey &&
+            collectionAnchors.contains(name)) {
+          return 'Collection-valued YAML alias mapping keys are not supported in structured preview.';
+        }
+        finishValueInParent();
+    }
+  }
+  return null;
 }
 
 StructuredParseResult _parseXml(String text) {
@@ -365,17 +456,30 @@ String? _formatBoundedXml(XmlElement root, _NodeBudget budget) {
   }
 }
 
+bool _resolveXmlPreserveSpace(XmlElement element, bool inherited) {
+  for (final attr in element.attributes) {
+    if (attr.name.qualified == 'xml:space') {
+      if (attr.value == 'preserve') return true;
+      if (attr.value == 'default') return false;
+    }
+  }
+  return inherited;
+}
+
 void _writeBoundedXml(
   XmlElement element,
   _BoundedWriter out,
   _NodeBudget budget, {
   required int depth,
+  bool preserveSpace = false,
+  bool inline = false,
 }) {
   if (out.isFull) {
     budget.truncated = true;
     return;
   }
-  final indent = '  ' * depth;
+  final nextPreserve = _resolveXmlPreserveSpace(element, preserveSpace);
+  final indent = inline ? '' : '  ' * depth;
   final childIndent = '  ' * (depth + 1);
   final name = element.name.qualified;
   out.write('$indent<$name');
@@ -389,46 +493,62 @@ void _writeBoundedXml(
 
   final hasChildElement = element.children.any((n) => n is XmlElement);
   if (!hasChildElement) {
-    final text = element.innerText.trim();
+    final text = nextPreserve ? element.innerText : element.innerText.trim();
     if (text.isEmpty) {
-      out.writeln('/>');
+      inline ? out.write('/>') : out.writeln('/>');
     } else {
       out.write('>');
       out.write(_escapeXmlText(text));
-      out.writeln('</$name>');
+      inline ? out.write('</$name>') : out.writeln('</$name>');
     }
     return;
   }
   if (depth >= kStructuredMaxDepth) {
     budget.truncated = true;
-    out.writeln('>...</$name>');
+    inline ? out.write('>...</$name>') : out.writeln('>...</$name>');
     return;
   }
-  out.writeln('>');
+  final childInline = inline || nextPreserve;
+  childInline ? out.write('>') : out.writeln('>');
   for (final node in element.children) {
     if (out.isFull) {
       budget.truncated = true;
       return;
     }
     if (node is XmlElement) {
-      _writeBoundedXml(node, out, budget, depth: depth + 1);
+      _writeBoundedXml(
+        node,
+        out,
+        budget,
+        depth: depth + 1,
+        preserveSpace: nextPreserve,
+        inline: childInline,
+      );
     } else if (node is XmlCDATA) {
       if (node.value.isNotEmpty) {
-        out.write(childIndent);
+        if (!childInline) out.write(childIndent);
         out.write('<![CDATA[');
         out.write(node.value.replaceAll(']]>', ']]]]><![CDATA[>'));
-        out.writeln(']]>');
+        childInline ? out.write(']]>') : out.writeln(']]>');
       }
     } else if (node is XmlText) {
-      final trimmed = node.value.trim();
-      if (trimmed.isNotEmpty) {
-        out.write(childIndent);
-        out.writeln(_escapeXmlText(trimmed));
+      final textVal = nextPreserve ? node.value : node.value.trim();
+      if (textVal.isNotEmpty) {
+        if (childInline) {
+          out.write(_escapeXmlText(textVal));
+        } else {
+          out.write(childIndent);
+          out.writeln(_escapeXmlText(textVal));
+        }
       }
     }
   }
   if (!out.isFull) {
-    out.writeln('$indent</$name>');
+    if (childInline) {
+      inline ? out.write('</$name>') : out.writeln('</$name>');
+    } else {
+      out.writeln('$indent</$name>');
+    }
   }
 }
 
@@ -499,23 +619,37 @@ int _findHtmlTagEnd(String html, int lt) {
   return -1;
 }
 
-/// Linear-time O(N) `<title>...</title>` extractor without backtracking regexes.
+int _asciiLowerUnit(int c) => (c >= 0x41 && c <= 0x5A) ? c + 32 : c;
+
+bool _asciiMatchesAt(String s, int start, String lowerNeedle) {
+  if (start < 0 || start + lowerNeedle.length > s.length) return false;
+  for (var k = 0; k < lowerNeedle.length; k++) {
+    if (_asciiLowerUnit(s.codeUnitAt(start + k)) != lowerNeedle.codeUnitAt(k)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Linear-time O(N) `<title>...</title>` extractor using ASCII-safe tag
+/// boundary checks (immune to `<titlebar>`, whitespace before `>`, and Unicode
+/// `toLowerCase()` index drift).
 String? _extractHtmlTitleLinear(String html) {
-  final lower = html.toLowerCase();
-  final open = lower.indexOf('<title');
+  final open = _findOpeningTagStart(html, 'title', 0);
   if (open < 0) return null;
   final openEnd = _findHtmlTagEnd(html, open);
   if (openEnd < 0) return null;
-  final close = lower.indexOf('</title>', openEnd + 1);
+  final close = _findClosingTagStart(html, 'title', openEnd + 1);
   if (close < 0) return null;
   final raw = html.substring(openEnd + 1, close).trim();
   return raw.isEmpty ? null : _decodeHtmlEntities(raw);
 }
 
 /// Linear-time O(N) HTML-to-readable-text stripper immune to ReDoS on
-/// adversarial or unclosed tags.
+/// adversarial or unclosed tags, Unicode `toLowerCase()` length drift, and
+/// omitted `</head>` end tags.
 String _stripHtmlLinear(String html) {
-  const skipTags = {'head', 'script', 'style', 'noscript'};
+  const rawSkipTags = {'script', 'style', 'noscript', 'title'};
   const blockTags = {
     'br',
     'p',
@@ -534,22 +668,22 @@ String _stripHtmlLinear(String html) {
     'footer',
   };
 
-  final lower = html.toLowerCase();
   final out = StringBuffer();
   var i = 0;
+  var inHead = false;
   final len = html.length;
 
   while (i < len) {
     final lt = html.indexOf('<', i);
     if (lt < 0) {
-      out.write(html.substring(i));
+      if (!inHead) out.write(html.substring(i));
       break;
     }
-    if (lt > i) {
+    if (lt > i && !inHead) {
       out.write(html.substring(i, lt));
     }
-    // Skip HTML comments directly so apostrophes inside comments (e.g.
-    // `<!-- Don't edit -->`) never enter quoted-attribute mode.
+    // Skip HTML comments directly so apostrophes or `<body>` inside comments
+    // never enter quoted-attribute mode or exit `<head>`.
     if (lt + 3 < len &&
         html.codeUnitAt(lt + 1) == 0x21 /* ! */ &&
         html.codeUnitAt(lt + 2) == 0x2D /* - */ &&
@@ -570,7 +704,7 @@ String _stripHtmlLinear(String html) {
           next == 0x21 /* ! */ ||
           next == 0x3F /* ? */;
       if (!isTagStart) {
-        out.write('<');
+        if (!inHead) out.write('<');
         i = lt + 1;
         continue;
       }
@@ -581,32 +715,48 @@ String _stripHtmlLinear(String html) {
       break;
     }
 
-    // Extract tag name right after `<` (ignoring leading `/`).
+    // Extract lowercase ASCII tag name right after `<` (ignoring leading `/`).
     var nameStart = lt + 1;
     final isClosing = nameStart < gt && html.codeUnitAt(nameStart) == 0x2F;
     if (isClosing) nameStart++;
     var nameEnd = nameStart;
+    final tagBuf = StringBuffer();
     while (nameEnd < gt) {
-      final c = lower.codeUnitAt(nameEnd);
+      final c = _asciiLowerUnit(html.codeUnitAt(nameEnd));
       final isIdent =
           (c >= 0x61 && c <= 0x7A) || (c >= 0x30 && c <= 0x39) || c == 0x2D;
       if (!isIdent) break;
+      tagBuf.writeCharCode(c);
       nameEnd++;
     }
-    final tag = lower.substring(nameStart, nameEnd);
+    final tag = tagBuf.toString();
 
-    if (!isClosing && skipTags.contains(tag)) {
-      final closeToken = '</$tag>';
-      final closeIdx = lower.indexOf(closeToken, gt + 1);
-      if (closeIdx < 0) {
-        // Unclosed <script>/<head>/<style>: skip remainder linearly.
-        break;
-      }
-      i = closeIdx + closeToken.length;
+    // `<head>` is a container element whose end tag is optional in HTML5:
+    // suppress text while inside `<head>` until `</head>` or a real `<body>`
+    // start tag, while still parsing comments, attributes, and `<script>` /
+    // `<style>` / `<title>` inside `<head>` properly.
+    if (tag == 'head') {
+      inHead = !isClosing;
+      i = gt + 1;
+      continue;
+    }
+    if (!isClosing && tag == 'body') {
+      inHead = false;
+      i = gt + 1;
       continue;
     }
 
-    if (blockTags.contains(tag)) {
+    if (!isClosing && rawSkipTags.contains(tag)) {
+      final closeEnd = _findClosingTagEnd(html, tag, gt + 1);
+      if (closeEnd < 0) {
+        // Unclosed <script>/<style>/<noscript>/<title>: skip remainder linearly.
+        break;
+      }
+      i = closeEnd;
+      continue;
+    }
+
+    if (!inHead && blockTags.contains(tag)) {
       out.write('\n');
     }
     i = gt + 1;
@@ -618,6 +768,64 @@ String _stripHtmlLinear(String html) {
       .map((line) => line.trim())
       .where((line) => line.isNotEmpty)
       .join('\n\n');
+}
+
+bool _isHtmlTagBoundary(int codeUnit) =>
+    codeUnit == 0x3E /* > */ ||
+    codeUnit == 0x2F /* / */ ||
+    codeUnit == 0x20 /* space */ ||
+    codeUnit == 0x09 /* \t */ ||
+    codeUnit == 0x0A /* \n */ ||
+    codeUnit == 0x0C /* \f */ ||
+    codeUnit == 0x0D /* \r */;
+
+/// Finds the start index of a matching closing tag `</tag...>` (allowing
+/// whitespace before `>`) using ASCII-only case folding on [html] directly.
+int _findClosingTagStart(String html, String lowerTag, int start) {
+  final needle = '</$lowerTag';
+  var pos = start;
+  while (pos < html.length) {
+    final lt = html.indexOf('<', pos);
+    if (lt < 0) return -1;
+    if (_asciiMatchesAt(html, lt, needle)) {
+      final afterName = lt + needle.length;
+      if (afterName < html.length &&
+          _isHtmlTagBoundary(html.codeUnitAt(afterName))) {
+        final gt = html.indexOf('>', afterName);
+        if (gt >= 0) return lt;
+        return -1;
+      }
+    }
+    pos = lt + 1;
+  }
+  return -1;
+}
+
+/// Finds the index right after the matching closing tag `</tag...>`, or `-1`.
+int _findClosingTagEnd(String html, String lowerTag, int start) {
+  final lt = _findClosingTagStart(html, lowerTag, start);
+  if (lt < 0) return -1;
+  final gt = html.indexOf('>', lt + lowerTag.length + 2);
+  return gt < 0 ? -1 : gt + 1;
+}
+
+/// Finds the start index of `<tag` followed by a valid HTML tag boundary, or `-1`.
+int _findOpeningTagStart(String html, String lowerTag, int start) {
+  final needle = '<$lowerTag';
+  var pos = start;
+  while (pos < html.length) {
+    final lt = html.indexOf('<', pos);
+    if (lt < 0) return -1;
+    if (_asciiMatchesAt(html, lt, needle)) {
+      final afterName = lt + needle.length;
+      if (afterName < html.length &&
+          _isHtmlTagBoundary(html.codeUnitAt(afterName))) {
+        return lt;
+      }
+    }
+    pos = lt + 1;
+  }
+  return -1;
 }
 
 String _decodeHtmlEntities(String input) => input
@@ -744,6 +952,12 @@ final class _NodeBudget {
   }
 }
 
+String _formatKeyLabel(Object? key) {
+  if (key is Map) return '{${key.length}}';
+  if (key is List) return '[${key.length}]';
+  return '$key';
+}
+
 List<StructuredNode> _buildDynamicRoots(Object? value, _NodeBudget budget) {
   final ancestors = Set<Object>.identity();
   if (value is Map) {
@@ -751,7 +965,15 @@ List<StructuredNode> _buildDynamicRoots(Object? value, _NodeBudget budget) {
     final nodes = <StructuredNode>[];
     for (final entry in value.entries) {
       if (!budget.take()) break;
-      nodes.add(_buildDynamicNode('${entry.key}', entry.value, budget, ancestors, 1));
+      nodes.add(
+        _buildDynamicNode(
+          _formatKeyLabel(entry.key),
+          entry.value,
+          budget,
+          ancestors,
+          1,
+        ),
+      );
     }
     ancestors.remove(value);
     return nodes;
@@ -790,7 +1012,13 @@ StructuredNode _buildDynamicNode(
     for (final entry in value.entries) {
       if (!budget.take()) break;
       children.add(
-        _buildDynamicNode('${entry.key}', entry.value, budget, ancestors, depth + 1),
+        _buildDynamicNode(
+          _formatKeyLabel(entry.key),
+          entry.value,
+          budget,
+          ancestors,
+          depth + 1,
+        ),
       );
     }
     ancestors.remove(value);
@@ -838,8 +1066,9 @@ StructuredNode _buildDynamicNode(
 StructuredNode _buildXmlNode(
   XmlElement element,
   _NodeBudget budget,
-  int depth,
-) {
+  int depth, {
+  bool preserveSpace = false,
+}) {
   budget.take();
   if (depth >= kStructuredMaxDepth) {
     return StructuredNode(
@@ -848,6 +1077,7 @@ StructuredNode _buildXmlNode(
       typeTag: 'depth',
     );
   }
+  final nextPreserve = _resolveXmlPreserveSpace(element, preserveSpace);
   final children = <StructuredNode>[];
   for (final attr in element.attributes) {
     if (!budget.take()) break;
@@ -870,7 +1100,14 @@ StructuredNode _buildXmlNode(
           break;
         }
         contentChildrenCount++;
-        children.add(_buildXmlNode(node, budget, depth + 1));
+        children.add(
+          _buildXmlNode(
+            node,
+            budget,
+            depth + 1,
+            preserveSpace: nextPreserve,
+          ),
+        );
       } else if (node is XmlCDATA) {
         if (node.value.isNotEmpty) {
           if (!budget.take()) break;
@@ -884,14 +1121,14 @@ StructuredNode _buildXmlNode(
           );
         }
       } else if (node is XmlText) {
-        final trimmed = node.value.trim();
-        if (trimmed.isNotEmpty) {
+        final textVal = nextPreserve ? node.value : node.value.trim();
+        if (textVal.isNotEmpty) {
           if (!budget.take()) break;
           contentChildrenCount++;
           children.add(
             StructuredNode(
               label: '#text',
-              value: trimmed,
+              value: textVal,
               typeTag: 'text',
             ),
           );
@@ -899,7 +1136,9 @@ StructuredNode _buildXmlNode(
       }
     }
   }
-  final text = !emitTextChildren ? element.innerText.trim() : null;
+  final text = !emitTextChildren
+      ? (nextPreserve ? element.innerText : element.innerText.trim())
+      : null;
   return StructuredNode(
     label: '<${element.name.qualified}>',
     value: text != null && text.isNotEmpty ? text : null,

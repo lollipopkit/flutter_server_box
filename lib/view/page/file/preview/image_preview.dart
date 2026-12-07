@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:extended_image/extended_image.dart';
 import 'package:fl_lib/fl_lib.dart';
@@ -15,11 +16,19 @@ class ImagePreviewView extends StatefulWidget {
   final String nativePath;
   final int fileSize;
 
-  /// Returns the [ExtendedFileImageProvider] key used by [ImagePreviewView]
-  /// so callers can evict the exact cache entry when the underlying file
-  /// changes on disk.
-  static ExtendedFileImageProvider imageProviderFor(String nativePath) =>
-      ExtendedFileImageProvider(File(nativePath));
+  /// Maximum decoded dimension (pixels on longest edge) to cap GPU/RAM pixel
+  /// allocation while preserving crisp pan and zoom for normal images.
+  static const int kMaxDecodeDimension = 4096;
+
+  /// Returns a bounded [ImageProvider] key used by [ImagePreviewView] so
+  /// raster decoding caps pixel allocation before decode and callers can evict
+  /// the exact matching cache entry when the underlying file changes on disk.
+  static ImageProvider imageProviderFor(String nativePath) => ResizeImage(
+    ExtendedFileImageProvider(File(nativePath)),
+    width: kMaxDecodeDimension,
+    height: kMaxDecodeDimension,
+    policy: ResizeImagePolicy.fit,
+  );
 
   /// Evicts the cached decoded image for [nativePath].
   static Future<bool> evictCache(String nativePath) =>
@@ -31,10 +40,38 @@ class ImagePreviewView extends StatefulWidget {
 
 class _ImagePreviewViewState extends State<ImagePreviewView> {
   final _gestureKey = GlobalKey<ExtendedImageGestureState>();
-  late ExtendedFileImageProvider _provider = ImagePreviewView.imageProviderFor(
+  late ImageProvider _provider = ImagePreviewView.imageProviderFor(
     widget.nativePath,
   );
   (int width, int height)? _dimensions;
+  var _dimLoadSeq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadIntrinsicDimensions();
+  }
+
+  Future<void> _loadIntrinsicDimensions() async {
+    final seq = ++_dimLoadSeq;
+    final path = widget.nativePath;
+    ui.ImmutableBuffer? buffer;
+    ui.ImageDescriptor? descriptor;
+    try {
+      buffer = await ui.ImmutableBuffer.fromFilePath(path);
+      descriptor = await ui.ImageDescriptor.encoded(buffer);
+      final w = descriptor.width;
+      final h = descriptor.height;
+      if (mounted && seq == _dimLoadSeq && w > 0 && h > 0) {
+        setState(() => _dimensions = (w, h));
+      }
+    } catch (_) {
+      // Fallback handled by decoded preview callback if header probe fails.
+    } finally {
+      descriptor?.dispose();
+      buffer?.dispose();
+    }
+  }
 
   @override
   void didUpdateWidget(ImagePreviewView oldWidget) {
@@ -43,6 +80,7 @@ class _ImagePreviewViewState extends State<ImagePreviewView> {
       _provider.evict().ignore();
       _provider = ImagePreviewView.imageProviderFor(widget.nativePath);
       _dimensions = null;
+      _loadIntrinsicDimensions();
     }
   }
 
@@ -101,15 +139,15 @@ class _ImagePreviewViewState extends State<ImagePreviewView> {
                     );
                   case LoadState.completed:
                     final img = state.extendedImageInfo?.image;
-                    if (img != null) {
+                    // Only fall back to decoded preview dimensions when
+                    // header-based intrinsic probing did not populate them.
+                    if (_dimensions == null && img != null) {
                       final w = img.width;
                       final h = img.height;
-                      if (_dimensions?.$1 != w || _dimensions?.$2 != h) {
-                        WidgetsBinding.instance.addPostFrameCallback((_) {
-                          if (!mounted) return;
-                          setState(() => _dimensions = (w, h));
-                        });
-                      }
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (!mounted || _dimensions != null) return;
+                        setState(() => _dimensions = (w, h));
+                      });
                     }
                     return null;
                 }

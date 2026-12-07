@@ -539,14 +539,47 @@ Future<FileEntry?> resolveRegularFile(
   return resolved;
 }
 
-/// Where a server's file at [remotePath] is kept on this device: under its
-/// server's directory, by the path it has there.
+/// Where a server's file at [remotePath] is kept on this device when explicitly
+/// downloaded: under the user-visible files directory (`Paths.file`).
 String serverLocalPath(String serverId, String remotePath) {
   final parts = remotePath.split('/').where((part) => part.isNotEmpty);
   return parts.fold(
     Paths.file.joinPath(serverId),
     (path, part) => path.joinPath(_safeLocalPathPart(part)),
   );
+}
+
+/// App-owned staging path for automatic remote file previews and in-app editing,
+/// kept under `Paths.cache` (excluded from user-visible downloads under
+/// [Paths.file] and from iOS iCloud backup) so previewing or editing never
+/// clobbers a user's downloaded copy.
+String serverStagingPath(String serverId, String remotePath) {
+  final parts = remotePath.split('/').where((part) => part.isNotEmpty);
+  return parts.fold(
+    Paths.cache.joinPath('file_staging').joinPath(serverId),
+    (path, part) => path.joinPath(_safeLocalPathPart(part)),
+  );
+}
+
+/// Removes stale staged preview/edit files older than [maxAge] from
+/// `Paths.cache/file_staging`.
+Future<void> pruneServerStagingDir({
+  Duration maxAge = const Duration(hours: 24),
+}) async {
+  try {
+    final root = Directory(Paths.cache.joinPath('file_staging'));
+    if (!await root.exists()) return;
+    final cutoff = DateTime.now().subtract(maxAge);
+    await for (final entity in root.list(recursive: true, followLinks: false)) {
+      if (entity is! File) continue;
+      try {
+        final stat = await entity.stat();
+        if (stat.modified.isBefore(cutoff)) {
+          await entity.delete();
+        }
+      } catch (_) {}
+    }
+  } catch (_) {}
 }
 
 /// A path component that is safe to write on this device.

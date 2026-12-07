@@ -704,11 +704,13 @@ extension _Edit on _SftpPageState {
       return;
     }
 
-    final downloadCap = FilePreviewLimits.downloadCapFor(kindByName);
-    final activeSpi = _openedOn ?? _spi;
-    final supportsRandomAccess =
-        (activeSpi.ssh?.fileTransport ?? SshFileTransport.sftp) ==
-        SshFileTransport.sftp;
+    final downloadCap = forceEditor
+        ? FilePreviewLimits.editorMaxBytes()
+        : FilePreviewLimits.downloadCapFor(kindByName);
+    final supportsRandomAccess = handle.backend.traits.randomAccess;
+    // Capture the source reference before opening any viewer or awaiting
+    // confirmations so later downloads use the exact endpoint that was opened.
+    final sourceRef = _refOf(remotePath);
 
     Future<void> queueDownload() async {
       try {
@@ -728,7 +730,7 @@ extension _Edit on _SftpPageState {
       if (settled == null || settled.go.isEmpty || !mounted) return;
       ref.read(fileTransferProvider.notifier).add(
         FileTransfer(
-          from: _refOf(remotePath),
+          from: sourceRef,
           to: LocalFileRef(destPath),
           replace: settled.replacing.containsKey(destPath),
           approved: settled.replacing[destPath],
@@ -738,36 +740,49 @@ extension _Edit on _SftpPageState {
     }
 
     // Known binary formats stream directly in the chunked hex inspector instead
-    // of downloading up to 20 MB first.
+    // of downloading up to 20 MB first. Probe via `withoutEscalation()` so
+    // permission errors fall through cleanly to the single sudo-capable
+    // `SshFileEdit` coordinator without double sudo prompts.
     if (downloadCap == null && !_sudoMode.value) {
+      final rawBackend = handle.backend.withoutEscalation();
+      var fallbackToSudoCoordinator = false;
       FileEntry? fresh;
       try {
-        fresh = await handle.backend.stat(remotePath, followLinks: true);
+        fresh = await rawBackend.stat(remotePath, followLinks: true);
+        if (fresh != null && fresh.kind == FileKind.file && fresh.size != null) {
+          await rawBackend.read(remotePath, offset: 0).take(1).drain<void>();
+        }
       } catch (e, s) {
-        Loggers.app.warning('Failed to stat $remotePath', e, s);
-        if (mounted) Toast.error('${libL10n.fail}: ${entry.name}', body: '$e');
-        return;
+        if (_sudoHelper.enabled && isPermissionDenied(e)) {
+          fallbackToSudoCoordinator = true;
+        } else {
+          Loggers.app.warning('Failed to open $remotePath', e, s);
+          if (mounted) Toast.error('${libL10n.fail}: ${entry.name}', body: '$e');
+          return;
+        }
       }
       if (!mounted) return;
-      if (fresh == null || fresh.kind != FileKind.file || fresh.size == null) {
-        Toast.error('${libL10n.fail}: ${entry.name}');
+      if (!fallbackToSudoCoordinator) {
+        if (fresh == null || fresh.kind != FileKind.file || fresh.size == null) {
+          Toast.error('${libL10n.fail}: ${entry.name}');
+          return;
+        }
+        await openRemoteChunkedViewer(
+          context,
+          backend: rawBackend,
+          remotePath: remotePath,
+          title: entry.name,
+          totalSize: fresh.size!,
+          supportsRandomAccess: supportsRandomAccess,
+          initialHex: true,
+          onDownload: queueDownload,
+        );
         return;
       }
-      await openRemoteChunkedViewer(
-        context,
-        backend: handle.backend,
-        remotePath: remotePath,
-        title: entry.name,
-        totalSize: fresh.size!,
-        supportsRandomAccess: supportsRandomAccess,
-        initialHex: true,
-        onDownload: queueDownload,
-      );
-      return;
     }
 
     final effectiveCap = downloadCap ?? FilePreviewLimits.editorMaxBytes();
-    final localPath = serverLocalPath(_spi.id, remotePath);
+    final localPath = serverStagingPath(_spi.id, remotePath);
     final coordinator = SshFileEdit(
       backend: handle.backend,
       sudoHelper: _sudoHelper,

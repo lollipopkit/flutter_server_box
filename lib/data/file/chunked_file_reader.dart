@@ -375,6 +375,9 @@ Future<ChunkedSearchResult> searchChunkedSourceBounded(
         ..setRange(carry.length, carry.length + fresh.length, fresh);
     }
 
+    final deferTrailingIncomplete =
+        readPos + fresh.length < limitEnd &&
+        (maxMatchStart == null || readPos + fresh.length - overlap < maxMatchStart);
     final hit = asciiNeedle != null
         ? _indexOfAsciiIgnoreCaseKmp(window, asciiNeedle, kmpLps!)
         : _indexOfUtf8IgnoreCase(
@@ -382,6 +385,7 @@ Future<ChunkedSearchResult> searchChunkedSourceBounded(
             query,
             offset: windowOffset,
             totalSize: source.totalSize,
+            deferTrailingIncomplete: deferTrailingIncomplete,
           );
     if (hit >= 0) {
       final offset = windowOffset + hit;
@@ -515,6 +519,7 @@ int _indexOfUtf8IgnoreCase(
   String query, {
   required int offset,
   required int totalSize,
+  required bool deferTrailingIncomplete,
 }) {
   final needle = query.toLowerCase();
   final meta = decodeUtf8SliceWithMeta(
@@ -524,13 +529,19 @@ int _indexOfUtf8IgnoreCase(
   );
   // Walk original bytes & decoded UTF-8 runes in lockstep so neither leading
   // trimmed bytes, malformed sequences, nor Unicode case-folding length changes
-  // can drift the reported byte offset.
+  // can drift the reported byte offset. Exclude incomplete trailing UTF-8 bytes
+  // only when another window follows so they remain in `carry`; at actual EOF
+  // or the bounded search end, decode them so invalid/split leads can match
+  // `\uFFFD`.
   final startByte = meta.leadingTrimmed;
+  final endByte = deferTrailingIncomplete
+      ? bytes.length - meta.trailingTrimmed
+      : bytes.length;
   final byteOffsets = <int>[];
   final lowered = StringBuffer();
 
   var bytePos = startByte;
-  while (bytePos < bytes.length) {
+  while (bytePos < endByte) {
     final b = bytes[bytePos];
     var step = 1;
     String ch;
@@ -538,7 +549,7 @@ int _indexOfUtf8IgnoreCase(
       ch = String.fromCharCode(b);
     } else {
       final expected = _utf8CharLen(b);
-      if (expected > 1 && bytePos + expected <= bytes.length) {
+      if (expected > 1 && bytePos + expected <= endByte) {
         try {
           ch = utf8.decode(
             Uint8List.sublistView(bytes, bytePos, bytePos + expected),

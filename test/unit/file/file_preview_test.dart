@@ -303,8 +303,15 @@ f: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]
       );
       expect(sRes.error, isNotNull);
 
+      final zipPayload = Uint8List.fromList(
+        List<int>.generate(1024, (i) => i & 0xFF),
+      );
+      final validArchive = Archive()
+        ..addFile(ArchiveFile.noCompress('data.bin', zipPayload.length, zipPayload));
+      final validZipBytes = Uint8List.fromList(ZipEncoder().encode(validArchive));
+      expect(validZipBytes.length, greaterThan(512));
       final bigZip = File('${dir.path}/oversized.zip')
-        ..writeAsBytesSync(Uint8List(2048));
+        ..writeAsBytesSync(validZipBytes);
       final aRes = inspectArchiveFile(
         ArchiveInspectRequest(
           path: bigZip.path,
@@ -312,7 +319,17 @@ f: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]
           maxInputBytes: 512,
         ),
       );
-      expect(aRes.error, isNotNull);
+      expect(aRes.error, contains('preview limit'));
+
+      final aOk = inspectArchiveFile(
+        ArchiveInspectRequest(
+          path: bigZip.path,
+          name: 'oversized.zip',
+          maxInputBytes: validZipBytes.length + 64,
+        ),
+      );
+      expect(aOk.error, isNull);
+      expect(aOk.entries.map((e) => e.path), ['data.bin']);
     });
 
     test('BackendChunkedFileSource stops reading after requested length', () async {
@@ -327,6 +344,8 @@ f: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]
       expect(slice, hasLength(32));
       expect(slice.first, 100);
       expect(backend.lastOffset, 100);
+      // Production must stop after the two 16-byte chunks needed for 32 bytes.
+      expect(backend.emittedChunks, 2);
     });
 
     test('decodeUtf8Slice trims split multi-byte characters cleanly', () {
@@ -555,6 +574,23 @@ f: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]
         maxScanBytes: 4,
       );
       expect(pass2.matchOffset, 3);
+
+      // At a bounded endOffset (non-EOF), a trailing invalid/split lead byte is
+      // decoded as U+FFFD rather than silently dropped.
+      final badLead = Uint8List.fromList([0x61, 0x62, 0xC0, 0x63, 0x64]);
+      final badLeadSource = BackendChunkedFileSource(
+        backend: _FakeReadBackend(badLead),
+        remotePath: '/bad',
+        totalSize: badLead.length,
+      );
+      final fffdHit = await searchChunkedSourceBounded(
+        badLeadSource,
+        '\uFFFD',
+        startOffset: 0,
+        endOffset: 3,
+      );
+      expect(fffdHit.matchOffset, 2);
+      await badLeadSource.close();
       await utf8Source.close();
     });
 
@@ -621,6 +657,124 @@ f: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]
       expect(bigJson.truncated, isTrue);
       expect(bigJson.prettyText!.length, lessThanOrEqualTo(kStructuredMaxPrettyChars));
     });
+
+    test('isLikelyUtf8Text only trims valid incomplete UTF-8 suffixes when truncated', () {
+      // Valid incomplete 3-byte sequence (first 2 bytes of '你': E4 BD A0)
+      expect(
+        isLikelyUtf8Text(Uint8List.fromList([0x61, 0xE4, 0xBD]), truncated: true),
+        isTrue,
+      );
+      // Invalid trailing byte 0xFF must be rejected even when truncated.
+      expect(
+        isLikelyUtf8Text(Uint8List.fromList([0x61, 0xFF]), truncated: true),
+        isFalse,
+      );
+      // Stray continuation byte 0x80 and UTF-16 surrogate prefix ED A0 must be rejected.
+      expect(
+        isLikelyUtf8Text(Uint8List.fromList([0x61, 0x80]), truncated: true),
+        isFalse,
+      );
+      expect(
+        isLikelyUtf8Text(Uint8List.fromList([0x61, 0xED, 0xA0]), truncated: true),
+        isFalse,
+      );
+    });
+
+    test('YAML parser rejects collection/alias mapping keys while keeping scalar-key YAML', () {
+      const bomb = '''
+a: &a [1, 2]
+b: &b [*a, *a]
+? *b
+: 1
+''';
+      expect(parseStructuredText(bomb, StructuredFormat.yaml).error, isNotNull);
+      // Apostrophe in earlier plain scalar must not bypass collection-key check.
+      const apostropheBypass = '''
+note: Don't worry
+a: &a [1, 2]
+b: &b [*a, *a]
+? *b
+: 1
+''';
+      expect(
+        parseStructuredText(apostropheBypass, StructuredFormat.yaml).error,
+        isNotNull,
+      );
+      // Sequence-in-mapping block scalar must not hide sibling collection key.
+      const seqBlockBypass = '''
+- a: &a [1, 2]
+  b: &b [*a, *a]
+  s: |
+    ok
+  ? *b
+  : 1
+''';
+      expect(
+        parseStructuredText(seqBlockBypass, StructuredFormat.yaml).error,
+        isNotNull,
+      );
+      // Multiline flow alias/collection key must be rejected.
+      expect(
+        parseStructuredText('a: &a [1, 2]\n{ *a\n : 1 }\n', StructuredFormat.yaml).error,
+        isNotNull,
+      );
+      expect(parseStructuredText('[1, 2]: val\n', StructuredFormat.yaml).error, isNotNull);
+      expect(parseStructuredText('{a: 1}: val\n', StructuredFormat.yaml).error, isNotNull);
+      expect(
+        parseStructuredText('a: &a [1, 2]\n*a: 1\n', StructuredFormat.yaml).error,
+        isNotNull,
+      );
+
+      // Scalar-key YAML containing `?`, apostrophes, `${HOST}:${PORT}`,
+      // scalar alias keys, and anchors as values must all parse cleanly.
+      const validYaml = '''
+note: Don't stop
+sql: SELECT id FROM users WHERE name = ?
+cmd: run [\${HOST}:\${PORT}]
+defaults: &def
+  url: https://example.com/?a=1&b=2
+  items: [1, 2, 3]
+  script: |
+    ? not a key
+    [1, 2]: not a key
+keyRef: &k scalar_key
+*k : scalar_alias_value
+service:
+  <<: *def
+  name: api
+''';
+      final ok = parseStructuredText(validYaml, StructuredFormat.yaml);
+      expect(ok.error, isNull);
+      expect(
+        ok.roots.map((n) => n.label),
+        containsAll(['note', 'sql', 'cmd', 'defaults', 'scalar_key', 'service']),
+      );
+    });
+
+    test('XML preserves whitespace under xml:space="preserve" and HTML handles whitespace closing tags and optional </head>', () {
+      final xmlRes = parseStructuredText(
+        '<root xml:space="preserve"><child>  keep  </child>'
+        '<p>Hello <b>world</b>!</p>'
+        '<def xml:space="default">  trim  </def></root>',
+        StructuredFormat.xml,
+      );
+      expect(xmlRes.error, isNull);
+      expect(xmlRes.prettyText, contains('<child>  keep  </child>'));
+      expect(xmlRes.prettyText, contains('<p>Hello <b>world</b>!</p>'));
+      expect(xmlRes.prettyText, contains('<def xml:space="default">trim</def>'));
+
+      // `<head>` containing `<script>`/`<title>`/comments/attributes with `<body>`
+      // plus Turkish `İ` (U+0130) and `<titlebar>` must not leak head content.
+      final htmlRes = parseStructuredText(
+        '<html><head><titlebar>ignored</titlebar><title>Using <body> tags</title >'
+        '<!-- <body> --><meta content="About <body>">'
+        '<script>var tpl = "<body>js</body>";</script >'
+        '<body><p>İstanbul Body Text</p></body></html>',
+        StructuredFormat.html,
+      );
+      expect(htmlRes.html?.title, 'Using <body> tags');
+      expect(htmlRes.html?.readableText, 'İstanbul Body Text');
+    });
   });
 }
 
@@ -629,6 +783,7 @@ final class _FakeReadBackend implements FileBackend {
 
   final Uint8List data;
   int? lastOffset;
+  int emittedChunks = 0;
 
   @override
   FileBackendTraits get traits => const FileBackendTraits();
@@ -636,8 +791,10 @@ final class _FakeReadBackend implements FileBackend {
   @override
   Stream<List<int>> read(String path, {int offset = 0}) async* {
     lastOffset = offset;
+    emittedChunks = 0;
     for (var i = offset; i < data.length; i += 16) {
       final end = i + 16 < data.length ? i + 16 : data.length;
+      emittedChunks++;
       yield Uint8List.sublistView(data, i, end);
     }
   }

@@ -318,8 +318,12 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
     if (resolved == null || !mounted) return;
 
     final kindByName = classifyFilePreviewByName(entry.name);
-    final downloadCap = FilePreviewLimits.downloadCapFor(kindByName);
-    final knownSize = resolved.size;
+    final downloadCap = forceEditor
+        ? FilePreviewLimits.editorMaxBytes()
+        : FilePreviewLimits.downloadCapFor(kindByName);
+    final sourceRef = MonitorFileRef.forServer(_spi, path);
+    var knownSize = resolved.size;
+    var effectiveModified = resolved.modified;
 
     Future<void> queueDownload() async {
       try {
@@ -339,7 +343,7 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
       if (settled == null || settled.go.isEmpty || !mounted) return;
       ref.read(fileTransferProvider.notifier).add(
         FileTransfer(
-          from: MonitorFileRef.forServer(_spi, path),
+          from: sourceRef,
           to: LocalFileRef(destPath),
           replace: settled.replacing.containsKey(destPath),
           approved: settled.replacing[destPath],
@@ -362,20 +366,26 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
         Toast.error('${libL10n.fail}: ${entry.name}');
         return;
       }
-      await openRemoteChunkedViewer(
-        context,
-        backend: _backend,
-        remotePath: path,
-        title: entry.name,
-        totalSize: fresh.size!,
-        supportsRandomAccess: true,
-        initialHex: isKnownBinaryPreviewKind(kindByName),
-        onDownload: queueDownload,
-      );
-      return;
+      knownSize = fresh.size!;
+      effectiveModified = fresh.modified ?? effectiveModified;
+      // Reapply the staging decision with the refreshed remote size so a file
+      // that shrank below the cap can still open in the editor/preview.
+      if (downloadCap == null || knownSize > downloadCap) {
+        await openRemoteChunkedViewer(
+          context,
+          backend: _backend,
+          remotePath: path,
+          title: entry.name,
+          totalSize: knownSize,
+          supportsRandomAccess: true,
+          initialHex: isKnownBinaryPreviewKind(kindByName),
+          onDownload: queueDownload,
+        );
+        return;
+      }
     }
 
-    final localPath = serverLocalPath(_spi.id, path);
+    final stagingPath = serverStagingPath(_spi.id, path);
     int? oversizedBytes;
     final (opened, err, cancelled) = await runCancellableDownload<({String? version})?>(
       context,
@@ -388,7 +398,7 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
         try {
           await stageStreamToLocalFile(
             _backend.read(path),
-            localPath,
+            stagingPath,
             maxBytes: downloadCap,
             onProgress: (bytes) => onProgress(bytes, knownSize),
             cancelled: isCancelled,
@@ -424,18 +434,18 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
     var version = opened.version;
     await openLocalPreviewOrEditor(
       context,
-      nativePath: localPath,
+      nativePath: stagingPath,
       title: entry.name,
-      modified: resolved.modified,
+      modified: effectiveModified,
       forceEditor: forceEditor,
       openEditor: (ctx) => openRemoteFileEditor(
         ctx,
         handle: handle,
         remotePath: path,
-        localPath: localPath,
+        localPath: stagingPath,
         title: entry.name,
         saveBack: () async {
-          final saved = await _saveBack(entry.name, path, localPath, version);
+          final saved = await _saveBack(entry.name, path, stagingPath, version);
           if (saved == null) return false;
           version = saved.version;
           return true;

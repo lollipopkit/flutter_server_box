@@ -438,10 +438,19 @@ class _CsvTableViewState extends State<_CsvTableView> {
   Widget build(BuildContext context) {
     final table = widget.table;
     final cs = Theme.of(context).colorScheme;
-    if (table.headers.isEmpty) {
+    var maxCols = table.headers.length;
+    for (final row in table.rows) {
+      if (row.length > maxCols) maxCols = row.length;
+    }
+    final colCount = maxCols.clamp(0, kStructuredMaxTableCols);
+    if (colCount == 0) {
       return Center(child: Text(libL10n.empty));
     }
-    final colCount = table.headers.length;
+    final headers = List<String>.generate(
+      colCount,
+      (i) => i < table.headers.length ? table.headers[i] : 'Col ${i + 1}',
+      growable: false,
+    );
     final totalWidth = (colCount * 160.0).clamp(
       320.0,
       kStructuredMaxTableCols * 160.0,
@@ -480,7 +489,7 @@ class _CsvTableViewState extends State<_CsvTableView> {
                       ),
                       child: Row(
                         children: [
-                          for (final h in table.headers)
+                          for (final h in headers)
                             Expanded(
                               child: Padding(
                                 padding: const EdgeInsets.only(right: 8),
@@ -524,7 +533,7 @@ class _CsvTableViewState extends State<_CsvTableView> {
                                       padding: const EdgeInsets.only(right: 8),
                                       child: _buildCsvCell(
                                         context,
-                                        header: table.headers[c],
+                                        header: headers[c],
                                         value: c < row.length ? row[c] : '',
                                       ),
                                     ),

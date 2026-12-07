@@ -159,16 +159,20 @@ class _LargeFileViewerPageState extends State<LargeFileViewerPage> {
     _loadAt(_offset);
   }
 
-  void _jumpHead() => _loadAt(0);
+  void _jumpHead() {
+    if (!_source.supportsRandomAccess) return;
+    _loadAt(0);
+  }
 
   void _jumpTail() {
+    if (!_source.supportsRandomAccess) return;
     final total = _source.totalSize;
     final tailOffset = total > _chunkSize ? total - _chunkSize : 0;
     _loadAt(tailOffset, scrollToEnd: true);
   }
 
   void _prevChunk() {
-    if (_offset <= 0) return;
+    if (!_source.supportsRandomAccess || _offset <= 0) return;
     // Align backward paging so any character whose continuation bytes were
     // trimmed at the start of the current page fits whole on the previous page.
     var prev = _offset + _leadingTrimmed - _chunkSize;
@@ -177,6 +181,7 @@ class _LargeFileViewerPageState extends State<LargeFileViewerPage> {
   }
 
   void _nextChunk() {
+    if (!_source.supportsRandomAccess) return;
     // Start the next page before any incomplete trailing UTF-8 character so
     // the following page decodes and displays it whole.
     final step = _bytes.length - _trailingTrimmed;
@@ -235,7 +240,9 @@ class _LargeFileViewerPageState extends State<LargeFileViewerPage> {
 
   Future<void> _runSearch() async {
     final query = _searchCtrl.text;
-    if (query.isEmpty || _searching || !_source.supportsRandomAccess) return;
+    if (query.isEmpty || _loading || _searching || !_source.supportsRandomAccess) {
+      return;
+    }
     final total = _source.totalSize;
     if (total <= 0) return;
 
@@ -484,7 +491,7 @@ class _LargeFileViewerPageState extends State<LargeFileViewerPage> {
 
   Widget _buildPager(BuildContext context, int total, int endByte) {
     final canPrev = _offset > 0 && _source.supportsRandomAccess;
-    final canNext = endByte < total;
+    final canNext = endByte < total && _source.supportsRandomAccess;
     final pct = total > 0 ? ((_offset / total) * 100).round() : 0;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -498,35 +505,58 @@ class _LargeFileViewerPageState extends State<LargeFileViewerPage> {
       ),
       child: SafeArea(
         top: false,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Btn.icon(
-              icon: const Icon(Icons.first_page, size: 20),
-              text: l10n.filePreviewHead,
-              onTap: canPrev ? _jumpHead : null,
-            ),
-            Btn.icon(
-              icon: const Icon(Icons.chevron_left, size: 20),
-              text: libL10n.previous,
-              onTap: canPrev ? _prevChunk : null,
-            ),
-            TextButton(
-              onPressed: _source.supportsRandomAccess ? _promptJump : null,
-              child: Text('$pct% · 0x${_offset.toRadixString(16)}'),
-            ),
-            Btn.icon(
-              icon: const Icon(Icons.chevron_right, size: 20),
-              text: libL10n.next,
-              onTap: canNext ? _nextChunk : null,
-            ),
-            Btn.icon(
-              icon: const Icon(Icons.last_page, size: 20),
-              text: l10n.filePreviewTail,
-              onTap: _source.supportsRandomAccess && canNext ? _jumpTail : null,
-            ),
-          ],
-        ),
+        child: _source.supportsRandomAccess
+            ? Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Btn.icon(
+                    icon: const Icon(Icons.first_page, size: 20),
+                    text: l10n.filePreviewHead,
+                    onTap: canPrev ? _jumpHead : null,
+                  ),
+                  Btn.icon(
+                    icon: const Icon(Icons.chevron_left, size: 20),
+                    text: libL10n.previous,
+                    onTap: canPrev ? _prevChunk : null,
+                  ),
+                  TextButton(
+                    onPressed: _promptJump,
+                    child: Text('$pct% · 0x${_offset.toRadixString(16)}'),
+                  ),
+                  Btn.icon(
+                    icon: const Icon(Icons.chevron_right, size: 20),
+                    text: libL10n.next,
+                    onTap: canNext ? _nextChunk : null,
+                  ),
+                  Btn.icon(
+                    icon: const Icon(Icons.last_page, size: 20),
+                    text: l10n.filePreviewTail,
+                    onTap: canNext ? _jumpTail : null,
+                  ),
+                ],
+              )
+            : Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${l10n.filePreviewHead} · ${endByte.bytes2Str} / ${total.bytes2Str}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  if (widget.args.onDownload != null) ...[
+                    const SizedBox(width: 8),
+                    FilledButton.tonalIcon(
+                      onPressed: () => widget.args.onDownload!(),
+                      icon: const Icon(Icons.download_outlined, size: 18),
+                      label: Text(libL10n.download),
+                    ),
+                  ],
+                ],
+              ),
       ),
     );
   }
