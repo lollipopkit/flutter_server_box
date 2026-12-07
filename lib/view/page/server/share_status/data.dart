@@ -149,14 +149,13 @@ class StatusPoster {
         sections[PosterSection.battery] = b;
       }
     }
-    final rawTransport = switch (srv.spi.transport) {
-      ServerTransport.monitorHttp => 'monitor',
+    final transport = switch (srv.spi.transport) {
+      ServerTransport.monitorHttp => switch (srv.agentVersion) {
+        final v? when v.isNotEmpty => 'monitor v$v',
+        _ => 'monitor',
+      },
       ServerTransport.ssh => 'SSH',
       ServerTransport.local => 'localhost',
-    };
-    final transport = switch (srv.agentVersion) {
-      final v? when v.isNotEmpty => '$rawTransport v$v',
-      _ => rawTransport,
     };
     return StatusPoster._(
       name: srv.spi.name,

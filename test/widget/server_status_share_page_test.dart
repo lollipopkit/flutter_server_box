@@ -47,7 +47,8 @@ ServerState _sampleServer() {
   )
     ..more[StatusCmdType.sys] = 'Ubuntu 24.04'
     ..more[StatusCmdType.host] = 'edge-01.internal'
-    ..more[StatusCmdType.uptime] = 'up 12d';
+    ..more[StatusCmdType.uptime] = 'up 12d'
+    ..ips = const ['8.8.8.8'];
   for (final (i, bytes) in [0, 1000, 3000].indexed) {
     ns.update([
       NetSpeedPart('eth0', BigInt.from(bytes), BigInt.from(bytes), i + 1),
@@ -117,23 +118,36 @@ void main() {
     expect(find.text(StatusPoster.appVersion), findsOneWidget);
     expect(find.text('hk-edge'), findsOneWidget);
     expect(find.text('edge-01.internal'), findsOneWidget);
+    expect(find.text('8.8.8.8'), findsOneWidget);
 
-    // Switch poster style to Crisp.
+    // Switch preview to Plain text mode and confirm host & IP appear before hiding.
+    await tester.tap(find.text(app_locale.l10n.sharePlainText));
+    await tester.pumpAndSettle();
+    expect(find.byType(StatusPosterCard), findsNothing);
+    var summaryText = tester.widget<SelectableText>(find.byType(SelectableText)).data!;
+    expect(summaryText, contains(StatusPoster.appVersion));
+    expect(summaryText, contains('edge-01.internal'));
+    expect(summaryText, contains('8.8.8.8'));
+
+    // Switch back to Image mode, switch style to Crisp, and enable hideHostAndIp.
+    await tester.tap(find.text(libL10n.image));
+    await tester.pumpAndSettle();
     await tester.tap(find.text(app_locale.l10n.layoutStyleCrisp));
     await tester.pumpAndSettle();
     expect(find.textContaining(app_locale.l10n.layoutStyleCrisp), findsWidgets);
 
-    // Toggle hide host & IP privacy switch.
     await tester.tap(find.text(app_locale.l10n.hideHostAndIp));
     await tester.pumpAndSettle();
     expect(find.text('edge-01.internal'), findsNothing);
+    expect(find.text('8.8.8.8'), findsNothing);
 
-    // Switch preview to Plain text mode.
+    // Switch to Plain text mode and verify both host & IP are excluded.
     await tester.tap(find.text(app_locale.l10n.sharePlainText));
     await tester.pumpAndSettle();
-    expect(find.byType(StatusPosterCard), findsNothing);
-    expect(find.byType(SelectableText), findsOneWidget);
-    expect(find.textContaining(StatusPoster.appVersion), findsOneWidget);
+    summaryText = tester.widget<SelectableText>(find.byType(SelectableText)).data!;
+    expect(summaryText, contains(StatusPoster.appVersion));
+    expect(summaryText, isNot(contains('edge-01.internal')));
+    expect(summaryText, isNot(contains('8.8.8.8')));
   });
 
   testWidgets('phone layout shows quick dock pills and opens customize sheet', (

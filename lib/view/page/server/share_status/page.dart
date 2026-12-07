@@ -109,6 +109,9 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
     );
     _latestPoster = poster;
     _latestStored = stored;
+    if (_sheetRefresh != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _sheetRefresh?.call());
+    }
 
     final preview = _buildPreviewStage(context, srv, poster, posterTheme);
 
