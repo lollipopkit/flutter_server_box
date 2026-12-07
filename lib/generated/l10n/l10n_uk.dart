@@ -8042,6 +8042,12 @@ class AppLocalizationsUk extends AppLocalizations {
   String get termNewShellHere => 'Новий термінал тут';
 
   @override
+  String get hideHostAndIp => 'Приховати хост і IP';
+
+  @override
+  String get sharePlainText => 'Текст';
+
+  @override
   String get filePreviewHex => 'Hex';
 
   @override

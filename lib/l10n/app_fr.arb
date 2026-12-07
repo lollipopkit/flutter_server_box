@@ -2255,6 +2255,8 @@
   "termFollowAppBgTip": "Utiliser la couleur d’arrière-plan du thème de l’app au lieu de celle de la palette lorsque les deux utilisent le même mode clair ou sombre.",
   "termLiveSessions": "{count, plural, =1{1 active} other{{count} actives}}",
   "termNewShellHere": "Nouveau terminal ici",
+  "hideHostAndIp": "Masquer l’hôte et l’IP",
+  "sharePlainText": "Texte brut",
   "filePreviewHex": "Hex",
   "filePreviewText": "Texte",
   "filePreviewTree": "Arbre",

@@ -8063,6 +8063,12 @@ class AppLocalizationsPt extends AppLocalizations {
   String get termNewShellHere => 'Novo terminal aqui';
 
   @override
+  String get hideHostAndIp => 'Ocultar host e IP';
+
+  @override
+  String get sharePlainText => 'Texto simples';
+
+  @override
   String get filePreviewHex => 'Hex';
 
   @override

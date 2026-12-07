@@ -7689,6 +7689,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get termNewShellHere => 'このサーバーで新規端末';
 
   @override
+  String get hideHostAndIp => 'ホストと IP を隠す';
+
+  @override
+  String get sharePlainText => 'テキスト';
+
+  @override
   String get filePreviewHex => '16進数';
 
   @override

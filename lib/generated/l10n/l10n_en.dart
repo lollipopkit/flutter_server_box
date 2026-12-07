@@ -7983,6 +7983,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get termNewShellHere => 'New shell here';
 
   @override
+  String get hideHostAndIp => 'Hide host & IP';
+
+  @override
+  String get sharePlainText => 'Plain text';
+
+  @override
   String get filePreviewHex => 'Hex';
 
   @override

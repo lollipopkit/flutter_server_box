@@ -2255,6 +2255,8 @@
   "termFollowAppBgTip": "Hər ikisi eyni açıq və ya tünd rejimdə olduqda palitranın deyil, tətbiq mövzusunun fon rəngindən istifadə edin.",
   "termLiveSessions": "{count} aktiv",
   "termNewShellHere": "Burada yeni terminal",
+  "hideHostAndIp": "Host və IP-ni gizlət",
+  "sharePlainText": "Düz mətn",
   "filePreviewHex": "Hex",
   "filePreviewText": "Mətn",
   "filePreviewTree": "Ağac",

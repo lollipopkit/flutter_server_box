@@ -9938,6 +9938,14 @@
   "@termNewShellHere": {
     "description": "Menu action that opens an additional terminal session on the same server."
   },
+  "hideHostAndIp": "Hide host & IP",
+  "@hideHostAndIp": {
+    "description": "Privacy toggle on server status share page to hide hostname and IP address."
+  },
+  "sharePlainText": "Plain text",
+  "@sharePlainText": {
+    "description": "Preview mode tab label for plain text status summary on share page."
+  },
   "filePreviewHex": "Hex",
   "@filePreviewHex": {
     "description": "Toggle label to switch file viewer to hexadecimal inspector mode."

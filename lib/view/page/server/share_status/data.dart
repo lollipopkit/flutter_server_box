@@ -1,18 +1,25 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/service/self_addr.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/app/server_detail_card.dart';
 import 'package:server_box/data/model/server/server.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
 import 'package:server_box/data/model/server/status/disk_smart.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/server/single.dart';
+import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/data/res/chart_palette.dart';
+import 'package:server_box/data/res/chart_series.dart';
+import 'package:server_box/data/store/setting.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/server/chart.dart';
 import 'package:server_box/view/page/server/detail/metric_model.dart';
+import 'package:server_box/view/page/server/detail/readout.dart';
 import 'package:server_box/view/page/server/state_ui.dart';
 
 /// What a poster can carry, in the order it carries them.
@@ -62,21 +69,51 @@ enum PosterSection {
 /// One line of a list section: a name and what it reads.
 typedef PosterRow = ({String name, String value, double? percent});
 
+/// One segment of a multi-part bar (for example active memory + reclaimable cache).
+typedef PosterBarSegment = ({double fraction, Color color});
+
 /// Everything a poster says, worked out once from a server's state and the
 /// window it covers. A section the machine does not report is absent.
 class StatusPoster {
   StatusPoster._({
     required this.name,
     required this.system,
+    required this.host,
+    required this.publicIp,
+    required this.uptime,
+    required this.transport,
+    required this.latencyMs,
+    required this.stale,
     required this.line,
     required this.at,
     required this.sections,
   });
 
+  /// Formatted app brand + build version shown in the poster and text footer.
+  static const appVersion = '${BuildData.name} v${BuildData.build}';
+
   final String name;
 
   /// What the machine says it runs, null when it has not said.
   final String? system;
+
+  /// Remote hostname reported by the machine, when available.
+  final String? host;
+
+  /// Primary public/routable IP reported by the machine, when available.
+  final String? publicIp;
+
+  /// Uptime string reported by the machine, when available.
+  final String? uptime;
+
+  /// Transport label (e.g. `monitor v1.8`, `SSH`, `localhost`).
+  final String transport;
+
+  /// Last observed round-trip latency in milliseconds, when available.
+  final int? latencyMs;
+
+  /// Whether the latest status sample is considered stale.
+  final bool stale;
 
   /// Temperature and uptime, as the server list shows them.
   final String? line;
@@ -91,26 +128,44 @@ class StatusPoster {
     MetricWindow w, {
     DateTime? at,
     bool live = true,
+    SeriesPalette? palette,
   }) {
+    final pal = palette ?? ChartPalette.series;
     final ss = srv.status;
     final sections = <PosterSection, PosterBlock>{};
     if (!serverNeverSampled(srv)) {
-      sections[PosterSection.cpu] = _cpu(srv, w, live);
-      if (_mem(srv, w, live) case final b?) sections[PosterSection.mem] = b;
-      if (_swap(srv, w, live) case final b?) sections[PosterSection.swap] = b;
-      if (_gpu(srv, w, live) case final b?) sections[PosterSection.gpu] = b;
-      if (_disk(srv, w, live) case final b?) sections[PosterSection.disk] = b;
+      sections[PosterSection.cpu] = _cpu(srv, w, live, pal);
+      if (_mem(srv, w, live, pal) case final b?) sections[PosterSection.mem] = b;
+      if (_swap(srv, w, live, pal) case final b?) sections[PosterSection.swap] = b;
+      if (_gpu(srv, w, live, pal) case final b?) sections[PosterSection.gpu] = b;
+      if (_disk(srv, w, live, pal) case final b?) sections[PosterSection.disk] = b;
       if (_smart(ss.diskSmart) case final b?) sections[PosterSection.smart] = b;
-      if (_temp(srv, w, live) case final b?) sections[PosterSection.temp] = b;
-      if (_net(srv, w, live) case final b?) sections[PosterSection.net] = b;
+      if (_temp(srv, w, live, pal) case final b?) sections[PosterSection.temp] = b;
+      if (_net(srv, w, live, pal) case final b?) sections[PosterSection.net] = b;
       if (_sensors(srv, w, live) case final b?) {
         sections[PosterSection.sensor] = b;
       }
-      if (_battery(srv, w, live) case final b?) sections[PosterSection.battery] = b;
+      if (_battery(srv, w, live, pal) case final b?) {
+        sections[PosterSection.battery] = b;
+      }
     }
+    final transport = switch (srv.spi.transport) {
+      ServerTransport.monitorHttp => switch (srv.agentVersion) {
+        final v? when v.isNotEmpty => 'monitor v$v',
+        _ => 'monitor',
+      },
+      ServerTransport.ssh => 'SSH',
+      ServerTransport.local => 'localhost',
+    };
     return StatusPoster._(
       name: srv.spi.name,
       system: ss.more[StatusCmdType.sys],
+      host: ss.more[StatusCmdType.host],
+      publicIp: SelfAddr.pick(ss.ips)?.address,
+      uptime: ss.more[StatusCmdType.uptime],
+      transport: transport,
+      latencyMs: srv.latencyMs,
+      stale: getIt.isRegistered<SettingStore>() && serverStaleSince(srv) != null,
       line: srv.listLine,
       at: at ?? DateTime.now(),
       sections: sections,
@@ -123,15 +178,21 @@ class StatusPoster {
     required String range,
     required bool hideName,
     required bool hideSystem,
+    bool hideHost = false,
   }) {
+    final hostParts = [
+      if (!hideHost && host != null && host!.isNotEmpty && host != name) host!,
+      if (!hideHost && publicIp != null && publicIp!.isNotEmpty) publicIp!,
+    ];
     final lines = [
       '${hideName ? libL10n.server : name} · $range',
       if (!hideSystem && system != null) system!,
+      if (hostParts.isNotEmpty) hostParts.join(' · '),
       ?line,
       for (final s in PosterSection.values)
         if (shown.contains(s))
           if (sections[s] case final b?) '${s.label} ${b.summary}',
-      '— ServerBox',
+      '— $appVersion',
     ];
     return lines.join('\n');
   }
@@ -147,9 +208,13 @@ class PosterBlock {
     this.note,
     this.percent,
     this.bars = const [],
+    this.segments = const [],
     this.rows = const [],
     this.chart,
+    this.sparkline,
     this.pair,
+    this.verdict,
+    this.accent,
   });
 
   /// Beside the section's name, where the name alone says too little.
@@ -169,11 +234,23 @@ class PosterBlock {
   /// 0-1 each: the CPU's cores.
   final List<double> bars;
 
+  /// Optional multi-segment bar breakdown (e.g. active + reclaimable memory).
+  final List<PosterBarSegment> segments;
+
   final List<PosterRow> rows;
   final MetricChartSpec? chart;
 
+  /// Compact axis-free sparkline for 2×2 matrix tiles.
+  final MetricChartSpec? sparkline;
+
   /// Two figures side by side in place of [value]: the network's directions.
   final ({PosterRow a, PosterRow b})? pair;
+
+  /// Optional status verdict badge matching [ServerDetailReadoutCard].
+  final ({String text, ReadoutVerdict tone})? verdict;
+
+  /// Semantic chart accent color for dots, bars, and sparklines.
+  final Color? accent;
 
   /// The section as one line of text.
   final String summary;
@@ -198,7 +275,12 @@ double? _peak(List<double?> values) {
   return top;
 }
 
-PosterBlock _cpu(ServerState srv, MetricWindow w, bool live) {
+PosterBlock _cpu(
+  ServerState srv,
+  MetricWindow w,
+  bool live,
+  SeriesPalette pal,
+) {
   final ss = srv.status;
   final avg = _avg(w.cpu) ?? (live ? ss.cpu.usedPercent() : null);
   final peak = _peak(w.cpu);
@@ -216,9 +298,15 @@ PosterBlock _cpu(ServerState srv, MetricWindow w, bool live) {
     bars: live ? _cores(ss, cores) : const [],
     chart: _chart(
       w,
-      [HistorySeries('CPU', ChartPalette.accent, w.cpu)],
+      [HistorySeries('CPU', pal.cpu, w.cpu)],
       ReadingFmt.pct,
     ),
+    sparkline: _spark(
+      w,
+      [HistorySeries('CPU', pal.cpu, w.cpu)],
+      ReadingFmt.pct,
+    ),
+    accent: pal.cpu,
     summary: [
       '${l10n.average} ${ReadingFmt.pct(avg)}',
       if (peak != null) '${l10n.peak} ${ReadingFmt.pct(peak)}',
@@ -238,25 +326,60 @@ List<double> _cores(ServerStatus ss, int count) {
   return loads;
 }
 
-PosterBlock? _mem(ServerState srv, MetricWindow w, bool live) {
+PosterBlock? _mem(
+  ServerState srv,
+  MetricWindow w,
+  bool live,
+  SeriesPalette pal,
+) {
   final mem = srv.status.mem;
   final now = mem.usedPercent;
   if (now == null) return null;
-  if (!live) return _stored(_avg(w.mem));
+  final spark = _spark(
+    w,
+    [HistorySeries(libL10n.memory, pal.mem, w.mem)],
+    ReadingFmt.pct,
+  );
+  if (!live) {
+    return _stored(
+      _avg(w.mem),
+      peak: _peak(w.mem),
+      sparkline: spark,
+      accent: pal.mem,
+    );
+  }
   final total = (mem.total * 1024).bytes2Str;
   final used = (mem.used * 1024).bytes2Str;
+  final reclaimable = mem.total > 0 && mem.avail > mem.free
+      ? ((mem.avail - mem.free) / mem.total).clamp(0.0, 1.0 - now)
+      : 0.0;
   return PosterBlock(
     value: used,
     note: '${l10n.ofFmt(total)} · ${ReadingFmt.pct(now * 100)}',
     percent: now,
+    segments: [
+      (fraction: now.clamp(0.0, 1.0), color: pal.mem),
+      if (reclaimable > 0.005)
+        (
+          fraction: reclaimable,
+          color: pal.mem.withValues(alpha: 0.38),
+        ),
+    ],
+    sparkline: spark,
+    accent: pal.mem,
     summary: '$used / $total',
   );
 }
 
-PosterBlock? _swap(ServerState srv, MetricWindow w, bool live) {
+PosterBlock? _swap(
+  ServerState srv,
+  MetricWindow w,
+  bool live,
+  SeriesPalette pal,
+) {
   // A swap turned off since the window still happened: history, not the
   // presence of one now, is what a stored range is of.
-  if (!live) return _stored(_avg(w.swap));
+  if (!live) return _stored(_avg(w.swap), accent: pal.netRx);
   final swap = srv.status.swap;
   if (swap.total <= 0) return null;
   final total = (swap.total * 1024).bytes2Str;
@@ -265,6 +388,7 @@ PosterBlock? _swap(ServerState srv, MetricWindow w, bool live) {
     value: used,
     note: '${l10n.ofFmt(total)} · ${ReadingFmt.pct(swap.usedPercent * 100)}',
     percent: swap.usedPercent,
+    accent: pal.netRx,
     summary: '$used / $total',
   );
 }
@@ -279,6 +403,8 @@ PosterBlock? _stored(
   double? peak,
   String Function(double)? format,
   bool percent = true,
+  MetricChartSpec? sparkline,
+  Color? accent,
 }) {
   if (avg == null) return null;
   final fmt = format ?? ReadingFmt.pct;
@@ -287,6 +413,8 @@ PosterBlock? _stored(
     note: l10n.average,
     aside: peak == null ? null : '${l10n.peak} ${fmt(peak)}',
     percent: percent ? avg / 100 : null,
+    sparkline: sparkline,
+    accent: accent,
     summary: [
       '${l10n.average} ${fmt(avg)}',
       if (peak != null) '${l10n.peak} ${fmt(peak)}',
@@ -294,7 +422,12 @@ PosterBlock? _stored(
   );
 }
 
-PosterBlock? _gpu(ServerState srv, MetricWindow w, bool live) {
+PosterBlock? _gpu(
+  ServerState srv,
+  MetricWindow w,
+  bool live,
+  SeriesPalette pal,
+) {
   if (!live) {
     if (w.gpus.isNotEmpty) {
       var best = w.gpus.first;
@@ -318,6 +451,12 @@ PosterBlock? _gpu(ServerState srv, MetricWindow w, bool live) {
         value: ReadingFmt.pct(avg),
         percent: avg == null ? null : avg / 100,
         note: noteParts.isEmpty ? null : noteParts.join(' · '),
+        sparkline: _spark(
+          w,
+          [HistorySeries('GPU', pal.diskRead, w.gpuUsagesByDevice[best.id] ?? w.gpu)],
+          ReadingFmt.pct,
+        ),
+        accent: pal.diskRead,
         summary: [
           best.name,
           if (avg != null) '${l10n.average} ${ReadingFmt.pct(avg)}',
@@ -328,7 +467,12 @@ PosterBlock? _gpu(ServerState srv, MetricWindow w, bool live) {
     }
     final avg = _avg(w.gpu);
     if (avg == null) return null;
-    return _stored(avg, peak: _peak(w.gpu));
+    return _stored(
+      avg,
+      peak: _peak(w.gpu),
+      sparkline: _spark(w, [HistorySeries('GPU', pal.diskRead, w.gpu)], ReadingFmt.pct),
+      accent: pal.diskRead,
+    );
   }
   final gpu = busiestGpu(srv.status);
   if (gpu == null) return null;
@@ -344,6 +488,12 @@ PosterBlock? _gpu(ServerState srv, MetricWindow w, bool live) {
     value: ReadingFmt.pct(gpu.utilization),
     percent: gpu.utilization == null ? null : gpu.utilization! / 100,
     note: memText == null ? null : '${libL10n.memory} $memText',
+    sparkline: _spark(
+      w,
+      [HistorySeries('GPU', pal.diskRead, w.gpu)],
+      ReadingFmt.pct,
+    ),
+    accent: pal.diskRead,
     summary: [
       '${gpu.name} ${ReadingFmt.pct(gpu.utilization)}',
       if (memText != null) '${libL10n.memory} $memText',
@@ -353,7 +503,12 @@ PosterBlock? _gpu(ServerState srv, MetricWindow w, bool live) {
 
 /// The mounted filesystems, largest first: a list of every bind mount and
 /// snap loop device is not what a reader of a poster is after.
-PosterBlock? _disk(ServerState srv, MetricWindow w, bool live) {
+PosterBlock? _disk(
+  ServerState srv,
+  MetricWindow w,
+  bool live,
+  SeriesPalette pal,
+) {
   if (!live) {
     final valid = [
       for (final m in w.mounts)
@@ -424,6 +579,16 @@ PosterBlock? _disk(ServerState srv, MetricWindow w, bool live) {
         : '${l10n.read} ${ReadingFmt.rate(read)} · ${l10n.write} ${ReadingFmt.rate(write)}',
     value: '',
     rows: rows,
+    sparkline: _spark(
+      w,
+      [
+        HistorySeries(l10n.read, pal.diskRead, w.diskRead),
+        HistorySeries(l10n.write, pal.diskWrite, w.diskWrite),
+      ],
+      ReadingFmt.rateAxis,
+      binary: true,
+    ),
+    accent: pal.diskWrite,
     summary: [
       for (final d in disks.take(4)) '${d.mount} ${d.usedPercent}%',
     ].join(', '),
@@ -443,6 +608,11 @@ PosterBlock? _smart(List<DiskSmart> smarts) {
       : warning > 0
       ? l10n.diskWarningFmt(warning)
       : l10n.diskAllPassed;
+  final tone = failing > 0
+      ? ReadoutVerdict.bad
+      : warning > 0
+      ? ReadoutVerdict.warn
+      : ReadoutVerdict.ok;
   final first = applicable.first;
   final note = [
     if (applicable.length > 1)
@@ -452,10 +622,20 @@ PosterBlock? _smart(List<DiskSmart> smarts) {
     if (applicable.length == 1)
       if (first.powerOnHours case final h?) '${l10n.powerOnHours} $h h',
   ].join(' · ');
-  return PosterBlock(value: verdict, note: note, summary: verdict);
+  return PosterBlock(
+    value: '',
+    note: note,
+    verdict: (text: verdict, tone: tone),
+    summary: verdict,
+  );
 }
 
-PosterBlock? _temp(ServerState srv, MetricWindow w, bool live) {
+PosterBlock? _temp(
+  ServerState srv,
+  MetricWindow w,
+  bool live,
+  SeriesPalette pal,
+) {
   if (!live) {
     if (w.tempsByDevice.isNotEmpty) {
       String? hottestName;
@@ -498,11 +678,17 @@ PosterBlock? _temp(ServerState srv, MetricWindow w, bool live) {
       sensor,
       if (peak != null) '${l10n.peak} ${ReadingFmt.temp(peak)}',
     ].join(' · '),
+    accent: pal.netTx,
     summary: '$sensor ${ReadingFmt.temp(celsius)}',
   );
 }
 
-PosterBlock? _net(ServerState srv, MetricWindow w, bool live) {
+PosterBlock? _net(
+  ServerState srv,
+  MetricWindow w,
+  bool live,
+  SeriesPalette pal,
+) {
   final ns = srv.status.netSpeed;
   if (live && ns.devices.isEmpty) return null;
   if (!live &&
@@ -517,6 +703,10 @@ PosterBlock? _net(ServerState srv, MetricWindow w, bool live) {
   final ifaces = live
       ? ns.realIfaces
       : _storedRealIfaces(w);
+  final netSeries = [
+    HistorySeries('↓', pal.netRx, w.netRx),
+    HistorySeries('↑', pal.netTx, w.netTx),
+  ];
   return PosterBlock(
     title: ifaces.length == 1 ? ifaces.first : null,
     value: '',
@@ -532,10 +722,9 @@ PosterBlock? _net(ServerState srv, MetricWindow w, bool live) {
         percent: null,
       ),
     ),
-    chart: _chart(w, [
-      HistorySeries('↓', ChartPalette.lines[1], w.netRx),
-      HistorySeries('↑', ChartPalette.lines[0], w.netTx),
-    ], ReadingFmt.rateAxis, binary: true),
+    chart: _chart(w, netSeries, ReadingFmt.rateAxis, binary: true),
+    sparkline: _spark(w, netSeries, ReadingFmt.rateAxis, binary: true),
+    accent: pal.netRx,
     summary: '↓ ${ReadingFmt.size(rx)} ↑ ${ReadingFmt.size(tx)}',
   );
 }
@@ -586,11 +775,16 @@ PosterBlock? _sensors(ServerState srv, MetricWindow w, bool live) {
   );
 }
 
-PosterBlock? _battery(ServerState srv, MetricWindow w, bool live) {
+PosterBlock? _battery(
+  ServerState srv,
+  MetricWindow w,
+  bool live,
+  SeriesPalette pal,
+) {
   if (!live) {
     final avg = _avg(w.battery);
     if (avg == null) return null;
-    return _stored(avg, peak: _peak(w.battery));
+    return _stored(avg, peak: _peak(w.battery), accent: pal.netRx);
   }
   final battery = srv.status.batteries.firstOrNull;
   if (battery == null) return null;
@@ -599,6 +793,7 @@ PosterBlock? _battery(ServerState srv, MetricWindow w, bool live) {
     value: ReadingFmt.pct(percent),
     note: battery.status.name,
     percent: percent == null ? null : percent / 100,
+    accent: pal.netRx,
     summary: '${ReadingFmt.pct(percent)} ${battery.status.name}',
   );
 }
@@ -616,6 +811,23 @@ MetricChartSpec? _chart(
     binaryScale: binary,
     // Two or three ticks: at less the axis labels touch.
     height: 90,
+  );
+  return spec.hasData ? spec : null;
+}
+
+MetricChartSpec? _spark(
+  MetricWindow w,
+  List<HistorySeries> series,
+  String Function(double) format, {
+  bool binary = false,
+}) {
+  final spec = MetricChartSpec(
+    series: series,
+    format: format,
+    times: w.times,
+    binaryScale: binary,
+    height: 40,
+    axis: 0,
   );
   return spec.hasData ? spec : null;
 }

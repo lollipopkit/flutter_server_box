@@ -2255,6 +2255,8 @@
   "termFollowAppBgTip": "ライト／ダークモードが一致しているとき、パレットの背景色ではなくアプリテーマの背景色を使用します。",
   "termLiveSessions": "{count} 件稼働中",
   "termNewShellHere": "このサーバーで新規端末",
+  "hideHostAndIp": "ホストと IP を隠す",
+  "sharePlainText": "テキスト",
   "filePreviewHex": "16進数",
   "filePreviewText": "テキスト",
   "filePreviewTree": "ツリー",

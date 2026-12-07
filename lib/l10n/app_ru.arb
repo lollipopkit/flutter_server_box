@@ -2255,6 +2255,8 @@
   "termFollowAppBgTip": "Использовать цвет фона темы приложения вместо фона палитры, когда оба используют один и тот же светлый или тёмный режим.",
   "termLiveSessions": "{count} актив.",
   "termNewShellHere": "Новый терминал здесь",
+  "hideHostAndIp": "Скрыть хост и IP",
+  "sharePlainText": "Текст",
   "filePreviewHex": "Hex",
   "filePreviewText": "Текст",
   "filePreviewTree": "Дерево",

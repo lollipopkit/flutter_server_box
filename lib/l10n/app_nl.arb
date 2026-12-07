@@ -2255,6 +2255,8 @@
   "termFollowAppBgTip": "Gebruik de achtergrondkleur van het app-thema in plaats van het palet wanneer beide dezelfde lichte of donkere modus gebruiken.",
   "termLiveSessions": "{count} actief",
   "termNewShellHere": "Nieuwe terminal hier",
+  "hideHostAndIp": "Host en IP verbergen",
+  "sharePlainText": "Platte tekst",
   "filePreviewHex": "Hex",
   "filePreviewText": "Tekst",
   "filePreviewTree": "Boom",

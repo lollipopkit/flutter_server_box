@@ -2255,6 +2255,8 @@
   "termFollowAppBgTip": "Gunakan warna latar belakang tema aplikasi alih-alih palet saat keduanya menggunakan mode terang atau gelap yang sama.",
   "termLiveSessions": "{count} aktif",
   "termNewShellHere": "Terminal baru di sini",
+  "hideHostAndIp": "Sembunyikan host & IP",
+  "sharePlainText": "Teks biasa",
   "filePreviewHex": "Hex",
   "filePreviewText": "Teks",
   "filePreviewTree": "Pohon",

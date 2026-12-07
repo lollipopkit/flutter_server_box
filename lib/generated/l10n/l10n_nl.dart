@@ -8055,6 +8055,12 @@ class AppLocalizationsNl extends AppLocalizations {
   String get termNewShellHere => 'Nieuwe terminal hier';
 
   @override
+  String get hideHostAndIp => 'Host en IP verbergen';
+
+  @override
+  String get sharePlainText => 'Platte tekst';
+
+  @override
   String get filePreviewHex => 'Hex';
 
   @override

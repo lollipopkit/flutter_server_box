@@ -7987,6 +7987,12 @@ class AppLocalizationsId extends AppLocalizations {
   String get termNewShellHere => 'Terminal baru di sini';
 
   @override
+  String get hideHostAndIp => 'Sembunyikan host & IP';
+
+  @override
+  String get sharePlainText => 'Teks biasa';
+
+  @override
   String get filePreviewHex => 'Hex';
 
   @override

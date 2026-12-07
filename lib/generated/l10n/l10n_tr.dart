@@ -7972,6 +7972,12 @@ class AppLocalizationsTr extends AppLocalizations {
   String get termNewShellHere => 'Burada yeni terminal';
 
   @override
+  String get hideHostAndIp => 'Ana bilgisayar ve IP gizle';
+
+  @override
+  String get sharePlainText => 'Düz metin';
+
+  @override
   String get filePreviewHex => 'Hex';
 
   @override

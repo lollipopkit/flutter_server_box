@@ -8039,6 +8039,12 @@ class AppLocalizationsFa extends AppLocalizations {
   String get termNewShellHere => 'ترمینال جدید در همینجا';
 
   @override
+  String get hideHostAndIp => 'پنهان کردن میزبان و IP';
+
+  @override
+  String get sharePlainText => 'متن ساده';
+
+  @override
   String get filePreviewHex => 'هگز';
 
   @override

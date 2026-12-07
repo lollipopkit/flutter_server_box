@@ -2255,6 +2255,8 @@
   "termFollowAppBgTip": "Die Hintergrundfarbe des App-Designs statt der Palette verwenden, wenn beide denselben Hell- oder Dunkelmodus nutzen.",
   "termLiveSessions": "{count} aktiv",
   "termNewShellHere": "Neues Terminal hier",
+  "hideHostAndIp": "Host & IP ausblenden",
+  "sharePlainText": "Klartext",
   "filePreviewHex": "Hex",
   "filePreviewText": "Text",
   "filePreviewTree": "Baum",

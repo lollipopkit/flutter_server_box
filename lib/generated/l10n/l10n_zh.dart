@@ -7561,6 +7561,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get termNewShellHere => '新建同机终端';
 
   @override
+  String get hideHostAndIp => '隐藏主机与 IP';
+
+  @override
+  String get sharePlainText => '纯文本';
+
+  @override
   String get filePreviewHex => '十六进制';
 
   @override
@@ -15157,6 +15163,12 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get termNewShellHere => '新增同機終端機';
+
+  @override
+  String get hideHostAndIp => '隱藏主機與 IP';
+
+  @override
+  String get sharePlainText => '純文字';
 
   @override
   String get filePreviewHex => '十六進位';

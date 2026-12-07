@@ -7690,6 +7690,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get termNewShellHere => '여기서 새 터미널';
 
   @override
+  String get hideHostAndIp => '호스트 및 IP 숨기기';
+
+  @override
+  String get sharePlainText => '텍스트';
+
+  @override
   String get filePreviewHex => '16진수';
 
   @override
