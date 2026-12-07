@@ -94,6 +94,66 @@ class _RecordingSessions extends RemoteDesktopSessions {
   }) => resizes.add((width, height));
 }
 
+/// A session that reconnects: what the view holds when a second native handle
+/// starts, whose frames count from 1 again.
+class _ReconnectingSessions extends _RecordingSessions {
+  static const firstSize = Size(320, 180);
+  static const nextSize = Size(160, 90);
+
+  @override
+  RemoteDesktopSessionsState build() => _view(
+    connectionState: ffi.RemoteDesktopConnectionState.connected,
+    width: firstSize.width.toInt(),
+    height: firstSize.height.toInt(),
+    frame: true,
+    // Somewhere past the first few frames of a session that has been up a
+    // while: the count the decoder remembers.
+    sequence: 5,
+  );
+
+  RemoteDesktopSessionsState _view({
+    required ffi.RemoteDesktopConnectionState connectionState,
+    required int width,
+    required int height,
+    required bool frame,
+    required int sequence,
+  }) => const RemoteDesktopSessionsState()
+      .put(
+        RemoteDesktopSessionView(
+          profile: _profile,
+          connectionState: connectionState,
+          width: width,
+          height: height,
+          frameBgra: frame ? Uint8List(width * height * 4) : null,
+          frameSequence: BigInt.from(sequence),
+        ),
+      )
+      .select(_profile.id);
+
+  /// What `_connect` does for a second handle: the picture goes with the
+  /// connection that ended, and the count is left where it was.
+  void beginReconnect() {
+    state = _view(
+      connectionState: ffi.RemoteDesktopConnectionState.reconnecting,
+      width: firstSize.width.toInt(),
+      height: firstSize.height.toInt(),
+      frame: false,
+      sequence: 5,
+    );
+  }
+
+  /// The new handle's first frame, counted from 1.
+  void newSessionFrame() {
+    state = _view(
+      connectionState: ffi.RemoteDesktopConnectionState.connected,
+      width: nextSize.width.toInt(),
+      height: nextSize.height.toInt(),
+      frame: true,
+      sequence: 1,
+    );
+  }
+}
+
 /// Ended on a server that offers only Standard RDP Security, with the
 /// connector's own message as the error.
 class _UnsupportedSecuritySessions extends _RecordingSessions {
@@ -147,6 +207,14 @@ Future<void> _pumpViewer(WidgetTester tester, _RecordingSessions sessions) =>
       ),
     );
 
+/// The width of the picture on screen, or null when none is drawn. A reconnect
+/// shows a desktop of its own size, so the width says whose picture it is.
+int? _drawnWidth(WidgetTester tester) {
+  final found = find.byType(RawImage);
+  if (found.evaluate().isEmpty) return null;
+  return tester.widget<RawImage>(found).image?.width;
+}
+
 void main() {
   testWidgets('a soft keyboard does not resize the session', (tester) async {
     tester.view.physicalSize = const Size(800, 1200);
@@ -180,6 +248,60 @@ void main() {
     expect(sessions.resizes.last.$1, greaterThan(initial.$1));
 
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  group('reconnect', () {
+    _useSettings();
+
+    setUp(() {
+      // The walkthrough would cover the canvas; this is about the picture.
+      Stores.setting.remoteDesktopGuided.put(true);
+    });
+
+    testWidgets('draws the new session, not the picture it replaced', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final sessions = _ReconnectingSessions();
+      await _pumpViewer(tester, sessions);
+      // The frame decodes off the fake clock.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump();
+      expect(
+        _drawnWidth(tester),
+        _ReconnectingSessions.firstSize.width.toInt(),
+      );
+
+      // The connection drops, and a second handle starts: its frames count
+      // from 1 again while the decoder still holds the count the first one
+      // reached.
+      sessions.beginReconnect();
+      await tester.pump();
+      // The picture belonged to the connection that ended.
+      expect(find.byType(RawImage), findsNothing);
+
+      sessions.newSessionFrame();
+      // Laid out first, which is what hands the frame to the decoder.
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump();
+
+      // Dropped as stale, this stayed the old 320-wide picture with the
+      // toolbar saying connected.
+      expect(
+        _drawnWidth(tester),
+        _ReconnectingSessions.nextSize.width.toInt(),
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
   });
 
   // #1835
