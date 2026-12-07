@@ -5049,7 +5049,7 @@ abstract class AppLocalizations {
   /// Help text for the remote desktop guide more setting or action.
   ///
   /// In en, this message translates to:
-  /// **'Ctrl+Alt+Delete, reconnecting and full screen are in here.'**
+  /// **'Ctrl+Alt+Delete, reconnecting, and controls that do not fit on the toolbar are in here. Full screen sits on the toolbar when there is room.'**
   String get remoteDesktopGuideMoreTip;
 
   /// Help text for the remote desktop guide pointer setting or action.
@@ -13744,6 +13744,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No matches found'**
   String get filePreviewNotFound;
+
+  /// No description provided for @remoteDesktopShortcuts.
+  ///
+  /// In en, this message translates to:
+  /// **'Shortcuts'**
+  String get remoteDesktopShortcuts;
+
+  /// No description provided for @remoteDesktopHideToolbar.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide toolbar'**
+  String get remoteDesktopHideToolbar;
+
+  /// No description provided for @remoteDesktopDirect.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct'**
+  String get remoteDesktopDirect;
+
+  /// No description provided for @remoteDesktopViaServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Via server'**
+  String get remoteDesktopViaServer;
+
+  /// No description provided for @remoteDesktopRightClick.
+  ///
+  /// In en, this message translates to:
+  /// **'Right click'**
+  String get remoteDesktopRightClick;
+
+  /// No description provided for @remoteDesktopMiddleClick.
+  ///
+  /// In en, this message translates to:
+  /// **'Middle click'**
+  String get remoteDesktopMiddleClick;
+
+  /// No description provided for @remoteDesktopHideKeyboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide keyboard'**
+  String get remoteDesktopHideKeyboard;
 }
 
 class _AppLocalizationsDelegate

@@ -2,19 +2,21 @@ import 'package:flutter/services.dart';
 import 'package:server_box/data/model/server/remote_desktop.dart';
 
 class RemoteDesktopKey {
-  const RemoteDesktopKey(this.code, {this.extended = false});
+  const RemoteDesktopKey(this.code, {this.extended = false, this.shift = false});
 
   final int code;
   final bool extended;
+  final bool shift;
 
   @override
   bool operator ==(Object other) =>
       other is RemoteDesktopKey &&
       other.code == code &&
-      other.extended == extended;
+      other.extended == extended &&
+      other.shift == shift;
 
   @override
-  int get hashCode => Object.hash(code, extended);
+  int get hashCode => Object.hash(code, extended, shift);
 }
 
 /// Converts Flutter key events into RDP scan codes or X11 keysyms.
@@ -25,6 +27,69 @@ RemoteDesktopKey? remoteDesktopKeyFor(
   RemoteDesktopProtocol.rdp => _rdpKey(event.physicalKey),
   RemoteDesktopProtocol.vnc => _vncKey(event.logicalKey),
 };
+
+/// Keyboard layout negotiated with the remote RDP session.
+///
+/// `run_rdp` in `crates/sbm_ffi/src/api/remote_desktop.rs` uses IronRDP's
+/// default keyboard layout (`0x00000409`, US QWERTY). Unmodified soft-keyboard
+/// text bypasses scan-code mapping and uses Unicode events (`sendUnicodeText`);
+/// this layout is only used when combining a typed character with sticky
+/// modifiers (Ctrl/Alt/Win).
+enum RemoteDesktopKeyboardLayout { usQwerty }
+
+/// Maps a single printable ASCII character (from a soft keyboard) to an RDP
+/// scan code (using [layout]) or X11 keysym so it can be combined with sticky
+/// modifiers.
+RemoteDesktopKey? remoteDesktopKeyForChar(
+  String char,
+  RemoteDesktopProtocol protocol, {
+  RemoteDesktopKeyboardLayout layout = RemoteDesktopKeyboardLayout.usQwerty,
+}) {
+  if (char.length != 1) return null;
+  final rawCodeUnit = char.codeUnitAt(0);
+  if (rawCodeUnit < 0x20 || rawCodeUnit > 0x7e) return null;
+  final isUpperLetter = rawCodeUnit >= 0x41 && rawCodeUnit <= 0x5a;
+  if (protocol == RemoteDesktopProtocol.vnc) {
+    return RemoteDesktopKey(rawCodeUnit, shift: isUpperLetter);
+  }
+  return switch (layout) {
+    RemoteDesktopKeyboardLayout.usQwerty => _rdpUsQwertyChar(
+      char,
+      isUpperLetter: isUpperLetter,
+    ),
+  };
+}
+
+RemoteDesktopKey? _rdpUsQwertyChar(String char, {required bool isUpperLetter}) {
+  final lower = char.toLowerCase();
+  const rdpAscii = <String, int>{
+    '1': 0x02, '2': 0x03, '3': 0x04, '4': 0x05, '5': 0x06,
+    '6': 0x07, '7': 0x08, '8': 0x09, '9': 0x0a, '0': 0x0b,
+    '-': 0x0c, '=': 0x0d,
+    'q': 0x10, 'w': 0x11, 'e': 0x12, 'r': 0x13, 't': 0x14,
+    'y': 0x15, 'u': 0x16, 'i': 0x17, 'o': 0x18, 'p': 0x19,
+    '[': 0x1a, ']': 0x1b,
+    'a': 0x1e, 's': 0x1f, 'd': 0x20, 'f': 0x21, 'g': 0x22,
+    'h': 0x23, 'j': 0x24, 'k': 0x25, 'l': 0x26, ';': 0x27,
+    "'": 0x28, '`': 0x29, '\\': 0x2b,
+    'z': 0x2c, 'x': 0x2d, 'c': 0x2e, 'v': 0x2f, 'b': 0x30,
+    'n': 0x31, 'm': 0x32, ',': 0x33, '.': 0x34, '/': 0x35,
+    ' ': 0x39,
+  };
+  const rdpShifted = <String, int>{
+    '!': 0x02, '@': 0x03, '#': 0x04, r'$': 0x05, '%': 0x06,
+    '^': 0x07, '&': 0x08, '*': 0x09, '(': 0x0a, ')': 0x0b,
+    '_': 0x0c, '+': 0x0d, '{': 0x1a, '}': 0x1b, ':': 0x27,
+    '"': 0x28, '~': 0x29, '|': 0x2b, '<': 0x33, '>': 0x34,
+    '?': 0x35,
+  };
+  final scan = rdpAscii[lower];
+  if (scan != null) return RemoteDesktopKey(scan, shift: isUpperLetter);
+  final shiftedScan = rdpShifted[char];
+  return shiftedScan == null
+      ? null
+      : RemoteDesktopKey(shiftedScan, shift: true);
+}
 
 RemoteDesktopKey? _rdpKey(PhysicalKeyboardKey key) {
   final simple = <PhysicalKeyboardKey, int>{

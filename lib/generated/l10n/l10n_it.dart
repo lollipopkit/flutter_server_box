@@ -2927,7 +2927,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get remoteDesktopGuideMoreTip =>
-      'Qui trovi Ctrl+Alt+Canc, la riconnessione e lo schermo intero.';
+      'Qui trovi Ctrl+Alt+Canc, la riconnessione e i controlli che non entrano nella barra. Quando c’è spazio, lo schermo intero è un pulsante dedicato sulla barra.';
 
   @override
   String get remoteDesktopGuidePointerTip =>
@@ -8110,4 +8110,25 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'Nessuna corrispondenza trovata';
+
+  @override
+  String get remoteDesktopShortcuts => 'Scorciatoie';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Nascondi barra';
+
+  @override
+  String get remoteDesktopDirect => 'Diretto';
+
+  @override
+  String get remoteDesktopViaServer => 'Tramite server';
+
+  @override
+  String get remoteDesktopRightClick => 'Tasto destro';
+
+  @override
+  String get remoteDesktopMiddleClick => 'Tasto centrale';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'Nascondi tastiera';
 }

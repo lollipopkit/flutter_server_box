@@ -2891,7 +2891,7 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get remoteDesktopGuideMoreTip =>
-      'Ctrl+Alt+Delete, yeniden bağlanma ve tam ekran burada.';
+      'Ctrl+Alt+Delete, yeniden bağlanma ve araç çubuğuna sığmayan kontroller buradadır. Yer olduğunda tam ekran, araç çubuğunda ayrı bir düğme olarak görünür.';
 
   @override
   String get remoteDesktopGuidePointerTip =>
@@ -8013,4 +8013,25 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'Eşleşme bulunamadı';
+
+  @override
+  String get remoteDesktopShortcuts => 'Kısayollar';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Araç çubuğunu gizle';
+
+  @override
+  String get remoteDesktopDirect => 'Doğrudan';
+
+  @override
+  String get remoteDesktopViaServer => 'Sunucu üzerinden';
+
+  @override
+  String get remoteDesktopRightClick => 'Sağ tık';
+
+  @override
+  String get remoteDesktopMiddleClick => 'Orta tık';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'Klavyeyi gizle';
 }

@@ -43,6 +43,9 @@ class RemoteDesktopViewerToolbar extends StatelessWidget {
     required this.onToggleTouchMode,
     required this.onReconnect,
     required this.onCloseSession,
+    this.keybarOpen = false,
+    this.onToggleKeybar,
+    this.onCollapseHud,
   });
 
   final RemoteDesktopSessionView session;
@@ -65,6 +68,9 @@ class RemoteDesktopViewerToolbar extends StatelessWidget {
   final VoidCallback onToggleTouchMode;
   final VoidCallback onReconnect;
   final VoidCallback onCloseSession;
+  final bool keybarOpen;
+  final VoidCallback? onToggleKeybar;
+  final VoidCallback? onCollapseHud;
 
   @override
   Widget build(BuildContext context) {
@@ -95,13 +101,23 @@ class RemoteDesktopViewerToolbar extends StatelessWidget {
         // Most needed first: what does not fit folds into the menu from the
         // end.
         actions: [
+          if (isMobile)
+            BarAction(
+              icon: touchMode == RemoteDesktopTouchMode.trackpad
+                  ? Icons.mouse
+                  : Icons.touch_app,
+              label: touchMode == RemoteDesktopTouchMode.trackpad
+                  ? l10n.remoteDesktopUseDirectPointer
+                  : l10n.remoteDesktopUseTouchpadPointer,
+              onTap: onToggleTouchMode,
+            ),
           BarAction(
             key: viewOnlyKey,
-            icon: session.viewOnly ? Icons.visibility : Icons.mouse,
+            icon: session.viewOnly ? Icons.lock : Icons.lock_open,
             label: session.viewOnly
                 ? l10n.remoteDesktopDisableViewOnly
                 : l10n.remoteDesktopViewOnly,
-            // On is the exception: input is not reaching the desktop.
+            // Locked is the exception: input is not reaching the desktop.
             color: session.viewOnly ? scheme.primary : null,
             onTap: onToggleViewOnly,
           ),
@@ -111,6 +127,13 @@ class RemoteDesktopViewerToolbar extends StatelessWidget {
             label: l10n.remoteDesktopShowKeyboard,
             onTap: session.viewOnly ? null : onShowKeyboard,
           ),
+          if (onToggleKeybar != null)
+            BarAction(
+              icon: Icons.keyboard_alt_outlined,
+              label: l10n.remoteDesktopShortcuts,
+              color: keybarOpen ? scheme.primary : null,
+              onTap: session.viewOnly ? null : onToggleKeybar,
+            ),
           _scaleAction(context),
           BarAction(
             icon: fullScreen ? Icons.fullscreen_exit : Icons.fullscreen,
@@ -119,6 +142,12 @@ class RemoteDesktopViewerToolbar extends StatelessWidget {
                 : l10n.remoteDesktopFullScreen,
             onTap: onToggleFullScreen,
           ),
+          if (fullScreen && onCollapseHud != null)
+            BarAction(
+              icon: Icons.keyboard_arrow_up,
+              label: l10n.remoteDesktopHideToolbar,
+              onTap: onCollapseHud,
+            ),
           BarAction(
             icon: Icons.content_paste,
             label: l10n.remoteDesktopSendClipboardText,
@@ -134,16 +163,6 @@ class RemoteDesktopViewerToolbar extends StatelessWidget {
             enabled: input,
             onTap: onSendCtrlAltDelete,
           ),
-          if (isMobile)
-            ContextMenuAction(
-              text: touchMode == RemoteDesktopTouchMode.trackpad
-                  ? l10n.remoteDesktopUseDirectPointer
-                  : l10n.remoteDesktopUseTouchpadPointer,
-              icon: touchMode == RemoteDesktopTouchMode.trackpad
-                  ? Icons.touch_app
-                  : Icons.mouse,
-              onTap: onToggleTouchMode,
-            ),
           ContextMenuAction(
             text: l10n.remoteDesktopReconnect,
             icon: Icons.refresh,
@@ -229,6 +248,91 @@ class RemoteDesktopViewerToolbar extends StatelessWidget {
         width: 9,
         height: 9,
         decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      ),
+    );
+  }
+}
+
+/// Compact floating pill shown in fullscreen mode when the toolbar is hidden.
+class RemoteDesktopFullscreenHudPill extends StatelessWidget {
+  const RemoteDesktopFullscreenHudPill({
+    super.key,
+    required this.name,
+    required this.connectionState,
+    required this.onExpand,
+  });
+
+  final String name;
+  final ffi.RemoteDesktopConnectionState connectionState;
+  final VoidCallback onExpand;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
+    final color = switch (connectionState) {
+      ffi.RemoteDesktopConnectionState.connected => Colors.green,
+      ffi.RemoteDesktopConnectionState.connecting ||
+      ffi.RemoteDesktopConnectionState.reconnecting => Colors.orange,
+      ffi.RemoteDesktopConnectionState.disconnected => Colors.red,
+    };
+    final stateLabel = switch (connectionState) {
+      ffi.RemoteDesktopConnectionState.connected => l10n.remoteDesktopConnected,
+      ffi.RemoteDesktopConnectionState.connecting => l10n.remoteDesktopConnecting,
+      ffi.RemoteDesktopConnectionState.reconnecting =>
+        l10n.remoteDesktopReconnecting,
+      ffi.RemoteDesktopConnectionState.disconnected =>
+        l10n.remoteDesktopDisconnected,
+    };
+    return Semantics(
+      button: true,
+      label: '$name, $stateLabel, ${l10n.remoteDesktopMoreControls}',
+      child: Tooltip(
+        message: '$name · $stateLabel',
+        child: Material(
+          color: scheme.surface.withValues(alpha: 0.90),
+          shape: StadiumBorder(
+            side: BorderSide(
+              color: scheme.outlineVariant.withValues(alpha: 0.55),
+            ),
+          ),
+          elevation: 4,
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            onTap: onExpand,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 160),
+                    child: Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.keyboard_arrow_down, size: 16),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

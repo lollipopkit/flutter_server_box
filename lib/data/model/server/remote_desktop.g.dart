@@ -10,7 +10,7 @@ _RemoteDesktopProfile _$RemoteDesktopProfileFromJson(
   Map<String, dynamic> json,
 ) => _RemoteDesktopProfile(
   id: json['id'] as String,
-  serverId: json['serverId'] as String,
+  serverId: json['serverId'] as String?,
   name: json['name'] as String,
   protocol: $enumDecode(_$RemoteDesktopProtocolEnumMap, json['protocol']),
   host: json['host'] as String? ?? '127.0.0.1',

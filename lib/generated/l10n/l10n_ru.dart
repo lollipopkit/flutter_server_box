@@ -2913,7 +2913,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get remoteDesktopGuideMoreTip =>
-      'Здесь находятся Ctrl+Alt+Delete, переподключение и полноэкранный режим.';
+      'Здесь находятся Ctrl+Alt+Delete, переподключение и элементы, не поместившиеся на панели. Когда места достаточно, полноэкранный режим вынесен отдельной кнопкой на панель.';
 
   @override
   String get remoteDesktopGuidePointerTip =>
@@ -8084,4 +8084,25 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'Совпадений не найдено';
+
+  @override
+  String get remoteDesktopShortcuts => 'Горячие клавиши';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Скрыть панель';
+
+  @override
+  String get remoteDesktopDirect => 'Напрямую';
+
+  @override
+  String get remoteDesktopViaServer => 'Через сервер';
+
+  @override
+  String get remoteDesktopRightClick => 'Правый клик';
+
+  @override
+  String get remoteDesktopMiddleClick => 'Средний клик';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'Скрыть клавиатуру';
 }

@@ -7684,9 +7684,9 @@ class $RemoteDesktopProfilesTable extends RemoteDesktopProfiles
   late final GeneratedColumn<String> serverId = GeneratedColumn<String>(
     'server_id',
     aliasedName,
-    false,
+    true,
     type: DriftSqlType.string,
-    requiredDuringInsert: true,
+    requiredDuringInsert: false,
     defaultConstraints: GeneratedColumn.constraintIsAlways(
       'REFERENCES server (id) ON DELETE CASCADE',
     ),
@@ -7852,8 +7852,6 @@ class $RemoteDesktopProfilesTable extends RemoteDesktopProfiles
         _serverIdMeta,
         serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta),
       );
-    } else if (isInserting) {
-      context.missing(_serverIdMeta);
     }
     if (data.containsKey('name')) {
       context.handle(
@@ -7951,7 +7949,7 @@ class $RemoteDesktopProfilesTable extends RemoteDesktopProfiles
       serverId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}server_id'],
-      )!,
+      ),
       name: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}name'],
@@ -8009,7 +8007,7 @@ class RemoteDesktopProfileRow extends DataClass
   final int updatedAt;
   final int rev;
   final String id;
-  final String serverId;
+  final String? serverId;
   final String name;
   final String protocol;
   final String host;
@@ -8024,7 +8022,7 @@ class RemoteDesktopProfileRow extends DataClass
     required this.updatedAt,
     required this.rev,
     required this.id,
-    required this.serverId,
+    this.serverId,
     required this.name,
     required this.protocol,
     required this.host,
@@ -8042,7 +8040,9 @@ class RemoteDesktopProfileRow extends DataClass
     map['updated_at'] = Variable<int>(updatedAt);
     map['rev'] = Variable<int>(rev);
     map['id'] = Variable<String>(id);
-    map['server_id'] = Variable<String>(serverId);
+    if (!nullToAbsent || serverId != null) {
+      map['server_id'] = Variable<String>(serverId);
+    }
     map['name'] = Variable<String>(name);
     map['protocol'] = Variable<String>(protocol);
     map['host'] = Variable<String>(host);
@@ -8069,7 +8069,9 @@ class RemoteDesktopProfileRow extends DataClass
       updatedAt: Value(updatedAt),
       rev: Value(rev),
       id: Value(id),
-      serverId: Value(serverId),
+      serverId: serverId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(serverId),
       name: Value(name),
       protocol: Value(protocol),
       host: Value(host),
@@ -8100,7 +8102,7 @@ class RemoteDesktopProfileRow extends DataClass
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
       rev: serializer.fromJson<int>(json['rev']),
       id: serializer.fromJson<String>(json['id']),
-      serverId: serializer.fromJson<String>(json['serverId']),
+      serverId: serializer.fromJson<String?>(json['serverId']),
       name: serializer.fromJson<String>(json['name']),
       protocol: serializer.fromJson<String>(json['protocol']),
       host: serializer.fromJson<String>(json['host']),
@@ -8122,7 +8124,7 @@ class RemoteDesktopProfileRow extends DataClass
       'updatedAt': serializer.toJson<int>(updatedAt),
       'rev': serializer.toJson<int>(rev),
       'id': serializer.toJson<String>(id),
-      'serverId': serializer.toJson<String>(serverId),
+      'serverId': serializer.toJson<String?>(serverId),
       'name': serializer.toJson<String>(name),
       'protocol': serializer.toJson<String>(protocol),
       'host': serializer.toJson<String>(host),
@@ -8140,7 +8142,7 @@ class RemoteDesktopProfileRow extends DataClass
     int? updatedAt,
     int? rev,
     String? id,
-    String? serverId,
+    Value<String?> serverId = const Value.absent(),
     String? name,
     String? protocol,
     String? host,
@@ -8155,7 +8157,7 @@ class RemoteDesktopProfileRow extends DataClass
     updatedAt: updatedAt ?? this.updatedAt,
     rev: rev ?? this.rev,
     id: id ?? this.id,
-    serverId: serverId ?? this.serverId,
+    serverId: serverId.present ? serverId.value : this.serverId,
     name: name ?? this.name,
     protocol: protocol ?? this.protocol,
     host: host ?? this.host,
@@ -8255,7 +8257,7 @@ class RemoteDesktopProfilesCompanion
   final Value<int> updatedAt;
   final Value<int> rev;
   final Value<String> id;
-  final Value<String> serverId;
+  final Value<String?> serverId;
   final Value<String> name;
   final Value<String> protocol;
   final Value<String> host;
@@ -8286,7 +8288,7 @@ class RemoteDesktopProfilesCompanion
     this.updatedAt = const Value.absent(),
     this.rev = const Value.absent(),
     required String id,
-    required String serverId,
+    this.serverId = const Value.absent(),
     required String name,
     required String protocol,
     this.host = const Value.absent(),
@@ -8298,7 +8300,6 @@ class RemoteDesktopProfilesCompanion
     this.shared = const Value.absent(),
     this.trustedCertSha256 = const Value.absent(),
   }) : id = Value(id),
-       serverId = Value(serverId),
        name = Value(name),
        protocol = Value(protocol),
        port = Value(port);
@@ -8340,7 +8341,7 @@ class RemoteDesktopProfilesCompanion
     Value<int>? updatedAt,
     Value<int>? rev,
     Value<String>? id,
-    Value<String>? serverId,
+    Value<String?>? serverId,
     Value<String>? name,
     Value<String>? protocol,
     Value<String>? host,
@@ -20032,7 +20033,7 @@ typedef $$RemoteDesktopProfilesTableCreateCompanionBuilder =
       Value<int> updatedAt,
       Value<int> rev,
       required String id,
-      required String serverId,
+      Value<String?> serverId,
       required String name,
       required String protocol,
       Value<String> host,
@@ -20049,7 +20050,7 @@ typedef $$RemoteDesktopProfilesTableUpdateCompanionBuilder =
       Value<int> updatedAt,
       Value<int> rev,
       Value<String> id,
-      Value<String> serverId,
+      Value<String?> serverId,
       Value<String> name,
       Value<String> protocol,
       Value<String> host,
@@ -20078,9 +20079,9 @@ final class $$RemoteDesktopProfilesTableReferences
   static $ServersTable _serverIdTable(_$AppDb db) =>
       db.servers.createAlias('remote_desktop_profile__server_id__server__id');
 
-  $$ServersTableProcessedTableManager get serverId {
-    final $_column = $_itemColumn<String>('server_id')!;
-
+  $$ServersTableProcessedTableManager? get serverId {
+    final $_column = $_itemColumn<String>('server_id');
+    if ($_column == null) return null;
     final manager = $$ServersTableTableManager(
       $_db,
       $_db.servers,
@@ -20405,7 +20406,7 @@ class $$RemoteDesktopProfilesTableTableManager
                 Value<int> updatedAt = const Value.absent(),
                 Value<int> rev = const Value.absent(),
                 Value<String> id = const Value.absent(),
-                Value<String> serverId = const Value.absent(),
+                Value<String?> serverId = const Value.absent(),
                 Value<String> name = const Value.absent(),
                 Value<String> protocol = const Value.absent(),
                 Value<String> host = const Value.absent(),
@@ -20437,7 +20438,7 @@ class $$RemoteDesktopProfilesTableTableManager
                 Value<int> updatedAt = const Value.absent(),
                 Value<int> rev = const Value.absent(),
                 required String id,
-                required String serverId,
+                Value<String?> serverId = const Value.absent(),
                 required String name,
                 required String protocol,
                 Value<String> host = const Value.absent(),

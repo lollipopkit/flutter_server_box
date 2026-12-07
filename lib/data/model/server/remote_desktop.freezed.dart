@@ -16,7 +16,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$RemoteDesktopProfile {
 
- String get id; String get serverId; String get name; RemoteDesktopProtocol get protocol; String get host; int get port; String? get username; String? get password; String? get domain; bool get viewOnly; bool get shared; String? get trustedCertSha256;
+ String get id; String? get serverId; String get name; RemoteDesktopProtocol get protocol; String get host; int get port; String? get username; String? get password; String? get domain; bool get viewOnly; bool get shared; String? get trustedCertSha256;
 /// Create a copy of RemoteDesktopProfile
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -49,7 +49,7 @@ abstract mixin class $RemoteDesktopProfileCopyWith<$Res>  {
   factory $RemoteDesktopProfileCopyWith(RemoteDesktopProfile value, $Res Function(RemoteDesktopProfile) _then) = _$RemoteDesktopProfileCopyWithImpl;
 @useResult
 $Res call({
- String id, String serverId, String name, RemoteDesktopProtocol protocol, String host, int port, String? username, String? password, String? domain, bool viewOnly, bool shared, String? trustedCertSha256
+ String id, String? serverId, String name, RemoteDesktopProtocol protocol, String host, int port, String? username, String? password, String? domain, bool viewOnly, bool shared, String? trustedCertSha256
 });
 
 
@@ -66,11 +66,11 @@ class _$RemoteDesktopProfileCopyWithImpl<$Res>
 
 /// Create a copy of RemoteDesktopProfile
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? serverId = null,Object? name = null,Object? protocol = null,Object? host = null,Object? port = null,Object? username = freezed,Object? password = freezed,Object? domain = freezed,Object? viewOnly = null,Object? shared = null,Object? trustedCertSha256 = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? serverId = freezed,Object? name = null,Object? protocol = null,Object? host = null,Object? port = null,Object? username = freezed,Object? password = freezed,Object? domain = freezed,Object? viewOnly = null,Object? shared = null,Object? trustedCertSha256 = freezed,}) {
   return _then(RemoteDesktopProfile(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
-as String,serverId: null == serverId ? _self.serverId : serverId // ignore: cast_nullable_to_non_nullable
-as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
+as String,serverId: freezed == serverId ? _self.serverId : serverId // ignore: cast_nullable_to_non_nullable
+as String?,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,protocol: null == protocol ? _self.protocol : protocol // ignore: cast_nullable_to_non_nullable
 as RemoteDesktopProtocol,host: null == host ? _self.host : host // ignore: cast_nullable_to_non_nullable
 as String,port: null == port ? _self.port : port // ignore: cast_nullable_to_non_nullable
@@ -165,7 +165,7 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String serverId,  String name,  RemoteDesktopProtocol protocol,  String host,  int port,  String? username,  String? password,  String? domain,  bool viewOnly,  bool shared,  String? trustedCertSha256)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String? serverId,  String name,  RemoteDesktopProtocol protocol,  String host,  int port,  String? username,  String? password,  String? domain,  bool viewOnly,  bool shared,  String? trustedCertSha256)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _RemoteDesktopProfile() when $default != null:
 return $default(_that.id,_that.serverId,_that.name,_that.protocol,_that.host,_that.port,_that.username,_that.password,_that.domain,_that.viewOnly,_that.shared,_that.trustedCertSha256);case _:
@@ -186,7 +186,7 @@ return $default(_that.id,_that.serverId,_that.name,_that.protocol,_that.host,_th
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String serverId,  String name,  RemoteDesktopProtocol protocol,  String host,  int port,  String? username,  String? password,  String? domain,  bool viewOnly,  bool shared,  String? trustedCertSha256)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String? serverId,  String name,  RemoteDesktopProtocol protocol,  String host,  int port,  String? username,  String? password,  String? domain,  bool viewOnly,  bool shared,  String? trustedCertSha256)  $default,) {final _that = this;
 switch (_that) {
 case _RemoteDesktopProfile():
 return $default(_that.id,_that.serverId,_that.name,_that.protocol,_that.host,_that.port,_that.username,_that.password,_that.domain,_that.viewOnly,_that.shared,_that.trustedCertSha256);case _:
@@ -206,7 +206,7 @@ return $default(_that.id,_that.serverId,_that.name,_that.protocol,_that.host,_th
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String serverId,  String name,  RemoteDesktopProtocol protocol,  String host,  int port,  String? username,  String? password,  String? domain,  bool viewOnly,  bool shared,  String? trustedCertSha256)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String? serverId,  String name,  RemoteDesktopProtocol protocol,  String host,  int port,  String? username,  String? password,  String? domain,  bool viewOnly,  bool shared,  String? trustedCertSha256)?  $default,) {final _that = this;
 switch (_that) {
 case _RemoteDesktopProfile() when $default != null:
 return $default(_that.id,_that.serverId,_that.name,_that.protocol,_that.host,_that.port,_that.username,_that.password,_that.domain,_that.viewOnly,_that.shared,_that.trustedCertSha256);case _:
@@ -221,11 +221,11 @@ return $default(_that.id,_that.serverId,_that.name,_that.protocol,_that.host,_th
 @JsonSerializable()
 
 class _RemoteDesktopProfile extends RemoteDesktopProfile {
-  const _RemoteDesktopProfile({required this.id, required this.serverId, required this.name, required this.protocol, this.host = '127.0.0.1', required this.port, this.username, this.password, this.domain, this.viewOnly = false, this.shared = true, this.trustedCertSha256}): super._();
+  const _RemoteDesktopProfile({required this.id, this.serverId, required this.name, required this.protocol, this.host = '127.0.0.1', required this.port, this.username, this.password, this.domain, this.viewOnly = false, this.shared = true, this.trustedCertSha256}): super._();
   factory _RemoteDesktopProfile.fromJson(Map<String, dynamic> json) => _$RemoteDesktopProfileFromJson(json);
 
 @override final  String id;
-@override final  String serverId;
+@override final  String? serverId;
 @override final  String name;
 @override final  RemoteDesktopProtocol protocol;
 @override@JsonKey() final  String host;
@@ -268,7 +268,7 @@ abstract mixin class _$RemoteDesktopProfileCopyWith<$Res> implements $RemoteDesk
   factory _$RemoteDesktopProfileCopyWith(_RemoteDesktopProfile value, $Res Function(_RemoteDesktopProfile) _then) = __$RemoteDesktopProfileCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String serverId, String name, RemoteDesktopProtocol protocol, String host, int port, String? username, String? password, String? domain, bool viewOnly, bool shared, String? trustedCertSha256
+ String id, String? serverId, String name, RemoteDesktopProtocol protocol, String host, int port, String? username, String? password, String? domain, bool viewOnly, bool shared, String? trustedCertSha256
 });
 
 
@@ -285,11 +285,11 @@ class __$RemoteDesktopProfileCopyWithImpl<$Res>
 
 /// Create a copy of RemoteDesktopProfile
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? serverId = null,Object? name = null,Object? protocol = null,Object? host = null,Object? port = null,Object? username = freezed,Object? password = freezed,Object? domain = freezed,Object? viewOnly = null,Object? shared = null,Object? trustedCertSha256 = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? serverId = freezed,Object? name = null,Object? protocol = null,Object? host = null,Object? port = null,Object? username = freezed,Object? password = freezed,Object? domain = freezed,Object? viewOnly = null,Object? shared = null,Object? trustedCertSha256 = freezed,}) {
   return _then(_RemoteDesktopProfile(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
-as String,serverId: null == serverId ? _self.serverId : serverId // ignore: cast_nullable_to_non_nullable
-as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
+as String,serverId: freezed == serverId ? _self.serverId : serverId // ignore: cast_nullable_to_non_nullable
+as String?,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,protocol: null == protocol ? _self.protocol : protocol // ignore: cast_nullable_to_non_nullable
 as RemoteDesktopProtocol,host: null == host ? _self.host : host // ignore: cast_nullable_to_non_nullable
 as String,port: null == port ? _self.port : port // ignore: cast_nullable_to_non_nullable

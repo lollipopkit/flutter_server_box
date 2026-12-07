@@ -462,7 +462,8 @@ class PortForwards extends Table with SyncMeta {
   ];
 }
 
-/// A desktop endpoint reached through the SSH server named by [serverId].
+/// A desktop endpoint, either reached directly or through the SSH server
+/// named by [serverId].
 @DataClassName('RemoteDesktopProfileRow')
 class RemoteDesktopProfiles extends Table with SyncMeta {
   @override
@@ -472,7 +473,7 @@ class RemoteDesktopProfiles extends Table with SyncMeta {
 
   TextColumn get id => text()();
   TextColumn get serverId =>
-      text().references(Servers, #id, onDelete: KeyAction.cascade)();
+      text().nullable().references(Servers, #id, onDelete: KeyAction.cascade)();
   TextColumn get name => text()();
   TextColumn get protocol => text()();
   TextColumn get host => text().withDefault(const Constant('127.0.0.1'))();
@@ -976,6 +977,13 @@ class AppDb extends _$AppDb {
       sql:
           'CREATE INDEX IF NOT EXISTS idx_remote_desktop_profile_server '
           'ON remote_desktop_profile(server_id);',
+    ),
+    (
+      table: 'remote_desktop_profile',
+      column: null,
+      sql:
+          'CREATE UNIQUE INDEX IF NOT EXISTS idx_remote_desktop_profile_direct_name '
+          'ON remote_desktop_profile(name) WHERE server_id IS NULL;',
     ),
     // Every read is "this server, newest first"; the per-server cap is the
     // same order with a LIMIT.

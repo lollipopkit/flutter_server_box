@@ -2908,7 +2908,7 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get remoteDesktopGuideMoreTip =>
-      'گزینه‌های Ctrl+Alt+Delete، اتصال مجدد و تمام‌صفحه در اینجا قرار دارند.';
+      'Ctrl+Alt+Delete، اتصال مجدد و کنترل‌هایی که در نوار ابزار جا نمی‌شوند اینجا هستند. وقتی جا باشد، تمام‌صفحه دکمه جداگانه‌ای روی نوار ابزار است.';
 
   @override
   String get remoteDesktopGuidePointerTip =>
@@ -8080,4 +8080,25 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'موردی یافت نشد';
+
+  @override
+  String get remoteDesktopShortcuts => 'میانبرها';
+
+  @override
+  String get remoteDesktopHideToolbar => 'پنهان کردن نوار ابزار';
+
+  @override
+  String get remoteDesktopDirect => 'مستقیم';
+
+  @override
+  String get remoteDesktopViaServer => 'از طریق سرور';
+
+  @override
+  String get remoteDesktopRightClick => 'کلیک راست';
+
+  @override
+  String get remoteDesktopMiddleClick => 'کلیک وسط';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'پنهان کردن صفحه‌کلید';
 }

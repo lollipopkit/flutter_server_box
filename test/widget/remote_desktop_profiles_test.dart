@@ -190,24 +190,31 @@ void main() {
     (tester) async {
       await pumpPage(tester, width: 834, home: const RemoteDesktopTabPage());
 
-      expect(find.byType(SideBarTile), findsOneWidget);
-      expect(find.byType(EmptyPane), findsOneWidget);
+      expect(find.byKey(ValueKey('server:$sid')), findsOneWidget);
+      expect(find.byKey(const ValueKey('profile:rdp-1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('rd:hub:profile:rdp-1')), findsOneWidget);
       expect(find.text(libL10n.running.toUpperCase()), findsNothing);
 
-      await tester.tap(find.byType(SideBarTile));
+      await tester.tap(find.byKey(ValueKey('server:$sid')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
       expect(find.byType(RemoteDesktopProfilesPage), findsOneWidget);
-      expect(find.text('Windows'), findsOneWidget);
-      expect(find.byType(SideBarTile), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(RemoteDesktopProfilesPage),
+          matching: find.text('Windows'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(ValueKey('server:$sid')), findsOneWidget);
 
       await tester.tap(find.widgetWithText(TextButton, libL10n.edit));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
       expect(find.byType(RemoteDesktopProfileEditPage), findsOneWidget);
-      expect(find.byType(SideBarTile), findsOneWidget);
+      expect(find.byKey(ValueKey('server:$sid')), findsOneWidget);
     },
   );
 
@@ -226,7 +233,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.byType(RemoteDesktopProfilesPage), findsOneWidget);
-    expect(find.text('Windows'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(RemoteDesktopProfilesPage),
+        matching: find.text('Windows'),
+      ),
+      findsOneWidget,
+    );
     expect(
       ProviderScope.containerOf(
         tester.element(find.byType(RemoteDesktopTabPage)),
@@ -246,11 +259,11 @@ void main() {
     );
 
     expect(find.text(libL10n.running.toUpperCase()), findsOneWidget);
-    expect(find.text('Windows'), findsOneWidget);
-    expect(find.byType(CustomAppBar), findsNothing);
+    final railSession = find.byKey(ValueKey(session.id));
+    expect(railSession, findsOneWidget);
     expect(
       tester.getTopLeft(find.text(libL10n.running.toUpperCase())).dy,
-      lessThan(tester.getTopLeft(find.text('Windows')).dy),
+      lessThan(tester.getTopLeft(railSession).dy),
     );
   });
 
@@ -322,7 +335,12 @@ void main() {
       await tester.tap(find.text('web'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip(libL10n.add));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(RemoteDesktopProfilesPage),
+          matching: find.byTooltip(libL10n.add),
+        ),
+      );
       await tester.pump();
       final editor = find.byType(RemoteDesktopProfileEditPage);
       expect(editor, findsOneWidget);
@@ -337,27 +355,36 @@ void main() {
       expect(tester.getTopLeft(editor).dx, greaterThan(restingX));
       await tester.pumpAndSettle();
       expect(editor, findsNothing);
-      expect(find.text('Windows'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(RemoteDesktopProfilesPage),
+          matching: find.text('Windows'),
+        ),
+        findsOneWidget,
+      );
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
   });
 
   testWidgets(
-    'a narrow remote desktop tab can pick a server without a session',
+    'a narrow remote desktop tab shows the desktop hub when profiles exist and server picker when none exist',
     (tester) async {
       await pumpPage(tester, width: 500, home: const RemoteDesktopTabPage());
 
-      // The picker's cards, not the rail a wide window puts beside a surface.
+      // Flattened hub shows configured desktop card directly on narrow screens.
       expect(find.byType(SideBarTile), findsNothing);
+      expect(find.byKey(const ValueKey('rd:hub:profile:rdp-1')), findsOneWidget);
+
+      // Removing all profiles falls back to the server picker cards with sort.
+      Stores.remoteDesktop.clearServer(sid);
+      await pumpPage(tester, width: 500, home: const RemoteDesktopTabPage());
       expect(find.byType(CardTile), findsOneWidget);
       expect(find.byTooltip(libL10n.sort), findsOneWidget);
       await tester.tap(find.byType(CardTile));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-
       expect(find.byType(RemoteDesktopProfilesPage), findsOneWidget);
-      expect(find.text('Windows'), findsOneWidget);
     },
   );
 

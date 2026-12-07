@@ -334,7 +334,7 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.byIcon(Icons.mouse));
+    await tester.tap(find.byIcon(Icons.lock_open));
     await tester.pump();
     expect(viewOnlyToggled, 1);
 
@@ -421,7 +421,7 @@ void main() {
     );
 
     expect(find.text('HiddenName'), findsNothing);
-    expect(find.byIcon(Icons.visibility), findsOneWidget);
+    expect(find.byIcon(Icons.lock), findsOneWidget);
     expect(find.byIcon(Icons.fullscreen_exit), findsOneWidget);
     expect(find.byIcon(Icons.zoom_in), findsOneWidget);
     expect(

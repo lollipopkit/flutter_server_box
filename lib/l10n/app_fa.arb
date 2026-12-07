@@ -801,7 +801,7 @@
   "remoteDesktopGuideTouchTip": "یک انگشت نشانگر را مانند تاچ‌پد حرکت می‌دهد و یک ضربه کلیک می‌کند. برای راست‌کلیک با دو انگشت ضربه بزنید، برای پیمایش با دو انگشت بکشید و برای بزرگ‌نمایی دو انگشت را جمع یا باز کنید. برای کشیدن، دو بار ضربه بزنید و انگشت را نگه دارید.",
   "remoteDesktopGuideKeyboardTip": "صفحه‌کلید مجازی را باز می‌کند. آنچه تایپ می‌کنید به ریموت دسکتاپ ارسال می‌شود.",
   "remoteDesktopGuideViewOnlyTip": "ارسال نشانگر و کلیدها را متوقف می‌کند تا بتوانید بدون کلیک تصادفی، صفحه را مشاهده کنید.",
-  "remoteDesktopGuideMoreTip": "گزینه‌های Ctrl+Alt+Delete، اتصال مجدد و تمام‌صفحه در اینجا قرار دارند.",
+  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Delete، اتصال مجدد و کنترل‌هایی که در نوار ابزار جا نمی‌شوند اینجا هستند. وقتی جا باشد، تمام‌صفحه دکمه جداگانه‌ای روی نوار ابزار است.",
   "remoteDesktopGuidePointerTip": "همچنین اشاره‌گر مستقیم که در آن لمس انگشت روی هر قسمت باعث کلیک می‌شود.",
   "remoteDesktopVncClipboardLatin1Only": "کلیپ‌بورد VNC فقط از متن با کدگذاری Latin-1 پشتیبانی می‌کند.",
   "remoteDesktopAddProfile": "افزودن پروفایل",
@@ -2278,5 +2278,12 @@
   "filePreviewJumpOffset": "پرش به آفست",
   "filePreviewTruncated": "نمایش {count} مورد اول",
   "filePreviewDownloading": "در حال بارگیری {name}",
-  "filePreviewNotFound": "موردی یافت نشد"
+  "filePreviewNotFound": "موردی یافت نشد",
+  "remoteDesktopShortcuts": "میانبرها",
+  "remoteDesktopHideToolbar": "پنهان کردن نوار ابزار",
+  "remoteDesktopDirect": "مستقیم",
+  "remoteDesktopViaServer": "از طریق سرور",
+  "remoteDesktopRightClick": "کلیک راست",
+  "remoteDesktopMiddleClick": "کلیک وسط",
+  "remoteDesktopHideKeyboard": "پنهان کردن صفحه‌کلید"
 }

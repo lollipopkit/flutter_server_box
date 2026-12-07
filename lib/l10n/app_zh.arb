@@ -819,7 +819,7 @@
   "remoteDesktopGuideTouchTip": "单指像触控板一样移动指针，轻点即单击。双指轻点为右键，双指拖动为滚动，双指捏合为缩放。轻点两下且第二下不松手，即可拖动。",
   "remoteDesktopGuideKeyboardTip": "打开屏幕键盘，输入的内容会发送到远程桌面。",
   "remoteDesktopGuideViewOnlyTip": "停止发送指针和按键，只查看画面，不会误点。",
-  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Delete、重新连接和全屏都在这里。",
+  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Delete、重新连接以及工具栏放不下的控制项都在这里。工具栏空间充足时，全屏按钮会直接显示在工具栏上。",
   "remoteDesktopGuidePointerTip": "这里也可以切换为直接指针：手指点到哪里就点击哪里。",
   "remoteDesktopVncClipboardLatin1Only": "VNC 剪贴板仅支持 Latin-1 文本。",
   "remoteDesktopAddProfile": "添加配置",
@@ -2267,5 +2267,12 @@
   "filePreviewJumpOffset": "跳转到偏移",
   "filePreviewTruncated": "仅显示前 {count} 项",
   "filePreviewDownloading": "正在下载 {name}",
-  "filePreviewNotFound": "未找到匹配项"
+  "filePreviewNotFound": "未找到匹配项",
+  "remoteDesktopShortcuts": "快捷键",
+  "remoteDesktopHideToolbar": "收起工具栏",
+  "remoteDesktopDirect": "直连",
+  "remoteDesktopViaServer": "经由服务器",
+  "remoteDesktopRightClick": "右键",
+  "remoteDesktopMiddleClick": "中键",
+  "remoteDesktopHideKeyboard": "收起键盘"
 }

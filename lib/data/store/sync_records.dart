@@ -281,7 +281,7 @@ final class EntityRecords implements SyncTableRecords {
     if (name is! String) return none;
     final scope = _uniqueNames[store.table];
     final rows = store.db.select(
-      'SELECT id FROM ${store.table} WHERE name = ? AND id != ?${scope == null ? '' : ' AND ${scope.scope} = ?'};',
+      'SELECT id FROM ${store.table} WHERE name = ? AND id != ?${scope == null ? '' : ' AND ${scope.scope} IS ?'};',
       [name, id, if (scope != null) map[scope.scopeJson]],
     );
     if (rows.isEmpty) return none;
@@ -487,7 +487,7 @@ final class EntityRecords implements SyncTableRecords {
 
   static String _suffixed(EntityStore store, String name, String id, ({String scope, String scopeJson})? scope, Map<String, dynamic> map) {
     bool isFree(String candidate) => store.db.select(
-      'SELECT 1 FROM ${store.table} WHERE name = ? AND id != ?${scope == null ? '' : ' AND ${scope.scope} = ?'};',
+      'SELECT 1 FROM ${store.table} WHERE name = ? AND id != ?${scope == null ? '' : ' AND ${scope.scope} IS ?'};',
       [candidate, id, if (scope != null) map[scope.scopeJson]],
     ).isEmpty;
 

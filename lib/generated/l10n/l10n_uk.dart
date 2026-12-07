@@ -2913,7 +2913,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get remoteDesktopGuideMoreTip =>
-      'Тут є Ctrl+Alt+Delete, повторне підключення та повноекранний режим.';
+      'Тут є Ctrl+Alt+Delete, повторне підключення та елементи, що не вмістилися на панелі. За наявності місця повноекранний режим винесено окремою кнопкою на панель.';
 
   @override
   String get remoteDesktopGuidePointerTip =>
@@ -8083,4 +8083,25 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'Збігів не знайдено';
+
+  @override
+  String get remoteDesktopShortcuts => 'Гарячі клавіші';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Сховати панель';
+
+  @override
+  String get remoteDesktopDirect => 'Напряму';
+
+  @override
+  String get remoteDesktopViaServer => 'Через сервер';
+
+  @override
+  String get remoteDesktopRightClick => 'Правий клік';
+
+  @override
+  String get remoteDesktopMiddleClick => 'Середній клік';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'Сховати клавіатуру';
 }

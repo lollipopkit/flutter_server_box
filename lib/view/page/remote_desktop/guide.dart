@@ -62,10 +62,7 @@ extension _GuideX on _RemoteDesktopViewerState {
       ),
       GuideStep(
         title: l10n.remoteDesktopMoreControls,
-        body: touch
-            ? '${l10n.remoteDesktopGuideMoreTip} '
-                  '${l10n.remoteDesktopGuidePointerTip}'
-            : l10n.remoteDesktopGuideMoreTip,
+        body: l10n.remoteDesktopGuideMoreTip,
         spot: more,
       ),
     ]);

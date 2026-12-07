@@ -2926,7 +2926,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get remoteDesktopGuideMoreTip =>
-      'Ctrl+Alt+Del, reconectar e tela cheia ficam aqui.';
+      'Ctrl+Alt+Del, reconectar e os controles que não cabem na barra ficam aqui. Quando há espaço, tela cheia aparece como botão próprio na barra.';
 
   @override
   String get remoteDesktopGuidePointerTip =>
@@ -8104,4 +8104,25 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'Nenhuma correspondência encontrada';
+
+  @override
+  String get remoteDesktopShortcuts => 'Atalhos';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Ocultar barra';
+
+  @override
+  String get remoteDesktopDirect => 'Direto';
+
+  @override
+  String get remoteDesktopViaServer => 'Via servidor';
+
+  @override
+  String get remoteDesktopRightClick => 'Botão direito';
+
+  @override
+  String get remoteDesktopMiddleClick => 'Botão do meio';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'Ocultar teclado';
 }

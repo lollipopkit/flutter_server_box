@@ -3784,7 +3784,7 @@
   "@remoteDesktopGuideViewOnlyTip": {
     "description": "Help text for the remote desktop guide view only setting or action."
   },
-  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Delete, reconnecting and full screen are in here.",
+  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Delete, reconnecting, and controls that do not fit on the toolbar are in here. Full screen sits on the toolbar when there is room.",
   "@remoteDesktopGuideMoreTip": {
     "description": "Help text for the remote desktop guide more setting or action."
   },
@@ -9999,5 +9999,12 @@
   "filePreviewNotFound": "No matches found",
   "@filePreviewNotFound": {
     "description": "Toast message when search in the chunked large-file viewer finds no match."
-  }
+  },
+  "remoteDesktopShortcuts": "Shortcuts",
+  "remoteDesktopHideToolbar": "Hide toolbar",
+  "remoteDesktopDirect": "Direct",
+  "remoteDesktopViaServer": "Via server",
+  "remoteDesktopRightClick": "Right click",
+  "remoteDesktopMiddleClick": "Middle click",
+  "remoteDesktopHideKeyboard": "Hide keyboard"
 }

@@ -784,7 +784,7 @@
   "remoteDesktopGuideTouchTip": "한 손가락으로 터치패드처럼 포인터를 움직이고, 탭하면 클릭합니다. 두 손가락 탭은 오른쪽 클릭, 두 손가락 드래그는 스크롤, 핀치는 확대/축소입니다. 두 번 탭한 뒤 손가락을 떼지 않고 움직이면 드래그합니다.",
   "remoteDesktopGuideKeyboardTip": "화면 키보드를 엽니다. 입력한 내용은 원격 데스크톱으로 전송됩니다.",
   "remoteDesktopGuideViewOnlyTip": "포인터와 키 입력 전송을 멈춰 실수로 클릭하지 않고 화면을 볼 수 있습니다.",
-  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Delete, 다시 연결, 전체 화면은 여기에 있습니다.",
+  "remoteDesktopGuideMoreTip": "Ctrl+Alt+Delete, 다시 연결 및 도구 모음에 들어가지 않는 제어 항목이 여기에 있습니다. 공간이 충분하면 전체 화면은 도구 모음의 별도 버튼으로 표시됩니다.",
   "remoteDesktopGuidePointerTip": "손가락이 닿은 곳을 클릭하는 직접 포인터로도 여기서 전환할 수 있습니다.",
   "remoteDesktopVncClipboardLatin1Only": "VNC 클립보드는 Latin-1 텍스트만 지원합니다.",
   "remoteDesktopAddProfile": "프로필 추가",
@@ -2267,5 +2267,12 @@
   "filePreviewJumpOffset": "오프셋으로 이동",
   "filePreviewTruncated": "처음 {count}개 항목 표시",
   "filePreviewDownloading": "{name} 다운로드 중",
-  "filePreviewNotFound": "일치하는 항목 없음"
+  "filePreviewNotFound": "일치하는 항목 없음",
+  "remoteDesktopShortcuts": "단축키",
+  "remoteDesktopHideToolbar": "도구 모음 숨기기",
+  "remoteDesktopDirect": "직접 연결",
+  "remoteDesktopViaServer": "서버 경유",
+  "remoteDesktopRightClick": "우클릭",
+  "remoteDesktopMiddleClick": "가운데 클릭",
+  "remoteDesktopHideKeyboard": "키보드 숨기기"
 }

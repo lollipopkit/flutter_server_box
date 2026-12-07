@@ -80,6 +80,28 @@ void main() {
     );
   });
 
+  test('direct profiles round-trip with null serverId and unique names', () {
+    const direct = RemoteDesktopProfile(
+      id: 'direct-1',
+      name: 'Windows',
+      protocol: RemoteDesktopProtocol.rdp,
+      host: '192.168.1.50',
+      port: 3389,
+    );
+    store.put(rdp);
+    store.put(direct);
+
+    final all = store.fetch();
+    final found = all.firstWhere((p) => p.id == 'direct-1');
+    expect(found.serverId, isNull);
+    expect(found.host, '192.168.1.50');
+    expect(store.forServer('srv-1').map((p) => p.id), ['rdp-1']);
+    expect(
+      () => store.put(direct.copyWith(id: 'direct-2')),
+      throwsA(isA<DuplicateNameException>()),
+    );
+  });
+
   test('changing the trusted endpoint clears its certificate pin', () {
     store.put(rdp);
     store.put(rdp.copyWith(host: 'windows.internal'));
@@ -91,6 +113,19 @@ void main() {
       store.forServer('srv-1').single.trustedCertSha256,
       'EE:FF',
       reason: 'trust can be explicitly replaced for the same endpoint',
+    );
+
+    final switched = rdp.copyWith(serverId: 'srv-2', trustedCertSha256: 'EE:FF');
+    expect(
+      switched.clearTrustWhenEndpointChanged(rdp).trustedCertSha256,
+      isNull,
+      reason: 'switching serverId changes the tunneled endpoint',
+    );
+    final toDirect = rdp.copyWith(serverId: null, trustedCertSha256: 'EE:FF');
+    expect(
+      toDirect.clearTrustWhenEndpointChanged(rdp).trustedCertSha256,
+      isNull,
+      reason: 'switching between tunneled and direct changes the endpoint',
     );
   });
 

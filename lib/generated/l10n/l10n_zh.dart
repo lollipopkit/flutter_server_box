@@ -2703,7 +2703,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get remoteDesktopGuideViewOnlyTip => '停止发送指针和按键，只查看画面，不会误点。';
 
   @override
-  String get remoteDesktopGuideMoreTip => 'Ctrl+Alt+Delete、重新连接和全屏都在这里。';
+  String get remoteDesktopGuideMoreTip =>
+      'Ctrl+Alt+Delete、重新连接以及工具栏放不下的控制项都在这里。工具栏空间充足时，全屏按钮会直接显示在工具栏上。';
 
   @override
   String get remoteDesktopGuidePointerTip => '这里也可以切换为直接指针：手指点到哪里就点击哪里。';
@@ -7602,6 +7603,27 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => '未找到匹配项';
+
+  @override
+  String get remoteDesktopShortcuts => '快捷键';
+
+  @override
+  String get remoteDesktopHideToolbar => '收起工具栏';
+
+  @override
+  String get remoteDesktopDirect => '直连';
+
+  @override
+  String get remoteDesktopViaServer => '经由服务器';
+
+  @override
+  String get remoteDesktopRightClick => '右键';
+
+  @override
+  String get remoteDesktopMiddleClick => '中键';
+
+  @override
+  String get remoteDesktopHideKeyboard => '收起键盘';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -10302,7 +10324,8 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get remoteDesktopGuideViewOnlyTip => '停止傳送指標和按鍵，只檢視畫面，不會誤點。';
 
   @override
-  String get remoteDesktopGuideMoreTip => 'Ctrl+Alt+Delete、重新連線和全螢幕都在這裡。';
+  String get remoteDesktopGuideMoreTip =>
+      'Ctrl+Alt+Delete、重新連線以及工具列放不下的控制項都在這裡。工具列空間充足時，全螢幕按鈕會直接顯示在工具列上。';
 
   @override
   String get remoteDesktopGuidePointerTip => '這裡也可以切換為直接指標：手指點到哪裡就點擊哪裡。';
@@ -15206,4 +15229,25 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get filePreviewNotFound => '找不到符合項目';
+
+  @override
+  String get remoteDesktopShortcuts => '快捷鍵';
+
+  @override
+  String get remoteDesktopHideToolbar => '收起工具列';
+
+  @override
+  String get remoteDesktopDirect => '直連';
+
+  @override
+  String get remoteDesktopViaServer => '經由伺服器';
+
+  @override
+  String get remoteDesktopRightClick => '右鍵';
+
+  @override
+  String get remoteDesktopMiddleClick => '中鍵';
+
+  @override
+  String get remoteDesktopHideKeyboard => '收起鍵盤';
 }

@@ -2898,7 +2898,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get remoteDesktopGuideMoreTip =>
-      'Ctrl+Alt+Delete, sambung ulang, dan layar penuh ada di sini.';
+      'Ctrl+Alt+Delete, sambung ulang, dan kontrol yang tidak muat di bilah alat ada di sini. Layar penuh tampil sebagai tombol tersendiri di bilah alat saat ruang mencukupi.';
 
   @override
   String get remoteDesktopGuidePointerTip =>
@@ -8028,4 +8028,25 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'Tidak ada kecocokan';
+
+  @override
+  String get remoteDesktopShortcuts => 'Pintasan';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Sembunyikan bilah';
+
+  @override
+  String get remoteDesktopDirect => 'Langsung';
+
+  @override
+  String get remoteDesktopViaServer => 'Lewat server';
+
+  @override
+  String get remoteDesktopRightClick => 'Klik kanan';
+
+  @override
+  String get remoteDesktopMiddleClick => 'Klik tengah';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'Sembunyikan papan ketik';
 }

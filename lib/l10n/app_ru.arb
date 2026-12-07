@@ -784,7 +784,7 @@
   "remoteDesktopGuideTouchTip": "Один палец двигает указатель как тачпад, касание — щелчок. Касание двумя пальцами — правый щелчок, перетаскивание двумя — прокрутка, щипок — масштаб. Коснитесь дважды и не отпускайте палец, чтобы перетаскивать.",
   "remoteDesktopGuideKeyboardTip": "Открывает экранную клавиатуру. Введённый текст отправляется на удалённый рабочий стол.",
   "remoteDesktopGuideViewOnlyTip": "Прекращает отправку указателя и клавиш, чтобы смотреть без случайных щелчков.",
-  "remoteDesktopGuideMoreTip": "Здесь находятся Ctrl+Alt+Delete, переподключение и полноэкранный режим.",
+  "remoteDesktopGuideMoreTip": "Здесь находятся Ctrl+Alt+Delete, переподключение и элементы, не поместившиеся на панели. Когда места достаточно, полноэкранный режим вынесен отдельной кнопкой на панель.",
   "remoteDesktopGuidePointerTip": "А также прямой указатель: палец щёлкает там, где касается.",
   "remoteDesktopVncClipboardLatin1Only": "Буфер обмена VNC поддерживает только текст в кодировке Latin-1.",
   "remoteDesktopAddProfile": "Добавить профиль",
@@ -2267,5 +2267,12 @@
   "filePreviewJumpOffset": "Перейти к смещению",
   "filePreviewTruncated": "Показаны первые {count} элементов",
   "filePreviewDownloading": "Загрузка {name}",
-  "filePreviewNotFound": "Совпадений не найдено"
+  "filePreviewNotFound": "Совпадений не найдено",
+  "remoteDesktopShortcuts": "Горячие клавиши",
+  "remoteDesktopHideToolbar": "Скрыть панель",
+  "remoteDesktopDirect": "Напрямую",
+  "remoteDesktopViaServer": "Через сервер",
+  "remoteDesktopRightClick": "Правый клик",
+  "remoteDesktopMiddleClick": "Средний клик",
+  "remoteDesktopHideKeyboard": "Скрыть клавиатуру"
 }

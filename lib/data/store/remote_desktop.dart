@@ -23,7 +23,7 @@ class RemoteDesktopStore extends EntityStore<RemoteDesktopProfile> {
 
   static RemoteDesktopProfile _fromRow(Row row) => RemoteDesktopProfile(
     id: row['id'] as String,
-    serverId: row['server_id'] as String,
+    serverId: row['server_id'] as String?,
     name: row['name'] as String,
     protocol: RemoteDesktopProtocol.values.firstWhere(
       (value) => value.name == row['protocol'],

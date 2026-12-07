@@ -2931,7 +2931,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get remoteDesktopGuideMoreTip =>
-      'Strg+Alt+Entf, Neu verbinden und Vollbild finden Sie hier.';
+      'Strg+Alt+Entf, Neu verbinden und Steuerungen, die nicht in die Symbolleiste passen, finden Sie hier. Bei ausreichend Platz steht Vollbild direkt in der Symbolleiste.';
 
   @override
   String get remoteDesktopGuidePointerTip =>
@@ -8127,4 +8127,25 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'Keine Treffer gefunden';
+
+  @override
+  String get remoteDesktopShortcuts => 'Tastenkürzel';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Symbolleiste ausblenden';
+
+  @override
+  String get remoteDesktopDirect => 'Direkt';
+
+  @override
+  String get remoteDesktopViaServer => 'Über Server';
+
+  @override
+  String get remoteDesktopRightClick => 'Rechtsklick';
+
+  @override
+  String get remoteDesktopMiddleClick => 'Mittelklick';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'Tastatur ausblenden';
 }

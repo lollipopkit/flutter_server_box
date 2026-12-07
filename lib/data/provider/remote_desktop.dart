@@ -4,6 +4,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/ssh/local_tunnel.dart';
@@ -308,6 +309,49 @@ class RemoteDesktopProfiles extends _$RemoteDesktopProfiles {
   }
 }
 
+/// All saved remote desktop profiles across every server, sorted by name.
+final allRemoteDesktopProfilesProvider =
+    NotifierProvider<AllRemoteDesktopProfiles, List<RemoteDesktopProfile>>(
+      AllRemoteDesktopProfiles.new,
+    );
+
+class AllRemoteDesktopProfiles extends Notifier<List<RemoteDesktopProfile>> {
+  static List<RemoteDesktopProfile> _readSorted() {
+    final all = Stores.remoteDesktop.readAll();
+    all.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return all;
+  }
+
+  @override
+  List<RemoteDesktopProfile> build() {
+    final sub = Stores.remoteDesktop.watch().listen((_) {
+      if (!ref.mounted) return;
+      final next = _readSorted();
+      if (!listEquals(state, next)) state = next;
+    });
+    ref.onDispose(() => unawaited(sub.cancel()));
+    return _readSorted();
+  }
+
+  void reload() => state = _readSorted();
+
+  void add(RemoteDesktopProfile profile) {
+    Stores.remoteDesktop.put(profile);
+    reload();
+  }
+
+  void update(RemoteDesktopProfile previous, RemoteDesktopProfile next) {
+    if (previous.id != next.id) Stores.remoteDesktop.delete(previous);
+    Stores.remoteDesktop.put(next);
+    reload();
+  }
+
+  void delete(RemoteDesktopProfile profile) {
+    Stores.remoteDesktop.delete(profile);
+    reload();
+  }
+}
+
 /// Every remote desktop session there is — the remote desktop tab's and the
 /// consoles other pages show — and their connections.
 ///
@@ -519,10 +563,7 @@ class RemoteDesktopSessions extends _$RemoteDesktopSessions {
     // certificate is a decision about a connection, and it must not carry a
     // form's contents into the database with it.
     final stored = Stores.remoteDesktop.fetchOneRaw(id);
-    if (stored != null &&
-        stored.protocol == trusted.protocol &&
-        stored.host == trusted.host &&
-        stored.port == trusted.port) {
+    if (stored != null && stored.sameEndpointAs(trusted)) {
       Stores.remoteDesktop.put(
         stored.copyWith(trustedCertSha256: prompt.sha256),
       );
@@ -539,7 +580,10 @@ class RemoteDesktopSessions extends _$RemoteDesktopSessions {
         clearEndReason: true,
       ),
     );
-    ref.invalidate(remoteDesktopProfilesProvider(trusted.serverId));
+    if (trusted.serverId case final sid?) {
+      ref.invalidate(remoteDesktopProfilesProvider(sid));
+    }
+    ref.invalidate(allRemoteDesktopProfilesProvider);
     await reconnect(id);
   }
 
@@ -672,25 +716,49 @@ class RemoteDesktopSessions extends _$RemoteDesktopSessions {
 
     SshLocalTunnel? tunnel;
     try {
+      final String connectHost;
+      final int connectPort;
+      final Uint8List? accessToken;
       final String? password;
       if (entry.target case final target?) {
         final opened = await target();
         tunnel = opened.tunnel;
         password = opened.password;
+        connectHost = tunnel.address.address;
+        connectPort = tunnel.port;
+        accessToken = tunnel.accessToken;
+      } else if (entry.profile.serverId == null) {
+        connectHost = entry.profile.host;
+        connectPort = entry.profile.port;
+        accessToken = null;
+        password = entry.password;
       } else {
         tunnel = await _openTunnel(entry);
+        if (tunnel == null) {
+          await _connectionEnded(
+            entry,
+            generation,
+            ffi.RemoteDesktopEndReason.configurationError,
+            'Server not found',
+            retryable: false,
+          );
+          return;
+        }
         password = entry.password;
+        connectHost = tunnel.address.address;
+        connectPort = tunnel.port;
+        accessToken = tunnel.accessToken;
       }
-      if (tunnel == null || !_isCurrent(entry, generation)) {
+      if (!_isCurrent(entry, generation)) {
         await tunnel?.close();
         return;
       }
       final handle = switch (entry.profile.protocol) {
         RemoteDesktopProtocol.rdp => ffi.RemoteDesktopSessionHandle.startRdp(
           params: ffi.RdpSessionParams(
-            connectHost: tunnel.address.address,
-            connectPort: tunnel.port,
-            accessToken: tunnel.accessToken,
+            connectHost: connectHost,
+            connectPort: connectPort,
+            accessToken: accessToken,
             serverName: entry.profile.host,
             serverPort: entry.profile.port,
             username: entry.profile.username ?? '',
@@ -704,9 +772,9 @@ class RemoteDesktopSessions extends _$RemoteDesktopSessions {
         ),
         RemoteDesktopProtocol.vnc => ffi.RemoteDesktopSessionHandle.startVnc(
           params: ffi.VncSessionParams(
-            connectHost: tunnel.address.address,
-            connectPort: tunnel.port,
-            accessToken: tunnel.accessToken,
+            connectHost: connectHost,
+            connectPort: connectPort,
+            accessToken: accessToken,
             password: password,
             shared: entry.profile.shared,
           ),
@@ -714,7 +782,7 @@ class RemoteDesktopSessions extends _$RemoteDesktopSessions {
       };
       if (!_isCurrent(entry, generation)) {
         handle.close();
-        await tunnel.close();
+        await tunnel?.close();
         return;
       }
       entry.tunnel = tunnel;
@@ -825,7 +893,9 @@ class RemoteDesktopSessions extends _$RemoteDesktopSessions {
   /// offered for it. So `local` is left out of the transports the dialer may
   /// use, although it could open a direct socket.
   Future<SshLocalTunnel?> _openTunnel(_SessionEntry entry) async {
-    final spi = ref.read(serversProvider).servers[entry.profile.serverId];
+    final serverId = entry.profile.serverId;
+    if (serverId == null) return null;
+    final spi = ref.read(serversProvider).servers[serverId];
     if (spi == null) return null;
     final dialer = ref.serverTcpDialer(
       spi,

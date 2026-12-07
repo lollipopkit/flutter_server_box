@@ -2763,7 +2763,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get remoteDesktopGuideMoreTip =>
-      'Ctrl+Alt+Delete, 다시 연결, 전체 화면은 여기에 있습니다.';
+      'Ctrl+Alt+Delete, 다시 연결 및 도구 모음에 들어가지 않는 제어 항목이 여기에 있습니다. 공간이 충분하면 전체 화면은 도구 모음의 별도 버튼으로 표시됩니다.';
 
   @override
   String get remoteDesktopGuidePointerTip =>
@@ -7731,4 +7731,25 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => '일치하는 항목 없음';
+
+  @override
+  String get remoteDesktopShortcuts => '단축키';
+
+  @override
+  String get remoteDesktopHideToolbar => '도구 모음 숨기기';
+
+  @override
+  String get remoteDesktopDirect => '직접 연결';
+
+  @override
+  String get remoteDesktopViaServer => '서버 경유';
+
+  @override
+  String get remoteDesktopRightClick => '우클릭';
+
+  @override
+  String get remoteDesktopMiddleClick => '가운데 클릭';
+
+  @override
+  String get remoteDesktopHideKeyboard => '키보드 숨기기';
 }

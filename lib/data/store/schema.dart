@@ -133,7 +133,8 @@ abstract final class SchemaVersion {
   /// v47: `ssh_proxy` table and `server.ssh_proxy_id`
   /// v48: `server.ssh_key_path` dropped (moved to `server_identity_file` at v35)
   /// v49: `sshPageSortBy` and `remoteDesktopSortBy` stored by enum name
-  static const current = 49;
+  /// v50: `remote_desktop_profile.server_id` nullable for direct RDP/VNC hosts
+  static const current = 50;
 
   /// Internal key names in the `'setting'` SQLite KV store.
   static const versionKey = '${StoreDefaults.prefixKey}schemaVersion';

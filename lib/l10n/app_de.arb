@@ -784,7 +784,7 @@
   "remoteDesktopGuideTouchTip": "Ein Finger bewegt den Zeiger wie ein Touchpad, Tippen klickt. Mit zwei Fingern tippen für Rechtsklick, mit zwei Fingern ziehen zum Scrollen, Finger spreizen zum Zoomen. Zweimal tippen und den Finger liegen lassen, um zu ziehen.",
   "remoteDesktopGuideKeyboardTip": "Öffnet die Bildschirmtastatur. Die Eingabe wird an den Remote-Desktop gesendet.",
   "remoteDesktopGuideViewOnlyTip": "Zeiger und Tasten werden nicht mehr gesendet, damit Sie sich umsehen können, ohne versehentlich zu klicken.",
-  "remoteDesktopGuideMoreTip": "Strg+Alt+Entf, Neu verbinden und Vollbild finden Sie hier.",
+  "remoteDesktopGuideMoreTip": "Strg+Alt+Entf, Neu verbinden und Steuerungen, die nicht in die Symbolleiste passen, finden Sie hier. Bei ausreichend Platz steht Vollbild direkt in der Symbolleiste.",
   "remoteDesktopGuidePointerTip": "Ebenso den direkten Zeiger, bei dem ein Finger dort klickt, wo er tippt.",
   "remoteDesktopVncClipboardLatin1Only": "Die VNC-Zwischenablage unterstützt nur Latin-1-Text.",
   "remoteDesktopAddProfile": "Profil hinzufügen",
@@ -2267,5 +2267,12 @@
   "filePreviewJumpOffset": "Zu Offset springen",
   "filePreviewTruncated": "Zeige erste {count} Einträge",
   "filePreviewDownloading": "Lade {name} herunter",
-  "filePreviewNotFound": "Keine Treffer gefunden"
+  "filePreviewNotFound": "Keine Treffer gefunden",
+  "remoteDesktopShortcuts": "Tastenkürzel",
+  "remoteDesktopHideToolbar": "Symbolleiste ausblenden",
+  "remoteDesktopDirect": "Direkt",
+  "remoteDesktopViaServer": "Über Server",
+  "remoteDesktopRightClick": "Rechtsklick",
+  "remoteDesktopMiddleClick": "Mittelklick",
+  "remoteDesktopHideKeyboard": "Tastatur ausblenden"
 }

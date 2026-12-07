@@ -2947,7 +2947,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get remoteDesktopGuideMoreTip =>
-      'Ctrl+Alt+Suppr, la reconnexion et le plein écran sont ici.';
+      'Ctrl+Alt+Suppr, la reconnexion et les contrôles qui ne tiennent pas dans la barre sont ici. Le plein écran apparaît sur la barre lorsqu’il y a de la place.';
 
   @override
   String get remoteDesktopGuidePointerTip =>
@@ -8150,4 +8150,25 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get filePreviewNotFound => 'Aucun résultat';
+
+  @override
+  String get remoteDesktopShortcuts => 'Raccourcis';
+
+  @override
+  String get remoteDesktopHideToolbar => 'Masquer la barre';
+
+  @override
+  String get remoteDesktopDirect => 'Direct';
+
+  @override
+  String get remoteDesktopViaServer => 'Via serveur';
+
+  @override
+  String get remoteDesktopRightClick => 'Clic droit';
+
+  @override
+  String get remoteDesktopMiddleClick => 'Clic central';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'Masquer le clavier';
 }
