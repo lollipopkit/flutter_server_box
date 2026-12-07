@@ -4,9 +4,11 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/inset.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/ssh_proxy.dart';
+import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/ssh/proxy/edit.dart';
 import 'package:server_box/view/widget/search_pill.dart';
 import 'package:server_box/view/widget/status/server_side_tile.dart';
@@ -129,6 +131,15 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
     );
   }
 
+  static void _openServer(BuildContext context, Spi spi) {
+    unawaited(
+      ServerEditPage.route.go(
+        context,
+        args: ServerEditArgs(spi),
+      ),
+    );
+  }
+
   Widget? _buildEditor({
     required bool isCreating,
     required SshProxy? selectedProxy,
@@ -140,6 +151,7 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
           embedded: true,
           onDirtyChanged: (dirty) => _editorDirty = dirty,
           onSaved: (saved) => _selectTarget(saved.id),
+          onOpenServer: _openServer,
         ),
       );
     }
@@ -157,6 +169,7 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
           },
           onSaved: (saved) => _selectTarget(saved.id),
           onDeleted: () => _selectTarget(null),
+          onOpenServer: _openServer,
         ),
       );
     }
@@ -324,7 +337,10 @@ class _SshProxiesListPageState extends ConsumerState<SshProxiesListPage> {
                         ),
                         onTap: () => SshProxyEditPage.route.go(
                           context,
-                          args: SshProxyEditPageArgs(proxy: proxy),
+                          args: SshProxyEditPageArgs(
+                            proxy: proxy,
+                            onOpenServer: _openServer,
+                          ),
                         ),
                       ),
                     );

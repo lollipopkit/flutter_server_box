@@ -435,7 +435,15 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
                   ctx.popSheet();
                   await BmcCredentialEditPage.route.go(
                     context,
-                    args: BmcCredentialEditPageArgs(cred: cred),
+                    args: BmcCredentialEditPageArgs(
+                      cred: cred,
+                      onOpenTarget: (ctx, target) => unawaited(
+                        BmcTargetEditPage.route.go(
+                          ctx,
+                          args: BmcTargetEditArgs(target: target),
+                        ),
+                      ),
+                    ),
                   );
                   if (mounted && cred.id == _credId) {
                     _cancelTest();

@@ -1586,7 +1586,15 @@ extension _Widgets on _ServerEditPageState {
                 onPressed: () async {
                   await BmcCredentialEditPage.route.go(
                     context,
-                    args: BmcCredentialEditPageArgs(cred: cred),
+                    args: BmcCredentialEditPageArgs(
+                      cred: cred,
+                      onOpenTarget: (ctx, target) => unawaited(
+                        BmcTargetEditPage.route.go(
+                          ctx,
+                          args: BmcTargetEditArgs(target: target),
+                        ),
+                      ),
+                    ),
                   );
                   if (!mounted) return;
                   final live = ref.read(bmcCredentialProvider).creds;

@@ -18,10 +18,10 @@ import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/server/lifecycle.dart';
 import 'package:server_box/data/provider/server/selection.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
-import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/provider/workspace.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/server.dart' show ServerChangedConcurrently;
+import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/session_manager.dart';
 
@@ -262,10 +262,9 @@ class ServersNotifier extends _$ServersNotifier {
     // Committed: a failed refresh of what derives from it is not a failed save.
     try {
       ref.read(bmcTargetsProvider.notifier).reload();
-      if (spi.tags case final savedTags? when savedTags.isNotEmpty) {
-        ref
-            .read(tagRegistryProvider(TagScope.server).notifier)
-            .ensureRegistered(savedTags);
+      if (spi.tags case final savedTags?
+          when savedTags.isNotEmpty && getIt.isRegistered<SettingStore>()) {
+        Stores.setting.ensureServerTagsRegistered(savedTags);
       }
     } catch (e, s) {
       Loggers.app.warning('Refresh after saving server ${spi.id}', e, s);

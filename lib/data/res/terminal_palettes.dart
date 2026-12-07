@@ -3,14 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/terminal/palette.dart';
 import 'package:server_box/data/model/terminal/palette_codec.dart';
-import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
-import 'package:xterm_plus/ui.dart' hide TerminalThemes;
+import 'package:xterm_plus/ui.dart';
 
 /// Built-in terminal palettes and resolution for the active light/dark slot.
 abstract final class TerminalPalettes {
-  static const serverBoxId = 'serverbox';
+  static const serverBoxId = kDefaultTerminalPaletteId;
   static const catppuccinId = 'catppuccin';
   static const solarizedId = 'solarized';
 
@@ -21,8 +20,8 @@ abstract final class TerminalPalettes {
     id: serverBoxId,
     name: 'ServerBox',
     builtin: true,
-    dark: TerminalThemes.dark,
-    light: TerminalThemes.light,
+    dark: TerminalPaletteDefaults.defaultDark,
+    light: TerminalPaletteDefaults.defaultLight,
   );
 
   /// Catppuccin Mocha (dark) and Latte (light).
