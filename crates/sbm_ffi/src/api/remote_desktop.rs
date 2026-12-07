@@ -1729,6 +1729,11 @@ fn finish_vnc_error(events: &EventSender, message: String, retryable: bool, fail
     } else {
         RemoteDesktopEndReason::ConfigurationError
     };
+    // Only the link is worth connecting again for: a server that refused this
+    // password answers the same way to the next attempt, and retrying it is
+    // three more failed sign-ins against the same account. `run_rdp` decides
+    // this the same way, and `RemoteDesktopFailure` says why.
+    let retryable = retryable && reason == RemoteDesktopEndReason::TransportError;
     events.event(RemoteDesktopEvent::Error {
         message: message.clone(),
         retryable,
@@ -2317,19 +2322,25 @@ mod tests {
         .unwrap();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let mut ended = None;
+        let mut retryable = None;
         runtime.block_on(async {
             while let Some(event) =
                 tokio::time::timeout(Duration::from_secs(10), handle.next_event())
                     .await
                     .unwrap()
             {
-                if let RemoteDesktopEvent::Ended { reason, .. } = event {
-                    ended = Some(reason);
+                match event {
+                    RemoteDesktopEvent::Error { retryable: r, .. } => retryable = Some(r),
+                    RemoteDesktopEvent::Ended { reason, .. } => ended = Some(reason),
+                    _ => {}
                 }
             }
         });
         server.join().unwrap();
         assert_eq!(ended, Some(RemoteDesktopEndReason::AuthenticationFailed));
+        // The same password gets the same answer, so this is not worth three
+        // more attempts against the account.
+        assert_eq!(retryable, Some(false));
     }
 
     #[test]
