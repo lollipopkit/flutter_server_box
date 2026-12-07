@@ -155,14 +155,16 @@ void main() {
     });
 
     test('keeps ordinary path segments unchanged', () {
+      final sep = Pfs.seperator;
       final local = serverLocalPath('srv-1', '/etc/nginx/nginx.conf');
-      expect(local, endsWith('/srv-1/etc/nginx/nginx.conf'));
+      expect(local, endsWith('${sep}srv-1${sep}etc${sep}nginx${sep}nginx.conf'));
     });
 
     test('sanitizes traversal, reserved Windows names, and distinguishes collisions', () {
+      final sep = Pfs.seperator;
       final traversal = serverLocalPath('srv-1', '/a/.././b');
-      expect(traversal.contains('/../'), isFalse);
-      expect(traversal.contains('/./'), isFalse);
+      expect(traversal.contains('$sep..$sep'), isFalse);
+      expect(traversal.contains('$sep.$sep'), isFalse);
 
       final reserved = serverLocalPath('srv-1', '/CON.txt');
       expect(reserved, contains('_CON.txt-'));

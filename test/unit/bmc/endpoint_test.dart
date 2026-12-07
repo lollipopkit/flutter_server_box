@@ -82,6 +82,15 @@ void main() {
       container.read(bmcCredentialProvider.notifier).add(
         const BmcCredential(id: 'c-missing', name: 'Blank User', user: '   '),
       );
+      final storedT3 = container.read(bmcTargetsProvider).targets['t3']!;
+      container.read(bmcTargetsProvider.notifier).update(
+        storedT3,
+        storedT3.copyWith(credId: 'c-missing'),
+      );
+      expect(
+        container.read(bmcTargetsProvider).targets['t3']?.credId,
+        'c-missing',
+      );
 
       expect(
         container.read(resolutionFor('t3')),
@@ -121,7 +130,7 @@ void main() {
       expect(ready.certSha256, 'deadbeef');
     });
 
-    test('does not rebuild when non-connection fields (name, tags, serverId) change', () {
+    test('does not rebuild when non-connection fields (name, tags, serverId) change', () async {
       container.read(bmcCredentialProvider.notifier).add(
         const BmcCredential(id: 'c1', name: 'Admin', user: 'root', pwd: 'pw'),
       );
@@ -149,6 +158,7 @@ void main() {
         serverId: 'srv-1',
       );
       container.read(bmcTargetsProvider.notifier).update(original, renamed);
+      await container.pump();
       expect(builds, 1);
 
       // Changing certSha256 SHOULD rebuild.
@@ -156,6 +166,7 @@ void main() {
         renamed,
         renamed.copyWith(certSha256: 'abcd1234'),
       );
+      await container.pump();
       expect((container.read(provider) as BmcEndpointReady).certSha256, 'abcd1234');
       expect(builds, 2);
     });

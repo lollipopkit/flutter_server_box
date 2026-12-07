@@ -17,7 +17,7 @@ void main() {
       final ready = await ProgramStatusAlerts.prepare();
       // Under headless flutter test without a mocked method channel, plugin init
       // fails cleanly and returns false instead of throwing.
-      expect(ready, isA<bool>());
+      expect(ready, isFalse);
     });
 
     test('show and cancel handle rapid queueing and replacement without throwing', () async {
