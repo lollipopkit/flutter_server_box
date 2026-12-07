@@ -60,17 +60,19 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
     unawaited(
       ref
           .read(virtNetworksProvider(widget.serverId).future)
-          .then((nets) {
-            if (!mounted) return;
-            final host = ref.read(virtHostProvider(widget.serverId));
-            final pve = host.data?.capabilities.networkApply ?? false;
-            final node = host.data?.host.nodes
-                .firstWhereOrNull((n) => n.online)
-                ?.name;
-            setState(() => _prefill(pve, nets, node));
-          })
+          .then(_applyPrefill)
           .catchError((Object _) {}),
     );
+  }
+
+  void _applyPrefill(List<VirtNetwork> nets) {
+    if (!mounted) return;
+    final host = ref.read(virtHostProvider(widget.serverId));
+    final pve = host.data?.capabilities.networkApply ?? false;
+    final node =
+        _node ??
+        host.data?.host.nodes.firstWhereOrNull((n) => n.online)?.name;
+    setState(() => _prefill(pve, nets, node));
   }
 
   @override
@@ -87,6 +89,7 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
   /// fills them in: `vmbrN` on PVE, a /24 in 192.168.150+ on libvirt.
   void _prefill(bool pve, List<VirtNetwork> nets, String? node) {
     if (pve) {
+      if (_name.text.trim().isNotEmpty) return;
       final taken = {for (final n in nets) if (n.node == node) n.name};
       var i = 1;
       while (taken.contains('vmbr$i')) {
@@ -95,6 +98,7 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
       _name.text = 'vmbr$i';
       return;
     }
+    if (_cidr.text.trim().isNotEmpty) return;
     for (var third = 150; third < 255; third++) {
       final cidr = '192.168.$third.1/24';
       final issue = virtResourceIssue(
@@ -340,7 +344,10 @@ class _VirtNetworkCreateViewState extends ConsumerState<VirtNetworkCreateView>
 
   Future<void> _retryInventory() async {
     try {
-      final _ = await ref.refresh(virtNetworksProvider(widget.serverId).future);
+      final nets = await ref.refresh(
+        virtNetworksProvider(widget.serverId).future,
+      );
+      _applyPrefill(nets);
     } catch (_) {
       // The provider error state surfaces through VirtErrCard.
     }

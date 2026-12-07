@@ -116,7 +116,8 @@ Future<({File file, int size, String name})?> showVirtPoolUploadSheet(
   }
   if (!context.mounted) return null;
   final base = path.split(RegExp(r'[/\\]')).last;
-  final vols = readVolumes();
+  var vols = readVolumes();
+  StateSetter? refreshDialog;
   final ctrl = TextEditingController(
     text: base
         .replaceAll(RegExp(r'[^A-Za-z0-9._+-]'), '-')
@@ -126,6 +127,7 @@ Future<({File file, int size, String name})?> showVirtPoolUploadSheet(
     title: l10n.virtUploadTo(pool.name),
     child: StatefulBuilder(
       builder: (context, setDialog) {
+        refreshDialog = setDialog;
         final issue = virtResIssueText(
           virtUploadIssue(pool, ctrl.text.trim(), size, volumes: vols),
         );
@@ -157,7 +159,9 @@ Future<({File file, int size, String name})?> showVirtPoolUploadSheet(
         text: libL10n.upload,
         onTap: () {
           final n = ctrl.text.trim();
-          if (virtUploadIssue(pool, n, size, volumes: readVolumes()) != null) {
+          vols = readVolumes();
+          if (virtUploadIssue(pool, n, size, volumes: vols) != null) {
+            refreshDialog?.call(() {});
             return;
           }
           context.popSheet(n);

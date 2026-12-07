@@ -345,7 +345,8 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
     bool locked,
   ) {
     final size = v.capacity!;
-    final grown = _grow[v.id];
+    final draft = _grow[v.id];
+    final grown = draft != null && draft > size ? draft : null;
     const step = 8 << 30;
     if (users.isNotEmpty) return [paneText(l10n.virtVolGrowFromGuest, indent: true)];
     return [
