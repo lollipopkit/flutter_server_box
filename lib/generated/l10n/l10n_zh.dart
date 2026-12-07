@@ -7608,6 +7608,21 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get remoteDesktopHideToolbar => '收起工具栏';
+
+  @override
+  String get remoteDesktopDirect => '直连';
+
+  @override
+  String get remoteDesktopViaServer => '经由服务器';
+
+  @override
+  String get remoteDesktopRightClick => '右键';
+
+  @override
+  String get remoteDesktopMiddleClick => '中键';
+
+  @override
+  String get remoteDesktopHideKeyboard => '收起键盘';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -15218,4 +15233,19 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get remoteDesktopHideToolbar => '收起工具列';
+
+  @override
+  String get remoteDesktopDirect => '直連';
+
+  @override
+  String get remoteDesktopViaServer => '經由伺服器';
+
+  @override
+  String get remoteDesktopRightClick => '右鍵';
+
+  @override
+  String get remoteDesktopMiddleClick => '中鍵';
+
+  @override
+  String get remoteDesktopHideKeyboard => '收起鍵盤';
 }

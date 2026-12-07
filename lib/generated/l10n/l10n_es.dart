@@ -8141,4 +8141,19 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get remoteDesktopHideToolbar => 'Ocultar barra';
+
+  @override
+  String get remoteDesktopDirect => 'Directo';
+
+  @override
+  String get remoteDesktopViaServer => 'Vía servidor';
+
+  @override
+  String get remoteDesktopRightClick => 'Clic derecho';
+
+  @override
+  String get remoteDesktopMiddleClick => 'Clic central';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'Ocultar teclado';
 }

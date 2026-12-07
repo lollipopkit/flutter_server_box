@@ -2269,5 +2269,10 @@
   "filePreviewDownloading": "Download di {name}",
   "filePreviewNotFound": "Nessuna corrispondenza trovata",
   "remoteDesktopShortcuts": "Scorciatoie",
-  "remoteDesktopHideToolbar": "Nascondi barra"
+  "remoteDesktopHideToolbar": "Nascondi barra",
+  "remoteDesktopDirect": "Diretto",
+  "remoteDesktopViaServer": "Tramite server",
+  "remoteDesktopRightClick": "Tasto destro",
+  "remoteDesktopMiddleClick": "Tasto centrale",
+  "remoteDesktopHideKeyboard": "Nascondi tastiera"
 }

@@ -7737,4 +7737,19 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get remoteDesktopHideToolbar => '도구 모음 숨기기';
+
+  @override
+  String get remoteDesktopDirect => '직접 연결';
+
+  @override
+  String get remoteDesktopViaServer => '서버 경유';
+
+  @override
+  String get remoteDesktopRightClick => '우클릭';
+
+  @override
+  String get remoteDesktopMiddleClick => '가운데 클릭';
+
+  @override
+  String get remoteDesktopHideKeyboard => '키보드 숨기기';
 }

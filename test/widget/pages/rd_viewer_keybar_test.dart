@@ -5,8 +5,18 @@ import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/src/rust/api/remote_desktop.dart' as ffi;
+import 'package:server_box/view/page/remote_desktop/input.dart';
 import 'package:server_box/view/page/remote_desktop/viewer_keybar.dart';
 import 'package:server_box/view/page/remote_desktop/viewer_toolbar.dart';
+
+Widget _wrapKeybar(Widget child) => ProviderScope(
+  child: MaterialApp(
+    locale: const Locale('en'),
+    localizationsDelegates: app_locale.appLocalizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: Scaffold(body: child),
+  ),
+);
 
 void main() {
   testWidgets('RemoteDesktopKeybar sends sticky modifier chords and clears modifiers', (
@@ -16,18 +26,14 @@ void main() {
     var cadCount = 0;
 
     await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(
-            body: RemoteDesktopKeybar(
-              scopeKey: 'rdp-1',
-              protocol: RemoteDesktopProtocol.rdp,
-              enabled: true,
-              onSendKey: (code, down, {extended = false}) =>
-                  sent.add((code, down, extended)),
-              onSendCtrlAltDelete: () => cadCount++,
-            ),
-          ),
+      _wrapKeybar(
+        RemoteDesktopKeybar(
+          scopeKey: 'rdp-1',
+          protocol: RemoteDesktopProtocol.rdp,
+          enabled: true,
+          onSendKey: (code, down, {extended = false}) =>
+              sent.add((code, down, extended)),
+          onSendCtrlAltDelete: () => cadCount++,
         ),
       ),
     );
@@ -67,18 +73,14 @@ void main() {
     final sent = <(int, bool, bool)>[];
 
     await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(
-            body: RemoteDesktopKeybar(
-              scopeKey: 'vnc-1',
-              protocol: RemoteDesktopProtocol.vnc,
-              enabled: true,
-              onSendKey: (code, down, {extended = false}) =>
-                  sent.add((code, down, extended)),
-              onSendCtrlAltDelete: () {},
-            ),
-          ),
+      _wrapKeybar(
+        RemoteDesktopKeybar(
+          scopeKey: 'vnc-1',
+          protocol: RemoteDesktopProtocol.vnc,
+          enabled: true,
+          onSendKey: (code, down, {extended = false}) =>
+              sent.add((code, down, extended)),
+          onSendCtrlAltDelete: () {},
         ),
       ),
     );
@@ -97,24 +99,99 @@ void main() {
     // Disabled state ignores taps.
     sent.clear();
     await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(
-            body: RemoteDesktopKeybar(
-              scopeKey: 'vnc-1',
-              protocol: RemoteDesktopProtocol.vnc,
-              enabled: false,
-              onSendKey: (code, down, {extended = false}) =>
-                  sent.add((code, down, extended)),
-              onSendCtrlAltDelete: () {},
-            ),
-          ),
+      _wrapKeybar(
+        RemoteDesktopKeybar(
+          scopeKey: 'vnc-1',
+          protocol: RemoteDesktopProtocol.vnc,
+          enabled: false,
+          onSendKey: (code, down, {extended = false}) =>
+              sent.add((code, down, extended)),
+          onSendCtrlAltDelete: () {},
         ),
       ),
     );
     await tester.tap(find.byKey(const ValueKey('rd:key:esc')));
     await tester.pump();
     expect(sent, isEmpty);
+  });
+
+  testWidgets('RemoteDesktopKeybar dispatches right/middle click and dismiss keyboard', (
+    tester,
+  ) async {
+    final clicks = <int>[];
+    var dismissed = 0;
+
+    await tester.pumpWidget(
+      _wrapKeybar(
+        RemoteDesktopKeybar(
+          scopeKey: 'mobile-1',
+          protocol: RemoteDesktopProtocol.rdp,
+          enabled: true,
+          onSendKey: (_, _, {extended = false}) {},
+          onSendCtrlAltDelete: () {},
+          onMouseClick: clicks.add,
+          onDismissKeyboard: () => dismissed++,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('rd:key:rclick')));
+    await tester.tap(find.byKey(const ValueKey('rd:key:mclick')));
+    await tester.ensureVisible(find.byKey(const ValueKey('rd:key:hide-kb')));
+    await tester.tap(find.byKey(const ValueKey('rd:key:hide-kb')));
+    await tester.pump();
+
+    expect(clicks, [4, 2]);
+    expect(dismissed, 1);
+  });
+
+  test('remoteDesktopKeyForChar maps ASCII chars for sticky modifier chords', () {
+    final sent = <(int, bool, bool)>[];
+    final key = remoteDesktopKeyForChar('c', RemoteDesktopProtocol.rdp);
+    expect(key, const RemoteDesktopKey(0x2e));
+    sendRemoteDesktopKeyChord(
+      activeMods: const {RemoteDesktopStickyMod.ctrl},
+      protocol: RemoteDesktopProtocol.rdp,
+      key: key!,
+      onSendKey: (code, down, {extended = false}) =>
+          sent.add((code, down, extended)),
+    );
+    expect(sent, [
+      (0x1d, true, false),
+      (0x2e, true, false),
+      (0x2e, false, false),
+      (0x1d, false, false),
+    ]);
+
+    expect(
+      remoteDesktopKeyForChar('C', RemoteDesktopProtocol.vnc),
+      const RemoteDesktopKey(0x43, shift: true),
+    );
+    expect(
+      remoteDesktopKeyForChar('C', RemoteDesktopProtocol.rdp),
+      const RemoteDesktopKey(0x2e, shift: true),
+    );
+    expect(remoteDesktopKeyForChar('中', RemoteDesktopProtocol.rdp), isNull);
+
+    // Shifted punctuation in RDP wraps Shift around the base scan code.
+    sent.clear();
+    final plus = remoteDesktopKeyForChar('+', RemoteDesktopProtocol.rdp);
+    expect(plus, const RemoteDesktopKey(0x0d, shift: true));
+    sendRemoteDesktopKeyChord(
+      activeMods: const {RemoteDesktopStickyMod.ctrl},
+      protocol: RemoteDesktopProtocol.rdp,
+      key: plus!,
+      onSendKey: (code, down, {extended = false}) =>
+          sent.add((code, down, extended)),
+    );
+    expect(sent, [
+      (0x1d, true, false),
+      (0x2a, true, false),
+      (0x0d, true, false),
+      (0x0d, false, false),
+      (0x2a, false, false),
+      (0x1d, false, false),
+    ]);
   });
 
   testWidgets('RemoteDesktopFullscreenHudPill expands HUD on tap', (

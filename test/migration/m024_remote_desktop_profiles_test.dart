@@ -2,6 +2,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m024_remote_desktop_profiles.dart';
+import 'package:server_box/data/store/migrations/m049_rd_nullable_server_id.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/tables.dart';
 import '../helpers/table_names.dart';
@@ -50,6 +51,7 @@ void main() {
     await createTables(SqliteDb.instance);
     SqliteDb.instance.execute('DROP TABLE remote_desktop_profile;');
     await const RemoteDesktopProfilesMigration().apply();
+    await const RemoteDesktopNullableServerIdMigration().apply();
 
     expect(_columns(), fresh);
     expect(Tables.syncRoots, contains('remote_desktop_profile'));

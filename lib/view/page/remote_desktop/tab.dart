@@ -53,6 +53,12 @@ final class _RemoteDesktopTabUiState {
   final bool showPicker;
   final int sortVersion;
 
+  bool get showingViewer =>
+      selectedServerId == null &&
+      !addingNewProfile &&
+      editingProfileId == null &&
+      !showPicker;
+
   _RemoteDesktopTabUiState copyWith({
     Object? selectedServerId = _unset,
     Object? editingProfileId = _unset,
@@ -106,15 +112,16 @@ final class _RemoteDesktopTabUiNotifier
     showPicker: false,
   );
 
-  void editProfile(String serverId, String profileId) => state = state.copyWith(
-    selectedServerId: serverId,
-    editingProfileId: profileId,
-    addingNewProfile: false,
-    editToken: state.editToken + 1,
-    showPicker: false,
-  );
+  void editProfile(String? serverId, String profileId) =>
+      state = state.copyWith(
+        selectedServerId: serverId,
+        editingProfileId: profileId,
+        addingNewProfile: false,
+        editToken: state.editToken + 1,
+        showPicker: false,
+      );
 
-  void addProfileOnServer(String serverId) => state = state.copyWith(
+  void addNewProfile({String? serverId}) => state = state.copyWith(
     selectedServerId: serverId,
     editingProfileId: null,
     addingNewProfile: true,
@@ -223,11 +230,8 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
       (_, _) => _drainServerRequest(),
     );
     ref.listen(currentHomeTabProvider, (_, tab) {
-      final current = _ui;
       _sessions.setSurfaceVisible(
-        tab == AppTab.remoteDesktop &&
-            current.selectedServerId == null &&
-            !current.showPicker,
+        tab == AppTab.remoteDesktop && _ui.showingViewer,
       );
     });
     ref.listen(remoteDesktopSessionsProvider, (previous, next) {
@@ -238,8 +242,7 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
           activeId == _testingSessionId) {
         return;
       }
-      final current = _ui;
-      if (current.selectedServerId == null && !current.showPicker) return;
+      if (_ui.showingViewer) return;
       _uiNotifier.showActiveSession();
       _sessions.setSurfaceVisible(
         ref.read(currentHomeTabProvider) == AppTab.remoteDesktop,
@@ -301,6 +304,9 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
         when servers.servers.containsKey(id)) {
       return ('server', id, ui.editToken);
     }
+    if (ui.addingNewProfile || ui.editingProfileId != null) {
+      return ('standalone-edit', ui.editingProfileId, ui.editToken);
+    }
     if (ui.showPicker || (!split && state.active == null)) return #picker;
     if (state.activeId case final id?) return ('session', id);
     return #empty;
@@ -341,6 +347,28 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
         );
       }
     }
+    if (ui.addingNewProfile || ui.editingProfileId != null) {
+      final editing = ui.editingProfileId == null
+          ? null
+          : profiles.firstWhereOrNull((p) => p.id == ui.editingProfileId);
+      if (!ui.addingNewProfile && editing == null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _ui.editingProfileId == ui.editingProfileId) {
+            _clearSelection();
+          }
+        });
+      } else {
+        return RemoteDesktopProfileEditPage(
+          key: ValueKey(('standalone', ui.editingProfileId, ui.editToken)),
+          args: RemoteDesktopProfileEditArgs(
+            serverId: editing?.serverId,
+            profile: editing,
+            onClose: _clearSelection,
+            onTestSessionOpening: (id) => _testingSessionId = id,
+          ),
+        );
+      }
+    }
     if (!split && (ui.showPicker || state.active == null)) {
       return _buildPicker(state, profiles, servers, groups);
     }
@@ -376,7 +404,7 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
   ) {
     final validProfiles = [
       for (final p in profiles)
-        if (servers.servers.containsKey(p.serverId)) p,
+        if (p.serverId == null || servers.servers.containsKey(p.serverId)) p,
     ];
     if (validProfiles.isNotEmpty) {
       return _buildHub(
@@ -384,15 +412,11 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
         validProfiles,
         servers,
         groups,
-        appBar: _pickerBar(
-          state,
-          showAdd: servers.servers.isNotEmpty,
-          showSort: false,
-        ),
+        appBar: _pickerBar(state, showAdd: true, showSort: false),
       );
     }
     return Scaffold(
-      appBar: _pickerBar(state),
+      appBar: _pickerBar(state, showAdd: true),
       body: servers.servers.isEmpty
           ? const EmptyPane(icon: Icons.dns_outlined)
           : ListView(
@@ -431,9 +455,7 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
     onConnectProfile: _connectProfile,
     onEditProfile: _editProfile,
     onSelectSession: _selectSession,
-    onAddProfile: servers.servers.isEmpty
-        ? null
-        : () => unawaited(_pickServerForNewProfile(servers, groups)),
+    onAddProfile: _addNewProfile,
   );
 
   /// The terminal tab's strip: the picker as its leading entry, the running
@@ -462,22 +484,7 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
           BarAction(
             icon: Icons.add,
             label: libL10n.add,
-            onTap: () {
-              final servers = ref.read(serversProvider);
-              final order = _sortPref.read().apply(
-                servers.serverOrder,
-                servers.servers,
-              );
-              final tagOrder = ref
-                  .read(tagRegistryProvider(TagScope.server))
-                  .allNames;
-              final groups = groupByTag(
-                order,
-                (id) => servers.servers[id]?.tags,
-                tagOrder: tagOrder,
-              );
-              unawaited(_pickServerForNewProfile(servers, groups));
-            },
+            onTap: _addNewProfile,
           ),
         if (showSort) _sortAction,
       ],
@@ -504,11 +511,17 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
     final runningIds = state.sessions.keys.toSet();
     final savedProfiles = [
       for (final p in profiles)
-        if (!runningIds.contains(p.id) && servers.servers.containsKey(p.serverId))
+        if (!runningIds.contains(p.id) &&
+            (p.serverId == null || servers.servers.containsKey(p.serverId)))
           p,
     ];
     return SideBarList(
       actions: [
+        BarAction(
+          icon: Icons.add,
+          label: libL10n.add,
+          onTap: _addNewProfile,
+        ),
         BarAction(
           icon: Icons.grid_view_outlined,
           label: l10n.remoteDesktop,
@@ -559,10 +572,7 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
     RemoteDesktopSessionView session,
   ) {
     final scheme = Theme.of(context).colorScheme;
-    final selected =
-        ui.selectedServerId == null &&
-        !ui.showPicker &&
-        state.activeId == session.id;
+    final selected = ui.showingViewer && state.activeId == session.id;
     final row = railRow(
       serverId: session.profile.serverId,
       live: true,
@@ -621,32 +631,8 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
     _sessions.setSurfaceVisible(false);
   }
 
-  Future<void> _pickServerForNewProfile(
-    ServersState servers,
-    List<TagGroup<String>> groups,
-  ) async {
-    final list = [
-      for (final g in groups)
-        for (final id in g.items) ?servers.servers[id],
-    ];
-    if (list.isEmpty) return;
-    final chosen = list.length == 1
-        ? list.first
-        : await showRowsSheet<Spi>(
-            context,
-            title: libL10n.select,
-            rows: (sheetContext) => [
-              for (final spi in list)
-                ListTile(
-                  leading: distIcon(spi.id, size: 22),
-                  title: Text(spi.name),
-                  subtitle: Text(spi.displayAddr, style: UIs.text12Grey),
-                  onTap: () => Navigator.of(sheetContext).pop(spi),
-                ),
-            ],
-          );
-    if (chosen == null || !mounted) return;
-    _uiNotifier.addProfileOnServer(chosen.id);
+  void _addNewProfile() {
+    _uiNotifier.addNewProfile();
     _sessions.setSurfaceVisible(false);
   }
 

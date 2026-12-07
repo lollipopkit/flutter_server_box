@@ -2269,5 +2269,10 @@
   "filePreviewDownloading": "{name} indiriliyor",
   "filePreviewNotFound": "Eşleşme bulunamadı",
   "remoteDesktopShortcuts": "Kısayollar",
-  "remoteDesktopHideToolbar": "Araç çubuğunu gizle"
+  "remoteDesktopHideToolbar": "Araç çubuğunu gizle",
+  "remoteDesktopDirect": "Doğrudan",
+  "remoteDesktopViaServer": "Sunucu üzerinden",
+  "remoteDesktopRightClick": "Sağ tık",
+  "remoteDesktopMiddleClick": "Orta tık",
+  "remoteDesktopHideKeyboard": "Klavyeyi gizle"
 }

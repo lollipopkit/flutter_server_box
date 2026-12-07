@@ -13756,6 +13756,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hide toolbar'**
   String get remoteDesktopHideToolbar;
+
+  /// No description provided for @remoteDesktopDirect.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct'**
+  String get remoteDesktopDirect;
+
+  /// No description provided for @remoteDesktopViaServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Via server'**
+  String get remoteDesktopViaServer;
+
+  /// No description provided for @remoteDesktopRightClick.
+  ///
+  /// In en, this message translates to:
+  /// **'Right click'**
+  String get remoteDesktopRightClick;
+
+  /// No description provided for @remoteDesktopMiddleClick.
+  ///
+  /// In en, this message translates to:
+  /// **'Middle click'**
+  String get remoteDesktopMiddleClick;
+
+  /// No description provided for @remoteDesktopHideKeyboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide keyboard'**
+  String get remoteDesktopHideKeyboard;
 }
 
 class _AppLocalizationsDelegate

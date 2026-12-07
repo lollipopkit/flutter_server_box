@@ -2269,5 +2269,10 @@
   "filePreviewDownloading": "Mengunduh {name}",
   "filePreviewNotFound": "Tidak ada kecocokan",
   "remoteDesktopShortcuts": "Pintasan",
-  "remoteDesktopHideToolbar": "Sembunyikan bilah"
+  "remoteDesktopHideToolbar": "Sembunyikan bilah",
+  "remoteDesktopDirect": "Langsung",
+  "remoteDesktopViaServer": "Lewat server",
+  "remoteDesktopRightClick": "Klik kanan",
+  "remoteDesktopMiddleClick": "Klik tengah",
+  "remoteDesktopHideKeyboard": "Sembunyikan papan ketik"
 }

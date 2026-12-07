@@ -28,7 +28,7 @@ abstract class RemoteDesktopProfile with _$RemoteDesktopProfile {
 
   const factory RemoteDesktopProfile({
     required String id,
-    required String serverId,
+    String? serverId,
     required String name,
     required RemoteDesktopProtocol protocol,
     @Default('127.0.0.1') String host,
@@ -46,7 +46,7 @@ abstract class RemoteDesktopProfile with _$RemoteDesktopProfile {
 
   factory RemoteDesktopProfile.defaults({
     required String id,
-    required String serverId,
+    String? serverId,
     required String name,
     required RemoteDesktopProtocol protocol,
   }) => RemoteDesktopProfile(
@@ -62,7 +62,8 @@ abstract class RemoteDesktopProfile with _$RemoteDesktopProfile {
     RemoteDesktopProfile? previous,
   ) {
     if (previous == null ||
-        (previous.protocol == protocol &&
+        (previous.serverId == serverId &&
+            previous.protocol == protocol &&
             previous.host == host &&
             previous.port == port)) {
       return this;

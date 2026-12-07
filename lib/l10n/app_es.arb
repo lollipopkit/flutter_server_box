@@ -2269,5 +2269,10 @@
   "filePreviewDownloading": "Descargando {name}",
   "filePreviewNotFound": "No se encontraron coincidencias",
   "remoteDesktopShortcuts": "Atajos",
-  "remoteDesktopHideToolbar": "Ocultar barra"
+  "remoteDesktopHideToolbar": "Ocultar barra",
+  "remoteDesktopDirect": "Directo",
+  "remoteDesktopViaServer": "Vía servidor",
+  "remoteDesktopRightClick": "Clic derecho",
+  "remoteDesktopMiddleClick": "Clic central",
+  "remoteDesktopHideKeyboard": "Ocultar teclado"
 }

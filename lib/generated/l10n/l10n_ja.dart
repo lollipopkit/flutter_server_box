@@ -7736,4 +7736,19 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get remoteDesktopHideToolbar => 'ツールバーを隠す';
+
+  @override
+  String get remoteDesktopDirect => '直接接続';
+
+  @override
+  String get remoteDesktopViaServer => 'サーバー経由';
+
+  @override
+  String get remoteDesktopRightClick => '右クリック';
+
+  @override
+  String get remoteDesktopMiddleClick => '中クリック';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'キーボードを隠す';
 }

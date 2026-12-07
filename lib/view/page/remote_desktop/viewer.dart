@@ -73,6 +73,7 @@ final class _ViewerUiState {
     this.pan = Offset.zero,
     this.touchMode = RemoteDesktopTouchMode.trackpad,
     this.keybarOpen = false,
+    this.keyboardOpen = false,
     this.hudHidden = false,
     this.cursorRevision = 0,
   });
@@ -82,6 +83,7 @@ final class _ViewerUiState {
   final Offset pan;
   final RemoteDesktopTouchMode touchMode;
   final bool keybarOpen;
+  final bool keyboardOpen;
   final bool hudHidden;
   final int cursorRevision;
 
@@ -91,6 +93,7 @@ final class _ViewerUiState {
     Offset? pan,
     RemoteDesktopTouchMode? touchMode,
     bool? keybarOpen,
+    bool? keyboardOpen,
     bool? hudHidden,
     int? cursorRevision,
   }) => _ViewerUiState(
@@ -99,6 +102,7 @@ final class _ViewerUiState {
     pan: pan ?? this.pan,
     touchMode: touchMode ?? this.touchMode,
     keybarOpen: keybarOpen ?? this.keybarOpen,
+    keyboardOpen: keyboardOpen ?? this.keyboardOpen,
     hudHidden: hudHidden ?? this.hudHidden,
     cursorRevision: cursorRevision ?? this.cursorRevision,
   );
@@ -129,9 +133,13 @@ final class _ViewerUiNotifier extends Notifier<_ViewerUiState> {
 
   void toggleKeybar() => state = state.copyWith(keybarOpen: !state.keybarOpen);
 
+  void setKeyboardOpen(bool open) {
+    if (state.keyboardOpen != open) state = state.copyWith(keyboardOpen: open);
+  }
+
   void setHudHidden(bool hidden) => state = state.copyWith(hudHidden: hidden);
 
-  void reset() => state = const _ViewerUiState();
+  void reset() => state = _ViewerUiState(keyboardOpen: state.keyboardOpen);
 
   void bumpCursor() =>
       state = state.copyWith(cursorRevision: state.cursorRevision + 1);
@@ -140,7 +148,8 @@ final class _ViewerUiNotifier extends Notifier<_ViewerUiState> {
 final _viewerUiProvider = NotifierProvider.autoDispose
     .family<_ViewerUiNotifier, _ViewerUiState, Object>(_ViewerUiNotifier.new);
 
-class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
+class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer>
+    with WidgetsBindingObserver {
   final _uiKey = Object();
   late final RemoteDesktopFrameDecoder _frame;
   late final FocusNode _keyboardFocus;
@@ -201,6 +210,7 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _frame = RemoteDesktopFrameDecoder();
     _keyboardFocus = FocusNode(onKeyEvent: _onKeyEvent);
     _keyboardFocus.addListener(_onFocusChanged);
@@ -208,8 +218,19 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
     _imeController = TextEditingController();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _syncKeyboardInset();
       _keyboardFocus.requestFocus();
     });
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (mounted) _syncKeyboardInset();
+  }
+
+  void _syncKeyboardInset() {
+    final open = View.of(context).viewInsets.bottom > 0;
+    ref.read(_viewerUiProvider(_uiKey).notifier).setKeyboardOpen(open);
   }
 
   @override
@@ -225,12 +246,15 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
     _directPointer = null;
     _frame.reset();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(_viewerUiProvider(_uiKey).notifier).reset();
+      if (!mounted) return;
+      ref.read(_viewerUiProvider(_uiKey).notifier).reset();
+      _syncKeyboardInset();
     });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pendingClick?.cancel();
     _longPress?.cancel();
     _input?.releaseAll();
@@ -488,6 +512,8 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
           ),
       ],
     );
+    final keyboardOpen = uiState.keyboardOpen;
+    final keybarScopeKey = (_uiKey, session.id);
     // Material rather than a bare colour: the hidden IME field below needs
     // one, and a host page is not obliged to provide it.
     return Material(
@@ -496,21 +522,24 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
         children: [
           if (!widget.fullScreen) toolbar,
           Expanded(child: canvas),
-          if (uiState.keybarOpen && !session.viewOnly)
+          if ((uiState.keybarOpen || keyboardOpen) && !session.viewOnly)
             RemoteDesktopKeybar(
-              scopeKey: (_uiKey, session.id),
+              scopeKey: keybarScopeKey,
               protocol: session.profile.protocol,
               enabled: connected && !session.viewOnly,
               onSendKey: (code, down, {extended = false}) =>
                   notifier.sendKey(session.id, code, down, extended: extended),
               onSendCtrlAltDelete: () =>
                   sendRemoteDesktopCtrlAltDelete(notifier, session),
+              onMouseClick: (buttons) =>
+                  _clickAtCurrentPointer(session, buttons),
+              onDismissKeyboard: keyboardOpen ? _hideKeyboard : null,
             ),
           RemoteDesktopImeField(
             focusNode: _imeFocus,
             controller: _imeController,
             viewOnly: session.viewOnly,
-            onText: (text) => notifier.sendUnicodeText(session.id, text),
+            onText: (text) => _sendImeText(session, keybarScopeKey, text),
           ),
         ],
       ),
@@ -539,6 +568,50 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
   void _showKeyboard() {
     _imeFocus.requestFocus();
     SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+  }
+
+  void _hideKeyboard() {
+    _imeFocus.unfocus();
+    _keyboardFocus.requestFocus();
+    SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+  }
+
+  void _clickAtCurrentPointer(RemoteDesktopSessionView session, int buttons) {
+    if (session.viewOnly) return;
+    final point =
+        _pointer.value ??
+        (session.width > 0 && session.height > 0
+            ? Offset(session.width / 2, session.height / 2)
+            : null);
+    if (point == null) return;
+    _click(session, point, buttons);
+  }
+
+  void _sendImeText(
+    RemoteDesktopSessionView session,
+    Object keybarScopeKey,
+    String text,
+  ) {
+    final notifier = ref.read(remoteDesktopSessionsProvider.notifier);
+    final activeMods = ref.read(remoteDesktopKeybarModsProvider(keybarScopeKey));
+    if (activeMods.isNotEmpty && text.length == 1) {
+      final key = remoteDesktopKeyForChar(text, session.profile.protocol);
+      if (key != null) {
+        sendRemoteDesktopKeyChord(
+          activeMods: activeMods,
+          protocol: session.profile.protocol,
+          key: key,
+          onSendKey: (code, down, {extended = false}) =>
+              notifier.sendKey(session.id, code, down, extended: extended),
+        );
+        ref.read(remoteDesktopKeybarModsProvider(keybarScopeKey).notifier).clear();
+        return;
+      }
+    }
+    if (activeMods.isNotEmpty) {
+      ref.read(remoteDesktopKeybarModsProvider(keybarScopeKey).notifier).clear();
+    }
+    notifier.sendUnicodeText(session.id, text);
   }
 
   Future<void> _closeSession(RemoteDesktopSessionView session) async {

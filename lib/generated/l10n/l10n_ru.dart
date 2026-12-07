@@ -8090,4 +8090,19 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get remoteDesktopHideToolbar => 'Скрыть панель';
+
+  @override
+  String get remoteDesktopDirect => 'Напрямую';
+
+  @override
+  String get remoteDesktopViaServer => 'Через сервер';
+
+  @override
+  String get remoteDesktopRightClick => 'Правый клик';
+
+  @override
+  String get remoteDesktopMiddleClick => 'Средний клик';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'Скрыть клавиатуру';
 }

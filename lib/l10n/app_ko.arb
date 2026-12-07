@@ -2269,5 +2269,10 @@
   "filePreviewDownloading": "{name} 다운로드 중",
   "filePreviewNotFound": "일치하는 항목 없음",
   "remoteDesktopShortcuts": "단축키",
-  "remoteDesktopHideToolbar": "도구 모음 숨기기"
+  "remoteDesktopHideToolbar": "도구 모음 숨기기",
+  "remoteDesktopDirect": "직접 연결",
+  "remoteDesktopViaServer": "서버 경유",
+  "remoteDesktopRightClick": "우클릭",
+  "remoteDesktopMiddleClick": "가운데 클릭",
+  "remoteDesktopHideKeyboard": "키보드 숨기기"
 }

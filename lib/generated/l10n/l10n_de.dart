@@ -8133,4 +8133,19 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get remoteDesktopHideToolbar => 'Symbolleiste ausblenden';
+
+  @override
+  String get remoteDesktopDirect => 'Direkt';
+
+  @override
+  String get remoteDesktopViaServer => 'Über Server';
+
+  @override
+  String get remoteDesktopRightClick => 'Rechtsklick';
+
+  @override
+  String get remoteDesktopMiddleClick => 'Mittelklick';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'Tastatur ausblenden';
 }

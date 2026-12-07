@@ -10001,5 +10001,10 @@
     "description": "Toast message when search in the chunked large-file viewer finds no match."
   },
   "remoteDesktopShortcuts": "Shortcuts",
-  "remoteDesktopHideToolbar": "Hide toolbar"
+  "remoteDesktopHideToolbar": "Hide toolbar",
+  "remoteDesktopDirect": "Direct",
+  "remoteDesktopViaServer": "Via server",
+  "remoteDesktopRightClick": "Right click",
+  "remoteDesktopMiddleClick": "Middle click",
+  "remoteDesktopHideKeyboard": "Hide keyboard"
 }

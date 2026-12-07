@@ -2280,5 +2280,10 @@
   "filePreviewDownloading": "در حال بارگیری {name}",
   "filePreviewNotFound": "موردی یافت نشد",
   "remoteDesktopShortcuts": "میانبرها",
-  "remoteDesktopHideToolbar": "پنهان کردن نوار ابزار"
+  "remoteDesktopHideToolbar": "پنهان کردن نوار ابزار",
+  "remoteDesktopDirect": "مستقیم",
+  "remoteDesktopViaServer": "از طریق سرور",
+  "remoteDesktopRightClick": "کلیک راست",
+  "remoteDesktopMiddleClick": "کلیک وسط",
+  "remoteDesktopHideKeyboard": "پنهان کردن صفحه‌کلید"
 }

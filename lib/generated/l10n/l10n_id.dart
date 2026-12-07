@@ -8034,4 +8034,19 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get remoteDesktopHideToolbar => 'Sembunyikan bilah';
+
+  @override
+  String get remoteDesktopDirect => 'Langsung';
+
+  @override
+  String get remoteDesktopViaServer => 'Lewat server';
+
+  @override
+  String get remoteDesktopRightClick => 'Klik kanan';
+
+  @override
+  String get remoteDesktopMiddleClick => 'Klik tengah';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'Sembunyikan papan ketik';
 }

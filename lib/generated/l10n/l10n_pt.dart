@@ -8110,4 +8110,19 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get remoteDesktopHideToolbar => 'Ocultar barra';
+
+  @override
+  String get remoteDesktopDirect => 'Direto';
+
+  @override
+  String get remoteDesktopViaServer => 'Via servidor';
+
+  @override
+  String get remoteDesktopRightClick => 'Botão direito';
+
+  @override
+  String get remoteDesktopMiddleClick => 'Botão do meio';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'Ocultar teclado';
 }

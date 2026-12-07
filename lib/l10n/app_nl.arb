@@ -2269,5 +2269,10 @@
   "filePreviewDownloading": "{name} downloaden",
   "filePreviewNotFound": "Geen overeenkomsten gevonden",
   "remoteDesktopShortcuts": "Sneltoetsen",
-  "remoteDesktopHideToolbar": "Werkbalk verbergen"
+  "remoteDesktopHideToolbar": "Werkbalk verbergen",
+  "remoteDesktopDirect": "Direct",
+  "remoteDesktopViaServer": "Via server",
+  "remoteDesktopRightClick": "Rechterklik",
+  "remoteDesktopMiddleClick": "Middelklik",
+  "remoteDesktopHideKeyboard": "Toetsenbord verbergen"
 }

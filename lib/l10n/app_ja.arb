@@ -2269,5 +2269,10 @@
   "filePreviewDownloading": "{name} をダウンロード中",
   "filePreviewNotFound": "一致する項目がありません",
   "remoteDesktopShortcuts": "ショートカット",
-  "remoteDesktopHideToolbar": "ツールバーを隠す"
+  "remoteDesktopHideToolbar": "ツールバーを隠す",
+  "remoteDesktopDirect": "直接接続",
+  "remoteDesktopViaServer": "サーバー経由",
+  "remoteDesktopRightClick": "右クリック",
+  "remoteDesktopMiddleClick": "中クリック",
+  "remoteDesktopHideKeyboard": "キーボードを隠す"
 }

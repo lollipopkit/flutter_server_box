@@ -2269,5 +2269,10 @@
   "filePreviewDownloading": "{name} endirilir",
   "filePreviewNotFound": "Uyğunluq tapılmadı",
   "remoteDesktopShortcuts": "Qısayollar",
-  "remoteDesktopHideToolbar": "Alət panelini gizlət"
+  "remoteDesktopHideToolbar": "Alət panelini gizlət",
+  "remoteDesktopDirect": "Birbaşa",
+  "remoteDesktopViaServer": "Server vasitəsilə",
+  "remoteDesktopRightClick": "Sağ klik",
+  "remoteDesktopMiddleClick": "Orta klik",
+  "remoteDesktopHideKeyboard": "Klaviaturanı gizlət"
 }

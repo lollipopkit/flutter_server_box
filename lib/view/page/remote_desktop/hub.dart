@@ -8,6 +8,8 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/remote_desktop.dart';
 import 'package:server_box/src/rust/api/remote_desktop.dart' as ffi;
 
+const _directFilter = '__direct__';
+
 final class _HubFilterNotifier extends Notifier<String?> {
   @override
   String? build() => null;
@@ -53,22 +55,36 @@ class RemoteDesktopHub extends ConsumerWidget {
     final filterNotifier = ref.read(_hubFilterProvider.notifier);
     final validProfiles = [
       for (final p in profiles)
-        if (servers.containsKey(p.serverId)) p,
+        if (p.serverId == null || servers.containsKey(p.serverId)) p,
     ];
     final savedById = {for (final p in validProfiles) p.id: p};
+    final hasDirect =
+        validProfiles.any((p) => p.serverId == null) ||
+        sessions.ordered.any((s) => s.profile.serverId == null);
     final serverIds = {
-      for (final p in validProfiles) p.serverId,
+      for (final p in validProfiles) ?p.serverId,
       for (final s in sessions.ordered)
-        if (servers.containsKey(s.profile.serverId)) s.profile.serverId,
+        if (s.profile.serverId case final sid? when servers.containsKey(sid))
+          sid,
     }.toList();
-    final filter = serverIds.contains(filterServerId) ? filterServerId : null;
-    final filtered = filter == null
-        ? validProfiles
-        : [for (final p in validProfiles) if (p.serverId == filter) p];
+    final filterKeys = [
+      if (hasDirect) _directFilter,
+      ...serverIds,
+    ];
+    final filter = filterKeys.contains(filterServerId) ? filterServerId : null;
+    bool matchesFilter(String? sid) => switch (filter) {
+      null => true,
+      _directFilter => sid == null,
+      final id => sid == id,
+    };
+    final filtered = [
+      for (final p in validProfiles)
+        if (matchesFilter(p.serverId)) p,
+    ];
     final runningIds = sessions.sessions.keys.toSet();
     final running = [
       for (final s in sessions.ordered)
-        if (filter == null || s.profile.serverId == filter) s,
+        if (matchesFilter(s.profile.serverId)) s,
     ];
     final saved = [
       for (final p in filtered)
@@ -108,7 +124,7 @@ class RemoteDesktopHub extends ConsumerWidget {
                     const EdgeInsets.fromLTRB(13, 9, 13, 28),
                   ),
                   children: [
-                    if (serverIds.length > 1) ...[
+                    if (filterKeys.length > 1) ...[
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
@@ -119,6 +135,16 @@ class RemoteDesktopHub extends ConsumerWidget {
                               selected: filter == null,
                               onTap: () => filterNotifier.select(null),
                             ),
+                            if (hasDirect) ...[
+                              const SizedBox(width: 7),
+                              _FilterChip(
+                                key: const ValueKey('rd:hub:filter:direct'),
+                                label: l10n.remoteDesktopDirect,
+                                selected: filter == _directFilter,
+                                onTap: () =>
+                                    filterNotifier.select(_directFilter),
+                              ),
+                            ],
                             for (final sid in serverIds) ...[
                               const SizedBox(width: 7),
                               _FilterChip(
@@ -143,7 +169,7 @@ class RemoteDesktopHub extends ConsumerWidget {
                           for (final s in running)
                             _DesktopCard(
                               key: ValueKey('rd:hub:session:${s.id}'),
-                              profile: savedById[s.id] ?? s.profile,
+                              profile: s.profile,
                               server: servers[s.profile.serverId],
                               fallbackServerId: s.profile.serverId,
                               connectionState: s.connectionState,
@@ -320,13 +346,14 @@ class _DesktopCard extends StatelessWidget {
 
   final RemoteDesktopProfile profile;
   final Spi? server;
-  final String fallbackServerId;
+  final String? fallbackServerId;
   final ffi.RemoteDesktopConnectionState? connectionState;
   final VoidCallback onPrimaryTap;
   final VoidCallback? onEdit;
 
-  String get _routeLabel {
-    final name = server?.name ?? fallbackServerId;
+  String _routeLabel(BuildContext context) {
+    if (profile.serverId == null) return context.l10n.remoteDesktopDirect;
+    final name = server?.name ?? fallbackServerId ?? '';
     final prefix = switch (server?.transport) {
       ServerTransport.monitorHttp => 'Monitor',
       ServerTransport.local => 'Local',
@@ -448,14 +475,16 @@ class _DesktopCard extends StatelessWidget {
               Row(
                 children: [
                   Icon(
-                    Icons.shield_outlined,
+                    profile.serverId == null
+                        ? Icons.lan_outlined
+                        : Icons.shield_outlined,
                     size: 13,
                     color: scheme.onSurfaceVariant,
                   ),
                   const SizedBox(width: 4),
                   Expanded(
                     child: Text(
-                      _routeLabel,
+                      _routeLabel(context),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: UIs.text12Grey,

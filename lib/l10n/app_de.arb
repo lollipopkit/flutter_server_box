@@ -2269,5 +2269,10 @@
   "filePreviewDownloading": "Lade {name} herunter",
   "filePreviewNotFound": "Keine Treffer gefunden",
   "remoteDesktopShortcuts": "Tastenkürzel",
-  "remoteDesktopHideToolbar": "Symbolleiste ausblenden"
+  "remoteDesktopHideToolbar": "Symbolleiste ausblenden",
+  "remoteDesktopDirect": "Direkt",
+  "remoteDesktopViaServer": "Über Server",
+  "remoteDesktopRightClick": "Rechtsklick",
+  "remoteDesktopMiddleClick": "Mittelklick",
+  "remoteDesktopHideKeyboard": "Tastatur ausblenden"
 }

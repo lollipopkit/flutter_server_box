@@ -8089,4 +8089,19 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get remoteDesktopHideToolbar => 'Сховати панель';
+
+  @override
+  String get remoteDesktopDirect => 'Напряму';
+
+  @override
+  String get remoteDesktopViaServer => 'Через сервер';
+
+  @override
+  String get remoteDesktopRightClick => 'Правий клік';
+
+  @override
+  String get remoteDesktopMiddleClick => 'Середній клік';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'Сховати клавіатуру';
 }

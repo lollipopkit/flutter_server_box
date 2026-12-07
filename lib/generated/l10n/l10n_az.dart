@@ -8026,4 +8026,19 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get remoteDesktopHideToolbar => 'Alət panelini gizlət';
+
+  @override
+  String get remoteDesktopDirect => 'Birbaşa';
+
+  @override
+  String get remoteDesktopViaServer => 'Server vasitəsilə';
+
+  @override
+  String get remoteDesktopRightClick => 'Sağ klik';
+
+  @override
+  String get remoteDesktopMiddleClick => 'Orta klik';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'Klaviaturanı gizlət';
 }

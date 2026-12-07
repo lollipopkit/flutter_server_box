@@ -8086,4 +8086,19 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get remoteDesktopHideToolbar => 'پنهان کردن نوار ابزار';
+
+  @override
+  String get remoteDesktopDirect => 'مستقیم';
+
+  @override
+  String get remoteDesktopViaServer => 'از طریق سرور';
+
+  @override
+  String get remoteDesktopRightClick => 'کلیک راست';
+
+  @override
+  String get remoteDesktopMiddleClick => 'کلیک وسط';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'پنهان کردن صفحه‌کلید';
 }

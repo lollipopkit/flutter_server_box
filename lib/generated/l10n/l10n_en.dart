@@ -8030,4 +8030,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get remoteDesktopHideToolbar => 'Hide toolbar';
+
+  @override
+  String get remoteDesktopDirect => 'Direct';
+
+  @override
+  String get remoteDesktopViaServer => 'Via server';
+
+  @override
+  String get remoteDesktopRightClick => 'Right click';
+
+  @override
+  String get remoteDesktopMiddleClick => 'Middle click';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'Hide keyboard';
 }

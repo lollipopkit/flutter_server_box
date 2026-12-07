@@ -2269,5 +2269,10 @@
   "filePreviewDownloading": "正在下載 {name}",
   "filePreviewNotFound": "找不到符合項目",
   "remoteDesktopShortcuts": "快捷鍵",
-  "remoteDesktopHideToolbar": "收起工具列"
+  "remoteDesktopHideToolbar": "收起工具列",
+  "remoteDesktopDirect": "直連",
+  "remoteDesktopViaServer": "經由伺服器",
+  "remoteDesktopRightClick": "右鍵",
+  "remoteDesktopMiddleClick": "中鍵",
+  "remoteDesktopHideKeyboard": "收起鍵盤"
 }

@@ -31,6 +31,13 @@ void main() {
       protocol: RemoteDesktopProtocol.vnc,
       port: 5901,
     );
+    const pDirect = RemoteDesktopProfile(
+      id: 'p3',
+      name: 'Office PC',
+      protocol: RemoteDesktopProtocol.rdp,
+      host: '192.168.1.50',
+      port: 3389,
+    );
     final runningSession = RemoteDesktopSessionView(
       profile: p1,
       connectionState: ffi.RemoteDesktopConnectionState.connected,
@@ -52,7 +59,7 @@ void main() {
               app_locale.l10n = AppLocalizations.of(context)!;
               context.setLibL10n();
               return RemoteDesktopHub(
-                profiles: const [p1, p2],
+                profiles: const [p1, p2, pDirect],
                 sessions: RemoteDesktopSessionsState(
                   sessions: {runningSession.id: runningSession},
                   activeId: runningSession.id,
@@ -72,10 +79,19 @@ void main() {
 
     expect(find.byKey(const ValueKey('rd:hub:session:p1')), findsOneWidget);
     expect(find.byKey(const ValueKey('rd:hub:profile:p2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rd:hub:profile:p3')), findsOneWidget);
     expect(find.text('SSH · pve-home'), findsOneWidget);
     expect(find.text('SSH · gpu01'), findsOneWidget);
+    expect(find.byKey(const ValueKey('rd:hub:filter:direct')), findsOneWidget);
 
-    // Filter to s2 hides p1 session.
+    // Filter to direct shows only direct profile.
+    await tester.tap(find.byKey(const ValueKey('rd:hub:filter:direct')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('rd:hub:profile:p3')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rd:hub:session:p1')), findsNothing);
+    expect(find.byKey(const ValueKey('rd:hub:profile:p2')), findsNothing);
+
+    // Filter to s2 hides p1 session and direct profile.
     await tester.tap(find.byKey(const ValueKey('rd:hub:filter:s2')));
     await tester.pump();
     expect(find.byKey(const ValueKey('rd:hub:session:p1')), findsNothing);

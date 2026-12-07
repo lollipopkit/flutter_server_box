@@ -2269,5 +2269,10 @@
   "filePreviewDownloading": "Завантаження {name}",
   "filePreviewNotFound": "Збігів не знайдено",
   "remoteDesktopShortcuts": "Гарячі клавіші",
-  "remoteDesktopHideToolbar": "Сховати панель"
+  "remoteDesktopHideToolbar": "Сховати панель",
+  "remoteDesktopDirect": "Напряму",
+  "remoteDesktopViaServer": "Через сервер",
+  "remoteDesktopRightClick": "Правий клік",
+  "remoteDesktopMiddleClick": "Середній клік",
+  "remoteDesktopHideKeyboard": "Сховати клавіатуру"
 }

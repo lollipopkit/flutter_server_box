@@ -335,7 +335,12 @@ void main() {
       await tester.tap(find.text('web'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byTooltip(libL10n.add));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(RemoteDesktopProfilesPage),
+          matching: find.byTooltip(libL10n.add),
+        ),
+      );
       await tester.pump();
       final editor = find.byType(RemoteDesktopProfileEditPage);
       expect(editor, findsOneWidget);

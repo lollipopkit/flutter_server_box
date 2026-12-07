@@ -2269,5 +2269,10 @@
   "filePreviewDownloading": "Загрузка {name}",
   "filePreviewNotFound": "Совпадений не найдено",
   "remoteDesktopShortcuts": "Горячие клавиши",
-  "remoteDesktopHideToolbar": "Скрыть панель"
+  "remoteDesktopHideToolbar": "Скрыть панель",
+  "remoteDesktopDirect": "Напрямую",
+  "remoteDesktopViaServer": "Через сервер",
+  "remoteDesktopRightClick": "Правый клик",
+  "remoteDesktopMiddleClick": "Средний клик",
+  "remoteDesktopHideKeyboard": "Скрыть клавиатуру"
 }

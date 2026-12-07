@@ -8102,4 +8102,19 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get remoteDesktopHideToolbar => 'Werkbalk verbergen';
+
+  @override
+  String get remoteDesktopDirect => 'Direct';
+
+  @override
+  String get remoteDesktopViaServer => 'Via server';
+
+  @override
+  String get remoteDesktopRightClick => 'Rechterklik';
+
+  @override
+  String get remoteDesktopMiddleClick => 'Middelklik';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'Toetsenbord verbergen';
 }

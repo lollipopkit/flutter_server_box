@@ -8116,4 +8116,19 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get remoteDesktopHideToolbar => 'Nascondi barra';
+
+  @override
+  String get remoteDesktopDirect => 'Diretto';
+
+  @override
+  String get remoteDesktopViaServer => 'Tramite server';
+
+  @override
+  String get remoteDesktopRightClick => 'Tasto destro';
+
+  @override
+  String get remoteDesktopMiddleClick => 'Tasto centrale';
+
+  @override
+  String get remoteDesktopHideKeyboard => 'Nascondi tastiera';
 }

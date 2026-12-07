@@ -2269,5 +2269,10 @@
   "filePreviewDownloading": "Téléchargement de {name}",
   "filePreviewNotFound": "Aucun résultat",
   "remoteDesktopShortcuts": "Raccourcis",
-  "remoteDesktopHideToolbar": "Masquer la barre"
+  "remoteDesktopHideToolbar": "Masquer la barre",
+  "remoteDesktopDirect": "Direct",
+  "remoteDesktopViaServer": "Via serveur",
+  "remoteDesktopRightClick": "Clic droit",
+  "remoteDesktopMiddleClick": "Clic central",
+  "remoteDesktopHideKeyboard": "Masquer le clavier"
 }

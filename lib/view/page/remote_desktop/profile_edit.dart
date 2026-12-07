@@ -36,13 +36,13 @@ final class RemoteDesktopProfileEditPage extends ConsumerStatefulWidget {
 
 final class RemoteDesktopProfileEditArgs {
   const RemoteDesktopProfileEditArgs({
-    required this.serverId,
+    this.serverId,
     this.profile,
     required this.onClose,
     this.onTestSessionOpening,
   });
 
-  final String serverId;
+  final String? serverId;
 
   /// The profile being edited, or null for one being added.
   final RemoteDesktopProfile? profile;
@@ -53,6 +53,7 @@ final class RemoteDesktopProfileEditArgs {
 
 typedef _ProfileFormKey = ({
   Object id,
+  String? serverId,
   RemoteDesktopProtocol protocol,
   bool viewOnly,
   bool shared,
@@ -61,23 +62,29 @@ typedef _ProfileFormKey = ({
 
 final class _ProfileFormState {
   const _ProfileFormState({
+    required this.serverId,
     required this.protocol,
     required this.viewOnly,
     required this.shared,
     required this.savePassword,
   });
 
+  final String? serverId;
   final RemoteDesktopProtocol protocol;
   final bool viewOnly;
   final bool shared;
   final bool savePassword;
 
+  static const _unset = Object();
+
   _ProfileFormState copyWith({
+    Object? serverId = _unset,
     RemoteDesktopProtocol? protocol,
     bool? viewOnly,
     bool? shared,
     bool? savePassword,
   }) => _ProfileFormState(
+    serverId: identical(serverId, _unset) ? this.serverId : serverId as String?,
     protocol: protocol ?? this.protocol,
     viewOnly: viewOnly ?? this.viewOnly,
     shared: shared ?? this.shared,
@@ -92,12 +99,14 @@ final class _ProfileFormNotifier extends Notifier<_ProfileFormState> {
 
   @override
   _ProfileFormState build() => _ProfileFormState(
+    serverId: _key.serverId,
     protocol: _key.protocol,
     viewOnly: _key.viewOnly,
     shared: _key.shared,
     savePassword: _key.savePassword,
   );
 
+  void setServerId(String? value) => state = state.copyWith(serverId: value);
   void setProtocol(RemoteDesktopProtocol value) =>
       state = state.copyWith(protocol: value);
   void setViewOnly(bool value) => state = state.copyWith(viewOnly: value);
@@ -136,16 +145,20 @@ class _RemoteDesktopProfileEditPageState
   void initState() {
     super.initState();
     final existing = widget.args.profile;
+    final initialServerId = existing?.serverId ?? widget.args.serverId;
     final protocol = existing?.protocol ?? RemoteDesktopProtocol.rdp;
     _formKey = (
       id: Object(),
+      serverId: initialServerId,
       protocol: protocol,
       viewOnly: existing?.viewOnly ?? false,
       shared: existing?.shared ?? true,
       savePassword: existing?.password != null,
     );
     _name = TextEditingController(text: existing?.name ?? '');
-    _host = TextEditingController(text: existing?.host ?? '127.0.0.1');
+    _host = TextEditingController(
+      text: existing?.host ?? (initialServerId != null ? '127.0.0.1' : ''),
+    );
     _port = TextEditingController(
       text: (existing?.port ?? protocol.defaultPort).toString(),
     );
@@ -213,7 +226,8 @@ extension _Widgets on _RemoteDesktopProfileEditPageState {
                 context.l10n.connection,
                 right: form.protocol.name.toUpperCase(),
               ),
-              _buildTunnelStrip(form.protocol),
+              _buildTunnelStrip(form.serverId, form.protocol),
+              _buildRoutePicker(form.serverId, notifier),
               _buildProtocolPicker(form.protocol, notifier),
               Row(
                 children: [
@@ -288,21 +302,24 @@ extension _Widgets on _RemoteDesktopProfileEditPageState {
     );
   }
 
-  Widget _buildTunnelStrip(RemoteDesktopProtocol protocol) {
-    final spi = ref.watch(
-      serversProvider.select((s) => s.servers[widget.args.serverId]),
-    );
-    final serverName = spi?.name ?? widget.args.serverId;
-    final transportPrefix = switch (spi?.transport) {
-      ServerTransport.monitorHttp => 'Monitor',
-      ServerTransport.local => 'Local',
-      ServerTransport.ssh || null => 'SSH',
-    };
+  Widget _buildTunnelStrip(String? serverId, RemoteDesktopProtocol protocol) {
+    final spi = serverId == null
+        ? null
+        : ref.watch(serversProvider.select((s) => s.servers[serverId]));
+    final routeTitle = serverId == null
+        ? l10n.remoteDesktopDirect
+        : switch (spi?.transport) {
+            ServerTransport.monitorHttp => 'Monitor · ${spi!.name}',
+            ServerTransport.local => 'Local · ${spi!.name}',
+            ServerTransport.ssh || null => 'SSH · ${spi?.name ?? serverId}',
+          };
     final scheme = Theme.of(context).colorScheme;
     return ListenableBuilder(
       listenable: Listenable.merge([_host, _port]),
       builder: (_, _) {
-        final host = _host.text.trim().isEmpty ? '127.0.0.1' : _host.text.trim();
+        final host = _host.text.trim().isEmpty
+            ? (serverId != null ? '127.0.0.1' : '—')
+            : _host.text.trim();
         final port = _port.text.trim().isEmpty
             ? '${protocol.defaultPort}'
             : _port.text.trim();
@@ -312,11 +329,15 @@ extension _Widgets on _RemoteDesktopProfileEditPageState {
             child: Row(
               key: const ValueKey('rd:edit:tunnel'),
               children: [
-                Icon(Icons.shield_outlined, size: 16, color: scheme.primary),
+                Icon(
+                  serverId == null ? Icons.lan_outlined : Icons.shield_outlined,
+                  size: 16,
+                  color: scheme.primary,
+                ),
                 const SizedBox(width: 7),
                 Flexible(
                   child: Text(
-                    '$transportPrefix · $serverName',
+                    routeTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -351,6 +372,75 @@ extension _Widgets on _RemoteDesktopProfileEditPageState {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildRoutePicker(String? serverId, _ProfileFormNotifier notifier) {
+    final servers = ref.watch(serversProvider);
+    final available = [
+      for (final id in servers.serverOrder) ?servers.servers[id],
+    ];
+    if (available.isEmpty && serverId == null) return const SizedBox.shrink();
+    final viaServer = serverId != null;
+    final selectedId = available.any((s) => s.id == serverId)
+        ? serverId
+        : null;
+    return CardX(
+      child: Padding(
+        padding: const EdgeInsets.all(13),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SegmentedTabs<bool>(
+              key: const ValueKey('rd:edit:route-mode'),
+              expand: true,
+              segments: [
+                SegmentedTab(value: false, label: l10n.remoteDesktopDirect),
+                SegmentedTab(value: true, label: l10n.remoteDesktopViaServer),
+              ],
+              selected: viaServer,
+              onSelected: (useTunnel) {
+                if (useTunnel) {
+                  final nextId = selectedId ?? available.firstOrNull?.id;
+                  if (nextId == null) return;
+                  notifier.setServerId(nextId);
+                  if (_host.text.trim().isEmpty) _host.text = '127.0.0.1';
+                } else {
+                  notifier.setServerId(null);
+                  if (_host.text.trim() == '127.0.0.1') _host.clear();
+                }
+              },
+            ),
+            if (viaServer && available.isNotEmpty) ...[
+              const SizedBox(height: 9),
+              DropdownButtonFormField<String>(
+                key: ValueKey(('rd:edit:server-select', selectedId)),
+                isExpanded: true,
+                initialValue: selectedId,
+                decoration: InputDecoration(
+                  isDense: true,
+                  prefixIcon: const Icon(Icons.dns_outlined, size: 18),
+                  labelText: libL10n.server,
+                  border: const OutlineInputBorder(),
+                ),
+                items: [
+                  for (final s in available)
+                    DropdownMenuItem(
+                      value: s.id,
+                      child: Text(
+                        '${s.name} (${s.displayAddr})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (value) {
+                  if (value != null) notifier.setServerId(value);
+                },
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
@@ -443,14 +533,18 @@ extension _Actions on _RemoteDesktopProfileEditPageState {
     final profile = _draft();
     if (profile == null) return;
     final existing = widget.args.profile;
-    final notifier = ref.read(
-      remoteDesktopProfilesProvider(widget.args.serverId).notifier,
-    );
+    final notifier = ref.read(allRemoteDesktopProfilesProvider.notifier);
     try {
       if (existing == null) {
         notifier.add(profile);
       } else {
         notifier.update(existing, profile);
+      }
+      if (existing?.serverId case final oldSid?) {
+        ref.invalidate(remoteDesktopProfilesProvider(oldSid));
+      }
+      if (profile.serverId case final newSid?) {
+        ref.invalidate(remoteDesktopProfilesProvider(newSid));
       }
     } on DuplicateNameException {
       // The name is unique in the schema rather than in whichever dialog last
@@ -475,9 +569,10 @@ extension _Actions on _RemoteDesktopProfileEditPageState {
     await ref
         .read(remoteDesktopSessionsProvider.notifier)
         .closeForProfile(profile.id);
-    ref
-        .read(remoteDesktopProfilesProvider(widget.args.serverId).notifier)
-        .delete(profile);
+    ref.read(allRemoteDesktopProfilesProvider.notifier).delete(profile);
+    if (profile.serverId case final sid?) {
+      ref.invalidate(remoteDesktopProfilesProvider(sid));
+    }
     if (!mounted) return;
     _leave();
   }
@@ -549,10 +644,15 @@ extension _Utils on _RemoteDesktopProfileEditPageState {
       Toast.show(error);
       return null;
     }
+    final servers = ref.read(serversProvider);
+    if (form.serverId != null && !servers.servers.containsKey(form.serverId)) {
+      Toast.show(libL10n.server);
+      return null;
+    }
     final existing = widget.args.profile;
     return RemoteDesktopProfile(
       id: _id,
-      serverId: widget.args.serverId,
+      serverId: form.serverId,
       name: _name.text.trim(),
       protocol: form.protocol,
       host: _host.text.trim(),
