@@ -198,8 +198,11 @@ class _McpTokens extends StatefulWidget {
 class _McpTokensState extends State<_McpTokens> {
   late var _registry = loadMcpRegistry(appMcpRegistryFile);
 
-  void _refresh() =>
-      setState(() => _registry = loadMcpRegistry(appMcpRegistryFile));
+  void _refresh() {
+    setState(() {
+      _registry = loadMcpRegistry(appMcpRegistryFile);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {

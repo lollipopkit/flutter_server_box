@@ -4,13 +4,11 @@ import 'dart:ui' as ui;
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/app/tab.dart';
-import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/remote_desktop.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -18,19 +16,16 @@ import 'package:server_box/src/rust/api/remote_desktop.dart' as ffi;
 import 'package:server_box/view/page/remote_desktop/frame_decoder.dart';
 import 'package:server_box/view/page/remote_desktop/geometry.dart';
 import 'package:server_box/view/page/remote_desktop/input.dart';
+import 'package:server_box/view/page/remote_desktop/viewer_canvas.dart';
+import 'package:server_box/view/page/remote_desktop/viewer_toolbar.dart';
+
+export 'package:server_box/view/page/remote_desktop/viewer_toolbar.dart'
+    show RemoteDesktopSwitcher;
 
 part 'cursor.dart';
 part 'failure.dart';
 part 'guide.dart';
 part 'touchpad.dart';
-
-/// Where the session on screen sits among the open ones, and what opens the
-/// rest.
-typedef RemoteDesktopSwitcher = ({
-  int position,
-  int total,
-  VoidCallback onTap,
-});
 
 class RemoteDesktopViewer extends ConsumerStatefulWidget {
   const RemoteDesktopViewer({
@@ -79,18 +74,11 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
   RemoteDesktopScaleMode _scaleMode = RemoteDesktopScaleMode.fit;
   double _customScale = 1;
   Offset _pan = Offset.zero;
-
-  /// The canvas's size while no soft keyboard is open: what it keeps while
-  /// one is.
-  Size? _restingViewport;
-
-  /// While a keyboard is open: the layout at rest, the height left above the
-  /// keyboard, and the shift it was drawn with.
-  (RemoteDesktopViewportTransform, double, double)? _keyboardAtRest;
   int _buttons = 0;
   int _touches = 0;
   int _maxTouches = 0;
   bool _touchMoved = false;
+
   /// Where each finger on the touchpad was last counted from: where it landed
   /// until the gesture has moved, then where it was on its last move. Per
   /// finger, so a finger left down when another lifts carries on from its own
@@ -120,10 +108,7 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
   Offset? _longPressAt;
 
   _TapDrag _tapDrag = _TapDrag.none;
-  _TouchMode _touchMode = _TouchMode.trackpad;
-  double _scaleStart = 1;
-  Timer? _resizeTimer;
-  Size? _lastResizeViewport;
+  RemoteDesktopTouchMode _touchMode = RemoteDesktopTouchMode.trackpad;
 
   /// What the walkthrough points at. See [_GuideX].
   final _canvasKey = GlobalKey();
@@ -149,7 +134,6 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
     _keyboardFocus.addListener(_onFocusChanged);
     _imeFocus = FocusNode();
     _imeController = TextEditingController();
-    _pointer.addListener(_onPointerMoved);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _keyboardFocus.requestFocus();
@@ -167,15 +151,11 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
     _resetTouchpad();
     _endLongPress();
     _directPointer = null;
-    _resizeTimer?.cancel();
-    _resizeTimer = null;
-    _lastResizeViewport = null;
     _frame.reset();
   }
 
   @override
   void dispose() {
-    _resizeTimer?.cancel();
     _pendingClick?.cancel();
     _longPress?.cancel();
     _input?.releaseAll();
@@ -184,37 +164,12 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
     _imeFocus.dispose();
     _imeController.dispose();
     _frame.dispose();
-    _pointer.removeListener(_onPointerMoved);
     _pointer.dispose();
     _cursorImage?.dispose();
     if (widget.fullScreen && isMobile) {
       unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     }
     super.dispose();
-  }
-
-  /// A pointer that moves under the keyboard brings the picture along. The
-  /// canvas is laid out again only for that: a desktop with nothing changing
-  /// on it sends no frame that would.
-  void _onPointerMoved() {
-    final atRest = _keyboardAtRest;
-    if (atRest == null) return;
-    final (transform, visible, drawn) = atRest;
-    final shift = remoteDesktopKeyboardShift(
-      transform,
-      visibleHeight: visible,
-      pointer: _pointer.value,
-    );
-    if (shift == drawn) return;
-    // Also set while building (`_placePointer`): not a time to mark dirty.
-    if (SchedulerBinding.instance.schedulerPhase ==
-        SchedulerPhase.persistentCallbacks) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() {});
-      });
-    } else {
-      setState(() {});
-    }
   }
 
   /// `setState` for the parts of this state in extensions, which may not call
@@ -226,7 +181,9 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
   }
 
   KeyEventResult _onKeyEvent(FocusNode _, KeyEvent event) {
-    final session = ref.read(remoteDesktopSessionsProvider).byId(widget.sessionId);
+    final session = ref
+        .read(remoteDesktopSessionsProvider)
+        .byId(widget.sessionId);
     if (session == null || session.viewOnly) return KeyEventResult.ignored;
     _ensureInput(session);
     return _input!.handle(event)
@@ -239,12 +196,8 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
     final notifier = ref.read(remoteDesktopSessionsProvider.notifier);
     _input = RemoteDesktopInputController(
       protocol: session.profile.protocol,
-      sendKey: (code, down, extended) => notifier.sendKey(
-        session.id,
-        code,
-        down,
-        extended: extended,
-      ),
+      sendKey: (code, down, extended) =>
+          notifier.sendKey(session.id, code, down, extended: extended),
       sendText: (text) => notifier.sendUnicodeText(session.id, text),
       releaseRemoteKeys: () => notifier.releaseAllKeys(session.id),
     );
@@ -253,7 +206,9 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(
-      remoteDesktopSessionsProvider.select((state) => state.byId(widget.sessionId)),
+      remoteDesktopSessionsProvider.select(
+        (state) => state.byId(widget.sessionId),
+      ),
     );
     if (session == null) return const SizedBox.shrink();
     _ensureInput(session);
@@ -268,110 +223,99 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
         sequence: session.frameSequence,
       );
     }
+    final notifier = ref.read(remoteDesktopSessionsProvider.notifier);
     // Material rather than a bare colour: the hidden IME field below needs
     // one, and a host page is not obliged to provide it.
     return Material(
       color: Colors.black,
       child: Column(
         children: [
-          if (!widget.fullScreen || !isMobile) _toolbar(session),
-          Expanded(child: _canvas(session)),
-          _imeField(session),
-        ],
-      ),
-    );
-  }
-
-  /// Every tab's bar — see [SwitcherBar].
-  Widget _toolbar(RemoteDesktopSessionView session) {
-    final l10n = context.l10n;
-    final scheme = Theme.of(context).colorScheme;
-    final notifier = ref.read(remoteDesktopSessionsProvider.notifier);
-    final connected = session.connectionState ==
-        ffi.RemoteDesktopConnectionState.connected;
-    final input = connected && !session.viewOnly;
-    final switcher = widget.switcher;
-
-    return Material(
-      color: scheme.surface,
-      child: SwitcherBar(
-        switcher: widget.showName
-            ? SessionSwitcherLabel(
-                name: session.profile.name,
-                position: switcher?.position,
-                total: switcher?.total ?? 0,
-                leading: _connectionDot(session.connectionState),
-                onTap: switcher?.onTap,
-              )
-            : Align(
-                alignment: Alignment.centerLeft,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 17),
-                  child: _connectionDot(session.connectionState),
-                ),
-              ),
-        // Most needed first: what does not fit folds into the menu from the
-        // end.
-        actions: [
-          BarAction(
-            key: _viewOnlyKey,
-            icon: session.viewOnly ? Icons.visibility : Icons.mouse,
-            label: session.viewOnly
-                ? l10n.remoteDesktopDisableViewOnly
-                : l10n.remoteDesktopViewOnly,
-            // On is the exception: input is not reaching the desktop.
-            color: session.viewOnly ? scheme.primary : null,
-            onTap: () => _setViewOnly(session, !session.viewOnly),
-          ),
-          BarAction(
-            key: _keyboardKey,
-            icon: Icons.keyboard,
-            label: l10n.remoteDesktopShowKeyboard,
-            onTap: session.viewOnly ? null : _showKeyboard,
-          ),
-          _scaleAction(),
-          BarAction(
-            icon: widget.fullScreen ? Icons.fullscreen_exit : Icons.fullscreen,
-            label: widget.fullScreen
-                ? l10n.remoteDesktopExitFullScreen
-                : l10n.remoteDesktopFullScreen,
-            onTap: _toggleFullScreen,
-          ),
-          BarAction(
-            icon: Icons.content_paste,
-            label: l10n.remoteDesktopSendClipboardText,
-            onTap: input ? () => _sendClipboard(session) : null,
-          ),
-        ],
-        menuKey: _moreKey,
-        menuLabel: l10n.remoteDesktopMoreControls,
-        menu: () => [
-          ContextMenuAction(
-            text: l10n.remoteDesktopSendCtrlAltDelete,
-            icon: Icons.keyboard_command_key,
-            enabled: input,
-            onTap: () => _sendCtrlAltDelete(session),
-          ),
-          if (isMobile)
-            ContextMenuAction(
-              text: _touchMode == _TouchMode.trackpad
-                  ? l10n.remoteDesktopUseDirectPointer
-                  : l10n.remoteDesktopUseTouchpadPointer,
-              icon: _touchMode == _TouchMode.trackpad
-                  ? Icons.touch_app
-                  : Icons.mouse,
-              onTap: _toggleTouchMode,
+          if (!widget.fullScreen || !isMobile)
+            RemoteDesktopViewerToolbar(
+              session: session,
+              fullScreen: widget.fullScreen,
+              showName: widget.showName,
+              switcher: widget.switcher,
+              scaleMode: _scaleMode,
+              customScale: _customScale,
+              touchMode: _touchMode,
+              viewOnlyKey: _viewOnlyKey,
+              keyboardKey: _keyboardKey,
+              moreKey: _moreKey,
+              onToggleViewOnly: () => _setViewOnly(session, !session.viewOnly),
+              onShowKeyboard: _showKeyboard,
+              onSetScaleMode: _setScaleMode,
+              onSetCustomScale: (zoom) => setState(() {
+                _customScale = zoom;
+                _scaleMode = RemoteDesktopScaleMode.custom;
+              }),
+              onToggleFullScreen: _toggleFullScreen,
+              onSendClipboard: () =>
+                  sendRemoteDesktopClipboard(context, notifier, session),
+              onSendCtrlAltDelete: () =>
+                  sendRemoteDesktopCtrlAltDelete(notifier, session),
+              onToggleTouchMode: _toggleTouchMode,
+              onReconnect: () => notifier.reconnect(session.id),
+              onCloseSession: () => _closeSession(session),
             ),
-          ContextMenuAction(
-            text: l10n.remoteDesktopReconnect,
-            icon: Icons.refresh,
-            onTap: () => notifier.reconnect(session.id),
+          Expanded(
+            child: RemoteDesktopViewerCanvas(
+              session: session,
+              frame: _frame,
+              scaleMode: _scaleMode,
+              customScale: _customScale,
+              pan: _pan,
+              keyboardFocus: _keyboardFocus,
+              canvasKey: _canvasKey,
+              pointer: _pointer,
+              pointerOr: _pointerOr,
+              failureText: session.certificate == null
+                  ? session.failure?.text
+                  : null,
+              onPlacePointer: _placePointer,
+              onPointerDown: (e, t) => _pointerDown(e, t, session),
+              onPointerMove: (e, t) => _pointerMove(e, t, session),
+              onPointerUp: (e, t) => _pointerUp(e, t, session),
+              onPointerHover: (e, t) => _pointerHover(e, t, session),
+              onPointerCancel: (e) => _pointerCancel(e, session),
+              onPointerSignal: (e, t) => _pointerSignal(e, t, session),
+              onCustomScaleChanged: (scale) => setState(() {
+                _customScale = scale;
+                _scaleMode = RemoteDesktopScaleMode.custom;
+              }),
+              onTwoFingerScroll: (transform, delta) {
+                final point = _pointerOr(transform);
+                if (point != null) {
+                  sendRemoteDesktopWheel(notifier, session.id, point, delta);
+                }
+              },
+              onResize: (w, h, scale, physW, physH) => notifier.resize(
+                session.id,
+                w,
+                h,
+                scaleFactor: scale,
+                physicalWidthMm: physW,
+                physicalHeightMm: physH,
+              ),
+              onReconnect: () => unawaited(notifier.reconnect(session.id)),
+              cursorBuilder: (transform) => _drawsCursor
+                  ? CustomPaint(
+                      key: RemoteDesktopViewer.cursorKey,
+                      painter: _CursorPainter(
+                        pointer: _pointer,
+                        transform: transform,
+                        cursor: session.cursor,
+                        image: _cursorImage,
+                      ),
+                    )
+                  : null,
+            ),
           ),
-          ContextMenuAction(
-            text: l10n.remoteDesktopCloseSession,
-            icon: Icons.link_off,
-            destructive: true,
-            onTap: () => _closeSession(session),
+          RemoteDesktopImeField(
+            focusNode: _imeFocus,
+            controller: _imeController,
+            viewOnly: session.viewOnly,
+            onText: (text) => notifier.sendUnicodeText(session.id, text),
           ),
         ],
       ),
@@ -402,103 +346,15 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
     _pan = Offset.zero;
   });
 
-  /// Fit, actual size and the zoom steps are one choice, so one button: its
-  /// icon says which is in effect, the menu ticks it.
-  BarAction _scaleAction() {
-    final l10n = context.l10n;
-    ContextMenuAction item(
-      String text,
-      bool current,
-      VoidCallback onTap,
-    ) => ContextMenuAction(text: text, checked: current, onTap: onTap);
-    final custom = _scaleMode == RemoteDesktopScaleMode.custom;
-    return BarAction.menu(
-      label: switch (_scaleMode) {
-        RemoteDesktopScaleMode.fit => l10n.remoteDesktopFitToWindow,
-        RemoteDesktopScaleMode.actual => l10n.remoteDesktopActualSize,
-        RemoteDesktopScaleMode.custom =>
-          '${l10n.remoteDesktopZoom} ${(_customScale * 100).round()}%',
-      },
-      icon: switch (_scaleMode) {
-        RemoteDesktopScaleMode.fit => Icons.fit_screen,
-        RemoteDesktopScaleMode.actual => Icons.crop_free,
-        RemoteDesktopScaleMode.custom => Icons.zoom_in,
-      },
-      menu: () => [
-        item(
-          l10n.remoteDesktopFitToWindow,
-          _scaleMode == RemoteDesktopScaleMode.fit,
-          () => _setScaleMode(RemoteDesktopScaleMode.fit),
-        ),
-        item(
-          l10n.remoteDesktopActualSize,
-          _scaleMode == RemoteDesktopScaleMode.actual,
-          () => _setScaleMode(RemoteDesktopScaleMode.actual),
-        ),
-        for (final zoom in const [0.5, 0.75, 1.25, 1.5, 2.0])
-          item(
-            '${(zoom * 100).round()}%',
-            custom && _customScale == zoom,
-            () => setState(() {
-              _customScale = zoom;
-              _scaleMode = RemoteDesktopScaleMode.custom;
-            }),
-          ),
-      ],
-    );
-  }
-
-  Widget _connectionDot(ffi.RemoteDesktopConnectionState state) {
-    final l10n = context.l10n;
-    final color = switch (state) {
-      ffi.RemoteDesktopConnectionState.connected => Colors.green,
-      ffi.RemoteDesktopConnectionState.connecting ||
-      ffi.RemoteDesktopConnectionState.reconnecting => Colors.orange,
-      ffi.RemoteDesktopConnectionState.disconnected => Colors.red,
-    };
-    return Tooltip(
-      message: switch (state) {
-        ffi.RemoteDesktopConnectionState.connected =>
-          l10n.remoteDesktopConnected,
-        ffi.RemoteDesktopConnectionState.connecting =>
-          l10n.remoteDesktopConnecting,
-        ffi.RemoteDesktopConnectionState.reconnecting =>
-          l10n.remoteDesktopReconnecting,
-        ffi.RemoteDesktopConnectionState.disconnected =>
-          l10n.remoteDesktopDisconnected,
-      },
-      child: Container(
-        width: 9,
-        height: 9,
-        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-      ),
-    );
-  }
-
-  Future<void> _sendClipboard(RemoteDesktopSessionView session) async {
-    if (session.profile.protocol == RemoteDesktopProtocol.vnc) {
-      final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
-      if (text != null && text.runes.any((rune) => rune > 0xff)) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.l10n.remoteDesktopVncClipboardLatin1Only)),
-          );
-        }
-        return;
-      }
-    }
-    await ref.read(remoteDesktopSessionsProvider.notifier).sendClipboard(session.id);
-  }
-
   void _showKeyboard() {
     _imeFocus.requestFocus();
     SystemChannels.textInput.invokeMethod<void>('TextInput.show');
   }
 
   void _toggleTouchMode() => setState(() {
-    _touchMode = _touchMode == _TouchMode.trackpad
-        ? _TouchMode.direct
-        : _TouchMode.trackpad;
+    _touchMode = _touchMode == RemoteDesktopTouchMode.trackpad
+        ? RemoteDesktopTouchMode.direct
+        : RemoteDesktopTouchMode.trackpad;
   });
 
   Future<void> _closeSession(RemoteDesktopSessionView session) async {
@@ -507,288 +363,18 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
     await notifier.close(session.id);
   }
 
-  void _sendCtrlAltDelete(RemoteDesktopSessionView session) {
-    final notifier = ref.read(remoteDesktopSessionsProvider.notifier);
-    final keys = session.profile.protocol == RemoteDesktopProtocol.rdp
-        ? const [
-            RemoteDesktopKey(0x1d),
-            RemoteDesktopKey(0x38),
-            RemoteDesktopKey(0x53, extended: true),
-          ]
-        : const [
-            RemoteDesktopKey(0xffe3),
-            RemoteDesktopKey(0xffe9),
-            RemoteDesktopKey(0xffff),
-          ];
-    for (final key in keys) {
-      notifier.sendKey(session.id, key.code, true, extended: key.extended);
-    }
-    for (final key in keys.reversed) {
-      notifier.sendKey(session.id, key.code, false, extended: key.extended);
-    }
-  }
-
-  Future<void> _toggleFullScreen() async {
-    if (widget.fullScreen) {
-      Navigator.of(context).pop();
-      return;
-    }
-    if (isMobile) {
-      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    }
-    if (!mounted) return;
-    await Navigator.of(context).push<void>(
-      AppPageRoute(
-        builder: (_) => Scaffold(
-          body: SafeArea(
-            child: RemoteDesktopViewer(
-              sessionId: widget.sessionId,
-              fullScreen: true,
-            ),
-          ),
+  Future<void> _toggleFullScreen() => toggleRemoteDesktopFullScreen(
+    context,
+    fullScreen: widget.fullScreen,
+    pageBuilder: (_) => Scaffold(
+      body: SafeArea(
+        child: RemoteDesktopViewer(
+          sessionId: widget.sessionId,
+          fullScreen: true,
         ),
-      ),
-    );
-  }
-
-  Widget _imeField(RemoteDesktopSessionView session) => SizedBox(
-    width: 1,
-    height: 1,
-    child: Opacity(
-      opacity: 0,
-      child: TextField(
-        focusNode: _imeFocus,
-        controller: _imeController,
-        autocorrect: false,
-        enableSuggestions: false,
-        onChanged: (text) {
-          if (text.isNotEmpty && !session.viewOnly) {
-            ref
-                .read(remoteDesktopSessionsProvider.notifier)
-                .sendUnicodeText(session.id, text);
-          }
-          _imeController.clear();
-        },
       ),
     ),
   );
-
-  Widget _canvas(RemoteDesktopSessionView session) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final viewport = constraints.biggest;
-        _scheduleResize(session, viewport);
-        final desktop = Size(session.width.toDouble(), session.height.toDouble());
-        // A soft keyboard shrinks the canvas — the scaffolds above resize for
-        // it — and a picture fitted to the strip left above it was tiny
-        // (#1639). Laid out at the size it had before instead, moved up just
-        // enough to keep the pointer in sight; the keyboard covers the rest.
-        // Asked of the `View`, as in [_scheduleResize].
-        final keyboard = View.of(context).viewInsets.bottom > 0;
-        if (!keyboard) _restingViewport = viewport;
-        final resting = _restingViewport;
-        final keepSize = keyboard &&
-            resting != null &&
-            resting.width == viewport.width &&
-            resting.height > viewport.height;
-        RemoteDesktopViewportTransform layout(Offset pan) =>
-            RemoteDesktopViewportTransform.calculate(
-              viewport: keepSize ? resting : viewport,
-              desktop: desktop,
-              mode: _scaleMode,
-              customScale: _customScale,
-              pan: pan,
-            );
-        var transform = layout(_pan);
-        _keyboardAtRest = null;
-        if (keepSize) {
-          final shift = remoteDesktopKeyboardShift(
-            transform,
-            visibleHeight: viewport.height,
-            pointer: _pointerOr(transform),
-          );
-          // Kept, so a pointer moving with nothing else changing can ask for
-          // another shift — see [_onPointerMoved].
-          _keyboardAtRest = (transform, viewport.height, shift);
-          if (shift > 0) transform = layout(_pan + Offset(0, -shift));
-        }
-        _placePointer(transform);
-        return Focus(
-          focusNode: _keyboardFocus,
-          child: Listener(
-            key: _canvasKey,
-            behavior: HitTestBehavior.opaque,
-            onPointerDown: (event) => _pointerDown(event, transform, session),
-            onPointerMove: (event) => _pointerMove(event, transform, session),
-            onPointerUp: (event) => _pointerUp(event, transform, session),
-            onPointerHover: (event) => _pointerHover(event, transform, session),
-            onPointerCancel: (event) => _pointerCancel(event, session),
-            onPointerSignal: (event) => _pointerSignal(event, transform, session),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onScaleStart: (details) {
-                _scaleStart = _scaleMode == RemoteDesktopScaleMode.custom
-                    ? _customScale
-                    : transform.scale;
-              },
-              onScaleUpdate: (details) {
-                if (details.pointerCount < 2) return;
-                if ((details.scale - 1).abs() > 0.02) {
-                  setState(() {
-                    _customScale = (_scaleStart * details.scale).clamp(0.1, 8.0);
-                    _scaleMode = RemoteDesktopScaleMode.custom;
-                  });
-                } else if (!session.viewOnly) {
-                  final point = _pointerOr(transform);
-                  if (point != null) {
-                    ref.read(remoteDesktopSessionsProvider.notifier).sendWheel(
-                      session.id,
-                      point.dx.round(),
-                      point.dy.round(),
-                      deltaX: (-details.focalPointDelta.dx * 8).round(),
-                      deltaY: (-details.focalPointDelta.dy * 8).round(),
-                    );
-                  }
-                }
-              },
-              child: ClipRect(
-                child: AnimatedBuilder(
-                  animation: _frame,
-                  builder: (_, _) => Stack(
-                    children: [
-                      const Positioned.fill(child: ColoredBox(color: Colors.black)),
-                      if (_frame.image case final image?)
-                        Positioned.fromRect(
-                          rect: transform.destination,
-                          child: RawImage(
-                            image: image,
-                            fit: BoxFit.fill,
-                            filterQuality: FilterQuality.low,
-                          ),
-                        )
-                      else
-                        _status(session),
-                      if (_frame.image != null && _drawsCursor)
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            child: CustomPaint(
-                              key: RemoteDesktopViewer.cursorKey,
-                              painter: _CursorPainter(
-                                pointer: _pointer,
-                                transform: transform,
-                                cursor: session.cursor,
-                                image: _cursorImage,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _status(RemoteDesktopSessionView session) {
-    final failure = session.certificate == null ? session.failure : null;
-    final text = session.certificate != null
-        ? l10n.remoteDesktopCertificateRequired
-        : failure?.text ??
-              session.hint ??
-              session.error ??
-              switch (session.connectionState) {
-                ffi.RemoteDesktopConnectionState.connecting =>
-                  l10n.remoteDesktopConnecting,
-                ffi.RemoteDesktopConnectionState.reconnecting =>
-                  l10n.remoteDesktopReconnectAttempt(session.reconnectAttempt),
-                ffi.RemoteDesktopConnectionState.connected =>
-                  l10n.remoteDesktopWaiting,
-                ffi.RemoteDesktopConnectionState.disconnected =>
-                  l10n.remoteDesktopDisconnected,
-              };
-    // Retrying is otherwise two taps deep in the toolbar's menu, and the one
-    // thing to do once automatic retries have given up.
-    final retry =
-        session.certificate == null &&
-        session.connectionState ==
-            ffi.RemoteDesktopConnectionState.disconnected;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              text,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white70),
-            ),
-            // The protocol's own words, for a report.
-            if ((failure != null || session.hint != null) &&
-                session.error != null) ...[
-              const SizedBox(height: 7),
-              Text(
-                session.error!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white38, fontSize: 12),
-              ),
-            ],
-            if (retry) ...[
-              const SizedBox(height: 13),
-              TextButton.icon(
-                onPressed: () => unawaited(
-                  ref
-                      .read(remoteDesktopSessionsProvider.notifier)
-                      .reconnect(session.id),
-                ),
-                icon: const Icon(Icons.refresh, size: 18),
-                label: Text(l10n.remoteDesktopReconnect),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _scheduleResize(RemoteDesktopSessionView session, Size viewport) {
-    if (session.profile.protocol != RemoteDesktopProtocol.rdp ||
-        viewport.isEmpty ||
-        viewport == _lastResizeViewport) {
-      return;
-    }
-    // A soft keyboard shrinks the canvas by its height — the scaffolds above
-    // resize for it — and that is not a new screen. Sending it squashed every
-    // window on the remote desktop to the strip above the keyboard, then
-    // stretched them back when it closed. [_lastResizeViewport] is left as
-    // it was, so the canvas returning to that size afterwards sends nothing.
-    //
-    // Asked of the `View`: a `Scaffold` takes the inset it resized for out of
-    // the `MediaQuery` its body sees, so below one this reads zero.
-    if (View.of(context).viewInsets.bottom > 0) return;
-    _lastResizeViewport = viewport;
-    _resizeTimer?.cancel();
-    _resizeTimer = Timer(const Duration(milliseconds: 300), () {
-      if (!mounted) return;
-      final ratio = MediaQuery.devicePixelRatioOf(context);
-      final width = (viewport.width * ratio).round().clamp(1, 8192);
-      final height = (viewport.height * ratio).round().clamp(1, 8192);
-      const mmPerInch = 25.4;
-      const assumedDpi = 96.0;
-      ref.read(remoteDesktopSessionsProvider.notifier).resize(
-        session.id,
-        width,
-        height,
-        scaleFactor: (ratio * 100).round().clamp(100, 500),
-        physicalWidthMm: (width / assumedDpi * mmPerInch).round(),
-        physicalHeightMm: (height / assumedDpi * mmPerInch).round(),
-      );
-    });
-  }
 
   bool get _touchScreen =>
       RemoteDesktopViewer.debugTouchScreenOverride ?? isMobile;
@@ -798,7 +384,7 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
   bool _touchpad(PointerEvent event) =>
       _touchScreen &&
       event.kind == ui.PointerDeviceKind.touch &&
-      _touchMode == _TouchMode.trackpad;
+      _touchMode == RemoteDesktopTouchMode.trackpad;
 
   // Two kinds of input, and nothing shared between them but the pointer they
   // move. A touchpad has to guess — whether a tap is a click, whether the
@@ -827,7 +413,7 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
     }
     final point = transform.toRemote(event.localPosition);
     if (point == null) return;
-    _buttons = _buttonMask(event.buttons);
+    _buttons = remoteDesktopButtonMask(event.buttons);
     _sendPointer(session, point);
     if (event.kind == ui.PointerDeviceKind.touch) {
       // The left button is down already, as a finger on the picture is a
@@ -856,7 +442,7 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
     // when the desktop was told of the press ([_buttons], the last state
     // sent): a press that landed outside the picture was never sent, and
     // clamping it would press the edge for it.
-    final buttons = _buttonMask(event.buttons);
+    final buttons = remoteDesktopButtonMask(event.buttons);
     final point = transform.toRemote(
       event.localPosition,
       clamp: buttons != 0 && _buttons != 0,
@@ -898,7 +484,7 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
     // Clamped: a release outside the picture is still the release.
     final point = transform.toRemote(event.localPosition, clamp: true);
     if (point == null) return;
-    _buttons = _buttonMask(event.buttons);
+    _buttons = remoteDesktopButtonMask(event.buttons);
     _sendPointer(session, point);
   }
 
@@ -935,32 +521,23 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
     if (event is! PointerScrollEvent || session.viewOnly) return;
     final point = transform.toRemote(event.localPosition);
     if (point == null) return;
-    ref.read(remoteDesktopSessionsProvider.notifier).sendWheel(
+    sendRemoteDesktopWheel(
+      ref.read(remoteDesktopSessionsProvider.notifier),
       session.id,
-      point.dx.round(),
-      point.dy.round(),
-      deltaX: (-event.scrollDelta.dx * 8).round(),
-      deltaY: (-event.scrollDelta.dy * 8).round(),
+      point,
+      event.scrollDelta,
     );
-  }
-
-  int _buttonMask(int buttons) {
-    var mask = 0;
-    if (buttons & kPrimaryMouseButton != 0) mask |= 1;
-    if (buttons & kMiddleMouseButton != 0) mask |= 2;
-    if (buttons & kSecondaryMouseButton != 0) mask |= 4;
-    return mask;
   }
 
   void _sendPointer(RemoteDesktopSessionView session, Offset point) {
     _pointer.value = point;
-    ref.read(remoteDesktopSessionsProvider.notifier).sendPointer(
-      session.id,
-      point.dx.round(),
-      point.dy.round(),
-      _buttons,
-    );
+    ref
+        .read(remoteDesktopSessionsProvider.notifier)
+        .sendPointer(
+          session.id,
+          point.dx.round(),
+          point.dy.round(),
+          _buttons,
+        );
   }
 }
-
-enum _TouchMode { trackpad, direct }
