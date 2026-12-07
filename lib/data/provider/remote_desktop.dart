@@ -659,6 +659,11 @@ class RemoteDesktopSessions extends _$RemoteDesktopSessions {
             ? ffi.RemoteDesktopConnectionState.connecting
             : ffi.RemoteDesktopConnectionState.reconnecting,
         reconnectAttempt: entry.retryCount,
+        // The picture belongs to the connection that ended. A new handle
+        // counts its frames from 1 again, and this one has not drawn
+        // anything yet: keeping it would show a desktop nobody is drawing,
+        // with the pointer live over it the moment this attempt connects.
+        clearFrame: true,
         clearError: true,
         clearEndReason: true,
         clearCertificate: true,

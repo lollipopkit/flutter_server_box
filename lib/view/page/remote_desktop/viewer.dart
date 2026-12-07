@@ -252,6 +252,23 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
 
   @override
   Widget build(BuildContext context) {
+    // A reconnect opens a new native session, and its frames count from 1
+    // again. The decoder keeps the highest sequence it has drawn and drops
+    // anything not newer, so the first frames of the new session all looked
+    // stale: the picture stayed on the one the old connection left, and the
+    // toolbar said connected while nothing moved — for as many frames as the
+    // old session had drawn, which on a still desktop is never.
+    ref.listen(
+      remoteDesktopSessionsProvider.select(
+        (state) => state.byId(widget.sessionId)?.connectionState,
+      ),
+      (_, next) {
+        if (next == ffi.RemoteDesktopConnectionState.connecting ||
+            next == ffi.RemoteDesktopConnectionState.reconnecting) {
+          _frame.reset();
+        }
+      },
+    );
     final session = ref.watch(
       remoteDesktopSessionsProvider.select((state) => state.byId(widget.sessionId)),
     );
