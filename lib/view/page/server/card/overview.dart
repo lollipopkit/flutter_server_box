@@ -42,13 +42,44 @@ class ServerOverview extends ConsumerStatefulWidget {
   ConsumerState<ServerOverview> createState() => _ServerOverviewState();
 }
 
+final _overviewExpandedProvider = NotifierProvider.autoDispose
+    .family<_OverviewExpandedNotifier, bool, Object>(
+      _OverviewExpandedNotifier.new,
+    );
+
+final class _OverviewExpandedNotifier extends Notifier<bool> {
+  _OverviewExpandedNotifier(this.key);
+
+  final Object key;
+
+  @override
+  bool build() => false;
+
+  void toggle() => state = !state;
+
+  void collapse() {
+    if (state) state = false;
+  }
+}
+
 class _ServerOverviewState extends ConsumerState<ServerOverview> {
-  bool _expanded = false;
+  final _stateKey = Object();
+
+  bool get _expanded =>
+      !widget.open && ref.watch(_overviewExpandedProvider(_stateKey));
+
+  void _toggleExpanded() =>
+      ref.read(_overviewExpandedProvider(_stateKey).notifier).toggle();
 
   @override
   void didUpdateWidget(ServerOverview old) {
     super.didUpdateWidget(old);
-    if (widget.open && _expanded) _expanded = false;
+    if (widget.open && !old.open) {
+      Future.microtask(() {
+        if (!mounted) return;
+        ref.read(_overviewExpandedProvider(_stateKey).notifier).collapse();
+      });
+    }
   }
 
   @override
@@ -301,7 +332,7 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
       label: libL10n.more,
       child: InkWell(
         borderRadius: BorderRadius.circular(30),
-        onTap: () => setState(() => _expanded = !_expanded),
+        onTap: _toggleExpanded,
         child: inner,
       ),
     );
@@ -393,9 +424,7 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
                   label: libL10n.more,
                   child: InkWell(
                     borderRadius: BorderRadius.circular(7),
-                    onTap: hasEvents
-                        ? () => setState(() => _expanded = !_expanded)
-                        : null,
+                    onTap: hasEvents ? _toggleExpanded : null,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 7,

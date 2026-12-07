@@ -92,10 +92,12 @@ Future<void> showManagedTagSheet(
   bool? showGroupByTag,
   String? emptyTip,
 }) {
+  final stateKey = Object();
   return showResizableSheet<void>(
     context,
     restLimit: SheetScaffold.restLimit,
     builder: (ctx) => _ManagedTagSheet(
+      stateKey: stateKey,
       scope: scope,
       initialCurrent: current,
       onPick: onPick,
@@ -106,8 +108,37 @@ Future<void> showManagedTagSheet(
   );
 }
 
-final class _ManagedTagSheet extends ConsumerStatefulWidget {
+final _managedTagCurrentProvider = NotifierProvider.autoDispose
+    .family<_ManagedTagCurrentNotifier, String, (Object, TagScope, String)>(
+      _ManagedTagCurrentNotifier.new,
+    );
+
+final class _ManagedTagCurrentNotifier extends Notifier<String> {
+  _ManagedTagCurrentNotifier(this._arg);
+
+  final (Object, TagScope, String) _arg;
+
+  @override
+  String build() {
+    ref.listen(tagRegistryProvider(_arg.$2), (prev, next) {
+      final rename = next.lastRename;
+      if (rename != null &&
+          rename != prev?.lastRename &&
+          state == rename.from) {
+        final resolved = next.resolveFilter(rename.to);
+        if (resolved != state) state = resolved;
+        return;
+      }
+      final resolved = next.resolveFilter(state);
+      if (resolved != state) state = resolved;
+    });
+    return _arg.$3;
+  }
+}
+
+final class _ManagedTagSheet extends ConsumerWidget {
   const _ManagedTagSheet({
+    required this.stateKey,
     required this.scope,
     required this.initialCurrent,
     required this.onPick,
@@ -116,6 +147,7 @@ final class _ManagedTagSheet extends ConsumerStatefulWidget {
     this.emptyTip,
   });
 
+  final Object stateKey;
   final TagScope scope;
   final String initialCurrent;
   final ValueChanged<String> onPick;
@@ -123,30 +155,8 @@ final class _ManagedTagSheet extends ConsumerStatefulWidget {
   final bool showGroupByTag;
   final String? emptyTip;
 
-  @override
-  ConsumerState<_ManagedTagSheet> createState() => _ManagedTagSheetState();
-}
-
-final class _ManagedTagSheetState extends ConsumerState<_ManagedTagSheet> {
-  late String _current = widget.initialCurrent;
-
-  void _onRegistryChanged(TagRegistryState? prev, TagRegistryState next) {
-    final rename = next.lastRename;
-    if (rename != null &&
-        rename != prev?.lastRename &&
-        _current == rename.from) {
-      final resolved = next.resolveFilter(rename.to);
-      if (resolved != _current) setState(() => _current = resolved);
-      return;
-    }
-    final resolved = next.resolveFilter(_current);
-    if (resolved != _current) {
-      setState(() => _current = resolved);
-    }
-  }
-
   void _toggleKind(StatusCardKind kind) {
-    final notifier = widget.kinds;
+    final notifier = kinds;
     if (notifier == null) return;
     final next = {...notifier.value};
     if (!next.remove(kind)) next.add(kind);
@@ -155,26 +165,28 @@ final class _ManagedTagSheetState extends ConsumerState<_ManagedTagSheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    ref.listen(tagRegistryProvider(widget.scope), _onRegistryChanged);
-    final registry = ref.watch(tagRegistryProvider(widget.scope));
-    final counts = ref.watch(tagUsageCountsProvider(widget.scope));
-    final kindCounts = widget.kinds == null
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = ref.watch(
+      _managedTagCurrentProvider((stateKey, scope, initialCurrent)),
+    );
+    final registry = ref.watch(tagRegistryProvider(scope));
+    final counts = ref.watch(tagUsageCountsProvider(scope));
+    final kindCounts = kinds == null
         ? null
         : ref.watch(statusKindCountsProvider);
     final enabled = registry.enabledNames;
     final showUngrouped = registry.hasUngroupedFilter;
-    final effectiveCurrent = registry.resolveFilter(_current);
+    final effectiveCurrent = registry.resolveFilter(current);
 
     void pick(String tag) {
       if (isAllTagFilter(tag) &&
           isAllTagFilter(effectiveCurrent) &&
-          widget.kinds != null &&
-          widget.kinds!.value.isNotEmpty) {
-        widget.kinds!.value = const {};
+          kinds != null &&
+          kinds!.value.isNotEmpty) {
+        kinds!.value = const {};
       }
       context.popSheet();
-      widget.onPick(tag);
+      onPick(tag);
     }
 
     final scheme = Theme.of(context).colorScheme;
@@ -191,8 +203,7 @@ final class _ManagedTagSheetState extends ConsumerState<_ManagedTagSheet> {
               fontSize: 14,
               fontWeight: FontWeight.w500,
             ),
-            onTap: () =>
-                unawaited(showTagManagerSheet(context, scope: widget.scope)),
+            onTap: () => unawaited(showTagManagerSheet(context, scope: scope)),
           ),
         ],
       ),
@@ -238,7 +249,7 @@ final class _ManagedTagSheetState extends ConsumerState<_ManagedTagSheet> {
                     ),
                 ],
               ),
-              if (widget.kinds case final kindsNotifier?) ...[
+              if (kinds case final kindsNotifier?) ...[
                 const Divider(height: 24),
                 kindsNotifier.listenVal(
                   (selectedKinds) => Wrap(
@@ -260,8 +271,7 @@ final class _ManagedTagSheetState extends ConsumerState<_ManagedTagSheet> {
                   ),
                 ),
               ],
-              if (widget.showGroupByTag &&
-                  getIt.isRegistered<SettingStore>()) ...[
+              if (showGroupByTag && getIt.isRegistered<SettingStore>()) ...[
                 const Divider(height: 24),
                 Stores.setting.serverListGroup.listenable().listenVal((_) {
                   final on =
@@ -327,14 +337,14 @@ final class _ManagedTagSheetState extends ConsumerState<_ManagedTagSheet> {
                         fontWeight: FontWeight.w500,
                       ),
                       onTap: () => unawaited(
-                        showTagManagerSheet(context, scope: widget.scope),
+                        showTagManagerSheet(context, scope: scope),
                       ),
                     ),
                   ),
                 ] else ...[
-                  if (widget.emptyTip != null) ...[
+                  if (emptyTip != null) ...[
                     Text(
-                      widget.emptyTip!,
+                      emptyTip!,
                       style: UIs.textGrey,
                       textAlign: TextAlign.center,
                     ),
@@ -350,9 +360,8 @@ final class _ManagedTagSheetState extends ConsumerState<_ManagedTagSheet> {
                         fontSize: 14,
                         fontWeight: FontWeight.w500,
                       ),
-                      onTap: () => unawaited(
-                        showTagFormSheet(context, scope: widget.scope),
-                      ),
+                      onTap: () =>
+                          unawaited(showTagFormSheet(context, scope: scope)),
                     ),
                   ),
                 ],

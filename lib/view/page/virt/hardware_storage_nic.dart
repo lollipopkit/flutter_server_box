@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,29 +11,112 @@ import 'package:server_box/view/page/virt/common.dart';
 import 'package:server_box/view/page/virt/edit_pane.dart';
 import 'package:server_box/view/page/virt/hardware_base.dart';
 
+const _unset = Object();
+
+final class _StorageNicState {
+  const _StorageNicState({
+    this.grow = const {},
+    this.addGib = 32,
+    this.mountText = '/mnt/data',
+    this.nets,
+    this.addNet,
+  });
+
+  final Map<String, int> grow;
+  final int addGib;
+  final String mountText;
+  final List<VirtNetwork>? nets;
+  final VirtNetwork? addNet;
+
+  _StorageNicState copyWith({
+    Map<String, int>? grow,
+    int? addGib,
+    String? mountText,
+    Object? nets = _unset,
+    Object? addNet = _unset,
+  }) => _StorageNicState(
+    grow: grow ?? this.grow,
+    addGib: addGib ?? this.addGib,
+    mountText: mountText ?? this.mountText,
+    nets: identical(nets, _unset) ? this.nets : nets as List<VirtNetwork>?,
+    addNet: identical(addNet, _unset) ? this.addNet : addNet as VirtNetwork?,
+  );
+}
+
+final _storageNicProvider = NotifierProvider.autoDispose
+    .family<_StorageNicNotifier, _StorageNicState, Object>(
+      _StorageNicNotifier.new,
+    );
+
+final class _StorageNicNotifier extends Notifier<_StorageNicState> {
+  _StorageNicNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _StorageNicState build() => const _StorageNicState();
+
+  void setGrow(String diskKey, int bytes) =>
+      state = state.copyWith(grow: {...state.grow, diskKey: bytes});
+
+  void clearGrow(String diskKey) {
+    if (!state.grow.containsKey(diskKey)) return;
+    final next = {...state.grow}..remove(diskKey);
+    state = state.copyWith(grow: next);
+  }
+
+  void setAddGib(int gib) => state = state.copyWith(addGib: gib);
+
+  void setMountText(String text) => state = state.copyWith(mountText: text);
+
+  void setNets(List<VirtNetwork> nets) => state = state.copyWith(nets: nets);
+
+  void setAddNet(VirtNetwork? net) => state = state.copyWith(addNet: net);
+
+  void resetForOpenAdd() => state = state.copyWith(
+    addGib: 32,
+    addNet: state.nets?.firstOrNull,
+  );
+}
+
 /// Disk and Network Interface groups for [VirtHardwareView].
 mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
     on ConsumerState<W>, VirtPaneRows<W>, VirtEditPane<W>, VirtHardwareBaseMixin<W> {
-  /// Grown sizes not saved yet, by disk.
-  final _grow = <String, int>{};
-  int _addGib = 32;
+  final _storageNicKey = Object();
   final _mount = TextEditingController(text: '/mnt/data');
-  List<VirtNetwork>? _nets;
-  VirtNetwork? _addNet;
+  ProviderSubscription<_StorageNicState>? _storageNicSub;
+
+  _StorageNicNotifier get _storageNicNotifier =>
+      ref.read(_storageNicProvider(_storageNicKey).notifier);
 
   void initStorageNic() {
+    _storageNicSub = ref.listenManual(
+      _storageNicProvider(_storageNicKey),
+      (_, _) {},
+    );
     // Where a NIC can go: read once, for the NIC rows' network choice.
-    final host = ref.read(virtHostProvider(editServerId)).kind;
-    if (host != null) unawaited(_loadNets(host).catchError((Object _) {}));
+    Future.microtask(() async {
+      if (!mounted) return;
+      final host = ref.read(virtHostProvider(editServerId)).kind;
+      if (host != null) {
+        try {
+          await _loadNets(host);
+        } catch (_) {}
+      }
+    });
   }
 
   void disposeStorageNic() {
+    _storageNicSub?.close();
+    _storageNicSub = null;
     _mount.dispose();
   }
 
   // --- Disks ---
 
   VirtPaneGroup diskGroup(VirtHardware hw, bool busy) {
+    watchHwBase();
+    final sn = ref.watch(_storageNicProvider(_storageNicKey));
     final disks = [
       for (final d in hw.disks)
         if (d.kind != VirtHwDiskKind.cdrom) d,
@@ -48,7 +129,7 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
       warn: hwWaits(hw, disks.map((d) => d.key)),
       indexNote: disks.isEmpty ? '—' : disks.map((d) => d.key).join(', '),
       rows: [
-        for (final d in disks) ..._diskRows(hw, d, busy),
+        for (final d in disks) ..._diskRows(hw, d, sn, busy),
         // Pending for a disk the next start no longer has: removed.
         ...buildPendingRows(
           hw,
@@ -57,7 +138,7 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
               placeOfPending(hw, p.key) == VirtPendingPlace.disk && hw.disk(p.key) == null,
         ),
         if (hwAdding == VirtHwAdd.disk)
-          ..._addDiskRows(hw, busy)
+          ..._addDiskRows(hw, sn, busy)
         else
           paneEmpty(
             editIsLxc ? l10n.virtHwMountFromPool : l10n.virtHwDiskHotplug,
@@ -69,9 +150,14 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
     );
   }
 
-  List<Widget> _diskRows(VirtHardware hw, VirtHwDisk d, bool busy) {
+  List<Widget> _diskRows(
+    VirtHardware hw,
+    VirtHwDisk d,
+    _StorageNicState sn,
+    bool busy,
+  ) {
     final size = d.size;
-    final grown = _grow[d.key];
+    final grown = sn.grow[d.key];
     final summary = [
       ?size?.bytes2Str,
       if (editIsLxc) ?d.mountPoint else ...[?d.format, ?d.bus],
@@ -99,10 +185,10 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
             onDec: grown == null || grown - (8 << 30) <= size
                 ? (grown == null
                       ? null
-                      : () => setState(() => _grow.remove(d.key)))
-                : () => setState(() => _grow[d.key] = grown - (8 << 30)),
+                      : () => _storageNicNotifier.clearGrow(d.key))
+                : () => _storageNicNotifier.setGrow(d.key, grown - (8 << 30)),
             onInc: () =>
-                setState(() => _grow[d.key] = (grown ?? size) + (8 << 30)),
+                _storageNicNotifier.setGrow(d.key, (grown ?? size) + (8 << 30)),
           ),
         if (!editIsLxc && d.kind == VirtHwDiskKind.disk) ...[
           if (hw.support.buses.isNotEmpty)
@@ -152,7 +238,7 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
             VirtPaneAction(
               libL10n.cancel,
               icon: Icons.close,
-              onTap: () => setState(() => _grow.remove(d.key)),
+              onTap: () => _storageNicNotifier.clearGrow(d.key),
             ),
             VirtPaneAction(
               l10n.virtHwGrow,
@@ -163,7 +249,7 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
                   : () => saveHwChange(
                       hw,
                       VirtHwGrowDisk(key: d.key, bytes: grown),
-                      () => _grow.remove(d.key),
+                      () => _storageNicNotifier.clearGrow(d.key),
                     ),
             ),
           ],
@@ -181,15 +267,19 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
     ];
   }
 
-  List<Widget> _addDiskRows(VirtHardware hw, bool busy) {
+  List<Widget> _addDiskRows(
+    VirtHardware hw,
+    _StorageNicState sn,
+    bool busy,
+  ) {
     final pools = hwAddPools;
     final pool = hwAddPool;
     final add = pool == null
         ? null
         : VirtHwAddDisk(
             storage: pool,
-            gib: _addGib,
-            mountPoint: editIsLxc ? _mount.text.trim() : null,
+            gib: sn.addGib,
+            mountPoint: editIsLxc ? sn.mountText.trim() : null,
           );
     final issue = add == null ? null : hwIssueText(hw, virtHwIssue(hw, add));
     return [
@@ -198,7 +288,7 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
         Icons.add_circle_outline,
         editIsLxc ? l10n.virtHwNewMount : l10n.virtHwNewDisk,
         l10n.virtHwPickPool,
-        onTap: () => setState(() => hwAdding = null),
+        onTap: () => hwAdding = null,
       ),
       if (pools == null)
         const Padding(
@@ -219,17 +309,19 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
                 if (p.available case final a?) l10n.virtHwFree(a.bytes2Str),
               ].join(' · '),
               selected: p.id == pool?.id,
-              onTap: () => setState(() => hwAddPool = p),
+              onTap: () => hwAddPool = p,
             ),
         ], indent: true),
         paneStep(
           Icons.straighten,
           libL10n.capacity,
-          '$_addGib GiB',
+          '${sn.addGib} GiB',
           key: 'add:size',
           indent: true,
-          onDec: _addGib <= 8 ? null : () => setState(() => _addGib -= 8),
-          onInc: () => setState(() => _addGib += 8),
+          onDec: sn.addGib <= 8
+              ? null
+              : () => _storageNicNotifier.setAddGib(sn.addGib - 8),
+          onInc: () => _storageNicNotifier.setAddGib(sn.addGib + 8),
         ),
         if (editIsLxc)
           paneInputRow([Input(
@@ -239,7 +331,7 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
             icon: Icons.folder_open,
             noWrap: true,
             suggestion: false,
-            onChanged: (_) => setState(() {}),
+            onChanged: _storageNicNotifier.setMountText,
           )], indent: true),
         if (hw.running) paneText(l10n.virtHwHotplugNow, indent: true),
         if (issue != null) paneText(issue, indent: true, error: true),
@@ -248,7 +340,7 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
         VirtPaneAction(
           libL10n.cancel,
           icon: Icons.close,
-          onTap: () => setState(() => hwAdding = null),
+          onTap: () => hwAdding = null,
         ),
         VirtPaneAction(
           libL10n.add,
@@ -265,6 +357,8 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
   // --- Network ---
 
   VirtPaneGroup nicGroup(VirtHardware hw, bool busy) {
+    watchHwBase();
+    final sn = ref.watch(_storageNicProvider(_storageNicKey));
     return VirtPaneGroup(
       key: 'nics',
       title: l10n.virtHwNics,
@@ -274,7 +368,7 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
           ? '—'
           : hw.nics.map((n) => n.source ?? n.key).join(', '),
       rows: [
-        for (final (i, n) in hw.nics.indexed) ..._nicRows(hw, n, i, busy),
+        for (final (i, n) in hw.nics.indexed) ..._nicRows(hw, n, i, sn, busy),
         ...buildPendingRows(
           hw,
           busy,
@@ -282,7 +376,7 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
               placeOfPending(hw, p.key) == VirtPendingPlace.nic && hw.nic(p.key) == null,
         ),
         if (hwAdding == VirtHwAdd.nic)
-          ..._addNicRows(hw, busy)
+          ..._addNicRows(hw, sn, busy)
         else
           paneEmpty(
             l10n.virtHwNicHotplug,
@@ -299,10 +393,16 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
   String _nicName(VirtHwNic n, int i) =>
       n.name ?? (n.key.startsWith('net') ? n.key : 'nic$i');
 
-  List<Widget> _nicRows(VirtHardware hw, VirtHwNic n, int i, bool busy) {
+  List<Widget> _nicRows(
+    VirtHardware hw,
+    VirtHwNic n,
+    int i,
+    _StorageNicState sn,
+    bool busy,
+  ) {
     final editable =
         n.type == null || n.type == 'network' || n.type == 'bridge';
-    final nets = _nets;
+    final nets = sn.nets;
     return [
       paneDisc(
         n.key,
@@ -405,16 +505,20 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
     ];
   }
 
-  List<Widget> _addNicRows(VirtHardware hw, bool busy) {
-    final nets = _nets;
-    final net = _addNet;
+  List<Widget> _addNicRows(
+    VirtHardware hw,
+    _StorageNicState sn,
+    bool busy,
+  ) {
+    final nets = sn.nets;
+    final net = sn.addNet;
     return [
       paneDisc(
         '__add',
         Icons.add_circle_outline,
         l10n.virtHwNewNic,
         l10n.virtHwPickNet,
-        onTap: () => setState(() => hwAdding = null),
+        onTap: () => hwAdding = null,
       ),
       if (nets == null)
         const Padding(
@@ -431,15 +535,16 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
           net?.name,
           key: 'add:net',
           indent: true,
-          onSelected: (name) =>
-              setState(() => _addNet = nets.firstWhere((x) => x.name == name)),
+          onSelected: (name) => _storageNicNotifier.setAddNet(
+            nets.firstWhere((x) => x.name == name),
+          ),
         ),
       if (hw.running) paneText(l10n.virtHwHotplugNow, indent: true),
       paneActions(indent: true, [
         VirtPaneAction(
           libL10n.cancel,
           icon: Icons.close,
-          onTap: () => setState(() => hwAdding = null),
+          onTap: () => hwAdding = null,
         ),
         VirtPaneAction(
           libL10n.add,
@@ -456,13 +561,8 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
 
   /// Opens the add block for a disk or a NIC, with what it offers read now.
   Future<void> _openAdd(VirtHwAdd kind) async {
-    setState(() {
-      hwAdding = kind;
-      hwAddPools = null;
-      hwAddPool = null;
-      _addGib = 32;
-      _addNet = _nets?.firstOrNull;
-    });
+    hwOpenAddBlock(kind);
+    _storageNicNotifier.resetForOpenAdd();
     final host = ref.read(virtHostProvider(editServerId)).kind;
     if (host == null) return;
     try {
@@ -474,14 +574,13 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
           node: editGuest.node,
         );
         if (!mounted) return;
-        setState(() {
-          hwAddPools = pools;
-          hwAddPool = pools.firstOrNull;
-        });
-      } else if (_nets == null) {
+        hwSetPoolsLoaded(pools, keepSelected: false);
+      } else if (ref.read(_storageNicProvider(_storageNicKey)).nets == null) {
         await _loadNets(host);
         if (!mounted) return;
-        setState(() => _addNet = _nets?.firstOrNull);
+        _storageNicNotifier.setAddNet(
+          ref.read(_storageNicProvider(_storageNicKey)).nets?.firstOrNull,
+        );
       }
     } catch (e, s) {
       toastVirtError(e, s, 'Virtualization hardware');
@@ -495,7 +594,7 @@ mixin VirtHardwareStorageNicMixin<W extends ConsumerStatefulWidget>
       node: editGuest.node,
     );
     if (!mounted) return;
-    setState(() => _nets = nets);
+    _storageNicNotifier.setNets(nets);
   }
 
   Future<void> _editMac(VirtHardware hw, VirtHwNic n) async {

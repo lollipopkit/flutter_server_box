@@ -3,10 +3,51 @@ import 'dart:ui' as ui;
 
 import 'package:extended_image/extended_image.dart';
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+final _imagePreviewProvider = NotifierProvider.autoDispose
+    .family<_ImagePreviewNotifier, (int width, int height)?, Object>(
+      _ImagePreviewNotifier.new,
+    );
+
+final class _ImagePreviewNotifier extends Notifier<(int width, int height)?> {
+  _ImagePreviewNotifier(this.key);
+
+  final Object key;
+  var _dimLoadSeq = 0;
+
+  @override
+  (int width, int height)? build() => null;
+
+  Future<void> loadIntrinsicDimensions(String path, {bool reset = false}) async {
+    final seq = ++_dimLoadSeq;
+    if (reset && state != null) state = null;
+    ui.ImmutableBuffer? buffer;
+    ui.ImageDescriptor? descriptor;
+    try {
+      buffer = await ui.ImmutableBuffer.fromFilePath(path);
+      descriptor = await ui.ImageDescriptor.encoded(buffer);
+      final w = descriptor.width;
+      final h = descriptor.height;
+      if (ref.mounted && seq == _dimLoadSeq && w > 0 && h > 0) {
+        state = (w, h);
+      }
+    } catch (_) {
+      // Fallback handled by decoded preview callback if header probe fails.
+    } finally {
+      descriptor?.dispose();
+      buffer?.dispose();
+    }
+  }
+
+  void setFallbackDimensions(int width, int height) {
+    if (state == null) state = (width, height);
+  }
+}
+
 /// Zoomable and pannable raster image preview powered by [ExtendedImage].
-class ImagePreviewView extends StatefulWidget {
+class ImagePreviewView extends ConsumerStatefulWidget {
   const ImagePreviewView({
     super.key,
     required this.nativePath,
@@ -35,42 +76,25 @@ class ImagePreviewView extends StatefulWidget {
       imageProviderFor(nativePath).evict();
 
   @override
-  State<ImagePreviewView> createState() => _ImagePreviewViewState();
+  ConsumerState<ImagePreviewView> createState() => _ImagePreviewViewState();
 }
 
-class _ImagePreviewViewState extends State<ImagePreviewView> {
+class _ImagePreviewViewState extends ConsumerState<ImagePreviewView> {
+  final _stateKey = Object();
   final _gestureKey = GlobalKey<ExtendedImageGestureState>();
   late ImageProvider _provider = ImagePreviewView.imageProviderFor(
     widget.nativePath,
   );
-  (int width, int height)? _dimensions;
-  var _dimLoadSeq = 0;
 
   @override
   void initState() {
     super.initState();
-    _loadIntrinsicDimensions();
-  }
-
-  Future<void> _loadIntrinsicDimensions() async {
-    final seq = ++_dimLoadSeq;
-    final path = widget.nativePath;
-    ui.ImmutableBuffer? buffer;
-    ui.ImageDescriptor? descriptor;
-    try {
-      buffer = await ui.ImmutableBuffer.fromFilePath(path);
-      descriptor = await ui.ImageDescriptor.encoded(buffer);
-      final w = descriptor.width;
-      final h = descriptor.height;
-      if (mounted && seq == _dimLoadSeq && w > 0 && h > 0) {
-        setState(() => _dimensions = (w, h));
-      }
-    } catch (_) {
-      // Fallback handled by decoded preview callback if header probe fails.
-    } finally {
-      descriptor?.dispose();
-      buffer?.dispose();
-    }
+    Future.microtask(() {
+      if (!mounted) return;
+      ref
+          .read(_imagePreviewProvider(_stateKey).notifier)
+          .loadIntrinsicDimensions(widget.nativePath);
+    });
   }
 
   @override
@@ -79,8 +103,12 @@ class _ImagePreviewViewState extends State<ImagePreviewView> {
     if (oldWidget.nativePath != widget.nativePath) {
       _provider.evict().ignore();
       _provider = ImagePreviewView.imageProviderFor(widget.nativePath);
-      _dimensions = null;
-      _loadIntrinsicDimensions();
+      Future.microtask(() {
+        if (!mounted) return;
+        ref
+            .read(_imagePreviewProvider(_stateKey).notifier)
+            .loadIntrinsicDimensions(widget.nativePath, reset: true);
+      });
     }
   }
 
@@ -95,7 +123,7 @@ class _ImagePreviewViewState extends State<ImagePreviewView> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final dims = _dimensions;
+    final dims = ref.watch(_imagePreviewProvider(_stateKey));
     return Column(
       children: [
         Expanded(
@@ -141,12 +169,14 @@ class _ImagePreviewViewState extends State<ImagePreviewView> {
                     final img = state.extendedImageInfo?.image;
                     // Only fall back to decoded preview dimensions when
                     // header-based intrinsic probing did not populate them.
-                    if (_dimensions == null && img != null) {
+                    if (dims == null && img != null) {
                       final w = img.width;
                       final h = img.height;
                       WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (!mounted || _dimensions != null) return;
-                        setState(() => _dimensions = (w, h));
+                        if (!mounted) return;
+                        ref
+                            .read(_imagePreviewProvider(_stateKey).notifier)
+                            .setFallbackDimensions(w, h);
                       });
                     }
                     return null;

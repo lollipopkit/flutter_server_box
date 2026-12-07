@@ -1,5 +1,3 @@
-// ignore_for_file: invalid_use_of_protected_member
-
 part of 'guest.dart';
 
 /// The four readings a guest has a chart for.
@@ -117,11 +115,12 @@ extension _Overview on _VirtGuestViewState {
     VirtHostState st,
     VirtGuest guest,
     VirtGuestState state,
+    _VirtGuestUiState ui,
   ) {
     final spi = ref.watch(serversProvider).servers[widget.serverId];
     final main = <Widget>[
       if (state.isActive)
-        _buildReadings(st, guest)
+        _buildReadings(st, guest, ui)
       else
         _buildOff(st, guest, state),
       _buildDetailCards(),
@@ -152,10 +151,15 @@ extension _Overview on _VirtGuestViewState {
   }
 
   /// The focused metric's chart, and a row per metric to change focus.
-  Widget _buildReadings(VirtHostState st, VirtGuest guest) {
+  Widget _buildReadings(
+    VirtHostState st,
+    VirtGuest guest,
+    _VirtGuestUiState ui,
+  ) {
     final stored = st.data?.capabilities.storedHistory ?? false;
     final now = st.statsOf(guest.id);
-    final focus = _metric.now(now);
+    final metric = ui.metric;
+    final focus = metric.now(now);
 
     return Column(
       children: [
@@ -167,9 +171,9 @@ extension _Overview on _VirtGuestViewState {
               children: [
                 Row(
                   children: [
-                    Icon(_metric.icon, size: 18, color: ChartPalette.accent),
+                    Icon(metric.icon, size: 18, color: ChartPalette.accent),
                     UIs.width7,
-                    Text(_metric.label, style: UIs.text13Bold),
+                    Text(metric.label, style: UIs.text13Bold),
                     const Spacer(),
                     // Windows the host kept, where it keeps any. Without them
                     // the chart is this session's, which needs no choice.
@@ -179,7 +183,7 @@ extension _Overview on _VirtGuestViewState {
                       // choosing.
                       SegmentedTabs<VirtHistoryWindow?>(
                         collapse: true,
-                        selected: _window,
+                        selected: ui.window,
                         onSelected: _selectWindow,
                         segments: [
                           SegmentedTab(value: null, label: l10n.rangeLive),
@@ -208,24 +212,28 @@ extension _Overview on _VirtGuestViewState {
                       ),
                   ],
                 ),
-                _buildChart(st, guest),
+                _buildChart(st, guest, ui),
               ],
             ),
           ),
         ),
-        for (final m in _VirtMetric.values) _buildMetricRow(m, now),
+        for (final m in _VirtMetric.values) _buildMetricRow(m, now, metric),
         UIs.height7,
       ],
     );
   }
 
-  Widget _buildChart(VirtHostState st, VirtGuest guest) {
-    final window = _window;
+  Widget _buildChart(
+    VirtHostState st,
+    VirtGuest guest,
+    _VirtGuestUiState ui,
+  ) {
+    final window = ui.window;
     if (window == null) {
-      return _chartOf(st.samples[guest.id] ?? const []);
+      return _chartOf(st.samples[guest.id] ?? const [], ui);
     }
     return FutureBuilder<List<VirtStats>>(
-      future: _stored,
+      future: ui.stored,
       builder: (_, snap) {
         if (snap.connectionState != ConnectionState.done) {
           return const SizedBox(
@@ -236,27 +244,28 @@ extension _Overview on _VirtGuestViewState {
         if (snap.error case final e?) {
           return _chartNotice(e is VirtErr ? e.title : '$e');
         }
-        return _chartOf(snap.data ?? const []);
+        return _chartOf(snap.data ?? const [], ui);
       },
     );
   }
 
   static const _chartHeight = 170.0;
 
-  Widget _chartOf(List<VirtStats> samples) {
-    final series = _metric.series(samples);
+  Widget _chartOf(List<VirtStats> samples, _VirtGuestUiState ui) {
+    final metric = ui.metric;
+    final series = metric.series(samples);
     final times = [for (final s in samples) s.at];
     final spec = MetricChartSpec(
       series: series,
-      format: _metric.isRate ? ReadingFmt.rateAxis : ReadingFmt.pct,
+      format: metric.isRate ? ReadingFmt.rateAxis : ReadingFmt.pct,
       times: times,
       window: watchedWindow(times, series),
-      binaryScale: _metric.isRate,
+      binaryScale: metric.isRate,
       height: _chartHeight,
     );
     if (!spec.hasData) {
       return _chartNotice(
-        _window == null ? l10n.waitingFirstSample : l10n.noHistoryYet,
+        ui.window == null ? l10n.waitingFirstSample : l10n.noHistoryYet,
       );
     }
     return RepaintBoundary(child: MetricChart(spec));
@@ -267,9 +276,13 @@ extension _Overview on _VirtGuestViewState {
     child: Center(child: Text(text, style: UIs.textGrey)),
   );
 
-  Widget _buildMetricRow(_VirtMetric m, VirtStats? now) {
+  Widget _buildMetricRow(
+    _VirtMetric m,
+    VirtStats? now,
+    _VirtMetric selected,
+  ) {
     final scheme = Theme.of(context).colorScheme;
-    final on = m == _metric;
+    final on = m == selected;
     final reading = m.now(now);
     return Padding(
       padding: const EdgeInsets.only(top: 5),
@@ -279,7 +292,7 @@ extension _Overview on _VirtGuestViewState {
         child: InkWell(
           key: ValueKey(m),
           borderRadius: BorderRadius.circular(13),
-          onTap: () => setState(() => _metric = m),
+          onTap: () => _uiNotifier.setMetric(m),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 11),
             child: Row(
@@ -398,7 +411,7 @@ extension _Overview on _VirtGuestViewState {
                 mainAxisSize: MainAxisSize.min,
                 text: libL10n.clone,
                 icon: const Icon(Icons.content_copy_outlined),
-                onTap: () => setState(() => _view = VirtGuestViewKind.settings),
+                onTap: () => _uiNotifier.setView(VirtGuestViewKind.settings),
               ),
             ],
           ),

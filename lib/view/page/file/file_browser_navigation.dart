@@ -270,11 +270,11 @@ extension _Navigation on _FileBrowserPageState {
 
   void _clearSelection() {
     if (_selected.isEmpty && _cursor == null) return;
-    setStateSafe(() {
-      _selected.clear();
-      _cursor = null;
-      _anchor = null;
-    });
+    if (!mounted) return;
+    _selected.clear();
+    _cursor = null;
+    _anchor = null;
+    ref.read(_fileBrowserProvider(_stateKey).notifier).bump();
   }
 
   /// Opens what a plain click means for this entry: enter it, pick it, or
@@ -301,26 +301,25 @@ extension _Navigation on _FileBrowserPageState {
   }
 
   void _toggle(FileEntry entry) {
-    setStateSafe(() {
-      if (!_selected.remove(entry.name)) _selected.add(entry.name);
-      final index = _shown.indexWhere((e) => e.name == entry.name);
-      _anchor = index < 0 ? null : index;
-      _cursor = _anchor;
-    });
+    if (!mounted) return;
+    if (!_selected.remove(entry.name)) _selected.add(entry.name);
+    final index = _shown.indexWhere((e) => e.name == entry.name);
+    _anchor = index < 0 ? null : index;
+    _cursor = _anchor;
+    ref.read(_fileBrowserProvider(_stateKey).notifier).bump();
   }
 
   /// Everything between the last pick and this one, which is what shift means
   /// in every list a desktop user has met.
   void _extendTo(FileEntry entry) {
     final to = _shown.indexWhere((e) => e.name == entry.name);
-    if (to < 0) return;
+    if (to < 0 || !mounted) return;
     final from = _anchor ?? to;
-    setStateSafe(() {
-      for (var i = from < to ? from : to; i <= (from < to ? to : from); i++) {
-        _selected.add(_shown[i].name);
-      }
-      _cursor = to;
-    });
+    for (var i = from < to ? from : to; i <= (from < to ? to : from); i++) {
+      _selected.add(_shown[i].name);
+    }
+    _cursor = to;
+    ref.read(_fileBrowserProvider(_stateKey).notifier).bump();
   }
 
   /// The keys a desktop file manager answers to.
@@ -371,23 +370,22 @@ extension _Navigation on _FileBrowserPageState {
   }
 
   void _moveCursor(int by, {required bool extend}) {
-    if (_shown.isEmpty) return;
+    if (_shown.isEmpty || !mounted) return;
     final next = ((_cursor ?? -1) + by).clamp(0, _shown.length - 1);
-    setStateSafe(() {
-      _cursor = next;
-      if (extend) {
-        _anchor ??= next;
-        _selected.add(_shown[next].name);
-      }
-    });
+    _cursor = next;
+    if (extend) {
+      _anchor ??= next;
+      _selected.add(_shown[next].name);
+    }
+    ref.read(_fileBrowserProvider(_stateKey).notifier).bump();
   }
 
   void _selectAll() {
-    setStateSafe(() {
-      _selected
-        ..clear()
-        ..addAll(_shown.map((e) => e.name));
-    });
+    if (!mounted) return;
+    _selected
+      ..clear()
+      ..addAll(_shown.map((e) => e.name));
+    ref.read(_fileBrowserProvider(_stateKey).notifier).bump();
   }
 
   String _fullPath(FileEntry entry) => BrowsePath.join(_path.path, entry.name);

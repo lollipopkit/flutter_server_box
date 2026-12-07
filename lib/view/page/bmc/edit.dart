@@ -36,29 +36,118 @@ final class BmcTargetEditPage extends ConsumerStatefulWidget {
   ConsumerState<BmcTargetEditPage> createState() => _BmcTargetEditPageState();
 }
 
+const _unset = Object();
+
+final class _BmcTargetEditKey {
+  final _BmcTargetEditState initial;
+  _BmcTargetEditKey(this.initial);
+}
+
+final class _BmcTargetEditState {
+  final String addr;
+  final String? credId;
+  final String? certSha256;
+
+  /// The trimmed URL [certSha256] was pinned against. Changing the address
+  /// clears the pin so the new host's certificate is reviewed rather than
+  /// rejected as a changed certificate.
+  final String? certAddr;
+  final String? serverId;
+  final bool testing;
+  final ({bool ok, String label})? testResult;
+
+  const _BmcTargetEditState({
+    this.addr = '',
+    this.credId,
+    this.certSha256,
+    this.certAddr,
+    this.serverId,
+    this.testing = false,
+    this.testResult,
+  });
+
+  String? get effectiveCertSha256 =>
+      certAddr == addr.trim() ? certSha256 : null;
+
+  _BmcTargetEditState copyWith({
+    String? addr,
+    Object? credId = _unset,
+    Object? certSha256 = _unset,
+    Object? certAddr = _unset,
+    Object? serverId = _unset,
+    bool? testing,
+    Object? testResult = _unset,
+  }) => _BmcTargetEditState(
+    addr: addr ?? this.addr,
+    credId: identical(credId, _unset) ? this.credId : credId as String?,
+    certSha256: identical(certSha256, _unset)
+        ? this.certSha256
+        : certSha256 as String?,
+    certAddr: identical(certAddr, _unset) ? this.certAddr : certAddr as String?,
+    serverId: identical(serverId, _unset) ? this.serverId : serverId as String?,
+    testing: testing ?? this.testing,
+    testResult: identical(testResult, _unset)
+        ? this.testResult
+        : testResult as ({bool ok, String label})?,
+  );
+}
+
+final _bmcTargetEditProvider = NotifierProvider.autoDispose
+    .family<_BmcTargetEditNotifier, _BmcTargetEditState, _BmcTargetEditKey>(
+      _BmcTargetEditNotifier.new,
+    );
+
+final class _BmcTargetEditNotifier extends Notifier<_BmcTargetEditState> {
+  _BmcTargetEditNotifier(this._key);
+  final _BmcTargetEditKey _key;
+
+  @override
+  _BmcTargetEditState build() => _key.initial;
+
+  void setAddr(String addr) =>
+      state = state.copyWith(addr: addr, testing: false, testResult: null);
+
+  void setCredId(String? credId) =>
+      state = state.copyWith(credId: credId, testing: false, testResult: null);
+
+  void setCert(String? sha256, String? addr) => state = state.copyWith(
+    certSha256: sha256,
+    certAddr: addr,
+    testing: false,
+    testResult: null,
+  );
+
+  void setServerId(String? serverId) =>
+      state = state.copyWith(serverId: serverId);
+
+  void clearTest() {
+    if (state.testing || state.testResult != null) {
+      state = state.copyWith(testing: false, testResult: null);
+    }
+  }
+
+  void startTest() => state = state.copyWith(testing: true, testResult: null);
+
+  void setTestResult(({bool ok, String label}) result) =>
+      state = state.copyWith(testResult: result);
+
+  void finishTest() => state = state.copyWith(testing: false);
+}
+
 final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
   final _nameCtrl = TextEditingController();
   final _addrCtrl = TextEditingController();
   final _tags = ValueNotifier<Set<String>>({});
   Set<String> _baselineTags = const {};
+  late final _BmcTargetEditKey _stateKey;
 
-  String? _credId;
-  String? _certSha256;
-
-  /// The trimmed URL [_certSha256] was pinned against. Changing the address
-  /// clears the pin so the new host's certificate is reviewed rather than
-  /// rejected as a changed certificate.
-  String? _certAddr;
-  String? _serverId;
-  bool _testing = false;
-  ({bool ok, String label})? _testResult;
   BmcClient? _testClient;
   int _testGen = 0;
 
   BmcTarget? get _existing => widget.args?.target;
-
-  String? get _effectiveCertSha256 =>
-      _certAddr == _addrCtrl.text.trim() ? _certSha256 : null;
+  _BmcTargetEditState get _editState => ref.read(_bmcTargetEditProvider(_stateKey));
+  _BmcTargetEditNotifier get _notifier =>
+      ref.read(_bmcTargetEditProvider(_stateKey).notifier);
 
   @override
   void initState() {
@@ -67,14 +156,21 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
     if (existing != null) {
       _nameCtrl.text = existing.name;
       _addrCtrl.text = existing.addr;
-      _credId = existing.credId;
-      _certSha256 = existing.certSha256;
-      _certAddr = existing.certSha256 != null ? existing.addr.trim() : null;
-      _serverId = existing.serverId;
       _tags.value = Set<String>.from(existing.tags ?? const []);
       _baselineTags = Set<String>.from(_tags.value);
+      _stateKey = _BmcTargetEditKey(
+        _BmcTargetEditState(
+          addr: existing.addr,
+          credId: existing.credId,
+          certSha256: existing.certSha256,
+          certAddr: existing.certSha256 != null ? existing.addr.trim() : null,
+          serverId: existing.serverId,
+        ),
+      );
     } else {
-      _serverId = widget.args?.serverId;
+      _stateKey = _BmcTargetEditKey(
+        _BmcTargetEditState(serverId: widget.args?.serverId),
+      );
     }
   }
 
@@ -85,11 +181,8 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
     if (client != null) {
       unawaited(client.close().whenComplete(client.dispose));
     }
-    if (updateState && mounted && (_testing || _testResult != null)) {
-      setState(() {
-        _testing = false;
-        _testResult = null;
-      });
+    if (updateState && mounted) {
+      _notifier.clearTest();
     }
   }
 
@@ -104,6 +197,7 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
 
   @override
   Widget build(BuildContext context) {
+    final s = ref.watch(_bmcTargetEditProvider(_stateKey));
     final creds = ref.watch(bmcCredentialProvider).creds;
     final servers = ref.watch(serversProvider).servers;
     ref.listen(tagRegistryProvider(TagScope.server), (prev, next) {
@@ -111,11 +205,12 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
       _baselineTags = applyTagRegistryChangeToSet(_baselineTags, prev, next);
     });
     final tagRegistry = ref.watch(tagRegistryProvider(TagScope.server));
-    final currentCred = _credId == null
+    final currentCred = s.credId == null
         ? null
-        : creds.firstWhereOrNull((c) => c.id == _credId);
-    final linkedServer = _serverId == null ? null : servers[_serverId];
-    final parsedUri = BmcCfg.parseUri(_addrCtrl.text);
+        : creds.firstWhereOrNull((c) => c.id == s.credId);
+    final linkedServer = s.serverId == null ? null : servers[s.serverId];
+    final parsedUri = BmcCfg.parseUri(s.addr);
+    final effectiveCertSha256 = s.effectiveCertSha256;
 
     final connColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -135,12 +230,9 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
           icon: Icons.link,
           autoCorrect: false,
           type: TextInputType.url,
-          onChanged: (_) {
+          onChanged: (v) {
             _cancelTest(updateState: false);
-            setState(() {
-              _testing = false;
-              _testResult = null;
-            });
+            _notifier.setAddr(v);
           },
         ),
         CardX(
@@ -158,31 +250,26 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
               ),
               ListTile(
                 leading: Icon(
-                  _effectiveCertSha256 != null
+                  effectiveCertSha256 != null
                       ? Icons.verified_user
                       : Icons.verified_user_outlined,
                 ),
                 title: Text(l10n.bmcCert),
                 subtitle: Text(
-                  _effectiveCertSha256 == null
+                  effectiveCertSha256 == null
                       ? l10n.bmcCertUnreviewed
-                      : '${_effectiveCertSha256!.substring(0, _effectiveCertSha256!.length.clamp(0, 16))}…',
+                      : '${effectiveCertSha256.substring(0, effectiveCertSha256.length.clamp(0, 16))}…',
                   style: UIs.text12Grey.copyWith(
-                    fontFamily: _effectiveCertSha256 != null ? 'monospace' : null,
+                    fontFamily: effectiveCertSha256 != null ? 'monospace' : null,
                   ),
                 ),
-                trailing: _effectiveCertSha256 != null
+                trailing: effectiveCertSha256 != null
                     ? Btn.icon(
                         text: libL10n.clear,
                         icon: const Icon(Icons.close, size: 18),
                         onTap: () {
                           _cancelTest(updateState: false);
-                          setState(() {
-                            _certSha256 = null;
-                            _certAddr = null;
-                            _testing = false;
-                            _testResult = null;
-                          });
+                          _notifier.setCert(null, null);
                         },
                       )
                     : const Icon(Icons.chevron_right),
@@ -195,10 +282,10 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
     );
 
     final canTest =
-        !_testing &&
+        !s.testing &&
         parsedUri != null &&
         currentCred != null &&
-        _effectiveCertSha256 != null;
+        effectiveCertSha256 != null;
 
     final linkColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -218,7 +305,7 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
                     ? Btn.icon(
                         text: libL10n.clear,
                         icon: const Icon(Icons.close, size: 18),
-                        onTap: () => setState(() => _serverId = null),
+                        onTap: () => _notifier.setServerId(null),
                       )
                     : const Icon(Icons.chevron_right),
                 onTap: servers.isEmpty ? null : _pickServer,
@@ -244,7 +331,7 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
                       onPressed: canTest
                           ? () => _testConnection(currentCred)
                           : null,
-                      icon: _testing
+                      icon: s.testing
                           ? const SizedBox.square(
                               dimension: 14,
                               child: CircularProgressIndicator(strokeWidth: 2),
@@ -263,7 +350,7 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
                     ),
                   ],
                 ),
-                if (_testResult case final res?) ...[
+                if (s.testResult case final res?) ...[
                   const SizedBox(height: 10),
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -362,15 +449,13 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
   }
 
   Future<void> _testConnection(BmcCredential cred) async {
+    final s = _editState;
     final addr = _addrCtrl.text.trim();
-    final cert = _effectiveCertSha256;
-    if (_testing || BmcCfg.parseUri(addr) == null || cert == null) return;
+    final cert = s.effectiveCertSha256;
+    if (s.testing || BmcCfg.parseUri(addr) == null || cert == null) return;
     _cancelTest(updateState: false);
     final gen = _testGen;
-    setState(() {
-      _testing = true;
-      _testResult = null;
-    });
+    _notifier.startTest();
     BmcClient? client;
     try {
       client = BmcClient(
@@ -390,30 +475,27 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
           p,
       ];
       if (mounted && gen == _testGen) {
-        setState(() {
-          _testResult = (
-            ok: true,
-            label: parts.isEmpty ? libL10n.success : parts.join(' · '),
-          );
-        });
+        _notifier.setTestResult((
+          ok: true,
+          label: parts.isEmpty ? libL10n.success : parts.join(' · '),
+        ));
       }
     } catch (e) {
       if (mounted && gen == _testGen) {
-        setState(() {
-          _testResult = (ok: false, label: bmcErrorText(e));
-        });
+        _notifier.setTestResult((ok: false, label: bmcErrorText(e)));
       }
     } finally {
       if (client != null && identical(_testClient, client)) {
         _testClient = null;
         await client.close().whenComplete(client.dispose);
       }
-      if (mounted && gen == _testGen) setState(() => _testing = false);
+      if (mounted && gen == _testGen) _notifier.finishTest();
     }
   }
 
   Future<void> _pickCredential() async {
     final creds = ref.read(bmcCredentialProvider).creds;
+    final selectedCredId = _editState.credId;
     await context.showSheet<void>(
       title: l10n.bmcAccount,
       childBuilder: (ctx) => Column(
@@ -423,7 +505,7 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Icon(
-                cred.id == _credId
+                cred.id == selectedCredId
                     ? Icons.radio_button_checked
                     : Icons.radio_button_unchecked,
               ),
@@ -445,19 +527,15 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
                       ),
                     ),
                   );
-                  if (mounted && cred.id == _credId) {
+                  if (mounted && cred.id == _editState.credId) {
                     _cancelTest();
                   }
                 },
               ),
               onTap: () {
-                if (_credId != cred.id) {
+                if (_editState.credId != cred.id) {
                   _cancelTest(updateState: false);
-                  setState(() {
-                    _credId = cred.id;
-                    _testing = false;
-                    _testResult = null;
-                  });
+                  _notifier.setCredId(cred.id);
                 }
                 ctx.popSheet();
               },
@@ -471,11 +549,7 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
               final created = await BmcCredentialEditPage.route.go(context);
               if (!mounted || created is! BmcCredential) return;
               _cancelTest(updateState: false);
-              setState(() {
-                _credId = created.id;
-                _testing = false;
-                _testResult = null;
-              });
+              _notifier.setCredId(created.id);
             },
           ),
         ],
@@ -488,43 +562,37 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
     final fp = await reviewBmcCert(
       context,
       addr: addr,
-      pinned: _effectiveCertSha256,
+      pinned: _editState.effectiveCertSha256,
     );
     if (fp == null || !mounted) return;
     _cancelTest(updateState: false);
-    setState(() {
-      _certSha256 = fp;
-      _certAddr = addr;
-      _testing = false;
-      _testResult = null;
-    });
+    _notifier.setCert(fp, addr);
   }
 
   Future<void> _pickServer() async {
+    final currentServerId = _editState.serverId;
     final pick = await pickServerOr<bool>(
       context,
       title: libL10n.server,
-      selectedId: _serverId,
+      selectedId: currentServerId,
       extras: [
         ServerPickerExtra(
           icon: Icons.developer_board,
           title: libL10n.none,
           value: true,
-          selected: _serverId == null,
+          selected: currentServerId == null,
         ),
       ],
     );
     if (!mounted || pick == null) return;
     switch (pick) {
       case PickedExtra():
-        setState(() => _serverId = null);
+        _notifier.setServerId(null);
       case PickedServer(:final spi):
-        setState(() {
-          _serverId = spi.id;
-          if (_nameCtrl.text.trim().isEmpty) {
-            _nameCtrl.text = spi.name;
-          }
-        });
+        _notifier.setServerId(spi.id);
+        if (_nameCtrl.text.trim().isEmpty) {
+          _nameCtrl.text = spi.name;
+        }
     }
   }
 
@@ -537,7 +605,9 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
   }
 
   void _onSave() {
+    final s = _editState;
     final addr = _addrCtrl.text.trim();
+    final effectiveCertSha256 = s.certAddr == addr ? s.certSha256 : null;
     final existing = _existing;
     final notifier = ref.read(bmcTargetsProvider.notifier);
 
@@ -546,9 +616,9 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
       final nameText = _nameCtrl.text.trim();
       final nameChanged = nameText != existing.name.trim();
       final addrChanged = addr != existing.addr.trim();
-      final credChanged = _credId != existing.credId;
-      final certChanged = _effectiveCertSha256 != existing.certSha256;
-      final serverChanged = _serverId != existing.serverId;
+      final credChanged = s.credId != existing.credId;
+      final certChanged = effectiveCertSha256 != existing.certSha256;
+      final serverChanged = s.serverId != existing.serverId;
       final tagsChanged =
           _tags.value.length != _baselineTags.length ||
           !_tags.value.containsAll(_baselineTags);
@@ -568,7 +638,7 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
         Toast.error(l10n.bmcAddrInvalid);
         return;
       }
-      final finalCredId = credChanged ? _credId : base.credId;
+      final finalCredId = credChanged ? s.credId : base.credId;
       final creds = ref.read(bmcCredentialProvider).creds;
       final hasCred =
           finalCredId != null &&
@@ -586,8 +656,8 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
           ? (_tags.value.isEmpty ? null : List<String>.from(_tags.value))
           : base.tags;
       final finalCert = addrChanged
-          ? _effectiveCertSha256
-          : (certChanged ? _effectiveCertSha256 : base.certSha256);
+          ? effectiveCertSha256
+          : (certChanged ? effectiveCertSha256 : base.certSha256);
 
       final merged = BmcTarget(
         id: base.id,
@@ -595,7 +665,7 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
         addr: finalAddr,
         credId: finalCredId,
         certSha256: finalCert,
-        serverId: serverChanged ? _serverId : base.serverId,
+        serverId: serverChanged ? s.serverId : base.serverId,
         tags: finalTags,
       );
       if (latest != null) {
@@ -619,9 +689,9 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
     }
     final creds = ref.read(bmcCredentialProvider).creds;
     final hasCred =
-        _credId != null &&
-        _credId!.isNotEmpty &&
-        creds.any((c) => c.id == _credId);
+        s.credId != null &&
+        s.credId!.isNotEmpty &&
+        creds.any((c) => c.id == s.credId);
     if (!hasCred) {
       Toast.error(l10n.bmcAccountMissing);
       return;
@@ -635,9 +705,9 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
       id: ShortId.generate(),
       name: name,
       addr: addr,
-      credId: _credId,
-      certSha256: _effectiveCertSha256,
-      serverId: _serverId,
+      credId: s.credId,
+      certSha256: effectiveCertSha256,
+      serverId: s.serverId,
       tags: tags,
     );
     notifier.add(target);

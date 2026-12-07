@@ -268,11 +268,52 @@ Future<void> _showTagDeleteSheet(
   required TagEntry entry,
   required int count,
 }) {
+  final stateKey = Object();
   return showResizableSheet<void>(
     context,
     restLimit: SheetScaffold.restLimit,
-    builder: (_) => _TagDeleteSheet(scope: scope, entry: entry, count: count),
+    builder: (_) => _TagDeleteSheet(
+      stateKey: stateKey,
+      scope: scope,
+      entry: entry,
+      count: count,
+    ),
   );
+}
+
+final _tagSheetBusyProvider = NotifierProvider.autoDispose
+    .family<_TagSheetBusyNotifier, bool, Object>(_TagSheetBusyNotifier.new);
+
+final class _TagSheetBusyNotifier extends Notifier<bool> {
+  _TagSheetBusyNotifier(Object _);
+
+  @override
+  bool build() => false;
+
+  void set(bool value) {
+    if (!ref.mounted) return;
+    state = value;
+  }
+}
+
+final _singleTagCurrentProvider = NotifierProvider.autoDispose
+    .family<_SingleTagCurrentNotifier, String, (Object, TagScope, String)>(
+      _SingleTagCurrentNotifier.new,
+    );
+
+final class _SingleTagCurrentNotifier extends Notifier<String> {
+  _SingleTagCurrentNotifier(this._arg);
+
+  final (Object, TagScope, String) _arg;
+
+  @override
+  String build() {
+    ref.listen(tagRegistryProvider(_arg.$2), (prev, next) {
+      final resolved = resolveSingleTagOnRegistryChange(state, prev, next);
+      if (resolved != state) state = resolved;
+    });
+    return _arg.$3;
+  }
 }
 
 final class _TagManagerSheet extends ConsumerWidget {
@@ -527,10 +568,10 @@ final class _TagFormSheet extends ConsumerStatefulWidget {
 }
 
 final class _TagFormSheetState extends ConsumerState<_TagFormSheet> {
+  final _stateKey = Object();
   late final TextEditingController _ctrl = TextEditingController(
     text: widget.renameFrom ?? '',
   );
-  bool _busy = false;
 
   bool get _isRename => widget.renameFrom != null;
 
@@ -550,8 +591,8 @@ final class _TagFormSheetState extends ConsumerState<_TagFormSheet> {
     return null;
   }
 
-  bool _canSubmit(TagRegistryState registry) {
-    if (_busy) return false;
+  bool _canSubmit(TagRegistryState registry, bool busy) {
+    if (busy) return false;
     final value = sanitizeTagName(_ctrl.text);
     if (value.isEmpty) return false;
     if (_isRename && value == widget.renameFrom) return false;
@@ -560,7 +601,8 @@ final class _TagFormSheetState extends ConsumerState<_TagFormSheet> {
 
   Future<void> _submit() async {
     final registry = ref.read(tagRegistryProvider(widget.scope));
-    if (!_canSubmit(registry)) return;
+    final busy = ref.read(_tagSheetBusyProvider(_stateKey));
+    if (!_canSubmit(registry, busy)) return;
     final value = sanitizeTagName(_ctrl.text);
     final notifier = ref.read(tagRegistryProvider(widget.scope).notifier);
 
@@ -571,7 +613,8 @@ final class _TagFormSheetState extends ConsumerState<_TagFormSheet> {
       return;
     }
 
-    setState(() => _busy = true);
+    final busyNotifier = ref.read(_tagSheetBusyProvider(_stateKey).notifier);
+    busyNotifier.set(true);
     try {
       final ok = await notifier.renameTag(widget.renameFrom!, value);
       if (ok && mounted) {
@@ -582,23 +625,24 @@ final class _TagFormSheetState extends ConsumerState<_TagFormSheet> {
         context.showErrSheet(e, s);
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) busyNotifier.set(false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final registry = ref.watch(tagRegistryProvider(widget.scope));
+    final busy = ref.watch(_tagSheetBusyProvider(_stateKey));
 
     return _ctrl.listenVal((_) {
       final error = _validationError(registry);
-      final canSubmit = _canSubmit(registry);
+      final canSubmit = _canSubmit(registry, busy);
       return PopScope(
-        canPop: !_busy,
+        canPop: !busy,
         child: SheetScaffold(
           title: Text(_isRename ? libL10n.rename : l10n.tagNewHint),
           actions: [
-            Btn.cancel(onTap: _busy ? null : context.popSheet),
+            Btn.cancel(onTap: busy ? null : context.popSheet),
             Btn.text(
               text: _isRename ? libL10n.save : libL10n.create,
               onTap: canSubmit ? () => unawaited(_submit()) : null,
@@ -607,7 +651,7 @@ final class _TagFormSheetState extends ConsumerState<_TagFormSheet> {
           child: Input(
             controller: _ctrl,
             autoFocus: true,
-            enabled: !_busy,
+            enabled: !busy,
             noWrap: true,
             icon: MingCute.hashtag_line,
             maxLines: 1,
@@ -623,70 +667,63 @@ final class _TagFormSheetState extends ConsumerState<_TagFormSheet> {
   }
 }
 
-final class _TagDeleteSheet extends ConsumerStatefulWidget {
+final class _TagDeleteSheet extends ConsumerWidget {
   const _TagDeleteSheet({
+    required this.stateKey,
     required this.scope,
     required this.entry,
     required this.count,
   });
 
+  final Object stateKey;
   final TagScope scope;
   final TagEntry entry;
   final int count;
 
-  @override
-  ConsumerState<_TagDeleteSheet> createState() => _TagDeleteSheetState();
-}
-
-final class _TagDeleteSheetState extends ConsumerState<_TagDeleteSheet> {
-  bool _busy = false;
-
-  void _hideInstead() {
-    ref
-        .read(tagRegistryProvider(widget.scope).notifier)
-        .setEnabled(widget.entry.name, false);
-    Toast.show(l10n.tagHiddenToast(widget.entry.name));
+  void _hideInstead(BuildContext context, WidgetRef ref) {
+    ref.read(tagRegistryProvider(scope).notifier).setEnabled(entry.name, false);
+    Toast.show(l10n.tagHiddenToast(entry.name));
     context.popSheet();
   }
 
-  Future<void> _confirmDelete() async {
-    if (_busy) return;
-    setState(() => _busy = true);
+  Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
+    if (ref.read(_tagSheetBusyProvider(stateKey))) return;
+    final busyNotifier = ref.read(_tagSheetBusyProvider(stateKey).notifier);
+    busyNotifier.set(true);
     try {
-      await ref
-          .read(tagRegistryProvider(widget.scope).notifier)
-          .deleteTag(widget.entry.name);
-      if (mounted) context.popSheet();
+      await ref.read(tagRegistryProvider(scope).notifier).deleteTag(entry.name);
+      if (context.mounted) context.popSheet();
     } catch (e, s) {
-      if (mounted) context.showErrSheet(e, s);
+      if (context.mounted) context.showErrSheet(e, s);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (context.mounted) busyNotifier.set(false);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final message = widget.count > 0
-        ? l10n.tagDeleteInUseTip(widget.entry.name, widget.count)
-        : widget.entry.enabled
-        ? l10n.tagDeleteUnusedTip(widget.entry.name)
-        : l10n.tagDeleteHiddenTip(widget.entry.name);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final busy = ref.watch(_tagSheetBusyProvider(stateKey));
+    final message = count > 0
+        ? l10n.tagDeleteInUseTip(entry.name, count)
+        : entry.enabled
+        ? l10n.tagDeleteUnusedTip(entry.name)
+        : l10n.tagDeleteHiddenTip(entry.name);
 
     return PopScope(
-      canPop: !_busy,
+      canPop: !busy,
       child: SheetScaffold(
-        title: Text('${libL10n.delete} #${widget.entry.name}'),
+        title: Text('${libL10n.delete} #${entry.name}'),
         actions: [
-          Btn.cancel(onTap: _busy ? null : context.popSheet),
-          if (widget.entry.enabled)
+          Btn.cancel(onTap: busy ? null : context.popSheet),
+          if (entry.enabled)
             Btn.text(
               text: l10n.tagHideInstead,
-              onTap: _busy ? null : _hideInstead,
+              onTap: busy ? null : () => _hideInstead(context, ref),
             ),
           Btn.text(
             text: libL10n.delete,
             textStyle: UIs.textRed,
-            onTap: _busy ? null : () => unawaited(_confirmDelete()),
+            onTap: busy ? null : () => unawaited(_confirmDelete(context, ref)),
           ),
         ],
         child: Text(message),
@@ -713,19 +750,10 @@ final class _ManagedTagPickerSheetState
   String get _needle => sanitizeTagName(_ctrl.text);
 
   @override
-  void initState() {
-    super.initState();
-    _ctrl.addListener(_onTyped);
-  }
-
-  @override
   void dispose() {
-    _ctrl.removeListener(_onTyped);
     _ctrl.dispose();
     super.dispose();
   }
-
-  void _onTyped() => setState(() {});
 
   void _toggle(String tag) {
     final next = {...widget.tags.value};
@@ -755,102 +783,106 @@ final class _ManagedTagPickerSheetState
     final registry = ref.watch(tagRegistryProvider(widget.scope));
     final counts = ref.watch(tagUsageCountsProvider(widget.scope));
     final scheme = Theme.of(context).colorScheme;
-    final needle = _needle;
-    final query = needle.toLowerCase();
 
-    return widget.tags.listenVal((selected) {
-      final allTags = [
-        ...registry.allNames,
-        for (final t in selected)
-          if (!registry.allNameSet.contains(t)) t,
-      ];
-      final exactExists = needle.isNotEmpty && allTags.contains(needle);
-      final visibleTags = query.isEmpty
-          ? allTags
-          : [
-              for (final tag in allTags)
-                if (tag.toLowerCase().contains(query)) tag,
-            ];
+    return _ctrl.listenVal((_) {
+      final needle = _needle;
+      final query = needle.toLowerCase();
 
-      return SheetScaffold(
-        title: Row(
-          children: [
-            Expanded(child: Text(libL10n.tag)),
-            Btn.row(
-              mainAxisSize: MainAxisSize.min,
-              icon: Icon(Icons.tune_rounded, size: 17, color: scheme.primary),
-              text: libL10n.manage,
-              textStyle: TextStyle(
-                color: scheme.primary,
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
+      return widget.tags.listenVal((selected) {
+        final allTags = [
+          ...registry.allNames,
+          for (final t in selected)
+            if (!registry.allNameSet.contains(t)) t,
+        ];
+        final exactExists = needle.isNotEmpty && allTags.contains(needle);
+        final visibleTags = query.isEmpty
+            ? allTags
+            : [
+                for (final tag in allTags)
+                  if (tag.toLowerCase().contains(query)) tag,
+              ];
+
+        return SheetScaffold(
+          title: Row(
+            children: [
+              Expanded(child: Text(libL10n.tag)),
+              Btn.row(
+                mainAxisSize: MainAxisSize.min,
+                icon: Icon(Icons.tune_rounded, size: 17, color: scheme.primary),
+                text: libL10n.manage,
+                textStyle: TextStyle(
+                  color: scheme.primary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
+                onTap: () => unawaited(
+                  showTagManagerSheet(context, scope: widget.scope),
+                ),
               ),
-              onTap: () =>
-                  unawaited(showTagManagerSheet(context, scope: widget.scope)),
-            ),
-          ],
-        ),
-        header: Padding(
-          padding: const EdgeInsets.only(top: 6, bottom: 8),
-          child: Input(
-            controller: _ctrl,
-            hint: l10n.tagNewHint,
-            icon: MingCute.hashtag_line,
-            noWrap: true,
-            autoCorrect: false,
-            suggestion: false,
-            suffix: _ctrl.text.isEmpty
-                ? null
-                : Btn.icon(
-                    icon: const Icon(Icons.close, size: 18),
-                    text: libL10n.clear,
-                    onTap: _ctrl.clear,
-                  ),
-            onSubmitted: (_) => _submitNeedle(),
+            ],
           ),
-        ),
-        contentPadding: const EdgeInsets.fromLTRB(17, 4, 17, 12),
-        actions: [Btn.text(text: libL10n.done, onTap: context.popSheet)],
-        child: visibleTags.isEmpty && needle.isEmpty
-            ? SizedBox(
-                width: double.infinity,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  child: Text(
-                    libL10n.empty,
-                    style: UIs.textGrey,
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              )
-            : SingleChildScrollView(
-                child: SizedBox(
+          header: Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 8),
+            child: Input(
+              controller: _ctrl,
+              hint: l10n.tagNewHint,
+              icon: MingCute.hashtag_line,
+              noWrap: true,
+              autoCorrect: false,
+              suggestion: false,
+              suffix: _ctrl.text.isEmpty
+                  ? null
+                  : Btn.icon(
+                      icon: const Icon(Icons.close, size: 18),
+                      text: libL10n.clear,
+                      onTap: _ctrl.clear,
+                    ),
+              onSubmitted: (_) => _submitNeedle(),
+            ),
+          ),
+          contentPadding: const EdgeInsets.fromLTRB(17, 4, 17, 12),
+          actions: [Btn.text(text: libL10n.done, onTap: context.popSheet)],
+          child: visibleTags.isEmpty && needle.isEmpty
+              ? SizedBox(
                   width: double.infinity,
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      if (needle.isNotEmpty && !exactExists)
-                        _TagCreateChip(
-                          label: l10n.tagCreateFmt(needle),
-                          onTap: _submitNeedle,
-                        ),
-                      for (final tag in visibleTags)
-                        TagOptionChip(
-                          key: ValueKey(tag),
-                          label: tag,
-                          selected: selected.contains(tag),
-                          hidden:
-                              registry.allNameSet.contains(tag) &&
-                              !registry.isEnabled(tag),
-                          count: counts.byTag[tag] ?? 0,
-                          onTap: () => _toggle(tag),
-                        ),
-                    ],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    child: Text(
+                      libL10n.empty,
+                      style: UIs.textGrey,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                )
+              : SingleChildScrollView(
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (needle.isNotEmpty && !exactExists)
+                          _TagCreateChip(
+                            label: l10n.tagCreateFmt(needle),
+                            onTap: _submitNeedle,
+                          ),
+                        for (final tag in visibleTags)
+                          TagOptionChip(
+                            key: ValueKey(tag),
+                            label: tag,
+                            selected: selected.contains(tag),
+                            hidden:
+                                registry.allNameSet.contains(tag) &&
+                                !registry.isEnabled(tag),
+                            count: counts.byTag[tag] ?? 0,
+                            onTap: () => _toggle(tag),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-      );
+        );
+      });
     });
   }
 }
@@ -876,30 +908,14 @@ final class _ManagedTagSinglePickerSheet extends ConsumerStatefulWidget {
 final class _ManagedTagSinglePickerSheetState
     extends ConsumerState<_ManagedTagSinglePickerSheet> {
   final _ctrl = TextEditingController();
-  late String _current = widget.current;
+  late final _stateKey = (Object(), widget.scope, widget.current);
 
   String get _needle => sanitizeTagName(_ctrl.text);
 
   @override
-  void initState() {
-    super.initState();
-    _ctrl.addListener(_onTyped);
-  }
-
-  @override
   void dispose() {
-    _ctrl.removeListener(_onTyped);
     _ctrl.dispose();
     super.dispose();
-  }
-
-  void _onTyped() => setState(() {});
-
-  void _onRegistryChanged(TagRegistryState? prev, TagRegistryState next) {
-    final resolved = resolveSingleTagOnRegistryChange(_current, prev, next);
-    if (resolved != _current) {
-      setState(() => _current = resolved);
-    }
   }
 
   void _submitNeedle() {
@@ -910,112 +926,116 @@ final class _ManagedTagSinglePickerSheetState
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(tagRegistryProvider(widget.scope), _onRegistryChanged);
+    final current = ref.watch(_singleTagCurrentProvider(_stateKey));
     final registry = ref.watch(tagRegistryProvider(widget.scope));
     final counts = ref.watch(tagUsageCountsProvider(widget.scope));
-    final needle = _needle;
-    final query = needle.toLowerCase();
-
-    final allTags = <String>[
-      ...registry.allNames,
-      if (_current.isNotEmpty && !registry.allNameSet.contains(_current))
-        _current,
-    ];
-    final exactExists = needle.isNotEmpty && allTags.contains(needle);
-    final visibleTags = query.isEmpty
-        ? allTags
-        : [
-            for (final tag in allTags)
-              if (tag.toLowerCase().contains(query)) tag,
-          ];
-
     final scheme = Theme.of(context).colorScheme;
-    return SheetScaffold(
-      title: Row(
-        children: [
-          Expanded(child: Text(widget.title ?? libL10n.tag)),
-          Btn.row(
-            mainAxisSize: MainAxisSize.min,
-            icon: Icon(Icons.tune_rounded, size: 17, color: scheme.primary),
-            text: libL10n.manage,
-            textStyle: TextStyle(
-              color: scheme.primary,
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
+
+    return _ctrl.listenVal((_) {
+      final needle = _needle;
+      final query = needle.toLowerCase();
+
+      final allTags = <String>[
+        ...registry.allNames,
+        if (current.isNotEmpty && !registry.allNameSet.contains(current))
+          current,
+      ];
+      final exactExists = needle.isNotEmpty && allTags.contains(needle);
+      final visibleTags = query.isEmpty
+          ? allTags
+          : [
+              for (final tag in allTags)
+                if (tag.toLowerCase().contains(query)) tag,
+            ];
+
+      return SheetScaffold(
+        title: Row(
+          children: [
+            Expanded(child: Text(widget.title ?? libL10n.tag)),
+            Btn.row(
+              mainAxisSize: MainAxisSize.min,
+              icon: Icon(Icons.tune_rounded, size: 17, color: scheme.primary),
+              text: libL10n.manage,
+              textStyle: TextStyle(
+                color: scheme.primary,
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+              ),
+              onTap: () => unawaited(
+                showTagManagerSheet(context, scope: widget.scope),
+              ),
             ),
-            onTap: () =>
-                unawaited(showTagManagerSheet(context, scope: widget.scope)),
-          ),
-        ],
-      ),
-      header: Padding(
-        padding: const EdgeInsets.only(top: 6, bottom: 8),
-        child: Input(
-          controller: _ctrl,
-          hint: l10n.tagNewHint,
-          icon: MingCute.hashtag_line,
-          noWrap: true,
-          autoCorrect: false,
-          suggestion: false,
-          suffix: _ctrl.text.isEmpty
-              ? null
-              : Btn.icon(
-                  icon: const Icon(Icons.close, size: 18),
-                  text: libL10n.clear,
-                  onTap: _ctrl.clear,
-                ),
-          onSubmitted: (_) => _submitNeedle(),
+          ],
         ),
-      ),
-      contentPadding: const EdgeInsets.fromLTRB(17, 4, 17, 16),
-      child: visibleTags.isEmpty && needle.isEmpty && !widget.allowClear
-          ? SizedBox(
-              width: double.infinity,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 20),
-                child: Text(
-                  libL10n.empty,
-                  style: UIs.textGrey,
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            )
-          : SingleChildScrollView(
-              child: SizedBox(
+        header: Padding(
+          padding: const EdgeInsets.only(top: 6, bottom: 8),
+          child: Input(
+            controller: _ctrl,
+            hint: l10n.tagNewHint,
+            icon: MingCute.hashtag_line,
+            noWrap: true,
+            autoCorrect: false,
+            suggestion: false,
+            suffix: _ctrl.text.isEmpty
+                ? null
+                : Btn.icon(
+                    icon: const Icon(Icons.close, size: 18),
+                    text: libL10n.clear,
+                    onTap: _ctrl.clear,
+                  ),
+            onSubmitted: (_) => _submitNeedle(),
+          ),
+        ),
+        contentPadding: const EdgeInsets.fromLTRB(17, 4, 17, 16),
+        child: visibleTags.isEmpty && needle.isEmpty && !widget.allowClear
+            ? SizedBox(
                 width: double.infinity,
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if (needle.isNotEmpty && !exactExists)
-                      _TagCreateChip(
-                        label: l10n.tagCreateFmt(needle),
-                        onTap: _submitNeedle,
-                      ),
-                    if (widget.allowClear && query.isEmpty)
-                      TagOptionChip(
-                        label: libL10n.none,
-                        leadingIcon: Icons.label_off_outlined,
-                        showHashPrefix: false,
-                        selected: _current.isEmpty,
-                        onTap: () => context.popSheet(''),
-                      ),
-                    for (final tag in visibleTags)
-                      TagOptionChip(
-                        key: ValueKey(tag),
-                        label: tag,
-                        selected: tag == _current,
-                        hidden:
-                            registry.allNameSet.contains(tag) &&
-                            !registry.isEnabled(tag),
-                        count: counts.byTag[tag] ?? 0,
-                        onTap: () => context.popSheet(tag),
-                      ),
-                  ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: Text(
+                    libL10n.empty,
+                    style: UIs.textGrey,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              )
+            : SingleChildScrollView(
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (needle.isNotEmpty && !exactExists)
+                        _TagCreateChip(
+                          label: l10n.tagCreateFmt(needle),
+                          onTap: _submitNeedle,
+                        ),
+                      if (widget.allowClear && query.isEmpty)
+                        TagOptionChip(
+                          label: libL10n.none,
+                          leadingIcon: Icons.label_off_outlined,
+                          showHashPrefix: false,
+                          selected: current.isEmpty,
+                          onTap: () => context.popSheet(''),
+                        ),
+                      for (final tag in visibleTags)
+                        TagOptionChip(
+                          key: ValueKey(tag),
+                          label: tag,
+                          selected: tag == current,
+                          hidden:
+                              registry.allNameSet.contains(tag) &&
+                              !registry.isEnabled(tag),
+                          count: counts.byTag[tag] ?? 0,
+                          onTap: () => context.popSheet(tag),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-    );
+      );
+    });
   }
 }
 

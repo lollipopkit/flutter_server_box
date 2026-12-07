@@ -11,6 +11,31 @@ import 'package:server_box/data/provider/benchmark.dart';
 import 'package:server_box/view/page/benchmark/config.dart';
 import 'package:server_box/view/page/benchmark/running_card.dart';
 
+/// Redraws the elapsed clock while a run is in flight.
+final _benchmarkRunTickProvider = NotifierProvider.autoDispose
+    .family<_BenchmarkRunTickNotifier, int, String>(
+      _BenchmarkRunTickNotifier.new,
+    );
+
+final class _BenchmarkRunTickNotifier extends Notifier<int> {
+  _BenchmarkRunTickNotifier(this.serverId);
+
+  final String serverId;
+  Timer? _tick;
+
+  @override
+  int build() {
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (ref.mounted) state = state + 1;
+    });
+    ref.onDispose(() {
+      _tick?.cancel();
+      _tick = null;
+    });
+    return 0;
+  }
+}
+
 /// One machine's benchmark: the form to start one, or the run in flight.
 ///
 /// Its own widget rather than something the tab draws inline, because it is
@@ -18,7 +43,7 @@ import 'package:server_box/view/page/benchmark/running_card.dart';
 /// and *as* the single column when there is not. It has no route — nothing
 /// pushes it — so the machine it shows changes by rebuilding rather than by
 /// stacking a page per machine.
-class BenchmarkRunPage extends ConsumerStatefulWidget {
+class BenchmarkRunPage extends ConsumerWidget {
   const BenchmarkRunPage({
     super.key,
     required this.args,
@@ -46,39 +71,16 @@ class BenchmarkRunPage extends ConsumerStatefulWidget {
   /// Invoked when the user taps the server name in the bar to switch servers.
   final VoidCallback? onPickServer;
 
-  @override
-  ConsumerState<BenchmarkRunPage> createState() => _BenchmarkRunPageState();
-}
-
-class _BenchmarkRunPageState extends ConsumerState<BenchmarkRunPage> {
   /// Read through rather than held so renaming a machine updates the bar.
-  Spi get _spi => widget.args.spi;
-
-  /// Redraws the elapsed clock. The record itself only changes when a poll
-  /// comes back, which is up to twenty seconds apart.
-  Timer? _tick;
-
-  /// Whether a run is going, as of the last build.
-  var _running = false;
+  Spi get _spi => args.spi;
 
   @override
-  void initState() {
-    super.initState();
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && _running) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    _tick?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(benchmarkProvider(_spi.id));
-    _running = state.active != null;
+    final active = state.active;
+    if (active != null) {
+      ref.watch(_benchmarkRunTickProvider(_spi.id));
+    }
     ref.listen<String?>(benchmarkProvider(_spi.id).select((s) => s.error), (
       _,
       err,
@@ -88,18 +90,17 @@ class _BenchmarkRunPageState extends ConsumerState<BenchmarkRunPage> {
       ref.read(benchmarkProvider(_spi.id).notifier).clearError();
     });
 
-    final active = state.active;
     return Scaffold(
       appBar:
-          widget.appBar ??
+          appBar ??
           CustomAppBar(
-            leading: widget.inPane ? const SizedBox.shrink() : null,
-            title: widget.onPickServer == null
+            leading: inPane ? const SizedBox.shrink() : null,
+            title: onPickServer == null
                 ? Text(_spi.name)
                 : SessionSwitcherLabel(
                     name: _spi.name,
                     icon: Icons.dns_outlined,
-                    onTap: widget.onPickServer!,
+                    onTap: onPickServer!,
                   ),
           ),
       body: active != null
@@ -112,7 +113,7 @@ class _BenchmarkRunPageState extends ConsumerState<BenchmarkRunPage> {
                     child: BenchmarkRunningCard(
                       run: active,
                       busy: state.isBusy,
-                      onCancel: _onCancel,
+                      onCancel: () => _onCancel(context, ref, active.id),
                     ),
                   ),
                 ),
@@ -120,23 +121,27 @@ class _BenchmarkRunPageState extends ConsumerState<BenchmarkRunPage> {
               ],
             )
           : BenchmarkConfig(
-              initial: widget.seedOptions ?? state.history.firstOrNull?.options,
+              initial: seedOptions ?? state.history.firstOrNull?.options,
               busy: state.isBusy,
               onStart: (options) {
-                widget.onStarted?.call();
+                onStarted?.call();
                 ref.read(benchmarkProvider(_spi.id).notifier).start(options);
               },
             ),
     );
   }
 
-  Future<void> _onCancel() async {
+  Future<void> _onCancel(
+    BuildContext context,
+    WidgetRef ref,
+    String runId,
+  ) async {
     final ok = await context.showSheet<bool>(
       title: libL10n.attention,
       child: Text(l10n.benchmarkCancelConfirm),
       actions: Btnx.cancelRedOk,
     );
-    if (ok != true || !mounted) return;
-    await ref.read(benchmarkProvider(_spi.id).notifier).cancel();
+    if (ok != true || !context.mounted) return;
+    await ref.read(benchmarkProvider(_spi.id).notifier).cancel(runId: runId);
   }
 }

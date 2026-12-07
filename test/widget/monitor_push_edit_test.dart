@@ -4,6 +4,7 @@
 library;
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
@@ -33,24 +34,26 @@ void main() {
 
     late Future<MonitorPushEntry?> result;
     await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        builder: ResponsivePoints.builder,
-        home: Builder(
-          builder: (context) => TextButton(
-            onPressed: () => result = Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => MonitorPushEditPage(
-                  args: MonitorPushEditArgs(
-                    entry: entry,
-                    pushTypes: const ['webhook', 'bark', 'smtp'],
-                    client: client,
+      ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: ResponsivePoints.builder,
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => result = Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => MonitorPushEditPage(
+                    args: MonitorPushEditArgs(
+                      entry: entry,
+                      pushTypes: const ['webhook', 'bark', 'smtp'],
+                      client: client,
+                    ),
                   ),
                 ),
               ),
+              child: const Text('open'),
             ),
-            child: const Text('open'),
           ),
         ),
       ),

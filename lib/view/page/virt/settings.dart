@@ -48,8 +48,165 @@ class VirtSettingsView extends ConsumerStatefulWidget {
   ConsumerState<VirtSettingsView> createState() => _VirtSettingsViewState();
 }
 
+const _settingsUnset = Object();
+
+final class _VirtSettingsState {
+  const _VirtSettingsState({
+    this.cloneFull = true,
+    this.cloning = false,
+    this.cloneStorage,
+    this.cloneNode,
+    this.toTemplate = false,
+    this.removeDisks = true,
+    this.confirmDelete = false,
+    this.deleting = false,
+    this.ciDraftRevision,
+    this.ciStatic,
+    this.ciExpire,
+    this.ciRemovePassword = false,
+    this.ciSaving = false,
+    this.textRevision = 0,
+  });
+
+  final bool cloneFull;
+  final bool cloning;
+  final String? cloneStorage;
+  final String? cloneNode;
+  final bool toTemplate;
+  final bool removeDisks;
+  final bool confirmDelete;
+  final bool deleting;
+  final String? ciDraftRevision;
+  final bool? ciStatic;
+  final bool? ciExpire;
+  final bool ciRemovePassword;
+  final bool ciSaving;
+  final int textRevision;
+
+  bool ciStaticFor(VirtCloudInitState ci) =>
+      ciDraftRevision == ci.revision && ciStatic != null
+      ? ciStatic!
+      : ci.address != null;
+
+  bool ciExpireFor(VirtCloudInitState ci) =>
+      ciDraftRevision == ci.revision && ciExpire != null
+      ? ciExpire!
+      : ci.passwordExpires;
+
+  bool ciRemovePasswordFor(VirtCloudInitState ci) =>
+      ciDraftRevision == ci.revision && ciRemovePassword;
+
+  _VirtSettingsState copyWith({
+    bool? cloneFull,
+    bool? cloning,
+    Object? cloneStorage = _settingsUnset,
+    Object? cloneNode = _settingsUnset,
+    bool? toTemplate,
+    bool? removeDisks,
+    bool? confirmDelete,
+    bool? deleting,
+    Object? ciDraftRevision = _settingsUnset,
+    Object? ciStatic = _settingsUnset,
+    Object? ciExpire = _settingsUnset,
+    bool? ciRemovePassword,
+    bool? ciSaving,
+    int? textRevision,
+  }) => _VirtSettingsState(
+    cloneFull: cloneFull ?? this.cloneFull,
+    cloning: cloning ?? this.cloning,
+    cloneStorage: identical(cloneStorage, _settingsUnset)
+        ? this.cloneStorage
+        : cloneStorage as String?,
+    cloneNode: identical(cloneNode, _settingsUnset)
+        ? this.cloneNode
+        : cloneNode as String?,
+    toTemplate: toTemplate ?? this.toTemplate,
+    removeDisks: removeDisks ?? this.removeDisks,
+    confirmDelete: confirmDelete ?? this.confirmDelete,
+    deleting: deleting ?? this.deleting,
+    ciDraftRevision: identical(ciDraftRevision, _settingsUnset)
+        ? this.ciDraftRevision
+        : ciDraftRevision as String?,
+    ciStatic: identical(ciStatic, _settingsUnset)
+        ? this.ciStatic
+        : ciStatic as bool?,
+    ciExpire: identical(ciExpire, _settingsUnset)
+        ? this.ciExpire
+        : ciExpire as bool?,
+    ciRemovePassword: ciRemovePassword ?? this.ciRemovePassword,
+    ciSaving: ciSaving ?? this.ciSaving,
+    textRevision: textRevision ?? this.textRevision,
+  );
+}
+
+final _virtSettingsProvider = NotifierProvider.autoDispose
+    .family<_VirtSettingsNotifier, _VirtSettingsState, Object>(
+      _VirtSettingsNotifier.new,
+    );
+
+final class _VirtSettingsNotifier extends Notifier<_VirtSettingsState> {
+  _VirtSettingsNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+
+  @override
+  _VirtSettingsState build() => const _VirtSettingsState();
+
+  _VirtSettingsState _ciBaseFor(String? rev) => state.ciDraftRevision == rev
+      ? state
+      : state.copyWith(
+          ciDraftRevision: rev,
+          ciStatic: null,
+          ciExpire: null,
+          ciRemovePassword: false,
+        );
+
+  void bumpText() => state = state.copyWith(textRevision: state.textRevision + 1);
+  void setToTemplate(bool v) => state = state.copyWith(toTemplate: v);
+
+  void setCiRemovePassword(String? rev, bool v) {
+    state = _ciBaseFor(rev).copyWith(ciRemovePassword: v);
+  }
+
+  void setCiExpire(String? rev, bool v) {
+    state = _ciBaseFor(rev).copyWith(ciExpire: v);
+  }
+
+  void setCiStatic(String? rev, bool v) {
+    state = _ciBaseFor(rev).copyWith(ciStatic: v);
+  }
+
+  void resetCi() {
+    state = state.copyWith(
+      ciDraftRevision: null,
+      ciStatic: null,
+      ciExpire: null,
+      ciRemovePassword: false,
+      textRevision: state.textRevision + 1,
+    );
+  }
+
+  void setCiSaving(bool v) => state = state.copyWith(ciSaving: v);
+  void setCloneFull(bool v) => state = state.copyWith(cloneFull: v);
+  void setCloneStorage(String? v) => state = state.copyWith(cloneStorage: v);
+  void setCloneNode(String? v) => state = state.copyWith(cloneNode: v);
+  void setCloning(bool v) => state = state.copyWith(cloning: v);
+  void setRemoveDisks(bool v) => state = state.copyWith(removeDisks: v);
+  void setConfirmDelete(bool v) => state = state.copyWith(confirmDelete: v);
+  void setDeleting(bool v) => state = state.copyWith(deleting: v);
+  void finishDelete() =>
+      state = state.copyWith(deleting: false, confirmDelete: false);
+}
+
 class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
     with VirtPaneRows<VirtSettingsView>, VirtEditPane<VirtSettingsView> {
+  final _stateKey = Object();
+
+  _VirtSettingsNotifier get _uiNotifier =>
+      ref.read(_virtSettingsProvider(_stateKey).notifier);
+  _VirtSettingsState get _uiRead => ref.read(_virtSettingsProvider(_stateKey));
+
   @override
   String get editServerId => widget.serverId;
   @override
@@ -61,27 +218,11 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
   final _desc = TextEditingController();
   late final _cloneName = TextEditingController(text: '${editGuest.name}-clone');
 
-  /// The design's Full clone (PVE) / Copy disk contents (libvirt).
-  var _cloneFull = true;
-  var _cloning = false;
-
-  /// The pool a libvirt clone's disks go in, the storage a PVE one's do, and
-  /// the node a PVE clone is made on — null for each source's own. The
-  /// storage and the node are PVE's `storage` and `target`; both are read
-  /// from the host's own lists, so the form offers only what is there.
-  String? _cloneStorage;
-  String? _cloneNode;
-
-  /// The guest is being turned into a template.
-  var _toTemplate = false;
-
   /// What [_name] and [_desc] were last filled from. A read that brings a
   /// different value refills a field the user has not changed, and leaves
   /// one they have.
   String? _nameBase;
   String? _descBase;
-
-  var _removeDisks = true;
 
   // cloud-init: a draft of the settings [_ciBase] was filled from.
   final _ciUser = TextEditingController();
@@ -92,15 +233,7 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
   final _ciGateway = TextEditingController();
   final _ciDns = TextEditingController();
   final _ciSearch = TextEditingController();
-  var _ciExpire = false;
-  var _ciStatic = false;
-  var _ciRemovePassword = false;
-  var _ciSaving = false;
   VirtCloudInitState? _ciBase;
-
-  /// The design's two-step delete: the first press asks, the second deletes.
-  var _confirmDelete = false;
-  var _deleting = false;
 
   @override
   void dispose() {
@@ -114,7 +247,10 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
   }
 
   @override
-  Widget build(BuildContext context) => buildEditPane(_groups);
+  Widget build(BuildContext context) {
+    final ui = ref.watch(_virtSettingsProvider(_stateKey));
+    return buildEditPane((hw, busy) => _groups(ui, hw, busy));
+  }
 
   void _sync(VirtHardware hw) {
     final name = hw.name ?? editGuest.name;
@@ -129,14 +265,20 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
     }
   }
 
-  List<VirtPaneGroup> _groups(VirtHardware hw, bool busy) {
+  List<VirtPaneGroup> _groups(
+    _VirtSettingsState ui,
+    VirtHardware hw,
+    bool busy,
+  ) {
     _sync(hw);
     return [
       _generalGroup(hw, busy),
-      if (!editIsLxc && hw.disks.any((d) => d.cloudInit)) _cloudInitGroup(busy),
-      if (editCaps.template && !editGuest.template) _templateGroup(hw, busy),
-      if (editCaps.clone) _cloneGroup(hw, busy),
-      if (editCaps.create) _deleteGroup(hw, busy),
+      if (!editIsLxc && hw.disks.any((d) => d.cloudInit))
+        _cloudInitGroup(ui, busy),
+      if (editCaps.template && !editGuest.template)
+        _templateGroup(ui, hw, busy),
+      if (editCaps.clone) _cloneGroup(ui, hw, busy),
+      if (editCaps.create) _deleteGroup(ui, hw, busy),
     ];
   }
 
@@ -178,7 +320,7 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
           suggestion: false,
           enabled: !renameLocked && !busy,
           errorText: nameIssue,
-          onChanged: (_) => setState(() {}),
+          onChanged: (_) => _uiNotifier.bumpText(),
         )]),
         if (renameLocked) paneText(l10n.virtSetRenameStopped),
         if (nameChanged)
@@ -186,7 +328,10 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
             VirtPaneAction(
               libL10n.cancel,
               icon: Icons.close,
-              onTap: () => setState(() => _name.text = _nameBase ?? ''),
+              onTap: () {
+                _name.text = _nameBase ?? '';
+                _uiNotifier.bumpText();
+              },
             ),
             VirtPaneAction(
               libL10n.save,
@@ -208,14 +353,17 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
           noWrap: true,
           enabled: !busy,
           errorText: descIssue,
-          onChanged: (_) => setState(() {}),
+          onChanged: (_) => _uiNotifier.bumpText(),
         )]),
         if (descChanged)
           paneActions([
             VirtPaneAction(
               libL10n.cancel,
               icon: Icons.close,
-              onTap: () => setState(() => _desc.text = _descBase ?? ''),
+              onTap: () {
+                _desc.text = _descBase ?? '';
+                _uiNotifier.bumpText();
+              },
             ),
             VirtPaneAction(
               libL10n.save,
@@ -268,14 +416,18 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
   /// either — and it lives here because it is a setting of the guest rather
   /// than an action on it: PVE's own web UI puts it under "More", beside
   /// Clone, and it is the one change that decides what the guest *is*.
-  VirtPaneGroup _templateGroup(VirtHardware hw, bool busy) {
+  VirtPaneGroup _templateGroup(
+    _VirtSettingsState ui,
+    VirtHardware hw,
+    bool busy,
+  ) {
     final running = editGuest.state != VirtGuestState.stopped;
     // PVE refuses a guest with snapshots. Only known where the Snapshots
     // view has read them this session; otherwise the host says so itself
     // when the request is made.
     final snapCount = _readSnapshotCount();
     final snaps = snapCount != null && snapCount != 0;
-    final blocked = running || snaps || busy || _toTemplate;
+    final blocked = running || snaps || busy || ui.toTemplate;
     return VirtPaneGroup(
       key: 'template',
       title: l10n.virtToTemplate,
@@ -333,14 +485,14 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
       actions: Btnx.cancelRedOk,
     );
     if (ok != true || !mounted) return;
-    setState(() => _toTemplate = true);
+    _uiNotifier.setToTemplate(true);
     try {
       await editNotifier.makeTemplate(editGuest.id);
       Toast.success(l10n.virtTemplateCreated(editGuest.name));
     } catch (e, s) {
       toastVirtError(e, s, 'Virtualization template');
     } finally {
-      if (mounted) setState(() => _toTemplate = false);
+      if (mounted) _uiNotifier.setToTemplate(false);
     }
   }
 
@@ -349,35 +501,38 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
   VirtCloudInitProvider get _ciProvider =>
       virtCloudInitProvider(editServerId, editGuest.id);
 
-  /// The draft from [ci], and [ci] as what it is compared with.
-  void _ciFill(VirtCloudInitState ci) {
+  /// The draft controllers from [ci], and [ci] as what it is compared with.
+  void _ciSyncControllers(VirtCloudInitState ci) {
     _ciUser.text = ci.user;
     _ciPassword.clear();
     _ciKeys.text = ci.sshKeys.join('\n');
     _ciHostname.text = ci.hostname ?? '';
-    _ciStatic = ci.address != null;
     _ciAddress.text = ci.address ?? '';
     _ciGateway.text = ci.gateway ?? '';
     _ciDns.text = ci.dns.join(' ');
     _ciSearch.text = ci.searchDomains.join(' ');
-    _ciExpire = ci.passwordExpires;
-    _ciRemovePassword = false;
     _ciBase = ci;
   }
 
   /// The draft as an edit of [ci]. What the view does not show (the
   /// address settings of a guest without the NIC) stays as it is.
-  VirtCloudInitEdit _ciEditOf(VirtCloudInitState ci) {
+  VirtCloudInitEdit _ciEditOf(
+    VirtCloudInitState ci,
+    _VirtSettingsState ui,
+  ) {
     List<String> words(String s) => [
       for (final w in s.split(RegExp(r'[\s,]+')))
         if (w.isNotEmpty) w,
     ];
-    final static = ci.network && _ciStatic;
+    final ciStatic = ui.ciStaticFor(ci);
+    final ciExpire = ui.ciExpireFor(ci);
+    final ciRemovePassword = ui.ciRemovePasswordFor(ci);
+    final static = ci.network && ciStatic;
     final gateway = _ciGateway.text.trim();
     return VirtCloudInitEdit(
       VirtCloudInit(
         user: _ciUser.text.trim(),
-        password: _ciRemovePassword || _ciPassword.text.isEmpty
+        password: ciRemovePassword || _ciPassword.text.isEmpty
             ? null
             : _ciPassword.text,
         sshKeys: _ciKeys.text,
@@ -389,8 +544,8 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
         dns: ci.network ? words(_ciDns.text) : ci.dns,
         searchDomains: ci.network ? words(_ciSearch.text) : ci.searchDomains,
       ),
-      removePassword: _ciRemovePassword,
-      passwordExpires: _ciExpire,
+      removePassword: ciRemovePassword,
+      passwordExpires: ciExpire,
     );
   }
 
@@ -409,7 +564,7 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
         edit.passwordExpires != ci.passwordExpires;
   }
 
-  VirtPaneGroup _cloudInitGroup(bool busy) {
+  VirtPaneGroup _cloudInitGroup(_VirtSettingsState ui, bool busy) {
     final async = ref.watch(_ciProvider);
     final read = async.value;
     const title = 'cloud-init';
@@ -447,20 +602,23 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
     // is being edited.
     final base = _ciBase;
     if (base == null ||
-        (base.revision != read.revision && !_ciChanges(base, _ciEditOf(base)))) {
-      _ciFill(read);
+        (base.revision != read.revision && !_ciChanges(base, _ciEditOf(base, ui)))) {
+      _ciSyncControllers(read);
     }
     // The draft is an edit of the read it was filled from, and is checked
     // and saved as one: its revision goes back, so a change made elsewhere
     // since is the host's conflict rather than overwritten.
     final ci = _ciBase!;
-    final edit = _ciEditOf(ci);
+    final ciStatic = ui.ciStaticFor(ci);
+    final ciExpire = ui.ciExpireFor(ci);
+    final ciRemovePassword = ui.ciRemovePasswordFor(ci);
+    final edit = _ciEditOf(ci, ui);
     final changed = _ciChanges(ci, edit);
     final issue = changed
         ? virtCloudInitEditIssue(ci, edit, host: editHostKind ?? VirtHostKind.libvirt)
         : null;
     String? on(VirtCreateIssue which, String text) => issue == which ? text : null;
-    final locked = busy || _ciSaving;
+    final locked = busy || ui.ciSaving;
     return VirtPaneGroup(
       key: 'cloud-init',
       title: title,
@@ -484,45 +642,47 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
           suggestion: false,
           enabled: !locked,
           errorText: on(VirtCreateIssue.ciUser, l10n.virtCiUserInvalid),
-          onChanged: (_) => setState(() {}),
+          onChanged: (_) => _uiNotifier.bumpText(),
         )]),
         paneInputRow([Input(
           key: const ValueKey('ci:password'),
           controller: _ciPassword,
           label: libL10n.pwd,
           icon: Icons.password,
-          hint: ci.passwordSet && !_ciRemovePassword ? l10n.virtCiPasswordKept : null,
+          hint: ci.passwordSet && !ciRemovePassword ? l10n.virtCiPasswordKept : null,
           obscureText: true,
           noWrap: true,
           suggestion: false,
-          enabled: !locked && !_ciRemovePassword,
-          onChanged: (_) => setState(() {}),
+          enabled: !locked && !ciRemovePassword,
+          onChanged: (_) => _uiNotifier.bumpText(),
         )]),
         if (ci.passwordSet)
           paneToggle(
             Icons.no_encryption_outlined,
             l10n.virtCiRemovePassword,
-            _ciRemovePassword,
+            ciRemovePassword,
             key: 'ci:remove-password',
             note: l10n.virtCiRemovePasswordNote,
             onChanged: locked
                 ? null
-                : (on) => setState(() {
-                    _ciRemovePassword = on;
+                : (on) {
                     if (on) _ciPassword.clear();
-                  }),
+                    _uiNotifier.setCiRemovePassword(ci.revision, on);
+                  },
           ),
         // The expiry is cloud-init's own `chpasswd: expire:`. PVE writes
         // `expire: false` for every VM and has no option for it, so it is
         // offered on libvirt only.
-        if (!editIsPve && !_ciRemovePassword)
+        if (!editIsPve && !ciRemovePassword)
           paneToggle(
             Icons.update_outlined,
             l10n.virtCiExpire,
-            _ciExpire,
+            ciExpire,
             key: 'ci:expire',
             note: l10n.virtCiExpireNote,
-            onChanged: locked ? null : (on) => setState(() => _ciExpire = on),
+            onChanged: locked
+                ? null
+                : (on) => _uiNotifier.setCiExpire(ci.revision, on),
           ),
         paneInputRow([Input(
           key: const ValueKey('ci:keys'),
@@ -536,7 +696,7 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
           suggestion: false,
           enabled: !locked,
           errorText: on(VirtCreateIssue.sshKeys, l10n.virtCreateSshKeysInvalid),
-          onChanged: (_) => setState(() {}),
+          onChanged: (_) => _uiNotifier.bumpText(),
         )]),
         paneText(l10n.virtCiKeysAdded),
         if (issue == VirtCreateIssue.ciCredentials)
@@ -553,18 +713,20 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
             suggestion: false,
             enabled: !locked,
             errorText: on(VirtCreateIssue.ciHostname, l10n.virtCreateNameInvalidPve),
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => _uiNotifier.bumpText(),
           )]),
         if (ci.network) ...[
           paneSeg(
             Icons.lan_outlined,
             libL10n.addr,
             ['DHCP', l10n.virtCiStatic],
-            _ciStatic ? l10n.virtCiStatic : 'DHCP',
+            ciStatic ? l10n.virtCiStatic : 'DHCP',
             key: 'ci:ip',
-            onSelected: locked ? null : (v) => setState(() => _ciStatic = v != 'DHCP'),
+            onSelected: locked
+                ? null
+                : (v) => _uiNotifier.setCiStatic(ci.revision, v != 'DHCP'),
           ),
-          if (_ciStatic) ...[
+          if (ciStatic) ...[
             paneInputRow([Input(
               key: const ValueKey('ci:address'),
               controller: _ciAddress,
@@ -575,7 +737,7 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
               suggestion: false,
               enabled: !locked,
               errorText: on(VirtCreateIssue.ciAddress, l10n.virtCiAddressInvalid),
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => _uiNotifier.bumpText(),
             )]),
             paneInputRow([Input(
               key: const ValueKey('ci:gateway'),
@@ -587,7 +749,7 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
               suggestion: false,
               enabled: !locked,
               errorText: on(VirtCreateIssue.ciGateway, l10n.virtCiGatewayInvalid),
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => _uiNotifier.bumpText(),
             )]),
           ],
           paneInputRow([Input(
@@ -595,12 +757,12 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
             controller: _ciDns,
             label: 'DNS',
             icon: Icons.dns_outlined,
-            hint: _ciStatic ? '1.1.1.1 9.9.9.9' : l10n.virtCiDnsFromDhcp,
+            hint: ciStatic ? '1.1.1.1 9.9.9.9' : l10n.virtCiDnsFromDhcp,
             noWrap: true,
             suggestion: false,
             enabled: !locked,
             errorText: on(VirtCreateIssue.ciDns, l10n.virtCiDnsInvalid),
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => _uiNotifier.bumpText(),
           )]),
           paneInputRow([Input(
             key: const ValueKey('ci:search'),
@@ -612,7 +774,7 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
             suggestion: false,
             enabled: !locked,
             errorText: on(VirtCreateIssue.ciSearch, l10n.virtCreateNameInvalidPve),
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => _uiNotifier.bumpText(),
           )]),
           paneText(l10n.virtCiSearchTip),
           if (ci.nics > 1) paneText(l10n.virtCiNicsTip(ci.nics)),
@@ -634,7 +796,12 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
               libL10n.cancel,
               icon: Icons.close,
               key: 'ci:cancel',
-              onTap: locked ? null : () => setState(() => _ciFill(read)),
+              onTap: locked
+                  ? null
+                  : () {
+                      _ciSyncControllers(read);
+                      _uiNotifier.resetCi();
+                    },
             ),
             VirtPaneAction(
               libL10n.save,
@@ -651,18 +818,22 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
     VirtCloudInitState base,
     VirtCloudInitEdit edit,
   ) async {
-    setState(() => _ciSaving = true);
+    _uiNotifier.setCiSaving(true);
     try {
       await editNotifier.setCloudInit(editGuest.id, base, edit);
       // The draft is what was saved: refilled from the read that follows.
       final after = await ref.read(_ciProvider.future);
-      if (mounted) setState(() => _ciFill(after));
+      if (mounted) {
+        _ciSyncControllers(after);
+        _uiNotifier.resetCi();
+      }
       Toast.success(l10n.virtCiSaved);
     } on VirtErr catch (e) {
       if (e.type == VirtErrType.conflict) {
         Toast.warn(e.title, body: l10n.virtErrConflictTip);
         if (mounted) {
           _ciBase = null;
+          _uiNotifier.resetCi();
           ref.invalidate(_ciProvider);
         }
       } else {
@@ -672,13 +843,13 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
       Loggers.app.warning('Virtualization cloud-init', e, s);
       Toast.error(libL10n.fail, body: '$e');
     } finally {
-      if (mounted) setState(() => _ciSaving = false);
+      if (mounted) _uiNotifier.setCiSaving(false);
     }
   }
 
   // --- Clone ---
 
-  VirtPaneGroup _cloneGroup(VirtHardware hw, bool busy) {
+  VirtPaneGroup _cloneGroup(_VirtSettingsState ui, VirtHardware hw, bool busy) {
     final name = _cloneName.text.trim();
     final taken = (ref.read(virtHostProvider(editServerId)).data?.guests ??
             const <VirtGuest>[])
@@ -688,7 +859,7 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
     final stopFirst = !editIsPve && editGuest.state != VirtGuestState.stopped;
     // PVE links a clone only to a template's disks; anything else is full.
     final canLink = editCaps.linkedClone && editGuest.template;
-    final full = editIsPve && !canLink ? true : _cloneFull;
+    final full = editIsPve && !canLink ? true : ui.cloneFull;
     final nameOk = virtCloneNameIssue(name, editHostKind) == null && !taken;
     final nameIssue = name.isEmpty || !nameOk
         ? (taken ? l10n.virtCreateNameTaken : _nameIssueText(name))
@@ -702,21 +873,21 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
         // A linked clone shares the template's disks: PVE refuses a storage
         // and a node on it (`parameter 'storage' not allowed for linked
         // clones`). libvirt's empty disks are made in the pool picked.
-        ? (_cloneStorage != null || _cloneNode != null
+        ? (ui.cloneStorage != null || ui.cloneNode != null
               ? VirtCreateIssue.cloneLinkedTarget
               : null)
         : editIsPve
         ? virtCloneNodeIssue(
                 nodes: nodes,
-                targetNode: _cloneNode,
+                targetNode: ui.cloneNode,
                 sourceNode: editGuest.node,
               ) ??
               virtCloneStorageIssue(
                 storages: pools,
-                storage: _cloneStorage,
+                storage: ui.cloneStorage,
                 full: full,
                 kind: editGuest.kind,
-                targetNode: _cloneNode,
+                targetNode: ui.cloneNode,
               )
         : null;
     return VirtPaneGroup(
@@ -737,9 +908,9 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
           icon: Icons.content_copy_outlined,
           noWrap: true,
           suggestion: false,
-          enabled: !_cloning,
+          enabled: !ui.cloning,
           errorText: name.isEmpty ? null : nameIssue,
-          onChanged: (_) => setState(() {}),
+          onChanged: (_) => _uiNotifier.bumpText(),
         )]),
         paneToggle(
           Icons.file_copy_outlined,
@@ -751,9 +922,9 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
               : canLink
               ? l10n.virtCloneLinkedNote
               : l10n.virtCloneFullOnly,
-          onChanged: _cloning || (editIsPve && !canLink)
+          onChanged: ui.cloning || (editIsPve && !canLink)
               ? null
-              : (on) => setState(() => _cloneFull = on),
+              : _uiNotifier.setCloneFull,
         ),
         if (editCaps.cloneTarget && (full || !editIsPve) && pools.isNotEmpty)
           paneChoice([
@@ -762,8 +933,8 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
               icon: Icons.storage_outlined,
               label: l10n.virtCloneStorageSame,
               sub: _cloneSources(),
-              selected: _cloneStorage == null,
-              onTap: () => setState(() => _cloneStorage = null),
+              selected: ui.cloneStorage == null,
+              onTap: () => _uiNotifier.setCloneStorage(null),
             ),
             for (final p in pools)
               VirtPaneChoice(
@@ -773,8 +944,8 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
                 sub: editIsPve
                     ? [?p.node, ?p.path].join(' · ')
                     : [p.type, ?p.path].join(' · '),
-                selected: _cloneStorage == p.name,
-                onTap: () => setState(() => _cloneStorage = p.name),
+                selected: ui.cloneStorage == p.name,
+                onTap: () => _uiNotifier.setCloneStorage(p.name),
               ),
           ]),
         // The node, only where there is another one to pick: a copy to
@@ -786,8 +957,8 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
               icon: Icons.dns_outlined,
               label: l10n.virtCloneNodeSame,
               sub: editGuest.node,
-              selected: _cloneNode == null,
-              onTap: () => setState(() => _cloneNode = null),
+              selected: ui.cloneNode == null,
+              onTap: () => _uiNotifier.setCloneNode(null),
             ),
             for (final n in nodes)
               if (n.name != editGuest.node)
@@ -795,8 +966,8 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
                   key: 'clone:node:${n.name}',
                   icon: Icons.dns_outlined,
                   label: n.name,
-                  selected: _cloneNode == n.name,
-                  onTap: () => setState(() => _cloneNode = n.name),
+                  selected: ui.cloneNode == n.name,
+                  onTap: () => _uiNotifier.setCloneNode(n.name),
                 ),
           ]),
         if (targetIssue != null)
@@ -804,7 +975,7 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
         if (stopFirst) paneText(l10n.virtCloneStopFirst),
         paneActions([
           VirtPaneAction(
-            _cloning ? l10n.virtCloning : libL10n.clone,
+            ui.cloning ? l10n.virtCloning : libL10n.clone,
             key: 'clone:go',
             primary: true,
             onTap: name.isEmpty ||
@@ -812,7 +983,7 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
                     targetIssue != null ||
                     stopFirst ||
                     busy ||
-                    _cloning
+                    ui.cloning
                 ? null
                 : () => _onClone(name, full),
           ),
@@ -869,16 +1040,17 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
   }
 
   Future<void> _onClone(String name, bool full) async {
-    setState(() => _cloning = true);
+    final ui = _uiRead;
+    _uiNotifier.setCloning(true);
     try {
       final id = await editNotifier.clone(
         editGuest.id,
         VirtCloneRequest(
           name: name,
           full: full,
-          storage: editIsPve ? _cloneStorage : null,
-          targetNode: editIsPve ? _cloneNode : null,
-          targetPool: editIsPve ? null : _cloneStorage,
+          storage: editIsPve ? ui.cloneStorage : null,
+          targetNode: editIsPve ? ui.cloneNode : null,
+          targetPool: editIsPve ? null : ui.cloneStorage,
         ),
       );
       Toast.success(l10n.virtCloned(name));
@@ -886,16 +1058,20 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
     } catch (e, s) {
       toastVirtError(e, s, 'Virtualization clone');
     } finally {
-      if (mounted) setState(() => _cloning = false);
+      if (mounted) _uiNotifier.setCloning(false);
     }
   }
 
   // --- Delete ---
 
-  VirtPaneGroup _deleteGroup(VirtHardware hw, bool busy) {
+  VirtPaneGroup _deleteGroup(
+    _VirtSettingsState ui,
+    VirtHardware hw,
+    bool busy,
+  ) {
     final running = editGuest.state != VirtGuestState.stopped;
     final protected = hw.protection ?? false;
-    final blocked = running || protected || busy || _deleting;
+    final blocked = running || protected || busy || ui.deleting;
     final volumes = [
       for (final d in hw.disks)
         if (d.kind != VirtHwDiskKind.cdrom && d.source != null) d.source!,
@@ -912,18 +1088,16 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
           paneToggle(
             Icons.delete_sweep_outlined,
             l10n.virtDeleteDisks,
-            _removeDisks,
+            ui.removeDisks,
             key: 'delete:disks',
             note: volumes.isEmpty ? null : volumes.join(', '),
-            onChanged: _deleting
-                ? null
-                : (on) => setState(() => _removeDisks = on),
+            onChanged: ui.deleting ? null : _uiNotifier.setRemoveDisks,
           )
         else
           paneText(l10n.virtDeleteDisksPve),
         if (running) paneText(l10n.virtSetDeleteStopFirst),
         if (protected) paneText(l10n.virtSetDeleteProtected),
-        if (_confirmDelete && !blocked)
+        if (ui.confirmDelete && !blocked)
           paneBox(
             key: const ValueKey('delete:callout'),
             color: Theme.of(context).colorScheme.surfaceContainerHigh,
@@ -952,14 +1126,14 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
             ),
           ),
         paneActions([
-          if (_confirmDelete && !blocked)
+          if (ui.confirmDelete && !blocked)
             VirtPaneAction(
               libL10n.cancel,
               icon: Icons.close,
-              onTap: () => setState(() => _confirmDelete = false),
+              onTap: () => _uiNotifier.setConfirmDelete(false),
             ),
           VirtPaneAction(
-            _confirmDelete && !blocked
+            ui.confirmDelete && !blocked
                 ? l10n.virtSetDeleteConfirm(editGuest.name)
                 : editIsLxc
                 ? l10n.virtSetDeleteLxc
@@ -975,22 +1149,18 @@ class _VirtSettingsViewState extends ConsumerState<VirtSettingsView>
   }
 
   Future<void> _onDelete(VirtHardware hw) async {
-    if (!_confirmDelete) {
-      setState(() => _confirmDelete = true);
+    final ui = _uiRead;
+    if (!ui.confirmDelete) {
+      _uiNotifier.setConfirmDelete(true);
       return;
     }
-    setState(() => _deleting = true);
+    _uiNotifier.setDeleting(true);
     try {
       await widget.onDelete(
-        removeDisks: !editCaps.deleteKeepsDisks || _removeDisks,
+        removeDisks: !editCaps.deleteKeepsDisks || ui.removeDisks,
       );
     } finally {
-      if (mounted) {
-        setState(() {
-          _deleting = false;
-          _confirmDelete = false;
-        });
-      }
+      if (mounted) _uiNotifier.finishDelete();
     }
   }
 }

@@ -1,10 +1,28 @@
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/inset.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
+
+final _knownHostsProvider =
+    NotifierProvider.autoDispose<
+      _KnownHostsNotifier,
+      Map<String, List<KnownHostKey>>
+    >(_KnownHostsNotifier.new);
+
+final class _KnownHostsNotifier
+    extends Notifier<Map<String, List<KnownHostKey>>> {
+  @override
+  Map<String, List<KnownHostKey>> build() => _load();
+
+  static Map<String, List<KnownHostKey>> _load() =>
+      groupHostKeysByServer(Stores.setting.sshKnownHostFingerprints.get());
+
+  void reload() => state = _load();
+}
 
 /// Every host key this app has accepted, and a way to take one back.
 ///
@@ -17,8 +35,8 @@ import 'package:server_box/view/widget/dist_icon.dart';
 ///
 /// So a server that was rebuilt, or a key that was rotated, left the app
 /// refusing with no way forward, and a key accepted by mistake stayed accepted.
-class KnownHostsPage extends StatefulWidget {
-    /// Whether it is being shown inside the settings pane rather than pushed.
+class KnownHostsPage extends ConsumerWidget {
+  /// Whether it is being shown inside the settings pane rather than pushed.
   ///
   /// The pane already names what it is showing, in the one bar the page has;
   /// a second one under it would say it twice.
@@ -26,29 +44,10 @@ class KnownHostsPage extends StatefulWidget {
 
   const KnownHostsPage({super.key, this.embedded = false});
 
-  @override
-  State<KnownHostsPage> createState() => _KnownHostsPageState();
-
   static const route = AppRouteNoArg(
     page: KnownHostsPage.new,
     path: '/settings/known_hosts',
   );
-}
-
-class _KnownHostsPageState extends State<KnownHostsPage> {
-  late Map<String, List<KnownHostKey>> _grouped;
-
-  @override
-  void initState() {
-    super.initState();
-    _reload();
-  }
-
-  void _reload() {
-    _grouped = groupHostKeysByServer(
-      Stores.setting.sshKnownHostFingerprints.get(),
-    );
-  }
 
   /// The server's name, or its bare id where there is no server any more.
   ///
@@ -72,7 +71,12 @@ class _KnownHostsPageState extends State<KnownHostsPage> {
   /// list, and the two rows of a server that offers Ed25519 and RSA look the
   /// same from behind it. Untrusting the wrong one is a connection that stops
   /// working, or one that stops being checked.
-  Future<void> _forget({KnownHostKey? key, String? serverId}) async {
+  Future<void> _forget(
+    BuildContext context,
+    WidgetRef ref, {
+    KnownHostKey? key,
+    String? serverId,
+  }) async {
     final what = key == null
         ? _label(serverId!)
         : '${_label(key.serverId)} · '
@@ -92,13 +96,14 @@ class _KnownHostsPageState extends State<KnownHostsPage> {
     } else {
       await forgetHostKeyFingerprints(serverId!);
     }
-    if (!mounted) return;
-    setState(_reload);
+    if (!context.mounted) return;
+    ref.read(_knownHostsProvider.notifier).reload();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final body = _grouped.isEmpty
+  Widget build(BuildContext context, WidgetRef ref) {
+    final grouped = ref.watch(_knownHostsProvider);
+    final body = grouped.isEmpty
         ? Center(child: Text(libL10n.empty, style: UIs.textGrey))
         : ListView(
             padding: context.padBottom(const EdgeInsets.all(7)),
@@ -109,18 +114,25 @@ class _KnownHostsPageState extends State<KnownHostsPage> {
                   child: Text(l10n.sshKnownHostKeysTip, style: UIs.textGrey),
                 ),
               ),
-              for (final entry in _grouped.entries)
-                CardX(child: _buildServer(entry.key, entry.value)),
+              for (final entry in grouped.entries)
+                CardX(
+                  child: _buildServer(context, ref, entry.key, entry.value),
+                ),
             ],
           );
-    if (widget.embedded) return body;
+    if (embedded) return body;
     return Scaffold(
       appBar: CustomAppBar(title: Text(l10n.sshKnownHostKeys)),
       body: body,
     );
   }
 
-  Widget _buildServer(String serverId, List<KnownHostKey> keys) {
+  Widget _buildServer(
+    BuildContext context,
+    WidgetRef ref,
+    String serverId,
+    List<KnownHostKey> keys,
+  ) {
     return ExpandTile(
       // From the cache, since this page holds ids and nothing else: a known
       // host is a server that connected at some point, so there is usually a
@@ -134,7 +146,7 @@ class _KnownHostsPageState extends State<KnownHostsPage> {
       trailing: IconButton(
         tooltip: libL10n.delete,
         icon: const Icon(Icons.delete_outline),
-        onPressed: () => _forget(serverId: serverId),
+        onPressed: () => _forget(context, ref, serverId: serverId),
       ),
       children: [
         for (final key in keys)
@@ -150,7 +162,7 @@ class _KnownHostsPageState extends State<KnownHostsPage> {
             trailing: IconButton(
               tooltip: libL10n.delete,
               icon: const Icon(Icons.close, size: 17),
-              onPressed: () => _forget(key: key),
+              onPressed: () => _forget(context, ref, key: key),
             ),
           ),
       ],

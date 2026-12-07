@@ -30,22 +30,89 @@ final class FirewallHost {
   final ValueChanged<FirewallKind> onSwitch;
 }
 
+const _unset = Object();
+
+final class _FirewallViewState {
+  const _FirewallViewState({
+    this.busy = false,
+    this.needsRoot = false,
+    this.failure,
+  });
+
+  final bool busy;
+  final bool needsRoot;
+  final String? failure;
+
+  _FirewallViewState copyWith({
+    bool? busy,
+    bool? needsRoot,
+    Object? failure = _unset,
+  }) => _FirewallViewState(
+    busy: busy ?? this.busy,
+    needsRoot: needsRoot ?? this.needsRoot,
+    failure: identical(failure, _unset) ? this.failure : failure as String?,
+  );
+}
+
+final class _FirewallViewNotifier extends Notifier<_FirewallViewState> {
+  _FirewallViewNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+
+  @override
+  _FirewallViewState build() => const _FirewallViewState();
+
+  void beginRead() => state = const _FirewallViewState(busy: true);
+  void setBusy(bool value) => state = state.copyWith(busy: value);
+  void setNeedsRoot(bool value) => state = state.copyWith(needsRoot: value);
+  void setFailure(String? value) => state = state.copyWith(failure: value);
+}
+
+final _firewallViewProvider = NotifierProvider.autoDispose
+    .family<_FirewallViewNotifier, _FirewallViewState, Object>(
+      _FirewallViewNotifier.new,
+    );
+
+final class _ConfirmKeepOpenNotifier extends Notifier<bool> {
+  _ConfirmKeepOpenNotifier(this._arg);
+
+  final ({Object key, bool initial}) _arg;
+
+  @override
+  bool build() => _arg.initial;
+
+  void set(bool value) => state = value;
+}
+
+final _confirmKeepOpenProvider = NotifierProvider.autoDispose
+    .family<_ConfirmKeepOpenNotifier, bool, ({Object key, bool initial})>(
+      _ConfirmKeepOpenNotifier.new,
+    );
+
 /// What both firewalls' pages share: running as root, asking before a
 /// change, and the pieces they are drawn with.
 mixin FirewallView<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   FirewallHost get host;
 
-  bool busy = false;
+  final _viewKey = Object();
+
+  _FirewallViewNotifier get _viewNotifier =>
+      ref.read(_firewallViewProvider(_viewKey).notifier);
+
+  void watchFirewallView() => ref.watch(_firewallViewProvider(_viewKey));
+
+  bool get busy => ref.read(_firewallViewProvider(_viewKey)).busy;
 
   /// The user declined to give the sudo password the read needs.
-  bool needsRoot = false;
-  String? failure;
+  bool get needsRoot => ref.read(_firewallViewProvider(_viewKey)).needsRoot;
+  set needsRoot(bool value) => _viewNotifier.setNeedsRoot(value);
+
+  String? get failure => ref.read(_firewallViewProvider(_viewKey)).failure;
+  set failure(String? value) => _viewNotifier.setFailure(value);
 
   /// Reads the firewall again.
   Future<void> refresh();
-
-  /// [setState], for the extensions a page is split into.
-  void rebuild(VoidCallback update) => setState(update);
 
   ServerNotifier get server => ref.read(serverProvider(host.spi.id).notifier);
 
@@ -70,39 +137,35 @@ mixin FirewallView<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// that failed; [needsRoot] or [failure] then says why.
   Future<S?> read<S>(String script, S Function(String stdout) parse) async {
     if (!mounted || busy) return null;
-    setState(() {
-      busy = true;
-      needsRoot = false;
-      failure = null;
-    });
+    _viewNotifier.beginRead();
     try {
       final exec = await server.ensureExec();
       if (!mounted) return null;
       final result = await privileged(exec, script);
       if (!mounted) return null;
       if (result == null) {
-        setState(() => needsRoot = true);
+        _viewNotifier.setNeedsRoot(true);
         return null;
       }
       if (!result.succeeded) {
         final detail = result.combined.trim();
-        setState(() => failure = detail.isEmpty ? libL10n.fail : detail);
+        _viewNotifier.setFailure(detail.isEmpty ? libL10n.fail : detail);
         return null;
       }
       return parse(result.stdout);
     } catch (e, s) {
       Loggers.app.warning('Read firewall on ${host.spi.id}', e, s);
-      if (mounted) setState(() => failure = '$e');
+      if (mounted) _viewNotifier.setFailure('$e');
       return null;
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) _viewNotifier.setBusy(false);
     }
   }
 
   /// Runs [commands] as root, then reads the firewall again.
   Future<bool> run(List<String> commands) async {
     if (busy) return false;
-    setState(() => busy = true);
+    _viewNotifier.setBusy(true);
     var ok = false;
     try {
       final exec = await server.ensureExec();
@@ -121,7 +184,7 @@ mixin FirewallView<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       Loggers.app.warning('Change firewall on ${host.spi.id}', e, s);
       if (mounted) Toast.error('$e');
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) _viewNotifier.setBusy(false);
     }
     // Read again after a failure too: a script stopped part way through has
     // still changed what it got to.
@@ -190,11 +253,15 @@ mixin FirewallView<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         if (e.worse) e,
     ];
     final rescue = plan.keepOpen.isEmpty ? null : plan.keepOpen;
-    var keep = plan.keepOpenDefault;
-    final sure = await context.showSheet<bool>(
-      title: libL10n.attention,
-      child: StatefulBuilder(
-        builder: (context, setDialogState) => SingleChildScrollView(
+    final keepKey = (key: Object(), initial: plan.keepOpenDefault);
+    final keepSub = ref.listenManual(
+      _confirmKeepOpenProvider(keepKey),
+      (_, _) {},
+    );
+    try {
+      final sure = await context.showSheet<bool>(
+        title: libL10n.attention,
+        child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -222,42 +289,46 @@ mixin FirewallView<T extends ConsumerStatefulWidget> on ConsumerState<T> {
               ],
               if (rescue != null) ...[
                 UIs.height7,
-                CheckboxListTile(
-                  value: keep,
-                  title: Text(l10n.firewallKeepAccess),
-                  subtitle: Text(
-                    rescue.join('\n'),
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 11,
+                Consumer(
+                  builder: (_, sheetRef, _) => CheckboxListTile(
+                    value: sheetRef.watch(_confirmKeepOpenProvider(keepKey)),
+                    title: Text(l10n.firewallKeepAccess),
+                    subtitle: Text(
+                      rescue.join('\n'),
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                      ),
                     ),
+                    contentPadding: EdgeInsets.zero,
+                    onChanged: (value) => sheetRef
+                        .read(_confirmKeepOpenProvider(keepKey).notifier)
+                        .set(value ?? false),
                   ),
-                  contentPadding: EdgeInsets.zero,
-                  onChanged: (value) {
-                    setDialogState(() => keep = value ?? false);
-                  },
                 ),
               ],
             ],
           ),
         ),
-      ),
-      actions: [
-        Btn.cancel(),
-        if (plan.countdown)
-          CountDownBtn(
-            onTap: () => context.popSheet(true),
-            text: libL10n.ok,
-            afterColor: Colors.red,
-          )
-        else if (plan.destructive)
-          Btnx.okRed
-        else
-          Btn.ok(onTap: () => context.popSheet(true)),
-      ],
-    );
-    if (sure != true || !mounted) return null;
-    return firewallPlanCommands(plan: plan, keepOpen: keep);
+        actions: [
+          Btn.cancel(),
+          if (plan.countdown)
+            CountDownBtn(
+              onTap: () => context.popSheet(true),
+              text: libL10n.ok,
+              afterColor: Colors.red,
+            )
+          else if (plan.destructive)
+            Btnx.okRed
+          else
+            Btn.ok(onTap: () => context.popSheet(true)),
+        ],
+      );
+      if (sure != true || !mounted) return null;
+      return firewallPlanCommands(plan: plan, keepOpen: keepSub.read());
+    } finally {
+      keepSub.close();
+    }
   }
 
   String _reachWarning(

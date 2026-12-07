@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/view/page/ssh/text_view.dart';
@@ -9,7 +10,7 @@ void main() {
       ..resize(40, 5)
       ..write('first\r\n');
     await tester.pumpWidget(
-      MaterialApp(home: TerminalTextPage(args: terminal)),
+      ProviderScope(child: MaterialApp(home: TerminalTextPage(args: terminal))),
     );
     expect(find.text('first'), findsOneWidget);
 

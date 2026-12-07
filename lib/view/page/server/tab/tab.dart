@@ -180,12 +180,111 @@ Widget _viewSwapLayout(Widget? current, List<Widget> previous) => Stack(
   ],
 );
 
+const _tabUnset = Object();
+
+final class _ServerTabUiState {
+  const _ServerTabUiState({
+    this.heroId,
+    this.detailShowing = false,
+    this.menuId,
+    this.selected = const <String>{},
+    this.revision = 0,
+  });
+
+  final String? heroId;
+  final bool detailShowing;
+  final String? menuId;
+  final Set<String> selected;
+  final int revision;
+
+  _ServerTabUiState copyWith({
+    Object? heroId = _tabUnset,
+    bool? detailShowing,
+    Object? menuId = _tabUnset,
+    Set<String>? selected,
+    int? revision,
+  }) => _ServerTabUiState(
+    heroId: identical(heroId, _tabUnset) ? this.heroId : heroId as String?,
+    detailShowing: detailShowing ?? this.detailShowing,
+    menuId: identical(menuId, _tabUnset) ? this.menuId : menuId as String?,
+    selected: selected ?? this.selected,
+    revision: revision ?? this.revision,
+  );
+}
+
+final _serverTabUiProvider = NotifierProvider.autoDispose
+    .family<_ServerTabUiNotifier, _ServerTabUiState, Object>(
+      _ServerTabUiNotifier.new,
+    );
+
+final class _ServerTabUiNotifier extends Notifier<_ServerTabUiState> {
+  _ServerTabUiNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _ServerTabUiState build() => const _ServerTabUiState();
+
+  void bump() => state = state.copyWith(revision: state.revision + 1);
+
+  void openHero(String cardKey, {required bool showDetail}) {
+    state = state.copyWith(
+      heroId: cardKey,
+      detailShowing: showDetail ? true : state.detailShowing,
+    );
+  }
+
+  void setDetailShowing(bool showing) {
+    if (state.detailShowing == showing) return;
+    state = state.copyWith(detailShowing: showing);
+  }
+
+  void resetHero() {
+    state = state.copyWith(heroId: null, detailShowing: false);
+  }
+
+  void onOpenStatus({required bool dismissed, required bool completed}) {
+    final nextHero = dismissed ? null : state.heroId;
+    if (nextHero == state.heroId && completed == state.detailShowing) return;
+    state = state.copyWith(heroId: nextHero, detailShowing: completed);
+  }
+
+  void setMenuId(String? key) => state = state.copyWith(menuId: key);
+
+  void clearMenuIdIf(String key) {
+    if (state.menuId == key) state = state.copyWith(menuId: null);
+  }
+
+  void toggleSelected(String cardKey) {
+    final next = {...state.selected};
+    if (!next.remove(cardKey)) next.add(cardKey);
+    state = state.copyWith(selected: next);
+  }
+
+  void removeSelected(String cardKey) {
+    if (!state.selected.contains(cardKey)) return;
+    final next = {...state.selected}..remove(cardKey);
+    state = state.copyWith(selected: next);
+  }
+
+  void clearSelected() {
+    if (state.selected.isEmpty) return;
+    state = state.copyWith(selected: const <String>{});
+  }
+}
+
 class _ServerPageState extends ConsumerState<ServerPage>
     with AutomaticKeepAliveClientMixin, TickerProviderStateMixin {
+  final _stateKey = Object();
+
+  _ServerTabUiState get _ui => ref.read(_serverTabUiProvider(_stateKey));
+  _ServerTabUiNotifier get _uiNotifier =>
+      ref.read(_serverTabUiProvider(_stateKey).notifier);
+
   late final _fullScreen = FullScreenController(
     isMounted: () => mounted,
     onChanged: () {
-      if (mounted) setState(() {});
+      if (mounted) _uiNotifier.bump();
     },
     onPublish: (on) {
       if (on) _elementFlight.end();
@@ -335,7 +434,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
   /// the card still has a movement to make after it — a card whose expansion
   /// hung off the selection snapped back to its column instead of shrinking.
   /// Cleared when the movement has finished, which is what [_openCtrl] says.
-  String? _heroId;
+  String? get _heroId => _ui.heroId;
 
   /// How tall each card was in the grid, for the grid that is mounted again on
   /// the way back.
@@ -354,7 +453,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
   /// growing and leaves before it starts shrinking, so that what moves is the
   /// card and nothing else — a bar rising through a card that is still
   /// resizing reads as two things happening rather than one.
-  bool _detailShowing = false;
+  bool get _detailShowing => _ui.detailShowing;
 
   /// Invalidates pending close callbacks if another item is opened first.
   int _closeSeq = 0;
@@ -366,7 +465,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
 
   /// ID of the server whose context menu is open.
   ///
-  String? _menuId;
+  String? get _menuId => _ui.menuId;
 
   /// Whether the function row floating over the open machine is wanted.
   ///
@@ -389,12 +488,12 @@ class _ServerPageState extends ConsumerState<ServerPage>
   List<StatusCardItem> _lastFiltered = const [];
 
   /// Card keys (`StatusCardItem.cardKey`) being acted on together.
-  final _selected = <String>{};
+  Set<String> get _selected => _ui.selected;
 
   late final _elementFlight = StatusElementFlight(
     progress: _open,
     onChanged: () {
-      if (mounted) setState(() {});
+      if (mounted) _uiNotifier.bump();
     },
   );
 
@@ -553,13 +652,10 @@ class _ServerPageState extends ConsumerState<ServerPage>
     }
     _openCtrl.duration = context.motion(_kOpenDuration);
     _funcBarVisible.value = true;
-    _heroId = item.cardKey;
+    _uiNotifier.openHero(item.cardKey, showDetail: _openCtrl.isCompleted);
     StatusSelection.selectItem(ref, item);
     _closeSeq++;
     _closingPending = false;
-    if (_openCtrl.isCompleted && !_detailShowing) {
-      setState(() => _detailShowing = true);
-    }
     _elementFlight.end();
     if (wasKey != null) {
       return;
@@ -584,7 +680,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
         ? null
         : _lastFiltered.firstWhereOrNull((i) => i.cardKey == closingKey);
     final wasDetailShowing = _detailShowing;
-    if (_detailShowing) setState(() => _detailShowing = false);
+    if (_detailShowing) _uiNotifier.setDetailShowing(false);
     _openCtrl.duration = context.motion(_kOpenDuration);
     final seq = ++_closeSeq;
 
@@ -625,10 +721,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
       _closeSeq++;
       _elementFlight.end();
       _openCtrl.value = 0;
-      setState(() {
-        _heroId = null;
-        _detailShowing = false;
-      });
+      _uiNotifier.resetHero();
       StatusSelection.selectItem(ref, null);
     });
   }
@@ -684,13 +777,12 @@ class _ServerPageState extends ConsumerState<ServerPage>
           status == AnimationStatus.dismissed) {
         _elementFlight.end();
       }
+      if (!mounted) return;
       // The card is back in its column, so it is a card again.
-      if (status == AnimationStatus.dismissed && _heroId != null) {
-        setState(() => _heroId = null);
-      }
-      final showing = status == AnimationStatus.completed;
-      if (showing == _detailShowing) return;
-      setState(() => _detailShowing = showing);
+      _uiNotifier.onOpenStatus(
+        dismissed: status == AnimationStatus.dismissed,
+        completed: status == AnimationStatus.completed,
+      );
     });
     Stores.setting.globeEnabled.listenable().addListener(_globeEnabledListener);
     Stores.setting.collapseUIDefault.listenable().addListener(_uiFoldListener);
@@ -750,6 +842,7 @@ class _ServerPageState extends ConsumerState<ServerPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    ref.watch(_serverTabUiProvider(_stateKey));
     ref.listen(tagRegistryProvider(TagScope.server), _onTagRegistryChanged);
     return OrientationBuilder(
       builder: (_, orientation) => ValueListenableBuilder(

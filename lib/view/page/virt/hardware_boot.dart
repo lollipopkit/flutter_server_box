@@ -8,17 +8,42 @@ import 'package:server_box/view/page/virt/common.dart';
 import 'package:server_box/view/page/virt/edit_pane.dart';
 import 'package:server_box/view/page/virt/hardware_base.dart';
 
+final class _BootDraftState {
+  const _BootDraftState({this.order, this.on = const {}});
+
+  final List<String>? order;
+  final Set<String> on;
+}
+
+final _bootDraftProvider = NotifierProvider.autoDispose
+    .family<_BootDraftNotifier, _BootDraftState, Object>(_BootDraftNotifier.new);
+
+final class _BootDraftNotifier extends Notifier<_BootDraftState> {
+  _BootDraftNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _BootDraftState build() => const _BootDraftState();
+
+  void setDraft(List<String> order, Set<String> on) =>
+      state = _BootDraftState(order: order, on: on);
+
+  void clear() => state = const _BootDraftState();
+}
+
 /// Boot order and firmware group for [VirtHardwareView].
 mixin VirtHardwareBootMixin<W extends ConsumerStatefulWidget>
     on ConsumerState<W>, VirtPaneRows<W>, VirtEditPane<W>, VirtHardwareBaseMixin<W> {
-  /// The boot order being edited: every bootable device, and which of them
-  /// are booted from.
-  List<String>? _boot;
-  Set<String> _bootOn = const {};
+  final _bootKey = Object();
+
+  _BootDraftNotifier get _bootNotifier =>
+      ref.read(_bootDraftProvider(_bootKey).notifier);
 
   /// The boot order, arrows and a numbered place as the design draws it.
   /// Starting with the host is the Settings view's.
   VirtPaneGroup bootGroup(VirtHardware hw, bool busy) {
+    watchHwBase();
     final saved = hw.boot;
     final waits = hwWaits(hw, const ['boot', 'firmware', 'bios', 'efidisk0']);
     final rows = <Widget>[];
@@ -70,24 +95,22 @@ mixin VirtHardwareBootMixin<W extends ConsumerStatefulWidget>
       ]);
     }
     if (saved != null) {
-      final order = _boot ?? _bootDevices(hw);
-      final on = _boot == null ? {...saved} : _bootOn;
+      final draft = ref.watch(_bootDraftProvider(_bootKey));
+      final order = draft.order ?? _bootDevices(hw);
+      final on = draft.order == null ? {...saved} : draft.on;
       final picked = [
         for (final k in order)
           if (on.contains(k)) k,
       ];
-      final changed = _boot != null && picked.join(',') != saved.join(',');
+      final changed = draft.order != null && picked.join(',') != saved.join(',');
       void move(int i, int dir) {
         final list = [...order];
         final j = i + dir;
         final moved = list[i];
         list[i] = list[j];
         list[j] = moved;
-        setState(() {
-          hwDrafted.putIfAbsent('boot', () => hw);
-          _boot = list;
-          _bootOn = on;
-        });
+        hwDrafted.putIfAbsent('boot', () => hw);
+        _bootNotifier.setDraft(list, on);
       }
 
       rows.addAll([
@@ -98,11 +121,13 @@ mixin VirtHardwareBootMixin<W extends ConsumerStatefulWidget>
             ord: on.contains(k) ? '${picked.indexOf(k) + 1}' : '–',
             first: picked.isNotEmpty && picked.first == k,
             device: _bootDevice(hw, k),
-            onToggle: () => setState(() {
+            onToggle: () {
               hwDrafted.putIfAbsent('boot', () => hw);
-              _boot = order;
-              _bootOn = on.contains(k) ? ({...on}..remove(k)) : {...on, k};
-            }),
+              _bootNotifier.setDraft(
+                order,
+                on.contains(k) ? ({...on}..remove(k)) : {...on, k},
+              );
+            },
             onUp: i == 0 ? null : () => move(i, -1),
             onDown: i == order.length - 1 ? null : () => move(i, 1),
           ),
@@ -117,10 +142,10 @@ mixin VirtHardwareBootMixin<W extends ConsumerStatefulWidget>
             VirtPaneAction(
               libL10n.cancel,
               icon: Icons.close,
-              onTap: () => setState(() {
-                _boot = null;
+              onTap: () {
                 hwDrafted.remove('boot');
-              }),
+                _bootNotifier.clear();
+              },
             ),
             VirtPaneAction(
               libL10n.save,
@@ -133,7 +158,7 @@ mixin VirtHardwareBootMixin<W extends ConsumerStatefulWidget>
                       hw,
                       (h) => (h.boot?.join(','), _bootDevices(h).join(',')),
                       VirtHwSetBoot(picked),
-                      () => _boot = null,
+                      _bootNotifier.clear,
                     ),
             ),
           ]),

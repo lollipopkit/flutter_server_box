@@ -1,8 +1,7 @@
-// ignore_for_file: invalid_use_of_protected_member
-
 import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
@@ -40,7 +39,7 @@ final class MonitorPushEditArgs {
 /// box marked "set", and left empty it goes back as `null`, which the agent
 /// reads as "keep". Typing into it replaces the stored value; there is no way
 /// from here to read one.
-final class MonitorPushEditPage extends StatefulWidget {
+final class MonitorPushEditPage extends ConsumerStatefulWidget {
   final MonitorPushEditArgs args;
 
   const MonitorPushEditPage({super.key, required this.args});
@@ -51,7 +50,8 @@ final class MonitorPushEditPage extends StatefulWidget {
   );
 
   @override
-  State<MonitorPushEditPage> createState() => _MonitorPushEditPageState();
+  ConsumerState<MonitorPushEditPage> createState() =>
+      _MonitorPushEditPageState();
 }
 
 /// One type's template.
@@ -183,7 +183,8 @@ _FieldKind? _kindOf(Object? value) => switch (value) {
 /// would not compare against anything.
 final class _Field {
   final String key;
-  final TextEditingController ctrl;
+  final TextEditingController? ctrl;
+  final bool boolValue;
   final _FieldKind kind;
 
   /// Arrived as `null`: set on the agent and not disclosed.
@@ -200,7 +201,25 @@ final class _Field {
     required this.kind,
     required this.withheld,
     this.optional = false,
-  }) : ctrl = TextEditingController(text: value);
+  }) : ctrl = kind == _FieldKind.boolean
+           ? null
+           : TextEditingController(text: value),
+       boolValue = kind == _FieldKind.boolean && value.toLowerCase() == 'true';
+
+  const _Field._bool({
+    required this.key,
+    required this.boolValue,
+    required this.withheld,
+    required this.optional,
+  }) : ctrl = null,
+       kind = _FieldKind.boolean;
+
+  _Field copyWithBool(bool value) => _Field._bool(
+    key: key,
+    boolValue: value,
+    withheld: withheld,
+    optional: optional,
+  );
 }
 
 enum _FieldKind { string, number, boolean }
@@ -227,331 +246,178 @@ final class _Header {
       value = TextEditingController(text: value);
 }
 
-final class _MonitorPushEditPageState extends State<MonitorPushEditPage> {
-  late final _nameCtrl = TextEditingController(text: widget.args.entry.name);
-  late String _type = widget.args.entry.pushType;
-  late int? _fromIndex = widget.args.entry.fromIndex;
+const _unset = Object();
 
-  var _fields = <_Field>[];
-  var _jsons = <_JsonField>[];
+final class _PushEditKey {
+  final MonitorPushEntry entry;
+  _PushEditKey(this.entry);
+}
+
+final class _PushEditState {
+  final String type;
+  final int? fromIndex;
+  final List<_Field> fields;
+  final List<_JsonField> jsons;
+  final List<_Header>? headers;
+  final bool testing;
+  final String? testResult;
+  final bool testOk;
+
+  const _PushEditState({
+    required this.type,
+    required this.fromIndex,
+    required this.fields,
+    required this.jsons,
+    required this.headers,
+    this.testing = false,
+    this.testResult,
+    this.testOk = false,
+  });
+
+  _PushEditState copyWith({
+    String? type,
+    Object? fromIndex = _unset,
+    List<_Field>? fields,
+    List<_JsonField>? jsons,
+    Object? headers = _unset,
+    bool? testing,
+    Object? testResult = _unset,
+    bool? testOk,
+  }) => _PushEditState(
+    type: type ?? this.type,
+    fromIndex: identical(fromIndex, _unset)
+        ? this.fromIndex
+        : fromIndex as int?,
+    fields: fields ?? this.fields,
+    jsons: jsons ?? this.jsons,
+    headers: identical(headers, _unset)
+        ? this.headers
+        : headers as List<_Header>?,
+    testing: testing ?? this.testing,
+    testResult: identical(testResult, _unset)
+        ? this.testResult
+        : testResult as String?,
+    testOk: testOk ?? this.testOk,
+  );
+}
+
+final _pushEditProvider = NotifierProvider.autoDispose
+    .family<_PushEditNotifier, _PushEditState, _PushEditKey>(
+      _PushEditNotifier.new,
+    );
+
+final class _PushEditNotifier extends Notifier<_PushEditState> {
+  _PushEditNotifier(this._key);
+  final _PushEditKey _key;
+
+  List<_Field> _fields = const [];
+  List<_JsonField> _jsons = const [];
   List<_Header>? _headers;
 
-  bool _testing = false;
-  String? _testResult;
-  bool _testOk = false;
-
   @override
-  void initState() {
-    super.initState();
-    _loadConfig(widget.args.entry.config, _templates[_type]);
-  }
-
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _disposeFields();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final entry = widget.args.entry;
-    return Scaffold(
-      appBar: CustomAppBar(
-        title: TwoLineText(
-          up: l10n.pushChannels,
-          down: entry.name.isEmpty ? libL10n.add : entry.name,
-        ),
-        actions: [
-          IconButton(
-            tooltip: libL10n.save,
-            icon: const Icon(Icons.save),
-            onPressed: _onSave,
-          ),
-        ],
-      ),
-      body: _buildBody(),
-    );
-  }
-}
-
-// --- Widget build ---
-
-extension on _MonitorPushEditPageState {
-  Widget _buildBody() {
-    if (!widget.args.entry.editable) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 27),
-          child: Text(
-            l10n.pushUnknownType,
-            style: UIs.textGrey,
-            textAlign: TextAlign.center,
-          ),
-        ),
-      );
-    }
-
-    // Grouped, then laid out in the server editor's grid. One field per grid
-    // entry would scatter a channel's settings across the columns: the grid
-    // fills them in turn, so `url` and `method` would end up side by side in
-    // different columns rather than one under the other.
-    //
-    // A group is added only when it has something in it — an entry that
-    // renders to nothing still takes the grid's spacing on both sides, which
-    // is a gap belonging to no card.
-    final headers = _headers;
-    return PageColumns(
-      children: [
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Input(
-              controller: _nameCtrl,
-              label: libL10n.name,
-              icon: BoxIcons.bx_rename,
-              suggestion: false,
-            ),
-            _buildType(),
-          ],
-        ),
-        if (_fields.isNotEmpty)
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: _fields.map(_buildField).toList(),
-          ),
-        if (headers != null)
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: _buildHeaders(headers),
-          ),
-        if (_jsons.isNotEmpty)
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: _jsons.map(_buildJson).toList(),
-          ),
-        _buildTest(),
-      ],
+  _PushEditState build() {
+    final entry = _key.entry;
+    final parsed = _parseConfig(entry.config, _templates[entry.pushType]);
+    _fields = parsed.fields;
+    _jsons = parsed.jsons;
+    _headers = parsed.headers;
+    ref.onDispose(() {
+      _disposeParts(_fields, _jsons, _headers);
+      _fields = const [];
+      _jsons = const [];
+      _headers = null;
+    });
+    return _PushEditState(
+      type: entry.pushType,
+      fromIndex: entry.fromIndex,
+      fields: parsed.fields,
+      jsons: parsed.jsons,
+      headers: parsed.headers,
     );
   }
 
-  Widget _buildType() {
-    // A spelling the agent still accepts but no longer offers (the Go agent's
-    // `server_chan`) would otherwise vanish from the list and take the
-    // channel's type with it.
-    // The agent's list when it gave one: offering a type it has no sender for
-    // would only end in a refused save.
-    final offered = widget.args.pushTypes.isEmpty
-        ? _templates.keys
-        : widget.args.pushTypes;
-    final types = {...offered, _type}.toList();
-    return ListTile(
-      leading: const Icon(MingCute.send_plane_line),
-      title: Text(l10n.pushType),
-      trailing: DropdownButton<String>(
-        value: _type,
-        underline: const SizedBox.shrink(),
-        items: [
-          for (final type in types)
-            DropdownMenuItem(value: type, child: Text(type)),
-        ],
-        onChanged: (type) {
-          if (type == null || type == _type) return;
-          _onTypeChanged(type);
-        },
-      ),
-    ).cardx;
-  }
-
-  Widget _buildField(_Field field) {
-    if (field.kind == _FieldKind.boolean) return _buildBool(field);
-    return Input(
-      controller: field.ctrl,
-      label: field.key,
-      hint: field.withheld ? l10n.pushSecretKeep : null,
-      type: field.kind == _FieldKind.number
-          ? TextInputType.number
-          : TextInputType.text,
-      suggestion: false,
-      suffix: field.withheld
-          ? Tooltip(
-              message: l10n.pushSecretSet,
-              child: const Icon(Icons.lock_outline, size: 17),
-            )
-          : null,
-    );
-  }
-
-  /// A switch rather than a text box, so the only two values a TOML boolean
-  /// has are the only two that can be typed. Free text here read anything but
-  /// `true` as `false` — "yes" saved as off, without a word.
-  Widget _buildBool(_Field field) {
-    final on = field.ctrl.text.toLowerCase() == 'true';
-    return ListTile(
-      leading: const Icon(Icons.toggle_on_outlined),
-      title: Text(field.key, style: const TextStyle(fontFamily: 'monospace')),
-      trailing: SwitchX(
-        value: on,
-        onChanged: (value) =>
-            setState(() => field.ctrl.text = value ? 'true' : 'false'),
-      ),
-    ).cardx;
-  }
-
-  List<Widget> _buildHeaders(List<_Header> headers) {
-    return [
-      CenterGreyTitle(l10n.pushHeaders),
-      for (final (idx, header) in headers.indexed)
-        CardX(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(13, 7, 7, 7),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: header.name,
-                    decoration: bareInputDecoration(
-                      isDense: true,
-                      hintText: 'Authorization',
-                    ),
-                  ),
-                ),
-                UIs.width13,
-                Expanded(
-                  child: TextField(
-                    controller: header.value,
-                    decoration: bareInputDecoration(
-                      isDense: true,
-                      hintText: header.withheld ? l10n.pushSecretKeep : null,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: libL10n.delete,
-                  icon: const Icon(Icons.delete, size: 19),
-                  onPressed: () => setState(() => headers.removeAt(idx)),
-                ),
-              ],
-            ),
-          ),
-        ),
-      Btn.icon(
-        icon: const Icon(Icons.add, size: 20),
-        text: libL10n.add,
-        onTap: _onAddHeader,
-      ),
-    ];
-  }
-
-  Widget _buildJson(_JsonField json) {
-    return Input(
-      controller: json.ctrl,
-      label: json.key,
-      maxLines: 5,
-      minLines: 2,
-      suggestion: false,
-    );
-  }
-
-  Widget _buildTest() {
-    final result = _testResult;
-    return Column(
-      children: [
-        ListTile(
-          leading: const Icon(Icons.send_outlined),
-          title: TipText(libL10n.test, l10n.pushTestTip),
-          trailing: _testing
-              ? const SizedBox.square(
-                  dimension: 17,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.keyboard_arrow_right),
-          onTap: _testing ? null : _onTest,
-        ).cardx,
-        if (result != null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 7),
-            child: Text(
-              result,
-              style: UIs.textGrey.copyWith(
-                color: _testOk ? null : Theme.of(context).colorScheme.error,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-// --- Actions ---
-
-extension on _MonitorPushEditPageState {
-  void _onTypeChanged(String type) {
+  void setType(String type) {
     // The agent refuses to carry a credential across a type change — a Bark
     // key is not an iOS token — so the form starts over rather than going on
     // showing "set" for something that will not be saved.
-    setState(() {
-      _type = type;
-      _fromIndex = null;
-      final template = _templates[type];
-      _loadConfig(template?.values ?? const {}, template);
-    });
+    _disposeParts(_fields, _jsons, _headers);
+    final template = _templates[type];
+    final parsed = _parseConfig(template?.values ?? const {}, template);
+    _fields = parsed.fields;
+    _jsons = parsed.jsons;
+    _headers = parsed.headers;
+    state = state.copyWith(
+      type: type,
+      fromIndex: null,
+      fields: parsed.fields,
+      jsons: parsed.jsons,
+      headers: parsed.headers,
+    );
   }
 
-  void _onAddHeader() {
-    setState(() {
-      (_headers ??= []).add(_Header(name: '', value: ''));
-    });
+  void setBoolField(String key, bool value) {
+    final next = [
+      for (final f in state.fields)
+        if (f.key == key && f.kind == _FieldKind.boolean)
+          f.copyWithBool(value)
+        else
+          f,
+    ];
+    _fields = next;
+    state = state.copyWith(fields: next);
   }
 
-  Future<void> _onTest() async {
-    final entry = _collect();
-    if (entry == null) return;
-    setState(() {
-      _testing = true;
-      _testResult = null;
-    });
+  void addHeader() {
+    final next = [...?state.headers, _Header(name: '', value: '')];
+    _headers = next;
+    state = state.copyWith(headers: next);
+  }
+
+  void removeHeader(int idx) {
+    final current = state.headers;
+    if (current == null || idx < 0 || idx >= current.length) return;
+    final removed = current[idx];
+    removed.name.dispose();
+    removed.value.dispose();
+    final next = [...current]..removeAt(idx);
+    _headers = next;
+    state = state.copyWith(headers: next);
+  }
+
+  Future<void> test(MonitorHttpClient client, MonitorPushEntry entry) async {
+    state = state.copyWith(testing: true, testResult: null);
     try {
-      final result = await widget.args.client.testPush(
-        entry,
-        l10n.pushTestMessage,
-      );
-      if (!mounted) return;
-      setState(() {
-        _testOk = result.ok;
-        _testResult = result.ok
+      final result = await client.testPush(entry, l10n.pushTestMessage);
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        testing: false,
+        testOk: result.ok,
+        testResult: result.ok
             ? l10n.pushTestSent
-            : (result.error ?? l10n.pushTestFailed);
-      });
+            : (result.error ?? l10n.pushTestFailed),
+      );
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _testOk = false;
-        _testResult = '$e';
-      });
-    } finally {
-      if (mounted) setState(() => _testing = false);
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        testing: false,
+        testOk: false,
+        testResult: '$e',
+      );
     }
   }
 
-  void _onSave() {
-    final entry = _collect();
-    if (entry == null) return;
-    context.pop(entry);
-  }
-}
-
-// --- Utils ---
-
-extension on _MonitorPushEditPageState {
-  void _disposeFields() {
-    for (final field in _fields) {
-      field.ctrl.dispose();
+  static void _disposeParts(
+    List<_Field> fields,
+    List<_JsonField> jsons,
+    List<_Header>? headers,
+  ) {
+    for (final field in fields) {
+      field.ctrl?.dispose();
     }
-    for (final json in _jsons) {
+    for (final json in jsons) {
       json.ctrl.dispose();
     }
-    for (final header in _headers ?? const <_Header>[]) {
+    for (final header in headers ?? const <_Header>[]) {
       header.name.dispose();
       header.value.dispose();
     }
@@ -560,8 +426,8 @@ extension on _MonitorPushEditPageState {
   /// Splits a channel's config into the three things this page can render.
   /// Anything that is neither a scalar nor `headers` becomes a JSON box rather
   /// than being dropped — losing a key on load would lose it on the save too.
-  void _loadConfig(Map<String, dynamic> config, _Template? template) {
-    _disposeFields();
+  static ({List<_Field> fields, List<_JsonField> jsons, List<_Header>? headers})
+  _parseConfig(Map<String, dynamic> config, _Template? template) {
     final fields = <_Field>[];
     final jsons = <_JsonField>[];
     List<_Header>? headers;
@@ -619,9 +485,11 @@ extension on _MonitorPushEditPageState {
     }
 
     final offered = <(String, _FieldKind?)>[
-      for (final MapEntry(:key, :value) in template?.values.entries ?? const <MapEntry<String, dynamic>>[])
+      for (final MapEntry(:key, :value)
+          in template?.values.entries ?? const <MapEntry<String, dynamic>>[])
         (key, _kindOf(value)),
-      for (final MapEntry(:key, :value) in template?.more.entries ?? const <MapEntry<String, _FieldKind>>[])
+      for (final MapEntry(:key, :value)
+          in template?.more.entries ?? const <MapEntry<String, _FieldKind>>[])
         (key, value),
     ];
     for (final (key, kind) in offered) {
@@ -637,18 +505,285 @@ extension on _MonitorPushEditPageState {
       );
     }
 
-    _fields = fields;
-    _jsons = jsons;
-    _headers = headers;
+    return (fields: fields, jsons: jsons, headers: headers);
+  }
+}
+
+final class _MonitorPushEditPageState
+    extends ConsumerState<MonitorPushEditPage> {
+  late final _nameCtrl = TextEditingController(text: widget.args.entry.name);
+  late final _stateKey = _PushEditKey(widget.args.entry);
+
+  _PushEditNotifier get _notifier =>
+      ref.read(_pushEditProvider(_stateKey).notifier);
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
   }
 
+  @override
+  Widget build(BuildContext context) {
+    final entry = widget.args.entry;
+    final s = ref.watch(_pushEditProvider(_stateKey));
+    return Scaffold(
+      appBar: CustomAppBar(
+        title: TwoLineText(
+          up: l10n.pushChannels,
+          down: entry.name.isEmpty ? libL10n.add : entry.name,
+        ),
+        actions: [
+          IconButton(
+            tooltip: libL10n.save,
+            icon: const Icon(Icons.save),
+            onPressed: _onSave,
+          ),
+        ],
+      ),
+      body: _buildBody(s),
+    );
+  }
+}
+
+// --- Widget build ---
+
+extension on _MonitorPushEditPageState {
+  Widget _buildBody(_PushEditState s) {
+    if (!widget.args.entry.editable) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 27),
+          child: Text(
+            l10n.pushUnknownType,
+            style: UIs.textGrey,
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+
+    // Grouped, then laid out in the server editor's grid. One field per grid
+    // entry would scatter a channel's settings across the columns: the grid
+    // fills them in turn, so `url` and `method` would end up side by side in
+    // different columns rather than one under the other.
+    //
+    // A group is added only when it has something in it — an entry that
+    // renders to nothing still takes the grid's spacing on both sides, which
+    // is a gap belonging to no card.
+    final headers = s.headers;
+    return PageColumns(
+      children: [
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Input(
+              controller: _nameCtrl,
+              label: libL10n.name,
+              icon: BoxIcons.bx_rename,
+              suggestion: false,
+            ),
+            _buildType(s),
+          ],
+        ),
+        if (s.fields.isNotEmpty)
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: s.fields.map(_buildField).toList(),
+          ),
+        if (headers != null)
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: _buildHeaders(headers),
+          ),
+        if (s.jsons.isNotEmpty)
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: s.jsons.map(_buildJson).toList(),
+          ),
+        _buildTest(s),
+      ],
+    );
+  }
+
+  Widget _buildType(_PushEditState s) {
+    // A spelling the agent still accepts but no longer offers (the Go agent's
+    // `server_chan`) would otherwise vanish from the list and take the
+    // channel's type with it.
+    // The agent's list when it gave one: offering a type it has no sender for
+    // would only end in a refused save.
+    final offered = widget.args.pushTypes.isEmpty
+        ? _templates.keys
+        : widget.args.pushTypes;
+    final types = {...offered, s.type}.toList();
+    return ListTile(
+      leading: const Icon(MingCute.send_plane_line),
+      title: Text(l10n.pushType),
+      trailing: DropdownButton<String>(
+        value: s.type,
+        underline: const SizedBox.shrink(),
+        items: [
+          for (final type in types)
+            DropdownMenuItem(value: type, child: Text(type)),
+        ],
+        onChanged: (type) {
+          if (type == null || type == s.type) return;
+          _notifier.setType(type);
+        },
+      ),
+    ).cardx;
+  }
+
+  Widget _buildField(_Field field) {
+    if (field.kind == _FieldKind.boolean) return _buildBool(field);
+    return Input(
+      controller: field.ctrl,
+      label: field.key,
+      hint: field.withheld ? l10n.pushSecretKeep : null,
+      type: field.kind == _FieldKind.number
+          ? TextInputType.number
+          : TextInputType.text,
+      suggestion: false,
+      suffix: field.withheld
+          ? Tooltip(
+              message: l10n.pushSecretSet,
+              child: const Icon(Icons.lock_outline, size: 17),
+            )
+          : null,
+    );
+  }
+
+  /// A switch rather than a text box, so the only two values a TOML boolean
+  /// has are the only two that can be typed. Free text here read anything but
+  /// `true` as `false` — "yes" saved as off, without a word.
+  Widget _buildBool(_Field field) {
+    return ListTile(
+      leading: const Icon(Icons.toggle_on_outlined),
+      title: Text(field.key, style: const TextStyle(fontFamily: 'monospace')),
+      trailing: SwitchX(
+        value: field.boolValue,
+        onChanged: (value) => _notifier.setBoolField(field.key, value),
+      ),
+    ).cardx;
+  }
+
+  List<Widget> _buildHeaders(List<_Header> headers) {
+    return [
+      CenterGreyTitle(l10n.pushHeaders),
+      for (final (idx, header) in headers.indexed)
+        CardX(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(13, 7, 7, 7),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: header.name,
+                    decoration: bareInputDecoration(
+                      isDense: true,
+                      hintText: 'Authorization',
+                    ),
+                  ),
+                ),
+                UIs.width13,
+                Expanded(
+                  child: TextField(
+                    controller: header.value,
+                    decoration: bareInputDecoration(
+                      isDense: true,
+                      hintText: header.withheld ? l10n.pushSecretKeep : null,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: libL10n.delete,
+                  icon: const Icon(Icons.delete, size: 19),
+                  onPressed: () => _notifier.removeHeader(idx),
+                ),
+              ],
+            ),
+          ),
+        ),
+      Btn.icon(
+        icon: const Icon(Icons.add, size: 20),
+        text: libL10n.add,
+        onTap: _notifier.addHeader,
+      ),
+    ];
+  }
+
+  Widget _buildJson(_JsonField json) {
+    return Input(
+      controller: json.ctrl,
+      label: json.key,
+      maxLines: 5,
+      minLines: 2,
+      suggestion: false,
+    );
+  }
+
+  Widget _buildTest(_PushEditState s) {
+    final result = s.testResult;
+    return Column(
+      children: [
+        ListTile(
+          leading: const Icon(Icons.send_outlined),
+          title: TipText(libL10n.test, l10n.pushTestTip),
+          trailing: s.testing
+              ? const SizedBox.square(
+                  dimension: 17,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.keyboard_arrow_right),
+          onTap: s.testing ? null : _onTest,
+        ).cardx,
+        if (result != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 7),
+            child: Text(
+              result,
+              style: UIs.textGrey.copyWith(
+                color: s.testOk ? null : Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+// --- Actions ---
+
+extension on _MonitorPushEditPageState {
+  Future<void> _onTest() async {
+    final entry = _collect();
+    if (entry == null) return;
+    await _notifier.test(widget.args.client, entry);
+  }
+
+  void _onSave() {
+    final entry = _collect();
+    if (entry == null) return;
+    context.pop(entry);
+  }
+}
+
+// --- Utils ---
+
+extension on _MonitorPushEditPageState {
   /// This page's state as the agent wants it, or null after reporting why it
   /// could not be — which can only be a JSON box that does not parse.
   MonitorPushEntry? _collect() {
+    final s = ref.read(_pushEditProvider(_stateKey));
     final config = <String, dynamic>{};
 
-    for (final field in _fields) {
-      final text = field.ctrl.text;
+    for (final field in s.fields) {
+      if (field.kind == _FieldKind.boolean) {
+        if (field.optional && !field.boolValue) continue;
+        config[field.key] = field.boolValue;
+        continue;
+      }
+      final text = field.ctrl!.text;
       if (field.withheld) {
         // Blank means keep: the value was never shown, so there is nothing
         // else an empty box could honestly be taken to mean.
@@ -659,17 +794,14 @@ extension on _MonitorPushEditPageState {
       // default behind them, so absent and blank mean the same thing to the
       // agent — and absent is the one that lets the default apply.
       if (text.isEmpty) continue;
-      if (field.optional && field.kind == _FieldKind.boolean && text == 'false') {
-        continue;
-      }
       config[field.key] = switch (field.kind) {
         _FieldKind.number => num.tryParse(text) ?? text,
-        _FieldKind.boolean => text.toLowerCase() == 'true',
+        _FieldKind.boolean => field.boolValue,
         _FieldKind.string => text,
       };
     }
 
-    if (_headers case final headers?) {
+    if (s.headers case final headers?) {
       final collected = <String, dynamic>{};
       for (final header in headers) {
         final name = header.name.text.trim();
@@ -684,7 +816,7 @@ extension on _MonitorPushEditPageState {
       if (collected.isNotEmpty) config['headers'] = collected;
     }
 
-    for (final json in _jsons) {
+    for (final json in s.jsons) {
       try {
         config[json.key] = jsonDecode(json.ctrl.text);
       } catch (_) {
@@ -695,9 +827,9 @@ extension on _MonitorPushEditPageState {
 
     return MonitorPushEntry(
       name: _nameCtrl.text.trim(),
-      pushType: _type,
+      pushType: s.type,
       config: config,
-      fromIndex: _fromIndex,
+      fromIndex: s.fromIndex,
       editable: widget.args.entry.editable,
     );
   }

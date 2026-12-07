@@ -19,6 +19,45 @@ import 'package:server_box/view/widget/pane_settings.dart';
 import 'package:server_box/view/widget/server_picker.dart';
 import 'package:server_box/view/widget/swap_switcher.dart';
 
+const _unset = Object();
+
+final class _MonitorTabState {
+  final MonitorSection section;
+  final String? serverId;
+
+  const _MonitorTabState({
+    this.section = MonitorSection.overview,
+    this.serverId,
+  });
+
+  _MonitorTabState copyWith({
+    MonitorSection? section,
+    Object? serverId = _unset,
+  }) => _MonitorTabState(
+    section: section ?? this.section,
+    serverId: identical(serverId, _unset) ? this.serverId : serverId as String?,
+  );
+}
+
+final _monitorTabProvider =
+    NotifierProvider.autoDispose<_MonitorTabNotifier, _MonitorTabState>(
+      _MonitorTabNotifier.new,
+    );
+
+final class _MonitorTabNotifier extends Notifier<_MonitorTabState> {
+  @override
+  _MonitorTabState build() => const _MonitorTabState();
+
+  void selectSection(MonitorSection section) =>
+      state = state.copyWith(section: section);
+
+  void selectServer(String? serverId) =>
+      state = state.copyWith(serverId: serverId);
+
+  void open(MonitorSection section, String serverId) =>
+      state = _MonitorTabState(section: section, serverId: serverId);
+}
+
 /// Every server reached through a `monitor` agent, from the agents' side: how
 /// each agent is and what it says is wrong now, the web apps they deployed,
 /// their notifications, and, one server at a time, the audit log and what is
@@ -27,19 +66,8 @@ import 'package:server_box/view/widget/swap_switcher.dart';
 /// Two columns: the sections and the servers, and the section under a head
 /// saying which servers it is for. One column is the section, with the
 /// section and the server behind the bar's switcher and its server button.
-class MonitorTabPage extends ConsumerStatefulWidget {
+class MonitorTabPage extends ConsumerWidget {
   const MonitorTabPage({super.key});
-
-  @override
-  ConsumerState<MonitorTabPage> createState() => _MonitorTabPageState();
-}
-
-class _MonitorTabPageState extends ConsumerState<MonitorTabPage> {
-  var _section = MonitorSection.overview;
-
-  /// The server chosen; null for every one. A scoped section with none
-  /// chosen shows the first that offers it, and says so.
-  String? _serverId;
 
   static bool _isAgent(Spi spi) => spi.monitorOn != null;
 
@@ -47,14 +75,27 @@ class _MonitorTabPageState extends ConsumerState<MonitorTabPage> {
   // agents it polled.
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     // Watched here, on this page's element: the pane builders run on theirs.
     final all = ref.watch(serversProvider);
     final servers = <Spi>[
       for (final id in all.serverOrder)
         if (all.servers[id] case final spi? when _isAgent(spi)) spi,
     ];
-    if (_serverId != null && !servers.any((s) => s.id == _serverId)) _serverId = null;
+    ref.listen(serversProvider, (_, next) {
+      final cur = ref.read(_monitorTabProvider).serverId;
+      if (cur == null) return;
+      final spi = next.servers[cur];
+      if (spi == null || !_isAgent(spi)) {
+        ref.read(_monitorTabProvider.notifier).selectServer(null);
+      }
+    });
+    final tabState = ref.watch(_monitorTabProvider);
+    final section = tabState.section;
+    final serverId =
+        tabState.serverId != null && servers.any((s) => s.id == tabState.serverId)
+        ? tabState.serverId
+        : null;
     final offered = {
       for (final spi in servers)
         // Joined, so it compares by value: see `MonitorOverviewNotifier.build`.
@@ -63,7 +104,7 @@ class _MonitorTabPageState extends ConsumerState<MonitorTabPage> {
             .split(',')
             .toSet(),
     };
-    final scope = _scope(servers, offered);
+    final scope = _scope(section, serverId, servers, offered);
 
     return PaneSettings.listenAll((paneWidth, paneCollapsed) {
       return AdaptivePanes.detail(
@@ -78,22 +119,29 @@ class _MonitorTabPageState extends ConsumerState<MonitorTabPage> {
         detailId: null,
         onCloseDetail: () {},
         detailBuilder: (_) => _buildSection(
+          ref,
+          section,
+          serverId,
           servers,
           scope,
           (actions, {search, searchHint}) => MonitorPaneHeader(
-            title: _section.label,
-            subtitle: _subtitle(servers, scope),
+            title: section.label,
+            subtitle: _subtitle(section, serverId, servers, scope),
             actions: actions,
             search: search,
             searchHint: searchHint,
           ),
         ),
         listBuilder: (_, split) => split
-            ? _buildRail(servers, scope)
+            ? _buildRail(context, ref, section, serverId, servers, scope)
             : _buildSection(
+                ref,
+                section,
+                serverId,
                 servers,
                 scope,
-                (actions, {search, searchHint}) => _narrowBar(servers, scope, actions, search, searchHint),
+                (actions, {search, searchHint}) =>
+                    _narrowBar(context, ref, section, serverId, servers, scope, actions, search, searchHint),
               ),
       );
     });
@@ -101,53 +149,69 @@ class _MonitorTabPageState extends ConsumerState<MonitorTabPage> {
 
   /// The servers the section shows: every one, the one chosen, or for a
   /// scoped section the one it reads (null when none offers it).
-  List<Spi> _scope(List<Spi> servers, Map<String, Set<String>> offered) {
-    final chosen = _serverId == null ? servers : servers.where((s) => s.id == _serverId).toList();
-    if (!_section.scoped) return chosen;
-    final feature = _section.feature!;
+  List<Spi> _scope(
+    MonitorSection section,
+    String? serverId,
+    List<Spi> servers,
+    Map<String, Set<String>> offered,
+  ) {
+    final chosen = serverId == null ? servers : servers.where((s) => s.id == serverId).toList();
+    if (!section.scoped) return chosen;
+    final feature = section.feature!;
     final first = chosen.firstWhereOrNull((s) => offered[s.id]?.contains(feature) ?? false);
     return [?first];
   }
 
-  String _subtitle(List<Spi> servers, List<Spi> scope) {
-    if (_section.scoped || _serverId != null) return scope.firstOrNull?.name ?? '';
+  String _subtitle(MonitorSection section, String? serverId, List<Spi> servers, List<Spi> scope) {
+    if (section.scoped || serverId != null) return scope.firstOrNull?.name ?? '';
     return l10n.monitorAgentsCount(servers.length);
   }
 
   /// The section on screen, crossing to the next when another section or
   /// server is chosen.
-  Widget _buildSection(List<Spi> servers, List<Spi> scope, MonitorBar bar) => SwapSwitcher(
+  Widget _buildSection(
+    WidgetRef ref,
+    MonitorSection section,
+    String? serverId,
+    List<Spi> servers,
+    List<Spi> scope,
+    MonitorBar bar,
+  ) => SwapSwitcher(
     child: KeyedSubtree(
-      key: ValueKey((_section, _serverId, servers.isEmpty)),
-      child: _buildSectionBody(servers, scope, bar),
+      key: ValueKey((section, serverId, servers.isEmpty)),
+      child: _buildSectionBody(ref, section, servers, scope, bar),
     ),
   );
 
-  Widget _buildSectionBody(List<Spi> servers, List<Spi> scope, MonitorBar bar) {
+  Widget _buildSectionBody(
+    WidgetRef ref,
+    MonitorSection section,
+    List<Spi> servers,
+    List<Spi> scope,
+    MonitorBar bar,
+  ) {
     if (servers.isEmpty) {
       return Scaffold(
         appBar: bar(const []),
         body: EmptyPane(icon: Icons.monitor_heart_outlined, label: l10n.monitorNoAgents),
       );
     }
-    void open(MonitorSection section, String serverId) => setState(() {
-      _section = section;
-      _serverId = serverId;
-    });
-    if (_section.scoped) {
+    void open(MonitorSection target, String serverId) =>
+        ref.read(_monitorTabProvider.notifier).open(target, serverId);
+    if (section.scoped) {
       final spi = scope.firstOrNull;
       if (spi == null) {
         return Scaffold(
           appBar: bar(const []),
-          body: EmptyPane(icon: _section.icon, label: l10n.monitorNotOffered),
+          body: EmptyPane(icon: section.icon, label: l10n.monitorNotOffered),
         );
       }
-      return switch (_section) {
+      return switch (section) {
         MonitorSection.audit => MonitorAuditView(key: ValueKey('audit/${spi.id}'), spi: spi, bar: bar),
         _ => MonitorLiveView(key: ValueKey('live/${spi.id}'), spi: spi, bar: bar),
       };
     }
-    return switch (_section) {
+    return switch (section) {
       MonitorSection.overview => MonitorOverviewView(servers: scope, bar: bar, onOpen: open),
       MonitorSection.apps => MonitorAppsView(servers: scope, bar: bar),
       _ => MonitorNoticesView(servers: scope, bar: bar),
@@ -157,17 +221,25 @@ class _MonitorTabPageState extends ConsumerState<MonitorTabPage> {
   /// One column: the section on the left, opening the rest; which server
   /// beside the section's own actions.
   PreferredSizeWidget _narrowBar(
+    BuildContext context,
+    WidgetRef ref,
+    MonitorSection section,
+    String? serverId,
     List<Spi> servers,
     List<Spi> scope,
     List<BarAction> actions,
     InlineSearchController? search,
     String? searchHint,
   ) {
-    final server = _section.scoped || _serverId != null ? scope.firstOrNull?.name : null;
+    final server = section.scoped || serverId != null ? scope.firstOrNull?.name : null;
     return SwitcherBar(
       search: search,
       searchHint: searchHint,
-      switcher: SessionSwitcherLabel(name: _section.label, icon: _section.icon, onTap: _pickSection),
+      switcher: SessionSwitcherLabel(
+        name: section.label,
+        icon: section.icon,
+        onTap: () => _pickSection(context, ref, section),
+      ),
       actions: [
         if (search != null) BarAction(icon: Icons.search, label: libL10n.search, onTap: search.start),
         if (servers.length > 1)
@@ -175,22 +247,30 @@ class _MonitorTabPageState extends ConsumerState<MonitorTabPage> {
             icon: Icons.dns_outlined,
             label: server ?? libL10n.all,
             color: server == null ? null : Theme.of(context).colorScheme.primary,
-            onTap: () => _pickServer(scope),
+            onTap: () => _pickServer(context, ref, section, serverId, scope),
           ),
         ...actions,
       ],
     );
   }
 
-  Widget _buildRail(List<Spi> servers, List<Spi> scope) {
+  Widget _buildRail(
+    BuildContext context,
+    WidgetRef ref,
+    MonitorSection currentSection,
+    String? serverId,
+    List<Spi> servers,
+    List<Spi> scope,
+  ) {
     final scheme = Theme.of(context).colorScheme;
+    final notifier = ref.read(_monitorTabProvider.notifier);
     var alerts = 0;
     var unread = 0;
     final firing = <String, int>{};
     for (final spi in servers) {
       final state = ref.watch(monitorOverviewProvider(spi.id));
       firing[spi.id] = state.alerts?.alerts.length ?? 0;
-      if (_serverId != null && spi.id != _serverId) continue;
+      if (serverId != null && spi.id != serverId) continue;
       alerts += firing[spi.id]!;
       unread += state.notices?.unread ?? 0;
     }
@@ -207,7 +287,7 @@ class _MonitorTabPageState extends ConsumerState<MonitorTabPage> {
               style: TextStyle(color: color ?? scheme.primary, fontWeight: FontWeight.w600, fontSize: 12),
             ),
           );
-    final shown = _section.scoped ? scope.firstOrNull?.id : _serverId;
+    final shown = currentSection.scoped ? scope.firstOrNull?.id : serverId;
     // A row of its own at the top, as every rail has: what acts on all of it
     // — every agent read again, another server added. It is also what keeps
     // the first entry off the window's edge where nothing above it is inset,
@@ -219,7 +299,7 @@ class _MonitorTabPageState extends ConsumerState<MonitorTabPage> {
           BarAction(
             icon: Icons.refresh,
             label: libL10n.refresh,
-            onTap: () => unawaited(_refreshAll(servers)),
+            onTap: () => unawaited(_refreshAll(ref, servers)),
           ),
           BarAction.menu(icon: Icons.add, label: libL10n.add, menu: () => addServerMenu(context, ref)),
         ],
@@ -235,18 +315,18 @@ class _MonitorTabPageState extends ConsumerState<MonitorTabPage> {
                 MonitorSection.notices => count(unread),
                 _ => null,
               },
-              selected: _section == section,
-              onTap: () => setState(() => _section = section),
+              selected: currentSection == section,
+              onTap: () => notifier.selectSection(section),
             ),
           if (servers.length > 1) ...[
             SideBarSection(libL10n.servers),
             // A scoped section reads one server: "all" would only pick one.
-            if (!_section.scoped)
+            if (!currentSection.scoped)
               SideBarTile(
                 title: libL10n.all,
                 icon: Icons.dns_outlined,
-                selected: _serverId == null,
-                onTap: () => setState(() => _serverId = null),
+                selected: serverId == null,
+                onTap: () => notifier.selectServer(null),
               ),
             for (final spi in servers)
               SideBarTile(
@@ -259,7 +339,7 @@ class _MonitorTabPageState extends ConsumerState<MonitorTabPage> {
                 ),
                 trailing: count(firing[spi.id] ?? 0, color: scheme.error),
                 selected: shown == spi.id,
-                onTap: () => setState(() => _serverId = spi.id),
+                onTap: () => notifier.selectServer(spi.id),
               ),
           ],
         ],
@@ -268,48 +348,52 @@ class _MonitorTabPageState extends ConsumerState<MonitorTabPage> {
   }
 
   /// Every agent read again: the counts in the rail are theirs.
-  Future<void> _refreshAll(List<Spi> servers) => Future.wait([
+  Future<void> _refreshAll(WidgetRef ref, List<Spi> servers) => Future.wait([
     for (final spi in servers) ref.read(monitorOverviewProvider(spi.id).notifier).refresh(),
   ]);
 
-  Future<void> _pickSection() => showRowsSheet<void>(
+  Future<void> _pickSection(BuildContext context, WidgetRef ref, MonitorSection current) => showRowsSheet<void>(
     context,
     rows: (ctx) => [
       for (final section in MonitorSection.values)
         SheetChoiceTile(
           icon: section.icon,
           title: section.label,
-          selected: _section == section,
+          selected: current == section,
           onTap: () {
             Navigator.of(ctx).pop();
-            setState(() => _section = section);
+            ref.read(_monitorTabProvider.notifier).selectSection(section);
           },
         ),
     ],
   );
 
-  Future<void> _pickServer(List<Spi> scope) async {
+  Future<void> _pickServer(
+    BuildContext context,
+    WidgetRef ref,
+    MonitorSection section,
+    String? serverId,
+    List<Spi> scope,
+  ) async {
     final pick = await pickServerOr<()>(
       context,
       where: (_, spi) => _isAgent(spi),
-      selectedId: _section.scoped ? scope.firstOrNull?.id : _serverId,
+      selectedId: section.scoped ? scope.firstOrNull?.id : serverId,
       // A section read from one server at a time has no "all".
       extras: [
-        if (!_section.scoped)
+        if (!section.scoped)
           ServerPickerExtra(
             icon: Icons.dns_outlined,
             title: libL10n.all,
             value: (),
-            selected: _serverId == null,
+            selected: serverId == null,
           ),
       ],
     );
-    if (pick == null || !mounted) return;
-    setState(() {
-      _serverId = switch (pick) {
-        PickedServer(:final spi) => spi.id,
-        PickedExtra() => null,
-      };
+    if (pick == null || !context.mounted) return;
+    ref.read(_monitorTabProvider.notifier).selectServer(switch (pick) {
+      PickedServer(:final spi) => spi.id,
+      PickedExtra() => null,
     });
   }
 }

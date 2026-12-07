@@ -4,6 +4,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 
+final class _HostRefreshNotifier extends Notifier<int> {
+  _HostRefreshNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+
+  @override
+  int build() => 0;
+
+  void bump() => state++;
+}
+
+final _hostRefreshProvider = NotifierProvider.autoDispose
+    .family<_HostRefreshNotifier, int, Object>(_HostRefreshNotifier.new);
+
 /// Shared state and sheet helpers exposed by [AppSettingsPage] to its
 /// standalone section libraries without circular imports.
 abstract class AppSettingsHost<W extends ConsumerStatefulWidget>
@@ -18,13 +33,20 @@ abstract class AppSettingsHost<W extends ConsumerStatefulWidget>
   TextEditingController get serverLogoCtrl;
   TextEditingController get serverMarkCtrl;
 
+  final _hostRefreshKey = Object();
+
+  /// Watches host-level refresh signals in subclasses that rely on the default
+  /// [refresh] implementation.
+  void watchHostRefresh() => ref.watch(_hostRefreshProvider(_hostRefreshKey));
+
   /// Redraws after something a listenable does not cover.
   ///
   /// The Linux page reads `Rootfs.profiles`, which is built by scanning a
   /// directory rather than from a store key, so nothing notifies when an
   /// install or a removal changes it.
   void refresh() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    ref.read(_hostRefreshProvider(_hostRefreshKey).notifier).bump();
   }
 
   Future<void> showTextSettingSheet({

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
@@ -136,9 +137,37 @@ final class MotionPrefTile extends StatelessWidget {
   }
 }
 
+final _sliderDragProvider = NotifierProvider.autoDispose
+    .family<_SliderDragNotifier, double?, String>(_SliderDragNotifier.new);
+
+final class _SliderDragNotifier extends Notifier<double?> {
+  _SliderDragNotifier(this.propKey);
+
+  final String propKey;
+
+  @override
+  double? build() => null;
+
+  void setDragging(double? value) => state = value;
+}
+
+final _intSliderDragProvider = NotifierProvider.autoDispose
+    .family<_IntSliderDragNotifier, int?, String>(_IntSliderDragNotifier.new);
+
+final class _IntSliderDragNotifier extends Notifier<int?> {
+  _IntSliderDragNotifier(this.propKey);
+
+  final String propKey;
+
+  @override
+  int? build() => null;
+
+  void setDragging(int? value) => state = value;
+}
+
 /// Inline slider setting with live formatted value, optional quick presets,
 /// and tap-to-type exact value fallback.
-final class SettingsSliderTile extends StatefulWidget {
+final class SettingsSliderTile extends ConsumerWidget {
   const SettingsSliderTile({
     super.key,
     required this.icon,
@@ -166,32 +195,25 @@ final class SettingsSliderTile extends StatefulWidget {
   final ({num min, num max})? exactRange;
   final ValueChanged<double>? onCommitted;
 
-  @override
-  State<SettingsSliderTile> createState() => _SettingsSliderTileState();
-}
-
-final class _SettingsSliderTileState extends State<SettingsSliderTile> {
-  double? _dragging;
-
   double _snap(double value) {
-    final clamped = value.clamp(widget.min, widget.max);
-    final step = widget.step;
-    if (step == null || step <= 0) return clamped;
-    final steps = ((clamped - widget.min) / step).round();
-    final snapped = widget.min + steps * step;
-    return double.parse(snapped.toStringAsFixed(4)).clamp(widget.min, widget.max);
+    final clamped = value.clamp(min, max);
+    final s = step;
+    if (s == null || s <= 0) return clamped;
+    final steps = ((clamped - min) / s).round();
+    final snapped = min + steps * s;
+    return double.parse(snapped.toStringAsFixed(4)).clamp(min, max);
   }
 
   void _commit(double value) {
-    widget.prop.put(value);
-    widget.onCommitted?.call(value);
+    prop.put(value);
+    onCommitted?.call(value);
   }
 
-  Future<void> _openExactDialog(double current) async {
-    final range = widget.exactRange ?? (min: widget.min, max: widget.max);
+  Future<void> _openExactDialog(BuildContext context, double current) async {
+    final range = exactRange ?? (min: min, max: max);
     final ctrl = TextEditingController(text: current.toString());
     void onSave() {
-      if (!mounted) return;
+      if (!context.mounted) return;
       final parsed = double.tryParse(ctrl.text.trim());
       if (parsed == null || !SettingRange.contains(range, parsed)) {
         Toast.error('${libL10n.invalid}: ${ctrl.text.trim()}');
@@ -202,7 +224,7 @@ final class _SettingsSliderTileState extends State<SettingsSliderTile> {
     }
 
     await context.showSheet<void>(
-      title: widget.label,
+      title: label,
       child: DisposeWith(
         notifiers: [ctrl],
         child: Input(
@@ -210,7 +232,7 @@ final class _SettingsSliderTileState extends State<SettingsSliderTile> {
           autoFocus: true,
           type: const TextInputType.numberWithOptions(decimal: true),
           hint: '${range.min} – ${range.max}',
-          icon: widget.icon,
+          icon: icon,
           suggestion: false,
           onSubmitted: (_) => onSave(),
         ),
@@ -220,42 +242,44 @@ final class _SettingsSliderTileState extends State<SettingsSliderTile> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final rawDivisions = widget.step == null || widget.step! <= 0
+  Widget build(BuildContext context, WidgetRef ref) {
+    final dragging = ref.watch(_sliderDragProvider(prop.key));
+    final notifier = ref.read(_sliderDragProvider(prop.key).notifier);
+    final rawDivisions = step == null || step! <= 0
         ? null
-        : ((widget.max - widget.min) / widget.step!).round();
+        : ((max - min) / step!).round();
     final divisions = rawDivisions != null && rawDivisions > 0
         ? rawDivisions
         : null;
 
     return ValBuilder(
-      listenable: widget.prop.listenable(),
+      listenable: prop.listenable(),
       builder: (stored) {
-        final shown = _dragging ?? stored;
-        final sliderVal = shown.clamp(widget.min, widget.max);
+        final shown = dragging ?? stored;
+        final sliderVal = shown.clamp(min, max);
         return _SliderTileChrome(
-          icon: widget.icon,
-          label: widget.label,
-          tip: widget.tip,
-          valueText: widget.format(shown),
-          onTapValue: () => _openExactDialog(stored),
+          icon: icon,
+          label: label,
+          tip: tip,
+          valueText: format(shown),
+          onTapValue: () => _openExactDialog(context, stored),
           sliderValue: sliderVal,
-          min: widget.min,
-          max: widget.max,
+          min: min,
+          max: max,
           divisions: divisions,
-          onChanged: (v) => setState(() => _dragging = _snap(v)),
+          onChanged: (v) => notifier.setDragging(_snap(v)),
           onChangeEnd: (v) {
             final next = _snap(v);
-            setState(() => _dragging = null);
+            notifier.setDragging(null);
             _commit(next);
           },
           presets: [
-            for (final preset in widget.presets)
+            for (final preset in presets)
               (
-                label: widget.format(preset),
+                label: format(preset),
                 selected: (shown - preset).abs() < 0.001,
                 onTap: () {
-                  setState(() => _dragging = null);
+                  notifier.setDragging(null);
                   _commit(preset);
                 },
               ),
@@ -268,7 +292,7 @@ final class _SettingsSliderTileState extends State<SettingsSliderTile> {
 
 /// Inline discrete integer slider with live formatted value, quick presets,
 /// and tap-to-pick sheet fallback (e.g. update interval, max retries).
-final class SettingsIntSliderTile extends StatefulWidget {
+final class SettingsIntSliderTile extends ConsumerWidget {
   const SettingsIntSliderTile({
     super.key,
     required this.icon,
@@ -290,20 +314,13 @@ final class SettingsIntSliderTile extends StatefulWidget {
   final List<int> presets;
   final ValueChanged<int>? onCommitted;
 
-  @override
-  State<SettingsIntSliderTile> createState() => _SettingsIntSliderTileState();
-}
-
-final class _SettingsIntSliderTileState extends State<SettingsIntSliderTile> {
-  int? _dragging;
-
   int _indexFor(int value) {
-    final exact = widget.values.indexOf(value);
+    final exact = values.indexOf(value);
     if (exact != -1) return exact;
     var bestIdx = 0;
-    var bestDist = (widget.values.first - value).abs();
-    for (var i = 1; i < widget.values.length; i++) {
-      final dist = (widget.values[i] - value).abs();
+    var bestDist = (values.first - value).abs();
+    for (var i = 1; i < values.length; i++) {
+      final dist = (values[i] - value).abs();
       if (dist < bestDist) {
         bestDist = dist;
         bestIdx = i;
@@ -313,56 +330,58 @@ final class _SettingsIntSliderTileState extends State<SettingsIntSliderTile> {
   }
 
   int _valueAt(double sliderPos) {
-    final idx = sliderPos.round().clamp(0, widget.values.length - 1);
-    return widget.values[idx];
+    final idx = sliderPos.round().clamp(0, values.length - 1);
+    return values[idx];
   }
 
   void _commit(int value) {
-    widget.prop.put(value);
-    widget.onCommitted?.call(value);
+    prop.put(value);
+    onCommitted?.call(value);
   }
 
-  Future<void> _openPicker(int current) async {
+  Future<void> _openPicker(BuildContext context, int current) async {
     final selected = await context.showPickSingleSheet(
-      title: widget.label,
-      items: widget.values,
+      title: label,
+      items: values,
       initial: current,
-      display: widget.format,
+      display: format,
     );
     if (selected != null) _commit(selected);
   }
 
   @override
-  Widget build(BuildContext context) {
-    final maxIdx = (widget.values.length - 1).toDouble();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final dragging = ref.watch(_intSliderDragProvider(prop.key));
+    final notifier = ref.read(_intSliderDragProvider(prop.key).notifier);
+    final maxIdx = (values.length - 1).toDouble();
     return ValBuilder(
-      listenable: widget.prop.listenable(),
+      listenable: prop.listenable(),
       builder: (stored) {
-        final shown = _dragging ?? stored;
+        final shown = dragging ?? stored;
         final sliderIdx = _indexFor(shown).toDouble();
         return _SliderTileChrome(
-          icon: widget.icon,
-          label: widget.label,
-          tip: widget.tip,
-          valueText: widget.format(shown),
-          onTapValue: () => _openPicker(stored),
+          icon: icon,
+          label: label,
+          tip: tip,
+          valueText: format(shown),
+          onTapValue: () => _openPicker(context, stored),
           sliderValue: sliderIdx,
           min: 0,
           max: maxIdx,
-          divisions: widget.values.length - 1,
-          onChanged: (v) => setState(() => _dragging = _valueAt(v)),
+          divisions: values.length - 1,
+          onChanged: (v) => notifier.setDragging(_valueAt(v)),
           onChangeEnd: (v) {
             final next = _valueAt(v);
-            setState(() => _dragging = null);
+            notifier.setDragging(null);
             _commit(next);
           },
           presets: [
-            for (final preset in widget.presets)
+            for (final preset in presets)
               (
-                label: widget.format(preset),
+                label: format(preset),
                 selected: shown == preset,
                 onTap: () {
-                  setState(() => _dragging = null);
+                  notifier.setDragging(null);
                   _commit(preset);
                 },
               ),

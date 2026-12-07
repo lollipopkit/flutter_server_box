@@ -1,6 +1,7 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
@@ -28,33 +29,35 @@ void main() {
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
-      MaterialApp(
-        locale: locale,
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFF880E4F),
-            brightness: brightness,
+      ProviderScope(
+        child: MaterialApp(
+          locale: locale,
+          theme: ThemeData(
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: const Color(0xFF880E4F),
+              brightness: brightness,
+            ),
+            useMaterial3: true,
           ),
-          useMaterial3: true,
-        ),
-        localizationsDelegates: const [...app_locale.appLocalizationsDelegates],
-        supportedLocales: AppLocalizations.supportedLocales,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(
-            textScaler: TextScaler.linear(textScale),
-            disableAnimations: disableAnimations,
+          localizationsDelegates: const [...app_locale.appLocalizationsDelegates],
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(textScale),
+              disableAnimations: disableAnimations,
+            ),
+            child: ResponsivePoints.builder(context, child),
           ),
-          child: ResponsivePoints.builder(context, child),
-        ),
-        home: TickerMode(
-          enabled: tickerEnabled,
-          child: Scaffold(
-            body: Builder(
-              builder: (context) {
-                app_locale.l10n = AppLocalizations.of(context)!;
-                context.setLibL10n();
-                return const AppAboutPage();
-              },
+          home: TickerMode(
+            enabled: tickerEnabled,
+            child: Scaffold(
+              body: Builder(
+                builder: (context) {
+                  app_locale.l10n = AppLocalizations.of(context)!;
+                  context.setLibL10n();
+                  return const AppAboutPage();
+                },
+              ),
             ),
           ),
         ),

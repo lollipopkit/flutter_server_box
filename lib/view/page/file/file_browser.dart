@@ -189,6 +189,8 @@ class FileBrowserPage extends ConsumerStatefulWidget {
 class _FileBrowserPageState extends ConsumerState<FileBrowserPage>
     with AutomaticKeepAliveClientMixin
     implements FileBrowserHandle {
+  final _stateKey = Object();
+
   late final _path = BrowsePath(
     root: widget.args.root,
     initial: widget.args.initialPath,
@@ -290,7 +292,10 @@ class _FileBrowserPageState extends ConsumerState<FileBrowserPage>
   /// nothing in it, its delete button raising a confirmation for zero files.
   bool get _selecting => _shown.any((e) => _selected.contains(e.name));
 
-  late Future<List<FileEntry>> _entries = _list();
+  late final Future<List<FileEntry>> _initialEntries = _list();
+
+  Future<List<FileEntry>> get _entries =>
+      ref.read(_fileBrowserProvider(_stateKey)).entries ?? _initialEntries;
 
   /// Last resolved listing and the path it belonged to, so in-place refreshes
   /// of the same directory keep showing current rows instead of flashing blank.
@@ -353,13 +358,7 @@ class _FileBrowserPageState extends ConsumerState<FileBrowserPage>
     _completionEntries = null;
     _completionRevision++;
     final listing = _list();
-    // A block, not an arrow: `() => _entries = listing` returns the future it
-    // assigned, and `setState` asserts against a callback that returns one —
-    // so the assert threw and the rebuild never happened, which is what made
-    // tapping a directory do nothing.
-    setStateSafe(() {
-      _entries = listing;
-    });
+    ref.read(_fileBrowserProvider(_stateKey).notifier).setEntries(listing);
     // Awaited so a caller can sequence on it, but its failure is not raised
     // here: the list itself shows what went wrong, and the callers that do not
     // await this would leave the error with nobody to catch it.
@@ -427,44 +426,58 @@ class _FileBrowserPageState extends ConsumerState<FileBrowserPage>
     // Read once, like the single delete below: whether there is a choice to
     // make must not change while the question is being answered.
     final alwaysRecursive = Stores.setting.sftpRmrDir.fetch();
-    var recursive = alwaysRecursive;
     final hasDir = entries.any((e) => e.isDir);
-    final confirmed = await context.showSheet<bool>(
-      title: libL10n.attention,
-      child: StatefulBuilder(
-        builder: (_, setState) => Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ListTile(
-              title: Text(
-                libL10n.askContinue(
-                  '${libL10n.delete} ${l10n.selected(entries.length)}',
-                ),
-              ),
-              subtitle: Text(
-                entries.map((e) => e.name).join('\n'),
-                style: UIs.text11Grey,
-              ),
-            ),
-            if (hasDir && !alwaysRecursive)
-              CheckboxListTile(
-                // Not `sftpRmrDirSummary`: that says "use `rm -r` in SFTP",
-                // which is the reason SFTP needs the choice and not a sentence
-                // to show somebody deleting a folder on their own device. The
-                // choice itself is real everywhere — `Directory.delete` throws
-                // on a non-empty directory too.
-                title: Text(l10n.deleteDirRecursive),
-                value: recursive,
-                onChanged: (value) =>
-                    setState(() => recursive = value ?? false),
-              ),
-          ],
-        ),
-      ),
-      actions: Btnx.okReds,
+    final recursiveKey = Object();
+    final recursiveSub = ref.listenManual(
+      _deleteRecursiveProvider(recursiveKey),
+      (_, _) {},
     );
-    if (confirmed != true) return;
+    final bool recursive;
+    try {
+      final confirmed = await context.showSheet<bool>(
+        title: libL10n.attention,
+        child: Consumer(
+          builder: (_, ref, _) {
+            final value = ref.watch(_deleteRecursiveProvider(recursiveKey));
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ListTile(
+                  title: Text(
+                    libL10n.askContinue(
+                      '${libL10n.delete} ${l10n.selected(entries.length)}',
+                    ),
+                  ),
+                  subtitle: Text(
+                    entries.map((e) => e.name).join('\n'),
+                    style: UIs.text11Grey,
+                  ),
+                ),
+                if (hasDir && !alwaysRecursive)
+                  CheckboxListTile(
+                    // Not `sftpRmrDirSummary`: that says "use `rm -r` in SFTP",
+                    // which is the reason SFTP needs the choice and not a sentence
+                    // to show somebody deleting a folder on their own device. The
+                    // choice itself is real everywhere — `Directory.delete` throws
+                    // on a non-empty directory too.
+                    title: Text(l10n.deleteDirRecursive),
+                    value: value,
+                    onChanged: (v) => ref
+                        .read(_deleteRecursiveProvider(recursiveKey).notifier)
+                        .set(v ?? false),
+                  ),
+              ],
+            );
+          },
+        ),
+        actions: Btnx.okReds,
+      );
+      if (confirmed != true || !mounted) return;
+      recursive = alwaysRecursive || recursiveSub.read();
+    } finally {
+      recursiveSub.close();
+    }
 
     // Not `_run`: it treats a failure as "nothing happened" and skips the
     // reload, which is right for one operation and wrong for a batch. A refusal
@@ -489,15 +502,14 @@ class _FileBrowserPageState extends ConsumerState<FileBrowserPage>
     }
 
     if (mounted) {
-      setStateSafe(() {
-        // What is gone stops being selected; what is still there stays, so the
-        // user can see what the failure left behind and retry it.
-        _selected.removeAll(removed);
-        if (_selected.isEmpty) {
-          _cursor = null;
-          _anchor = null;
-        }
-      });
+      // What is gone stops being selected; what is still there stays, so the
+      // user can see what the failure left behind and retry it.
+      _selected.removeAll(removed);
+      if (_selected.isEmpty) {
+        _cursor = null;
+        _anchor = null;
+      }
+      ref.read(_fileBrowserProvider(_stateKey).notifier).bump();
       if (failure != null) Toast.error(libL10n.fail, body: '$failure');
     }
     await refresh();
@@ -511,41 +523,55 @@ class _FileBrowserPageState extends ConsumerState<FileBrowserPage>
     // dialog that re-read it would be asking a question that could change
     // shape underneath the answer.
     final alwaysRecursive = Stores.setting.sftpRmrDir.fetch();
-    var recursive = alwaysRecursive;
-    final confirmed = await context.showSheet<bool>(
-      title: libL10n.attention,
-      child: StatefulBuilder(
-        builder: (_, setState) => Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ListTile(
-              title: Text(
-                libL10n.askContinue(
-                  '${libL10n.delete} ${entry.name}'
-                  // Only where the checkbox is absent. Said in both places it
-                  // read as a warning that appeared and vanished as the box
-                  // was ticked, and the question a dialog is asking should not
-                  // move while it is being answered. Depends on the setting,
-                  // which cannot change while this is open — not on `recursive`,
-                  // which is exactly what the box changes.
-                  '${entry.isDir && alwaysRecursive ? '\n${l10n.deleteDirRecursive}' : ''}',
-                ),
-              ),
-            ),
-            if (entry.isDir && !alwaysRecursive)
-              CheckboxListTile(
-                title: Text(l10n.deleteDirRecursive),
-                value: recursive,
-                onChanged: (value) =>
-                    setState(() => recursive = value ?? false),
-              ),
-          ],
-        ),
-      ),
-      actions: Btnx.okReds,
+    final recursiveKey = Object();
+    final recursiveSub = ref.listenManual(
+      _deleteRecursiveProvider(recursiveKey),
+      (_, _) {},
     );
-    if (confirmed != true) return;
+    final bool recursive;
+    try {
+      final confirmed = await context.showSheet<bool>(
+        title: libL10n.attention,
+        child: Consumer(
+          builder: (_, ref, _) {
+            final value = ref.watch(_deleteRecursiveProvider(recursiveKey));
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ListTile(
+                  title: Text(
+                    libL10n.askContinue(
+                      '${libL10n.delete} ${entry.name}'
+                      // Only where the checkbox is absent. Said in both places it
+                      // read as a warning that appeared and vanished as the box
+                      // was ticked, and the question a dialog is asking should not
+                      // move while it is being answered. Depends on the setting,
+                      // which cannot change while this is open — not on `recursive`,
+                      // which is exactly what the box changes.
+                      '${entry.isDir && alwaysRecursive ? '\n${l10n.deleteDirRecursive}' : ''}',
+                    ),
+                  ),
+                ),
+                if (entry.isDir && !alwaysRecursive)
+                  CheckboxListTile(
+                    title: Text(l10n.deleteDirRecursive),
+                    value: value,
+                    onChanged: (v) => ref
+                        .read(_deleteRecursiveProvider(recursiveKey).notifier)
+                        .set(v ?? false),
+                  ),
+              ],
+            );
+          },
+        ),
+        actions: Btnx.okReds,
+      );
+      if (confirmed != true || !mounted) return;
+      recursive = alwaysRecursive || recursiveSub.read();
+    } finally {
+      recursiveSub.close();
+    }
     await _run(
       () => backend.remove(_fullPath(entry), recursive: entry.isDir && recursive),
     );
@@ -556,6 +582,7 @@ class _FileBrowserPageState extends ConsumerState<FileBrowserPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    ref.watch(_fileBrowserProvider(_stateKey));
 
     // Listened rather than watched: an arriving file changes what is on disk,
     // not what this widget renders, so the answer is to go and read the
@@ -803,6 +830,59 @@ class _FileBrowserPageState extends ConsumerState<FileBrowserPage>
     },
   );
 
+}
+
+final _fileBrowserProvider = NotifierProvider.autoDispose
+    .family<_FileBrowserNotifier, _FileBrowserState, Object>(
+      _FileBrowserNotifier.new,
+    );
+
+final class _FileBrowserState {
+  const _FileBrowserState({this.entries, this.revision = 0});
+
+  final Future<List<FileEntry>>? entries;
+  final int revision;
+
+  _FileBrowserState copyWith({
+    Future<List<FileEntry>>? entries,
+    int? revision,
+  }) => _FileBrowserState(
+    entries: entries ?? this.entries,
+    revision: revision ?? this.revision,
+  );
+}
+
+final class _FileBrowserNotifier extends Notifier<_FileBrowserState> {
+  _FileBrowserNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _FileBrowserState build() => const _FileBrowserState();
+
+  void setEntries(Future<List<FileEntry>> listing) {
+    state = state.copyWith(entries: listing, revision: state.revision + 1);
+  }
+
+  void bump() {
+    state = state.copyWith(revision: state.revision + 1);
+  }
+}
+
+final _deleteRecursiveProvider = NotifierProvider.autoDispose
+    .family<_DeleteRecursiveNotifier, bool, Object>(
+      _DeleteRecursiveNotifier.new,
+    );
+
+final class _DeleteRecursiveNotifier extends Notifier<bool> {
+  _DeleteRecursiveNotifier(this.key);
+
+  final Object key;
+
+  @override
+  bool build() => false;
+
+  void set(bool value) => state = value;
 }
 
 @immutable

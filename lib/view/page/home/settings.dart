@@ -1,5 +1,3 @@
-// ignore_for_file: invalid_use_of_protected_member
-
 part of '../home.dart';
 
 /// The settings: a page pushed where a tab is shown, over the tabs and beside
@@ -53,8 +51,7 @@ extension _HomePageSettings on _HomePageState {
 
   /// [route] is the settings now, or none is when null.
   void _onSettingsRoute(Route<dynamic>? route) {
-    if (_settingsRoute == route) return;
-    setState(() => _settingsRoute = route);
+    _uiNotifier.setSettingsRoute(route);
   }
 }
 

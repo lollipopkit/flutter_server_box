@@ -50,7 +50,20 @@ class BmcCredentialEditPage extends ConsumerStatefulWidget {
   );
 }
 
+final _pwdRevisionProvider = NotifierProvider.autoDispose
+    .family<_PwdRevisionNotifier, int, Object>(_PwdRevisionNotifier.new);
+
+final class _PwdRevisionNotifier extends Notifier<int> {
+  _PwdRevisionNotifier(Object _);
+
+  @override
+  int build() => 0;
+
+  void bump() => state = state + 1;
+}
+
 class _BmcCredentialEditPageState extends ConsumerState<BmcCredentialEditPage> {
+  final _stateKey = Object();
   final _nameCtrl = TextEditingController();
   final _userCtrl = TextEditingController();
   final _pwdCtrl = TextEditingController();
@@ -60,7 +73,6 @@ class _BmcCredentialEditPageState extends ConsumerState<BmcCredentialEditPage> {
   String _baselineName = '';
   String _baselineUser = '';
   String _baselinePwd = '';
-  int _pwdRevision = 0;
   bool _lastReportedDirty = false;
 
   BmcCredential? get cred => widget.args?.cred;
@@ -85,12 +97,13 @@ class _BmcCredentialEditPageState extends ConsumerState<BmcCredentialEditPage> {
     _nameCtrl.text = _baselineName;
     _userCtrl.text = _baselineUser;
     _pwdCtrl.text = _baselinePwd;
-    _pwdRevision++;
     _notifyDirty();
   }
 
-  void _applySaved(BmcCredential saved) =>
-      setState(() => _syncFromCred(saved));
+  void _applySaved(BmcCredential saved) {
+    _syncFromCred(saved);
+    ref.read(_pwdRevisionProvider(_stateKey).notifier).bump();
+  }
 
   @override
   void initState() {
@@ -109,8 +122,14 @@ class _BmcCredentialEditPageState extends ConsumerState<BmcCredentialEditPage> {
     final prev = oldWidget.args?.cred;
     if (next?.id != prev?.id) {
       _syncFromCred(next);
+      Future.microtask(() {
+        if (mounted) ref.read(_pwdRevisionProvider(_stateKey).notifier).bump();
+      });
     } else if (next != null && next != prev && !_hasUnsavedEdits) {
       _syncFromCred(next);
+      Future.microtask(() {
+        if (mounted) ref.read(_pwdRevisionProvider(_stateKey).notifier).bump();
+      });
     }
   }
 
@@ -128,6 +147,7 @@ class _BmcCredentialEditPageState extends ConsumerState<BmcCredentialEditPage> {
   @override
   Widget build(BuildContext context) {
     final existing = cred;
+    final pwdRevision = ref.watch(_pwdRevisionProvider(_stateKey));
     final targetsState = ref.watch(bmcTargetsProvider);
     final orderedTargets = targetsState.order.isEmpty
         ? targetsState.targets.values
@@ -189,7 +209,7 @@ class _BmcCredentialEditPageState extends ConsumerState<BmcCredentialEditPage> {
                     suggestion: false,
                   ),
                   Input(
-                    key: ValueKey('bmc-pwd-$_pwdRevision'),
+                    key: ValueKey('bmc-pwd-${existing?.id ?? ''}-$pwdRevision'),
                     controller: _pwdCtrl,
                     label: libL10n.pwd,
                     icon: Icons.password,

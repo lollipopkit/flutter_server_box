@@ -4,10 +4,110 @@ import 'dart:io';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart'
     show AttachButton, ComposerBox, ComposerButton, ComposerModelChip, ComposerThinkingChip, LlmPermissionMode, PermissionModeChip, llmL10n;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/server/monitor/monitor_agent.dart';
 import 'package:server_box/data/provider/ai/remote_agent.dart';
+
+const _unset = Object();
+
+final _remoteComposerProvider = NotifierProvider.autoDispose
+    .family<_RemoteComposerNotifier, _RemoteComposerStateData, Object>(
+      _RemoteComposerNotifier.new,
+    );
+
+final class _RemoteComposerStateData {
+  const _RemoteComposerStateData({
+    this.sending = false,
+    this.choices,
+    this.files = const [],
+    this.model,
+    this.thinking,
+    this.savingMode = false,
+  });
+
+  final bool sending;
+
+  /// What the agent lets a task run with; null until read, or when it
+  /// cannot say (an older agent).
+  final MonitorAgentChoices? choices;
+
+  /// Picked for the next message: files (paths), a model, a thinking level.
+  final List<String> files;
+  final MonitorAgentModel? model;
+  final String? thinking;
+
+  /// A mode is being saved: the next waits for it, so two picks cannot
+  /// write over each other.
+  final bool savingMode;
+
+  _RemoteComposerStateData copyWith({
+    bool? sending,
+    Object? choices = _unset,
+    List<String>? files,
+    Object? model = _unset,
+    Object? thinking = _unset,
+    bool? savingMode,
+  }) => _RemoteComposerStateData(
+    sending: sending ?? this.sending,
+    choices: identical(choices, _unset)
+        ? this.choices
+        : choices as MonitorAgentChoices?,
+    files: files ?? this.files,
+    model: identical(model, _unset) ? this.model : model as MonitorAgentModel?,
+    thinking: identical(thinking, _unset) ? this.thinking : thinking as String?,
+    savingMode: savingMode ?? this.savingMode,
+  );
+}
+
+final class _RemoteComposerNotifier extends Notifier<_RemoteComposerStateData> {
+  _RemoteComposerNotifier(this.key);
+
+  final Object key;
+  String? _activeServerId;
+  var _choicesSeq = 0;
+
+  @override
+  _RemoteComposerStateData build() => const _RemoteComposerStateData();
+
+  Future<void> loadChoices(String serverId, {bool reset = false}) async {
+    _activeServerId = serverId;
+    final seq = ++_choicesSeq;
+    if (reset) {
+      state = state.copyWith(choices: null, model: null, thinking: null);
+    }
+    try {
+      final c = await RemoteAgentTasks.client(serverId)?.agentChoices();
+      if (!ref.mounted || seq != _choicesSeq || _activeServerId != serverId) {
+        return;
+      }
+      if (c != null) state = state.copyWith(choices: c);
+    } catch (e) {
+      Loggers.app.warning('Agent choices of $serverId', e);
+    }
+  }
+
+  void setSavingMode(bool saving) => state = state.copyWith(savingMode: saving);
+  void setModel(MonitorAgentModel model) => state = state.copyWith(model: model);
+  void setSending(bool sending) => state = state.copyWith(sending: sending);
+  void setThinking(String thinking) =>
+      state = state.copyWith(thinking: thinking);
+
+  void clearAfterSend() {
+    state = state.copyWith(files: const [], model: null, thinking: null);
+  }
+
+  void removeFile(String file) {
+    state = state.copyWith(files: [...state.files]..remove(file));
+  }
+
+  void addFiles(List<String> paths, int maxFiles) {
+    state = state.copyWith(
+      files: [...state.files, ...paths].take(maxFiles).toList(),
+    );
+  }
+}
 
 /// What [RemoteComposer] hands on: the words, the uploads made for them, a
 /// model and thinking level when they were changed, and for a new task the
@@ -22,7 +122,7 @@ typedef RemoteMessage = ({
 /// The box a message to a server's Agent mode is written in — a reply to a
 /// task, or the start of one: the chat composer's look, with the server's
 /// models and thinking levels, and files uploaded to it as the message goes.
-class RemoteComposer extends StatefulWidget {
+class RemoteComposer extends ConsumerStatefulWidget {
   const RemoteComposer({
     super.key,
     required this.serverId,
@@ -50,28 +150,21 @@ class RemoteComposer extends StatefulWidget {
   final VoidCallback? onStop;
 
   @override
-  State<RemoteComposer> createState() => _RemoteComposerState();
+  ConsumerState<RemoteComposer> createState() => _RemoteComposerState();
 }
 
-class _RemoteComposerState extends State<RemoteComposer> {
+class _RemoteComposerState extends ConsumerState<RemoteComposer> {
+  final _stateKey = Object();
   final _text = TextEditingController();
-  bool _sending = false;
 
-  /// What the agent lets a task run with; null until read, or when it
-  /// cannot say (an older agent).
-  MonitorAgentChoices? _choices;
-
-  /// Picked for the next message: files (paths), a model, a thinking level.
-  List<String> _files = const [];
-  MonitorAgentModel? _model;
-  String? _thinking;
-
-  /// A mode is being saved: the next waits for it, so two picks cannot
-  /// write over each other.
-  bool _savingMode = false;
+  _RemoteComposerStateData get _st =>
+      ref.read(_remoteComposerProvider(_stateKey));
+  _RemoteComposerNotifier get _notifier =>
+      ref.read(_remoteComposerProvider(_stateKey).notifier);
 
   /// A new task waits for the mode being saved: it starts in the one shown.
-  bool get _holdNewTask => widget.flow == null && _savingMode;
+  bool _holdNewTask(_RemoteComposerStateData st) =>
+      widget.flow == null && st.savingMode;
 
   /// As many files as one task takes at once (the agent's `MAX_PER_TASK`).
   static const _maxFiles = 10;
@@ -79,17 +172,20 @@ class _RemoteComposerState extends State<RemoteComposer> {
   @override
   void initState() {
     super.initState();
-    unawaited(_loadChoices());
+    Future.microtask(() {
+      if (mounted) unawaited(_notifier.loadChoices(widget.serverId));
+    });
   }
 
   @override
   void didUpdateWidget(RemoteComposer old) {
     super.didUpdateWidget(old);
     if (old.serverId != widget.serverId) {
-      _choices = null;
-      _model = null;
-      _thinking = null;
-      unawaited(_loadChoices());
+      Future.microtask(() {
+        if (mounted) {
+          unawaited(_notifier.loadChoices(widget.serverId, reset: true));
+        }
+      });
     }
   }
 
@@ -99,20 +195,12 @@ class _RemoteComposerState extends State<RemoteComposer> {
     super.dispose();
   }
 
-  Future<void> _loadChoices() async {
-    final serverId = widget.serverId;
-    try {
-      final c = await RemoteAgentTasks.client(serverId)?.agentChoices();
-      if (mounted && c != null && serverId == widget.serverId) setState(() => _choices = c);
-    } catch (e) {
-      Loggers.app.warning('Agent choices of $serverId', e);
-    }
-  }
-
   /// The model the next message goes to: picked, the task's, the machine's.
-  MonitorAgentModel? get _effectiveModel => _choices?.find(_model ?? widget.flow?.model ?? _choices?.model);
+  MonitorAgentModel? _effectiveModel(_RemoteComposerStateData st) =>
+      st.choices?.find(st.model ?? widget.flow?.model ?? st.choices?.model);
 
-  String get _effectiveThinking => _thinking ?? widget.flow?.thinkingLevel ?? _choices?.thinkingLevel ?? 'off';
+  String _effectiveThinking(_RemoteComposerStateData st) =>
+      st.thinking ?? widget.flow?.thinkingLevel ?? st.choices?.thinkingLevel ?? 'off';
 
   /// The mode the server's new tasks start in: `bypass` only where the
   /// server allows it.
@@ -124,8 +212,8 @@ class _RemoteComposerState extends State<RemoteComposer> {
   Future<void> _pickMode(LlmPermissionMode mode) async {
     final serverId = widget.serverId;
     final client = RemoteAgentTasks.client(serverId);
-    if (client == null || _savingMode) return;
-    setState(() => _savingMode = true);
+    if (client == null || _st.savingMode) return;
+    _notifier.setSavingMode(true);
     try {
       final view = await client.agentPermissions();
       final saved = await client.saveAgentPermissions(view.permissions.copyWith(defaultMode: mode));
@@ -133,14 +221,15 @@ class _RemoteComposerState extends State<RemoteComposer> {
     } catch (e) {
       if (mounted) context.showErrSheet(e);
     } finally {
-      if (mounted) setState(() => _savingMode = false);
+      if (mounted) _notifier.setSavingMode(false);
     }
   }
 
   Future<void> _pickModel() async {
-    final choices = _choices;
+    final st = _st;
+    final choices = st.choices;
     if (choices == null || choices.models.isEmpty) return;
-    final current = _effectiveModel;
+    final current = _effectiveModel(st);
     final picked = await context.showSheet<MonitorAgentModel>(
       title: llmL10n.model,
       childBuilder: (dialogContext) => SizedBox(
@@ -160,46 +249,55 @@ class _RemoteComposerState extends State<RemoteComposer> {
         ),
       ),
     );
-    if (picked != null && mounted) setState(() => _model = picked);
+    if (picked != null && mounted) _notifier.setModel(picked);
   }
 
   Future<void> _send() async {
+    final st = _st;
     final text = _text.text.trim();
     final client = RemoteAgentTasks.client(widget.serverId);
-    if ((text.isEmpty && _files.isEmpty) || client == null || _sending || widget.blocked || _holdNewTask) return;
-    setState(() => _sending = true);
+    if ((text.isEmpty && st.files.isEmpty) ||
+        client == null ||
+        st.sending ||
+        widget.blocked ||
+        _holdNewTask(st)) {
+      return;
+    }
+    final files = st.files;
+    final model = st.model;
+    final thinking = st.thinking;
+    _notifier.setSending(true);
     try {
-      final ids = [for (final f in _files) await client.agentUpload(File(f))];
-      final model = _model;
+      final ids = [for (final f in files) await client.agentUpload(File(f))];
       final sent = await widget.onSend((
         text: text,
         files: ids,
         model: model != null && !model.same(widget.flow?.model) ? model : null,
-        thinkingLevel: _thinking,
+        thinkingLevel: thinking,
       ));
       if (sent && mounted) {
         _text.clear();
-        setState(() {
-          _files = const [];
-          _model = null;
-          _thinking = null;
-        });
+        _notifier.clearAfterSend();
       }
     } catch (e) {
       Toast.show('$e');
     } finally {
-      if (mounted) setState(() => _sending = false);
+      if (mounted) _notifier.setSending(false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final st = ref.watch(_remoteComposerProvider(_stateKey));
     final scheme = Theme.of(context).colorScheme;
     final blocked = widget.blocked;
+    final holdNewTask = _holdNewTask(st);
+    final effectiveModel = _effectiveModel(st);
+    final effectiveThinking = _effectiveThinking(st);
     return ListenableBuilder(
       listenable: Listenable.merge([_text, RemoteAgentTasks.modes]),
       builder: (context, _) {
-        final empty = _text.text.isEmpty && _files.isEmpty;
+        final empty = _text.text.isEmpty && st.files.isEmpty;
         // Only a new task takes a mode: a task keeps the one it began in.
         final server = widget.flow == null ? RemoteAgentTasks.modes.value[widget.serverId] : null;
         final mode = server == null ? null : _effectiveMode(server);
@@ -208,7 +306,7 @@ class _RemoteComposerState extends State<RemoteComposer> {
           enabled: !blocked,
           hint: widget.hint,
           onSubmit: () => unawaited(_send()),
-          top: _files.isEmpty && mode != LlmPermissionMode.bypass
+          top: st.files.isEmpty && mode != LlmPermissionMode.bypass
               ? null
               : Column(
                   mainAxisSize: MainAxisSize.min,
@@ -230,14 +328,14 @@ class _RemoteComposerState extends State<RemoteComposer> {
                           ],
                         ),
                       ),
-                    if (_files.isNotEmpty)
+                    if (st.files.isNotEmpty)
                       Wrap(
                         spacing: 5,
                         children: [
-                          for (final f in _files)
+                          for (final f in st.files)
                             InputChip(
                               label: Text(f.split(RegExp(r'[/\\]')).last, style: UIs.text12),
-                              onDeleted: () => setState(() => _files = [..._files]..remove(f)),
+                              onDeleted: () => _notifier.removeFile(f),
                             ),
                         ],
                       ),
@@ -245,22 +343,22 @@ class _RemoteComposerState extends State<RemoteComposer> {
                 ),
           actions: [
             if (!blocked)
-              AttachButton(onPicked: (paths) => setState(() => _files = [..._files, ...paths].take(_maxFiles).toList())),
+              AttachButton(onPicked: (paths) => _notifier.addFiles(paths, _maxFiles)),
             if (server != null && mode != null)
-              PermissionModeChip(mode: mode, bypassAllowed: server.bypassAllowed, onPick: blocked || _savingMode ? null : _pickMode),
-            if (_effectiveModel case final m?) Flexible(child: ComposerModelChip(name: m.label, onTap: blocked ? null : _pickModel)),
-            if (_effectiveModel?.reasoning ?? false)
+              PermissionModeChip(mode: mode, bypassAllowed: server.bypassAllowed, onPick: blocked || st.savingMode ? null : _pickMode),
+            if (effectiveModel case final m?) Flexible(child: ComposerModelChip(name: m.label, onTap: blocked ? null : _pickModel)),
+            if (effectiveModel?.reasoning ?? false)
               ComposerThinkingChip(
-                level: _effectiveThinking,
-                levels: _choices?.thinkingLevels ?? const [],
-                onPick: (l) => setState(() => _thinking = l),
+                level: effectiveThinking,
+                levels: st.choices?.thinkingLevels ?? const [],
+                onPick: _notifier.setThinking,
               ),
           ],
-          button: _sending
+          button: st.sending
               ? const SizedBox(width: 32, height: 32, child: SizedLoading(20, padding: 6, builder: SizedLoading.circularBuilder))
               : widget.onStop != null && empty
               ? ComposerButton.stop(scheme, onTap: widget.onStop)
-              : ComposerButton.send(scheme, onTap: blocked || _holdNewTask ? null : () => unawaited(_send())),
+              : ComposerButton.send(scheme, onTap: blocked || holdNewTask ? null : () => unawaited(_send())),
         );
       },
     );

@@ -1,5 +1,3 @@
-// ignore_for_file: invalid_use_of_protected_member
-
 part of 'tab.dart';
 
 extension _List on _VirtTabPageState {
@@ -14,11 +12,15 @@ extension _List on _VirtTabPageState {
     String? hostId,
     bool split,
     VirtCapabilities? caps,
-    bool refreshing,
-  ) {
+    bool refreshing, {
+    required VirtSection section,
+    required String? openId,
+    required String? guestId,
+    required bool showHosts,
+  }) {
     final hostIds = hosts.hostIds;
     final at = hostId == null ? -1 : hostIds.indexOf(hostId);
-    final picking = split && _showHosts;
+    final picking = split && showHosts;
 
     final bar = SwitcherBar(
       search: _search,
@@ -32,7 +34,7 @@ extension _List on _VirtTabPageState {
         // sheet over it otherwise, which needs no `open`.
         open: picking,
         onTap: () => split
-            ? setState(() => _showHosts = !_showHosts)
+            ? _uiNotifier.toggleShowHosts()
             : unawaited(_showHostSheet(hostId)),
       ),
       actions: [
@@ -45,19 +47,19 @@ extension _List on _VirtTabPageState {
           BarAction(
             icon: Icons.refresh,
             label: libL10n.refresh,
-            onTap: () => _refresh(hostId),
+            onTap: () => _refresh(hostId, section, guestId),
             // Where the reading is said, rather than a line under the bar:
             // the button asked for it.
             loading: refreshing,
           ),
           // In the section a new one lands in; the host's answer says whether
           // it takes one.
-          if (_createLabel(caps) case final label?)
+          if (_createLabel(caps, section) case final label?)
             BarAction(
               key: const ValueKey('virt:create'),
               icon: Icons.add,
               label: label,
-              onTap: () => unawaited(_startCreate(hostId, split)),
+              onTap: () => unawaited(_startCreate(hostId, section, split)),
             ),
         ],
       ],
@@ -87,10 +89,10 @@ extension _List on _VirtTabPageState {
         builder: () => _VirtHostColumn(
           serverId: hostId,
           needle: _search.needle,
-          section: _section,
-          onSection: _selectSection,
-          selectedId: split ? _openId : null,
-          onOpen: (id) => _openResource(hostId, id, split),
+          section: section,
+          onSection: (s) => _selectSection(hostId, s),
+          selectedId: split ? openId : null,
+          onOpen: (id) => _openResource(hostId, section, id, split),
         ),
       );
     }
@@ -106,12 +108,12 @@ extension _List on _VirtTabPageState {
 
   /// What the add button makes in the section on screen, as the design
   /// names it; null where the host makes none.
-  String? _createLabel(VirtCapabilities? caps) {
+  String? _createLabel(VirtCapabilities? caps, VirtSection section) {
     if (caps == null) return null;
     // PVE's pending network configuration is the mark of its words: a
     // storage is added, a network is a Linux bridge.
     final pve = caps.networkApply;
-    return switch (_section) {
+    return switch (section) {
       VirtSection.guests when caps.create =>
         caps.lxc ? l10n.virtCreateGuest : l10n.virtCreateVm,
       VirtSection.storage when caps.storageEdit && caps.poolTypes.isNotEmpty =>

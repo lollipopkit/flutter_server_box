@@ -34,18 +34,41 @@ class SnippetListPage extends ConsumerStatefulWidget {
 /// What the editor pane is on when it is not on a saved snippet.
 const _newSnippet = #newSnippet;
 
+final class _SnippetEditingNotifier extends Notifier<Object?> {
+  _SnippetEditingNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+
+  @override
+  Object? build() => null;
+
+  void edit(Object? target) => state = target;
+
+  void close() => state = null;
+
+  void clearIf(Object expected) {
+    if (ref.mounted && state == expected) state = null;
+  }
+}
+
+final _snippetEditingProvider = NotifierProvider.autoDispose
+    .family<_SnippetEditingNotifier, Object?, Object>(
+      _SnippetEditingNotifier.new,
+    );
+
 class _SnippetListPageState extends ConsumerState<SnippetListPage>
     with AutomaticKeepAliveClientMixin {
+  final _stateKey = Object();
   final _tag = ''.vn;
 
   /// The bar's search: what is typed, and whether the bar is a field at all.
   final _search = InlineSearchController();
 
-  /// The id of the snippet being edited, [_newSnippet] for one being created,
-  /// or null for nothing.
-  Object? _editing;
+  _SnippetEditingNotifier get _editingNotifier =>
+      ref.read(_snippetEditingProvider(_stateKey).notifier);
 
-  void _closeDetail() => setState(() => _editing = null);
+  void _closeDetail() => _editingNotifier.close();
 
   void _openTagManager() => unawaited(
     showTagManagerSheet(context, scope: TagScope.snippet),
@@ -76,18 +99,19 @@ class _SnippetListPageState extends ConsumerState<SnippetListPage>
   Widget build(BuildContext context) {
     super.build(context);
     ref.listen(tagRegistryProvider(TagScope.snippet), _onTagRegistryChanged);
+    final editingKey = ref.watch(_snippetEditingProvider(_stateKey));
     final snippets = ref.watch(snippetProvider).snippets;
     final tagRegistry = ref.watch(tagRegistryProvider(TagScope.snippet));
-    final editing = switch (_editing) {
+    final editing = switch (editingKey) {
       final String id => snippets.firstWhereOrNull((e) => e.id == id),
       _ => null,
     };
-    final hasDetail = _editing == _newSnippet || editing != null;
+    final hasDetail = editingKey == _newSnippet || editing != null;
     // A snippet deleted from under the pane. Cleared next frame rather than
     // now, because this runs during a build.
-    if (_editing case final String missing when editing == null) {
+    if (editingKey case final String missing when editing == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _editing == missing) setState(() => _editing = null);
+        if (mounted) _editingNotifier.clearIf(missing);
       });
     }
 
@@ -100,7 +124,7 @@ class _SnippetListPageState extends ConsumerState<SnippetListPage>
           onCollapsedChanged: PaneSettings.saveCollapsed,
           collapseTooltip: libL10n.fold,
           expandTooltip: libL10n.open,
-          detailId: hasDetail ? _editing : null,
+          detailId: hasDetail ? editingKey : null,
           onCloseDetail: hasDetail ? _closeDetail : null,
           // Never null, so the two columns are what this tab looks like from
           // the moment it opens.
@@ -108,7 +132,7 @@ class _SnippetListPageState extends ConsumerState<SnippetListPage>
               ? _SnippetEmptyCanvas(onCreate: () => _edit(null, true))
               : SnippetEditPage(args: SnippetEditPageArgs(snippet: editing)),
           listBuilder: (_, split) =>
-              _buildScaffold(snippets, tagRegistry, tag, split),
+              _buildScaffold(snippets, tagRegistry, tag, split, editingKey),
         );
       });
     });
@@ -119,6 +143,7 @@ class _SnippetListPageState extends ConsumerState<SnippetListPage>
     TagRegistryState tagRegistry,
     String tag,
     bool split,
+    Object? editingKey,
   ) {
     return ListenBuilder(
       listenable: _search,
@@ -194,6 +219,7 @@ class _SnippetListPageState extends ConsumerState<SnippetListPage>
             activeTag: activeTag,
             split: split,
             searching: needle.isNotEmpty,
+            editingKey: editingKey,
           ),
         );
       },
@@ -273,7 +299,7 @@ class _SnippetListPageState extends ConsumerState<SnippetListPage>
   /// when there is no room for a second column.
   void _edit(Snippet? snippet, bool split) {
     if (split) {
-      setState(() => _editing = snippet?.id ?? _newSnippet);
+      _editingNotifier.edit(snippet?.id ?? _newSnippet);
       return;
     }
     SnippetEditPage.route.go(
@@ -309,9 +335,7 @@ class _SnippetListPageState extends ConsumerState<SnippetListPage>
     );
     if (confirmed != true || !mounted) return;
     ref.read(snippetProvider.notifier).delete(snippet);
-    if (_editing == snippet.id) {
-      setState(() => _editing = null);
-    }
+    _editingNotifier.clearIf(snippet.id);
   }
 
   List<ContextMenuAction> _snippetMenu(Snippet snippet) => [
@@ -342,6 +366,7 @@ class _SnippetListPageState extends ConsumerState<SnippetListPage>
     required String activeTag,
     required bool split,
     required bool searching,
+    required Object? editingKey,
   }) {
     if (filtered.isEmpty) {
       final empty = (!searching && !isAllTagFilter(activeTag))
@@ -403,7 +428,7 @@ class _SnippetListPageState extends ConsumerState<SnippetListPage>
                 padding: EdgeInsets.fromLTRB(8, g == 0 ? 2 : 12, 8, 6),
               ),
             for (final snippet in groups[g].items)
-              _buildWideRailTile(context, snippet),
+              _buildWideRailTile(context, snippet, editingKey),
           ],
         ],
       );
@@ -479,9 +504,13 @@ class _SnippetListPageState extends ConsumerState<SnippetListPage>
     );
   }
 
-  Widget _buildWideRailTile(BuildContext context, Snippet snippet) {
+  Widget _buildWideRailTile(
+    BuildContext context,
+    Snippet snippet,
+    Object? editingKey,
+  ) {
     final scheme = Theme.of(context).colorScheme;
-    final selected = _editing == snippet.id;
+    final selected = editingKey == snippet.id;
     final autoCount = snippet.autoRunOn?.length ?? 0;
     final preview = _snippetPreviewLine(snippet);
 

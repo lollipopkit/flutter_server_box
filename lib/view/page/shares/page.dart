@@ -21,7 +21,193 @@ import 'package:server_box/view/page/shares/cards.dart';
 import 'package:server_box/view/page/shares/editors.dart';
 import 'package:server_box/view/widget/pullable_issue.dart';
 
-final class SharesPage extends ConsumerStatefulWidget {
+const _unset = Object();
+
+enum _SharesTab { smb, nfs }
+
+final class _SharesState {
+  const _SharesState({
+    this.view,
+    this.connections,
+    this.users = const [],
+    this.uidMin = 1000,
+    this.folders = const [],
+    this.tab = _SharesTab.smb,
+    this.busy = false,
+    this.unsupported = false,
+    this.connectionsLocked = false,
+    this.failure,
+    this.failureDetail,
+    this.passwordUser,
+  });
+
+  final Shares? view;
+  final Connections? connections;
+  final List<SystemUser> users;
+  final int uidMin;
+  final List<String> folders;
+  final _SharesTab tab;
+  final bool busy;
+  final bool unsupported;
+  final bool connectionsLocked;
+  final String? failure;
+  final String? failureDetail;
+  final String? passwordUser;
+
+  _SharesState copyWith({
+    Object? view = _unset,
+    Object? connections = _unset,
+    List<SystemUser>? users,
+    int? uidMin,
+    List<String>? folders,
+    _SharesTab? tab,
+    bool? busy,
+    bool? unsupported,
+    bool? connectionsLocked,
+    Object? failure = _unset,
+    Object? failureDetail = _unset,
+    Object? passwordUser = _unset,
+  }) {
+    return _SharesState(
+      view: identical(view, _unset) ? this.view : view as Shares?,
+      connections: identical(connections, _unset)
+          ? this.connections
+          : connections as Connections?,
+      users: users ?? this.users,
+      uidMin: uidMin ?? this.uidMin,
+      folders: folders ?? this.folders,
+      tab: tab ?? this.tab,
+      busy: busy ?? this.busy,
+      unsupported: unsupported ?? this.unsupported,
+      connectionsLocked: connectionsLocked ?? this.connectionsLocked,
+      failure: identical(failure, _unset) ? this.failure : failure as String?,
+      failureDetail: identical(failureDetail, _unset)
+          ? this.failureDetail
+          : failureDetail as String?,
+      passwordUser: identical(passwordUser, _unset)
+          ? this.passwordUser
+          : passwordUser as String?,
+    );
+  }
+}
+
+final _sharesPageProvider = NotifierProvider.autoDispose
+    .family<_SharesPageNotifier, _SharesState, (String, bool)>(
+      _SharesPageNotifier.new,
+    );
+
+final class _SharesPageNotifier extends Notifier<_SharesState> {
+  _SharesPageNotifier(this._arg);
+
+  final (String, bool) _arg;
+
+  String get _serverId => _arg.$1;
+  bool get _isRoot => _arg.$2;
+
+  @override
+  _SharesState build() {
+    Future.microtask(refresh);
+    return const _SharesState();
+  }
+
+  Future<CommandExec> _exec() =>
+      ref.read(serverProvider(_serverId).notifier).ensureExec();
+
+  void setTab(_SharesTab tab) {
+    if (state.tab == tab) return;
+    state = state.copyWith(tab: tab);
+  }
+
+  void setPasswordUser(String? user) =>
+      state = state.copyWith(passwordUser: user);
+
+  void setBusy(bool value) {
+    if (!ref.mounted || state.busy == value) return;
+    state = state.copyWith(busy: value);
+  }
+
+  void setConnections(Connections connections) {
+    if (!ref.mounted) return;
+    state = state.copyWith(connections: connections, connectionsLocked: false);
+  }
+
+  void setConnectionsLocked() {
+    if (!ref.mounted) return;
+    state = state.copyWith(connectionsLocked: true);
+  }
+
+  Future<void> refresh() async {
+    if (!ref.mounted || state.busy) return;
+    state = state.copyWith(
+      busy: true,
+      failure: null,
+      failureDetail: null,
+      unsupported: false,
+    );
+    try {
+      final view = await SharesManager.read(await _exec());
+      if (!ref.mounted) return;
+      state = state.copyWith(view: view);
+      if (view.tools.contains('smbd') || view.tools.contains('exportfs')) {
+        unawaited(readConnectionsQuiet());
+      }
+      await Future.wait([_loadUsers(), _loadFolders()]);
+    } catch (e, s) {
+      Loggers.app.warning('Read shares on $_serverId', e, s);
+      if (ref.mounted) state = state.copyWith(failure: '$e');
+    } finally {
+      if (ref.mounted) state = state.copyWith(busy: false);
+    }
+  }
+
+  Future<void> _loadUsers() async {
+    try {
+      final users = await UserManager.list(await _exec());
+      if (!ref.mounted) return;
+      state = state.copyWith(users: users.users, uidMin: users.uidMin);
+    } catch (e, s) {
+      Loggers.app.warning('Read users for shares on $_serverId', e, s);
+    }
+  }
+
+  Future<void> _loadFolders() async {
+    try {
+      final storage = await StorageManager.view(await _exec());
+      final system = storage.system.toSet();
+      final folders = <String>{
+        for (final device in storage.devices)
+          if (!system.contains(device.path))
+            for (final path in device.mountpoints)
+              if (path.startsWith('/') &&
+                  path != '/' &&
+                  path != '/boot' &&
+                  path != '/boot/efi')
+                path,
+      }.toList();
+      if (!ref.mounted) return;
+      state = state.copyWith(folders: folders);
+    } catch (e, s) {
+      Loggers.app.warning('Read mounted folders on $_serverId', e, s);
+    }
+  }
+
+  Future<void> readConnectionsQuiet() async {
+    try {
+      final connections = await SharesManager.connections(
+        await _exec(),
+        isRoot: _isRoot,
+      );
+      if (!ref.mounted) return;
+      state = state.copyWith(connections: connections, connectionsLocked: false);
+    } on SudoRejected {
+      if (ref.mounted) state = state.copyWith(connectionsLocked: true);
+    } catch (e, s) {
+      Loggers.app.warning('Read share connections on $_serverId', e, s);
+    }
+  }
+}
+
+final class SharesPage extends ConsumerWidget {
   const SharesPage({super.key, required this.args});
 
   final SpiRequiredArgs args;
@@ -31,51 +217,26 @@ final class SharesPage extends ConsumerStatefulWidget {
     path: '/shares',
   );
 
-  @override
-  ConsumerState<SharesPage> createState() => _SharesPageState();
-}
-
-enum _SharesTab { smb, nfs }
-
-final class _SharesPageState extends ConsumerState<SharesPage> {
-  late final _provider = serverProvider(widget.args.spi.id);
-  Shares? _view;
-  Connections? _connections;
-  List<SystemUser> _users = [];
-  int _uidMin = 1000;
-  List<String> _folders = [];
-  _SharesTab _tab = _SharesTab.smb;
-  bool _busy = false;
-  bool _unsupported = false;
-  bool _connectionsLocked = false;
-  String? _failure;
-  String? _failureDetail;
-  String? _passwordUser;
-
-  void _rebuild(VoidCallback update) {
-    if (mounted) setState(update);
-  }
+  (String, bool) get _stateKey => (args.spi.id, args.spi.isRoot);
 
   @override
-  void initState() {
-    super.initState();
-    Future.microtask(_refresh);
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ui = ref.watch(_sharesPageProvider(_stateKey));
+    final notifier = ref.read(_sharesPageProvider(_stateKey).notifier);
     final linux = ref.watch(
-      _provider.select((state) => state.status.system == SystemType.linux),
+      serverProvider(
+        args.spi.id,
+      ).select((state) => state.status.system == SystemType.linux),
     );
     return Scaffold(
       appBar: CustomAppBar(
-        title: TwoLineText(up: l10n.sharingTitle, down: widget.args.spi.name),
+        title: TwoLineText(up: l10n.sharingTitle, down: args.spi.name),
         actions: [
           if (isDesktop)
             Btn.icon(
               text: libL10n.refresh,
               icon: const Icon(Icons.refresh, size: 18),
-              onTap: _busy ? null : _refresh,
+              onTap: ui.busy ? null : notifier.refresh,
             ),
         ],
       ),
@@ -84,18 +245,24 @@ final class _SharesPageState extends ConsumerState<SharesPage> {
               title: libL10n.unsupported,
               explain: l10n.sharingConnectionsLinuxOnly,
               icon: Icons.not_interested,
-              onRetry: _refresh,
+              onRetry: notifier.refresh,
             )
-          : RefreshIndicator(onRefresh: _refresh, child: _body()),
-      floatingActionButton: _view != null &&
-              !_busy &&
-              ((_tab == _SharesTab.smb && _view!.tools.contains('smbd')) ||
-                  (_tab == _SharesTab.nfs && _view!.tools.contains('exportfs')))
+          : RefreshIndicator(
+              onRefresh: notifier.refresh,
+              child: _body(context, ref, ui, notifier),
+            ),
+      floatingActionButton: ui.view != null &&
+              !ui.busy &&
+              ((ui.tab == _SharesTab.smb && ui.view!.tools.contains('smbd')) ||
+                  (ui.tab == _SharesTab.nfs &&
+                      ui.view!.tools.contains('exportfs')))
           ? FloatingActionButton(
-              tooltip: _tab == _SharesTab.smb
+              tooltip: ui.tab == _SharesTab.smb
                   ? l10n.sharingAddShare
                   : l10n.sharingAddExport,
-              onPressed: _tab == _SharesTab.smb ? _addSmb : _addNfs,
+              onPressed: ui.tab == _SharesTab.smb
+                  ? () => _addSmb(context, ref)
+                  : () => _addNfs(context, ref),
               child: const Icon(Icons.add),
             )
           : null,
@@ -103,24 +270,29 @@ final class _SharesPageState extends ConsumerState<SharesPage> {
   }
 }
 
-extension on _SharesPageState {
-  Widget _body() {
-    if (_unsupported) {
+extension on SharesPage {
+  Widget _body(
+    BuildContext context,
+    WidgetRef ref,
+    _SharesState ui,
+    _SharesPageNotifier notifier,
+  ) {
+    if (ui.unsupported) {
       return PullableIssueView(
         title: libL10n.unsupported,
         explain: l10n.sharingConnectionsLinuxOnly,
         icon: Icons.not_interested,
-        onRetry: _refresh,
+        onRetry: notifier.refresh,
       );
     }
-    if (_failure case final failure?) {
+    if (ui.failure case final failure?) {
       return PullableIssueView(
         title: libL10n.fail,
-        detail: _failureDetail ?? failure,
-        onRetry: _refresh,
+        detail: ui.failureDetail ?? failure,
+        onRetry: notifier.refresh,
       );
     }
-    final view = _view;
+    final view = ui.view;
     if (view == null) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -139,32 +311,38 @@ extension on _SharesPageState {
                 SegmentedTab(value: _SharesTab.smb, label: l10n.sharingSmb),
                 SegmentedTab(value: _SharesTab.nfs, label: l10n.sharingNfs),
               ],
-              selected: _tab,
-              onSelected: (tab) => _rebuild(() => _tab = tab),
+              selected: ui.tab,
+              onSelected: notifier.setTab,
             ),
           ),
         ),
-        if (_busy) const SliverToBoxAdapter(child: LinearProgressIndicator()),
+        if (ui.busy) const SliverToBoxAdapter(child: LinearProgressIndicator()),
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(13, 0, 13, 90),
           sliver: SliverList.list(
-            children: _tab == _SharesTab.smb
-                ? _smbContent(view)
-                : _nfsContent(view),
+            children: ui.tab == _SharesTab.smb
+                ? _smbContent(context, ref, ui, notifier, view)
+                : _nfsContent(context, ref, ui, view),
           ),
         ),
       ],
     );
   }
 
-  List<Widget> _smbContent(Shares view) {
+  List<Widget> _smbContent(
+    BuildContext context,
+    WidgetRef ref,
+    _SharesState ui,
+    _SharesPageNotifier notifier,
+    Shares view,
+  ) {
     if (!view.tools.contains('smbd')) {
       return [
         SharesNoticeCard(
           text: l10n.sharingNoSamba,
           action: l10n.sharingInstallSamba,
-          busy: _busy,
-          onTap: () => _install(nfs: false),
+          busy: ui.busy,
+          onTap: () => _install(context, ref, nfs: false),
         ),
       ];
     }
@@ -172,12 +350,12 @@ extension on _SharesPageState {
       SmbServiceCard(
         active: view.smbActive,
         hasSmbPasswd: view.tools.contains('smbpasswd'),
-        users: _users,
-        uidMin: _uidMin,
-        selectedUser: _passwordUser,
-        busy: _busy,
-        onUserChanged: (value) => _rebuild(() => _passwordUser = value),
-        onSetPassword: _setPassword,
+        users: ui.users,
+        uidMin: ui.uidMin,
+        selectedUser: ui.passwordUser,
+        busy: ui.busy,
+        onUserChanged: notifier.setPasswordUser,
+        onSetPassword: (user) => _setPassword(context, ref, user),
       ),
       if (view.smb.isEmpty)
         SharesEmptyView(icon: Icons.folder_shared, title: l10n.sharingNoShares)
@@ -185,27 +363,32 @@ extension on _SharesPageState {
         for (final share in view.smb)
           SmbShareCard(
             share: share,
-            busy: _busy,
-            onRemove: () => _removeSmb(share),
-            onEdit: () => _editSmb(share),
+            busy: ui.busy,
+            onRemove: () => _removeSmb(context, ref, share),
+            onEdit: () => _editSmb(context, ref, share),
           ),
       SharesConnectionsCard(
-        connections: _connections,
-        locked: _connectionsLocked,
-        busy: _busy,
-        onRefresh: _readConnections,
+        connections: ui.connections,
+        locked: ui.connectionsLocked,
+        busy: ui.busy,
+        onRefresh: () => _readConnections(context, ref),
       ),
     ];
   }
 
-  List<Widget> _nfsContent(Shares view) {
+  List<Widget> _nfsContent(
+    BuildContext context,
+    WidgetRef ref,
+    _SharesState ui,
+    Shares view,
+  ) {
     if (!view.tools.contains('exportfs')) {
       return [
         SharesNoticeCard(
           text: l10n.sharingNoNfs,
           action: l10n.sharingInstallNfs,
-          busy: _busy,
-          onTap: () => _install(nfs: true),
+          busy: ui.busy,
+          onTap: () => _install(context, ref, nfs: true),
         ),
       ];
     }
@@ -217,145 +400,57 @@ extension on _SharesPageState {
         for (final export in view.nfs)
           NfsExportCard(
             export: export,
-            busy: _busy,
-            onRemove: () => _removeNfs(export),
-            onEdit: () => _editNfs(export),
+            busy: ui.busy,
+            onRemove: () => _removeNfs(context, ref, export),
+            onEdit: () => _editNfs(context, ref, export),
           ),
       SharesConnectionsCard(
-        connections: _connections,
-        locked: _connectionsLocked,
-        busy: _busy,
+        connections: ui.connections,
+        locked: ui.connectionsLocked,
+        busy: ui.busy,
         nfs: true,
-        onRefresh: _readConnections,
+        onRefresh: () => _readConnections(context, ref),
       ),
     ];
   }
 }
 
-extension on _SharesPageState {
-  Future<CommandExec> _exec() => ref.read(_provider.notifier).ensureExec();
+extension on SharesPage {
+  Future<CommandExec> _exec(WidgetRef ref) =>
+      ref.read(serverProvider(args.spi.id).notifier).ensureExec();
 
-  Future<void> _refresh() async {
-    if (_busy || !mounted) return;
-    _rebuild(() {
-      _busy = true;
-      _failure = null;
-      _failureDetail = null;
-      _unsupported = false;
-    });
-    try {
-      final view = await SharesManager.read(await _exec());
-      if (!mounted) return;
-      _rebuild(() => _view = view);
-      if (view.tools.contains('smbd') || view.tools.contains('exportfs')) {
-        unawaited(_readConnections(quiet: true));
-      }
-      await Future.wait([_loadUsers(), _loadFolders()]);
-    } catch (e, s) {
-      Loggers.app.warning('Read shares on ${widget.args.spi.id}', e, s);
-      if (mounted) _rebuild(() => _failure = '$e');
-    } finally {
-      if (mounted) _rebuild(() => _busy = false);
-    }
-  }
-
-  Future<void> _loadUsers() async {
-    try {
-      final users = await UserManager.list(await _exec());
-      if (mounted) {
-        _rebuild(() {
-          _users = users.users;
-          _uidMin = users.uidMin;
-        });
-      }
-    } catch (e, s) {
-      Loggers.app.warning(
-        'Read users for shares on ${widget.args.spi.id}',
-        e,
-        s,
-      );
-    }
-  }
-
-  Future<void> _loadFolders() async {
-    try {
-      final storage = await StorageManager.view(await _exec());
-      final system = storage.system.toSet();
-      final folders = <String>{
-        for (final device in storage.devices)
-          if (!system.contains(device.path))
-            for (final path in device.mountpoints)
-              if (path.startsWith('/') &&
-                  path != '/' &&
-                  path != '/boot' &&
-                  path != '/boot/efi')
-                path,
-      }.toList();
-      if (mounted) _rebuild(() => _folders = folders);
-    } catch (e, s) {
-      Loggers.app.warning(
-        'Read mounted folders on ${widget.args.spi.id}',
-        e,
-        s,
-      );
-    }
-  }
-
-  Future<void> _readConnections({bool quiet = false}) async {
-    if (quiet) {
-      try {
-        final connections = await SharesManager.connections(
-          await _exec(),
-          isRoot: widget.args.spi.isRoot,
-        );
-        if (mounted) {
-          _rebuild(() {
-            _connections = connections;
-            _connectionsLocked = false;
-          });
-        }
-      } on SudoRejected {
-        if (mounted) _rebuild(() => _connectionsLocked = true);
-      } catch (e, s) {
-        Loggers.app.warning(
-          'Read share connections on ${widget.args.spi.id}',
-          e,
-          s,
-        );
-      }
-      return;
-    }
+  Future<void> _readConnections(BuildContext context, WidgetRef ref) async {
+    final notifier = ref.read(_sharesPageProvider(_stateKey).notifier);
     final outcome = await _withSudo<Connections>(
+      context,
+      ref,
       (exec, password) => SharesManager.connections(
         exec,
-        isRoot: widget.args.spi.isRoot,
+        isRoot: args.spi.isRoot,
         password: password,
       ),
     );
     if (outcome.value case final connections?) {
-      if (mounted) {
-        _rebuild(() {
-          _connections = connections;
-          _connectionsLocked = false;
-        });
-      }
+      if (context.mounted) notifier.setConnections(connections);
     } else if (outcome.error is SudoCancelled ||
         outcome.error is SudoRejected) {
-      if (mounted) _rebuild(() => _connectionsLocked = true);
+      if (context.mounted) notifier.setConnectionsLocked();
     } else if (outcome.error != null) {
       Toast.error(shareErrorMessage(outcome.error!));
     }
   }
 
   Future<_ShareResult<T>> _withSudo<T extends Object>(
+    BuildContext context,
+    WidgetRef ref,
     Future<T> Function(CommandExec exec, String? password) run,
   ) async {
     try {
       final value = await SudoPassword.retryOnRejected(
         context,
-        widget.args.spi.id,
-        label: widget.args.spi.ssh?.user,
-        attempt: (password) async => run(await _exec(), password),
+        args.spi.id,
+        label: args.spi.ssh?.user,
+        attempt: (password) async => run(await _exec(ref), password),
       );
       if (value == null) return const _ShareResult.failure(SudoCancelled());
       return _ShareResult.value(value);
@@ -365,7 +460,7 @@ extension on _SharesPageState {
       return _ShareResult.failure(e);
     } catch (e, s) {
       Loggers.app.warning(
-        'Privileged share action on ${widget.args.spi.id}',
+        'Privileged share action on ${args.spi.id}',
         e,
         s,
       );
@@ -373,151 +468,206 @@ extension on _SharesPageState {
     }
   }
 
-  Future<void> _write<T>(Future<T> Function(CommandExec, String?) action) async {
-    if (_busy) return;
-    _rebuild(() => _busy = true);
+  Future<void> _write<T>(
+    BuildContext context,
+    WidgetRef ref,
+    Future<T> Function(CommandExec, String?) action,
+  ) async {
+    if (ref.read(_sharesPageProvider(_stateKey)).busy) return;
+    final notifier = ref.read(_sharesPageProvider(_stateKey).notifier);
+    notifier.setBusy(true);
     try {
-      final outcome = await _withSudo<bool>((exec, password) async {
+      final outcome = await _withSudo<bool>(context, ref, (
+        exec,
+        password,
+      ) async {
         await action(exec, password);
         return true;
       });
       if (outcome.value == true) {
-        if (mounted) {
+        if (context.mounted) {
           Toast.success(libL10n.success);
-          _rebuild(() => _busy = false);
+          notifier.setBusy(false);
         }
-        await _refresh();
+        await notifier.refresh();
       } else if (outcome.error is! SudoCancelled) {
         Toast.error(shareErrorMessage(outcome.error!));
       }
     } finally {
-      if (mounted) _rebuild(() => _busy = false);
+      if (context.mounted) notifier.setBusy(false);
     }
   }
 
-  Future<void> _install({required bool nfs}) async {
+  Future<void> _install(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool nfs,
+  }) async {
     final ok = await confirmShareAction(
       context,
       nfs ? l10n.sharingInstallNfs : l10n.sharingInstallSamba,
       nfs ? l10n.sharingInstallNfsBody : l10n.sharingInstallSambaBody,
     );
-    if (!ok || !mounted) return;
+    if (!ok || !context.mounted) return;
     await _write<void>(
+      context,
+      ref,
       (exec, password) => SharesManager.install(
         exec,
         nfs: nfs,
-        isRoot: widget.args.spi.isRoot,
+        isRoot: args.spi.isRoot,
         password: password,
       ),
     );
-    if (mounted) await _refresh();
+    if (context.mounted) {
+      await ref.read(_sharesPageProvider(_stateKey).notifier).refresh();
+    }
   }
 
-  Future<void> _removeSmb(SmbShare share) async {
+  Future<void> _removeSmb(
+    BuildContext context,
+    WidgetRef ref,
+    SmbShare share,
+  ) async {
     final ok = await confirmShareAction(
       context,
       l10n.sharingRemove,
       l10n.sharingRemoveSmbBody(share.name),
     );
-    if (!ok || !mounted) return;
+    if (!ok || !context.mounted) return;
+    final view = ref.read(_sharesPageProvider(_stateKey)).view;
+    if (view == null) return;
     await _write(
+      context,
+      ref,
       (exec, password) => SharesManager.setSmb(
         exec,
         _managedSmb(
-          _view!.smb.where((item) => item.name != share.name).toList(),
+          view.smb.where((item) => item.name != share.name).toList(),
         ),
-        isRoot: widget.args.spi.isRoot,
+        isRoot: args.spi.isRoot,
         password: password,
       ),
     );
   }
 
-  Future<void> _removeNfs(NfsExport export) async {
+  Future<void> _removeNfs(
+    BuildContext context,
+    WidgetRef ref,
+    NfsExport export,
+  ) async {
     final ok = await confirmShareAction(
       context,
       l10n.sharingRemove,
       l10n.sharingRemoveNfsBody(export.path),
     );
-    if (!ok || !mounted) return;
+    if (!ok || !context.mounted) return;
+    final view = ref.read(_sharesPageProvider(_stateKey)).view;
+    if (view == null) return;
     await _write(
+      context,
+      ref,
       (exec, password) => SharesManager.setNfs(
         exec,
-        _view!.nfs.where((item) => item.path != export.path).toList(),
-        isRoot: widget.args.spi.isRoot,
+        view.nfs.where((item) => item.path != export.path).toList(),
+        isRoot: args.spi.isRoot,
         password: password,
       ),
     );
   }
 
-  Future<void> _setPassword(String user) async {
+  Future<void> _setPassword(
+    BuildContext context,
+    WidgetRef ref,
+    String user,
+  ) async {
     final value = await showSmbPasswordSheet(context);
-    if (value == null || !mounted) return;
+    if (value == null || !context.mounted) return;
     await _write<void>(
+      context,
+      ref,
       (exec, sudoPassword) => SharesManager.setSmbPassword(
         exec,
         user,
         value,
-        isRoot: widget.args.spi.isRoot,
+        isRoot: args.spi.isRoot,
         sudoPassword: sudoPassword,
       ),
     );
   }
 
-  Future<void> _addSmb() => _editSmb();
+  Future<void> _addSmb(BuildContext context, WidgetRef ref) =>
+      _editSmb(context, ref);
 
-  Future<void> _editSmb([SmbShare? original]) async {
+  Future<void> _editSmb(
+    BuildContext context,
+    WidgetRef ref, [
+    SmbShare? original,
+  ]) async {
+    final ui = ref.read(_sharesPageProvider(_stateKey));
     final draft = await showSmbShareEditorSheet(
       context,
       original: original,
-      folders: _folders,
-      users: _users,
-      uidMin: _uidMin,
+      folders: ui.folders,
+      users: ui.users,
+      uidMin: ui.uidMin,
     );
-    if (draft == null || !mounted) return;
+    if (draft == null || !context.mounted) return;
     final confirmed = await confirmShareAction(
       context,
       l10n.sharingSave,
       l10n.sharingSaveSmbBody(draft.name, draft.path),
     );
-    if (!confirmed || !mounted) return;
+    if (!confirmed || !context.mounted) return;
+    final latest = ref.read(_sharesPageProvider(_stateKey));
     final next = _managedSmb([
-      ...?_view?.smb.where(
+      ...?latest.view?.smb.where(
         (item) => item.managed && item.name != original?.name,
       ),
       draft,
     ]);
     await _write(
+      context,
+      ref,
       (exec, password) => SharesManager.setSmb(
         exec,
         next,
-        isRoot: widget.args.spi.isRoot,
+        isRoot: args.spi.isRoot,
         password: password,
       ),
     );
   }
 
-  Future<void> _addNfs() => _editNfs();
+  Future<void> _addNfs(BuildContext context, WidgetRef ref) =>
+      _editNfs(context, ref);
 
-  Future<void> _editNfs([NfsExport? original]) async {
+  Future<void> _editNfs(
+    BuildContext context,
+    WidgetRef ref, [
+    NfsExport? original,
+  ]) async {
     final draft = await showNfsExportEditorSheet(context, original: original);
-    if (draft == null || !mounted) return;
+    if (draft == null || !context.mounted) return;
     final confirmed = await confirmShareAction(
       context,
       l10n.sharingSave,
       l10n.sharingSaveNfsBody(draft.path),
     );
-    if (!confirmed || !mounted) return;
+    if (!confirmed || !context.mounted) return;
+    final latest = ref.read(_sharesPageProvider(_stateKey));
     final next = [
-      ...?_view?.nfs.where(
+      ...?latest.view?.nfs.where(
         (item) => item.managed && item.path != original?.path,
       ),
       draft,
     ];
     await _write(
+      context,
+      ref,
       (exec, password) => SharesManager.setNfs(
         exec,
         next,
-        isRoot: widget.args.spi.isRoot,
+        isRoot: args.spi.isRoot,
         password: password,
       ),
     );

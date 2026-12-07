@@ -1,8 +1,25 @@
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/app_navigator.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/store/stores.dart';
+
+final _adHocSshKeyIdProvider = NotifierProvider.autoDispose
+    .family<_AdHocSshKeyIdNotifier, String?, Object>(
+      _AdHocSshKeyIdNotifier.new,
+    );
+
+final class _AdHocSshKeyIdNotifier extends Notifier<String?> {
+  _AdHocSshKeyIdNotifier(this.key);
+
+  final Object key;
+
+  @override
+  String? build() => null;
+
+  void set(String? value) => state = value;
+}
 
 /// How to authenticate to a host the Agent wants to reach.
 ///
@@ -50,7 +67,7 @@ Future<AdHocSshCredential?> promptAdHocSshCredential({
   final controller = TextEditingController();
   // The stored key in use, or null for the password. Not offered at all when
   // there are no keys, so the common case stays one field.
-  String? keyId;
+  final stateKey = Object();
 
   // Disposed with the field, not when the dialog answers. See [DisposeWith].
   return await ctx.showSheet<AdHocSshCredential>(
@@ -58,53 +75,65 @@ Future<AdHocSshCredential?> promptAdHocSshCredential({
     dismissible: false,
     child: DisposeWith(
       notifiers: [controller],
-      child: StatefulBuilder(
-        builder: (context, setDialogState) => Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(ctx.l10n.agentSshConnectTip),
-            const SizedBox(height: 12),
-            SelectableText(
-              '$user@$host:$port',
-              style: const TextStyle(fontFamily: 'monospace'),
-            ),
-            const SizedBox(height: 12),
-            if (keys.isNotEmpty) ...[
-              DropdownButtonFormField<String?>(
-                initialValue: keyId,
-                isExpanded: true,
-                decoration: InputDecoration(labelText: ctx.l10n.agentAuthMethod),
-                items: [
-                  DropdownMenuItem(value: null, child: Text(libL10n.pwd)),
-                  for (final key in keys)
-                    DropdownMenuItem(value: key.id, child: Text(key.id)),
-                ],
-                onChanged: (value) => setDialogState(() => keyId = value),
+      child: Consumer(
+        builder: (context, ref, _) {
+          final keyId = ref.watch(_adHocSshKeyIdProvider(stateKey));
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(ctx.l10n.agentSshConnectTip),
+              const SizedBox(height: 12),
+              SelectableText(
+                '$user@$host:$port',
+                style: const TextStyle(fontFamily: 'monospace'),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
+              if (keys.isNotEmpty) ...[
+                DropdownButtonFormField<String?>(
+                  initialValue: keyId,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: ctx.l10n.agentAuthMethod,
+                  ),
+                  items: [
+                    DropdownMenuItem(value: null, child: Text(libL10n.pwd)),
+                    for (final key in keys)
+                      DropdownMenuItem(value: key.id, child: Text(key.id)),
+                  ],
+                  onChanged: (value) => ref
+                      .read(_adHocSshKeyIdProvider(stateKey).notifier)
+                      .set(value),
+                ),
+                const SizedBox(height: 8),
+              ],
+              if (keyId == null)
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  obscureText: true,
+                  decoration: InputDecoration(labelText: libL10n.pwd),
+                  onSubmitted: (value) =>
+                      ctx.pop(AdHocSshCredential.password(value)),
+                ),
             ],
-            if (keyId == null)
-              TextField(
-                controller: controller,
-                autofocus: true,
-                obscureText: true,
-                decoration: InputDecoration(labelText: libL10n.pwd),
-                onSubmitted: (value) =>
-                    ctx.pop(AdHocSshCredential.password(value)),
-              ),
-          ],
-        ),
+          );
+        },
       ),
     ),
     actionsBuilder: (dialogContext) => [
       Btn.cancel(),
-      Btn.text(
-        text: libL10n.ok,
-        onTap: () => dialogContext.pop(
-          keyId == null
-              ? AdHocSshCredential.password(controller.text)
-              : AdHocSshCredential.privateKey(keyId!),
+      Consumer(
+        builder: (_, ref, _) => Btn.text(
+          text: libL10n.ok,
+          onTap: () {
+            final keyId = ref.read(_adHocSshKeyIdProvider(stateKey));
+            dialogContext.pop(
+              keyId == null
+                  ? AdHocSshCredential.password(controller.text)
+                  : AdHocSshCredential.privateKey(keyId),
+            );
+          },
         ),
       ),
     ],

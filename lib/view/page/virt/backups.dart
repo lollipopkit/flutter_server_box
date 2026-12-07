@@ -60,54 +60,190 @@ class VirtBackupView extends ConsumerStatefulWidget {
   ConsumerState<VirtBackupView> createState() => _VirtBackupViewState();
 }
 
+const _backupUnset = Object();
+
+final class _VirtBackupUiState {
+  const _VirtBackupUiState({
+    this.backups,
+    this.jobs = const [],
+    this.storages = const [],
+    this.diskPools = const [],
+    this.error,
+    this.confirm,
+    this.storage,
+    this.mode = VirtBackupMode.snapshot,
+    this.compress = 'zstd',
+    this.protect = false,
+    this.working = false,
+    this.restoreStorage = const {},
+    this.planOpen = false,
+    this.planId,
+    this.revision = 0,
+  });
+
+  final List<VirtBackup>? backups;
+  final List<VirtBackupJob> jobs;
+  final List<VirtStoragePool> storages;
+  final List<VirtStoragePool> diskPools;
+  final Object? error;
+  final String? confirm;
+  final String? storage;
+  final VirtBackupMode mode;
+  final String compress;
+  final bool protect;
+  final bool working;
+  final Map<String, String?> restoreStorage;
+  final bool planOpen;
+  final String? planId;
+  final int revision;
+
+  /// Where "Back up now" writes: the storage the guest's job uses, else the
+  /// first that holds backups.
+  VirtStoragePool? get defaultTarget {
+    final wanted = jobs.map((j) => j.storage).nonNulls.toSet();
+    return storages.firstWhereOrNull((s) => wanted.contains(s.name)) ??
+        storages.firstOrNull;
+  }
+
+  _VirtBackupUiState copyWith({
+    Object? backups = _backupUnset,
+    List<VirtBackupJob>? jobs,
+    List<VirtStoragePool>? storages,
+    List<VirtStoragePool>? diskPools,
+    Object? error = _backupUnset,
+    Object? confirm = _backupUnset,
+    Object? storage = _backupUnset,
+    VirtBackupMode? mode,
+    String? compress,
+    bool? protect,
+    bool? working,
+    Map<String, String?>? restoreStorage,
+    bool? planOpen,
+    Object? planId = _backupUnset,
+    int? revision,
+  }) => _VirtBackupUiState(
+    backups: identical(backups, _backupUnset)
+        ? this.backups
+        : backups as List<VirtBackup>?,
+    jobs: jobs ?? this.jobs,
+    storages: storages ?? this.storages,
+    diskPools: diskPools ?? this.diskPools,
+    error: identical(error, _backupUnset) ? this.error : error,
+    confirm: identical(confirm, _backupUnset)
+        ? this.confirm
+        : confirm as String?,
+    storage: identical(storage, _backupUnset)
+        ? this.storage
+        : storage as String?,
+    mode: mode ?? this.mode,
+    compress: compress ?? this.compress,
+    protect: protect ?? this.protect,
+    working: working ?? this.working,
+    restoreStorage: restoreStorage ?? this.restoreStorage,
+    planOpen: planOpen ?? this.planOpen,
+    planId: identical(planId, _backupUnset) ? this.planId : planId as String?,
+    revision: revision ?? this.revision,
+  );
+}
+
+final _virtBackupUiProvider = NotifierProvider.autoDispose
+    .family<_VirtBackupUiNotifier, _VirtBackupUiState, Object>(
+      _VirtBackupUiNotifier.new,
+    );
+
+final class _VirtBackupUiNotifier extends Notifier<_VirtBackupUiState> {
+  _VirtBackupUiNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+
+  @override
+  _VirtBackupUiState build() => const _VirtBackupUiState();
+
+  void setLoaded({
+    required List<VirtBackup> backups,
+    required List<VirtBackupJob> jobs,
+    required List<VirtStoragePool> storages,
+  }) {
+    final next = state.copyWith(
+      backups: backups,
+      jobs: jobs,
+      storages: storages,
+      error: null,
+    );
+    state = next.storage == null
+        ? next.copyWith(storage: next.defaultTarget?.name)
+        : next;
+  }
+
+  void setDiskPools(List<VirtStoragePool> pools) =>
+      state = state.copyWith(diskPools: pools);
+
+  void setError(Object? error) => state = state.copyWith(error: error);
+  void setConfirm(String? confirm) => state = state.copyWith(confirm: confirm);
+  void setStorage(String? storage) => state = state.copyWith(storage: storage);
+  void setMode(VirtBackupMode mode) => state = state.copyWith(mode: mode);
+  void setCompress(String compress) => state = state.copyWith(compress: compress);
+  void setProtect(bool protect) => state = state.copyWith(protect: protect);
+
+  void startWork() => state = state.copyWith(working: true, confirm: null);
+  void endWork() => state = state.copyWith(working: false);
+
+  void setRestoreStorage(String backupId, String? storage) {
+    state = state.copyWith(
+      restoreStorage: {...state.restoreStorage, backupId: storage},
+    );
+  }
+
+  void openPlan(String? planId) {
+    state = state.copyWith(
+      planOpen: true,
+      planId: planId,
+      confirm: null,
+      revision: state.revision + 1,
+    );
+  }
+
+  void closePlan() {
+    state = state.copyWith(
+      planOpen: false,
+      planId: null,
+      revision: state.revision + 1,
+    );
+  }
+
+  void bump() => state = state.copyWith(revision: state.revision + 1);
+}
+
 class _VirtBackupViewState extends ConsumerState<VirtBackupView>
     with
         VirtPaneRows<VirtBackupView>,
         VirtBackupJobFormRows<VirtBackupView> {
+  final _stateKey = Object();
+
+  _VirtBackupUiNotifier get _uiNotifier =>
+      ref.read(_virtBackupUiProvider(_stateKey).notifier);
+  _VirtBackupUiState get _uiRead => ref.read(_virtBackupUiProvider(_stateKey));
+
   String get _serverId => widget.serverId;
   VirtGuest get _guest => widget.guest;
   VirtCapabilities get _caps => widget.caps;
   VirtHostNotifier get _notifier =>
       ref.read(virtHostProvider(widget.serverId).notifier);
 
-  List<VirtBackup>? _backups;
-  List<VirtBackupJob> _jobs = const [];
-  List<VirtStoragePool> _storages = const [];
-
-  /// The host's storages, for where a restore puts the disks: those that
-  /// hold guest disks (`images`, `rootdir`), which a backup storage need not.
-  List<VirtStoragePool> _diskPools = const [];
-  Object? _error;
-
-  /// A backup's delete or restore asked once: the second press does it.
-  String? _confirm;
-
-  /// The options a run now takes. The storage starts as the job's own (or
-  /// the first that holds backups) and the rest as the design has them.
-  String? _storage;
-  VirtBackupMode _mode = VirtBackupMode.snapshot;
-  String _compress = 'zstd';
   final _notes = TextEditingController();
-  var _protect = false;
-  var _working = false;
 
-  /// A backup's notes as they are being edited, by backup id, and whether
-  /// its protection is being flipped. Null: the row is not open for editing.
+  /// A backup's notes as they are being edited, by backup id.
   final _notesDraft = <String, TextEditingController>{};
 
-  /// The storage a restore puts the disks on, by backup id; null: as the
-  /// archive says.
-  final _restoreStorage = <String, String?>{};
-
-  /// A plan of this guest's own being edited in place, and which: the job's
-  /// id, or null for a new one. One at a time, as a backup's notes are.
+  /// A plan of this guest's own being edited in place. One at a time, as a
+  /// backup's notes are.
   VirtBackupJobForm? _plan;
-  String? _planId;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    Future.microtask(_load);
   }
 
   @override
@@ -129,19 +265,13 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
         _notifier.backupStorages(id),
       ).wait;
       if (!mounted) return;
-      setState(() {
-        _backups = backups;
-        _jobs = jobs;
-        _storages = storages;
-        _error = null;
-        _storage ??= _defaultTarget?.name;
-      });
+      _uiNotifier.setLoaded(backups: backups, jobs: jobs, storages: storages);
       // Only the restore's storage picker needs them, so a refusal (an
       // account without `Datastore.Audit` on some storage) leaves it out
       // rather than taking the view with it.
       try {
         final pools = await _notifier.storagePools();
-        if (mounted) setState(() => _diskPools = pools);
+        if (mounted) _uiNotifier.setDiskPools(pools);
       } on VirtErr catch (e) {
         Loggers.app.info('PVE storages for a restore: ${e.message}');
       }
@@ -150,19 +280,18 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
       dynamic
     > catch (e) {
       if (mounted) {
-        setState(
-          () => _error = e.errors.$1 ?? e.errors.$2 ?? e.errors.$3,
-        );
+        _uiNotifier.setError(e.errors.$1 ?? e.errors.$2 ?? e.errors.$3);
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_error case final e?) {
+    final ui = ref.watch(_virtBackupUiProvider(_stateKey));
+    if (ui.error case final e?) {
       return buildPaneError(e, onRetry: () => unawaited(_load()));
     }
-    if (_backups == null) return const Center(child: SizedLoading.medium);
+    if (ui.backups == null) return const Center(child: SizedLoading.medium);
     final busy = ref.watch(
       virtHostProvider(_serverId).select((s) => s.isBusy(_guest.id)),
     );
@@ -171,10 +300,10 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
     // backups, the jobs and the storages.
     return buildPaneGroups(
       [
-        _planGroup(busy),
-        _listGroup(busy),
+        _planGroup(ui, busy),
+        _listGroup(ui, busy),
         // The first backup takes these options as much as any later one.
-        _runGroup(busy),
+        _runGroup(ui, busy),
       ],
       onRefresh: _load,
     );
@@ -184,13 +313,13 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
 
   // --- Plan ---
 
-  VirtPaneGroup _planGroup(bool busy) {
-    final job = _jobs.firstOrNull;
-    final blocked = busy || _working;
+  VirtPaneGroup _planGroup(_VirtBackupUiState ui, bool busy) {
+    final job = ui.jobs.firstOrNull;
+    final blocked = busy || ui.working;
     // Made and changed here only where the host has the datacenter's jobs
     // to make: elsewhere the group reads them, as the design has it.
     final editable = _caps.backupJobs && _guest.vmid != null;
-    final creating = _plan != null && _planId == null;
+    final creating = ui.planOpen && _plan != null && ui.planId == null;
     return VirtPaneGroup(
       key: 'plan',
       title: l10n.virtBackupPlan,
@@ -199,10 +328,10 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
       indexNote: job?.schedule ?? l10n.virtBackupNoPlanShort,
       rows: [
         if (creating)
-          ..._planEditor(null, blocked)
+          ..._planEditor(ui, null, blocked)
         else if (editable)
           paneEmpty(
-            _jobs.isEmpty ? l10n.virtBackupNoPlan : l10n.virtBackupPlanNewTip,
+            ui.jobs.isEmpty ? l10n.virtBackupNoPlan : l10n.virtBackupPlanNewTip,
             l10n.virtBackupPlanNew,
             key: 'plan:new',
             icon: Icons.add,
@@ -210,11 +339,11 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
           )
         else if (job == null)
           paneText(l10n.virtBackupNoPlan),
-        for (final j in _jobs)
-          if (_plan != null && _planId == j.id)
-            ..._planEditor(j, blocked)
+        for (final j in ui.jobs)
+          if (ui.planOpen && _plan != null && ui.planId == j.id)
+            ..._planEditor(ui, j, blocked)
           else
-            ..._planRows(j, blocked, editable: editable),
+            ..._planRows(ui, j, blocked, editable: editable),
       ],
     );
   }
@@ -222,13 +351,14 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
   /// A job that takes this guest, read: when, where, how — and, for one
   /// that takes other guests too, the line into the datacenter's list.
   List<Widget> _planRows(
+    _VirtBackupUiState ui,
     VirtBackupJob j,
     bool blocked, {
     required bool editable,
   }) {
     final own = editable && j.takesOnly(_guest.vmid);
     final key = 'plan:${j.id}';
-    final deleting = _confirm == 'job:${j.id}';
+    final deleting = ui.confirm == 'job:${j.id}';
     // One line until opened: when, where, and whether it runs at all. A
     // guest can be in several jobs, and each in full was a screen of rows.
     final row = paneDisc(
@@ -285,7 +415,7 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
           VirtPaneAction(
             libL10n.cancel,
             icon: Icons.close,
-            onTap: () => setState(() => _confirm = null),
+            onTap: () => _uiNotifier.setConfirm(null),
           ),
         if (own) ...[
           VirtPaneAction(
@@ -330,10 +460,14 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
   /// The rows of the plan being edited — the Backup section's own, less the
   /// guests (this one) and the node (the job's as it was, or none: a new
   /// plan runs wherever the guest is).
-  List<Widget> _planEditor(VirtBackupJob? j, bool blocked) {
+  List<Widget> _planEditor(
+    _VirtBackupUiState ui,
+    VirtBackupJob? j,
+    bool blocked,
+  ) {
     final f = _plan!;
     final key = 'plan:${j?.id ?? 'new'}';
-    final storages = _planStorages;
+    final storages = _planStorages(ui);
     final storage = f.storageIn(storages);
     return [
       if (j == null) paneText(l10n.virtBackupPlanNewTip),
@@ -365,23 +499,15 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
 
   /// Where a plan's backups can go: the storages of the guest's node that
   /// hold backups, each once (see [virtBackupStoragesFor]).
-  List<VirtStoragePool> get _planStorages =>
-      virtBackupStoragesFor(_storages, node: _guest.node);
+  List<VirtStoragePool> _planStorages(_VirtBackupUiState ui) =>
+      virtBackupStoragesFor(ui.storages, node: _guest.node);
 
   // --- Backups ---
 
-  /// Where "Back up now" writes: the storage the guest's job uses, else the
-  /// first that holds backups.
-  VirtStoragePool? get _defaultTarget {
-    final wanted = _jobs.map((j) => j.storage).nonNulls.toSet();
-    return _storages.firstWhereOrNull((s) => wanted.contains(s.name)) ??
-        _storages.firstOrNull;
-  }
-
-  VirtPaneGroup _listGroup(bool busy) {
-    final backups = _backups ?? const <VirtBackup>[];
-    final target = _storage ?? _defaultTarget?.name;
-    final blocked = busy || _working;
+  VirtPaneGroup _listGroup(_VirtBackupUiState ui, bool busy) {
+    final backups = ui.backups ?? const <VirtBackup>[];
+    final target = ui.storage ?? ui.defaultTarget?.name;
+    final blocked = busy || ui.working;
     return VirtPaneGroup(
       key: 'list',
       title: libL10n.backup,
@@ -402,22 +528,22 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
           icon: Icons.backup_outlined,
           onTap: target == null || blocked ? null : () => _backupNow(target),
         ),
-        for (final b in backups) ..._backupRows(b, blocked),
+        for (final b in backups) ..._backupRows(ui, b, blocked),
       ],
     );
   }
 
   /// The options a run now takes — the design's mode and compression, plus
   /// the storage, the notes and the protection PVE's own dialog asks for.
-  VirtPaneGroup _runGroup(bool busy) {
-    final blocked = busy || _working;
-    final storages = _storages;
+  VirtPaneGroup _runGroup(_VirtBackupUiState ui, bool busy) {
+    final blocked = busy || ui.working;
+    final storages = ui.storages;
     return VirtPaneGroup(
       key: 'options',
       title: l10n.virtBackupOptions,
       right: '',
       warn: false,
-      indexNote: '$_mode${_compress == '0' ? '' : ' · $_compress'}',
+      indexNote: '${ui.mode}${ui.compress == '0' ? '' : ' · ${ui.compress}'}',
       rows: [
         if (storages.isEmpty)
           paneText(l10n.virtBackupNoStorage)
@@ -426,25 +552,27 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
             Icons.storage_outlined,
             libL10n.storage,
             [for (final s in storages) s.name],
-            _storage ?? storages.first.name,
+            ui.storage ?? storages.first.name,
             key: 'opt:storage',
-            onSelected: blocked ? null : (v) => setState(() => _storage = v),
+            onSelected: blocked ? null : _uiNotifier.setStorage,
           ),
         paneSeg(
           Icons.restart_alt,
           libL10n.mode,
           [for (final m in VirtBackupMode.values) m.name],
-          _mode.name,
+          ui.mode.name,
           key: 'opt:mode',
-          onSelected: blocked ? null : (v) => setState(() => _mode = VirtBackupMode.values.byName(v)),
+          onSelected: blocked
+              ? null
+              : (v) => _uiNotifier.setMode(VirtBackupMode.values.byName(v)),
         ),
         paneSeg(
           Icons.compress,
           l10n.virtBackupCompress,
           const ['zstd', 'lzo', 'gzip', '0'],
-          _compress,
+          ui.compress,
           key: 'opt:compress',
-          onSelected: blocked ? null : (v) => setState(() => _compress = v),
+          onSelected: blocked ? null : _uiNotifier.setCompress,
         ),
         paneInputRow([Input(
           key: const ValueKey('opt:notes'),
@@ -459,12 +587,12 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
         paneToggle(
           Icons.lock_outline,
           l10n.virtBackupProtect,
-          _protect,
+          ui.protect,
           key: 'opt:protect',
           note: l10n.virtBackupProtectTip,
-          onChanged: blocked ? null : (on) => setState(() => _protect = on),
+          onChanged: blocked ? null : _uiNotifier.setProtect,
         ),
-        if (_live && _mode != VirtBackupMode.snapshot)
+        if (_live && ui.mode != VirtBackupMode.snapshot)
           paneText(l10n.virtBackupModeStops),
         paneActions([
           VirtPaneAction(
@@ -472,9 +600,9 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
             key: 'opt:go',
             primary: true,
             icon: Icons.backup_outlined,
-            onTap: blocked || _storage == null
+            onTap: blocked || ui.storage == null
                 ? null
-                : () => _backupNow(_storage!),
+                : () => _backupNow(ui.storage!),
           ),
         ]),
       ],
@@ -488,19 +616,23 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
     return '${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)}';
   }
 
-  List<Widget> _backupRows(VirtBackup b, bool blocked) {
+  List<Widget> _backupRows(
+    _VirtBackupUiState ui,
+    VirtBackup b,
+    bool blocked,
+  ) {
     final key = 'backup:${b.id}';
     final summary = [
       if (b.sizeBytes case final size?) size.bytes2Str,
       ?b.format,
     ].join(' · ');
-    final deleting = _confirm == 'delete:${b.id}';
-    final restoring = _confirm == 'restore:${b.id}';
+    final deleting = ui.confirm == 'delete:${b.id}';
+    final restoring = ui.confirm == 'restore:${b.id}';
     final notes = _notesDraft[b.id];
     final notesOpen = notes != null;
-    final restoreTo = _restoreStorage[b.id];
+    final restoreTo = ui.restoreStorage[b.id];
     final diskStorages = virtDiskStorages(
-      _diskPools,
+      ui.diskPools,
       host: VirtHostKind.pve,
       kind: b.guestKind ?? _guest.kind,
       node: _guest.node,
@@ -532,9 +664,10 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
                 VirtPaneAction(
                   libL10n.cancel,
                   icon: Icons.close,
-                  onTap: () => setState(() {
+                  onTap: () {
                     _notesDraft.remove(b.id)?.dispose();
-                  }),
+                    _uiNotifier.bump();
+                  },
                 ),
                 VirtPaneAction(
                   l10n.virtBackupSaveNotes,
@@ -573,10 +706,10 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
             indent: true,
             onSelected: blocked
                 ? null
-                : (v) => setState(() {
-                    _restoreStorage[b.id] =
-                        v == l10n.virtBackupRestoreStorageSame ? null : v;
-                  }),
+                : (v) => _uiNotifier.setRestoreStorage(
+                    b.id,
+                    v == l10n.virtBackupRestoreStorageSame ? null : v,
+                  ),
           ),
         if (deleting || restoring)
           paneCallout(
@@ -591,7 +724,7 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
               VirtPaneAction(
                 libL10n.cancel,
                 icon: Icons.close,
-                onTap: () => setState(() => _confirm = null),
+                onTap: () => _uiNotifier.setConfirm(null),
               ),
             VirtPaneAction(
               notesOpen ? l10n.virtBackupEditNotes : libL10n.edit,
@@ -599,13 +732,14 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
               icon: Icons.notes,
               onTap: blocked || deleting || restoring
                   ? null
-                  : () => setState(() {
+                  : () {
                       notesOpen
                           ? _notesDraft.remove(b.id)?.dispose()
                           : _notesDraft[b.id] = TextEditingController(
                               text: b.notes ?? '',
                             );
-                    }),
+                      _uiNotifier.bump();
+                    },
             ),
             VirtPaneAction(
               b.protected ? l10n.virtBackupUnprotect : l10n.virtBackupProtect,
@@ -648,10 +782,7 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
   /// Runs [op], says [done] or why not, and reads the view again. True when
   /// [op] went through.
   Future<bool> _run(Future<void> Function() op, String done) async {
-    setState(() {
-      _working = true;
-      _confirm = null;
-    });
+    _uiNotifier.startWork();
     try {
       await op();
       Toast.success(done);
@@ -663,27 +794,30 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
       // A view closed while this ran has nothing to show it in, and no
       // `ref` to read the list through.
       if (mounted) {
-        setState(() => _working = false);
+        _uiNotifier.endWork();
         await _load();
       }
     }
   }
 
-  Future<void> _backupNow(String target) => _run(
-    () => _notifier.backup(
-      _guest.id,
-      VirtBackupRequest(
-        storage: target,
-        // The mode picked: for a guest that is off, vzdump copies it as it
-        // is whichever mode is sent.
-        mode: _mode,
-        compress: _compress,
-        notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
-        protected: _protect,
+  Future<void> _backupNow(String target) {
+    final ui = _uiRead;
+    return _run(
+      () => _notifier.backup(
+        _guest.id,
+        VirtBackupRequest(
+          storage: target,
+          // The mode picked: for a guest that is off, vzdump copies it as it
+          // is whichever mode is sent.
+          mode: ui.mode,
+          compress: ui.compress,
+          notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
+          protected: ui.protect,
+        ),
       ),
-    ),
-    l10n.virtBackupDone,
-  );
+      l10n.virtBackupDone,
+    );
+  }
 
   /// Runs the scheduled [job] now, as PVE's own "Run now" does: the job's
   /// fields, without its schedule.
@@ -701,21 +835,18 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
   }
 
   void _editPlan(VirtBackupJob? j) {
-    final f = VirtBackupJobForm(() => setState(() {}));
+    final f = VirtBackupJobForm(() => _uiNotifier.bump());
     if (j != null) f.fill(j);
-    setState(() {
-      _plan?.dispose();
-      _plan = f;
-      _planId = j?.id;
-      _confirm = null;
-    });
+    _plan?.dispose();
+    _plan = f;
+    _uiNotifier.openPlan(j?.id);
   }
 
-  void _closePlan() => setState(() {
+  void _closePlan() {
     _plan?.dispose();
     _plan = null;
-    _planId = null;
-  });
+    _uiNotifier.closePlan();
+  }
 
   /// Saves the plan being edited: [j] with the form's fields, or a new job
   /// that takes this guest alone. Closed once the host has it; kept open,
@@ -740,8 +871,8 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
   }
 
   Future<void> _deletePlan(VirtBackupJob j) async {
-    if (_confirm != 'job:${j.id}') {
-      setState(() => _confirm = 'job:${j.id}');
+    if (_uiRead.confirm != 'job:${j.id}') {
+      _uiNotifier.setConfirm('job:${j.id}');
       return;
     }
     await _run(
@@ -767,16 +898,16 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
   );
 
   Future<void> _delete(VirtBackup b) async {
-    if (_confirm != 'delete:${b.id}') {
-      setState(() => _confirm = 'delete:${b.id}');
+    if (_uiRead.confirm != 'delete:${b.id}') {
+      _uiNotifier.setConfirm('delete:${b.id}');
       return;
     }
     await _run(() => _notifier.deleteBackup(_guest.id, b), l10n.virtBackupDeleted);
   }
 
   Future<void> _restore(VirtBackup b) async {
-    if (_confirm != 'restore:${b.id}') {
-      setState(() => _confirm = 'restore:${b.id}');
+    if (_uiRead.confirm != 'restore:${b.id}') {
+      _uiNotifier.setConfirm('restore:${b.id}');
       return;
     }
     await _run(
@@ -789,7 +920,7 @@ class _VirtBackupViewState extends ConsumerState<VirtBackupView>
   /// opened once it is there.
   Future<void> _restoreNew(VirtBackup b) async {
     final kind = b.guestKind ?? _guest.kind;
-    final storage = _restoreStorage[b.id];
+    final storage = _uiRead.restoreStorage[b.id];
     String? id;
     await _run(() async {
       final vmid = await _notifier.nextVmid();

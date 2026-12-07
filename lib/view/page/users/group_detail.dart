@@ -28,7 +28,24 @@ final class GroupDetailPageArgs {
   final Future<bool> Function(SystemGroup group) onDelete;
 }
 
-final class GroupDetailPage extends ConsumerStatefulWidget {
+final _groupDetailBusyProvider = NotifierProvider.autoDispose
+    .family<_GroupDetailBusyNotifier, bool, (String, String, int)>(
+      _GroupDetailBusyNotifier.new,
+    );
+
+final class _GroupDetailBusyNotifier extends Notifier<bool> {
+  _GroupDetailBusyNotifier((String, String, int) _);
+
+  @override
+  bool build() => false;
+
+  void set(bool value) {
+    if (!ref.mounted) return;
+    state = value;
+  }
+}
+
+final class GroupDetailPage extends ConsumerWidget {
   const GroupDetailPage({super.key, required this.args});
 
   final GroupDetailPageArgs args;
@@ -38,23 +55,18 @@ final class GroupDetailPage extends ConsumerStatefulWidget {
     path: '/group_detail',
   );
 
-  @override
-  ConsumerState<GroupDetailPage> createState() => _GroupDetailPageState();
-}
-
-final class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
-  var _busy = false;
-
-  SystemGroup get _group => widget.args.group;
+  SystemGroup get _group => args.group;
+  (String, String, int) get _stateKey => (args.spi.id, _group.name, _group.gid);
 
   @override
-  Widget build(BuildContext context) {
-    final catalog = widget.args.catalog;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final busy = ref.watch(_groupDetailBusyProvider(_stateKey));
+    final catalog = args.catalog;
     return Scaffold(
       appBar: CustomAppBar(
-        title: TwoLineText(up: _group.name, down: widget.args.spi.name),
+        title: TwoLineText(up: _group.name, down: args.spi.name),
         actions: [
-          if (_busy)
+          if (busy)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 12),
               child: SizedLoading.small,
@@ -64,10 +76,12 @@ final class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
               Btn.icon(
                 text: libL10n.edit,
                 icon: const Icon(Icons.edit_outlined, size: 18),
-                onTap: () => _run(widget.args.onEdit),
+                onTap: () => _run(context, ref, args.onEdit),
               ),
             if (UserManager.groupDeletable(_group))
-              DeleteOverflowButton(onDelete: () => _run(widget.args.onDelete)),
+              DeleteOverflowButton(
+                onDelete: () => _run(context, ref, args.onDelete),
+              ),
           ],
         ],
       ),
@@ -105,18 +119,23 @@ final class _GroupDetailPageState extends ConsumerState<GroupDetailPage> {
     ]);
   }
 
-  Future<void> _run(Future<bool> Function(SystemGroup group) action) async {
-    if (_busy) return;
-    setState(() => _busy = true);
+  Future<void> _run(
+    BuildContext context,
+    WidgetRef ref,
+    Future<bool> Function(SystemGroup group) action,
+  ) async {
+    if (ref.read(_groupDetailBusyProvider(_stateKey))) return;
+    final notifier = ref.read(_groupDetailBusyProvider(_stateKey).notifier);
+    notifier.set(true);
     var popped = false;
     try {
       final changed = await action(_group);
-      if (changed && mounted) {
+      if (changed && context.mounted) {
         popped = true;
         context.pop();
       }
     } finally {
-      if (!popped && mounted) setState(() => _busy = false);
+      if (!popped && context.mounted) notifier.set(false);
     }
   }
 }

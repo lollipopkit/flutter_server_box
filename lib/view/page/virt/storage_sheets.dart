@@ -1,11 +1,53 @@
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/virt/virt.dart';
 import 'package:server_box/data/model/virt/virt_manage.dart';
 import 'package:server_box/data/model/virt/virt_resources.dart';
+
+final _deleteStorageProvider = NotifierProvider.autoDispose
+    .family<_DeleteStorageNotifier, bool, Object>(_DeleteStorageNotifier.new);
+
+final class _DeleteStorageNotifier extends Notifier<bool> {
+  _DeleteStorageNotifier(this.key);
+
+  final Object key;
+
+  @override
+  bool build() => false;
+
+  void set(bool value) => state = value;
+}
+
+final class _UploadSheetState {
+  const _UploadSheetState({required this.volumes, this.revision = 0});
+
+  final List<VirtVolume> volumes;
+  final int revision;
+}
+
+final _uploadSheetProvider = NotifierProvider.autoDispose.family<
+  _UploadSheetNotifier,
+  _UploadSheetState,
+  ({Object key, List<VirtVolume> initial})
+>(_UploadSheetNotifier.new);
+
+final class _UploadSheetNotifier extends Notifier<_UploadSheetState> {
+  _UploadSheetNotifier(this._arg);
+
+  final ({Object key, List<VirtVolume> initial}) _arg;
+
+  @override
+  _UploadSheetState build() => _UploadSheetState(volumes: _arg.initial);
+
+  void bump({List<VirtVolume>? volumes}) => state = _UploadSheetState(
+    volumes: volumes ?? state.volumes,
+    revision: state.revision + 1,
+  );
+}
 
 /// Confirms deleting [v] from [pool].
 Future<bool> showVirtVolumeDeleteSheet(
@@ -56,46 +98,65 @@ Future<({bool confirmed, bool deleteStorage})> showVirtPoolDeleteSheet(
   VirtCapabilities caps, {
   required bool pve,
 }) async {
-  var deleteStorage = false;
+  final stateKey = Object();
   // `pool-delete` removes an empty directory and nothing else.
   final canDeleteStorage =
       caps.poolDeleteStorage && vols.isEmpty && pool.type != 'logical';
-  final ok = await context.showSheet<bool>(
+  final res = await context.showSheet<({bool confirmed, bool deleteStorage})>(
     title: libL10n.attention,
-    child: StatefulBuilder(
-      builder: (context, setDialog) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            pve
-                ? l10n.virtStorageRemoveAsk(pool.name)
-                : l10n.virtPoolDeleteAsk(pool.name),
-          ),
-          if (pve) ...[
-            UIs.height7,
-            Text(l10n.virtStorageClusterWide, style: UIs.text12Grey),
-          ],
-          if (vols.isNotEmpty) ...[
-            UIs.height7,
-            Text(l10n.virtPoolDeleteKeepsVolumes(vols.length), style: UIs.text12Grey),
-          ],
-          if (canDeleteStorage && pool.path != null)
-            CheckboxListTile(
-              key: const ValueKey('pool:delete:storage'),
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: deleteStorage,
-              title: Text(l10n.virtPoolDeleteStorage),
-              subtitle: Text(pool.path!, style: UIs.text12Grey),
-              onChanged: (v) => setDialog(() => deleteStorage = v ?? false),
+    child: Consumer(
+      builder: (context, ref, _) {
+        final deleteStorage = ref.watch(_deleteStorageProvider(stateKey));
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              pve
+                  ? l10n.virtStorageRemoveAsk(pool.name)
+                  : l10n.virtPoolDeleteAsk(pool.name),
             ),
-        ],
-      ),
+            if (pve) ...[
+              UIs.height7,
+              Text(l10n.virtStorageClusterWide, style: UIs.text12Grey),
+            ],
+            if (vols.isNotEmpty) ...[
+              UIs.height7,
+              Text(
+                l10n.virtPoolDeleteKeepsVolumes(vols.length),
+                style: UIs.text12Grey,
+              ),
+            ],
+            if (canDeleteStorage && pool.path != null)
+              CheckboxListTile(
+                key: const ValueKey('pool:delete:storage'),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: deleteStorage,
+                title: Text(l10n.virtPoolDeleteStorage),
+                subtitle: Text(pool.path!, style: UIs.text12Grey),
+                onChanged: (v) => ref
+                    .read(_deleteStorageProvider(stateKey).notifier)
+                    .set(v ?? false),
+              ),
+          ],
+        );
+      },
     ),
-    actions: Btnx.cancelRedOk,
+    actions: [
+      Btn.cancel(),
+      Consumer(
+        builder: (sheetCtx, ref, _) => Btn.ok(
+          red: true,
+          onTap: () => sheetCtx.popSheet((
+            confirmed: true,
+            deleteStorage: ref.read(_deleteStorageProvider(stateKey)),
+          )),
+        ),
+      ),
+    ],
   );
-  return (confirmed: ok == true, deleteStorage: deleteStorage);
+  return res ?? (confirmed: false, deleteStorage: false);
 }
 
 /// Picks a local file and asks for its target name in [pool].
@@ -116,8 +177,7 @@ Future<({File file, int size, String name})?> showVirtPoolUploadSheet(
   }
   if (!context.mounted) return null;
   final base = path.split(RegExp(r'[/\\]')).last;
-  var vols = readVolumes();
-  StateSetter? refreshDialog;
+  final sheetArg = (key: Object(), initial: readVolumes());
   final ctrl = TextEditingController(
     text: base
         .replaceAll(RegExp(r'[^A-Za-z0-9._+-]'), '-')
@@ -125,15 +185,20 @@ Future<({File file, int size, String name})?> showVirtPoolUploadSheet(
   );
   final name = await context.showSheet<String>(
     title: l10n.virtUploadTo(pool.name),
-    child: StatefulBuilder(
-      builder: (context, setDialog) {
-        refreshDialog = setDialog;
-        final issue = virtResIssueText(
-          virtUploadIssue(pool, ctrl.text.trim(), size, volumes: vols),
-        );
-        return DisposeWith(
-          notifiers: [ctrl],
-          child: Column(
+    child: DisposeWith(
+      notifiers: [ctrl],
+      child: Consumer(
+        builder: (context, ref, _) {
+          final sheet = ref.watch(_uploadSheetProvider(sheetArg));
+          final issue = virtResIssueText(
+            virtUploadIssue(
+              pool,
+              ctrl.text.trim(),
+              size,
+              volumes: sheet.volumes,
+            ),
+          );
+          return Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -145,27 +210,32 @@ Future<({File file, int size, String name})?> showVirtPoolUploadSheet(
                 noWrap: true,
                 suggestion: false,
                 errorText: issue,
-                onChanged: (_) => setDialog(() {}),
+                onChanged: (_) =>
+                    ref.read(_uploadSheetProvider(sheetArg).notifier).bump(),
               ),
               Text('${size.bytes2Str} · $base', style: UIs.text12Grey),
             ],
-          ),
-        );
-      },
+          );
+        },
+      ),
     ),
     actions: [
       Btn.cancel(),
-      Btn.text(
-        text: libL10n.upload,
-        onTap: () {
-          final n = ctrl.text.trim();
-          vols = readVolumes();
-          if (virtUploadIssue(pool, n, size, volumes: vols) != null) {
-            refreshDialog?.call(() {});
-            return;
-          }
-          context.popSheet(n);
-        },
+      Consumer(
+        builder: (sheetCtx, ref, _) => Btn.text(
+          text: libL10n.upload,
+          onTap: () {
+            final n = ctrl.text.trim();
+            final vols = readVolumes();
+            if (virtUploadIssue(pool, n, size, volumes: vols) != null) {
+              ref
+                  .read(_uploadSheetProvider(sheetArg).notifier)
+                  .bump(volumes: vols);
+              return;
+            }
+            sheetCtx.popSheet(n);
+          },
+        ),
       ),
     ],
   );

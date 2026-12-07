@@ -1,4 +1,5 @@
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/service/self_addr.dart';
@@ -372,20 +373,35 @@ String _modelsOf(List<GpuItem> gpus) {
 /// revealing does re-flow the row a little. Monospacing the placeholder alone
 /// would swap that for a bullet run that does not look like the text it stands
 /// for, which is worse on a card people are scanning.
-class SecretText extends StatefulWidget {
+final _secretShownProvider = NotifierProvider.autoDispose
+    .family<_SecretShownNotifier, bool, Object>(_SecretShownNotifier.new);
+
+final class _SecretShownNotifier extends Notifier<bool> {
+  _SecretShownNotifier(this.key);
+
+  final Object key;
+
+  @override
+  bool build() => false;
+
+  void toggle() => state = !state;
+}
+
+class SecretText extends ConsumerStatefulWidget {
   const SecretText(this.value, {super.key});
 
   final String value;
 
   @override
-  State<SecretText> createState() => _SecretTextState();
+  ConsumerState<SecretText> createState() => _SecretTextState();
 }
 
-class _SecretTextState extends State<SecretText> {
-  bool _shown = false;
+class _SecretTextState extends ConsumerState<SecretText> {
+  final _stateKey = Object();
 
   @override
   Widget build(BuildContext context) {
+    final shown = ref.watch(_secretShownProvider(_stateKey));
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -393,7 +409,7 @@ class _SecretTextState extends State<SecretText> {
         // not, and at its own width it pushed the button out of the card.
         Flexible(
           child: Text(
-            _shown ? widget.value : '•' * widget.value.length,
+            shown ? widget.value : '•' * widget.value.length,
             style: UIs.text13Grey,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -401,11 +417,12 @@ class _SecretTextState extends State<SecretText> {
           ),
         ),
         _button(
-          icon: _shown
+          icon: shown
               ? Icons.visibility_off_outlined
               : Icons.visibility_outlined,
-          tooltip: _shown ? libL10n.close : libL10n.open,
-          onPressed: () => setState(() => _shown = !_shown),
+          tooltip: shown ? libL10n.close : libL10n.open,
+          onPressed: () =>
+              ref.read(_secretShownProvider(_stateKey).notifier).toggle(),
         ),
         // The value itself, whether or not it is on screen: a narrow window
         // cuts it short, and copying it is how to get the rest.

@@ -315,9 +315,25 @@ class _QuickOpen extends ConsumerStatefulWidget {
   ConsumerState<_QuickOpen> createState() => _QuickOpenState();
 }
 
+final _wsQuickOpenQueryProvider = NotifierProvider.autoDispose
+    .family<_WsQuickOpenQueryNotifier, String, Object>(
+      _WsQuickOpenQueryNotifier.new,
+    );
+
+final class _WsQuickOpenQueryNotifier extends Notifier<String> {
+  _WsQuickOpenQueryNotifier(this.key);
+
+  final Object key;
+
+  @override
+  String build() => '';
+
+  void set(String value) => state = value;
+}
+
 class _QuickOpenState extends ConsumerState<_QuickOpen> {
+  final _stateKey = Object();
   final _ctrl = TextEditingController();
-  var _query = '';
 
   /// How many a list of matches shows: past this the words typed are too few.
   static const _limit = 10;
@@ -328,9 +344,9 @@ class _QuickOpenState extends ConsumerState<_QuickOpen> {
     super.dispose();
   }
 
-  List<_QuickItem> _items() {
+  List<_QuickItem> _items(String query) {
     final host = widget.host;
-    final words = _query.toLowerCase().split(RegExp(r'\s+'))
+    final words = query.toLowerCase().split(RegExp(r'\s+'))
       ..removeWhere((w) => w.isEmpty);
     bool match(String s) {
       final l = s.toLowerCase();
@@ -396,7 +412,8 @@ class _QuickOpenState extends ConsumerState<_QuickOpen> {
 
   @override
   Widget build(BuildContext context) {
-    final items = _items();
+    final query = ref.watch(_wsQuickOpenQueryProvider(_stateKey));
+    final items = _items(query);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -410,7 +427,9 @@ class _QuickOpenState extends ConsumerState<_QuickOpen> {
             hint: l10n.workspaceQuickOpenHint,
             suggestion: false,
             noWrap: true,
-            onChanged: (v) => setState(() => _query = v.trim()),
+            onChanged: (v) => ref
+                .read(_wsQuickOpenQueryProvider(_stateKey).notifier)
+                .set(v.trim()),
             onSubmitted: (_) => items.firstOrNull?.run(),
           ),
         ),

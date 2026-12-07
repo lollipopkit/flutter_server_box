@@ -36,9 +36,25 @@ class _SwitcherSheet extends ConsumerStatefulWidget {
   ConsumerState<_SwitcherSheet> createState() => _SwitcherSheetState();
 }
 
+final _switcherNeedleProvider = NotifierProvider.autoDispose
+    .family<_SwitcherNeedleNotifier, String, Object>(
+      _SwitcherNeedleNotifier.new,
+    );
+
+final class _SwitcherNeedleNotifier extends Notifier<String> {
+  _SwitcherNeedleNotifier(this.key);
+
+  final Object key;
+
+  @override
+  String build() => '';
+
+  void set(String value) => state = value;
+}
+
 class _SwitcherSheetState extends ConsumerState<_SwitcherSheet> {
+  final _stateKey = Object();
   final _controller = TextEditingController();
-  var _needle = '';
 
   @override
   void dispose() {
@@ -49,19 +65,20 @@ class _SwitcherSheetState extends ConsumerState<_SwitcherSheet> {
   /// Name and address, as everywhere else this list is searched — and a `#`
   /// searches the tags instead, which is the one thing a list of servers is
   /// grouped by.
-  bool _matches(ServerState srv) {
-    if (_needle.isEmpty) return true;
-    if (_needle.startsWith('#')) {
-      final tag = _needle.substring(1);
+  bool _matches(ServerState srv, String needle) {
+    if (needle.isEmpty) return true;
+    if (needle.startsWith('#')) {
+      final tag = needle.substring(1);
       if (tag.isEmpty) return true;
       return srv.spi.tags?.any((t) => t.toLowerCase().contains(tag)) ?? false;
     }
-    return srv.spi.name.toLowerCase().contains(_needle) ||
-        srv.spi.displayAddr.toLowerCase().contains(_needle);
+    return srv.spi.name.toLowerCase().contains(needle) ||
+        srv.spi.displayAddr.toLowerCase().contains(needle);
   }
 
   @override
   Widget build(BuildContext context) {
+    final needle = ref.watch(_switcherNeedleProvider(_stateKey));
     final scheme = Theme.of(context).colorScheme;
     final search = ComponentStyles.of(context).search;
 
@@ -72,7 +89,7 @@ class _SwitcherSheetState extends ConsumerState<_SwitcherSheet> {
     final untagged = <ServerState>[];
     for (final id in widget.ids) {
       final srv = ref.watch(serverProvider(id));
-      if (!_matches(srv)) continue;
+      if (!_matches(srv, needle)) continue;
       final tags = srv.spi.tags;
       if (tags == null || tags.isEmpty) {
         untagged.add(srv);
@@ -135,8 +152,9 @@ class _SwitcherSheetState extends ConsumerState<_SwitcherSheet> {
                     horizontal: 11,
                   ),
                 ),
-                onChanged: (value) =>
-                    setState(() => _needle = value.trim().toLowerCase()),
+                onChanged: (value) => ref
+                    .read(_switcherNeedleProvider(_stateKey).notifier)
+                    .set(value.trim().toLowerCase()),
               ),
             ),
           ),
@@ -160,7 +178,7 @@ class _SwitcherSheetState extends ConsumerState<_SwitcherSheet> {
                   Padding(
                     padding: const EdgeInsets.all(26),
                     child: Text(
-                      _needle,
+                      needle,
                       textAlign: TextAlign.center,
                       style: UIs.text12Grey,
                     ),

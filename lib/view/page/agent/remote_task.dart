@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart'
     show LlmEntry, StreamingReply, StreamingView, ThreadBlock, ThreadBlockView, ReplyBlock, SummaryBlock, UserBlock, threadBlocks;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/app/error.dart';
@@ -11,74 +12,122 @@ import 'package:server_box/data/provider/ai/agent_scope.dart';
 import 'package:server_box/data/provider/ai/remote_agent.dart';
 import 'package:server_box/view/page/agent/remote_composer.dart';
 
-/// A task of a server's monitor agent, opened in the Agent's pane: its
-/// conversation as the agent keeps it, followed live, what it waits on, and a
-/// line to say more. It runs on that server; nothing of it is kept here.
-class RemoteTaskView extends StatefulWidget {
-  const RemoteTaskView({super.key, required this.task, this.header});
+const _unset = Object();
 
-  final RemoteTaskRef task;
+final _remoteTaskProvider = NotifierProvider.autoDispose
+    .family<_RemoteTaskNotifier, _RemoteTaskState, RemoteTaskRef>(
+      _RemoteTaskNotifier.new,
+    );
 
-  /// The pane's header for [title] with these actions; null for none.
-  final Widget Function(String title, List<BarAction> actions)? header;
+final class _RemoteTaskState {
+  const _RemoteTaskState({
+    this.flow,
+    this.entries = const [],
+    this.pending,
+    this.streaming,
+    this.output = const [],
+    this.error,
+    this.loading = true,
+  });
 
-  @override
-  State<RemoteTaskView> createState() => _RemoteTaskViewState();
-}
-
-class _RemoteTaskViewState extends State<RemoteTaskView> {
-  StreamSubscription<MonitorAgentEvent>? _events;
-  MonitorAgentFlow? _flow;
-  List<LlmEntry> _entries = const [];
-  MonitorAgentPending? _pending;
-  StreamingReply? _streaming;
+  final MonitorAgentFlow? flow;
+  final List<LlmEntry> entries;
+  final MonitorAgentPending? pending;
+  final StreamingReply? streaming;
 
   /// The running command's last lines.
-  List<String> _output = const [];
-  String? _error;
-  bool _loading = true;
-  RemoteTaskRef get _task => widget.task;
+  final List<String> output;
+  final Object? error;
+  final bool loading;
+
+  _RemoteTaskState copyWith({
+    Object? flow = _unset,
+    List<LlmEntry>? entries,
+    Object? pending = _unset,
+    Object? streaming = _unset,
+    List<String>? output,
+    Object? error = _unset,
+    bool? loading,
+  }) => _RemoteTaskState(
+    flow: identical(flow, _unset) ? this.flow : flow as MonitorAgentFlow?,
+    entries: entries ?? this.entries,
+    pending: identical(pending, _unset)
+        ? this.pending
+        : pending as MonitorAgentPending?,
+    streaming: identical(streaming, _unset)
+        ? this.streaming
+        : streaming as StreamingReply?,
+    output: output ?? this.output,
+    error: identical(error, _unset) ? this.error : error,
+    loading: loading ?? this.loading,
+  );
+}
+
+final class _RemoteTaskNotifier extends Notifier<_RemoteTaskState> {
+  _RemoteTaskNotifier(this.task);
+
+  final RemoteTaskRef task;
+  StreamSubscription<MonitorAgentEvent>? _events;
+  int _loadSeq = 0;
+  int _eventSeq = 0;
+  int _pendingSeq = 0;
+
+  static const _outputLines = 40;
 
   @override
-  void initState() {
-    super.initState();
+  _RemoteTaskState build() {
     RemoteAgentTasks.follow();
-    _events = RemoteAgentTasks.events(_task.serverId).listen(_onEvent);
-    unawaited(_load());
+    _events = RemoteAgentTasks.events(task.serverId).listen(_onEvent);
+    ref.onDispose(() {
+      unawaited(_events?.cancel());
+      _events = null;
+      RemoteAgentTasks.unfollow();
+    });
+    Future.microtask(load);
+    return const _RemoteTaskState();
   }
 
-  @override
-  void dispose() {
-    unawaited(_events?.cancel());
-    RemoteAgentTasks.unfollow();
-    super.dispose();
-  }
-
-  Future<void> _load() async {
-    final client = RemoteAgentTasks.client(_task.serverId);
+  Future<void> load() async {
+    final client = RemoteAgentTasks.client(task.serverId);
     if (client == null) return;
+    final loadSeq = ++_loadSeq;
+    final eventSeq = _eventSeq;
+    final pendingSeq = _pendingSeq;
     try {
-      final d = await client.agentFlow(_task.flowId);
-      if (!mounted) return;
-      setState(() {
-        _flow = d.flow;
-        _entries = d.entries;
-        _pending = d.pending;
-        _output = d.output?.lines ?? const [];
-        _error = null;
-        _loading = false;
-      });
+      final d = await client.agentFlow(task.flowId);
+      if (!ref.mounted || loadSeq != _loadSeq) return;
+      if (_eventSeq != eventSeq && !state.loading) return;
+      state = state.copyWith(
+        flow: d.flow,
+        entries: d.entries,
+        pending: _pendingSeq == pendingSeq ? d.pending : _unset,
+        output: d.output?.lines ?? const [],
+        error: null,
+        loading: false,
+      );
     } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = _say(e);
-        _loading = false;
-      });
+      if (!ref.mounted || loadSeq != _loadSeq) return;
+      state = state.copyWith(error: e, loading: false);
     }
   }
 
+  void clearPending() {
+    _eventSeq++;
+    _pendingSeq++;
+    state = state.copyWith(pending: null);
+  }
+
+  void setFlow(MonitorAgentFlow flow) {
+    _eventSeq++;
+    state = state.copyWith(flow: flow);
+  }
+
   void _onEvent(MonitorAgentEvent e) {
-    if (e is MonitorAgentResyncEvent) return unawaited(_load());
+    if (!ref.mounted) return;
+    if (e is MonitorAgentResyncEvent) {
+      unawaited(load());
+      return;
+    }
     final id = switch (e) {
       MonitorAgentFlowEvent(:final flow) => flow.id,
       MonitorAgentRemovedEvent(:final id) => id,
@@ -87,27 +136,33 @@ class _RemoteTaskViewState extends State<RemoteTaskView> {
       MonitorAgentPiEvent(:final id) => id,
       MonitorAgentResyncEvent() => null,
     };
-    if (id != _task.flowId) return;
-    setState(() {
-      switch (e) {
-        case MonitorAgentFlowEvent(:final flow):
-          _flow = flow;
-          if (!flow.status.active) _streaming = null;
-        case MonitorAgentPendingEvent(:final pending):
-          _pending = pending;
-        case MonitorAgentOutputEvent(:final lines):
-          final merged = [..._output, ...lines];
-          _output = merged.length > _outputLines ? merged.sublist(merged.length - _outputLines) : merged;
-        case MonitorAgentPiEvent(:final event):
-          _onPiEvent(event);
-        case MonitorAgentRemovedEvent() || MonitorAgentResyncEvent():
-          break;
-      }
-    });
+    if (id != task.flowId) return;
+    switch (e) {
+      case MonitorAgentFlowEvent(:final flow):
+        _eventSeq++;
+        state = state.copyWith(
+          flow: flow,
+          streaming: !flow.status.active ? null : _unset,
+        );
+      case MonitorAgentPendingEvent(:final pending):
+        _eventSeq++;
+        _pendingSeq++;
+        state = state.copyWith(pending: pending);
+      case MonitorAgentOutputEvent(:final lines):
+        _eventSeq++;
+        final merged = [...state.output, ...lines];
+        state = state.copyWith(
+          output: merged.length > _outputLines
+              ? merged.sublist(merged.length - _outputLines)
+              : merged,
+        );
+      case MonitorAgentPiEvent(:final event):
+        _eventSeq++;
+        _onPiEvent(event);
+      case MonitorAgentRemovedEvent() || MonitorAgentResyncEvent():
+        break;
+    }
   }
-
-  static const _outputLines = 40;
-
 
   static Object? _roleOf(Object? message) => message is Map ? message['role'] : null;
 
@@ -115,65 +170,94 @@ class _RemoteTaskViewState extends State<RemoteTaskView> {
   void _onPiEvent(Map<String, dynamic> e) {
     switch (e['type']) {
       case 'message_start' when _roleOf(e['message']) == 'assistant':
-        _streaming = const StreamingReply();
+        state = state.copyWith(streaming: const StreamingReply());
       case 'message_update':
         final rawUpdate = e['event'];
         final u = rawUpdate is Map ? rawUpdate : const <Object?, Object?>{};
         final rawDelta = u['delta'];
         final delta = rawDelta is String ? rawDelta : '';
-        final s = _streaming ?? const StreamingReply();
-        _streaming = switch (u['type']) {
+        final s = state.streaming ?? const StreamingReply();
+        final next = switch (u['type']) {
           'text_delta' => s.copyWith(text: s.text + delta),
           'thinking_delta' => s.copyWith(thinking: s.thinking + delta),
           _ => s,
         };
+        state = state.copyWith(streaming: next);
       case 'message_end':
-        _streaming = null;
+        state = state.copyWith(streaming: null);
       case 'entry_added':
         if (e['entry'] case final Map<String, dynamic> raw when raw['id'] is String) {
           final entry = LlmEntry(raw);
-          _entries = [..._entries.where((x) => x.id != entry.id), entry]
+          final entries = [...state.entries.where((x) => x.id != entry.id), entry]
             ..sort((a, b) => a.seq.compareTo(b.seq));
           // A command's result is in: its live output is done with.
-          if (entry.message?.role == 'toolResult') _output = const [];
+          state = state.copyWith(
+            entries: entries,
+            output: entry.message?.role == 'toolResult' ? const [] : null,
+          );
         }
     }
   }
+}
 
-  String _say(Object e) => switch (e) {
+/// A task of a server's monitor agent, opened in the Agent's pane: its
+/// conversation as the agent keeps it, followed live, what it waits on, and a
+/// line to say more. It runs on that server; nothing of it is kept here.
+class RemoteTaskView extends ConsumerWidget {
+  const RemoteTaskView({super.key, required this.task, this.header});
+
+  final RemoteTaskRef task;
+
+  /// The pane's header for [title] with these actions; null for none.
+  final Widget Function(String title, List<BarAction> actions)? header;
+
+  String _say(BuildContext context, Object e) => switch (e) {
     MonitorHttpErr(type: MonitorHttpErrType.notFound) => context.l10n.agentRemoteGone,
     _ => '$e',
   };
 
-  Future<void> _guard(Future<void> Function() fn) async {
+  Future<void> _guard(
+    BuildContext context,
+    WidgetRef ref,
+    Future<void> Function() fn,
+  ) async {
     try {
       await fn();
     } on MonitorHttpErr catch (e) {
       // Answered meanwhile, elsewhere: what it waits on now is the thing to show.
-      if (e.type == MonitorHttpErrType.conflict) unawaited(_load());
-      if (mounted) Toast.show(_say(e));
+      if (e.type == MonitorHttpErrType.conflict && context.mounted) {
+        unawaited(ref.read(_remoteTaskProvider(task).notifier).load());
+      }
+      if (context.mounted) Toast.show(_say(context, e));
     } catch (e) {
-      if (mounted) Toast.show(_say(e));
+      if (context.mounted) Toast.show(_say(context, e));
     }
   }
 
-  Future<void> _answer(MonitorAgentAnswer answer) async {
-    final pending = _pending;
-    final client = RemoteAgentTasks.client(_task.serverId);
+  Future<void> _answer(
+    BuildContext context,
+    WidgetRef ref,
+    MonitorAgentAnswer answer,
+  ) async {
+    final pending = ref.read(_remoteTaskProvider(task)).pending;
+    final client = RemoteAgentTasks.client(task.serverId);
     if (pending == null || client == null) return;
-    await _guard(() async {
-      await client.agentAnswer(_task.flowId, pending.id, answer);
-      if (mounted) setState(() => _pending = null);
+    await _guard(context, ref, () async {
+      await client.agentAnswer(task.flowId, pending.id, answer);
+      if (context.mounted) {
+        ref.read(_remoteTaskProvider(task).notifier).clearPending();
+      }
     });
   }
 
-  String get _server => RemoteAgentTasks.servers().firstWhereOrNull((s) => s.id == _task.serverId)?.name ?? '';
+  String get _server => RemoteAgentTasks.servers().firstWhereOrNull((s) => s.id == task.serverId)?.name ?? '';
 
   // -------------------------------------------------------------------- build
 
   @override
-  Widget build(BuildContext context) {
-    final flow = _flow;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final st = ref.watch(_remoteTaskProvider(task));
+    final flow = st.flow;
     final actions = [
       BarAction(
         icon: Icons.add,
@@ -188,25 +272,25 @@ class _RemoteTaskViewState extends State<RemoteTaskView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ?widget.header?.call(title, actions),
-        Expanded(child: _buildBody(context)),
-        _buildReply(context),
+        ?header?.call(title, actions),
+        Expanded(child: _buildBody(context, ref, st)),
+        _buildReply(context, ref, st),
       ],
     );
   }
 
-  Widget _buildBody(BuildContext context) {
-    if (_loading) return const Center(child: SizedLoading(25, padding: 3, builder: SizedLoading.circularBuilder));
-    if (_error case final e?) {
+  Widget _buildBody(BuildContext context, WidgetRef ref, _RemoteTaskState st) {
+    if (st.loading) return const Center(child: SizedLoading(25, padding: 3, builder: SizedLoading.circularBuilder));
+    if (st.error case final e?) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text(e, textAlign: TextAlign.center, style: UIs.textGrey),
+          child: Text(_say(context, e), textAlign: TextAlign.center, style: UIs.textGrey),
         ),
       );
     }
-    final flow = _flow;
-    final blocks = threadBlocks(_entries);
+    final flow = st.flow;
+    final blocks = threadBlocks(st.entries);
     final active = flow?.status.active ?? false;
     final lastIsReply = blocks.lastOrNull is ReplyBlock;
     Widget view(int i, ThreadBlock b, [StreamingReply? s]) => ThreadBlockView(
@@ -219,15 +303,19 @@ class _RemoteTaskViewState extends State<RemoteTaskView> {
       streaming: s,
       live: active && i == blocks.length - 1,
     );
-    final streaming = _streaming ?? (active && _pending == null ? const StreamingReply() : null);
+    final streaming = st.streaming ?? (active && st.pending == null ? const StreamingReply() : null);
     final items = <Widget>[
       _RunsOn(server: _server, flow: flow),
       for (final (i, b) in blocks.indexed)
         view(i, b, i == blocks.length - 1 && lastIsReply ? streaming : null),
       if (streaming != null && !lastIsReply) StreamingView(reply: streaming),
-      if (_output.isNotEmpty) _Output(lines: _output),
-      if (_pending case final p?)
-        _PendingCard(key: ValueKey(p.id), pending: p, onAnswer: _answer),
+      if (st.output.isNotEmpty) _Output(lines: st.output),
+      if (st.pending case final p?)
+        _PendingCard(
+          key: ValueKey(p.id),
+          pending: p,
+          onAnswer: (a) => _answer(context, ref, a),
+        ),
       if (flow?.status == MonitorAgentStatus.failed && flow!.line.isNotEmpty)
         Text(flow.line, style: TextStyle(color: Theme.of(context).colorScheme.error)),
     ];
@@ -249,12 +337,12 @@ class _RemoteTaskViewState extends State<RemoteTaskView> {
     );
   }
 
-  Widget _buildReply(BuildContext context) {
-    final flow = _flow;
+  Widget _buildReply(BuildContext context, WidgetRef ref, _RemoteTaskState st) {
+    final flow = st.flow;
     // A sudo password is answered in its card, never as a reply.
-    final blocked = _pending?.kind == MonitorAgentAsk.sudo || flow == null;
+    final blocked = st.pending?.kind == MonitorAgentAsk.sudo || flow == null;
     // Running, and not waiting on the person: an empty box stops it.
-    final running = (flow?.status.active ?? false) && _pending == null;
+    final running = (flow?.status.active ?? false) && st.pending == null;
     // Inset and as wide as the messages above it, as a chat's composer is.
     return LayoutBuilder(
       builder: (context, cons) {
@@ -268,14 +356,18 @@ class _RemoteTaskViewState extends State<RemoteTaskView> {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 760),
                 child: RemoteComposer(
-                  serverId: _task.serverId,
+                  serverId: task.serverId,
                   flow: flow,
                   blocked: blocked,
                   hint: context.l10n.agentRemoteReplyHint(_server),
                   onStop: running
-                      ? () => _guard(() async => RemoteAgentTasks.client(_task.serverId)?.agentStop(_task.flowId))
+                      ? () => _guard(
+                          context,
+                          ref,
+                          () async => RemoteAgentTasks.client(task.serverId)?.agentStop(task.flowId),
+                        )
                       : null,
-                  onSend: _reply,
+                  onSend: (m) => _reply(context, ref, m),
                 ),
               ),
             ),
@@ -285,14 +377,20 @@ class _RemoteTaskViewState extends State<RemoteTaskView> {
     );
   }
 
-  Future<bool> _reply(RemoteMessage m) async {
-    final client = RemoteAgentTasks.client(_task.serverId);
+  Future<bool> _reply(
+    BuildContext context,
+    WidgetRef ref,
+    RemoteMessage m,
+  ) async {
+    final client = RemoteAgentTasks.client(task.serverId);
     if (client == null) return false;
     var sent = false;
-    await _guard(() async {
-      final flow = await client.agentReply(_task.flowId, m.text, files: m.files, model: m.model, thinkingLevel: m.thinkingLevel);
+    await _guard(context, ref, () async {
+      final flow = await client.agentReply(task.flowId, m.text, files: m.files, model: m.model, thinkingLevel: m.thinkingLevel);
       sent = true;
-      if (mounted) setState(() => _flow = flow);
+      if (context.mounted) {
+        ref.read(_remoteTaskProvider(task).notifier).setFlow(flow);
+      }
     });
     return sent;
   }
@@ -335,22 +433,61 @@ class _Output extends StatelessWidget {
   }
 }
 
+final _pendingCardProvider = NotifierProvider.autoDispose
+    .family<_PendingCardNotifier, _PendingCardStateData, Object>(
+      _PendingCardNotifier.new,
+    );
+
+final class _PendingCardStateData {
+  const _PendingCardStateData({
+    this.remember = false,
+    this.busy = false,
+    this.typed = '',
+  });
+
+  final bool remember;
+  final bool busy;
+  final String typed;
+
+  _PendingCardStateData copyWith({
+    bool? remember,
+    bool? busy,
+    String? typed,
+  }) => _PendingCardStateData(
+    remember: remember ?? this.remember,
+    busy: busy ?? this.busy,
+    typed: typed ?? this.typed,
+  );
+}
+
+final class _PendingCardNotifier extends Notifier<_PendingCardStateData> {
+  _PendingCardNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _PendingCardStateData build() => const _PendingCardStateData();
+
+  void setRemember(bool value) => state = state.copyWith(remember: value);
+  void setBusy(bool value) => state = state.copyWith(busy: value);
+  void setTyped(String value) => state = state.copyWith(typed: value);
+}
+
 /// What the task waits on, and the answers it takes (`answer` bodies of
 /// `/agent/flows/{id}/answer`).
-class _PendingCard extends StatefulWidget {
+class _PendingCard extends ConsumerStatefulWidget {
   const _PendingCard({super.key, required this.pending, required this.onAnswer});
 
   final MonitorAgentPending pending;
   final Future<void> Function(MonitorAgentAnswer answer) onAnswer;
 
   @override
-  State<_PendingCard> createState() => _PendingCardState();
+  ConsumerState<_PendingCard> createState() => _PendingCardState();
 }
 
-class _PendingCardState extends State<_PendingCard> {
+class _PendingCardState extends ConsumerState<_PendingCard> {
+  final _stateKey = Object();
   final _typed = TextEditingController();
-  var _remember = false;
-  var _busy = false;
 
   @override
   void dispose() {
@@ -359,18 +496,22 @@ class _PendingCardState extends State<_PendingCard> {
   }
 
   Future<void> _go(MonitorAgentAnswer answer) async {
-    if (_busy) return;
-    setState(() => _busy = true);
+    if (ref.read(_pendingCardProvider(_stateKey)).busy) return;
+    ref.read(_pendingCardProvider(_stateKey).notifier).setBusy(true);
     await widget.onAnswer(answer);
-    if (mounted) setState(() => _busy = false);
+    if (mounted) {
+      ref.read(_pendingCardProvider(_stateKey).notifier).setBusy(false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final st = ref.watch(_pendingCardProvider(_stateKey));
+    final notifier = ref.read(_pendingCardProvider(_stateKey).notifier);
     final p = widget.pending;
     final scheme = Theme.of(context).colorScheme;
     final mono = TextStyle(fontFamily: 'monospace', fontSize: 13, color: scheme.onSurface);
-    final cancel = TextButton(onPressed: _busy ? null : () => _go(const MonitorAgentCancelAnswer()), child: Text(libL10n.cancel));
+    final cancel = TextButton(onPressed: st.busy ? null : () => _go(const MonitorAgentCancelAnswer()), child: Text(libL10n.cancel));
     final children = <Widget>[
       Text(p.title, style: const TextStyle(fontWeight: FontWeight.w600)),
       if (p.summary case final s? when s.isNotEmpty) Text(s),
@@ -387,10 +528,10 @@ class _PendingCardState extends State<_PendingCard> {
             spacing: 7,
             runSpacing: 7,
             children: [
-              FilledButton(onPressed: _busy ? null : () => _go(const MonitorAgentRunAnswer()), child: Text(libL10n.run)),
+              FilledButton(onPressed: st.busy ? null : () => _go(const MonitorAgentRunAnswer()), child: Text(libL10n.run)),
               if (p.allowRule != null)
                 OutlinedButton(
-                  onPressed: _busy ? null : () => _go(const MonitorAgentAlwaysAnswer()),
+                  onPressed: st.busy ? null : () => _go(const MonitorAgentAlwaysAnswer()),
                   child: Text(context.l10n.agentRemoteAlways(p.allowRule!)),
                 ),
               cancel,
@@ -403,22 +544,22 @@ class _PendingCardState extends State<_PendingCard> {
           if (p.command case final c?) SelectableText(c, style: mono),
           for (final (i, a) in p.alternatives.indexed)
             OutlinedButton(
-              onPressed: _busy ? null : () => _go(MonitorAgentAlternativeAnswer(i)),
+              onPressed: st.busy ? null : () => _go(MonitorAgentAlternativeAnswer(i)),
               child: Text(a, style: mono),
             ),
           TextField(
             controller: _typed,
             decoration: InputDecoration(labelText: context.l10n.agentRemoteTypeToRun(confirm), isDense: true),
-            onChanged: (_) => setState(() {}),
+            onChanged: notifier.setTyped,
           ),
           Wrap(
             spacing: 7,
             children: [
               FilledButton(
                 style: FilledButton.styleFrom(backgroundColor: scheme.error, foregroundColor: scheme.onError),
-                onPressed: _busy || _typed.text.trim() != confirm
+                onPressed: st.busy || st.typed.trim() != confirm
                     ? null
-                    : () => _go(MonitorAgentRunAnswer(confirm: _typed.text.trim())),
+                    : () => _go(MonitorAgentRunAnswer(confirm: st.typed.trim())),
                 child: Text(context.l10n.agentRemoteRunAnyway),
               ),
               cancel,
@@ -438,21 +579,21 @@ class _PendingCardState extends State<_PendingCard> {
               errorText: p.error == 'wrongPassword' ? context.l10n.agentRemoteSudoWrong : null,
               isDense: true,
             ),
-            onSubmitted: (v) => v.isEmpty ? null : _go(MonitorAgentPasswordAnswer(v, remember: _remember)),
+            onSubmitted: (v) => v.isEmpty ? null : _go(MonitorAgentPasswordAnswer(v, remember: st.remember)),
           ),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
-            value: _remember,
-            onChanged: (v) => setState(() => _remember = v ?? false),
+            value: st.remember,
+            onChanged: (v) => notifier.setRemember(v ?? false),
             title: Text(context.l10n.agentRemoteSudoRemember),
           ),
           Wrap(
             spacing: 7,
             children: [
               FilledButton(
-                onPressed: _busy
+                onPressed: st.busy
                     ? null
-                    : () => _typed.text.isEmpty ? null : _go(MonitorAgentPasswordAnswer(_typed.text, remember: _remember)),
+                    : () => _typed.text.isEmpty ? null : _go(MonitorAgentPasswordAnswer(_typed.text, remember: st.remember)),
                 child: Text(libL10n.ok),
               ),
               cancel,
@@ -463,7 +604,7 @@ class _PendingCardState extends State<_PendingCard> {
         children.addAll([
           for (final (i, o) in p.options.indexed)
             OutlinedButton(
-              onPressed: _busy ? null : () => _go(MonitorAgentPickAnswer(i)),
+              onPressed: st.busy ? null : () => _go(MonitorAgentPickAnswer(i)),
               child: Text(o.hint == null ? o.label : '${o.label} — ${o.hint}'),
             ),
           // Anything else is a reply, typed below.

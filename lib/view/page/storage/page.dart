@@ -18,7 +18,186 @@ import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/view/page/storage/helpers.dart';
 import 'package:server_box/view/widget/pullable_issue.dart';
 
+const _unset = Object();
+
 enum _StorageTab { disks, raid, zfs }
+
+final class _StoragePageStateData {
+  const _StoragePageStateData({
+    this.view,
+    this.health = const [],
+    this.tab = _StorageTab.disks,
+    this.busy = false,
+    this.isRoot = false,
+    this.healthTried = false,
+    this.healthLocked = false,
+    this.failure,
+  });
+
+  final StorageView? view;
+  final List<DiskHealth> health;
+  final _StorageTab tab;
+  final bool busy;
+  final bool isRoot;
+  final bool healthTried;
+  final bool healthLocked;
+  final String? failure;
+
+  bool has(String tool) => view?.tools.contains(tool) ?? false;
+
+  _StoragePageStateData copyWith({
+    Object? view = _unset,
+    List<DiskHealth>? health,
+    _StorageTab? tab,
+    bool? busy,
+    bool? isRoot,
+    bool? healthTried,
+    bool? healthLocked,
+    Object? failure = _unset,
+  }) {
+    return _StoragePageStateData(
+      view: identical(view, _unset) ? this.view : view as StorageView?,
+      health: health ?? this.health,
+      tab: tab ?? this.tab,
+      busy: busy ?? this.busy,
+      isRoot: isRoot ?? this.isRoot,
+      healthTried: healthTried ?? this.healthTried,
+      healthLocked: healthLocked ?? this.healthLocked,
+      failure: identical(failure, _unset) ? this.failure : failure as String?,
+    );
+  }
+}
+
+final _storagePageProvider = NotifierProvider.autoDispose
+    .family<_StoragePageNotifier, _StoragePageStateData, Object>(
+      _StoragePageNotifier.new,
+    );
+
+final class _StoragePageNotifier extends Notifier<_StoragePageStateData> {
+  _StoragePageNotifier(Object _);
+
+  @override
+  _StoragePageStateData build() => const _StoragePageStateData();
+
+  void setTab(_StorageTab tab) => state = state.copyWith(tab: tab);
+
+  void setBusy(bool value) {
+    if (!ref.mounted || state.busy == value) return;
+    state = state.copyWith(busy: value);
+  }
+
+  void beginRefresh() => state = state.copyWith(busy: true, failure: null);
+
+  void setView(StorageView view, {required bool isRoot}) =>
+      state = state.copyWith(view: view, isRoot: isRoot);
+
+  void setFailure(String message) => state = state.copyWith(failure: message);
+
+  void setIsRoot(bool value) => state = state.copyWith(isRoot: value);
+
+  void markHealthTried() => state = state.copyWith(healthTried: true);
+
+  void setHealth(List<DiskHealth> health) =>
+      state = state.copyWith(health: health, healthLocked: false);
+
+  void setHealthLocked() => state = state.copyWith(healthLocked: true);
+}
+
+final class _FormatFormState {
+  const _FormatFormState({required this.fs, this.encrypt = false});
+
+  final String fs;
+  final bool encrypt;
+
+  _FormatFormState copyWith({String? fs, bool? encrypt}) =>
+      _FormatFormState(fs: fs ?? this.fs, encrypt: encrypt ?? this.encrypt);
+}
+
+final _formatFormProvider = NotifierProvider.autoDispose
+    .family<_FormatFormNotifier, _FormatFormState, (Object, String)>(
+      _FormatFormNotifier.new,
+    );
+
+final class _FormatFormNotifier extends Notifier<_FormatFormState> {
+  _FormatFormNotifier(this._arg);
+
+  final (Object, String) _arg;
+
+  @override
+  _FormatFormState build() => _FormatFormState(fs: _arg.$2);
+
+  void setFs(String value) => state = state.copyWith(fs: value);
+
+  void setEncrypt(bool value) => state = state.copyWith(encrypt: value);
+}
+
+final class _MountFormState {
+  const _MountFormState({this.persist = true, this.own = true});
+
+  final bool persist;
+  final bool own;
+
+  _MountFormState copyWith({bool? persist, bool? own}) =>
+      _MountFormState(persist: persist ?? this.persist, own: own ?? this.own);
+}
+
+final _mountFormProvider = NotifierProvider.autoDispose
+    .family<_MountFormNotifier, _MountFormState, Object>(
+      _MountFormNotifier.new,
+    );
+
+final class _MountFormNotifier extends Notifier<_MountFormState> {
+  _MountFormNotifier(Object _);
+
+  @override
+  _MountFormState build() => const _MountFormState();
+
+  void setPersist(bool value) => state = state.copyWith(persist: value);
+
+  void setOwn(bool value) => state = state.copyWith(own: value);
+}
+
+final class _CreateDraftFormState {
+  const _CreateDraftFormState({
+    required this.layout,
+    this.selected = const <String>{},
+  });
+
+  final String layout;
+  final Set<String> selected;
+
+  _CreateDraftFormState copyWith({String? layout, Set<String>? selected}) =>
+      _CreateDraftFormState(
+        layout: layout ?? this.layout,
+        selected: selected ?? this.selected,
+      );
+}
+
+final _createDraftFormProvider = NotifierProvider.autoDispose
+    .family<_CreateDraftFormNotifier, _CreateDraftFormState, (Object, String)>(
+      _CreateDraftFormNotifier.new,
+    );
+
+final class _CreateDraftFormNotifier extends Notifier<_CreateDraftFormState> {
+  _CreateDraftFormNotifier(this._arg);
+
+  final (Object, String) _arg;
+
+  @override
+  _CreateDraftFormState build() => _CreateDraftFormState(layout: _arg.$2);
+
+  void setLayout(String value) => state = state.copyWith(layout: value);
+
+  void setSelected(String path, bool on) {
+    final next = {...state.selected};
+    if (on) {
+      next.add(path);
+    } else {
+      next.remove(path);
+    }
+    state = state.copyWith(selected: Set<String>.unmodifiable(next));
+  }
+}
 
 final class StoragePage extends ConsumerStatefulWidget {
   const StoragePage({super.key, required this.args});
@@ -35,22 +214,16 @@ final class StoragePage extends ConsumerStatefulWidget {
 }
 
 final class _StoragePageState extends ConsumerState<StoragePage> {
+  final _stateKey = Object();
   late final _provider = serverProvider(widget.args.spi.id);
-  StorageView? _view;
-  List<DiskHealth> _health = [];
-  _StorageTab _tab = _StorageTab.disks;
-  bool _busy = false;
-  bool _isRoot = false;
-  bool _healthTried = false;
-  bool _healthLocked = false;
-  String? _failure;
   Timer? _poll;
   Timer? _healthPoll;
   Future<void> _rootLookup = Future<void>.value();
 
-  void _rebuild(VoidCallback update) {
-    if (mounted) setState(update);
-  }
+  _StoragePageNotifier get _uiNotifier =>
+      ref.read(_storagePageProvider(_stateKey).notifier);
+
+  _StoragePageStateData get _ui => ref.read(_storagePageProvider(_stateKey));
 
   @override
   void initState() {
@@ -67,6 +240,7 @@ final class _StoragePageState extends ConsumerState<StoragePage> {
 
   @override
   Widget build(BuildContext context) {
+    final ui = ref.watch(_storagePageProvider(_stateKey));
     final linux = ref.watch(
       _provider.select((state) => state.status.system == SystemType.linux),
     );
@@ -78,7 +252,7 @@ final class _StoragePageState extends ConsumerState<StoragePage> {
             Btn.icon(
               text: libL10n.refresh,
               icon: const Icon(Icons.refresh, size: 18),
-              onTap: _busy ? null : _refresh,
+              onTap: ui.busy ? null : _refresh,
             ),
         ],
       ),
@@ -89,17 +263,17 @@ final class _StoragePageState extends ConsumerState<StoragePage> {
               icon: Icons.not_interested,
               onRetry: _refresh,
             )
-          : RefreshIndicator(onRefresh: _refresh, child: _body()),
-      floatingActionButton: _tab == _StorageTab.raid && _has('mdadm')
+          : RefreshIndicator(onRefresh: _refresh, child: _body(ui)),
+      floatingActionButton: ui.tab == _StorageTab.raid && ui.has('mdadm')
           ? FloatingActionButton(
               tooltip: l10n.storageCreateRaid,
-              onPressed: _busy ? null : _createRaid,
+              onPressed: ui.busy ? null : _createRaid,
               child: const Icon(Icons.add),
             )
-          : _tab == _StorageTab.zfs && _has('zpool')
+          : ui.tab == _StorageTab.zfs && ui.has('zpool')
           ? FloatingActionButton(
               tooltip: l10n.storageCreatePool,
-              onPressed: _busy ? null : _createPool,
+              onPressed: ui.busy ? null : _createPool,
               child: const Icon(Icons.add),
             )
           : null,
@@ -108,13 +282,11 @@ final class _StoragePageState extends ConsumerState<StoragePage> {
 }
 
 extension on _StoragePageState {
-  bool _has(String tool) => _view?.tools.contains(tool) ?? false;
-
-  Widget _body() {
-    if (_failure case final failure?) {
+  Widget _body(_StoragePageStateData ui) {
+    if (ui.failure case final failure?) {
       return PullableIssueView(title: libL10n.fail, detail: failure, onRetry: _refresh);
     }
-    final view = _view;
+    final view = ui.view;
     if (view == null) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -135,25 +307,25 @@ extension on _StoragePageState {
                 SegmentedTab(value: _StorageTab.raid, label: l10n.storageRaid),
                 SegmentedTab(value: _StorageTab.zfs, label: l10n.storagePools),
               ],
-              selected: _tab,
-              onSelected: (value) => _rebuild(() => _tab = value),
+              selected: ui.tab,
+              onSelected: _uiNotifier.setTab,
             ),
           ),
         ),
-        if (_busy) const SliverToBoxAdapter(child: LinearProgressIndicator()),
+        if (ui.busy) const SliverToBoxAdapter(child: LinearProgressIndicator()),
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(13, 0, 13, 90),
           sliver: SliverList.list(
-            children: switch (_tab) {
+            children: switch (ui.tab) {
               _StorageTab.disks => [
                 Row(
                   children: [
                     Text(l10n.storageDisks, style: UIs.text11Grey),
                     const Spacer(),
                     TextButton.icon(
-                      onPressed: _busy ? null : () => _readHealth(),
+                      onPressed: ui.busy ? null : () => _readHealth(),
                       icon: Icon(
-                        _healthLocked ? Icons.lock_outline : Icons.health_and_safety,
+                        ui.healthLocked ? Icons.lock_outline : Icons.health_and_safety,
                         size: 17,
                       ),
                       label: Text(l10n.storageHealthRead),
@@ -163,21 +335,21 @@ extension on _StoragePageState {
                 if (disks.isEmpty)
                   _empty(Icons.storage, l10n.storageNoDisks)
                 else
-                  for (final disk in disks) _diskCard(view, disk),
+                  for (final disk in disks) _diskCard(ui, view, disk),
               ],
               _StorageTab.raid => [
-                if (!_has('mdadm')) _notice(l10n.storageNoMdadm),
+                if (!ui.has('mdadm')) _notice(l10n.storageNoMdadm),
                 if (view.arrays.isEmpty)
                   _empty(Icons.view_in_ar, l10n.storageNoArrays)
                 else
-                  for (final array in view.arrays) _raidCard(view, array),
+                  for (final array in view.arrays) _raidCard(ui, view, array),
               ],
               _StorageTab.zfs => [
-                if (!_has('zpool')) _notice(l10n.storageNoZfs),
+                if (!ui.has('zpool')) _notice(l10n.storageNoZfs),
                 if (view.pools.isEmpty)
                   _empty(Icons.storage, l10n.storageNoPools)
                 else
-                  for (final pool in view.pools) _poolCard(view, pool),
+                  for (final pool in view.pools) _poolCard(ui, view, pool),
               ],
             },
           ),
@@ -186,8 +358,8 @@ extension on _StoragePageState {
     );
   }
 
-  Widget _diskCard(StorageView view, BlockDevice disk) {
-    final health = _health.firstWhereOrNull((h) => h.device == disk.path);
+  Widget _diskCard(_StoragePageStateData ui, StorageView view, BlockDevice disk) {
+    final health = ui.health.firstWhereOrNull((h) => h.device == disk.path);
     final busy = view.busy[disk.path];
     final volumes = storageVolumes(disk);
     return CardX(
@@ -213,7 +385,7 @@ extension on _StoragePageState {
               ],
             ),
           ),
-          for (final volume in volumes) _volume(view, volume, disk),
+          for (final volume in volumes) _volume(ui, view, volume, disk),
           if (health != null && health.supported)
             ListTile(
               dense: true,
@@ -235,7 +407,7 @@ extension on _StoragePageState {
               children: [
                 if (health?.supported == true)
                   TextButton(
-                    onPressed: _busy || health!.testing != null
+                    onPressed: ui.busy || health!.testing != null
                         ? null
                         : () => _runAction(
                             StorageAction.smartTest(device: disk.path, long: false),
@@ -244,9 +416,9 @@ extension on _StoragePageState {
                           ),
                     child: Text(l10n.storageSmartTest),
                   ),
-                if (busy == null && _has('sfdisk'))
+                if (busy == null && ui.has('sfdisk'))
                   TextButton(
-                    onPressed: _busy
+                    onPressed: ui.busy
                         ? null
                         : () => _runAction(
                             StorageAction.partition(device: disk.path),
@@ -264,7 +436,12 @@ extension on _StoragePageState {
     );
   }
 
-  Widget _volume(StorageView view, BlockDevice volume, BlockDevice disk) {
+  Widget _volume(
+    _StoragePageStateData ui,
+    StorageView view,
+    BlockDevice volume,
+    BlockDevice disk,
+  ) {
     final opened = volume.fstype == 'crypto_LUKS'
         ? volume.children.firstWhereOrNull((d) => d.kind == 'crypt')
         : null;
@@ -292,7 +469,7 @@ extension on _StoragePageState {
             IconButton(
               tooltip: l10n.storageLock,
               icon: const Icon(Icons.lock_outline),
-              onPressed: _busy
+              onPressed: ui.busy
                   ? null
                   : () => _runAction(
                       StorageAction.lock(device: volume.path),
@@ -300,17 +477,17 @@ extension on _StoragePageState {
                       l10n.storageLockBody(volume.path),
                     ),
             )
-          else if (volume.fstype == 'crypto_LUKS' && _has('cryptsetup'))
+          else if (volume.fstype == 'crypto_LUKS' && ui.has('cryptsetup'))
             IconButton(
               tooltip: l10n.storageUnlock,
               icon: const Icon(Icons.lock_open),
-              onPressed: _busy ? null : () => _unlock(volume),
+              onPressed: ui.busy ? null : () => _unlock(volume),
             ),
-          if ((_view?.growablePartitions.contains(volume.path) ?? false) && _has('sfdisk'))
+          if (view.growablePartitions.contains(volume.path) && ui.has('sfdisk'))
             IconButton(
               tooltip: l10n.storageGrowPartition,
               icon: const Icon(Icons.open_in_full),
-              onPressed: _busy
+              onPressed: ui.busy
                   ? null
                   : () => _runAction(
                       StorageAction.growPartition(device: volume.path),
@@ -325,7 +502,7 @@ extension on _StoragePageState {
             IconButton(
               tooltip: l10n.storageUnmount,
               icon: const Icon(Icons.eject),
-              onPressed: _busy
+              onPressed: ui.busy
                   ? null
                   : () => _runAction(
                       StorageAction.unmount(mountpoint: volume.mountpoints.first),
@@ -337,13 +514,13 @@ extension on _StoragePageState {
             IconButton(
               tooltip: l10n.storageMount,
               icon: const Icon(Icons.folder_open),
-              onPressed: _busy ? null : () => _mount(volume),
+              onPressed: ui.busy ? null : () => _mount(volume),
             ),
           if (volume.expandable)
             IconButton(
               tooltip: l10n.storageExpand,
               icon: const Icon(Icons.expand),
-              onPressed: _busy
+              onPressed: ui.busy
                   ? null
                   : () => _runAction(
                       StorageAction.expandFilesystem(device: volume.path),
@@ -355,7 +532,7 @@ extension on _StoragePageState {
             IconButton(
               tooltip: l10n.storageFormat,
               icon: const Icon(Icons.delete_sweep_outlined),
-              onPressed: _busy ? null : () => _format(volume),
+              onPressed: ui.busy ? null : () => _format(volume),
             ),
         ],
       ),
@@ -363,13 +540,13 @@ extension on _StoragePageState {
     return Column(
       children: [
         row,
-        if (opened != null) _volume(view, opened, disk),
+        if (opened != null) _volume(ui, view, opened, disk),
         Divider(height: 1, color: Hairline.color(context)),
       ],
     );
   }
 
-  Widget _raidCard(StorageView view, MdArray array) {
+  Widget _raidCard(_StoragePageStateData ui, StorageView view, MdArray array) {
     final degraded = array.degraded;
     final device = storageArrayDevice(view, array.name);
     return CardX(
@@ -388,7 +565,7 @@ extension on _StoragePageState {
                   : l10n.storageHealthy,
             ),
           ),
-          if (device != null) _volume(view, device, device),
+          if (device != null) _volume(ui, view, device, device),
           if (array.sync_ != null)
             ListTile(
               dense: true,
@@ -412,7 +589,7 @@ extension on _StoragePageState {
               trailing: IconButton(
                 tooltip: l10n.storageRemoveMember,
                 icon: const Icon(Icons.remove_circle_outline),
-                onPressed: _busy
+                onPressed: ui.busy
                     ? null
                     : () => _runAction(
                         StorageAction.removeFromRaid(array: array.name, device: '/dev/${member.name}'),
@@ -429,7 +606,7 @@ extension on _StoragePageState {
             alignment: MainAxisAlignment.end,
             children: [
               TextButton(
-                onPressed: _busy
+                onPressed: ui.busy
                     ? null
                     : () => _runAction(
                         StorageAction.deleteRaid(array: array.name),
@@ -441,11 +618,11 @@ extension on _StoragePageState {
               ),
               if (array.growable)
                 TextButton(
-                  onPressed: _busy ? null : () => _pickDevice(array, grow: true),
+                  onPressed: ui.busy ? null : () => _pickDevice(array, grow: true),
                   child: Text(l10n.storageGrowRaid),
                 ),
               TextButton.icon(
-                onPressed: _busy ? null : () => _pickDevice(array),
+                onPressed: ui.busy ? null : () => _pickDevice(array),
                 icon: const Icon(Icons.add),
                 label: Text(l10n.storageAddMember),
               ),
@@ -456,7 +633,7 @@ extension on _StoragePageState {
     );
   }
 
-  Widget _poolCard(StorageView view, Pool pool) {
+  Widget _poolCard(_StoragePageStateData ui, StorageView view, Pool pool) {
     return CardX(
       margin: const EdgeInsets.only(bottom: 11),
       child: Column(
@@ -472,12 +649,12 @@ extension on _StoragePageState {
           if (pool.scan case final scan?)
             ListTile(dense: true, title: Text(l10n.storageScan), subtitle: Text(scan)),
           for (final (index, vdev) in pool.vdevs.indexed)
-            _poolDevice(pool, vdev, index),
+            _poolDevice(ui, pool, vdev, index),
           OverflowBar(
             alignment: MainAxisAlignment.end,
             children: [
               TextButton(
-                onPressed: _busy
+                onPressed: ui.busy
                     ? null
                     : () => _runAction(
                         StorageAction.destroyPool(name: pool.name),
@@ -488,15 +665,15 @@ extension on _StoragePageState {
                 child: Text(l10n.storageDestroyPool),
               ),
               TextButton(
-                onPressed: _busy ? null : () => _pickPoolDevice(pool),
+                onPressed: ui.busy ? null : () => _pickPoolDevice(pool),
                 child: Text(l10n.storageAddSpare),
               ),
               TextButton(
-                onPressed: _busy ? null : () => _createPoolVdev(pool),
+                onPressed: ui.busy ? null : () => _createPoolVdev(pool),
                 child: Text(l10n.storageAddToPool),
               ),
               TextButton.icon(
-                onPressed: _busy
+                onPressed: ui.busy
                     ? null
                     : () => _runAction(
                         StorageAction.scrubPool(name: pool.name),
@@ -513,7 +690,12 @@ extension on _StoragePageState {
     );
   }
 
-  Widget _poolDevice(Pool pool, Vdev device, int index) {
+  Widget _poolDevice(
+    _StoragePageStateData ui,
+    Pool pool,
+    Vdev device,
+    int index,
+  ) {
     final can = pool.vdevs[index].actions;
     final title = '${'  ' * (device.depth + (device.section == null ? 0 : 1))}${device.name}';
     return ListTile(
@@ -531,7 +713,7 @@ extension on _StoragePageState {
             IconButton(
               tooltip: l10n.storageOnline,
               icon: const Icon(Icons.link),
-              onPressed: _busy
+              onPressed: ui.busy
                   ? null
                   : () => _runAction(
                       StorageAction.onlineInPool(name: pool.name, device: device.name),
@@ -543,7 +725,7 @@ extension on _StoragePageState {
             IconButton(
               tooltip: l10n.storageReplace,
               icon: const Icon(Icons.swap_horiz),
-              onPressed: _busy
+              onPressed: ui.busy
                   ? null
                   : () => _pickReplacement(pool, device.name),
             ),
@@ -551,7 +733,7 @@ extension on _StoragePageState {
             IconButton(
               tooltip: l10n.storageAttach,
               icon: const Icon(Icons.call_merge),
-              onPressed: _busy
+              onPressed: ui.busy
                   ? null
                   : () => _pickAttach(pool, device.name),
             ),
@@ -559,7 +741,7 @@ extension on _StoragePageState {
             IconButton(
               tooltip: l10n.storageRemoveDevice,
               icon: const Icon(Icons.remove_circle_outline),
-              onPressed: _busy
+              onPressed: ui.busy
                   ? null
                   : () => _runAction(
                       StorageAction.removeFromPool(name: pool.name, device: device.name),
@@ -632,39 +814,33 @@ extension on _StoragePageState {
   Future<CommandExec> _exec() => ref.read(_provider.notifier).ensureExec();
 
   Future<void> _refresh() async {
-    if (_busy || !mounted) return;
-    _rebuild(() {
-      _busy = true;
-      _failure = null;
-    });
+    if (!mounted || _ui.busy) return;
+    _uiNotifier.beginRefresh();
     try {
       final exec = await _exec();
       final next = await StorageManager.view(exec);
       if (!mounted) return;
-      _rebuild(() {
-        _view = next;
-        _isRoot = widget.args.spi.isRoot;
-      });
+      _uiNotifier.setView(next, isRoot: widget.args.spi.isRoot);
       _rootLookup = _resolveRoot(exec);
       _syncPoll();
       _syncHealthPoll();
-      if (!_healthTried && next.tools.contains('smartctl')) {
-        _healthTried = true;
+      if (!_ui.healthTried && next.tools.contains('smartctl')) {
+        _uiNotifier.markHealthTried();
         unawaited(_readHealth(quiet: true));
       }
     } catch (e, s) {
       Loggers.app.warning('Read storage on ${widget.args.spi.id}', e, s);
-      if (mounted) _rebuild(() => _failure = '$e');
+      if (mounted) _uiNotifier.setFailure('$e');
     } finally {
-      if (mounted) _rebuild(() => _busy = false);
+      if (mounted) _uiNotifier.setBusy(false);
     }
   }
 
   Future<void> _resolveRoot(CommandExec exec) async {
     try {
       final currentUser = (await UserManager.list(exec)).currentUser;
-      if (mounted && currentUser == 'root' && !_isRoot) {
-        _rebuild(() => _isRoot = true);
+      if (mounted && currentUser == 'root' && !_ui.isRoot) {
+        _uiNotifier.setIsRoot(true);
       }
     } catch (_) {
       // Root status from the configured connection remains the fallback.
@@ -681,7 +857,8 @@ extension on _StoragePageState {
 
   void _syncHealthPoll() {
     _healthPoll?.cancel();
-    if (_healthLocked || !_health.any((item) => item.testing != null)) {
+    final ui = _ui;
+    if (ui.healthLocked || !ui.health.any((item) => item.testing != null)) {
       _healthPoll = null;
       return;
     }
@@ -692,7 +869,7 @@ extension on _StoragePageState {
   }
 
   void _syncPoll() {
-    final view = _view;
+    final view = _ui.view;
     final active = view != null &&
         (view.arrays.any((array) => array.sync_ != null) ||
             view.pools.any((pool) => pool.scanning));
@@ -706,21 +883,18 @@ extension on _StoragePageState {
   }
 
   Future<void> _readHealth({bool quiet = false}) async {
-    final view = _view;
-    if (view == null) return;
+    if (!mounted || _ui.view == null) return;
     try {
       await _rootLookup;
       if (!mounted) return;
       if (quiet) {
+        final isRoot = _ui.isRoot;
         final result = await StorageManager.health(
           await _exec(),
-          isRoot: _isRoot,
+          isRoot: isRoot,
         );
         if (mounted) {
-          _rebuild(() {
-            _health = result;
-            _healthLocked = false;
-          });
+          _uiNotifier.setHealth(result);
           _syncHealthPoll();
         }
         return;
@@ -731,16 +905,19 @@ extension on _StoragePageState {
           context,
           widget.args.spi.id,
           label: widget.args.spi.ssh?.user,
-          attempt: (password) async => StorageManager.health(
-            await _exec(),
-            isRoot: _isRoot,
-            password: password,
-          ),
+          attempt: (password) async {
+            final isRoot = mounted ? _ui.isRoot : widget.args.spi.isRoot;
+            return StorageManager.health(
+              await _exec(),
+              isRoot: isRoot,
+              password: password,
+            );
+          },
         );
       } on Exception catch (error) {
         if (error is! StorageFailure && error is! SudoRejected) rethrow;
         if (mounted) {
-          _rebuild(() => _healthLocked = true);
+          _uiNotifier.setHealthLocked();
           _healthPoll?.cancel();
           _healthPoll = null;
           _showActionError(error);
@@ -748,16 +925,13 @@ extension on _StoragePageState {
         return;
       }
       if (disks case final disks? when mounted) {
-        _rebuild(() {
-          _health = disks;
-          _healthLocked = false;
-        });
+        _uiNotifier.setHealth(disks);
         _syncHealthPoll();
       }
     } catch (e, s) {
       Loggers.app.warning('Read storage health on ${widget.args.spi.id}', e, s);
       if (quiet && e is SudoRejected) {
-        if (mounted) _rebuild(() => _healthLocked = true);
+        if (mounted) _uiNotifier.setHealthLocked();
       } else if (!quiet && mounted) {
         Toast.error('$e');
       }
@@ -771,10 +945,10 @@ extension on _StoragePageState {
     String? confirmWord,
     String? passphrase,
   }) async {
-    if (_busy) return;
+    if (_ui.busy) return;
     final confirmed = await _confirmAction(title, body, confirmWord);
     if (!confirmed || !mounted) return;
-    _rebuild(() => _busy = true);
+    _uiNotifier.setBusy(true);
     try {
       final bool? done;
       try {
@@ -783,10 +957,11 @@ extension on _StoragePageState {
           widget.args.spi.id,
           label: widget.args.spi.ssh?.user,
           attempt: (password) async {
+            final isRoot = mounted ? _ui.isRoot : widget.args.spi.isRoot;
             await StorageManager.act(
               await _exec(),
               action,
-              isRoot: _isRoot,
+              isRoot: isRoot,
               password: password,
               passphrase: passphrase,
             );
@@ -805,7 +980,7 @@ extension on _StoragePageState {
       Loggers.app.warning('Storage action on ${widget.args.spi.id}', e, s);
       if (mounted) Toast.error('$e');
     } finally {
-      if (mounted) _rebuild(() => _busy = false);
+      if (mounted) _uiNotifier.setBusy(false);
     }
   }
 
@@ -838,7 +1013,8 @@ extension on _StoragePageState {
   }
 
   Future<void> _refreshAfterAction() async {
-    if (mounted) _rebuild(() => _busy = false);
+    if (!mounted) return;
+    _uiNotifier.setBusy(false);
     await _refresh();
   }
 
@@ -875,118 +1051,154 @@ extension on _StoragePageState {
   }
 
   Future<void> _format(BlockDevice device) async {
+    final hasCryptsetup = _ui.has('cryptsetup');
     final options = ['ext4', 'xfs', 'btrfs']
-        .where((fs) => _has('mkfs.$fs'))
+        .where((fs) => _ui.has('mkfs.$fs'))
         .toList();
     if (options.isEmpty) return;
-    var fs = options.first;
-    var label = '';
-    var encrypt = false;
+    final formKey = (Object(), options.first);
+    final sub = ref.listenManual(_formatFormProvider(formKey), (_, _) {});
     final controllers = [
       TextEditingController(),
       TextEditingController(),
       TextEditingController(),
     ];
-    final form = await context.showSheet<bool>(
-      title: l10n.storageFormat,
-      child: StatefulBuilder(
-        builder: (context, setDialogState) => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(l10n.storageFormatBody(device.path)),
-            DropdownButtonFormField<String>(
-              initialValue: fs,
-              items: [
-                for (final option in options)
-                  DropdownMenuItem(value: option, child: Text(option)),
+    try {
+      final form = await context.showSheet<bool>(
+        title: l10n.storageFormat,
+        child: Consumer(
+          builder: (_, sheetRef, _) {
+            final state = sheetRef.watch(_formatFormProvider(formKey));
+            final notifier = sheetRef.read(
+              _formatFormProvider(formKey).notifier,
+            );
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(l10n.storageFormatBody(device.path)),
+                DropdownButtonFormField<String>(
+                  initialValue: state.fs,
+                  items: [
+                    for (final option in options)
+                      DropdownMenuItem(value: option, child: Text(option)),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) notifier.setFs(value);
+                  },
+                  decoration: InputDecoration(
+                    labelText: l10n.storageFilesystem,
+                  ),
+                ),
+                Input(controller: controllers[0], label: l10n.storageLabel),
+                if (hasCryptsetup)
+                  CheckboxListTile(
+                    value: state.encrypt,
+                    title: Text(l10n.storageEncrypt),
+                    onChanged: (value) => notifier.setEncrypt(value ?? false),
+                  ),
+                if (state.encrypt) ...[
+                  Input(
+                    controller: controllers[1],
+                    label: l10n.storagePassphrase,
+                    obscureText: true,
+                    hint: l10n.storagePassphraseHint,
+                  ),
+                  TextField(
+                    controller: controllers[2],
+                    decoration: InputDecoration(
+                      labelText: l10n.storagePassphraseAgain,
+                    ),
+                    obscureText: true,
+                  ),
+                ],
               ],
-              onChanged: (value) => setDialogState(() => fs = value ?? fs),
-              decoration: InputDecoration(labelText: l10n.storageFilesystem),
-            ),
-            Input(controller: controllers[0], label: l10n.storageLabel),
-            if (_has('cryptsetup'))
-              CheckboxListTile(
-                value: encrypt,
-                title: Text(l10n.storageEncrypt),
-                onChanged: (value) => setDialogState(() => encrypt = value ?? false),
-              ),
-            if (encrypt) ...[
-              Input(
-                controller: controllers[1],
-                label: l10n.storagePassphrase,
-                obscureText: true,
-                hint: l10n.storagePassphraseHint,
-              ),
-              TextField(
-                controller: controllers[2],
-                decoration: InputDecoration(labelText: l10n.storagePassphraseAgain),
-                obscureText: true,
-              ),
-            ],
-          ],
+            );
+          },
         ),
-      ),
-      actions: Btnx.cancelOk,
-    );
-    label = controllers[0].text;
-    final key = controllers[1].text;
-    final repeated = controllers[2].text;
-    _disposeAfterExit(controllers);
-    if (form != true || !mounted) return;
-    if (encrypt && key != repeated) {
-      Toast.error(l10n.storagePassphrasesDiffer);
-      return;
+        actions: Btnx.cancelOk,
+      );
+      final formState = sub.read();
+      final label = controllers[0].text;
+      final key = controllers[1].text;
+      final repeated = controllers[2].text;
+      _disposeAfterExit(controllers);
+      if (form != true || !mounted) return;
+      if (formState.encrypt && key != repeated) {
+        Toast.error(l10n.storagePassphrasesDiffer);
+        return;
+      }
+      if (formState.encrypt && key.length < 8) {
+        Toast.error(l10n.storageInvalidPassphrase);
+        return;
+      }
+      await _runAction(
+        StorageAction.format(
+          device: device.path,
+          fstype: formState.fs,
+          label: label.trim().isEmpty ? null : label.trim(),
+          encrypt: formState.encrypt,
+        ),
+        l10n.storageFormat,
+        l10n.storageFormatBody(device.path),
+        confirmWord: device.path,
+        passphrase: formState.encrypt ? key : null,
+      );
+    } finally {
+      sub.close();
     }
-    if (encrypt && key.length < 8) {
-      Toast.error(l10n.storageInvalidPassphrase);
-      return;
-    }
-    await _runAction(
-      StorageAction.format(device: device.path, fstype: fs, label: label.trim().isEmpty ? null : label.trim(), encrypt: encrypt),
-      l10n.storageFormat,
-      l10n.storageFormatBody(device.path),
-      confirmWord: device.path,
-      passphrase: encrypt ? key : null,
-    );
   }
 
   Future<void> _mount(BlockDevice device) async {
     final controller = TextEditingController(
       text: '/mnt/${(device.label ?? device.name).replaceAll(RegExp('[^A-Za-z0-9_.-]'), '-')}',
     );
-    var persist = true;
-    var own = true;
-    final ok = await context.showSheet<bool>(
-      title: l10n.storageMount,
-      child: StatefulBuilder(
-        builder: (context, setDialogState) => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(device.path),
-            Input(controller: controller, label: l10n.storageMountpoint),
-            CheckboxListTile(
-              value: persist,
-              title: Text(l10n.storageMountPersist),
-              onChanged: (value) => setDialogState(() => persist = value ?? false),
-            ),
-            CheckboxListTile(
-              value: own,
-              title: Text(l10n.storageMountOwn),
-              onChanged: (value) => setDialogState(() => own = value ?? false),
-            ),
-          ],
+    final formKey = Object();
+    final sub = ref.listenManual(_mountFormProvider(formKey), (_, _) {});
+    try {
+      final ok = await context.showSheet<bool>(
+        title: l10n.storageMount,
+        child: Consumer(
+          builder: (_, sheetRef, _) {
+            final state = sheetRef.watch(_mountFormProvider(formKey));
+            final notifier = sheetRef.read(_mountFormProvider(formKey).notifier);
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(device.path),
+                Input(controller: controller, label: l10n.storageMountpoint),
+                CheckboxListTile(
+                  value: state.persist,
+                  title: Text(l10n.storageMountPersist),
+                  onChanged: (value) => notifier.setPersist(value ?? false),
+                ),
+                CheckboxListTile(
+                  value: state.own,
+                  title: Text(l10n.storageMountOwn),
+                  onChanged: (value) => notifier.setOwn(value ?? false),
+                ),
+              ],
+            );
+          },
         ),
-      ),
-      actions: Btnx.cancelOk,
-    );
-    final mountpoint = controller.text.trim();
-    _disposeAfterExit([controller]);
-    if (ok != true || !mounted) return;
-    await _runAction(
-      StorageAction.mount(device: device.path, mountpoint: mountpoint, persist: persist, own: own),
-      l10n.storageMount,
-      l10n.storageMountBody(device.path, mountpoint),
-    );
+        actions: Btnx.cancelOk,
+      );
+      final formState = sub.read();
+      final mountpoint = controller.text.trim();
+      _disposeAfterExit([controller]);
+      if (ok != true || !mounted) return;
+      await _runAction(
+        StorageAction.mount(
+          device: device.path,
+          mountpoint: mountpoint,
+          persist: formState.persist,
+          own: formState.own,
+        ),
+        l10n.storageMount,
+        l10n.storageMountBody(device.path, mountpoint),
+      );
+    } finally {
+      sub.close();
+    }
   }
 
   Future<void> _unlock(BlockDevice device) async {
@@ -1012,7 +1224,7 @@ extension on _StoragePageState {
   }
 
   Future<void> _createRaid() async {
-    final view = _view;
+    final view = _ui.view;
     if (view == null) return;
     final draft = await _createDraft(raid: true);
     if (draft == null || !mounted) return;
@@ -1039,7 +1251,7 @@ extension on _StoragePageState {
     required bool raid,
     String? poolName,
   }) async {
-    final view = _view;
+    final view = _ui.view;
     if (view == null) return null;
     final free = _free(view);
     final name = TextEditingController(text: raid ? view.nextMd : poolName ?? 'tank');
@@ -1048,73 +1260,95 @@ extension on _StoragePageState {
         : [for (final c in view.poolLayouts) (value: c.value, minimum: c.minimum)];
     int minimum(String value) =>
         choices.firstWhereOrNull((choice) => choice.value == value)?.minimum ?? 1;
-    var layout = raid ? '1' : 'mirror';
-    final selected = <String>{};
-    final result = await context.showSheet<bool>(
-      title: raid ? l10n.storageCreateRaid : l10n.storageCreatePool,
-      child: StatefulBuilder(
-        builder: (context, setDialogState) => SizedBox(
-          width: 480,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (poolName == null)
-                Input(controller: name, label: l10n.storageName),
-              DropdownButtonFormField<String>(
-                initialValue: layout,
-                decoration: InputDecoration(labelText: raid ? l10n.storageLevel : l10n.storageLayout),
-                items: [
-                  for (final (:value, minimum: _) in choices)
-                    DropdownMenuItem(value: value, child: Text(raid ? 'RAID $value' : value)),
+    final formKey = (Object(), raid ? '1' : 'mirror');
+    final sub = ref.listenManual(_createDraftFormProvider(formKey), (_, _) {});
+    try {
+      final result = await context.showSheet<bool>(
+        title: raid ? l10n.storageCreateRaid : l10n.storageCreatePool,
+        child: Consumer(
+          builder: (_, sheetRef, _) {
+            final state = sheetRef.watch(_createDraftFormProvider(formKey));
+            final notifier = sheetRef.read(
+              _createDraftFormProvider(formKey).notifier,
+            );
+            return SizedBox(
+              width: 480,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (poolName == null)
+                    Input(controller: name, label: l10n.storageName),
+                  DropdownButtonFormField<String>(
+                    initialValue: state.layout,
+                    decoration: InputDecoration(
+                      labelText: raid ? l10n.storageLevel : l10n.storageLayout,
+                    ),
+                    items: [
+                      for (final (:value, minimum: _) in choices)
+                        DropdownMenuItem(
+                          value: value,
+                          child: Text(raid ? 'RAID $value' : value),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) notifier.setLayout(value);
+                    },
+                  ),
+                  Text(l10n.storagePickDevices(minimum(state.layout))),
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final device in free)
+                          CheckboxListTile(
+                            value: state.selected.contains(device.path),
+                            title: Text(
+                              '${device.path} · ${_bytes(device.size)}',
+                            ),
+                            onChanged:
+                                !state.selected.contains(device.path) &&
+                                    (view.overlaps[device.path] ?? const [])
+                                        .any(state.selected.contains)
+                                ? null
+                                : (value) => notifier.setSelected(
+                                    device.path,
+                                    value == true,
+                                  ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ],
-                onChanged: (value) => setDialogState(() {
-                  layout = value ?? layout;
-                }),
               ),
-              Text(l10n.storagePickDevices(minimum(layout))),
-              Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    for (final device in free)
-                      CheckboxListTile(
-                        value: selected.contains(device.path),
-                        title: Text('${device.path} · ${_bytes(device.size)}'),
-                        onChanged: !selected.contains(device.path) &&
-                                (view.overlaps[device.path] ?? const []).any(selected.contains)
-                            ? null
-                            : (value) => setDialogState(() {
-                                if (value == true) {
-                                  selected.add(device.path);
-                                } else {
-                                  selected.remove(device.path);
-                                }
-                              }),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+            );
+          },
         ),
-      ),
-      actions: Btnx.cancelOk,
-    );
-    final value = _CreateDraft(name.text.trim(), layout, selected.toList());
-    _disposeAfterExit([name]);
-    if (result != true || !mounted) return null;
-    if (value.devices.length < minimum(layout) ||
-        value.name.isEmpty) {
-      Toast.error(l10n.storageTooFewDevices);
-      return null;
+        actions: Btnx.cancelOk,
+      );
+      final formState = sub.read();
+      final value = _CreateDraft(
+        name.text.trim(),
+        formState.layout,
+        formState.selected.toList(),
+      );
+      _disposeAfterExit([name]);
+      if (result != true || !mounted) return null;
+      if (value.devices.length < minimum(formState.layout) ||
+          value.name.isEmpty) {
+        Toast.error(l10n.storageTooFewDevices);
+        return null;
+      }
+      return value;
+    } finally {
+      sub.close();
     }
-    return value;
   }
 
   List<BlockDevice> _free(StorageView view) => view.free.map(view.find).nonNulls.toList();
 
   Future<String?> _chooseDevice(String title, String message) async {
-    final free = _view == null ? <BlockDevice>[] : _free(_view!);
+    final view = _ui.view;
+    final free = view == null ? <BlockDevice>[] : _free(view);
     if (free.isEmpty) return null;
     var path = free.first.path;
     final ok = await context.showSheet<bool>(

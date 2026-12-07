@@ -93,10 +93,193 @@ final class ServerFileSession extends FileSession {
   final Spi spi;
 }
 
+const _unset = Object();
+
+final _fileTabProvider = NotifierProvider.autoDispose
+    .family<_FileTabNotifier, _FileTabState, Object>(_FileTabNotifier.new);
+
+final class _FileTabState {
+  const _FileTabState({
+    this.paneIds = const [],
+    this.paneFlex = const {},
+    this.activeDivider,
+    this.paneView,
+    this.peerRevision = 0,
+  });
+
+  final List<String> paneIds;
+  final Map<String, double> paneFlex;
+  final int? activeDivider;
+  final WidgetBuilder? paneView;
+  final int peerRevision;
+
+  _FileTabState copyWith({
+    List<String>? paneIds,
+    Map<String, double>? paneFlex,
+    Object? activeDivider = _unset,
+    Object? paneView = _unset,
+    int? peerRevision,
+  }) => _FileTabState(
+    paneIds: paneIds ?? this.paneIds,
+    paneFlex: paneFlex ?? this.paneFlex,
+    activeDivider: identical(activeDivider, _unset)
+        ? this.activeDivider
+        : activeDivider as int?,
+    paneView: identical(paneView, _unset)
+        ? this.paneView
+        : paneView as WidgetBuilder?,
+    peerRevision: peerRevision ?? this.peerRevision,
+  );
+}
+
+final class _FileTabNotifier extends Notifier<_FileTabState> {
+  _FileTabNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _FileTabState build() => const _FileTabState();
+
+  void setPaneView(WidgetBuilder? view) {
+    if (state.paneView == view) return;
+    state = state.copyWith(paneView: view);
+  }
+
+  void setActiveDivider(int? divider) {
+    if (state.activeDivider == divider) return;
+    state = state.copyWith(activeDivider: divider);
+  }
+
+  void bumpPeers() {
+    state = state.copyWith(peerRevision: state.peerRevision + 1);
+  }
+
+  void ensureVisible(String tabId) {
+    if (state.paneIds.contains(tabId)) return;
+    final ids = [...state.paneIds];
+    if (ids.isEmpty) {
+      ids.add(tabId);
+    } else {
+      ids[0] = tabId;
+    }
+    final flex = {...state.paneFlex}..putIfAbsent(tabId, () => 1.0);
+    state = state.copyWith(paneIds: ids, paneFlex: flex);
+  }
+
+  void addTab({
+    required String tabId,
+    required String? activeId,
+    required bool newPane,
+    required bool split,
+    required int maxSplitPanes,
+  }) {
+    final ids = [...state.paneIds];
+    final flex = {...state.paneFlex};
+    if (newPane && ids.length < maxSplitPanes) {
+      ids.add(tabId);
+      flex[tabId] = 1.0;
+    } else if (ids.isEmpty) {
+      ids.add(tabId);
+      flex[tabId] = 1.0;
+    } else if (split && activeId != null) {
+      final slotIdx = ids.indexOf(activeId);
+      if (slotIdx >= 0) {
+        final prevFlex = flex[activeId] ?? 1.0;
+        ids[slotIdx] = tabId;
+        flex[tabId] = prevFlex;
+      } else {
+        final prevFlex = flex[ids[0]] ?? 1.0;
+        ids[0] = tabId;
+        flex[tabId] = prevFlex;
+      }
+    } else if (!ids.contains(tabId)) {
+      ids[0] = tabId;
+      flex[tabId] = 1.0;
+    }
+    state = state.copyWith(paneIds: ids, paneFlex: flex, paneView: null);
+  }
+
+  void focusTab({
+    required String tabId,
+    required String? activeId,
+    required bool split,
+  }) {
+    final ids = [...state.paneIds];
+    final flex = {...state.paneFlex};
+    if (split && !ids.contains(tabId)) {
+      final slotIdx = activeId == null ? -1 : ids.indexOf(activeId);
+      if (slotIdx >= 0) {
+        ids[slotIdx] = tabId;
+      } else if (ids.isEmpty) {
+        ids.add(tabId);
+      } else {
+        ids[0] = tabId;
+      }
+      flex.putIfAbsent(tabId, () => 1.0);
+    }
+    state = state.copyWith(paneIds: ids, paneFlex: flex, paneView: null);
+  }
+
+  void showInNewPane(String tabId, int maxSplitPanes) {
+    if (state.paneIds.contains(tabId) || state.paneIds.length >= maxSplitPanes) {
+      if (state.paneView != null) state = state.copyWith(paneView: null);
+      return;
+    }
+    state = state.copyWith(
+      paneIds: [...state.paneIds, tabId],
+      paneFlex: {...state.paneFlex, tabId: 1.0},
+      paneView: null,
+    );
+  }
+
+  void removePane(String tabId, {String? fallbackId, bool clearDivider = false}) {
+    final ids = [...state.paneIds]..remove(tabId);
+    final flex = {...state.paneFlex}..remove(tabId);
+    if (ids.isEmpty && fallbackId != null) {
+      ids.add(fallbackId);
+      flex[fallbackId] = 1.0;
+    }
+    state = state.copyWith(
+      paneIds: ids,
+      paneFlex: flex,
+      activeDivider: clearDivider ? null : _unset,
+    );
+  }
+
+  void resizeSplit({
+    required String leftId,
+    required String rightId,
+    required double deltaPx,
+    required double totalWidth,
+    required double totalFlex,
+    required double minPaneFlex,
+  }) {
+    if (totalWidth <= 0 || totalFlex <= 0) return;
+    final left = state.paneFlex[leftId] ?? 1.0;
+    final right = state.paneFlex[rightId] ?? 1.0;
+    final pair = left + right;
+    final df = (deltaPx / totalWidth) * totalFlex;
+    final nextLeft = (left + df).clamp(minPaneFlex, pair - minPaneFlex);
+    state = state.copyWith(
+      paneFlex: {
+        ...state.paneFlex,
+        leftId: nextLeft,
+        rightId: pair - nextLeft,
+      },
+    );
+  }
+}
+
 class _FileTabPageState extends ConsumerState<FileTabPage>
     with AutomaticKeepAliveClientMixin {
   static const _kMaxSplitPanes = 3;
   static const _kMinPaneFlex = 0.45;
+
+  final _stateKey = Object();
+
+  _FileTabState get _tabState => ref.read(_fileTabProvider(_stateKey));
+  _FileTabNotifier get _tabNotifier =>
+      ref.read(_fileTabProvider(_stateKey).notifier);
 
   // A list to pick from, as the terminal tab's is (#1808).
   late final _sessions = SessionTabsController<FileSession>(
@@ -110,20 +293,6 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
 
   /// Active tag filter on the wide server rail.
   final _tag = TagSwitcher.kDefaultTag.vn;
-
-  /// Ordered tab IDs currently shown side-by-side in the wide multi-pane
-  /// workspace (1..[_kMaxSplitPanes]).
-  final _paneIds = <String>[];
-
-  /// Relative horizontal weights of visible panes keyed by tab ID.
-  final _paneFlex = <String, double>{};
-
-  /// Index of the split seam currently hovered or dragged, for highlight tint.
-  int? _activeDivider;
-
-  /// What the right column is showing instead of the browsers, if anything
-  /// (e.g. `TransferListPage`).
-  WidgetBuilder? _paneView;
 
   /// Whether the last build had a column beside the rail.
   var _split = false;
@@ -149,7 +318,7 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
         final s? => "this device's files${_at(s.currentPath)}",
         null => null,
       };
-      if (!_split || _paneView == null) return at;
+      if (!mounted || !_split || _tabState.paneView == null) return at;
       return at == null
           ? 'the transfer list'
           : 'the transfer list, over $at';
@@ -166,7 +335,14 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
     _chosenInitial = true;
 
     if (ref.read(fileBrowserRequestsProvider).isNotEmpty) return;
-    _openLocal();
+    final tab = _sessions.add(
+      preferred: libL10n.device,
+      build: (_, _, _) => LocalFileSession(),
+    );
+    _sessions.select(_sessions.names.indexOf(tab.name));
+    Future.microtask(() {
+      if (mounted) _tabNotifier.ensureVisible(tab.id);
+    });
   }
 
   @override
@@ -199,16 +375,18 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
     ref.listen(fileBrowserRequestsProvider, (_, _) => _drainRequests());
     ref.listen(tagRegistryProvider(TagScope.server), _onTagRegistryChanged);
 
+    final tabState = ref.watch(_fileTabProvider(_stateKey));
+
     return ListenBuilder(
       listenable: _sessions,
       builder: () => SbPaneList(
         sideBuilder: (_) => _FileSideRail(
           sessions: _sessions,
-          visiblePaneIds: _paneIds,
+          visiblePaneIds: tabState.paneIds,
           search: _search,
           tag: _tag,
-          canSplitMore: _paneIds.length < _kMaxSplitPanes,
-          transfersOpen: _paneView != null,
+          canSplitMore: tabState.paneIds.length < _kMaxSplitPanes,
+          transfersOpen: tabState.paneView != null,
           onToggleTransfers: _toggleTransfersOverlay,
           onLocal: (newPane) => _openLocal(newPane: newPane),
           onServer: (spi, newPane) => _openRemote(spi, newPane: newPane),
@@ -216,12 +394,12 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
           onShowInNewPane: _showExistingInNewPane,
           onClose: _close,
         ),
-        builder: (_, split) => _buildBrowsers(split),
+        builder: (_, split) => _buildBrowsers(split, tabState),
       ),
     );
   }
 
-  Widget _buildBrowsers(bool split) {
+  Widget _buildBrowsers(bool split, _FileTabState tabState) {
     final enteringSplit = split && !_split;
     _split = split;
     if (split && _sessions.index == 0 && _sessions.tabs.isNotEmpty) {
@@ -229,35 +407,36 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
         if (mounted && _sessions.index == 0) _sessions.select(1);
       });
     }
+    var effectivePaneIds = tabState.paneIds;
     // Preserve the narrow-screen selection when widening into split mode.
     if (enteringSplit) {
       final cur = _sessions.current;
-      if (cur != null && !_paneIds.contains(cur.id)) {
-        if (_paneIds.isEmpty) {
-          _paneIds.add(cur.id);
-        } else {
-          _paneIds[0] = cur.id;
-        }
-        _paneFlex.putIfAbsent(cur.id, () => 1.0);
+      if (cur != null && !tabState.paneIds.contains(cur.id)) {
+        effectivePaneIds = tabState.paneIds.isEmpty
+            ? [cur.id]
+            : [cur.id, ...tabState.paneIds.skip(1)];
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _tabNotifier.ensureVisible(cur.id);
+        });
       }
     }
 
     if (!split) return _buildNarrowSessions();
 
-    final view = _paneView;
+    final view = tabState.paneView;
     return FilePaneHost(
       open: (body) {
         FocusScope.of(context).unfocus();
-        setStateSafe(() => _paneView = body);
+        _tabNotifier.setPaneView(body);
       },
-      close: () => setStateSafe(() => _paneView = null),
+      close: () => _tabNotifier.setPaneView(null),
       child: Stack(
         children: [
           ExcludeFocus(
             excluding: view != null,
             child: IgnorePointer(
               ignoring: view != null,
-              child: _buildWideWorkspace(context),
+              child: _buildWideWorkspace(context, tabState, effectivePaneIds),
             ),
           ),
           AnimatedSwitcher(
@@ -275,11 +454,15 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
     );
   }
 
-  Widget _buildWideWorkspace(BuildContext context) {
+  Widget _buildWideWorkspace(
+    BuildContext context,
+    _FileTabState tabState,
+    List<String> paneIds,
+  ) {
     final tabs = _sessions.tabs;
     final byId = {for (final t in tabs) t.id: t};
     final visibleTabs = <SessionTab<FileSession>>[
-      for (final id in _paneIds) ?byId[id],
+      for (final id in paneIds) ?byId[id],
     ];
     if (visibleTabs.isEmpty && tabs.isNotEmpty) {
       final fallback = _sessions.current ?? tabs.first;
@@ -298,6 +481,8 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
     final multiPane = visibleTabs.length > 1;
     final pathListenables = [for (final t in visibleTabs) t.data.pathNotifier];
     final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final paneFlex = tabState.paneFlex;
+    final activeDivider = tabState.activeDivider;
 
     return Column(
       children: [
@@ -346,7 +531,7 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
                           final dividerCount = visibleTabs.length - 1;
                           final totalFlex = visibleTabs.fold<double>(
                             0,
-                            (sum, t) => sum + (_paneFlex[t.id] ?? 1.0),
+                            (sum, t) => sum + (paneFlex[t.id] ?? 1.0),
                           );
                           final panesWidth =
                               (cons.maxWidth - dividerCount * Hairline.thickness)
@@ -354,7 +539,7 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
                           final seamOffsets = <double>[];
                           var cursor = 0.0;
                           for (var i = 0; i < dividerCount; i++) {
-                            final f = _paneFlex[visibleTabs[i].id] ?? 1.0;
+                            final f = paneFlex[visibleTabs[i].id] ?? 1.0;
                             cursor += totalFlex > 0
                                 ? panesWidth * (f / totalFlex)
                                 : 0;
@@ -371,12 +556,14 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
                                 children: [
                                   for (var i = 0; i < visibleTabs.length; i++) ...[
                                     Expanded(
-                                      flex: ((_paneFlex[visibleTabs[i].id] ?? 1.0) *
+                                      flex: ((paneFlex[visibleTabs[i].id] ?? 1.0) *
                                               1000)
                                           .round(),
                                       child: _buildPaneColumn(
                                         context,
                                         tab: visibleTabs[i],
+                                        tabState: tabState,
+                                        paneIds: paneIds,
                                         slot: i + 1,
                                         multiPane: multiPane,
                                         isRightmost: i == visibleTabs.length - 1,
@@ -391,7 +578,7 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
                                       SizedBox(
                                         width: Hairline.thickness,
                                         child: ColoredBox(
-                                          color: _activeDivider == i
+                                          color: activeDivider == i
                                               ? primary
                                               : hairline,
                                         ),
@@ -408,16 +595,11 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
                                   child: _PaneSplitOverlayHandle(
                                     key: ValueKey('file-pane-divider-$i'),
                                     onActiveChanged: (active) {
+                                      final current = _tabState.activeDivider;
                                       final next = active
                                           ? i
-                                          : (_activeDivider == i
-                                                ? null
-                                                : _activeDivider);
-                                      if (next != _activeDivider) {
-                                        setStateSafe(
-                                          () => _activeDivider = next,
-                                        );
-                                      }
+                                          : (current == i ? null : current);
+                                      _tabNotifier.setActiveDivider(next);
                                     },
                                     onDragDelta: (dx) => _resizeSplit(
                                       leftId: visibleTabs[i].id,
@@ -471,6 +653,8 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
   Widget _buildPaneColumn(
     BuildContext context, {
     required SessionTab<FileSession> tab,
+    required _FileTabState tabState,
+    required List<String> paneIds,
     required int slot,
     required bool multiPane,
     required bool isRightmost,
@@ -478,14 +662,14 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
     required List<FileWorkspacePeer> peers,
   }) {
     final session = tab.data;
-    final canSplitMore = _paneIds.length < _kMaxSplitPanes;
+    final canSplitMore = paneIds.length < _kMaxSplitPanes;
     final scheme = Theme.of(context).colorScheme;
 
     return FileWorkspaceScope(
       paneId: tab.id,
       paneLabel: tab.name,
       isActive: isActive,
-      allowExternalDrop: _paneView == null,
+      allowExternalDrop: tabState.paneView == null,
       peers: peers,
       onActivate: () => _activateTabById(tab.id),
       onRegister: (reg) {
@@ -497,7 +681,7 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
         if ((prev?.refOf != null) != (reg?.refOf != null) ||
             !identical(prev?.backend, reg?.backend)) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) setState(() {});
+            if (mounted) _tabNotifier.bumpPeers();
           });
         }
       },
@@ -606,16 +790,18 @@ class _FileTabPageState extends ConsumerState<FileTabPage>
 
 extension _Sessions on _FileTabPageState {
   void _toggleTransfersOverlay() {
-    setStateSafe(() {
-      if (_paneView != null) {
-        _paneView = null;
-      } else {
-        _paneView = (ctx) => buildTransfersPaneView(
+    if (_tabState.paneView != null) {
+      _tabNotifier.setPaneView(null);
+    } else {
+      _tabNotifier.setPaneView(
+        (ctx) => buildTransfersPaneView(
           ctx,
-          () => setStateSafe(() => _paneView = null),
-        );
-      }
-    });
+          () {
+            if (mounted) _tabNotifier.setPaneView(null);
+          },
+        ),
+      );
+    }
   }
 
   void _openLocal({bool newPane = false, String? initDir}) => _add(
@@ -644,32 +830,15 @@ extension _Sessions on _FileTabPageState {
     required FileSession session,
     bool newPane = false,
   }) {
-    if (_paneView != null) setStateSafe(() => _paneView = null);
     final activeId = _sessions.current?.id;
     final tab = _sessions.add(preferred: preferred, build: (_, _, _) => session);
-
-    if (newPane && _paneIds.length < _FileTabPageState._kMaxSplitPanes) {
-      _paneIds.add(tab.id);
-      _paneFlex[tab.id] = 1.0;
-    } else if (_paneIds.isEmpty) {
-      _paneIds.add(tab.id);
-      _paneFlex[tab.id] = 1.0;
-    } else if (_split && activeId != null) {
-      final slotIdx = _paneIds.indexOf(activeId);
-      if (slotIdx >= 0) {
-        final prevFlex = _paneFlex[activeId] ?? 1.0;
-        _paneIds[slotIdx] = tab.id;
-        _paneFlex[tab.id] = prevFlex;
-      } else {
-        final prevFlex = _paneFlex[_paneIds[0]] ?? 1.0;
-        _paneIds[0] = tab.id;
-        _paneFlex[tab.id] = prevFlex;
-      }
-    } else if (!_paneIds.contains(tab.id)) {
-      _paneIds[0] = tab.id;
-      _paneFlex[tab.id] = 1.0;
-    }
-
+    _tabNotifier.addTab(
+      tabId: tab.id,
+      activeId: activeId,
+      newPane: newPane,
+      split: _split,
+      maxSplitPanes: _FileTabPageState._kMaxSplitPanes,
+    );
     _sessions.select(_sessions.names.indexOf(tab.name));
   }
 
@@ -683,64 +852,59 @@ extension _Sessions on _FileTabPageState {
   }
 
   void _focusSessionTab(int sessionIndex) {
-    if (_paneView != null) setStateSafe(() => _paneView = null);
     final tab = _sessions.tabs.elementAtOrNull(sessionIndex - 1);
-    if (tab == null) return;
-    if (_split && !_paneIds.contains(tab.id)) {
-      final activeId = _sessions.current?.id;
-      final slotIdx = activeId == null ? -1 : _paneIds.indexOf(activeId);
-      if (slotIdx >= 0) {
-        _paneIds[slotIdx] = tab.id;
-      } else if (_paneIds.isEmpty) {
-        _paneIds.add(tab.id);
-      } else {
-        _paneIds[0] = tab.id;
-      }
-      _paneFlex.putIfAbsent(tab.id, () => 1.0);
+    if (tab == null) {
+      _tabNotifier.setPaneView(null);
+      return;
     }
+    _tabNotifier.focusTab(
+      tabId: tab.id,
+      activeId: _sessions.current?.id,
+      split: _split,
+    );
     _sessions.select(sessionIndex);
   }
 
   void _showExistingInNewPane(int sessionIndex) {
-    if (_paneView != null) setStateSafe(() => _paneView = null);
     final tab = _sessions.tabs.elementAtOrNull(sessionIndex - 1);
-    if (tab == null) return;
-    if (_paneIds.contains(tab.id)) {
-      _sessions.select(sessionIndex);
+    if (tab == null) {
+      _tabNotifier.setPaneView(null);
       return;
     }
-    if (_paneIds.length >= _FileTabPageState._kMaxSplitPanes) return;
-    setStateSafe(() {
-      _paneIds.add(tab.id);
-      _paneFlex[tab.id] = 1.0;
-    });
+    final alreadyVisible = _tabState.paneIds.contains(tab.id);
+    if (!alreadyVisible &&
+        _tabState.paneIds.length >= _FileTabPageState._kMaxSplitPanes) {
+      _tabNotifier.setPaneView(null);
+      return;
+    }
+    _tabNotifier.showInNewPane(tab.id, _FileTabPageState._kMaxSplitPanes);
     _sessions.select(sessionIndex);
   }
 
   void _closePaneSession(String tabId) {
     final tab = _sessions.tabs.firstWhereOrNull((t) => t.id == tabId);
     if (tab == null) return;
-    final paneIdx = _paneIds.indexOf(tabId);
+    final paneIdx = _tabState.paneIds.indexOf(tabId);
     final session = tab.data;
-    _paneIds.remove(tabId);
-    _paneFlex.remove(tabId);
-    _activeDivider = null;
     _sessions.remove(tabId);
-    if (_paneIds.isEmpty && _sessions.tabs.isNotEmpty) {
-      final fallback = _sessions.current ?? _sessions.tabs.first;
-      _paneIds.add(fallback.id);
-      _paneFlex[fallback.id] = 1.0;
-    }
-    if (_paneIds.isNotEmpty) {
+    final fallbackId = _sessions.tabs.isNotEmpty
+        ? (_sessions.current ?? _sessions.tabs.first).id
+        : null;
+    _tabNotifier.removePane(
+      tabId,
+      fallbackId: fallbackId,
+      clearDivider: true,
+    );
+    final paneIds = _tabState.paneIds;
+    if (paneIds.isNotEmpty) {
       final cur = _sessions.current;
-      if (cur == null || !_paneIds.contains(cur.id)) {
+      if (cur == null || !paneIds.contains(cur.id)) {
         final nextIdx = paneIdx > 0
-            ? (paneIdx - 1).clamp(0, _paneIds.length - 1)
+            ? (paneIdx - 1).clamp(0, paneIds.length - 1)
             : 0;
-        _activateTabById(_paneIds[nextIdx]);
+        _activateTabById(paneIds[nextIdx]);
       }
     }
-    setStateSafe(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) => session.dispose());
   }
 
@@ -751,19 +915,14 @@ extension _Sessions on _FileTabPageState {
     required double totalWidth,
     required double totalFlex,
   }) {
-    if (totalWidth <= 0 || totalFlex <= 0) return;
-    final left = _paneFlex[leftId] ?? 1.0;
-    final right = _paneFlex[rightId] ?? 1.0;
-    final pair = left + right;
-    final df = (deltaPx / totalWidth) * totalFlex;
-    final nextLeft = (left + df).clamp(
-      _FileTabPageState._kMinPaneFlex,
-      pair - _FileTabPageState._kMinPaneFlex,
+    _tabNotifier.resizeSplit(
+      leftId: leftId,
+      rightId: rightId,
+      deltaPx: deltaPx,
+      totalWidth: totalWidth,
+      totalFlex: totalFlex,
+      minPaneFlex: _FileTabPageState._kMinPaneFlex,
     );
-    setStateSafe(() {
-      _paneFlex[leftId] = nextLeft;
-      _paneFlex[rightId] = pair - nextLeft;
-    });
   }
 
   void _drainRequests() {
@@ -787,17 +946,16 @@ extension _Sessions on _FileTabPageState {
     if (confirm != true || !mounted) return;
     if (!_sessions.tabs.any((t) => t.id == tab.id)) return;
     final session = tab.data;
-    _paneIds.remove(tab.id);
-    _paneFlex.remove(tab.id);
     _sessions.remove(tab.id);
-    if (_paneIds.isEmpty && _sessions.tabs.isNotEmpty) {
-      final fallback = _sessions.current ?? _sessions.tabs.first;
-      _paneIds.add(fallback.id);
-      _paneFlex[fallback.id] = 1.0;
-    } else if (_split && _paneIds.isNotEmpty) {
+    final fallbackId = _sessions.tabs.isNotEmpty
+        ? (_sessions.current ?? _sessions.tabs.first).id
+        : null;
+    _tabNotifier.removePane(tab.id, fallbackId: fallbackId);
+    final paneIds = _tabState.paneIds;
+    if (_split && paneIds.isNotEmpty) {
       final cur = _sessions.current;
-      if (cur == null || !_paneIds.contains(cur.id)) {
-        _activateTabById(_paneIds.first);
+      if (cur == null || !paneIds.contains(cur.id)) {
+        _activateTabById(paneIds.first);
       }
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => session.dispose());

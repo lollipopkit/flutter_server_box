@@ -189,46 +189,36 @@ String _mcpScopeName(String scope) => switch (scope) {
   _ => scope,
 };
 
-class _McpTokens extends StatefulWidget {
+final _mcpRegistryProvider = FutureProvider.autoDispose(
+  (_) => loadMcpRegistry(appMcpRegistryFile),
+  retry: (_, _) => null,
+);
+
+class _McpTokens extends ConsumerWidget {
   const _McpTokens();
-  @override
-  State<_McpTokens> createState() => _McpTokensState();
-}
-
-class _McpTokensState extends State<_McpTokens> {
-  late var _registry = loadMcpRegistry(appMcpRegistryFile);
-
-  void _refresh() {
-    setState(() {
-      _registry = loadMcpRegistry(appMcpRegistryFile);
-    });
-  }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    final registryAsync = ref.watch(_mcpRegistryProvider);
     return Column(
       children: [
         ListTile(
           leading: const Icon(Icons.add),
           title: Text(l10n.monitorMcpNewToken),
-          onTap: _add,
+          onTap: () => _add(context, ref),
         ),
-        FutureBuilder(
-          future: _registry,
-          builder: (_, snapshot) {
-            if (snapshot.hasError) {
-              return ListTile(
-                title: Text('${snapshot.error}'),
-                trailing: IconButton(
-                  icon: const Icon(Icons.refresh),
-                  tooltip: libL10n.retry,
-                  onPressed: _refresh,
-                ),
-              );
-            }
-            final registry = snapshot.data;
-            if (registry == null) return const LinearProgressIndicator();
+        registryAsync.when(
+          loading: () => const LinearProgressIndicator(),
+          error: (error, _) => ListTile(
+            title: Text('$error'),
+            trailing: IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: libL10n.retry,
+              onPressed: () => ref.invalidate(_mcpRegistryProvider),
+            ),
+          ),
+          data: (registry) {
             if (registry.tokens.isEmpty) {
               return ListTile(
                 title: Text(l10n.monitorMcpNoTokens, style: UIs.textGrey),
@@ -247,7 +237,7 @@ class _McpTokensState extends State<_McpTokens> {
                     trailing: IconButton(
                       icon: const Icon(Icons.delete_outline),
                       tooltip: l10n.monitorMcpRevoke,
-                      onPressed: () => _revoke(token),
+                      onPressed: () => _revoke(context, ref, token),
                     ),
                   ),
               ],
@@ -258,28 +248,32 @@ class _McpTokensState extends State<_McpTokens> {
     );
   }
 
-  Future<void> _revoke(AppMcpToken token) async {
+  Future<void> _revoke(
+    BuildContext context,
+    WidgetRef ref,
+    AppMcpToken token,
+  ) async {
     final ok = await context.showSheet<bool>(
       title: l10n.monitorMcpRevoke,
       child: Text(l10n.monitorMcpRevokeHint(token.name)),
       actions: Btnx.cancelOk,
     );
-    if (ok != true || !mounted) return;
+    if (ok != true || !context.mounted) return;
     try {
       await revokeMcpToken(appMcpRegistryFile, token.id);
-      if (mounted) _refresh();
+      if (context.mounted) ref.invalidate(_mcpRegistryProvider);
     } catch (e, s) {
-      if (mounted) context.showErrSheet(e, s, 'MCP');
+      if (context.mounted) context.showErrSheet(e, s, 'MCP');
     }
   }
 
-  Future<void> _add() async {
-    if (!await AppAuth.confirm() || !mounted) return;
+  Future<void> _add(BuildContext context, WidgetRef ref) async {
+    if (!await AppAuth.confirm() || !context.mounted) return;
     final name = await context.showInputSheet(
       title: l10n.monitorMcpNewToken,
       label: libL10n.name,
     );
-    if (name == null || name.trim().isEmpty || !mounted) return;
+    if (name == null || name.trim().isEmpty || !context.mounted) return;
     final all = appMcpScopes();
     final scopes = await context.showPickSheet<String>(
       title: name.trim(),
@@ -287,7 +281,7 @@ class _McpTokensState extends State<_McpTokens> {
       display: _mcpScopeName,
       initial: all,
     );
-    if (scopes == null || scopes.isEmpty || !mounted) return;
+    if (scopes == null || scopes.isEmpty || !context.mounted) return;
     try {
       final token = await createMcpToken(
         appMcpRegistryFile,
@@ -295,8 +289,8 @@ class _McpTokensState extends State<_McpTokens> {
         // Every scope is stored as none named, so a newer build's reach too.
         scopes: scopes.length == all.length ? null : scopes,
       );
-      if (!mounted) return;
-      _refresh();
+      if (!context.mounted) return;
+      ref.invalidate(_mcpRegistryProvider);
       await context.showSheet<void>(
         title: name.trim(),
         child: SelectableText(token),
@@ -306,7 +300,7 @@ class _McpTokensState extends State<_McpTokens> {
         ],
       );
     } catch (e, s) {
-      if (mounted) context.showErrSheet(e, s, 'MCP');
+      if (context.mounted) context.showErrSheet(e, s, 'MCP');
     }
   }
 }

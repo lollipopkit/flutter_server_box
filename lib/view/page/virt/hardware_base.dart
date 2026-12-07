@@ -21,6 +21,115 @@ enum VirtHwAdd { disk, nic, dev }
 /// listed, each with why.
 typedef VirtHwIsos = ({List<VirtPoolVolume> isos, List<String> failed});
 
+const _unset = Object();
+
+final class _HwBaseState {
+  const _HwBaseState({
+    this.adding,
+    this.addPools,
+    this.addPool,
+    this.isos,
+    this.paneRev = 0,
+  });
+
+  final VirtHwAdd? adding;
+  final List<VirtStoragePool>? addPools;
+  final VirtStoragePool? addPool;
+  final Future<VirtHwIsos>? isos;
+  final int paneRev;
+
+  _HwBaseState copyWith({
+    Object? adding = _unset,
+    Object? addPools = _unset,
+    Object? addPool = _unset,
+    Object? isos = _unset,
+    int? paneRev,
+  }) => _HwBaseState(
+    adding: identical(adding, _unset) ? this.adding : adding as VirtHwAdd?,
+    addPools: identical(addPools, _unset)
+        ? this.addPools
+        : addPools as List<VirtStoragePool>?,
+    addPool: identical(addPool, _unset)
+        ? this.addPool
+        : addPool as VirtStoragePool?,
+    isos: identical(isos, _unset) ? this.isos : isos as Future<VirtHwIsos>?,
+    paneRev: paneRev ?? this.paneRev,
+  );
+}
+
+final _hwBaseProvider = NotifierProvider.autoDispose
+    .family<_HwBaseNotifier, _HwBaseState, Object>(_HwBaseNotifier.new);
+
+final class _HwBaseNotifier extends Notifier<_HwBaseState> {
+  _HwBaseNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _HwBaseState build() => const _HwBaseState();
+
+  void setAdding(VirtHwAdd? value) => state = state.copyWith(adding: value);
+
+  void setAddPools(List<VirtStoragePool>? value) =>
+      state = state.copyWith(addPools: value);
+
+  void setAddPool(VirtStoragePool? value) =>
+      state = state.copyWith(addPool: value);
+
+  void setPoolsLoaded(
+    List<VirtStoragePool> pools, {
+    bool keepSelected = true,
+  }) => state = state.copyWith(
+    addPools: pools,
+    addPool: keepSelected
+        ? (state.addPool ?? pools.firstOrNull)
+        : pools.firstOrNull,
+  );
+
+  void openAddBlock(VirtHwAdd kind) => state = state.copyWith(
+    adding: kind,
+    addPools: null,
+    addPool: null,
+  );
+
+  void setIsos(Future<VirtHwIsos>? value) =>
+      state = state.copyWith(isos: value);
+
+  void bumpPane() => state = state.copyWith(paneRev: state.paneRev + 1);
+}
+
+final _removeDiskDeleteProvider = NotifierProvider.autoDispose
+    .family<_RemoveDiskDeleteNotifier, bool, Object>(
+      _RemoveDiskDeleteNotifier.new,
+    );
+
+final class _RemoveDiskDeleteNotifier extends Notifier<bool> {
+  _RemoveDiskDeleteNotifier(this.key);
+
+  final Object key;
+
+  @override
+  bool build() => false;
+
+  void set(bool value) => state = value;
+}
+
+final _macEditTextProvider = NotifierProvider.autoDispose
+    .family<_MacEditTextNotifier, String, (Object, String)>(
+      _MacEditTextNotifier.new,
+    );
+
+final class _MacEditTextNotifier extends Notifier<String> {
+  _MacEditTextNotifier(this.arg);
+
+  final (Object, String) arg;
+
+  @override
+  String build() => arg.$2;
+
+  void set(String value) => state = value;
+}
+
 String hwBaseName(String source) {
   final slash = source.lastIndexOf('/');
   return slash < 0 ? source : source.substring(slash + 1);
@@ -42,6 +151,14 @@ IconData hwDeviceIcon(VirtHwDeviceKind kind) => switch (kind) {
 /// section mixins of [VirtHardwareView].
 mixin VirtHardwareBaseMixin<W extends ConsumerStatefulWidget>
     on ConsumerState<W>, VirtPaneRows<W>, VirtEditPane<W> {
+  final _hwBaseKey = Object();
+
+  _HwBaseNotifier get _hwBaseNotifier =>
+      ref.read(_hwBaseProvider(_hwBaseKey).notifier);
+
+  /// Watches shared hardware pane state so changes rebuild the host widget.
+  void watchHwBase() => ref.watch(_hwBaseProvider(_hwBaseKey));
+
   /// The read each open draft (`cpu`, `mem`, `boot`) was started from.
   /// Save sends it back as the revision, so what another client changed in
   /// the draft's fields since is the host's conflict rather than overwritten
@@ -49,11 +166,29 @@ mixin VirtHardwareBaseMixin<W extends ConsumerStatefulWidget>
   final hwDrafted = <String, VirtHardware>{};
 
   /// The add block that is open.
-  VirtHwAdd? hwAdding;
+  VirtHwAdd? get hwAdding => ref.read(_hwBaseProvider(_hwBaseKey)).adding;
+  set hwAdding(VirtHwAdd? value) => _hwBaseNotifier.setAdding(value);
 
-  List<VirtStoragePool>? hwAddPools;
-  VirtStoragePool? hwAddPool;
-  Future<VirtHwIsos>? hwIsos;
+  List<VirtStoragePool>? get hwAddPools =>
+      ref.read(_hwBaseProvider(_hwBaseKey)).addPools;
+  set hwAddPools(List<VirtStoragePool>? value) =>
+      _hwBaseNotifier.setAddPools(value);
+
+  VirtStoragePool? get hwAddPool =>
+      ref.read(_hwBaseProvider(_hwBaseKey)).addPool;
+  set hwAddPool(VirtStoragePool? value) => _hwBaseNotifier.setAddPool(value);
+
+  Future<VirtHwIsos>? get hwIsos => ref.read(_hwBaseProvider(_hwBaseKey)).isos;
+  set hwIsos(Future<VirtHwIsos>? value) => _hwBaseNotifier.setIsos(value);
+
+  void hwOpenAddBlock(VirtHwAdd kind) => _hwBaseNotifier.openAddBlock(kind);
+
+  void hwSetPoolsLoaded(
+    List<VirtStoragePool> pools, {
+    bool keepSelected = true,
+  }) => _hwBaseNotifier.setPoolsLoaded(pools, keepSelected: keepSelected);
+
+  void hwBumpPane() => _hwBaseNotifier.bumpPane();
 
   /// Whether a change to [keys] waits for the next start: the running guest
   /// has it pending.
@@ -80,10 +215,8 @@ mixin VirtHardwareBaseMixin<W extends ConsumerStatefulWidget>
     final applied = await applyHwChangeFor(base, change);
     if (!mounted) return;
     if (applied == VirtApplied.done || applied == VirtApplied.conflict) {
-      setState(() {
-        clear();
-        hwDrafted.remove(draft);
-      });
+      hwDrafted.remove(draft);
+      clear();
     }
   }
 
@@ -106,10 +239,7 @@ mixin VirtHardwareBaseMixin<W extends ConsumerStatefulWidget>
         node: editGuest.node,
       );
       if (!mounted) return;
-      setState(() {
-        hwAddPools = pools;
-        hwAddPool ??= pools.firstOrNull;
-      });
+      _hwBaseNotifier.setPoolsLoaded(pools);
     } on VirtErr catch (e) {
       Toast.error(e.title, body: e.detail);
     }
@@ -117,7 +247,8 @@ mixin VirtHardwareBaseMixin<W extends ConsumerStatefulWidget>
 
   /// The storages a disk-like volume (TPM state, EFI variables) can go on.
   List<Widget> hwStorageChoice() {
-    final pools = hwAddPools;
+    final base = ref.watch(_hwBaseProvider(_hwBaseKey));
+    final pools = base.addPools;
     if (pools == null) {
       return const [
         Padding(padding: EdgeInsets.all(7), child: Center(child: SizedLoading.small)),
@@ -132,8 +263,8 @@ mixin VirtHardwareBaseMixin<W extends ConsumerStatefulWidget>
             icon: Icons.dns_outlined,
             label: p.name,
             sub: p.type,
-            selected: hwAddPool?.id == p.id,
-            onTap: () => setState(() => hwAddPool = p),
+            selected: base.addPool?.id == p.id,
+            onTap: () => _hwBaseNotifier.setAddPool(p),
           ),
       ], indent: true),
     ];
@@ -177,8 +308,9 @@ mixin VirtHardwareBaseMixin<W extends ConsumerStatefulWidget>
   /// A picker over [hwIsos]: loading, a read that failed with its retry, or
   /// [choices] of the media with the storages that could not be listed.
   Widget hwIsoPicker(Widget Function(List<VirtPoolVolume> isos) choices) {
+    final isos = ref.watch(_hwBaseProvider(_hwBaseKey).select((s) => s.isos));
     return FutureBuilder<VirtHwIsos>(
-      future: hwIsos,
+      future: isos,
       builder: (_, snap) {
         // A retry's read is waited for rather than showing the last error.
         if (snap.connectionState != ConnectionState.done) {
@@ -208,9 +340,7 @@ mixin VirtHardwareBaseMixin<W extends ConsumerStatefulWidget>
                     // The storages are read again too: their read may be
                     // what failed.
                     ref.invalidate(virtStoragePoolsProvider(editServerId));
-                    setState(() {
-                      hwIsos = hwLoadIsos();
-                    });
+                    _hwBaseNotifier.setIsos(hwLoadIsos());
                   },
                 ),
               ]),
@@ -274,26 +404,37 @@ Future<({bool confirmed, bool deleteVolume})> showVirtRemoveDiskSheet(
   String guestName,
 ) async {
   final cdrom = d.kind == VirtHwDiskKind.cdrom;
+  final stateKey = Object();
   var delete = false;
   final ok = await context.showSheet<bool>(
     title: libL10n.attention,
-    child: StatefulBuilder(
-      builder: (context, setDialog) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(l10n.virtHwRemoveDiskAsk(d.key, guestName)),
-          if (!cdrom && d.source != null)
-            CheckboxListTile(
-              key: const ValueKey('hw:disk:delete-volume'),
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: delete,
-              title: Text(l10n.virtHwDeleteVolume),
-              subtitle: Text(d.source!, style: UIs.text12Grey),
-              onChanged: (v) => setDialog(() => delete = v ?? false),
-            ),
-        ],
+    child: ProviderScope(
+      child: Consumer(
+        builder: (context, ref, _) {
+          final checked = ref.watch(_removeDiskDeleteProvider(stateKey));
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(l10n.virtHwRemoveDiskAsk(d.key, guestName)),
+              if (!cdrom && d.source != null)
+                CheckboxListTile(
+                  key: const ValueKey('hw:disk:delete-volume'),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: checked,
+                  title: Text(l10n.virtHwDeleteVolume),
+                  subtitle: Text(d.source!, style: UIs.text12Grey),
+                  onChanged: (v) {
+                    delete = v ?? false;
+                    ref
+                        .read(_removeDiskDeleteProvider(stateKey).notifier)
+                        .set(delete);
+                  },
+                ),
+            ],
+          );
+        },
       ),
     ),
     actions: Btnx.cancelRedOk,
@@ -327,6 +468,7 @@ Future<String?> showVirtEditMacSheet(
   required bool isPve,
 }) {
   final ctrl = TextEditingController(text: n.mac);
+  final stateKey = (Object(), n.mac ?? '');
   String generate() {
     final r = Random.secure();
     String b() => r.nextInt(256).toRadixString(16).padLeft(2, '0');
@@ -337,31 +479,41 @@ Future<String?> showVirtEditMacSheet(
     title: l10n.virtHwMac,
     child: DisposeWith(
       notifiers: [ctrl],
-      child: StatefulBuilder(
-        builder: (context, setDialog) {
-          final ok = virtIsUnicastMac(ctrl.text.trim());
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Input(
-                controller: ctrl,
-                label: l10n.virtHwMac,
-                icon: Icons.fingerprint,
-                suggestion: false,
-                onChanged: (_) => setDialog(() {}),
-              ),
-              if (!ok) Text(l10n.virtHwIssueMac, style: UIs.text12Grey),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Btn.text(
-                  text: l10n.virtHwMacGenerate,
-                  onTap: () => setDialog(() => ctrl.text = generate()),
+      child: ProviderScope(
+        child: Consumer(
+          builder: (context, ref, _) {
+            final text = ref.watch(_macEditTextProvider(stateKey));
+            final ok = virtIsUnicastMac(text.trim());
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Input(
+                  controller: ctrl,
+                  label: l10n.virtHwMac,
+                  icon: Icons.fingerprint,
+                  suggestion: false,
+                  onChanged: (v) =>
+                      ref.read(_macEditTextProvider(stateKey).notifier).set(v),
                 ),
-              ),
-            ],
-          );
-        },
+                if (!ok) Text(l10n.virtHwIssueMac, style: UIs.text12Grey),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Btn.text(
+                    text: l10n.virtHwMacGenerate,
+                    onTap: () {
+                      final mac = generate();
+                      ctrl.text = mac;
+                      ref
+                          .read(_macEditTextProvider(stateKey).notifier)
+                          .set(mac);
+                    },
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     ),
     actions: [

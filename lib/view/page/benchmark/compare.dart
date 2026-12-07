@@ -1,4 +1,5 @@
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/server/benchmark/benchmark_run.dart';
@@ -19,8 +20,63 @@ final class BenchmarkCompareArgs {
   final BenchmarkRun initialB;
 }
 
+typedef _CompareKey = ({
+  Object token,
+  BenchmarkRun initialA,
+  BenchmarkRun initialB,
+});
+
+final _benchmarkCompareProvider = NotifierProvider.autoDispose
+    .family<_BenchmarkCompareNotifier, _BenchmarkCompareState, _CompareKey>(
+      _BenchmarkCompareNotifier.new,
+    );
+
+final class _BenchmarkCompareState {
+  const _BenchmarkCompareState({
+    required this.runA,
+    required this.runB,
+    this.diskMetric = _CompareDiskMetric.throughput,
+  });
+
+  final BenchmarkRun runA;
+  final BenchmarkRun runB;
+  final _CompareDiskMetric diskMetric;
+
+  _BenchmarkCompareState copyWith({
+    BenchmarkRun? runA,
+    BenchmarkRun? runB,
+    _CompareDiskMetric? diskMetric,
+  }) => _BenchmarkCompareState(
+    runA: runA ?? this.runA,
+    runB: runB ?? this.runB,
+    diskMetric: diskMetric ?? this.diskMetric,
+  );
+}
+
+final class _BenchmarkCompareNotifier extends Notifier<_BenchmarkCompareState> {
+  _BenchmarkCompareNotifier(this.key);
+
+  final _CompareKey key;
+
+  @override
+  _BenchmarkCompareState build() =>
+      _BenchmarkCompareState(runA: key.initialA, runB: key.initialB);
+
+  void setDiskMetric(_CompareDiskMetric metric) {
+    state = state.copyWith(diskMetric: metric);
+  }
+
+  void setSlot({required bool isA, required BenchmarkRun run}) {
+    state = isA ? state.copyWith(runA: run) : state.copyWith(runB: run);
+  }
+
+  void syncInitial({BenchmarkRun? runA, BenchmarkRun? runB}) {
+    state = state.copyWith(runA: runA, runB: runB);
+  }
+}
+
 /// Side-by-side comparison of two completed benchmark runs.
-class BenchmarkComparePage extends StatefulWidget {
+class BenchmarkComparePage extends ConsumerStatefulWidget {
   const BenchmarkComparePage({
     super.key,
     required this.args,
@@ -39,24 +95,34 @@ class BenchmarkComparePage extends StatefulWidget {
   );
 
   @override
-  State<BenchmarkComparePage> createState() => _BenchmarkComparePageState();
+  ConsumerState<BenchmarkComparePage> createState() =>
+      _BenchmarkComparePageState();
 }
 
 enum _CompareDiskMetric { throughput, iops }
 
-class _BenchmarkComparePageState extends State<BenchmarkComparePage> {
-  late BenchmarkRun _runA = widget.args.initialA;
-  late BenchmarkRun _runB = widget.args.initialB;
-  var _diskMetric = _CompareDiskMetric.throughput;
+class _BenchmarkComparePageState extends ConsumerState<BenchmarkComparePage> {
+  late final _CompareKey _stateKey = (
+    token: Object(),
+    initialA: widget.args.initialA,
+    initialB: widget.args.initialB,
+  );
 
   @override
   void didUpdateWidget(BenchmarkComparePage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.args.initialA.id != widget.args.initialA.id) {
-      _runA = widget.args.initialA;
-    }
-    if (oldWidget.args.initialB.id != widget.args.initialB.id) {
-      _runB = widget.args.initialB;
+    final aChanged = oldWidget.args.initialA.id != widget.args.initialA.id;
+    final bChanged = oldWidget.args.initialB.id != widget.args.initialB.id;
+    if (aChanged || bChanged) {
+      Future.microtask(() {
+        if (!mounted) return;
+        ref
+            .read(_benchmarkCompareProvider(_stateKey).notifier)
+            .syncInitial(
+              runA: aChanged ? widget.args.initialA : null,
+              runB: bChanged ? widget.args.initialB : null,
+            );
+      });
     }
   }
 
@@ -70,9 +136,10 @@ class _BenchmarkComparePageState extends State<BenchmarkComparePage> {
 
   @override
   Widget build(BuildContext context) {
+    final st = ref.watch(_benchmarkCompareProvider(_stateKey));
     final names = _serverNames;
-    final rA = _runA.result;
-    final rB = _runB.result;
+    final rA = st.runA.result;
+    final rB = st.runB.result;
 
     return Scaffold(
       appBar: CustomAppBar(title: Text(l10n.benchmarkCompare)),
@@ -85,11 +152,11 @@ class _BenchmarkComparePageState extends State<BenchmarkComparePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildSelectorHeader(names),
+                  _buildSelectorHeader(st, names),
                   UIs.height13,
                   if (rA != null && rB != null) ...[
                     if (rA.fio.isNotEmpty || rB.fio.isNotEmpty) ...[
-                      _buildDiskCompare(rA, rB),
+                      _buildDiskCompare(rA, rB, st.diskMetric),
                       UIs.height13,
                     ],
                     if (rA.geekbench.isNotEmpty || rB.geekbench.isNotEmpty) ...[
@@ -122,15 +189,18 @@ class _BenchmarkComparePageState extends State<BenchmarkComparePage> {
     );
   }
 
-  Widget _buildSelectorHeader(Map<String, String> names) {
+  Widget _buildSelectorHeader(
+    _BenchmarkCompareState st,
+    Map<String, String> names,
+  ) {
     return Row(
       children: [
         Expanded(
           child: _selectorPill(
             tag: 'A',
             color: ChartPalette.cpu,
-            name: _nameOf(_runA, names),
-            time: _runA.startedAt.toAgoStr(),
+            name: _nameOf(st.runA, names),
+            time: st.runA.startedAt.toAgoStr(),
             onTap: () => _pickSlot(isA: true),
           ),
         ),
@@ -142,8 +212,8 @@ class _BenchmarkComparePageState extends State<BenchmarkComparePage> {
           child: _selectorPill(
             tag: 'B',
             color: ChartPalette.netTx,
-            name: _nameOf(_runB, names),
-            time: _runB.startedAt.toAgoStr(),
+            name: _nameOf(st.runB, names),
+            time: st.runB.startedAt.toAgoStr(),
             onTap: () => _pickSlot(isA: false),
           ),
         ),
@@ -194,9 +264,13 @@ class _BenchmarkComparePageState extends State<BenchmarkComparePage> {
     );
   }
 
-  Widget _buildDiskCompare(YabsResult rA, YabsResult rB) {
+  Widget _buildDiskCompare(
+    YabsResult rA,
+    YabsResult rB,
+    _CompareDiskMetric diskMetric,
+  ) {
     final scheme = Theme.of(context).colorScheme;
-    final isIops = _diskMetric == _CompareDiskMetric.iops;
+    final isIops = diskMetric == _CompareDiskMetric.iops;
     final blockSizes = <String>{
       for (final f in rA.fio) f.bs,
       for (final f in rB.fio) f.bs,
@@ -233,7 +307,7 @@ class _BenchmarkComparePageState extends State<BenchmarkComparePage> {
                   ),
                   SegmentedTabs<_CompareDiskMetric>(
                     trackColor: scheme.surfaceContainerHigh,
-                    selected: _diskMetric,
+                    selected: diskMetric,
                     segments: [
                       SegmentedTab(
                         value: _CompareDiskMetric.throughput,
@@ -244,7 +318,9 @@ class _BenchmarkComparePageState extends State<BenchmarkComparePage> {
                         label: l10n.benchmarkIops,
                       ),
                     ],
-                    onSelected: (v) => setState(() => _diskMetric = v),
+                    onSelected: (v) => ref
+                        .read(_benchmarkCompareProvider(_stateKey).notifier)
+                        .setDiskMetric(v),
                   ),
                 ],
               ),
@@ -560,7 +636,8 @@ class _BenchmarkComparePageState extends State<BenchmarkComparePage> {
         .toList();
     if (completed.isEmpty) return;
     final names = _serverNames;
-    final currentId = isA ? _runA.id : _runB.id;
+    final cur = ref.read(_benchmarkCompareProvider(_stateKey));
+    final currentId = isA ? cur.runA.id : cur.runB.id;
 
     final picked = await showBenchmarkRunPickerSheet(
       context,
@@ -569,14 +646,11 @@ class _BenchmarkComparePageState extends State<BenchmarkComparePage> {
       selectedId: currentId,
     );
     if (picked == null || !mounted) return;
-    setState(() {
-      if (isA) {
-        _runA = picked;
-      } else {
-        _runB = picked;
-      }
-    });
-    widget.onChanged?.call(_runA.id, _runB.id);
+    ref
+        .read(_benchmarkCompareProvider(_stateKey).notifier)
+        .setSlot(isA: isA, run: picked);
+    final updated = ref.read(_benchmarkCompareProvider(_stateKey));
+    widget.onChanged?.call(updated.runA.id, updated.runB.id);
   }
 }
 

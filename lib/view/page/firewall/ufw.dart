@@ -39,9 +39,92 @@ final class UfwView extends ConsumerStatefulWidget {
   ConsumerState<UfwView> createState() => _UfwViewState();
 }
 
+const _unset = Object();
+
+final class _UfwSnapshotNotifier extends Notifier<UfwSnapshot?> {
+  _UfwSnapshotNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+
+  @override
+  UfwSnapshot? build() => null;
+
+  void set(UfwSnapshot snapshot) => state = snapshot;
+}
+
+final _ufwSnapshotProvider = NotifierProvider.autoDispose
+    .family<_UfwSnapshotNotifier, UfwSnapshot?, Object>(
+      _UfwSnapshotNotifier.new,
+    );
+
+final class _UfwRuleEditorStateData {
+  const _UfwRuleEditorStateData({
+    this.action = UfwAction.allow,
+    this.flow = _Flow.incoming,
+    this.protocol = _Protocol.tcp,
+    this.target = _Target.port,
+    this.app,
+    this.log,
+    this.prepend = false,
+  });
+
+  final UfwAction action;
+  final _Flow flow;
+  final _Protocol protocol;
+  final _Target target;
+  final String? app;
+  final UfwLog? log;
+  final bool prepend;
+
+  _UfwRuleEditorStateData copyWith({
+    UfwAction? action,
+    _Flow? flow,
+    _Protocol? protocol,
+    _Target? target,
+    Object? app = _unset,
+    Object? log = _unset,
+    bool? prepend,
+  }) => _UfwRuleEditorStateData(
+    action: action ?? this.action,
+    flow: flow ?? this.flow,
+    protocol: protocol ?? this.protocol,
+    target: target ?? this.target,
+    app: identical(app, _unset) ? this.app : app as String?,
+    log: identical(log, _unset) ? this.log : log as UfwLog?,
+    prepend: prepend ?? this.prepend,
+  );
+}
+
+final class _UfwRuleEditorNotifier extends Notifier<_UfwRuleEditorStateData> {
+  _UfwRuleEditorNotifier(this._arg);
+
+  final ({Object key, String? initialApp}) _arg;
+
+  @override
+  _UfwRuleEditorStateData build() =>
+      _UfwRuleEditorStateData(app: _arg.initialApp);
+
+  void setAction(UfwAction v) => state = state.copyWith(action: v);
+  void setFlow(_Flow v) => state = state.copyWith(flow: v);
+  void setProtocol(_Protocol v) => state = state.copyWith(protocol: v);
+  void setTarget(_Target v) => state = state.copyWith(target: v);
+  void setApp(String? v) => state = state.copyWith(app: v);
+  void setLog(UfwLog? v) => state = state.copyWith(log: v);
+  void setPrepend(bool v) => state = state.copyWith(prepend: v);
+}
+
+final _ufwRuleEditorProvider = NotifierProvider.autoDispose.family<
+  _UfwRuleEditorNotifier,
+  _UfwRuleEditorStateData,
+  ({Object key, String? initialApp})
+>(_UfwRuleEditorNotifier.new);
+
 final class _UfwViewState extends ConsumerState<UfwView>
     with FirewallView<UfwView> {
-  UfwSnapshot? _snapshot;
+  final _stateKey = Object();
+
+  UfwSnapshot? get _snapshot => ref.read(_ufwSnapshotProvider(_stateKey));
 
   @override
   FirewallHost get host => widget.host;
@@ -58,12 +141,15 @@ final class _UfwViewState extends ConsumerState<UfwView>
       ufwReadScript(),
       (output) => ufwParse(output: output),
     );
-    if (snapshot != null && mounted) setState(() => _snapshot = snapshot);
+    if (snapshot != null && mounted) {
+      ref.read(_ufwSnapshotProvider(_stateKey).notifier).set(snapshot);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final snapshot = _snapshot;
+    watchFirewallView();
+    final snapshot = ref.watch(_ufwSnapshotProvider(_stateKey));
     final ready = snapshot != null && !needsRoot && failure == null;
     return firewallScaffold(
       actions: _buildActions(ready ? snapshot : null),
@@ -417,17 +503,17 @@ extension on _UfwViewState {
   }
 }
 
-final class _UfwRuleEditor extends StatefulWidget {
+final class _UfwRuleEditor extends ConsumerStatefulWidget {
   const _UfwRuleEditor({required this.snapshot, required this.issueText});
 
   final UfwSnapshot snapshot;
   final String Function(UfwDraftIssue) issueText;
 
   @override
-  State<_UfwRuleEditor> createState() => _UfwRuleEditorState();
+  ConsumerState<_UfwRuleEditor> createState() => _UfwRuleEditorState();
 }
 
-final class _UfwRuleEditorState extends State<_UfwRuleEditor> {
+final class _UfwRuleEditorState extends ConsumerState<_UfwRuleEditor> {
   final _portCtrl = TextEditingController();
   final _sourcePortCtrl = TextEditingController();
   final _fromCtrl = TextEditingController();
@@ -436,13 +522,10 @@ final class _UfwRuleEditorState extends State<_UfwRuleEditor> {
   final _interfaceOutCtrl = TextEditingController();
   final _commentCtrl = TextEditingController();
 
-  var _action = UfwAction.allow;
-  var _flow = _Flow.incoming;
-  var _protocol = _Protocol.tcp;
-  var _target = _Target.port;
-  late String? _app = widget.snapshot.apps.firstOrNull?.name;
-  UfwLog? _log;
-  var _prepend = false;
+  late final _editorKey = (
+    key: Object(),
+    initialApp: widget.snapshot.apps.firstOrNull?.name,
+  );
 
   @override
   void dispose() {
@@ -477,23 +560,24 @@ final class _UfwRuleEditorState extends State<_UfwRuleEditor> {
   );
 
   void _submit() {
+    final s = ref.read(_ufwRuleEditorProvider(_editorKey));
     final draft = UfwRuleDraft(
-      action: _action,
-      direction: _flow == _Flow.outgoing
+      action: s.action,
+      direction: s.flow == _Flow.outgoing
           ? UfwDirection.outgoing
           : UfwDirection.incoming,
-      routed: _flow == _Flow.routed,
-      protocol: _protocol.value,
-      port: _target == _Target.port ? _portCtrl.text : '',
+      routed: s.flow == _Flow.routed,
+      protocol: s.protocol.value,
+      port: s.target == _Target.port ? _portCtrl.text : '',
       sourcePort: _sourcePortCtrl.text,
-      app: _target == _Target.app ? _app : null,
+      app: s.target == _Target.app ? s.app : null,
       from: _fromCtrl.text,
       to: _toCtrl.text,
       interfaceIn: _interfaceInCtrl.text,
       interfaceOut: _interfaceOutCtrl.text,
-      log: _log,
+      log: s.log,
       comment: _commentCtrl.text,
-      prepend: _prepend,
+      prepend: s.prepend,
     );
     if (ufwValidateDraft(draft: draft) case final issue?) {
       Toast.error(widget.issueText(issue));
@@ -504,6 +588,8 @@ final class _UfwRuleEditorState extends State<_UfwRuleEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final s = ref.watch(_ufwRuleEditorProvider(_editorKey));
+    final notifier = ref.read(_ufwRuleEditorProvider(_editorKey).notifier);
     return SheetScaffold(
       title: Text(l10n.firewallAddRule),
       actions: [
@@ -520,8 +606,8 @@ final class _UfwRuleEditorState extends State<_UfwRuleEditor> {
                 for (final value in UfwAction.values)
                   SegmentedTab(value: value, label: value.name),
               ],
-              selected: _action,
-              onSelected: (v) => setState(() => _action = v),
+              selected: s.action,
+              onSelected: notifier.setAction,
             ),
             UIs.height13,
             SegmentedTabs<_Flow>(
@@ -530,8 +616,8 @@ final class _UfwRuleEditorState extends State<_UfwRuleEditor> {
                 for (final value in _Flow.values)
                   SegmentedTab(value: value, label: value.label),
               ],
-              selected: _flow,
-              onSelected: (v) => setState(() => _flow = v),
+              selected: s.flow,
+              onSelected: notifier.setFlow,
             ),
             if (widget.snapshot.apps.isNotEmpty) ...[
               UIs.height13,
@@ -544,12 +630,12 @@ final class _UfwRuleEditorState extends State<_UfwRuleEditor> {
                     label: l10n.firewallAppProfile,
                   ),
                 ],
-                selected: _target,
-                onSelected: (v) => setState(() => _target = v),
+                selected: s.target,
+                onSelected: notifier.setTarget,
               ),
             ],
             UIs.height7,
-            if (_target == _Target.app)
+            if (s.target == _Target.app)
               _row(
                 l10n.firewallAppProfile,
                 ContextMenuButton(
@@ -558,11 +644,11 @@ final class _UfwRuleEditorState extends State<_UfwRuleEditor> {
                     for (final name in widget.snapshot.apps.map((a) => a.name))
                       ContextMenuAction(
                         text: name,
-                        checked: name == _app,
-                        onTap: () => setState(() => _app = name),
+                        checked: name == s.app,
+                        onTap: () => notifier.setApp(name),
                       ),
                   ],
-                  child: ContextMenuButton.value(Text(_app ?? '')),
+                  child: ContextMenuButton.value(Text(s.app ?? '')),
                 ),
               )
             else ...[
@@ -580,8 +666,8 @@ final class _UfwRuleEditorState extends State<_UfwRuleEditor> {
                     for (final value in _Protocol.values)
                       SegmentedTab(value: value, label: value.name),
                   ],
-                  selected: _protocol,
-                  onSelected: (v) => setState(() => _protocol = v),
+                  selected: s.protocol,
+                  onSelected: notifier.setProtocol,
                 ),
               ),
             ],
@@ -612,7 +698,7 @@ final class _UfwRuleEditorState extends State<_UfwRuleEditor> {
                   icon: Icons.numbers,
                   suggestion: false,
                 ),
-                ...switch (_flow) {
+                ...switch (s.flow) {
                   _Flow.incoming => [
                     _interfaceInput(_interfaceInCtrl, l10n.firewallInterface),
                   ],
@@ -635,12 +721,12 @@ final class _UfwRuleEditorState extends State<_UfwRuleEditor> {
                       for (final value in [null, ...UfwLog.values])
                         ContextMenuAction(
                           text: value?.token ?? libL10n.none,
-                          checked: value == _log,
-                          onTap: () => setState(() => _log = value),
+                          checked: value == s.log,
+                          onTap: () => notifier.setLog(value),
                         ),
                     ],
                     child: ContextMenuButton.value(
-                      Text(_log?.token ?? libL10n.none),
+                      Text(s.log?.token ?? libL10n.none),
                     ),
                   ),
                 ),
@@ -652,9 +738,9 @@ final class _UfwRuleEditorState extends State<_UfwRuleEditor> {
               icon: Icons.notes,
             ),
             SwitchListTile(
-              value: _prepend,
+              value: s.prepend,
               title: Text(l10n.firewallPrepend),
-              onChanged: (v) => setState(() => _prepend = v),
+              onChanged: notifier.setPrepend,
             ),
           ],
         ),

@@ -15,6 +15,99 @@ import 'package:server_box/view/page/virt/edit_pane.dart';
 import 'package:server_box/view/page/virt/storage_sheets.dart';
 import 'package:server_box/view/widget/progress_line.dart';
 
+const _unset = Object();
+
+final class _PoolVolumesState {
+  const _PoolVolumesState({
+    this.adding = false,
+    this.volFormat,
+    this.volGib = 20,
+    this.grow = const {},
+    this.target = const {},
+    this.working = const {},
+    this.rev = 0,
+  });
+
+  final bool adding;
+  final String? volFormat;
+  final int volGib;
+  final Map<String, int> grow;
+  final Map<String, String> target;
+  final Set<String> working;
+  final int rev;
+
+  _PoolVolumesState copyWith({
+    bool? adding,
+    Object? volFormat = _unset,
+    int? volGib,
+    Map<String, int>? grow,
+    Map<String, String>? target,
+    Set<String>? working,
+    int? rev,
+  }) => _PoolVolumesState(
+    adding: adding ?? this.adding,
+    volFormat: identical(volFormat, _unset)
+        ? this.volFormat
+        : volFormat as String?,
+    volGib: volGib ?? this.volGib,
+    grow: grow ?? this.grow,
+    target: target ?? this.target,
+    working: working ?? this.working,
+    rev: rev ?? this.rev,
+  );
+}
+
+final _poolVolumesProvider = NotifierProvider.autoDispose
+    .family<_PoolVolumesNotifier, _PoolVolumesState, Object>(
+      _PoolVolumesNotifier.new,
+    );
+
+final class _PoolVolumesNotifier extends Notifier<_PoolVolumesState> {
+  _PoolVolumesNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _PoolVolumesState build() => const _PoolVolumesState();
+
+  void openNew() => state = state.copyWith(
+    adding: true,
+    volFormat: null,
+    volGib: 20,
+    rev: state.rev + 1,
+  );
+
+  void setAdding(bool value) => state = state.copyWith(adding: value);
+
+  void setVolFormat(String format) =>
+      state = state.copyWith(volFormat: format);
+
+  void setVolGib(int gib) => state = state.copyWith(volGib: gib);
+
+  void setGrow(String id, int bytes) =>
+      state = state.copyWith(grow: {...state.grow, id: bytes});
+
+  void clearGrow(String id) {
+    if (!state.grow.containsKey(id)) return;
+    final next = {...state.grow}..remove(id);
+    state = state.copyWith(grow: next);
+  }
+
+  void setTarget(String volId, String guestId) =>
+      state = state.copyWith(target: {...state.target, volId: guestId});
+
+  void addWorking(String id) =>
+      state = state.copyWith(working: {...state.working, id});
+
+  void removeWorking(String id) {
+    if (!state.working.contains(id)) return;
+    final next = {...state.working}..remove(id);
+    state = state.copyWith(working: next);
+  }
+
+  void bump() => state = state.copyWith(rev: state.rev + 1);
+}
+
 /// Volume list, creation form, resize, attach/insert, clone, and delete for
 /// [VirtPoolView].
 mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
@@ -25,39 +118,27 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
   List<VirtGuestRef> poolVolumeUsers(VirtHostState host, VirtVolume v);
   Future<bool> managePool(VirtResourceChange change, {bool quiet = false});
 
-  /// The new volume form is open.
-  var _adding = false;
+  final _volStateKey = Object();
   final _volName = TextEditingController();
-  String? _volFormat;
-  int _volGib = 20;
 
-  /// Grown sizes not saved yet, by volume.
-  final _grow = <String, int>{};
-
-  /// The guest picked for each volume's attach or insert, by volume.
-  final _target = <String, String>{};
-
-  /// A volume's own change (attach, insert) is running, by volume.
-  final _working = <String>{};
+  _PoolVolumesNotifier get _volNotifier =>
+      ref.read(_poolVolumesProvider(_volStateKey).notifier);
 
   void disposeVolumeDraft() {
     _volName.dispose();
   }
 
   void openNewVolume(VirtStoragePool pool) {
-    setState(() {
-      _adding = true;
-      _volFormat = null;
-      _volGib = 20;
-      _volName.clear();
-    });
+    _volName.clear();
+    _volNotifier.openNew();
     scrollToPaneGroup('vols');
     if (poolIsPve) {
       // PVE names a volume for its guest: the next free VMID's first disk.
       unawaited(
         poolNotifier.nextVmid().then((id) {
           if (!mounted || id == null || _volName.text.isNotEmpty) return;
-          setState(() => _volName.text = 'vm-$id-disk-0');
+          _volName.text = 'vm-$id-disk-0';
+          _volNotifier.bump();
         }).catchError((Object _) {}),
       );
     }
@@ -70,6 +151,7 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
     VirtCapabilities caps,
     bool busy,
   ) {
+    final vs = ref.watch(_poolVolumesProvider(_volStateKey));
     final list = vols.value;
     final upload = host.uploads[pool.id];
     final media = virtPoolTakesMedia(pool) && caps.upload;
@@ -81,8 +163,8 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
       indexNote: list == null ? '--' : l10n.virtVolCount(list.length),
       rows: [
         if (upload != null) _uploadRow(pool, upload),
-        if (_adding && caps.storageEdit)
-          ..._newVolumeRows(pool, list ?? const [], busy)
+        if (vs.adding && caps.storageEdit)
+          ..._newVolumeRows(pool, list ?? const [], vs, busy)
         else if (pool.active && caps.storageEdit)
           paneEmpty(
             media ? l10n.virtVolEmptyUpload : l10n.virtVolEmptyAttach,
@@ -106,7 +188,7 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
         else if (list.isEmpty)
           paneText(l10n.virtVolNone)
         else
-          for (final v in list) ..._volumeRows(pool, v, host, caps, busy),
+          for (final v in list) ..._volumeRows(pool, v, host, caps, vs, busy),
       ],
     );
   }
@@ -155,14 +237,15 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
   List<Widget> _newVolumeRows(
     VirtStoragePool pool,
     List<VirtVolume> vols,
+    _PoolVolumesState vs,
     bool busy,
   ) {
     final formats = virtVolumeFormats(pool);
-    final format = formats.contains(_volFormat) ? _volFormat! : formats.first;
+    final format = formats.contains(vs.volFormat) ? vs.volFormat! : formats.first;
     final change = VirtVolumeCreate(
       pool,
       name: _volName.text.trim(),
-      gib: _volGib,
+      gib: vs.volGib,
       format: format,
     );
     final issue = _volName.text.isEmpty
@@ -180,7 +263,7 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
         Icons.add_circle_outline,
         l10n.virtVolNew,
         libL10n.cancel,
-        onTap: () => setState(() => _adding = false),
+        onTap: () => _volNotifier.setAdding(false),
       ),
       paneInputRow([Input(
         key: const ValueKey('pool:vol:name'),
@@ -191,7 +274,7 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
         noWrap: true,
         suggestion: false,
         errorText: issue,
-        onChanged: (_) => setState(() {}),
+        onChanged: (_) => _volNotifier.bump(),
       )], indent: true),
       paneSeg(
         Icons.description_outlined,
@@ -200,25 +283,25 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
         format,
         key: 'pool:vol:format',
         indent: true,
-        onSelected: (f) => setState(() => _volFormat = f),
+        onSelected: _volNotifier.setVolFormat,
       ),
       paneStep(
         Icons.straighten,
         libL10n.capacity,
-        '$_volGib GiB',
+        '${vs.volGib} GiB',
         key: 'pool:vol:size',
         indent: true,
-        onDec: _volGib <= 1
+        onDec: vs.volGib <= 1
             ? null
-            : () => setState(() => _volGib = _volGib <= 10 ? 1 : _volGib - 10),
-        onInc: () => setState(() => _volGib = _volGib == 1 ? 10 : _volGib + 10),
+            : () => _volNotifier.setVolGib(vs.volGib <= 10 ? 1 : vs.volGib - 10),
+        onInc: () => _volNotifier.setVolGib(vs.volGib == 1 ? 10 : vs.volGib + 10),
       ),
       if (poolIsPve) paneText(l10n.virtVolPveName, indent: true),
       paneActions(indent: true, [
         VirtPaneAction(
           libL10n.cancel,
           icon: Icons.close,
-          onTap: () => setState(() => _adding = false),
+          onTap: () => _volNotifier.setAdding(false),
         ),
         VirtPaneAction(
           libL10n.create,
@@ -246,6 +329,7 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
     VirtVolume v,
     VirtHostState host,
     VirtCapabilities caps,
+    _PoolVolumesState vs,
     bool busy,
   ) {
     final key = 'vol:${v.id}';
@@ -273,7 +357,7 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
       ?size,
       used ? usersText : l10n.unused,
     ].join(' · ');
-    final working = _working.contains(v.id);
+    final working = vs.working.contains(v.id);
     final locked = busy || working;
     return [
       paneDisc(key, _volumeIcon(v), v.name, summary),
@@ -304,8 +388,8 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
             caps.volumeResize &&
             v.capacity != null &&
             virtVolumeResizable(pool, poolIsPve ? VirtHostKind.pve : VirtHostKind.libvirt))
-          ..._resizeRows(pool, v, users, locked),
-        if (caps.storageEdit || iso) ..._useRows(pool, v, host, users, iso: iso, disk: disk, locked: locked),
+          ..._resizeRows(pool, v, users, vs, locked),
+        if (caps.storageEdit || iso) ..._useRows(pool, v, host, users, vs, iso: iso, disk: disk, locked: locked),
         paneActions(indent: true, [
           if (disk && caps.volumeClone)
             VirtPaneAction(
@@ -342,10 +426,11 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
     VirtStoragePool pool,
     VirtVolume v,
     List<VirtGuestRef> users,
+    _PoolVolumesState vs,
     bool locked,
   ) {
     final size = v.capacity!;
-    final draft = _grow[v.id];
+    final draft = vs.grow[v.id];
     final grown = draft != null && draft > size ? draft : null;
     const step = 8 << 30;
     if (users.isNotEmpty) return [paneText(l10n.virtVolGrowFromGuest, indent: true)];
@@ -358,21 +443,21 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
         indent: true,
         onDec: grown == null
             ? null
-            : () => setState(() {
+            : () {
                 if (grown - step <= size) {
-                  _grow.remove(v.id);
+                  _volNotifier.clearGrow(v.id);
                 } else {
-                  _grow[v.id] = grown - step;
+                  _volNotifier.setGrow(v.id, grown - step);
                 }
-              }),
-        onInc: () => setState(() => _grow[v.id] = (grown ?? size) + step),
+              },
+        onInc: () => _volNotifier.setGrow(v.id, (grown ?? size) + step),
       ),
       if (grown != null)
         paneActions(indent: true, [
           VirtPaneAction(
             libL10n.cancel,
             icon: Icons.close,
-            onTap: () => setState(() => _grow.remove(v.id)),
+            onTap: () => _volNotifier.clearGrow(v.id),
           ),
           VirtPaneAction(
             l10n.virtHwGrow,
@@ -383,8 +468,9 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
                 : () async {
                     if (await managePool(VirtVolumeResize(pool, v, bytes: grown)) &&
                         mounted &&
-                        _grow[v.id] == grown) {
-                      setState(() => _grow.remove(v.id));
+                        ref.read(_poolVolumesProvider(_volStateKey)).grow[v.id] ==
+                            grown) {
+                      _volNotifier.clearGrow(v.id);
                     }
                   },
           ),
@@ -399,7 +485,8 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
     VirtStoragePool pool,
     VirtVolume v,
     VirtHostState host,
-    List<VirtGuestRef> users, {
+    List<VirtGuestRef> users,
+    _PoolVolumesState vs, {
     required bool iso,
     required bool disk,
     required bool locked,
@@ -421,7 +508,7 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
     if (guests.isEmpty) return const [];
     final owner = poolIsPve ? virtPveVolumeVmid(v.name) : null;
     final picked =
-        guests.firstWhereOrNull((g) => g.id == _target[v.id]) ??
+        guests.firstWhereOrNull((g) => g.id == vs.target[v.id]) ??
         guests.firstWhereOrNull((g) => g.vmid != null && g.vmid == owner) ??
         guests.first;
     return [
@@ -433,7 +520,7 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
             label: [?g.vmid?.toString(), g.name].join(' · '),
             sub: host.displayState(g).label,
             selected: g.id == picked.id,
-            onTap: () => setState(() => _target[v.id] = g.id),
+            onTap: () => _volNotifier.setTarget(v.id, g.id),
           ),
       ], indent: true),
       if (disk) paneText(l10n.virtVolAttachNote, indent: true),
@@ -450,7 +537,7 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
 
   Future<void> _createVolume(VirtVolumeCreate change) async {
     if (!await managePool(change) || !mounted) return;
-    setState(() => _adding = false);
+    _volNotifier.setAdding(false);
     // The new volume, open, as the design has it.
     final file = poolIsPve
         ? virtVolumeFileName(change.pool, change.name, change.format)
@@ -460,7 +547,10 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
         virtVolumesProvider(poolServerId, change.pool.id).future,
       );
       final v = vols.firstWhereOrNull((v) => v.name == file);
-      if (v != null && mounted) setState(() => paneOpen.add('vol:${v.id}'));
+      if (v != null && mounted) {
+        paneOpen.add('vol:${v.id}');
+        _volNotifier.bump();
+      }
     } catch (_) {
       // The group shows why it cannot list.
     }
@@ -491,7 +581,7 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
     VirtGuest guest, {
     required bool iso,
   }) async {
-    setState(() => _working.add(v.id));
+    _volNotifier.addWorking(v.id);
     try {
       final hostKind = ref.read(virtHostProvider(poolServerId)).kind;
       final notifier = poolNotifier;
@@ -531,7 +621,7 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
     } catch (e, s) {
       toastVirtError(e, s, 'Virtualization attach');
     } finally {
-      if (mounted) setState(() => _working.remove(v.id));
+      if (mounted) _volNotifier.removeWorking(v.id);
     }
   }
 }

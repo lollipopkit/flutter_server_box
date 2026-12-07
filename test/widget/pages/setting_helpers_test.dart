@@ -46,6 +46,7 @@ class _TestSettingsHostState extends AppSettingsHost<_TestSettingsHostWidget> {
 
   @override
   Widget build(BuildContext context) {
+    watchHostRefresh();
     builds++;
     widget.onReady(this);
     return Scaffold(body: Text('builds:$builds'));

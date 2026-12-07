@@ -32,7 +32,65 @@ final class UserDetailPageArgs {
   final Future<bool> Function(SystemUser user) onDelete;
 }
 
-final class UserDetailPage extends ConsumerStatefulWidget {
+const _unset = Object();
+
+final class _UserDetailState {
+  const _UserDetailState({this.detail, this.loading = true, this.busy = false});
+
+  final UserDetail? detail;
+  final bool loading;
+  final bool busy;
+
+  _UserDetailState copyWith({
+    Object? detail = _unset,
+    bool? loading,
+    bool? busy,
+  }) {
+    return _UserDetailState(
+      detail: identical(detail, _unset) ? this.detail : detail as UserDetail?,
+      loading: loading ?? this.loading,
+      busy: busy ?? this.busy,
+    );
+  }
+}
+
+final _userDetailProvider = NotifierProvider.autoDispose
+    .family<_UserDetailNotifier, _UserDetailState, (String, SystemUser)>(
+      _UserDetailNotifier.new,
+    );
+
+final class _UserDetailNotifier extends Notifier<_UserDetailState> {
+  _UserDetailNotifier(this._arg);
+
+  final (String, SystemUser) _arg;
+
+  @override
+  _UserDetailState build() {
+    Future.microtask(_load);
+    return const _UserDetailState();
+  }
+
+  Future<void> _load() async {
+    if (!ref.mounted) return;
+    try {
+      final exec = await ref.read(serverProvider(_arg.$1).notifier).ensureExec();
+      if (!ref.mounted) return;
+      final detail = await UserManager.detail(exec, _arg.$2);
+      if (!ref.mounted) return;
+      state = state.copyWith(detail: detail, loading: false);
+    } catch (e, s) {
+      Loggers.app.warning('Read user detail for ${_arg.$2.name}', e, s);
+      if (ref.mounted) state = state.copyWith(loading: false);
+    }
+  }
+
+  void setBusy(bool value) {
+    if (!ref.mounted || state.busy == value) return;
+    state = state.copyWith(busy: value);
+  }
+}
+
+final class UserDetailPage extends ConsumerWidget {
   const UserDetailPage({super.key, required this.args});
 
   final UserDetailPageArgs args;
@@ -42,35 +100,17 @@ final class UserDetailPage extends ConsumerStatefulWidget {
     path: '/user_detail',
   );
 
-  @override
-  ConsumerState<UserDetailPage> createState() => _UserDetailPageState();
-}
-
-final class _UserDetailPageState extends ConsumerState<UserDetailPage> {
-  late final _provider = serverProvider(widget.args.spi.id);
-
-  UserDetail? _detail;
-  var _loading = true;
-  var _busy = false;
-
-  SystemUser get _user => widget.args.user;
-
-  /// Reachable from the `extension on` blocks below, where `setState` is not.
-  void _rebuild(VoidCallback update) => setState(update);
+  SystemUser get _user => args.user;
+  (String, SystemUser) get _stateKey => (args.spi.id, _user);
 
   @override
-  void initState() {
-    super.initState();
-    Future.microtask(_load);
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ui = ref.watch(_userDetailProvider(_stateKey));
     return Scaffold(
       appBar: CustomAppBar(
-        title: TwoLineText(up: _user.name, down: widget.args.spi.name),
+        title: TwoLineText(up: _user.name, down: args.spi.name),
         actions: [
-          if (_busy)
+          if (ui.busy)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 12),
               child: SizedLoading.small,
@@ -79,10 +119,12 @@ final class _UserDetailPageState extends ConsumerState<UserDetailPage> {
             Btn.icon(
               text: libL10n.edit,
               icon: const Icon(Icons.edit_outlined, size: 18),
-              onTap: () => _run(widget.args.onEdit),
+              onTap: () => _run(context, ref, args.onEdit),
             ),
-            if (UserManager.userDeletable(_user, current: widget.args.catalog.currentUser))
-              DeleteOverflowButton(onDelete: () => _run(widget.args.onDelete)),
+            if (UserManager.userDeletable(_user, current: args.catalog.currentUser))
+              DeleteOverflowButton(
+                onDelete: () => _run(context, ref, args.onDelete),
+              ),
           ],
         ],
       ),
@@ -95,11 +137,11 @@ final class _UserDetailPageState extends ConsumerState<UserDetailPage> {
             isRoot: _user.isRoot,
           ),
           UIs.height13,
-          _buildActions(),
+          _buildActions(context),
           UIs.height13,
           _buildAccountCard(),
           UIs.height13,
-          ?_buildSecurityCard(),
+          ?_buildSecurityCard(ui),
           if (_user.isRoot) ...[UIs.height13, const RootChangesWarning()],
         ],
       ),
@@ -109,18 +151,17 @@ final class _UserDetailPageState extends ConsumerState<UserDetailPage> {
 
 // --- Widget builders ---
 
-extension on _UserDetailPageState {
-
+extension on UserDetailPage {
   /// Only the shell. The design also offers an SSH-keys button, which is not
   /// here: what it would show is the count already in Security below, and what
   /// it would edit is a file with no editor of its own yet.
   /// TODO: open `authorized_keys` in the file editor once that is reachable
   /// from a page that is not the file browser.
-  Widget _buildActions() {
+  Widget _buildActions(BuildContext context) {
     return Align(
       alignment: Alignment.centerLeft,
       child: FilledButton.tonalIcon(
-        onPressed: _openShell,
+        onPressed: () => _openShell(context),
         icon: const Icon(Icons.terminal, size: 17),
         label: Text(l10n.userOpenShell),
       ),
@@ -148,13 +189,13 @@ extension on _UserDetailPageState {
 
   /// Null when nothing was readable. Every one of its sources is root-only on
   /// a normal system, and a card of empty labels says less than no card.
-  Widget? _buildSecurityCard() {
-    if (_loading) {
+  Widget? _buildSecurityCard(_UserDetailState ui) {
+    if (ui.loading) {
       return DetailCard(l10n.userDetailSecurity, const [
         SizedBox(height: 40, child: UIs.centerLoading),
       ]);
     }
-    final detail = _detail;
+    final detail = ui.detail;
     if (detail == null || detail.isEmpty) return null;
 
     final keys = detail.sshKeyTypes;
@@ -174,16 +215,15 @@ extension on _UserDetailPageState {
         DetailField(l10n.userExpires, date.toLocal().ymd()),
     ]);
   }
-
 }
 
 // --- Utils ---
 
-extension on _UserDetailPageState {
+extension on UserDetailPage {
   String _subtitle() {
     return [
       if (_user.isRoot) l10n.userSuperuser,
-      if (_user.isSystem(widget.args.catalog.uidMin) && !_user.isRoot)
+      if (_user.isSystem(args.catalog.uidMin) && !_user.isRoot)
         libL10n.system,
       _user.loginDisabled ? libL10n.disabled : l10n.userLoginEnabled,
     ].join(' · ');
@@ -202,31 +242,24 @@ extension on _UserDetailPageState {
 
 // --- Actions ---
 
-extension on _UserDetailPageState {
-  Future<void> _load() async {
-    try {
-      final exec = await ref.read(_provider.notifier).ensureExec();
-      final detail = await UserManager.detail(exec, _user);
-      if (mounted) _rebuild(() => _detail = detail);
-    } catch (e, s) {
-      Loggers.app.warning('Read user detail for ${_user.name}', e, s);
-    } finally {
-      if (mounted) _rebuild(() => _loading = false);
-    }
-  }
-
-  Future<void> _run(Future<bool> Function(SystemUser user) action) async {
-    if (_busy) return;
-    _rebuild(() => _busy = true);
+extension on UserDetailPage {
+  Future<void> _run(
+    BuildContext context,
+    WidgetRef ref,
+    Future<bool> Function(SystemUser user) action,
+  ) async {
+    if (ref.read(_userDetailProvider(_stateKey)).busy) return;
+    final notifier = ref.read(_userDetailProvider(_stateKey).notifier);
+    notifier.setBusy(true);
     var popped = false;
     try {
       final changed = await action(_user);
-      if (changed && mounted) {
+      if (changed && context.mounted) {
         popped = true;
         context.pop();
       }
     } finally {
-      if (!popped && mounted) _rebuild(() => _busy = false);
+      if (!popped && context.mounted) notifier.setBusy(false);
     }
   }
 
@@ -237,12 +270,12 @@ extension on _UserDetailPageState {
   /// Quoted even so. The name comes out of the server's own `/etc/passwd`,
   /// which this app does not get to choose the contents of, and a command
   /// typed into a terminal is one Enter away from running.
-  void _openShell() {
-    final isCurrent = _user.name == widget.args.catalog.currentUser;
+  void _openShell(BuildContext context) {
+    final isCurrent = _user.name == args.catalog.currentUser;
     SSHPage.route.go(
       context,
       SshPageArgs(
-        source: ServerSource(widget.args.spi),
+        source: ServerSource(args.spi),
         initCmd: isCurrent
             ? null
             : users_ffi.usersLoginShellCommand(user: _user.name),

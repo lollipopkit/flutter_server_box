@@ -177,24 +177,26 @@ void main() {
     List<String>? capturedTitles,
   }) async {
     await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('en'),
-        localizationsDelegates: app_locale.appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Builder(
-          builder: (context) {
-            app_locale.l10n = AppLocalizations.of(context)!;
-            context.setLibL10n();
-            return Scaffold(
-              body: RemoteTaskView(
-                task: (serverId: 's1', flowId: flowId),
-                header: (title, actions) {
-                  capturedTitles?.add(title);
-                  return Text(title);
-                },
-              ),
-            );
-          },
+      ProviderScope(
+        child: MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: app_locale.appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) {
+              app_locale.l10n = AppLocalizations.of(context)!;
+              context.setLibL10n();
+              return Scaffold(
+                body: RemoteTaskView(
+                  task: (serverId: 's1', flowId: flowId),
+                  header: (title, actions) {
+                    capturedTitles?.add(title);
+                    return Text(title);
+                  },
+                ),
+              );
+            },
+          ),
         ),
       ),
     );

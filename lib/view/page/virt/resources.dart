@@ -161,9 +161,30 @@ final class VirtResourceArgs {
   final String id;
 }
 
+final _virtPoolPageIdProvider = NotifierProvider.autoDispose
+    .family<_VirtResourceIdNotifier, String, (String, String)>(
+      _VirtResourceIdNotifier.new,
+    );
+
+final _virtNetworkPageIdProvider = NotifierProvider.autoDispose
+    .family<_VirtResourceIdNotifier, String, (String, String)>(
+      _VirtResourceIdNotifier.new,
+    );
+
+final class _VirtResourceIdNotifier extends Notifier<String> {
+  _VirtResourceIdNotifier(this._key);
+
+  final (String, String) _key;
+
+  @override
+  String build() => _key.$2;
+
+  void select(String id) => state = id;
+}
+
 /// A pool over the list, for a window with room for one column. Moving to
 /// another pool is the switcher in its bar, in place.
-class VirtPoolPage extends StatefulWidget {
+class VirtPoolPage extends ConsumerWidget {
   const VirtPoolPage({super.key, required this.args});
 
   final VirtResourceArgs args;
@@ -174,23 +195,19 @@ class VirtPoolPage extends StatefulWidget {
   );
 
   @override
-  State<VirtPoolPage> createState() => _VirtPoolPageState();
-}
-
-class _VirtPoolPageState extends State<VirtPoolPage> {
-  late String _id = widget.args.id;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final key = (args.serverId, args.id);
+    final id = ref.watch(_virtPoolPageIdProvider(key));
     // Keyed by what it shows: the view's drafts (a growth, a target guest,
     // a new volume) are one pool's, and a libvirt volume id is a name only
     // unique in its pool.
     return VirtPoolView(
-      key: ValueKey('${widget.args.serverId}/$_id'),
-      serverId: widget.args.serverId,
-      poolId: _id,
+      key: ValueKey('${args.serverId}/$id'),
+      serverId: args.serverId,
+      poolId: id,
       leading: const BackButton(),
-      onSwitch: (id) => setState(() => _id = id),
+      onSwitch: (next) =>
+          ref.read(_virtPoolPageIdProvider(key).notifier).select(next),
       onDeleted: () => Navigator.of(context).maybePop(),
     );
   }
@@ -198,7 +215,7 @@ class _VirtPoolPageState extends State<VirtPoolPage> {
 
 /// A network over the list, for a window with room for one column. A guest
 /// on it opens as a page of its own.
-class VirtNetworkPage extends StatefulWidget {
+class VirtNetworkPage extends ConsumerWidget {
   const VirtNetworkPage({super.key, required this.args});
 
   final VirtResourceArgs args;
@@ -209,21 +226,17 @@ class VirtNetworkPage extends StatefulWidget {
   );
 
   @override
-  State<VirtNetworkPage> createState() => _VirtNetworkPageState();
-}
-
-class _VirtNetworkPageState extends State<VirtNetworkPage> {
-  late String _id = widget.args.id;
-
-  @override
-  Widget build(BuildContext context) {
-    final serverId = widget.args.serverId;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final serverId = args.serverId;
+    final key = (serverId, args.id);
+    final id = ref.watch(_virtNetworkPageIdProvider(key));
     return VirtNetworkView(
-      key: ValueKey('$serverId/$_id'),
+      key: ValueKey('$serverId/$id'),
       serverId: serverId,
-      netId: _id,
+      netId: id,
       leading: const BackButton(),
-      onSwitch: (id) => setState(() => _id = id),
+      onSwitch: (next) =>
+          ref.read(_virtNetworkPageIdProvider(key).notifier).select(next),
       onDeleted: () => Navigator.of(context).maybePop(),
       onOpenGuest: (guestId) => VirtGuestPage.route.go(
         context,

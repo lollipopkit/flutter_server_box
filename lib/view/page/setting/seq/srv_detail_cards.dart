@@ -1,25 +1,35 @@
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/inset.dart';
 import 'package:server_box/data/model/app/server_detail_card.dart';
 import 'package:server_box/data/store/stores.dart';
+
+final _detailCardsDisabledProvider =
+    NotifierProvider.autoDispose<_DetailCardsDisabledNotifier, Set<String>>(
+      _DetailCardsDisabledNotifier.new,
+    );
+
+final class _DetailCardsDisabledNotifier extends Notifier<Set<String>> {
+  @override
+  Set<String> build() =>
+      Set<String>.from(Stores.setting.detailCardDisabled.fetch());
+
+  void toggle(String key) {
+    final next = Set<String>.from(state);
+    if (!next.remove(key)) next.add(key);
+    state = next;
+    Stores.setting.detailCardDisabled.put(next.toList());
+  }
+}
 
 /// Which cards the server detail page draws.
 ///
 /// The page is the metrics — one chart and a row each — and what is left are
 /// the cards for what cannot be a row: a table, or a reading with no line over
 /// time. Their order is the order they are declared in.
-class ServerDetailCardsPage extends StatefulWidget {
+class ServerDetailCardsPage extends ConsumerWidget {
   const ServerDetailCardsPage({super.key});
-
-  @override
-  State<ServerDetailCardsPage> createState() => _ServerDetailCardsPageState();
-}
-
-class _ServerDetailCardsPageState extends State<ServerDetailCardsPage> {
-  final disabledProp = Stores.setting.detailCardDisabled;
-
-  late Set<String> _disabled;
 
   /// The cards this page can switch. The metrics are not among them: they are
   /// the page itself. About is, because it was one before this and an install
@@ -41,45 +51,37 @@ class _ServerDetailCardsPageState extends State<ServerDetailCardsPage> {
   ];
 
   @override
-  void initState() {
-    super.initState();
-    _disabled = Set<String>.from(disabledProp.fetch());
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final disabled = ref.watch(_detailCardsDisabledProvider);
     // Not the bottom: the list takes that as padding of its own, so it can
     // be scrolled through rather than cutting the page short of it.
-    return SafeArea(bottom: false, child: _buildBody(context));
-  }
-
-  Widget _buildBody(BuildContext context) {
-    return ListView(
-      key: const PageStorageKey('srv_detail_cards'),
-      padding: context.padBottom(const EdgeInsets.all(7)),
-      children: [
-        for (final card in _cards) _buildListItem(card),
-      ],
+    return SafeArea(
+      bottom: false,
+      child: ListView(
+        key: const PageStorageKey('srv_detail_cards'),
+        padding: context.padBottom(const EdgeInsets.all(7)),
+        children: [
+          for (final card in _cards) _buildListItem(ref, card, disabled),
+        ],
+      ),
     );
   }
 
-  Widget _buildListItem(ServerDetailCards card) {
-    final enabled = !_disabled.contains(card.name);
+  Widget _buildListItem(
+    WidgetRef ref,
+    ServerDetailCards card,
+    Set<String> disabled,
+  ) {
+    final enabled = !disabled.contains(card.name);
     return CardX(
       child: SwitchListTile(
         contentPadding: const EdgeInsets.only(left: 17, right: 11),
         secondary: Icon(card.icon),
         title: card.listTitle,
         value: enabled,
-        onChanged: (_) => _toggle(card.name),
+        onChanged: (_) =>
+            ref.read(_detailCardsDisabledProvider.notifier).toggle(card.name),
       ),
     );
-  }
-
-  void _toggle(String key) {
-    setState(() {
-      if (!_disabled.remove(key)) _disabled.add(key);
-    });
-    disabledProp.put(_disabled.toList());
   }
 }

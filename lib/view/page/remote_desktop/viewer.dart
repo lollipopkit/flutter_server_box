@@ -65,15 +65,73 @@ class RemoteDesktopViewer extends ConsumerStatefulWidget {
       _RemoteDesktopViewerState();
 }
 
+final class _ViewerUiState {
+  const _ViewerUiState({
+    this.scaleMode = RemoteDesktopScaleMode.fit,
+    this.customScale = 1,
+    this.pan = Offset.zero,
+    this.touchMode = RemoteDesktopTouchMode.trackpad,
+    this.cursorRevision = 0,
+  });
+
+  final RemoteDesktopScaleMode scaleMode;
+  final double customScale;
+  final Offset pan;
+  final RemoteDesktopTouchMode touchMode;
+  final int cursorRevision;
+
+  _ViewerUiState copyWith({
+    RemoteDesktopScaleMode? scaleMode,
+    double? customScale,
+    Offset? pan,
+    RemoteDesktopTouchMode? touchMode,
+    int? cursorRevision,
+  }) => _ViewerUiState(
+    scaleMode: scaleMode ?? this.scaleMode,
+    customScale: customScale ?? this.customScale,
+    pan: pan ?? this.pan,
+    touchMode: touchMode ?? this.touchMode,
+    cursorRevision: cursorRevision ?? this.cursorRevision,
+  );
+}
+
+final class _ViewerUiNotifier extends Notifier<_ViewerUiState> {
+  _ViewerUiNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+
+  @override
+  _ViewerUiState build() => const _ViewerUiState();
+
+  void setScaleMode(RemoteDesktopScaleMode mode) =>
+      state = state.copyWith(scaleMode: mode, pan: Offset.zero);
+
+  void setCustomScale(double scale) => state = state.copyWith(
+    customScale: scale,
+    scaleMode: RemoteDesktopScaleMode.custom,
+  );
+
+  void toggleTouchMode() => state = state.copyWith(
+    touchMode: state.touchMode == RemoteDesktopTouchMode.trackpad
+        ? RemoteDesktopTouchMode.direct
+        : RemoteDesktopTouchMode.trackpad,
+  );
+
+  void bumpCursor() =>
+      state = state.copyWith(cursorRevision: state.cursorRevision + 1);
+}
+
+final _viewerUiProvider = NotifierProvider.autoDispose
+    .family<_ViewerUiNotifier, _ViewerUiState, Object>(_ViewerUiNotifier.new);
+
 class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
+  final _uiKey = Object();
   late final RemoteDesktopFrameDecoder _frame;
   late final FocusNode _keyboardFocus;
   late final FocusNode _imeFocus;
   late final TextEditingController _imeController;
   RemoteDesktopInputController? _input;
-  RemoteDesktopScaleMode _scaleMode = RemoteDesktopScaleMode.fit;
-  double _customScale = 1;
-  Offset _pan = Offset.zero;
   int _buttons = 0;
   int _touches = 0;
   int _maxTouches = 0;
@@ -108,7 +166,6 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
   Offset? _longPressAt;
 
   _TapDrag _tapDrag = _TapDrag.none;
-  RemoteDesktopTouchMode _touchMode = RemoteDesktopTouchMode.trackpad;
 
   /// What the walkthrough points at. See [_GuideX].
   final _canvasKey = GlobalKey();
@@ -172,9 +229,12 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
     super.dispose();
   }
 
-  /// `setState` for the parts of this state in extensions, which may not call
-  /// a protected member themselves.
-  void _update(VoidCallback change) => setState(change);
+  /// Triggers a cursor/overlay redraw for parts of this state in extensions.
+  void _update(VoidCallback change) {
+    change();
+    if (!mounted) return;
+    ref.read(_viewerUiProvider(_uiKey).notifier).bumpCursor();
+  }
 
   void _onFocusChanged() {
     if (!_keyboardFocus.hasFocus) _input?.releaseAll();
@@ -205,6 +265,8 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
 
   @override
   Widget build(BuildContext context) {
+    final uiState = ref.watch(_viewerUiProvider(_uiKey));
+    final uiNotifier = ref.read(_viewerUiProvider(_uiKey).notifier);
     // A reconnect opens a new native session, and its frames count from 1
     // again. The decoder keeps the highest sequence it has drawn and drops
     // anything not newer, so the first frames of the new session all looked
@@ -256,25 +318,22 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
               fullScreen: widget.fullScreen,
               showName: widget.showName,
               switcher: widget.switcher,
-              scaleMode: _scaleMode,
-              customScale: _customScale,
-              touchMode: _touchMode,
+              scaleMode: uiState.scaleMode,
+              customScale: uiState.customScale,
+              touchMode: uiState.touchMode,
               viewOnlyKey: _viewOnlyKey,
               keyboardKey: _keyboardKey,
               moreKey: _moreKey,
               onToggleViewOnly: () => _setViewOnly(session, !session.viewOnly),
               onShowKeyboard: _showKeyboard,
-              onSetScaleMode: _setScaleMode,
-              onSetCustomScale: (zoom) => setState(() {
-                _customScale = zoom;
-                _scaleMode = RemoteDesktopScaleMode.custom;
-              }),
+              onSetScaleMode: uiNotifier.setScaleMode,
+              onSetCustomScale: uiNotifier.setCustomScale,
               onToggleFullScreen: _toggleFullScreen,
               onSendClipboard: () =>
                   sendRemoteDesktopClipboard(context, notifier, session),
               onSendCtrlAltDelete: () =>
                   sendRemoteDesktopCtrlAltDelete(notifier, session),
-              onToggleTouchMode: _toggleTouchMode,
+              onToggleTouchMode: uiNotifier.toggleTouchMode,
               onReconnect: () => notifier.reconnect(session.id),
               onCloseSession: () => _closeSession(session),
             ),
@@ -282,9 +341,9 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
             child: RemoteDesktopViewerCanvas(
               session: session,
               frame: _frame,
-              scaleMode: _scaleMode,
-              customScale: _customScale,
-              pan: _pan,
+              scaleMode: uiState.scaleMode,
+              customScale: uiState.customScale,
+              pan: uiState.pan,
               keyboardFocus: _keyboardFocus,
               canvasKey: _canvasKey,
               pointer: _pointer,
@@ -299,10 +358,7 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
               onPointerHover: (e, t) => _pointerHover(e, t, session),
               onPointerCancel: (e) => _pointerCancel(e, session),
               onPointerSignal: (e, t) => _pointerSignal(e, t, session),
-              onCustomScaleChanged: (scale) => setState(() {
-                _customScale = scale;
-                _scaleMode = RemoteDesktopScaleMode.custom;
-              }),
+              onCustomScaleChanged: uiNotifier.setCustomScale,
               onTwoFingerScroll: (transform, delta) {
                 final point = _pointerOr(transform);
                 if (point != null) {
@@ -361,21 +417,10 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
         .setViewOnly(session.id, viewOnly);
   }
 
-  void _setScaleMode(RemoteDesktopScaleMode mode) => setState(() {
-    _scaleMode = mode;
-    _pan = Offset.zero;
-  });
-
   void _showKeyboard() {
     _imeFocus.requestFocus();
     SystemChannels.textInput.invokeMethod<void>('TextInput.show');
   }
-
-  void _toggleTouchMode() => setState(() {
-    _touchMode = _touchMode == RemoteDesktopTouchMode.trackpad
-        ? RemoteDesktopTouchMode.direct
-        : RemoteDesktopTouchMode.trackpad;
-  });
 
   Future<void> _closeSession(RemoteDesktopSessionView session) async {
     final notifier = ref.read(remoteDesktopSessionsProvider.notifier);
@@ -404,7 +449,8 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
   bool _touchpad(PointerEvent event) =>
       _touchScreen &&
       event.kind == ui.PointerDeviceKind.touch &&
-      _touchMode == RemoteDesktopTouchMode.trackpad;
+      ref.read(_viewerUiProvider(_uiKey)).touchMode ==
+          RemoteDesktopTouchMode.trackpad;
 
   // Two kinds of input, and nothing shared between them but the pointer they
   // move. A touchpad has to guess — whether a tap is a click, whether the

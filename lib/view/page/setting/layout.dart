@@ -1,5 +1,3 @@
-// ignore_for_file: invalid_use_of_protected_member
-
 part of 'entry.dart';
 
 /// How the settings are laid out: the menu beside the content on a wide
@@ -37,25 +35,27 @@ extension _SettingsLayout on _SettingsPageState {
   }
 
   Widget _buildScaffold({
+    required _SettingsPageUiState ui,
     required bool wide,
     required Widget menu,
     required List<SettingsNode> nodes,
     required SettingsNode selected,
     required List<SettingsHit> hits,
   }) {
+    final searching = ui.searching;
     // What the search found, built here because both layouts need it and
     // neither may build the other's: only one of the two is in the tree.
     //
     // Drawn by [AppSettingsPage] rather than by this page, because what it
     // looks through is the rows that page builds — and it draws them as they
     // are drawn on their own page, so a switch found by searching is a switch.
-    final results = _searching
+    final results = searching
         ? AppSettingsPage(
             // Ignored while searching, which looks at every section. It is
             // still the one this page would otherwise have been showing.
             section: SettingsSection.app,
             search: SettingsSearch(
-              query: _query,
+              query: ui.query,
               pages: hits,
               onPage: _onHit,
               onSection: (section) => _onSectionJump(section, nodes),
@@ -64,6 +64,7 @@ extension _SettingsLayout on _SettingsPageState {
         : null;
 
     final content = _buildContent(
+      ui: ui,
       wide: wide,
       nodes: nodes,
       selected: selected,
@@ -78,10 +79,10 @@ extension _SettingsLayout on _SettingsPageState {
     // While searching it names the results it is over, as the narrow bar does,
     // and keeps the way out.
     final header = SettingsContentHeader(
-      title: _searching
+      title: searching
           ? libL10n.search
           : _branchOf(nodes, selected.id)?.title ?? selected.title,
-      nodes: _searching ? const [] : level,
+      nodes: searching ? const [] : level,
       selectedId: selected.id,
       onTap: _onSelect,
       actions: actions,
@@ -108,18 +109,18 @@ extension _SettingsLayout on _SettingsPageState {
               // The count is a heading over the results, where the design
               // puts it — and it is one this page cannot work out anyway,
               // since most of what matched is rows rather than pages.
-              title: _searching
+              title: searching
                   ? Text(libL10n.search)
-                  : _path.isEmpty
+                  : ui.path.isEmpty
                   ? Text(libL10n.setting)
                   : selected.titleWidget(),
               // Out of the level rather than out of the settings, while there
               // is a level to leave. A leaf shown on its own has no tabs and
               // so no other way back to the list. A search is left the same
               // way, since on a narrow window it took the list's place.
-              leading: _searching || _path.isNotEmpty
+              leading: searching || ui.path.isNotEmpty
                   ? BackButton(
-                      onPressed: _searching ? _clearSearch : _onTabBack,
+                      onPressed: searching ? _clearSearch : _onTabBack,
                     )
                   : BackButton(onPressed: () => unawaited(_leave())),
               actions: actions,
@@ -168,7 +169,7 @@ extension _SettingsLayout on _SettingsPageState {
                             // Taken out of the focus chain though: Tab walking
                             // into a form nobody can see is the same bug as
                             // the caret leaving the field.
-                            ExcludeFocus(excluding: _searching, child: content),
+                            ExcludeFocus(excluding: searching, child: content),
                             // Over the content rather than a page *of* it.
                             //
                             // As a page it was a route arriving, and a route
@@ -205,7 +206,7 @@ extension _SettingsLayout on _SettingsPageState {
                     ],
                   )
                 : Builder(
-                    builder: (ctx) => _buildNarrow(ctx, nodes, content),
+                    builder: (ctx) => _buildNarrow(ctx, ui, nodes, content),
                   ),
           ),
         ),
@@ -217,7 +218,7 @@ extension _SettingsLayout on _SettingsPageState {
     // pushed in the content. While there is, the route refuses the pop and
     // its swipe, and the level's own route takes the swipe.
     final scaffold = PopScope(
-      canPop: !_searching && !_contentCanPop,
+      canPop: !searching && !ui.contentCanPop,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _onBack();
       },
@@ -306,14 +307,14 @@ extension _SettingsLayout on _SettingsPageState {
   /// What [_contentNav] said it can go back from, kept for the `PopScope`.
   /// Told after a frame's build, never during one (`Navigator` defers it).
   void _followContentPop(bool canPop) {
-    if (canPop != _contentCanPop) setState(() => _contentCanPop = canPop);
+    _notifier.setContentCanPop(canPop);
   }
 
   /// Back, in the order it means here: the search over everything, then what
   /// the content can go back from. Leaving the settings is the route's pop.
   void _onBack() {
     final content = _contentNav.currentState;
-    if (_searching) {
+    if (_ui.searching) {
       _clearSearch();
     } else if (content != null) {
       // Also a page there refusing its own pop, which asks. Nothing there to
@@ -340,6 +341,7 @@ extension _SettingsLayout on _SettingsPageState {
   /// A level arriving or leaving the list is an `AppPage` doing so, which is
   /// where the transition comes from.
   Widget _buildContent({
+    required _SettingsPageUiState ui,
     required bool wide,
     required List<SettingsNode> nodes,
     required SettingsNode selected,
@@ -387,7 +389,7 @@ extension _SettingsLayout on _SettingsPageState {
               ),
             ),
           ),
-          for (final entered in _path)
+          for (final entered in ui.path)
             AppPage<void>(
               key: ValueKey(entered.id),
               child: _opaque(pagesOf(_levelOf(entered))),
@@ -396,11 +398,8 @@ extension _SettingsLayout on _SettingsPageState {
       ],
       onDidRemovePage: (page) {
         // A page can also go because the system back gesture took it. What the
-        // tabs show comes from [_path], so it has to hear about that.
-        if (_path.isEmpty) return;
-        if ((page.key as ValueKey?)?.value == _path.last.id) {
-          setState(_path.removeLast);
-        }
+        // tabs show comes from `path`, so it has to hear about that.
+        _notifier.popPathIfMatches((page.key as ValueKey?)?.value);
       },
     );
 
@@ -436,13 +435,14 @@ extension _SettingsLayout on _SettingsPageState {
   /// [context] has to be one from inside the body — see where this is called.
   Widget _buildNarrow(
     BuildContext context,
+    _SettingsPageUiState ui,
     List<SettingsNode> nodes,
     Widget content,
   ) {
     final mediaQuery = MediaQuery.of(context);
     // Nothing over the list — a bar of tabs there would be the same names
     // twice — and nothing over a leaf, which has no level under it to show.
-    final entered = _path.lastOrNull;
+    final entered = ui.path.lastOrNull;
     final level = entered == null || entered.isLeaf ? null : entered;
     final space = level == null ? 0.0 : kSettingsTabsHeight + kSettingsTabsMargin * 2;
     final reduceMotion = context.reduceMotion;
@@ -501,7 +501,7 @@ extension _SettingsLayout on _SettingsPageState {
                 : SettingsTabs(
                     key: ValueKey(level.id),
                     nodes: _levelOf(level),
-                    selectedId: _selectedId,
+                    selectedId: ui.selectedId,
                     onTap: _onTab,
                   ),
           ),

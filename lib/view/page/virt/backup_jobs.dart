@@ -117,30 +117,128 @@ class VirtBackupJobView extends ConsumerStatefulWidget {
   ConsumerState<VirtBackupJobView> createState() => _VirtBackupJobViewState();
 }
 
+const _jobUnset = Object();
+
+final class _VirtBackupJobUiState {
+  const _VirtBackupJobUiState({
+    this.filled = false,
+    this.node,
+    this.all = true,
+    this.pool,
+    this.vmids = const {},
+    this.exclude = const {},
+    this.saving = false,
+    this.confirmDelete = false,
+    this.formRevision = 0,
+  });
+
+  final bool filled;
+  final String? node;
+  final bool all;
+  final String? pool;
+  final Set<int> vmids;
+  final Set<int> exclude;
+  final bool saving;
+  final bool confirmDelete;
+  final int formRevision;
+
+  _VirtBackupJobUiState seeded(VirtBackupJob? job) {
+    if (filled || job == null) return this;
+    return copyWith(
+      filled: true,
+      node: job.node,
+      pool: job.pool,
+      all: job.pool == null && job.all,
+      vmids: Set<int>.of(job.vmids),
+      exclude: Set<int>.of(job.exclude),
+    );
+  }
+
+  _VirtBackupJobUiState copyWith({
+    bool? filled,
+    Object? node = _jobUnset,
+    bool? all,
+    Object? pool = _jobUnset,
+    Set<int>? vmids,
+    Set<int>? exclude,
+    bool? saving,
+    bool? confirmDelete,
+    int? formRevision,
+  }) => _VirtBackupJobUiState(
+    filled: filled ?? this.filled,
+    node: identical(node, _jobUnset) ? this.node : node as String?,
+    all: all ?? this.all,
+    pool: identical(pool, _jobUnset) ? this.pool : pool as String?,
+    vmids: vmids ?? this.vmids,
+    exclude: exclude ?? this.exclude,
+    saving: saving ?? this.saving,
+    confirmDelete: confirmDelete ?? this.confirmDelete,
+    formRevision: formRevision ?? this.formRevision,
+  );
+}
+
+final _virtBackupJobUiProvider = NotifierProvider.autoDispose
+    .family<_VirtBackupJobUiNotifier, _VirtBackupJobUiState, Object>(
+      _VirtBackupJobUiNotifier.new,
+    );
+
+final class _VirtBackupJobUiNotifier extends Notifier<_VirtBackupJobUiState> {
+  _VirtBackupJobUiNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+
+  @override
+  _VirtBackupJobUiState build() => const _VirtBackupJobUiState();
+
+  void bumpForm() =>
+      state = state.copyWith(formRevision: state.formRevision + 1);
+
+  void selectNode(VirtBackupJob? job, String? node) {
+    state = state.seeded(job).copyWith(filled: true, node: node);
+  }
+
+  void selectMode(VirtBackupJob? job, {required String? pool, required bool all}) {
+    state = state.seeded(job).copyWith(filled: true, pool: pool, all: all);
+  }
+
+  void pickGuest(VirtBackupJob? job, int vmid, bool on) {
+    final base = state.seeded(job);
+    if (base.all) {
+      final next = {...base.exclude};
+      on ? next.remove(vmid) : next.add(vmid);
+      state = base.copyWith(filled: true, exclude: next);
+    } else {
+      final next = {...base.vmids};
+      on ? next.add(vmid) : next.remove(vmid);
+      state = base.copyWith(filled: true, vmids: next);
+    }
+  }
+
+  void setSaving(bool saving) => state = state.copyWith(saving: saving);
+  void setConfirmDelete(bool confirm) =>
+      state = state.copyWith(confirmDelete: confirm);
+}
+
 class _VirtBackupJobViewState extends ConsumerState<VirtBackupJobView>
     with VirtPaneRows<VirtBackupJobView>, VirtBackupJobFormRows<VirtBackupJobView> {
+  final _stateKey = Object();
+
+  _VirtBackupJobUiNotifier get _uiNotifier =>
+      ref.read(_virtBackupJobUiProvider(_stateKey).notifier);
+  _VirtBackupJobUiState get _uiRead =>
+      ref.read(_virtBackupJobUiProvider(_stateKey));
+
   String get _serverId => widget.serverId;
   bool get _isNew => widget.jobId == null;
 
   VirtHostNotifier get _notifier =>
       ref.read(virtHostProvider(_serverId).notifier);
 
-  late final _form = VirtBackupJobForm(() => setState(() {}));
+  late final _form = VirtBackupJobForm(() => _uiNotifier.bumpForm());
 
-  String? _node;
-  var _all = true;
-
-  /// The pool a job takes its guests from, kept as it was: the app does not
-  /// list PVE's pools, so it is only ever the job's own. Null when the job
-  /// takes all guests or a list, or when the user switched it to one.
-  String? _pool;
-  final _vmids = <int>{};
-  final _exclude = <int>{};
-  var _saving = false;
-  var _confirmDelete = false;
-
-  /// The form was filled from a job (or is new); it is not filled again.
-  var _filled = false;
+  /// The form controllers were filled from a job (or is new); not filled again.
+  var _filledForm = false;
 
   @override
   void dispose() {
@@ -148,24 +246,16 @@ class _VirtBackupJobViewState extends ConsumerState<VirtBackupJobView>
     super.dispose();
   }
 
-  void _fill(VirtBackupJob? job) {
-    if (_filled) return;
-    _filled = true;
+  void _fillForm(VirtBackupJob? job) {
+    if (_filledForm) return;
+    _filledForm = true;
     if (job == null) return;
     _form.fill(job);
-    _node = job.node;
-    _pool = job.pool;
-    _all = job.pool == null && job.all;
-    _vmids
-      ..clear()
-      ..addAll(job.vmids);
-    _exclude
-      ..clear()
-      ..addAll(job.exclude);
   }
 
   @override
   Widget build(BuildContext context) {
+    final ui = ref.watch(_virtBackupJobUiProvider(_stateKey));
     final jobs = ref.watch(virtBackupJobsProvider(_serverId));
     final all = jobs.value ?? const <VirtBackupJob>[];
     final job = widget.jobId == null
@@ -184,10 +274,10 @@ class _VirtBackupJobViewState extends ConsumerState<VirtBackupJobView>
             : EmptyPane(icon: Icons.backup_outlined, label: libL10n.empty),
       );
     }
-    _fill(job);
+    _fillForm(job);
     return Scaffold(
       appBar: _bar(all, job),
-      body: _buildPane(job),
+      body: _buildPane(ui.seeded(job), job),
     );
   }
 
@@ -225,20 +315,20 @@ class _VirtBackupJobViewState extends ConsumerState<VirtBackupJobView>
   }
 
   /// Where the job's backups can go: see [virtBackupStoragesFor].
-  List<VirtStoragePool> get _storages => virtBackupStoragesFor(
+  List<VirtStoragePool> _storagesFor(String? node) => virtBackupStoragesFor(
     ref.watch(virtBackupStoragesProvider(_serverId)).value ??
         const <VirtStoragePool>[],
-    node: _node,
+    node: node,
   );
 
-  Widget _buildPane(VirtBackupJob? job) {
+  Widget _buildPane(_VirtBackupJobUiState ui, VirtBackupJob? job) {
     final guestList = ref.watch(virtHostProvider(_serverId)).data?.guests ??
         const <VirtGuest>[];
-    final storages = _storages;
+    final storages = _storagesFor(ui.node);
     final nodes =
         ref.watch(virtHostProvider(_serverId)).data?.host.nodes ??
         const <VirtNode>[];
-    final busy = _saving;
+    final busy = ui.saving;
     final guests = _selectableGuests(guestList);
     final storage = _form.storageIn(storages);
 
@@ -267,18 +357,24 @@ class _VirtBackupJobViewState extends ConsumerState<VirtBackupJobView>
                   l10n.virtBackupJobNodeAny,
                   for (final n in nodes) n.name,
                 ],
-                _node ?? l10n.virtBackupJobNodeAny,
+                ui.node ?? l10n.virtBackupJobNodeAny,
                 key: 'job:node',
                 onSelected: busy
                     ? null
-                    : (v) => setState(() {
-                        _node = v == l10n.virtBackupJobNodeAny ? null : v;
+                    : (v) {
+                        final nextNode = v == l10n.virtBackupJobNodeAny ? null : v;
+                        final offered = virtBackupStoragesFor(
+                          ref.read(virtBackupStoragesProvider(_serverId)).value ??
+                              const <VirtStoragePool>[],
+                          node: nextNode,
+                        );
                         // A storage the node picked does not have is not
                         // where its backups can go.
-                        if (!_storages.any((s) => s.name == _form.storage)) {
+                        if (!offered.any((s) => s.name == _form.storage)) {
                           _form.storage = null;
                         }
-                      }),
+                        _uiNotifier.selectNode(job, nextNode);
+                      },
               ),
           ],
         ),
@@ -295,14 +391,14 @@ class _VirtBackupJobViewState extends ConsumerState<VirtBackupJobView>
         VirtPaneGroup(
           key: 'guests',
           title: l10n.virtBackupSelection,
-          right: _selectionLabel,
+          right: _selectionLabel(ui),
           warn: false,
-          indexNote: switch ((_pool, _all)) {
+          indexNote: switch ((ui.pool, ui.all)) {
             (final pool?, _) => 'pool:$pool',
-            (null, true) => _exclude.isEmpty
+            (null, true) => ui.exclude.isEmpty
                 ? l10n.virtBackupSelectionAll
-                : '${l10n.virtBackupSelectionAll} − ${_exclude.length}',
-            (null, false) => '${_vmids.length}',
+                : '${l10n.virtBackupSelectionAll} − ${ui.exclude.length}',
+            (null, false) => '${ui.vmids.length}',
           },
           rows: [
             paneSeg(
@@ -313,36 +409,40 @@ class _VirtBackupJobViewState extends ConsumerState<VirtBackupJobView>
                 l10n.virtBackupSelectionList,
                 if (job?.pool case final pool?) 'pool:$pool',
               ],
-              _selectionOption,
+              _selectionOption(ui),
               key: 'job:all',
               onSelected: busy
                   ? null
-                  : (v) => setState(() {
-                      _pool = v == l10n.virtBackupSelectionAll ||
+                  : (v) {
+                      final nextPool = v == l10n.virtBackupSelectionAll ||
                               v == l10n.virtBackupSelectionList
                           ? null
                           : job?.pool;
-                      _all = _pool == null && v == l10n.virtBackupSelectionAll;
-                    }),
+                      _uiNotifier.selectMode(
+                        job,
+                        pool: nextPool,
+                        all: nextPool == null && v == l10n.virtBackupSelectionAll,
+                      );
+                    },
             ),
             // A pool's members are PVE's to say: nothing to pick.
-            if (_pool == null && _all)
+            if (ui.pool == null && ui.all)
               paneText(
                 l10n.virtBackupExcludeTip,
               )
-            else if (_pool == null && _vmids.isEmpty)
+            else if (ui.pool == null && ui.vmids.isEmpty)
               paneText(l10n.virtBackupSelectionNone, error: true),
-            if (_pool == null)
+            if (ui.pool == null)
               for (final g in guests)
                 paneToggle(
                 g.kind == VirtGuestKind.lxc
                     ? Icons.inventory_2_outlined
                     : Icons.memory,
                 g.name,
-                _all ? !_exclude.contains(g.vmid) : _vmids.contains(g.vmid),
+                ui.all ? !ui.exclude.contains(g.vmid) : ui.vmids.contains(g.vmid),
                 key: 'job:guest:${g.id}',
                 note: '${g.vmid} · ${g.kind.label}',
-                onChanged: busy ? null : (on) => _pickGuest(g, on),
+                onChanged: busy ? null : (on) => _pickGuest(job, g, on),
               ),
           ],
         ),
@@ -354,22 +454,22 @@ class _VirtBackupJobViewState extends ConsumerState<VirtBackupJobView>
           dot: Theme.of(context).colorScheme.error,
           indexNote: _isNew ? l10n.virtBackupJobNew : job?.id ?? '',
           rows: [
-            if (_confirmDelete && !_isNew)
+            if (ui.confirmDelete && !_isNew)
               paneCallout(
                 l10n.virtSetDeleteAgain,
                 l10n.virtBackupJobDeleteAsk(job!.id),
                 key: const ValueKey('job:delete:confirm'),
               ),
             paneActions([
-              if (_confirmDelete && !_isNew)
+              if (ui.confirmDelete && !_isNew)
                 VirtPaneAction(
                   libL10n.cancel,
                   icon: Icons.close,
-                  onTap: () => setState(() => _confirmDelete = false),
+                  onTap: () => _uiNotifier.setConfirmDelete(false),
                 ),
               if (!_isNew)
                 VirtPaneAction(
-                  _confirmDelete
+                  ui.confirmDelete
                       ? l10n.virtBackupDeleteConfirm
                       : libL10n.delete,
                   key: 'job:delete',
@@ -382,13 +482,13 @@ class _VirtBackupJobViewState extends ConsumerState<VirtBackupJobView>
                   l10n.virtBackupJobRun,
                   key: 'job:run',
                   icon: Icons.play_arrow,
-                  onTap: busy || _confirmDelete ? null : () => _run(job!),
+                  onTap: busy || ui.confirmDelete ? null : () => _run(job!),
                 ),
               VirtPaneAction(
-                _saving ? libL10n.loadingEllipsis : libL10n.save,
+                ui.saving ? libL10n.loadingEllipsis : libL10n.save,
                 key: 'job:save',
                 primary: true,
-                onTap: busy || !_canSave(storage) ? null : () => _save(),
+                onTap: busy || !_canSave(ui, storage) ? null : () => _save(job),
               ),
             ]),
           ],
@@ -398,24 +498,24 @@ class _VirtBackupJobViewState extends ConsumerState<VirtBackupJobView>
     );
   }
 
-  String get _selectionLabel => switch ((_pool, _all)) {
+  String _selectionLabel(_VirtBackupJobUiState ui) => switch ((ui.pool, ui.all)) {
     (final pool?, _) => 'pool:$pool',
     (null, true) => l10n.virtBackupSelectionAll,
-    (null, false) => l10n.virtBackupSelected(_vmids.length),
+    (null, false) => l10n.virtBackupSelected(ui.vmids.length),
   };
 
   /// Which of the selection segment's options is chosen: the option's own
   /// text, where [_selectionLabel] counts the guests of a list.
-  String get _selectionOption => switch ((_pool, _all)) {
+  String _selectionOption(_VirtBackupJobUiState ui) => switch ((ui.pool, ui.all)) {
     (final pool?, _) => 'pool:$pool',
     (null, true) => l10n.virtBackupSelectionAll,
     (null, false) => l10n.virtBackupSelectionList,
   };
 
-  bool _canSave(String? storage) =>
+  bool _canSave(_VirtBackupJobUiState ui, String? storage) =>
       _form.scheduleIssue == null &&
       storage != null &&
-      (_pool != null || _all || _vmids.isNotEmpty);
+      (ui.pool != null || ui.all || ui.vmids.isNotEmpty);
 
   /// The guests a job can take: the host's, less a template (PVE refuses to
   /// back one up: `you can't backup a template`) and less a guest with no
@@ -425,40 +525,34 @@ class _VirtBackupJobViewState extends ConsumerState<VirtBackupJobView>
       if (!g.template && g.vmid != null) g,
   ];
 
-  void _pickGuest(VirtGuest g, bool on) {
+  void _pickGuest(VirtBackupJob? job, VirtGuest g, bool on) {
     final vmid = g.vmid;
     if (vmid == null) return;
-    setState(() {
-      if (_all) {
-        // `all` less what it leaves out.
-        on ? _exclude.remove(vmid) : _exclude.add(vmid);
-      } else {
-        on ? _vmids.add(vmid) : _vmids.remove(vmid);
-      }
-    });
+    _uiNotifier.pickGuest(job, vmid, on);
   }
 
-  Future<void> _save() async {
+  Future<void> _save(VirtBackupJob? job) async {
+    final ui = _uiRead.seeded(job);
     final storage = _form.storageIn(
       virtBackupStoragesFor(
         ref.read(virtBackupStoragesProvider(_serverId)).value ??
             const <VirtStoragePool>[],
-        node: _node,
+        node: ui.node,
       ),
     );
     if (storage == null) return;
-    setState(() => _saving = true);
+    _uiNotifier.setSaving(true);
     try {
       await _notifier.editBackupJob(
         _form.edit(
           id: widget.jobId,
           isNew: _isNew,
-          node: _node,
+          node: ui.node,
           storage: storage,
-          all: _all,
-          pool: _pool,
-          vmids: _all || _pool != null ? const [] : (_vmids.toList()..sort()),
-          exclude: _all ? (_exclude.toList()..sort()) : const [],
+          all: ui.all,
+          pool: ui.pool,
+          vmids: ui.all || ui.pool != null ? const [] : (ui.vmids.toList()..sort()),
+          exclude: ui.all ? (ui.exclude.toList()..sort()) : const [],
         ),
       );
       Toast.success(l10n.virtBackupJobSaved);
@@ -466,16 +560,16 @@ class _VirtBackupJobViewState extends ConsumerState<VirtBackupJobView>
     } catch (e, s) {
       toastVirtError(e, s, 'Virtualization backup job');
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) _uiNotifier.setSaving(false);
     }
   }
 
   Future<void> _delete(VirtBackupJob job) async {
-    if (!_confirmDelete) {
-      setState(() => _confirmDelete = true);
+    if (!_uiRead.confirmDelete) {
+      _uiNotifier.setConfirmDelete(true);
       return;
     }
-    setState(() => _saving = true);
+    _uiNotifier.setSaving(true);
     try {
       await _notifier.deleteBackupJob(job);
       Toast.success(l10n.virtBackupJobDeleted);
@@ -483,7 +577,7 @@ class _VirtBackupJobViewState extends ConsumerState<VirtBackupJobView>
     } catch (e, s) {
       toastVirtError(e, s, 'Virtualization backup job delete');
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) _uiNotifier.setSaving(false);
     }
   }
 
@@ -494,14 +588,14 @@ class _VirtBackupJobViewState extends ConsumerState<VirtBackupJobView>
       actions: Btnx.cancelOk,
     );
     if (ok != true || !mounted) return;
-    setState(() => _saving = true);
+    _uiNotifier.setSaving(true);
     try {
       await _notifier.runBackupJob(job);
       Toast.success(l10n.virtBackupJobStarted);
     } catch (e, s) {
       toastVirtError(e, s, 'Virtualization backup job run');
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) _uiNotifier.setSaving(false);
     }
   }
 }
@@ -565,6 +659,8 @@ final class VirtBackupJobForm {
   }
 
   void fill(VirtBackupJob job) {
+    _checked = (job.schedule ?? '').trim();
+    check = null;
     schedule.text = job.schedule ?? '';
     notes.text = job.notesTemplate ?? '';
     prune.text = job.prune ?? '';
@@ -574,6 +670,36 @@ final class VirtBackupJobForm {
     compress = job.compress ?? 'zstd';
     mail = job.mailNotification ?? 'failure';
     enabled = job.enabled;
+  }
+
+  void setEnabled(bool v) {
+    enabled = v;
+    _onChanged();
+  }
+
+  void setStorage(String? v) {
+    storage = v;
+    _onChanged();
+  }
+
+  void setMode(VirtBackupMode v) {
+    mode = v;
+    _onChanged();
+  }
+
+  void setCompress(String v) {
+    compress = v;
+    _onChanged();
+  }
+
+  void setMail(String v) {
+    mail = v;
+    _onChanged();
+  }
+
+  void setCheck(VirtScheduleCheck? v) {
+    check = v;
+    _onChanged();
   }
 
   void dispose() {
@@ -685,7 +811,7 @@ mixin VirtBackupJobFormRows<W extends ConsumerStatefulWidget>
         f.enabled,
         key: '$key:enabled',
         indent: indent,
-        onChanged: busy ? null : (on) => setState(() => f.enabled = on),
+        onChanged: busy ? null : f.setEnabled,
       ),
     ];
   }
@@ -709,7 +835,7 @@ mixin VirtBackupJobFormRows<W extends ConsumerStatefulWidget>
           f.storageIn(storages),
           key: '$key:storage',
           indent: indent,
-          onSelected: busy ? null : (v) => setState(() => f.storage = v),
+          onSelected: busy ? null : f.setStorage,
         ),
       paneSeg(
         Icons.restart_alt,
@@ -718,7 +844,9 @@ mixin VirtBackupJobFormRows<W extends ConsumerStatefulWidget>
         f.mode.name,
         key: '$key:mode',
         indent: indent,
-        onSelected: busy ? null : (v) => setState(() => f.mode = VirtBackupMode.values.byName(v)),
+        onSelected: busy
+            ? null
+            : (v) => f.setMode(VirtBackupMode.values.byName(v)),
       ),
       paneSeg(
         Icons.compress,
@@ -727,7 +855,7 @@ mixin VirtBackupJobFormRows<W extends ConsumerStatefulWidget>
         f.compress,
         key: '$key:compress',
         indent: indent,
-        onSelected: busy ? null : (v) => setState(() => f.compress = v),
+        onSelected: busy ? null : f.setCompress,
       ),
       paneSeg(
         Icons.mail_outline,
@@ -736,7 +864,7 @@ mixin VirtBackupJobFormRows<W extends ConsumerStatefulWidget>
         f.mail,
         key: '$key:mail',
         indent: indent,
-        onSelected: busy ? null : (v) => setState(() => f.mail = v),
+        onSelected: busy ? null : f.setMail,
       ),
       paneInputRow([Input(
         key: ValueKey('$key:notes'),
@@ -777,12 +905,12 @@ mixin VirtBackupJobFormRows<W extends ConsumerStatefulWidget>
   /// words.
   Future<void> checkJobSchedule(VirtBackupJobForm f, VirtHostNotifier notifier) async {
     final schedule = f.schedule.text.trim();
-    setState(() => f.check = null);
+    f.setCheck(null);
     try {
       final check = await notifier.checkSchedule(schedule);
       // An answer about a value that has since been typed over is dropped.
       if (mounted && f.schedule.text.trim() == schedule) {
-        setState(() => f.check = check);
+        f.setCheck(check);
       }
     } on VirtErr catch (e) {
       if (mounted) Toast.error(e.title, body: e.detail);
@@ -807,7 +935,23 @@ final class VirtBackupJobArgs {
   final String? jobId;
 }
 
-class VirtBackupJobPage extends StatefulWidget {
+final _virtBackupJobPageIdProvider = NotifierProvider.autoDispose
+    .family<_VirtBackupJobPageIdNotifier, String?, (String, String?)>(
+      _VirtBackupJobPageIdNotifier.new,
+    );
+
+final class _VirtBackupJobPageIdNotifier extends Notifier<String?> {
+  _VirtBackupJobPageIdNotifier(this._key);
+
+  final (String, String?) _key;
+
+  @override
+  String? build() => _key.$2;
+
+  void select(String id) => state = id;
+}
+
+class VirtBackupJobPage extends ConsumerWidget {
   const VirtBackupJobPage({super.key, required this.args});
 
   final VirtBackupJobArgs args;
@@ -818,20 +962,16 @@ class VirtBackupJobPage extends StatefulWidget {
   );
 
   @override
-  State<VirtBackupJobPage> createState() => _VirtBackupJobPageState();
-}
-
-class _VirtBackupJobPageState extends State<VirtBackupJobPage> {
-  late String? _jobId = widget.args.jobId;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final key = (args.serverId, args.jobId);
+    final jobId = ref.watch(_virtBackupJobPageIdProvider(key));
     return VirtBackupJobView(
-      key: ValueKey('job:$_jobId'),
-      serverId: widget.args.serverId,
-      jobId: _jobId,
+      key: ValueKey('job:$jobId'),
+      serverId: args.serverId,
+      jobId: jobId,
       leading: const BackButton(),
-      onSwitch: (id) => setState(() => _jobId = id),
+      onSwitch: (id) =>
+          ref.read(_virtBackupJobPageIdProvider(key).notifier).select(id),
       onDeleted: () => Navigator.of(context).maybePop(),
     );
   }

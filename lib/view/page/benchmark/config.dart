@@ -1,12 +1,62 @@
-// ignore_for_file: invalid_use_of_protected_member
-
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/server/benchmark/yabs_options.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/src/rust/api/bench.dart' as ffi;
 import 'package:server_box/view/page/benchmark/estimate.dart';
+
+typedef _ConfigKey = ({Object token, YabsOptions initial});
+
+final _benchmarkConfigProvider = NotifierProvider.autoDispose
+    .family<_BenchmarkConfigNotifier, _BenchmarkConfigStateData, _ConfigKey>(
+      _BenchmarkConfigNotifier.new,
+    );
+
+final class _BenchmarkConfigStateData {
+  const _BenchmarkConfigStateData({
+    required this.options,
+    this.advancedSeed = 0,
+  });
+
+  final YabsOptions options;
+  final int advancedSeed;
+
+  _BenchmarkConfigStateData copyWith({
+    YabsOptions? options,
+    int? advancedSeed,
+  }) => _BenchmarkConfigStateData(
+    options: options ?? this.options,
+    advancedSeed: advancedSeed ?? this.advancedSeed,
+  );
+}
+
+final class _BenchmarkConfigNotifier
+    extends Notifier<_BenchmarkConfigStateData> {
+  _BenchmarkConfigNotifier(this.key);
+
+  final _ConfigKey key;
+
+  @override
+  _BenchmarkConfigStateData build() =>
+      _BenchmarkConfigStateData(options: key.initial);
+
+  void setOptions(YabsOptions options) {
+    state = state.copyWith(options: options);
+  }
+
+  void update(YabsOptions Function(YabsOptions current) transform) {
+    state = state.copyWith(options: transform(state.options));
+  }
+
+  void reset(YabsOptions options) {
+    state = _BenchmarkConfigStateData(
+      options: options,
+      advancedSeed: state.advancedSeed + 1,
+    );
+  }
+}
 
 /// What a run will do, chosen before it starts.
 ///
@@ -15,7 +65,7 @@ import 'package:server_box/view/page/benchmark/estimate.dart';
 /// tens of gigabytes of egress, or a public page on someone else's website
 /// describing their machine. Defaults keep third-party disclosure off; turning
 /// a sensitive option on surfaces an inline warning badge on the row itself.
-class BenchmarkConfig extends StatefulWidget {
+class BenchmarkConfig extends ConsumerStatefulWidget {
   const BenchmarkConfig({
     super.key,
     required this.onStart,
@@ -31,13 +81,20 @@ class BenchmarkConfig extends StatefulWidget {
   final ValueChanged<YabsOptions> onStart;
 
   @override
-  State<BenchmarkConfig> createState() => _BenchmarkConfigState();
+  ConsumerState<BenchmarkConfig> createState() => _BenchmarkConfigState();
 }
 
-class _BenchmarkConfigState extends State<BenchmarkConfig> {
-  late var _options = widget.initial ?? const YabsOptions();
-  late final _workDirCtrl = TextEditingController(text: _options.workDir);
-  var _advancedSeed = 0;
+class _BenchmarkConfigState extends ConsumerState<BenchmarkConfig> {
+  late final _ConfigKey _stateKey = (
+    token: Object(),
+    initial: widget.initial ?? const YabsOptions(),
+  );
+  late final _workDirCtrl = TextEditingController(
+    text: (widget.initial ?? const YabsOptions()).workDir,
+  );
+
+  _BenchmarkConfigNotifier get _notifier =>
+      ref.read(_benchmarkConfigProvider(_stateKey).notifier);
 
   static bool _hasCustomAdvanced(YabsOptions o) =>
       o.ipInfo || o.preferPrecompiledBinaries || o.workDir.trim().isNotEmpty;
@@ -52,9 +109,11 @@ class _BenchmarkConfigState extends State<BenchmarkConfig> {
   void didUpdateWidget(BenchmarkConfig oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initial != widget.initial) {
-      _options = widget.initial ?? const YabsOptions();
-      _workDirCtrl.text = _options.workDir;
-      _advancedSeed++;
+      final next = widget.initial ?? const YabsOptions();
+      _workDirCtrl.text = next.workDir;
+      Future.microtask(() {
+        if (mounted) _notifier.reset(next);
+      });
     }
   }
 
@@ -66,7 +125,8 @@ class _BenchmarkConfigState extends State<BenchmarkConfig> {
 
   @override
   Widget build(BuildContext context) {
-    final estimate = BenchmarkEstimate(_options);
+    final st = ref.watch(_benchmarkConfigProvider(_stateKey));
+    final estimate = BenchmarkEstimate(st.options);
     final scheme = Theme.of(context).colorScheme;
 
     return Column(
@@ -82,10 +142,12 @@ class _BenchmarkConfigState extends State<BenchmarkConfig> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       CardX(
-                        child: Column(children: _buildPhaseRows(estimate)),
+                        child: Column(
+                          children: _buildPhaseRows(st.options, estimate),
+                        ),
                       ),
                       UIs.height13,
-                      _buildAdvancedGroup(),
+                      _buildAdvancedGroup(st),
                       UIs.height13,
                       Center(
                         child: Text(
@@ -101,7 +163,7 @@ class _BenchmarkConfigState extends State<BenchmarkConfig> {
             ],
           ),
         ),
-        _buildFooter(scheme, estimate),
+        _buildFooter(scheme, st.options, estimate),
       ],
     );
   }
@@ -110,25 +172,24 @@ class _BenchmarkConfigState extends State<BenchmarkConfig> {
 // --- Widgets ---
 
 extension _Widgets on _BenchmarkConfigState {
-  List<Widget> _buildPhaseRows(BenchmarkEstimate estimate) {
+  List<Widget> _buildPhaseRows(YabsOptions options, BenchmarkEstimate estimate) {
     return [
       _switchRow(
         title: libL10n.disk,
         subtitle: l10n.benchmarkDiskTip,
-        value: _options.disk,
+        value: options.disk,
         icon: Icons.storage,
-        onChanged: (v) => setState(() => _options = _options.copyWith(disk: v)),
+        onChanged: (v) => _notifier.update((o) => o.copyWith(disk: v)),
       ),
       _divider(),
       _switchRow(
         title: libL10n.network,
         subtitle: l10n.benchmarkNetworkTip,
-        value: _options.network,
+        value: options.network,
         icon: Icons.speed,
-        onChanged: (v) =>
-            setState(() => _options = _options.copyWith(network: v)),
+        onChanged: (v) => _notifier.update((o) => o.copyWith(network: v)),
       ),
-      if (_options.network) ...[
+      if (options.network) ...[
         _divider(),
         _switchRow(
           title: l10n.benchmarkReducedNetwork,
@@ -136,29 +197,29 @@ extension _Widgets on _BenchmarkConfigState {
             estimate.trafficBytesWith(reduced: false).bytes2Str,
             estimate.trafficBytesWith(reduced: true).bytes2Str,
           ),
-          value: _options.reducedNetwork,
+          value: options.reducedNetwork,
           icon: Icons.location_on_outlined,
           onChanged: (v) =>
-              setState(() => _options = _options.copyWith(reducedNetwork: v)),
+              _notifier.update((o) => o.copyWith(reducedNetwork: v)),
         ),
       ],
       _divider(),
       _switchRow(
         title: 'CPU',
         subtitle: l10n.benchmarkCpuTip,
-        value: _options.cpu,
+        value: options.cpu,
         icon: Icons.memory,
-        warnBadge: _options.cpu ? l10n.benchmarkPublicBadge : null,
-        onChanged: (v) => setState(() => _options = _options.copyWith(cpu: v)),
+        warnBadge: options.cpu ? l10n.benchmarkPublicBadge : null,
+        onChanged: (v) => _notifier.update((o) => o.copyWith(cpu: v)),
       ),
-      if (_options.cpu) ...[
+      if (options.cpu) ...[
         _divider(),
-        _buildGeekbenchVersionRow(),
+        _buildGeekbenchVersionRow(options),
       ],
     ];
   }
 
-  Widget _buildGeekbenchVersionRow() {
+  Widget _buildGeekbenchVersionRow(YabsOptions options) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(
@@ -182,17 +243,16 @@ extension _Widgets on _BenchmarkConfigState {
               spacing: 9,
               runSpacing: 7,
               children: [
-                Text(_options.geekbenchVersion.label, style: UIs.text13),
+                Text(options.geekbenchVersion.label, style: UIs.text13),
                 SegmentedTabs<GeekbenchVersion>(
                   trackColor: scheme.surfaceContainerHigh,
-                  selected: _options.geekbenchVersion,
+                  selected: options.geekbenchVersion,
                   segments: [
                     for (final v in GeekbenchVersion.values)
                       SegmentedTab(value: v, label: 'v${v.flagDigit}'),
                   ],
-                  onSelected: (v) => setState(
-                    () => _options = _options.copyWith(geekbenchVersion: v),
-                  ),
+                  onSelected: (v) =>
+                      _notifier.update((o) => o.copyWith(geekbenchVersion: v)),
                 ),
               ],
             ),
@@ -202,19 +262,20 @@ extension _Widgets on _BenchmarkConfigState {
     );
   }
 
-  Widget _buildAdvancedGroup() {
+  Widget _buildAdvancedGroup(_BenchmarkConfigStateData st) {
+    final options = st.options;
     final activeSummary = [
-      if (_options.ipInfo) l10n.benchmarkIpInfo,
-      if (_options.preferPrecompiledBinaries) l10n.benchmarkPreferBin,
-      if (_options.workDir.trim().isNotEmpty) _options.workDir.trim(),
+      if (options.ipInfo) l10n.benchmarkIpInfo,
+      if (options.preferPrecompiledBinaries) l10n.benchmarkPreferBin,
+      if (options.workDir.trim().isNotEmpty) options.workDir.trim(),
     ].join(' · ');
 
     return ExpandableTile(
-      key: ValueKey(('benchmark-advanced', _advancedSeed)),
+      key: ValueKey(('benchmark-advanced', st.advancedSeed)),
       leading: const Icon(Icons.tune),
       title: Text(l10n.benchmarkAdvanced),
       summary: activeSummary.isEmpty ? null : Text(activeSummary),
-      initiallyExpanded: _BenchmarkConfigState._hasCustomAdvanced(_options),
+      initiallyExpanded: _BenchmarkConfigState._hasCustomAdvanced(options),
       children: [
         CardX(
           child: Column(
@@ -222,24 +283,20 @@ extension _Widgets on _BenchmarkConfigState {
               _switchRow(
                 title: l10n.benchmarkIpInfo,
                 subtitle: l10n.benchmarkIpInfoTip,
-                value: _options.ipInfo,
+                value: options.ipInfo,
                 icon: Icons.public,
-                warnBadge: _options.ipInfo
-                    ? l10n.benchmarkPlainHttpBadge
-                    : null,
+                warnBadge: options.ipInfo ? l10n.benchmarkPlainHttpBadge : null,
                 onChanged: (v) =>
-                    setState(() => _options = _options.copyWith(ipInfo: v)),
+                    _notifier.update((o) => o.copyWith(ipInfo: v)),
               ),
               _divider(),
               _switchRow(
                 title: l10n.benchmarkPreferBin,
                 subtitle: l10n.benchmarkPreferBinTip,
-                value: _options.preferPrecompiledBinaries,
+                value: options.preferPrecompiledBinaries,
                 icon: Icons.download_outlined,
-                onChanged: (v) => setState(
-                  () => _options = _options.copyWith(
-                    preferPrecompiledBinaries: v,
-                  ),
+                onChanged: (v) => _notifier.update(
+                  (o) => o.copyWith(preferPrecompiledBinaries: v),
                 ),
               ),
             ],
@@ -253,15 +310,18 @@ extension _Widgets on _BenchmarkConfigState {
           hint: l10n.benchmarkWorkDirTip,
           autoCorrect: false,
           suggestion: false,
-          onChanged: (v) =>
-              setState(() => _options = _options.copyWith(workDir: v)),
+          onChanged: (v) => _notifier.update((o) => o.copyWith(workDir: v)),
         ),
       ],
     );
   }
 
   /// Sticky cost estimate and primary Start action.
-  Widget _buildFooter(ColorScheme scheme, BenchmarkEstimate estimate) {
+  Widget _buildFooter(
+    ColorScheme scheme,
+    YabsOptions options,
+    BenchmarkEstimate estimate,
+  ) {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: scheme.surface,
@@ -276,7 +336,7 @@ extension _Widgets on _BenchmarkConfigState {
               constraints: const BoxConstraints(maxWidth: 780),
               child: Row(
                 children: [
-                  Expanded(child: _buildEstimateSummary(estimate)),
+                  Expanded(child: _buildEstimateSummary(options, estimate)),
                   UIs.width13,
                   FilledButton.icon(
                     onPressed: widget.busy ? null : _onStart,
@@ -298,8 +358,11 @@ extension _Widgets on _BenchmarkConfigState {
     );
   }
 
-  Widget _buildEstimateSummary(BenchmarkEstimate estimate) {
-    if (_options.isSystemInfoOnly) {
+  Widget _buildEstimateSummary(
+    YabsOptions options,
+    BenchmarkEstimate estimate,
+  ) {
+    if (options.isSystemInfoOnly) {
       return Text(l10n.benchmarkNothingSelected, style: UIs.text12Grey);
     }
     return Wrap(
@@ -425,10 +488,11 @@ extension _Widgets on _BenchmarkConfigState {
 
 extension _Actions on _BenchmarkConfigState {
   void _onStart() {
-    // Read from the controllers rather than from `_options`: `onChanged` fires
+    // Read from the controllers rather than from `options`: `onChanged` fires
     // per keystroke, and a field left focused has still been typed into.
-    final options = _options.copyWith(workDir: _workDirCtrl.text.trim());
-    setState(() => _options = options);
+    final current = ref.read(_benchmarkConfigProvider(_stateKey)).options;
+    final options = current.copyWith(workDir: _workDirCtrl.text.trim());
+    _notifier.setOptions(options);
     widget.onStart(options);
   }
 }

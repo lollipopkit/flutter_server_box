@@ -53,11 +53,69 @@ class HomePage extends ConsumerStatefulWidget {
   ConsumerState<HomePage> createState() => _HomePageState();
 }
 
+const _homeUnset = Object();
+
+final class _HomeUiState {
+  const _HomeUiState({
+    required this.barTabs,
+    required this.tabs,
+    this.settingsRoute,
+  });
+
+  final List<AppTab> barTabs;
+  final List<AppTab> tabs;
+  final Route<dynamic>? settingsRoute;
+
+  _HomeUiState copyWith({
+    List<AppTab>? barTabs,
+    List<AppTab>? tabs,
+    Object? settingsRoute = _homeUnset,
+  }) => _HomeUiState(
+    barTabs: barTabs ?? this.barTabs,
+    tabs: tabs ?? this.tabs,
+    settingsRoute: identical(settingsRoute, _homeUnset)
+        ? this.settingsRoute
+        : settingsRoute as Route<dynamic>?,
+  );
+}
+
+final _homeUiProvider = NotifierProvider.autoDispose
+    .family<_HomeUiNotifier, _HomeUiState, Object>(_HomeUiNotifier.new);
+
+final class _HomeUiNotifier extends Notifier<_HomeUiState> {
+  _HomeUiNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _HomeUiState build() {
+    final barTabs = Stores.setting.homeTabs.fetch();
+    return _HomeUiState(
+      barTabs: barTabs,
+      tabs: [...barTabs, ...AppTab.overflowOf(barTabs)],
+    );
+  }
+
+  void setTabs(List<AppTab> barTabs, List<AppTab> tabs) {
+    state = state.copyWith(barTabs: barTabs, tabs: tabs);
+  }
+
+  void setSettingsRoute(Route<dynamic>? route) {
+    if (state.settingsRoute == route) return;
+    state = state.copyWith(settingsRoute: route);
+  }
+}
+
 class _HomePageState extends ConsumerState<HomePage>
     with
         AutomaticKeepAliveClientMixin,
         AfterLayoutMixin,
         WidgetsBindingObserver {
+  final _stateKey = Object();
+
+  _HomeUiState get _ui => ref.read(_homeUiProvider(_stateKey));
+  _HomeUiNotifier get _uiNotifier =>
+      ref.read(_homeUiProvider(_stateKey).notifier);
   /// Which tab to come back to, by [AppTab.name] — see
   /// [_HomePageTabs._rememberTab].
   ///
@@ -100,12 +158,12 @@ class _HomePageState extends ConsumerState<HomePage>
   late final _androidSystem = AndroidSystemSync(ref);
 
   /// What the user arranged: the bar, and the rail.
-  late List<AppTab> _barTabs = Stores.setting.homeTabs.fetch();
+  List<AppTab> get _barTabs => _ui.barTabs;
 
   /// Every page there is, the bar's first and "more"'s after. The index space
   /// for everything below, so a tab reached through "more" is a page like any
   /// other rather than something pushed over one.
-  late List<AppTab> _tabs = [..._barTabs, ...AppTab.overflowOf(_barTabs)];
+  List<AppTab> get _tabs => _ui.tabs;
 
   /// The tab strip, whichever of the two is on screen. Only one is built at a
   /// time — the bar on a phone, the rail beside a window — so one key covers
@@ -116,7 +174,7 @@ class _HomePageState extends ConsumerState<HomePage>
   final _areaNavKey = GlobalKey<NavigatorState>();
 
   /// The settings' route while it is in [_areaNavKey]'s navigator.
-  Route<dynamic>? _settingsRoute;
+  Route<dynamic>? get _settingsRoute => _ui.settingsRoute;
 
   /// Whether the settings are what the content area is showing.
   ///
@@ -292,12 +350,9 @@ class _HomePageState extends ConsumerState<HomePage>
         ? moved
         : (newTabs.isEmpty ? 0 : previousIndex.clamp(0, newTabs.length - 1));
 
-    setState(() {
-      _barTabs = newBar;
-      _tabs = newTabs;
-      _selectIndex.value = nextIndex;
-      _rememberTab(nextIndex);
-    });
+    _uiNotifier.setTabs(newBar, newTabs);
+    _selectIndex.value = nextIndex;
+    _rememberTab(nextIndex);
 
     // The index alone does not say which tab it is any more — the list under
     // it just changed — and it may well not have moved.
@@ -338,6 +393,7 @@ class _HomePageState extends ConsumerState<HomePage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    ref.watch(_homeUiProvider(_stateKey));
     // Something elsewhere asked for a tab — opening a terminal from the server
     // list, say. Acted on here because this page owns the controller and the
     // animation; the caller only says where it wants to be.

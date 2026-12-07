@@ -77,38 +77,229 @@ class VirtCreateView extends ConsumerStatefulWidget {
   ConsumerState<VirtCreateView> createState() => _VirtCreateViewState();
 }
 
+const _createUnset = Object();
+
+final class _VirtCreateState {
+  _VirtCreateState({
+    this.kind = VirtGuestKind.qemu,
+    this.source = VirtCreateSource.iso,
+    this.vmid,
+    this.node,
+    this.cores = virtCreateDefaultCores,
+    int? memory,
+    int? disk,
+    this.storage,
+    this.media,
+    this.image,
+    this.network,
+    this.noNetwork = false,
+    this.unprivileged = true,
+    this.start = true,
+    this.busy = false,
+    this.uefi,
+    this.secureBoot = false,
+    this.tpm = false,
+    this.bus,
+    this.nicModel,
+    this.ciStatic = false,
+    this.hostnameTyped = false,
+    this.textRevision = 0,
+    this.loadEpoch = 0,
+  }) : memory = memory ?? virtCreateMemorySteps.indexOf(2048),
+       disk = disk ?? virtCreateDiskSteps.indexOf(32);
+
+  final VirtGuestKind kind;
+  final VirtCreateSource source;
+  final int? vmid;
+  final String? node;
+  final int cores;
+  final int memory;
+  final int disk;
+  final VirtStoragePool? storage;
+  final String? media;
+  final String? image;
+  final VirtNetwork? network;
+  final bool noNetwork;
+  final bool unprivileged;
+  final bool start;
+  final bool busy;
+  final bool? uefi;
+  final bool secureBoot;
+  final bool tpm;
+  final String? bus;
+  final String? nicModel;
+  final bool ciStatic;
+  final bool hostnameTyped;
+  final int textRevision;
+  final int loadEpoch;
+
+  _VirtCreateState copyWith({
+    VirtGuestKind? kind,
+    VirtCreateSource? source,
+    Object? vmid = _createUnset,
+    Object? node = _createUnset,
+    int? cores,
+    int? memory,
+    int? disk,
+    Object? storage = _createUnset,
+    Object? media = _createUnset,
+    Object? image = _createUnset,
+    Object? network = _createUnset,
+    bool? noNetwork,
+    bool? unprivileged,
+    bool? start,
+    bool? busy,
+    Object? uefi = _createUnset,
+    bool? secureBoot,
+    bool? tpm,
+    Object? bus = _createUnset,
+    Object? nicModel = _createUnset,
+    bool? ciStatic,
+    bool? hostnameTyped,
+    int? textRevision,
+    int? loadEpoch,
+  }) => _VirtCreateState(
+    kind: kind ?? this.kind,
+    source: source ?? this.source,
+    vmid: identical(vmid, _createUnset) ? this.vmid : vmid as int?,
+    node: identical(node, _createUnset) ? this.node : node as String?,
+    cores: cores ?? this.cores,
+    memory: memory ?? this.memory,
+    disk: disk ?? this.disk,
+    storage: identical(storage, _createUnset)
+        ? this.storage
+        : storage as VirtStoragePool?,
+    media: identical(media, _createUnset) ? this.media : media as String?,
+    image: identical(image, _createUnset) ? this.image : image as String?,
+    network: identical(network, _createUnset)
+        ? this.network
+        : network as VirtNetwork?,
+    noNetwork: noNetwork ?? this.noNetwork,
+    unprivileged: unprivileged ?? this.unprivileged,
+    start: start ?? this.start,
+    busy: busy ?? this.busy,
+    uefi: identical(uefi, _createUnset) ? this.uefi : uefi as bool?,
+    secureBoot: secureBoot ?? this.secureBoot,
+    tpm: tpm ?? this.tpm,
+    bus: identical(bus, _createUnset) ? this.bus : bus as String?,
+    nicModel: identical(nicModel, _createUnset)
+        ? this.nicModel
+        : nicModel as String?,
+    ciStatic: ciStatic ?? this.ciStatic,
+    hostnameTyped: hostnameTyped ?? this.hostnameTyped,
+    textRevision: textRevision ?? this.textRevision,
+    loadEpoch: loadEpoch ?? this.loadEpoch,
+  );
+}
+
+final _virtCreateProvider = NotifierProvider.autoDispose
+    .family<_VirtCreateNotifier, _VirtCreateState, Object>(
+      _VirtCreateNotifier.new,
+    );
+
+final class _VirtCreateNotifier extends Notifier<_VirtCreateState> {
+  _VirtCreateNotifier(this._key);
+
+  // ignore: unused_field
+  final Object _key;
+
+  @override
+  _VirtCreateState build() => _VirtCreateState();
+
+  void setDefaultVmid(int id) {
+    if (state.vmid != null) return;
+    state = state.copyWith(vmid: id);
+  }
+
+  void setKind(VirtGuestKind kind) {
+    state = state.copyWith(kind: kind, media: null);
+  }
+
+  void setVmid(int? vmid) {
+    state = state.copyWith(vmid: vmid);
+  }
+
+  void setNode(String? node) {
+    state = state.copyWith(node: node, media: null, image: null);
+  }
+
+  void setMedia(String? media) {
+    state = state.copyWith(media: media);
+  }
+
+  void setUnprivileged(bool v) {
+    state = state.copyWith(unprivileged: v);
+  }
+
+  void setSource(VirtCreateSource source) {
+    state = state.copyWith(source: source);
+  }
+
+  void setImage(String? key, int? need) {
+    state = state.copyWith(
+      image: key,
+      disk: virtCreateDiskIndexForImage(state.disk, need),
+    );
+  }
+
+  void setUefi(bool v) => state = state.copyWith(uefi: v);
+  void setSecureBoot(bool v) => state = state.copyWith(secureBoot: v);
+  void setTpm(bool v) => state = state.copyWith(tpm: v);
+  void setCiStatic(bool v) => state = state.copyWith(ciStatic: v);
+  void setHostnameTyped() => state = state.copyWith(
+    hostnameTyped: true,
+    textRevision: state.textRevision + 1,
+  );
+
+  void stepCores(int delta) {
+    final next = state.cores + delta;
+    if (next >= 1) state = state.copyWith(cores: next);
+  }
+
+  void stepMemory(int delta) {
+    final next = state.memory + delta;
+    if (next >= 0 && next < virtCreateMemorySteps.length) {
+      state = state.copyWith(memory: next);
+    }
+  }
+
+  void setStorage(VirtStoragePool? storage) {
+    state = state.copyWith(storage: storage);
+  }
+
+  void stepDisk(int delta, {int? minBytes}) {
+    final next = state.disk + delta;
+    if (next < 0 || next >= virtCreateDiskSteps.length) return;
+    if (delta < 0 &&
+        minBytes != null &&
+        virtCreateDiskSteps[next] * (1 << 30) < minBytes) {
+      return;
+    }
+    state = state.copyWith(disk: next);
+  }
+
+  void setBus(String? bus) => state = state.copyWith(bus: bus);
+  void setNoNetwork() => state = state.copyWith(noNetwork: true);
+  void setNetwork(VirtNetwork? network) =>
+      state = state.copyWith(noNetwork: false, network: network);
+  void setNicModel(String? model) => state = state.copyWith(nicModel: model);
+  void setStart(bool start) => state = state.copyWith(start: start);
+  void setBusy(bool busy) => state = state.copyWith(busy: busy);
+  void bumpText() => state = state.copyWith(textRevision: state.textRevision + 1);
+  void bumpLoad() => state = state.copyWith(loadEpoch: state.loadEpoch + 1);
+}
+
 class _VirtCreateViewState extends ConsumerState<VirtCreateView>
     with VirtPaneRows<VirtCreateView> {
-  var _kind = VirtGuestKind.qemu;
-  var _source = VirtCreateSource.iso;
+  final _stateKey = Object();
+
+  _VirtCreateNotifier get _uiNotifier =>
+      ref.read(_virtCreateProvider(_stateKey).notifier);
+  _VirtCreateState get _uiRead => ref.read(_virtCreateProvider(_stateKey));
+
   final _name = TextEditingController();
   final _password = TextEditingController();
   final _keys = TextEditingController();
-  int? _vmid;
-  String? _node;
-  var _cores = virtCreateDefaultCores;
-  var _memory = virtCreateMemorySteps.indexOf(2048);
-  var _disk = virtCreateDiskSteps.indexOf(32);
-  VirtStoragePool? _storage;
-
-  /// The install media (or template) and the cloud image chosen, by
-  /// [VirtCreatePoolVolume.key].
-  String? _media;
-  String? _image;
-  VirtNetwork? _network;
-
-  /// The user chose no NIC, rather than none being chosen yet.
-  var _noNetwork = false;
-  var _unprivileged = true;
-  var _start = true;
-  var _busy = false;
-
-  /// Null until chosen: the host's default then.
-  bool? _uefi;
-  var _secureBoot = false;
-  var _tpm = false;
-  String? _bus;
-  String? _nicModel;
 
   // cloud-init
   final _ciUser = TextEditingController();
@@ -119,10 +310,6 @@ class _VirtCreateViewState extends ConsumerState<VirtCreateView>
   final _ciGateway = TextEditingController();
   final _ciDns = TextEditingController();
   final _ciSearch = TextEditingController();
-  var _ciStatic = false;
-
-  /// The hostname was typed rather than following the name.
-  var _hostnameTyped = false;
 
   Future<List<VirtStoragePool>>? _pools;
   Future<List<VirtNetwork>>? _networks;
@@ -144,7 +331,7 @@ class _VirtCreateViewState extends ConsumerState<VirtCreateView>
   void initState() {
     super.initState();
     _load();
-    unawaited(_loadVmid());
+    Future.microtask(_loadVmid);
   }
 
   void _load() {
@@ -154,6 +341,11 @@ class _VirtCreateViewState extends ConsumerState<VirtCreateView>
     _pools = _notifier.storagePools();
     _networks = _notifier.networks();
     _options = _notifier.createOptions();
+  }
+
+  void _reload() {
+    _load();
+    _uiNotifier.bumpLoad();
   }
 
   @override
@@ -170,20 +362,23 @@ class _VirtCreateViewState extends ConsumerState<VirtCreateView>
   Future<void> _loadVmid() async {
     try {
       final id = await _notifier.nextVmid();
-      if (!mounted || id == null || _vmid != null) return;
-      setState(() => _vmid = id);
+      if (!mounted || id == null || _uiRead.vmid != null) return;
+      _uiNotifier.setDefaultVmid(id);
     } on VirtErr catch (e) {
       // Stepped to by hand then, from the first VMID there is.
       Loggers.app.info('PVE nextid: ${e.message}');
-      if (mounted && _vmid == null) setState(() => _vmid = virtVmidMin);
+      if (mounted && _uiRead.vmid == null) {
+        _uiNotifier.setDefaultVmid(virtVmidMin);
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final ui = ref.watch(_virtCreateProvider(_stateKey));
     final st = ref.watch(virtHostProvider(widget.serverId));
     final host = st.data?.host.kind ?? st.kind ?? VirtHostKind.libvirt;
-    final lxc = _kind == VirtGuestKind.lxc;
+    final lxc = ui.kind == VirtGuestKind.lxc;
     return Scaffold(
       appBar: virtResourceBar(
         name: host == VirtHostKind.pve && lxc
@@ -202,19 +397,20 @@ class _VirtCreateViewState extends ConsumerState<VirtCreateView>
       ),
       body: Column(
         children: [
-          SizedBox(height: 3, child: _busy ? const ProgressLine() : null),
+          SizedBox(height: 3, child: ui.busy ? const ProgressLine() : null),
           Expanded(
             child: FutureBuilder<List<Object>>(
               future: Future.wait<Object>([?_pools, ?_networks, ?_options]),
               builder: (context, snap) {
                 if (snap.error case final e?) {
-                  return buildPaneError(e, onRetry: () => setState(_load));
+                  return buildPaneError(e, onRetry: _reload);
                 }
                 final loaded = snap.data;
                 if (loaded == null) {
                   return const Center(child: SizedLoading.medium);
                 }
                 return _buildForm(
+                  ui,
                   st,
                   host,
                   loaded[0] as List<VirtStoragePool>,
@@ -230,6 +426,7 @@ class _VirtCreateViewState extends ConsumerState<VirtCreateView>
   }
 
   Widget _buildForm(
+    _VirtCreateState ui,
     VirtHostState st,
     VirtHostKind host,
     List<VirtStoragePool> pools,
@@ -238,45 +435,45 @@ class _VirtCreateViewState extends ConsumerState<VirtCreateView>
   ) {
     final data = st.data;
     final pve = host == VirtHostKind.pve;
-    final lxc = _kind == VirtGuestKind.lxc;
+    final lxc = ui.kind == VirtGuestKind.lxc;
     final nodes = [
       for (final n in data?.host.nodes ?? const <VirtNode>[])
         if (n.online) n,
     ];
     final node = pve
-        ? (nodes.any((n) => n.name == _node) ? _node : nodes.firstOrNull?.name)
+        ? (nodes.any((n) => n.name == ui.node) ? ui.node : nodes.firstOrNull?.name)
         : null;
-    final disks = virtDiskStorages(pools, host: host, kind: _kind, node: node);
+    final disks = virtDiskStorages(pools, host: host, kind: ui.kind, node: node);
     final nets = virtCreateNetworks(networks, host: host, node: node);
     final mediaPools = virtMediaStorages(
       pools,
       host: host,
-      kind: _kind,
+      kind: ui.kind,
       node: node,
     );
     final imagePools = !lxc && options.cloudImages
         ? virtImageStorages(pools, host: host, node: node)
         : const <VirtStoragePool>[];
     final fromImage =
-        !lxc && options.cloudImages && _source == VirtCreateSource.image;
+        !lxc && options.cloudImages && ui.source == VirtCreateSource.image;
     // What was chosen, while it is still on offer: another node or kind
     // offers other things.
     final storage =
-        disks.firstWhereOrNull((p) => p.id == _storage?.id) ??
+        disks.firstWhereOrNull((p) => p.id == ui.storage?.id) ??
         disks.firstOrNull;
-    final network = _noNetwork
+    final network = ui.noNetwork
         ? null
-        : nets.firstWhereOrNull((n) => n.id == _network?.id) ??
+        : nets.firstWhereOrNull((n) => n.id == ui.network?.id) ??
               nets.firstWhereOrNull((n) => n.name == 'default') ??
               nets.firstOrNull;
-    final bus = options.buses.contains(_bus) ? _bus : options.buses.firstOrNull;
-    final nicModel = options.nicModels.contains(_nicModel)
-        ? _nicModel
+    final bus = options.buses.contains(ui.bus) ? ui.bus : options.buses.firstOrNull;
+    final nicModel = options.nicModels.contains(ui.nicModel)
+        ? ui.nicModel
         : options.nicModels.firstOrNull;
-    final uefi = options.uefi && (_uefi ?? true);
+    final uefi = options.uefi && (ui.uefi ?? true);
     // Secure Boot is UEFI's, and only where the host's firmware can back it.
-    final secureBoot = uefi && options.secureBoot && _secureBoot;
-    final tpm = options.tpm && _tpm;
+    final secureBoot = uefi && options.secureBoot && ui.secureBoot;
+    final tpm = options.tpm && ui.tpm;
     final serverName = ref.read(serversProvider).servers[widget.serverId]?.name;
 
     final volumePools = {...mediaPools, ...imagePools}.toList();
@@ -292,7 +489,7 @@ class _VirtCreateViewState extends ConsumerState<VirtCreateView>
           byPool,
           mediaPools,
           loaded: loaded,
-          keep: (v) => virtIsMedia(v, _kind),
+          keep: (v) => virtIsMedia(v, ui.kind),
         );
         final images = filterVirtCreateVolumes(
           byPool,
@@ -300,22 +497,22 @@ class _VirtCreateViewState extends ConsumerState<VirtCreateView>
           loaded: loaded,
           keep: (v) => virtIsCloudImage(v, host),
         );
-        final chosenMedia = media.firstWhereOrNull((v) => v.key == _media);
-        final image = images.firstWhereOrNull((v) => v.key == _image);
+        final chosenMedia = media.firstWhereOrNull((v) => v.key == ui.media);
+        final image = images.firstWhereOrNull((v) => v.key == ui.image);
         final ci = fromImage && options.cloudInit
-            ? _cloudInit(pve: pve, withNic: network != null)
+            ? _cloudInit(ui, pve: pve, withNic: network != null)
             : null;
         final spec = storage == null
             ? null
             : VirtCreateSpec(
-                kind: _kind,
+                kind: ui.kind,
                 name: _name.text.trim(),
                 node: node,
-                vmid: pve ? _vmid : null,
-                cores: _cores,
-                memoryMiB: virtCreateMemorySteps[_memory],
+                vmid: pve ? ui.vmid : null,
+                cores: ui.cores,
+                memoryMiB: virtCreateMemorySteps[ui.memory],
                 storage: storage,
-                diskGiB: virtCreateDiskSteps[_disk],
+                diskGiB: virtCreateDiskSteps[ui.disk],
                 media: virtCreatePicked(
                   lxc
                       ? (chosenMedia ?? media.firstOrNull)
@@ -325,14 +522,14 @@ class _VirtCreateViewState extends ConsumerState<VirtCreateView>
                 network: network,
                 password: lxc ? _password.text : null,
                 sshKeys: lxc ? _keys.text : null,
-                unprivileged: _unprivileged,
+                unprivileged: ui.unprivileged,
                 bus: lxc ? null : bus,
                 nicModel: lxc ? null : nicModel,
                 uefi: !lxc && uefi,
                 secureBoot: !lxc && secureBoot,
                 tpm: !lxc && tpm,
                 cloudInit: ci,
-                start: _start,
+                start: ui.start,
               );
         final issue = resolveVirtCreateIssue(
           spec: spec,
@@ -353,34 +550,29 @@ class _VirtCreateViewState extends ConsumerState<VirtCreateView>
             buildVirtCreateGeneralGroup(
               pane: this,
               host: host,
-              kind: _kind,
+              kind: ui.kind,
               lxcCapable: data?.capabilities.lxc ?? false,
               serverName: serverName,
               nameController: _name,
-              vmid: _vmid,
+              vmid: ui.vmid,
               issue: issue,
               node: node,
               nodes: nodes,
               ok: generalOk,
-              onSelectKind: (k) => setState(() {
-                _kind = k;
-                _media = null;
-              }),
-              onNameChanged: () => setState(() {
+              onSelectKind: _uiNotifier.setKind,
+              onNameChanged: () {
                 // The hostname follows the name until it is typed.
-                if (!_hostnameTyped) _ciHostname.text = _hostname();
-              }),
-              onVmidChanged: (v) => setState(() => _vmid = v),
-              onSelectNode: (n) => setState(() {
-                _node = n;
-                _media = null;
-                _image = null;
-              }),
+                final cur = _uiRead;
+                if (!cur.hostnameTyped) _ciHostname.text = _hostname(cur);
+                _uiNotifier.bumpText();
+              },
+              onVmidChanged: _uiNotifier.setVmid,
+              onSelectNode: _uiNotifier.setNode,
             ),
             buildVirtCreateSystemGroup(
               pane: this,
               host: host,
-              kind: _kind,
+              kind: ui.kind,
               options: options,
               snap: snap,
               loaded: loaded,
@@ -389,22 +581,19 @@ class _VirtCreateViewState extends ConsumerState<VirtCreateView>
               chosenMedia: chosenMedia,
               image: image,
               fromImage: fromImage,
-              unprivileged: _unprivileged,
+              unprivileged: ui.unprivileged,
               uefi: uefi,
               secureBoot: secureBoot,
               tpm: tpm,
               issue: issue,
               ok: systemOk,
-              onSelectMedia: (k) => setState(() => _media = k),
-              onUnprivilegedChanged: (v) => setState(() => _unprivileged = v),
-              onSelectSource: (s) => setState(() => _source = s),
-              onSelectImage: (key, need) => setState(() {
-                _image = key;
-                _disk = virtCreateDiskIndexForImage(_disk, need);
-              }),
-              onUefiChanged: (v) => setState(() => _uefi = v),
-              onSecureBootChanged: (v) => setState(() => _secureBoot = v),
-              onTpmChanged: (v) => setState(() => _tpm = v),
+              onSelectMedia: _uiNotifier.setMedia,
+              onUnprivilegedChanged: _uiNotifier.setUnprivileged,
+              onSelectSource: _uiNotifier.setSource,
+              onSelectImage: _uiNotifier.setImage,
+              onUefiChanged: _uiNotifier.setUefi,
+              onSecureBootChanged: _uiNotifier.setSecureBoot,
+              onTpmChanged: _uiNotifier.setTpm,
             ),
             if (fromImage)
               buildVirtCreateCloudInitGroup(
@@ -422,11 +611,11 @@ class _VirtCreateViewState extends ConsumerState<VirtCreateView>
                 gatewayController: _ciGateway,
                 dnsController: _ciDns,
                 searchController: _ciSearch,
-                isStatic: _ciStatic,
-                effectiveHostname: _hostname(),
-                onChanged: () => setState(() {}),
-                onHostnameChanged: () => setState(() => _hostnameTyped = true),
-                onStaticChanged: (v) => setState(() => _ciStatic = v),
+                isStatic: ui.ciStatic,
+                effectiveHostname: _hostname(ui),
+                onChanged: _uiNotifier.bumpText,
+                onHostnameChanged: _uiNotifier.setHostnameTyped,
+                onStaticChanged: _uiNotifier.setCiStatic,
               ),
             if (lxc)
               buildVirtCreateLoginGroup(
@@ -434,79 +623,61 @@ class _VirtCreateViewState extends ConsumerState<VirtCreateView>
                 passwordController: _password,
                 keysController: _keys,
                 issue: issue,
-                onChanged: () => setState(() {}),
+                onChanged: _uiNotifier.bumpText,
               ),
             buildVirtCreateResourcesGroup(
               pane: this,
-              kind: _kind,
-              cores: _cores,
-              memoryIndex: _memory,
+              kind: ui.kind,
+              cores: ui.cores,
+              memoryIndex: ui.memory,
               issue: issue,
-              onStepCores: (delta) => setState(() {
-                final next = _cores + delta;
-                if (next >= 1) _cores = next;
-              }),
-              onStepMemory: (delta) => setState(() {
-                final next = _memory + delta;
-                if (next >= 0 && next < virtCreateMemorySteps.length) {
-                  _memory = next;
-                }
-              }),
+              onStepCores: _uiNotifier.stepCores,
+              onStepMemory: _uiNotifier.stepMemory,
             ),
             buildVirtCreateStorageGroup(
               pane: this,
-              kind: _kind,
+              kind: ui.kind,
               isPve: st.kind == VirtHostKind.pve,
               disks: disks,
               storage: storage,
-              diskIndex: _disk,
+              diskIndex: ui.disk,
               bus: bus,
               options: options,
               issue: issue,
               minBytes: fromImage ? image?.volume.capacity : null,
-              onSelectStorage: (p) => setState(() => _storage = p),
-              onStepDisk: (delta) => setState(() {
-                final minBytes = fromImage ? image?.volume.capacity : null;
-                final next = _disk + delta;
-                if (next < 0 || next >= virtCreateDiskSteps.length) return;
-                if (delta < 0 &&
-                    minBytes != null &&
-                    virtCreateDiskSteps[next] * (1 << 30) < minBytes) {
-                  return;
-                }
-                _disk = next;
-              }),
-              onSelectBus: (b) => setState(() => _bus = b),
+              onSelectStorage: _uiNotifier.setStorage,
+              onStepDisk: (delta) => _uiNotifier.stepDisk(
+                delta,
+                minBytes: fromImage ? image?.volume.capacity : null,
+              ),
+              onSelectBus: _uiNotifier.setBus,
             ),
             buildVirtCreateNetworkGroup(
               pane: this,
-              kind: _kind,
+              kind: ui.kind,
               nets: nets,
               network: network,
               model: nicModel,
               options: options,
-              onSelectNone: () => setState(() => _noNetwork = true),
-              onSelectNetwork: (n) => setState(() {
-                _noNetwork = false;
-                _network = n;
-              }),
-              onSelectNicModel: (m) => setState(() => _nicModel = m),
+              onSelectNone: _uiNotifier.setNoNetwork,
+              onSelectNetwork: _uiNotifier.setNetwork,
+              onSelectNicModel: _uiNotifier.setNicModel,
             ),
             buildVirtCreateConfirmGroup(
               pane: this,
               host: host,
-              kind: _kind,
+              kind: ui.kind,
               serverName: serverName,
-              start: _start,
-              busy: _busy,
+              start: ui.start,
+              busy: ui.busy,
               spec: spec,
               issue: issue,
-              onStartChanged: (v) => setState(() => _start = v),
+              onStartChanged: _uiNotifier.setStart,
               onCancel: widget.onCancel,
               onSubmit: (s) => unawaited(_create(s)),
             ),
           ],
-          onRefresh: () async => setState(_load),
+          onRefresh: () async => _reload(),
         );
       },
     );
@@ -529,29 +700,32 @@ class _VirtCreateViewState extends ConsumerState<VirtCreateView>
     }();
   }
 
-  VirtCloudInit _cloudInit({required bool pve, required bool withNic}) =>
-      buildVirtCreateCloudInit(
-        pve: pve,
-        withNic: withNic,
-        isStatic: _ciStatic,
-        user: _ciUser.text,
-        password: _ciPassword.text,
-        sshKeys: _ciKeys.text,
-        hostname: _hostname(),
-        address: _ciAddress.text,
-        gateway: _ciGateway.text,
-        dns: _ciDns.text,
-        searchDomains: _ciSearch.text,
-      );
+  VirtCloudInit _cloudInit(
+    _VirtCreateState ui, {
+    required bool pve,
+    required bool withNic,
+  }) => buildVirtCreateCloudInit(
+    pve: pve,
+    withNic: withNic,
+    isStatic: ui.ciStatic,
+    user: _ciUser.text,
+    password: _ciPassword.text,
+    sshKeys: _ciKeys.text,
+    hostname: _hostname(ui),
+    address: _ciAddress.text,
+    gateway: _ciGateway.text,
+    dns: _ciDns.text,
+    searchDomains: _ciSearch.text,
+  );
 
-  String _hostname() => virtCreateHostname(
-    hostnameTyped: _hostnameTyped,
+  String _hostname(_VirtCreateState ui) => virtCreateHostname(
+    hostnameTyped: ui.hostnameTyped,
     typedHostname: _ciHostname.text,
     guestName: _name.text,
   );
 
   Future<void> _create(VirtCreateSpec spec) async {
-    setState(() => _busy = true);
+    _uiNotifier.setBusy(true);
     try {
       final created = await _notifier.create(spec);
       reportVirtGuestCreated(spec, created);
@@ -559,7 +733,7 @@ class _VirtCreateViewState extends ConsumerState<VirtCreateView>
     } catch (e, s) {
       toastVirtError(e, s, 'Creating a guest');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) _uiNotifier.setBusy(false);
     }
   }
 }

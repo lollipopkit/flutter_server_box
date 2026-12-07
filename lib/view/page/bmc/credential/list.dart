@@ -15,6 +15,39 @@ import 'package:server_box/view/widget/search_pill.dart';
 import 'package:server_box/view/widget/status/server_side_tile.dart';
 
 const _newCred = #newBmcCred;
+const _unset = Object();
+
+final class _BmcCredListState {
+  final String query;
+
+  /// Selected account id in wide master-detail mode, [_newCred] when creating
+  /// inline, or null to default to the first visible account.
+  final Object? selected;
+
+  const _BmcCredListState({this.query = '', this.selected});
+
+  _BmcCredListState copyWith({String? query, Object? selected = _unset}) =>
+      _BmcCredListState(
+        query: query ?? this.query,
+        selected: identical(selected, _unset) ? this.selected : selected,
+      );
+}
+
+final _bmcCredListProvider = NotifierProvider.autoDispose
+    .family<_BmcCredListNotifier, _BmcCredListState, Object>(
+      _BmcCredListNotifier.new,
+    );
+
+final class _BmcCredListNotifier extends Notifier<_BmcCredListState> {
+  _BmcCredListNotifier(Object _);
+
+  @override
+  _BmcCredListState build() => const _BmcCredListState();
+
+  void setQuery(String query) => state = state.copyWith(query: query);
+
+  void select(Object? target) => state = state.copyWith(selected: target);
+}
 
 /// The BMC accounts, and how many targets each one opens.
 ///
@@ -31,15 +64,15 @@ class BmcCredentialsListPage extends ConsumerStatefulWidget {
 
 class _BmcCredentialsListPageState
     extends ConsumerState<BmcCredentialsListPage> {
+  final _stateKey = Object();
   final _searchCtrl = TextEditingController();
-  String _query = '';
 
-  /// Selected account id in wide master-detail mode, [_newCred] when creating
-  /// inline, or null to default to the first visible account.
-  Object? _selected;
   bool _editorDirty = false;
   Object? _editorTarget;
   GlobalKey _editorKey = GlobalKey();
+
+  _BmcCredListNotifier get _notifier =>
+      ref.read(_bmcCredListProvider(_stateKey).notifier);
 
   GlobalKey _keyForEditor(Object target) {
     if (_editorTarget != target) {
@@ -50,10 +83,8 @@ class _BmcCredentialsListPageState
   }
 
   void _selectTarget(Object? target) {
-    setState(() {
-      _selected = target;
-      _editorDirty = false;
-    });
+    _editorDirty = false;
+    _notifier.select(target);
   }
 
   @override
@@ -66,8 +97,17 @@ class _BmcCredentialsListPageState
   Widget build(BuildContext context) {
     final creds = ref.watch(bmcCredentialProvider).creds;
     final targets = ref.watch(bmcTargetsProvider).targets.values;
+    ref.listen(bmcCredentialProvider, (_, next) {
+      final selected = ref.read(_bmcCredListProvider(_stateKey)).selected;
+      if (selected is String && !next.creds.any((c) => c.id == selected)) {
+        _notifier.select(null);
+      }
+    });
+    final listState = ref.watch(_bmcCredListProvider(_stateKey));
+    final query = listState.query;
+    final selected = listState.selected;
 
-    final needle = _query.trim().toLowerCase();
+    final needle = query.trim().toLowerCase();
     final filtered = [
       for (final cred in creds)
         if (_matches(cred, needle)) cred,
@@ -80,15 +120,9 @@ class _BmcCredentialsListPageState
       }
     }
 
-    BmcCredential? activeCred;
-    if (_selected case final String id) {
-      activeCred = creds.firstWhereOrNull((c) => c.id == id);
-      if (activeCred == null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _selected == id) setState(() => _selected = null);
-        });
-      }
-    }
+    final BmcCredential? activeCred = selected is String
+        ? creds.firstWhereOrNull((c) => c.id == selected)
+        : null;
 
     return Scaffold(
       body: SafeArea(
@@ -96,7 +130,7 @@ class _BmcCredentialsListPageState
         child: LayoutBuilder(
           builder: (context, cons) {
             final wide = cons.maxWidth >= 720;
-            final isCreating = _selected == _newCred;
+            final isCreating = selected == _newCred;
             final detailCred = isCreating
                 ? null
                 : (activeCred ??
@@ -108,7 +142,7 @@ class _BmcCredentialsListPageState
               selectedCred: detailCred,
             );
             if (!wide) {
-              final narrow = _buildNarrow(context, filtered, usageCount);
+              final narrow = _buildNarrow(context, query, filtered, usageCount);
               if (editor == null || (!_editorDirty && !isCreating)) {
                 return narrow;
               }
@@ -126,6 +160,7 @@ class _BmcCredentialsListPageState
             }
             return _buildWide(
               context,
+              query: query,
               filtered: filtered,
               usageCount: usageCount,
               selectedCred: detailCred,
@@ -170,8 +205,9 @@ class _BmcCredentialsListPageState
           embedded: true,
           onDirtyChanged: (dirty) {
             _editorDirty = dirty;
-            if (dirty && _selected == null) {
-              setState(() => _selected = selectedCred.id);
+            if (dirty &&
+                ref.read(_bmcCredListProvider(_stateKey)).selected == null) {
+              _notifier.select(selectedCred.id);
             }
           },
           onSaved: (saved) => _selectTarget(saved.id),
@@ -191,6 +227,7 @@ class _BmcCredentialsListPageState
 
   Widget _buildWide(
     BuildContext context, {
+    required String query,
     required List<BmcCredential> filtered,
     required Map<String, int> usageCount,
     required BmcCredential? selectedCred,
@@ -210,12 +247,12 @@ class _BmcCredentialsListPageState
                 child: filtered.isEmpty
                     ? Center(
                         child: EmptyMark(
-                          icon: _query.trim().isEmpty
+                          icon: query.trim().isEmpty
                               ? Icons.developer_board
                               : Icons.search_off,
-                          label: _query.trim().isEmpty
+                          label: query.trim().isEmpty
                               ? libL10n.empty
-                              : _query.trim(),
+                              : query.trim(),
                         ),
                       )
                     : ListView.builder(
@@ -262,10 +299,11 @@ class _BmcCredentialsListPageState
 
   Widget _buildNarrow(
     BuildContext context,
+    String rawQuery,
     List<BmcCredential> filtered,
     Map<String, int> usageCount,
   ) {
-    final query = _query.trim();
+    final query = rawQuery.trim();
     return Column(
       children: [
         _buildSearchHeader(context, wide: false),
@@ -338,7 +376,7 @@ class _BmcCredentialsListPageState
                     controller: _searchCtrl,
                     hint: libL10n.search,
                     compact: true,
-                    onChanged: (v) => setState(() => _query = v),
+                    onChanged: _notifier.setQuery,
                   ),
                 ),
                 const SizedBox(width: 4),

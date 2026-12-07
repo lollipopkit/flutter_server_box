@@ -1,5 +1,4 @@
 import 'package:fl_lib/fl_lib.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/inset.dart';
@@ -9,7 +8,29 @@ import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/view/page/setting/seq/reorder_proxy_decorator.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
 
-class ServerListOrderPage extends ConsumerStatefulWidget {
+final _serverOrderProvider =
+    NotifierProvider.autoDispose<_ServerOrderNotifier, List<String>>(
+      _ServerOrderNotifier.new,
+    );
+
+final class _ServerOrderNotifier extends Notifier<List<String>> {
+  @override
+  List<String> build() {
+    final order = ref.watch(serversProvider.select((s) => s.serverOrder));
+    return List<String>.from(order);
+  }
+
+  Future<void> reorder(int oldIndex, int newIndex) async {
+    if (newIndex == oldIndex) return;
+    final next = List<String>.from(state);
+    final moved = next.removeAt(oldIndex);
+    next.insert(newIndex, moved);
+    state = next;
+    await ref.read(serversProvider.notifier).updateServerOrder(next);
+  }
+}
+
+class ServerListOrderPage extends ConsumerWidget {
   /// Whether it is being shown inside the settings pane rather than pushed.
   ///
   /// The pane already names what it is showing, in the one bar the page has;
@@ -18,70 +39,34 @@ class ServerListOrderPage extends ConsumerStatefulWidget {
 
   const ServerListOrderPage({super.key, this.embedded = false});
 
-  @override
-  ConsumerState<ServerListOrderPage> createState() =>
-      _ServerListOrderPageState();
-
   static const route = AppRouteNoArg(
     page: ServerListOrderPage.new,
     path: '/settings/order/server',
   );
-}
-
-class _ServerListOrderPageState extends ConsumerState<ServerListOrderPage> {
-  late List<String> _order;
 
   @override
-  void initState() {
-    super.initState();
-    _order = List<String>.from(ref.read(serversProvider).serverOrder);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    ref.listen<ServersState>(serversProvider, (_, next) {
-      if (listEquals(_order, next.serverOrder)) {
-        return;
-      }
-      setState(() {
-        _order = List<String>.from(next.serverOrder);
-      });
-    });
-
+  Widget build(BuildContext context, WidgetRef ref) {
     // Not the bottom: the list takes that as padding of its own, so it can
     // be scrolled through rather than cutting the page short of it.
-    final body = SafeArea(bottom: false, child: _buildBody(context));
-    if (widget.embedded) return body;
+    final body = SafeArea(bottom: false, child: _buildBody(context, ref));
+    if (embedded) return body;
     return Scaffold(
       appBar: CustomAppBar(title: Text(l10n.serverOrder)),
       body: body,
     );
   }
 
-  Widget _buildBody(BuildContext context) {
+  Widget _buildBody(BuildContext context, WidgetRef ref) {
     final serverState = ref.watch(serversProvider);
-    final order = _order;
+    final order = ref.watch(_serverOrderProvider);
 
     if (order.isEmpty) {
       return Center(child: Text(libL10n.empty));
     }
     return ReorderableListView.builder(
       footer: const SizedBox(height: 77),
-      onReorderItem: (oldIndex, newIndex) async {
-        final targetIndex = newIndex;
-        if (targetIndex == oldIndex) {
-          return;
-        }
-
-        final newOrder = List<String>.from(order);
-        final moved = newOrder.removeAt(oldIndex);
-        newOrder.insert(targetIndex, moved);
-
-        setState(() {
-          _order = newOrder;
-        });
-        await ref.read(serversProvider.notifier).updateServerOrder(newOrder);
-      },
+      onReorderItem: (oldIndex, newIndex) =>
+          ref.read(_serverOrderProvider.notifier).reorder(oldIndex, newIndex),
       padding: context.padBottom(const EdgeInsets.all(8)),
       buildDefaultDragHandles: false,
       itemBuilder: (_, idx) {

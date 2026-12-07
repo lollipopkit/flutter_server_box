@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/incoming.dart';
@@ -18,42 +19,85 @@ import 'package:server_box/data/res/terminal_palettes.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:xterm_plus/ui.dart' hide TerminalThemes;
 
+const _unset = Object();
+
+final class _PaletteStudioState {
+  const _PaletteStudioState({
+    this.editDark,
+    this.expanded = false,
+    this.dragging = false,
+  });
+
+  /// Null until explicitly chosen, meaning follow the ambient brightness.
+  final bool? editDark;
+  final bool expanded;
+  final bool dragging;
+
+  _PaletteStudioState copyWith({
+    Object? editDark = _unset,
+    bool? expanded,
+    bool? dragging,
+  }) => _PaletteStudioState(
+    editDark: identical(editDark, _unset) ? this.editDark : editDark as bool?,
+    expanded: expanded ?? this.expanded,
+    dragging: dragging ?? this.dragging,
+  );
+}
+
+final _paletteStudioProvider = NotifierProvider.autoDispose
+    .family<_PaletteStudioNotifier, _PaletteStudioState, Object>(
+      _PaletteStudioNotifier.new,
+    );
+
+final class _PaletteStudioNotifier extends Notifier<_PaletteStudioState> {
+  _PaletteStudioNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _PaletteStudioState build() => const _PaletteStudioState();
+
+  void setEditDark(bool isDark) {
+    if (state.editDark != isDark) state = state.copyWith(editDark: isDark);
+  }
+
+  void toggleExpanded() {
+    state = state.copyWith(expanded: !state.expanded);
+  }
+
+  void setDragging(bool dragging) {
+    if (state.dragging != dragging) state = state.copyWith(dragging: dragging);
+  }
+}
+
 /// Inline terminal palette studio embedded inside Settings -> Terminal -> Theme.
 ///
 /// Renders a live mini-terminal preview (with an in-place Dark/Bright slot
 /// switcher when `termTheme` is `followApp`), a 1-tap responsive palette grid
 /// with right-click / `ContextMenuButton` actions, and direct file-picker /
 /// drag-and-drop Import & Export controls built on `fl_lib` widgets.
-final class TerminalPaletteStudio extends StatefulWidget {
+final class TerminalPaletteStudio extends ConsumerStatefulWidget {
   const TerminalPaletteStudio({super.key, required this.setting});
 
   final SettingStore setting;
 
   @override
-  State<TerminalPaletteStudio> createState() => _TerminalPaletteStudioState();
+  ConsumerState<TerminalPaletteStudio> createState() =>
+      _TerminalPaletteStudioState();
 }
 
-final class _TerminalPaletteStudioState extends State<TerminalPaletteStudio> {
+final class _TerminalPaletteStudioState
+    extends ConsumerState<TerminalPaletteStudio> {
+  final _stateKey = Object();
   late final _listenable = TerminalPalettes.listenableOf(widget.setting);
-  bool _editDark = true;
-  bool _initializedSlot = false;
-  bool _expanded = false;
   bool _ioBusy = false;
-  bool _dragging = false;
+  bool _enteredDropZone = false;
   final _pendingDrops = Queue<({List<DropItem> items, bool targetIsDark})>();
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!_initializedSlot) {
-      _initializedSlot = true;
-      _editDark = context.isDark;
-    }
-  }
-
-  @override
   void dispose() {
-    if (_dragging) {
+    if (_enteredDropZone) {
+      _enteredDropZone = false;
       DropZones.leave(this);
     }
     _discardPendingDrops();
@@ -85,19 +129,29 @@ final class _TerminalPaletteStudioState extends State<TerminalPaletteStudio> {
     unawaited(_importDroppedItems(next.items, targetIsDark: next.targetIsDark));
   }
 
-  bool _slotIsDark(TerminalThemeMode mode) => switch (mode) {
+  bool _slotIsDark(
+    TerminalThemeMode mode, {
+    required bool? editDark,
+    required bool contextIsDark,
+  }) => switch (mode) {
     TerminalThemeMode.dark => true,
     TerminalThemeMode.light => false,
-    TerminalThemeMode.followApp => _editDark,
+    TerminalThemeMode.followApp => editDark ?? contextIsDark,
   };
 
   @override
   Widget build(BuildContext context) {
+    final studio = ref.watch(_paletteStudioProvider(_stateKey));
+    final notifier = ref.read(_paletteStudioProvider(_stateKey).notifier);
     final content = ListenableBuilder(
       listenable: _listenable,
       builder: (context, _) {
         final mode = widget.setting.termTheme.fetch();
-        final isDark = _slotIsDark(mode);
+        final isDark = _slotIsDark(
+          mode,
+          editDark: studio.editDark,
+          contextIsDark: context.isDark,
+        );
         final palettes = TerminalPalettes.installedOf(widget.setting);
         final active = TerminalPalettes.resolve(widget.setting, isDark: isDark);
         final half = active.half(isDark: isDark);
@@ -129,6 +183,7 @@ final class _TerminalPaletteStudioState extends State<TerminalPaletteStudio> {
                 palettes: palettes,
                 active: active,
                 isDark: isDark,
+                expanded: studio.expanded,
               ),
             ],
           ),
@@ -140,32 +195,43 @@ final class _TerminalPaletteStudioState extends State<TerminalPaletteStudio> {
 
     return DropTarget(
       onDragEntered: (_) {
-        if (!_dragging) {
-          setState(() => _dragging = true);
+        if (!_enteredDropZone) {
+          _enteredDropZone = true;
+          notifier.setDragging(true);
           DropZones.enter(this);
         }
       },
       onDragExited: (_) {
-        if (_dragging) {
-          setState(() => _dragging = false);
+        if (_enteredDropZone) {
+          _enteredDropZone = false;
+          notifier.setDragging(false);
           DropZones.leave(this);
         }
       },
       onDragDone: (details) {
-        if (_dragging) {
-          setState(() => _dragging = false);
+        if (_enteredDropZone) {
+          _enteredDropZone = false;
+          notifier.setDragging(false);
           DropZones.leave(this);
         }
         if (details.files.isEmpty) return;
         final mode = widget.setting.termTheme.fetch();
+        final currentEditDark = ref.read(_paletteStudioProvider(_stateKey)).editDark;
         unawaited(
-          _importDroppedItems(details.files, targetIsDark: _slotIsDark(mode)),
+          _importDroppedItems(
+            details.files,
+            targetIsDark: _slotIsDark(
+              mode,
+              editDark: currentEditDark,
+              contextIsDark: context.isDark,
+            ),
+          ),
         );
       },
       child: Stack(
         children: [
           content,
-          if (_dragging)
+          if (studio.dragging)
             Positioned.fill(
               child: IgnorePointer(
                 child: DecoratedBox(
@@ -301,8 +367,9 @@ final class _TerminalPaletteStudioState extends State<TerminalPaletteStudio> {
                     child: SegmentedTabs<bool>(
                       trackColor: half.foreground.withValues(alpha: 0.12),
                       selected: isDark,
-                      onSelected: (nextDark) =>
-                          setState(() => _editDark = nextDark),
+                      onSelected: (nextDark) => ref
+                          .read(_paletteStudioProvider(_stateKey).notifier)
+                          .setEditDark(nextDark),
                       segments: [
                         SegmentedTab(
                           value: true,
@@ -429,6 +496,7 @@ final class _TerminalPaletteStudioState extends State<TerminalPaletteStudio> {
     required List<TerminalPalette> palettes,
     required TerminalPalette active,
     required bool isDark,
+    required bool expanded,
   }) {
     return LayoutBuilder(
       builder: (context, cons) {
@@ -444,7 +512,7 @@ final class _TerminalPaletteStudioState extends State<TerminalPaletteStudio> {
           double.infinity,
         );
         final collapseLimit = cols * 2;
-        final shouldCollapse = !_expanded && palettes.length > collapseLimit;
+        final shouldCollapse = !expanded && palettes.length > collapseLimit;
         final visible = _visiblePalettes(
           palettes,
           active: active,
@@ -482,7 +550,9 @@ final class _TerminalPaletteStudioState extends State<TerminalPaletteStudio> {
                     text: shouldCollapse
                         ? l10n.termPaletteShowAll(palettes.length)
                         : l10n.termPaletteCollapse,
-                    onTap: () => setState(() => _expanded = !_expanded),
+                    onTap: () => ref
+                        .read(_paletteStudioProvider(_stateKey).notifier)
+                        .toggleExpanded(),
                   ),
                 ),
               ),
@@ -639,9 +709,10 @@ final class _TerminalPaletteStudioState extends State<TerminalPaletteStudio> {
         ? (last.filledHalfIsDark ?? targetIsDark)
         : targetIsDark;
     if (mounted &&
-        widget.setting.termTheme.fetch() == TerminalThemeMode.followApp &&
-        _editDark != appliedIsDark) {
-      setState(() => _editDark = appliedIsDark);
+        widget.setting.termTheme.fetch() == TerminalThemeMode.followApp) {
+      ref
+          .read(_paletteStudioProvider(_stateKey).notifier)
+          .setEditDark(appliedIsDark);
     }
 
     if (installed.length == 1) {

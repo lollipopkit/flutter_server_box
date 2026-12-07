@@ -58,8 +58,70 @@ class BackupPage extends ConsumerStatefulWidget {
   static const route = AppRouteNoArg(page: BackupPage.new, path: '/backup');
 }
 
+/// Whether iCloud holds versions of the backup it could not reconcile.
+Future<bool> _loadIcloudConflict() async {
+  if (!isICloudSupported) return false;
+  try {
+    final files = await icloud.list();
+    return files.any(
+      (file) => file.relativePath == Paths.bakName && file.hasUnresolvedConflicts,
+    );
+  } catch (e, s) {
+    Loggers.app.warning('Check iCloud conflict failed', e, s);
+    return false;
+  }
+}
+
+final class _BackupFuturesState {
+  const _BackupFuturesState({
+    required this.bakPwd,
+    required this.icloudConflict,
+  });
+
+  final Future<String?> bakPwd;
+  final Future<bool> icloudConflict;
+
+  _BackupFuturesState copyWith({
+    Future<String?>? bakPwd,
+    Future<bool>? icloudConflict,
+  }) => _BackupFuturesState(
+    bakPwd: bakPwd ?? this.bakPwd,
+    icloudConflict: icloudConflict ?? this.icloudConflict,
+  );
+}
+
+final _backupFuturesProvider = NotifierProvider.autoDispose
+    .family<_BackupFuturesNotifier, _BackupFuturesState, Object>(
+      _BackupFuturesNotifier.new,
+    );
+
+final class _BackupFuturesNotifier extends Notifier<_BackupFuturesState> {
+  _BackupFuturesNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _BackupFuturesState build() => _BackupFuturesState(
+    bakPwd: SecureStoreProps.bakPwd.read(),
+    icloudConflict: isICloudSupported
+        ? _loadIcloudConflict()
+        : Future.value(false),
+  );
+
+  void reloadBakPwd() {
+    state = state.copyWith(bakPwd: SecureStoreProps.bakPwd.read());
+  }
+
+  void refreshIcloudStatus() {
+    if (!isICloudSupported) return;
+    state = state.copyWith(icloudConflict: _loadIcloudConflict());
+  }
+}
+
 final class _BackupPageState extends ConsumerState<BackupPage>
     with AutomaticKeepAliveClientMixin {
+  final _stateKey = Object();
+
   /// A restore from or a backup to the remote (WebDAV, iCloud) running.
   final remoteLoading = false.vn;
   final lkcOps = PendingOps();
@@ -70,10 +132,9 @@ final class _BackupPageState extends ConsumerState<BackupPage>
 
   /// The WebDAV settings saved here, which name the server shown.
   final _webdavEdited = 0.vn;
-  late Future<bool> _icloudConflict;
 
-  /// The backup password, read again when it is set or removed here.
-  late Future<String?> _bakPwd = SecureStoreProps.bakPwd.read();
+  Future<bool> get _icloudConflict =>
+      ref.read(_backupFuturesProvider(_stateKey)).icloudConflict;
 
   /// Built once: a new one each build would subscribe again each time.
   late final _destChanges = Listenable.merge([
@@ -94,15 +155,6 @@ final class _BackupPageState extends ConsumerState<BackupPage>
   bool _selectingDest = false;
 
   @override
-  void initState() {
-    super.initState();
-    _icloudConflict = Future.value(false);
-    if (isICloudSupported) {
-      _refreshIcloudStatus(notify: false);
-    }
-  }
-
-  @override
   void dispose() {
     _syncStatus.dispose();
     remoteLoading.dispose();
@@ -115,6 +167,7 @@ final class _BackupPageState extends ConsumerState<BackupPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    ref.watch(_backupFuturesProvider(_stateKey));
 
     final section = widget.section;
     if (section == null) {
@@ -155,8 +208,9 @@ final class _BackupPageState extends ConsumerState<BackupPage>
   }
 
   Widget get _buildBakPwd {
+    final bakPwd = ref.read(_backupFuturesProvider(_stateKey)).bakPwd;
     return FutureBuilder<String?>(
-      future: _bakPwd,
+      future: bakPwd,
       builder: (context, snapshot) {
         final hasPwd = snapshot.data?.isNotEmpty == true;
         return ListTile(
@@ -176,9 +230,7 @@ final class _BackupPageState extends ConsumerState<BackupPage>
 
   void _reloadBakPwd() {
     if (!mounted) return;
-    setState(() {
-      _bakPwd = SecureStoreProps.bakPwd.read();
-    });
+    ref.read(_backupFuturesProvider(_stateKey).notifier).reloadBakPwd();
   }
 
   Future<bool> _showEnableFailure(
@@ -248,19 +300,10 @@ final class _BackupPageState extends ConsumerState<BackupPage>
   void _showLkcErr(Object e, StackTrace s, String operation) =>
       BackupPasswordActions.showLkcErr(context, e, s, operation);
 
-  void _refreshIcloudStatus({bool notify = true}) {
+  void _refreshIcloudStatus() {
     // Also after a sync that outlived the page.
     if (!isICloudSupported || !mounted) return;
-
-    final future = _loadIcloudConflict();
-    if (!notify) {
-      _icloudConflict = future;
-      return;
-    }
-
-    setState(() {
-      _icloudConflict = future;
-    });
+    ref.read(_backupFuturesProvider(_stateKey).notifier).refreshIcloudStatus();
   }
 
   /// The other half of the share button on a server's page.
@@ -300,20 +343,6 @@ final class _BackupPageState extends ConsumerState<BackupPage>
 }
 
 extension on _BackupPageState {
-  /// Whether iCloud holds versions of the backup it could not reconcile.
-  Future<bool> _loadIcloudConflict() async {
-    if (!isICloudSupported) return false;
-    try {
-      final files = await icloud.list();
-      return files.any(
-        (file) => file.relativePath == Paths.bakName && file.hasUnresolvedConflicts,
-      );
-    } catch (e, s) {
-      Loggers.app.warning('Check iCloud conflict failed', e, s);
-      return false;
-    }
-  }
-
   Future<void> _onTapWebdavDl(BuildContext context) async {
     if (!SyncRemotes.hasWebdav) {
       Toast.show(l10n.webdavSettingEmpty);

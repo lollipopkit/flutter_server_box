@@ -5,6 +5,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
@@ -518,7 +519,40 @@ final class _AppAboutPageState extends State<AppAboutPage>
   bool get wantKeepAlive => true;
 }
 
-final class _RotatingChipSection extends StatefulWidget {
+final class _EdgeFadeState {
+  const _EdgeFadeState({this.fadeTop = false, this.fadeBottom = false});
+
+  final bool fadeTop;
+  final bool fadeBottom;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _EdgeFadeState &&
+      other.fadeTop == fadeTop &&
+      other.fadeBottom == fadeBottom;
+
+  @override
+  int get hashCode => Object.hash(fadeTop, fadeBottom);
+}
+
+final _edgeFadeProvider = NotifierProvider.autoDispose
+    .family<_EdgeFadeNotifier, _EdgeFadeState, Object>(_EdgeFadeNotifier.new);
+
+final class _EdgeFadeNotifier extends Notifier<_EdgeFadeState> {
+  _EdgeFadeNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _EdgeFadeState build() => const _EdgeFadeState();
+
+  void update({required bool fadeTop, required bool fadeBottom}) {
+    if (state.fadeTop == fadeTop && state.fadeBottom == fadeBottom) return;
+    state = _EdgeFadeState(fadeTop: fadeTop, fadeBottom: fadeBottom);
+  }
+}
+
+final class _RotatingChipSection extends ConsumerStatefulWidget {
   const _RotatingChipSection({
     super.key,
     required this.title,
@@ -535,10 +569,13 @@ final class _RotatingChipSection extends StatefulWidget {
   final Duration interval;
 
   @override
-  State<_RotatingChipSection> createState() => _RotatingChipSectionState();
+  ConsumerState<_RotatingChipSection> createState() =>
+      _RotatingChipSectionState();
 }
 
-final class _RotatingChipSectionState extends State<_RotatingChipSection> {
+final class _RotatingChipSectionState
+    extends ConsumerState<_RotatingChipSection> {
+  final _stateKey = Object();
   final _scrollCtrl = ScrollController();
   Timer? _timer;
   bool _hovered = false;
@@ -549,8 +586,6 @@ final class _RotatingChipSectionState extends State<_RotatingChipSection> {
   bool _hasRunOnce = false;
   bool _reduceMotion = false;
   bool _tickerEnabled = true;
-  bool _fadeTop = false;
-  bool _fadeBottom = false;
 
   bool get _canAutoScroll =>
       mounted &&
@@ -620,12 +655,9 @@ final class _RotatingChipSectionState extends State<_RotatingChipSection> {
     final top = pos.pixels > 2.0;
     final bottom =
         pos.maxScrollExtent > 2.0 && pos.pixels < pos.maxScrollExtent - 2.0;
-    if (top != _fadeTop || bottom != _fadeBottom) {
-      setState(() {
-        _fadeTop = top;
-        _fadeBottom = bottom;
-      });
-    }
+    ref
+        .read(_edgeFadeProvider(_stateKey).notifier)
+        .update(fadeTop: top, fadeBottom: bottom);
   }
 
   Future<void> _tick() async {
@@ -781,9 +813,15 @@ final class _RotatingChipSectionState extends State<_RotatingChipSection> {
                 },
                 child: SizedBox(
                   height: boxHeight,
-                  child: _EdgeFade(
-                    fadeTop: _fadeTop,
-                    fadeBottom: _fadeBottom,
+                  child: Consumer(
+                    builder: (_, ref, child) {
+                      final fade = ref.watch(_edgeFadeProvider(_stateKey));
+                      return _EdgeFade(
+                        fadeTop: fade.fadeTop,
+                        fadeBottom: fade.fadeBottom,
+                        child: child!,
+                      );
+                    },
                     child: ScrollConfiguration(
                       behavior: ScrollConfiguration.of(context)
                           .copyWith(scrollbars: false),

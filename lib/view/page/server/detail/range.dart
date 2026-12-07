@@ -1,5 +1,26 @@
 part of 'view.dart';
 
+typedef _RangeBounds = ({DateTime from, DateTime to});
+
+final _rangePickerBoundsProvider = NotifierProvider.autoDispose.family<
+  _RangePickerBoundsNotifier,
+  _RangeBounds,
+  ({Object key, DateTime from, DateTime to})
+>(_RangePickerBoundsNotifier.new);
+
+final class _RangePickerBoundsNotifier extends Notifier<_RangeBounds> {
+  _RangePickerBoundsNotifier(this._arg);
+
+  final ({Object key, DateTime from, DateTime to}) _arg;
+
+  @override
+  _RangeBounds build() => (from: _arg.from, to: _arg.to);
+
+  void setFrom(DateTime value) => state = (from: value, to: state.to);
+
+  void setTo(DateTime value) => state = (from: state.from, to: value);
+}
+
 // --- The range, and where it comes from ---
 
 extension on _ServerDetailPageState {
@@ -293,110 +314,131 @@ extension on _ServerDetailPageState {
 
     // What the fields start at: the window on screen, or the last day.
     final now = DateTime.now();
-    var from = _custom?.from ?? now.subtract(const Duration(hours: 24));
-    var to = _custom?.to ?? now;
-
-    final picked = await showRowsSheet<({HistoryRange? preset, bool custom})>(
-      context,
-      rows: (ctx) => [
-        StatefulBuilder(
-          builder: (_, setSheetState) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final range in HistoryRange.values)
-                () {
-                  // A window out of reach stays, greyed, with the reason — a
-                  // window that is simply missing reads as one this app
-                  // decided you could not have.
-                  final block = range.blockOn(srv, now: now);
-                  return ListTile(
-                    enabled: block == null,
-                    selected: _custom == null && range == _range,
-                    title: Text(range.label),
-                    subtitle: block == HistoryRangeBlock.beyondRetention
-                        ? Text(
-                            HistoryRangeBlock.beyondRetention.message,
-                            style: UIs.text12Grey,
-                          )
-                        : null,
-                    trailing: _custom == null && range == _range
-                        ? Icon(Icons.check, color: scheme.primary)
-                        : null,
-                    onTap: switch (block) {
-                      null => () => Navigator.of(
-                        ctx,
-                      ).pop((preset: range, custom: false)),
-                      final block => () => Toast.show(block.message),
-                    },
-                  );
-                }(),
-              // Only for an agent that reported its retention, which is also
-              // the only one that understands `from`/`to`: an older one clamps
-              // to a week and answers for a window nobody asked for, which the
-              // chart would then draw as a week of readings inside the window
-              // that was typed in.
-              if (stored && caps?.retention != null) ...[
-                const Divider(height: 17, indent: 17, endIndent: 17),
-                for (final bound in [true, false])
-                  ListTile(
-                    leading: const Icon(Icons.event, size: 20),
-                    title: Text(bound ? l10n.from : l10n.to),
-                    trailing: Text(
-                      ReadingFmt.clock(
-                        (bound ? from : to).millisecondsSinceEpoch,
-                      ),
-                      style: UIs.text13,
-                    ),
-                    onTap: () async {
-                      final at = await _pickInstant(bound ? from : to);
-                      if (at == null) return;
-                      setSheetState(() {
-                        if (bound) {
-                          from = at;
-                        } else {
-                          to = at;
-                        }
-                      });
-                    },
-                  ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(17, 7, 17, 0),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      Btn.elevated(
-                        text: libL10n.ok,
-                        onTap: () => Navigator.of(
-                          ctx,
-                        ).pop((preset: null, custom: true)),
-                      ),
-                    ],
-                  ),
-                ),
-                // The fact the choice above is made against, said once and in
-                // the agent's own terms: what it keeps, and the oldest reading
-                // it actually has.
-                if (caps != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(17, 13, 17, 5),
-                    child: Text(
-                      [
-                        if (caps.retention case final kept?)
-                          l10n.agentRetentionFmt(kept.toAgoStr),
-                        if (caps.oldestSample case final oldest?)
-                          l10n.oldestSampleFmt(
-                            ReadingFmt.clock(oldest.millisecondsSinceEpoch),
-                          ),
-                      ].join(' · '),
-                      style: UIs.text11Grey,
-                    ),
-                  ),
-              ],
-            ],
-          ),
-        ),
-      ],
+    final boundsArg = (
+      key: Object(),
+      from: _custom?.from ?? now.subtract(const Duration(hours: 24)),
+      to: _custom?.to ?? now,
     );
+
+    final picked =
+        await showRowsSheet<({HistoryRange? preset, _RangeBounds? custom})>(
+          context,
+          rows: (ctx) => [
+            Consumer(
+              builder: (_, sheetRef, _) {
+                final bounds = sheetRef.watch(
+                  _rangePickerBoundsProvider(boundsArg),
+                );
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final range in HistoryRange.values)
+                      () {
+                        // A window out of reach stays, greyed, with the reason — a
+                        // window that is simply missing reads as one this app
+                        // decided you could not have.
+                        final block = range.blockOn(srv, now: now);
+                        return ListTile(
+                          enabled: block == null,
+                          selected: _custom == null && range == _range,
+                          title: Text(range.label),
+                          subtitle: block == HistoryRangeBlock.beyondRetention
+                              ? Text(
+                                  HistoryRangeBlock.beyondRetention.message,
+                                  style: UIs.text12Grey,
+                                )
+                              : null,
+                          trailing: _custom == null && range == _range
+                              ? Icon(Icons.check, color: scheme.primary)
+                              : null,
+                          onTap: switch (block) {
+                            null => () => Navigator.of(
+                              ctx,
+                            ).pop((preset: range, custom: null)),
+                            final block => () => Toast.show(block.message),
+                          },
+                        );
+                      }(),
+                    // Only for an agent that reported its retention, which is also
+                    // the only one that understands `from`/`to`: an older one clamps
+                    // to a week and answers for a window nobody asked for, which the
+                    // chart would then draw as a week of readings inside the window
+                    // that was typed in.
+                    if (stored && caps?.retention != null) ...[
+                      const Divider(height: 17, indent: 17, endIndent: 17),
+                      for (final bound in [true, false])
+                        ListTile(
+                          leading: const Icon(Icons.event, size: 20),
+                          title: Text(bound ? l10n.from : l10n.to),
+                          trailing: Text(
+                            ReadingFmt.clock(
+                              (bound ? bounds.from : bounds.to)
+                                  .millisecondsSinceEpoch,
+                            ),
+                            style: UIs.text13,
+                          ),
+                          onTap: () async {
+                            final current = sheetRef.read(
+                              _rangePickerBoundsProvider(boundsArg),
+                            );
+                            final at = await _pickInstant(
+                              bound ? current.from : current.to,
+                            );
+                            if (at == null || !ctx.mounted) return;
+                            final notifier = sheetRef.read(
+                              _rangePickerBoundsProvider(boundsArg).notifier,
+                            );
+                            if (bound) {
+                              notifier.setFrom(at);
+                            } else {
+                              notifier.setTo(at);
+                            }
+                          },
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(17, 7, 17, 0),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Btn.elevated(
+                              text: libL10n.ok,
+                              onTap: () => Navigator.of(ctx).pop((
+                                preset: null,
+                                custom: sheetRef.read(
+                                  _rangePickerBoundsProvider(boundsArg),
+                                ),
+                              )),
+                            ),
+                          ],
+                        ),
+                      ),
+                      // The fact the choice above is made against, said once and in
+                      // the agent's own terms: what it keeps, and the oldest reading
+                      // it actually has.
+                      if (caps != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(17, 13, 17, 5),
+                          child: Text(
+                            [
+                              if (caps.retention case final kept?)
+                                l10n.agentRetentionFmt(kept.toAgoStr),
+                              if (caps.oldestSample case final oldest?)
+                                l10n.oldestSampleFmt(
+                                  ReadingFmt.clock(
+                                    oldest.millisecondsSinceEpoch,
+                                  ),
+                                ),
+                            ].join(' · '),
+                            style: UIs.text11Grey,
+                          ),
+                        ),
+                    ],
+                  ],
+                );
+              },
+            ),
+          ],
+        );
 
     if (picked == null) return;
     if (picked.preset case final range?) {
@@ -407,11 +449,13 @@ extension on _ServerDetailPageState {
       await _selectRange(range);
       return;
     }
-    if (!to.isAfter(from)) {
+    final custom = picked.custom;
+    if (custom == null) return;
+    if (!custom.to.isAfter(custom.from)) {
       Toast.show(l10n.rangeEndsBeforeItStarts);
       return;
     }
-    await _selectCustom(from, to);
+    await _selectCustom(custom.from, custom.to);
   }
 
   /// A day and a time, in that order — the two questions a platform has a

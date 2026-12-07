@@ -37,11 +37,76 @@ final class ServiceDetailPage extends StatelessWidget {
   }
 }
 
+const _unset = Object();
+
+final class _ServiceDetailLogState {
+  const _ServiceDetailLogState({this.log, this.loading = false});
+
+  final ServiceLog? log;
+  final bool loading;
+
+  _ServiceDetailLogState copyWith({Object? log = _unset, bool? loading}) {
+    return _ServiceDetailLogState(
+      log: identical(log, _unset) ? this.log : log as ServiceLog?,
+      loading: loading ?? this.loading,
+    );
+  }
+}
+
+final _serviceDetailLogProvider = NotifierProvider.autoDispose
+    .family<_ServiceDetailLogNotifier, _ServiceDetailLogState, (String, String)>(
+      _ServiceDetailLogNotifier.new,
+    );
+
+final class _ServiceDetailLogNotifier extends Notifier<_ServiceDetailLogState> {
+  _ServiceDetailLogNotifier(this._arg);
+
+  final (String, String) _arg;
+
+  /// What the log was last read for. Read again when the unit is a different
+  /// one or its state moved: a restart is exactly when its last lines change.
+  (String, ServiceState)? _logFor;
+
+  String get _serverId => _arg.$1;
+  String get _unitKey => _arg.$2;
+
+  ServiceUnit? _pick(ServicesState s) =>
+      s.units.firstWhereOrNull((u) => u.key == _unitKey);
+
+  @override
+  _ServiceDetailLogState build() {
+    _logFor = null;
+    final provider = servicesProvider(_serverId);
+    ref.listen(provider.select(_pick), (_, unit) {
+      if (unit == null || _logFor == (unit.key, unit.state)) return;
+      _logFor = (unit.key, unit.state);
+      Future.microtask(() => _loadLog(unit));
+    });
+    final initial = ref.read(provider.select(_pick));
+    if (initial != null) {
+      _logFor = (initial.key, initial.state);
+      Future.microtask(() => _loadLog(initial));
+      return const _ServiceDetailLogState(loading: true);
+    }
+    return const _ServiceDetailLogState();
+  }
+
+  Future<void> _loadLog(ServiceUnit unit) async {
+    if (!ref.mounted) return;
+    if (!state.loading) state = state.copyWith(loading: true);
+    final log = await ref
+        .read(servicesProvider(_serverId).notifier)
+        .recentLog(unit);
+    if (!ref.mounted || _logFor != (unit.key, unit.state)) return;
+    state = _ServiceDetailLogState(log: log, loading: false);
+  }
+}
+
 /// A unit's state, why it is in it, its log, and what can be done to it.
 ///
 /// The same view is a page of its own on a narrow column and a pane beside
 /// the list on a wide one; [onClose] is what makes it the pane.
-final class ServiceDetailView extends ConsumerStatefulWidget {
+final class ServiceDetailView extends ConsumerWidget {
   const ServiceDetailView({
     super.key,
     required this.spi,
@@ -53,57 +118,31 @@ final class ServiceDetailView extends ConsumerStatefulWidget {
   final String unitKey;
   final VoidCallback? onClose;
 
-  @override
-  ConsumerState<ServiceDetailView> createState() => _ServiceDetailViewState();
-}
-
-final class _ServiceDetailViewState extends ConsumerState<ServiceDetailView> {
-  late final _provider = servicesProvider(widget.spi.id);
-
-  ServiceLog? _log;
-  var _logLoading = false;
-
-  /// What the log was last read for. Read again when the unit is a different
-  /// one or its state moved: a restart is exactly when its last lines change.
-  (String, ServiceState)? _logFor;
-
-  bool get _pane => widget.onClose != null;
-
-  void _rebuild(VoidCallback update) {
-    if (mounted) setState(update);
-  }
+  bool get _pane => onClose != null;
 
   ServiceUnit? _pick(ServicesState state) =>
-      state.units.firstWhereOrNull((u) => u.key == widget.unitKey);
+      state.units.firstWhereOrNull((u) => u.key == unitKey);
 
   @override
-  void initState() {
-    super.initState();
-    ref.listenManual(_provider.select(_pick), (_, unit) {
-      if (unit == null || _logFor == (unit.key, unit.state)) return;
-      _logFor = (unit.key, unit.state);
-      _loadLog(unit);
-    }, fireImmediately: true);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final unit = ref.watch(_provider.select(_pick));
-    final manager = ref.watch(_provider.select((state) => state.manager));
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = servicesProvider(spi.id);
+    final unit = ref.watch(provider.select(_pick));
+    final manager = ref.watch(provider.select((state) => state.manager));
+    final logState = ref.watch(_serviceDetailLogProvider((spi.id, unitKey)));
 
     final body = unit == null
         ? Center(child: CenterGreyTitle(libL10n.empty))
         : _pane
-        ? _buildPaneBody(unit)
-        : _buildPageBody(unit);
+        ? _buildPaneBody(context, ref, unit, logState)
+        : _buildPageBody(context, ref, unit, logState);
     if (_pane) return body;
     return Scaffold(
       appBar: CustomAppBar(
         title: TwoLineText(
-          up: unit?.fullName ?? widget.unitKey,
-          down: [widget.spi.name, ?manager?.displayName].join(' · '),
+          up: unit?.fullName ?? unitKey,
+          down: [spi.name, ?manager?.displayName].join(' · '),
         ),
-        actions: [if (unit != null) _buildMenu(unit)],
+        actions: [if (unit != null) _buildMenu(context, ref, unit)],
       ),
       body: body,
     );
@@ -112,8 +151,13 @@ final class _ServiceDetailViewState extends ConsumerState<ServiceDetailView> {
 
 // --- Widget builders ---
 
-extension on _ServiceDetailViewState {
-  Widget _buildPaneBody(ServiceUnit unit) {
+extension on ServiceDetailView {
+  Widget _buildPaneBody(
+    BuildContext context,
+    WidgetRef ref,
+    ServiceUnit unit,
+    _ServiceDetailLogState logState,
+  ) {
     final scheme = Theme.of(context).colorScheme;
     final primary = _primaryActions(unit);
     final secondary = unit.actions
@@ -150,11 +194,11 @@ extension on _ServiceDetailViewState {
                       ],
                     ),
                   ),
-                  _buildMenu(unit),
+                  _buildMenu(context, ref, unit),
                   Btn.icon(
                     text: libL10n.close,
                     icon: const Icon(Icons.close, size: 18),
-                    onTap: widget.onClose,
+                    onTap: onClose,
                   ),
                 ],
               ),
@@ -165,15 +209,21 @@ extension on _ServiceDetailViewState {
                   runSpacing: 7,
                   children: [
                     for (final (index, action) in primary.indexed)
-                      _actionButton(unit, action, filled: index == 0),
+                      _actionButton(
+                        context,
+                        ref,
+                        unit,
+                        action,
+                        filled: index == 0,
+                      ),
                   ],
                 ),
               ],
               const SizedBox(height: 17),
-              ?_buildProblem(unit),
-              _buildTiles(unit, columns: 2),
+              ?_buildProblem(context, ref, unit),
+              _buildTiles(context, unit, columns: 2),
               const SizedBox(height: 17),
-              ?_buildLog(unit),
+              ?_buildLog(context, logState),
             ],
           ),
         ),
@@ -189,13 +239,13 @@ extension on _ServiceDetailViewState {
                   children: [
                     for (final action in secondary)
                       FilledButton.tonalIcon(
-                        onPressed: () => _run(unit, action),
+                        onPressed: () => _run(context, ref, unit, action),
                         icon: Icon(action.icon, size: 17),
                         label: Text(action.displayName),
                       ),
-                    if (_definitionCommand(unit) case final command?)
+                    if (_definitionCommand(ref, unit) case final command?)
                       FilledButton.tonalIcon(
-                        onPressed: () => _openInTerminal(command),
+                        onPressed: () => _openInTerminal(context, command),
                         icon: const Icon(Icons.description_outlined, size: 17),
                         label: Text(context.l10n.serviceUnitFile),
                       ),
@@ -205,7 +255,7 @@ extension on _ServiceDetailViewState {
               const SizedBox(width: 9),
               if (unit.actions.contains(ServiceAction.stop))
                 OutlinedButton.icon(
-                  onPressed: () => _run(unit, ServiceAction.stop),
+                  onPressed: () => _run(context, ref, unit, ServiceAction.stop),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: scheme.error,
                     side: BorderSide(
@@ -222,17 +272,22 @@ extension on _ServiceDetailViewState {
     );
   }
 
-  Widget _buildPageBody(ServiceUnit unit) {
+  Widget _buildPageBody(
+    BuildContext context,
+    WidgetRef ref,
+    ServiceUnit unit,
+    _ServiceDetailLogState logState,
+  ) {
     final scheme = Theme.of(context).colorScheme;
     final primary = _primaryActions(unit);
     final secondary = unit.actions
         .where((a) => !primary.contains(a) && a != ServiceAction.stop)
         .toList();
-    final definition = _definitionCommand(unit);
+    final definition = _definitionCommand(ref, unit);
     return ListView(
       padding: const EdgeInsets.fromLTRB(13, 7, 13, 40),
       children: [
-        _buildProblem(unit) ?? _buildStateLine(unit),
+        _buildProblem(context, ref, unit) ?? _buildStateLine(context, unit),
         if (primary.isNotEmpty) ...[
           Row(
             children: [
@@ -241,7 +296,13 @@ extension on _ServiceDetailViewState {
                 Expanded(
                   child: SizedBox(
                     height: 44,
-                    child: _actionButton(unit, action, filled: index == 0),
+                    child: _actionButton(
+                      context,
+                      ref,
+                      unit,
+                      action,
+                      filled: index == 0,
+                    ),
                   ),
                 ),
               ],
@@ -249,20 +310,22 @@ extension on _ServiceDetailViewState {
           ),
           const SizedBox(height: 13),
         ],
-        _buildTiles(unit, columns: 2),
+        _buildTiles(context, unit, columns: 2),
         const SizedBox(height: 17),
-        ?_buildLog(unit),
+        ?_buildLog(context, logState),
         if (definition != null)
           _linkTile(
+            context,
             icon: Icons.description_outlined,
             label: context.l10n.serviceUnitFile,
-            onTap: () => _openInTerminal(definition),
+            onTap: () => _openInTerminal(context, definition),
           ),
         for (final action in secondary)
           _linkTile(
+            context,
             icon: action.icon,
             label: action.displayName,
-            onTap: () => _run(unit, action),
+            onTap: () => _run(context, ref, unit, action),
           ),
         if (unit.actions.contains(ServiceAction.stop))
           Padding(
@@ -270,7 +333,7 @@ extension on _ServiceDetailViewState {
             child: SizedBox(
               height: 44,
               child: OutlinedButton.icon(
-                onPressed: () => _run(unit, ServiceAction.stop),
+                onPressed: () => _run(context, ref, unit, ServiceAction.stop),
                 style: OutlinedButton.styleFrom(
                   alignment: Alignment.centerLeft,
                   foregroundColor: scheme.error,
@@ -286,7 +349,7 @@ extension on _ServiceDetailViewState {
   }
 
   /// Why a failed unit stopped, where the eye lands first.
-  Widget? _buildProblem(ServiceUnit unit) {
+  Widget? _buildProblem(BuildContext context, WidgetRef ref, ServiceUnit unit) {
     if (unit.state != ServiceState.failed) return null;
     final scheme = Theme.of(context).colorScheme;
     final ago = switch (unit.since) {
@@ -295,7 +358,9 @@ extension on _ServiceDetailViewState {
       ),
       null => null,
     };
-    final logCommand = ref.read(_provider.notifier).logTerminalCommand(unit);
+    final logCommand = ref
+        .read(servicesProvider(spi.id).notifier)
+        .logTerminalCommand(unit);
     return Padding(
       padding: const EdgeInsets.only(bottom: 13),
       child: Container(
@@ -327,7 +392,7 @@ extension on _ServiceDetailViewState {
             ),
             if (_pane && logCommand != null)
               TextButton(
-                onPressed: () => _openInTerminal(logCommand),
+                onPressed: () => _openInTerminal(context, logCommand),
                 style: TextButton.styleFrom(foregroundColor: scheme.error),
                 child: Text(context.l10n.serviceFullJournal),
               ),
@@ -337,7 +402,7 @@ extension on _ServiceDetailViewState {
     );
   }
 
-  Widget _buildStateLine(ServiceUnit unit) {
+  Widget _buildStateLine(BuildContext context, ServiceUnit unit) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 13),
       child: Row(
@@ -359,7 +424,11 @@ extension on _ServiceDetailViewState {
     );
   }
 
-  Widget _buildTiles(ServiceUnit unit, {required int columns}) {
+  Widget _buildTiles(
+    BuildContext context,
+    ServiceUnit unit, {
+    required int columns,
+  }) {
     final tiles = [
       (context.l10n.serviceStartup, unit.startup ?? '—'),
       (context.l10n.serviceUnitType, unit.unitType.name),
@@ -411,9 +480,9 @@ extension on _ServiceDetailViewState {
 
   /// Null where the manager keeps no log by unit: an empty box there would
   /// read as a unit that never said anything.
-  Widget? _buildLog(ServiceUnit unit) {
-    final log = _log;
-    if (!_logLoading && log == null) return null;
+  Widget? _buildLog(BuildContext context, _ServiceDetailLogState logState) {
+    final log = logState.log;
+    if (!logState.loading && log == null) return null;
     const lines = 5;
     final body = switch (log) {
       null => const SizedBox(height: 60, child: UIs.centerLoading),
@@ -477,7 +546,8 @@ extension on _ServiceDetailViewState {
     );
   }
 
-  Widget _linkTile({
+  Widget _linkTile(
+    BuildContext context, {
     required IconData icon,
     required String label,
     required VoidCallback onTap,
@@ -501,25 +571,27 @@ extension on _ServiceDetailViewState {
   }
 
   Widget _actionButton(
+    BuildContext context,
+    WidgetRef ref,
     ServiceUnit unit,
     ServiceAction action, {
     required bool filled,
   }) {
     final icon = Icon(action.icon, size: 17);
     final label = Text(action.displayName);
-    void onPressed() => _run(unit, action);
+    void onPressed() => _run(context, ref, unit, action);
     return filled
         ? FilledButton.icon(onPressed: onPressed, icon: icon, label: label)
         : OutlinedButton.icon(onPressed: onPressed, icon: icon, label: label);
   }
 
-  Widget _buildMenu(ServiceUnit unit) =>
-      ServiceUi.unitMenu(context, ref, widget.spi, unit);
+  Widget _buildMenu(BuildContext context, WidgetRef ref, ServiceUnit unit) =>
+      ServiceUi.unitMenu(context, ref, spi, unit);
 }
 
 // --- Utils ---
 
-extension on _ServiceDetailViewState {
+extension on ServiceDetailView {
   /// Start where a unit is not running, Restart where it has failed or is.
   /// Stop is kept apart and at the other end, in red.
   List<ServiceAction> _primaryActions(ServiceUnit unit) => [
@@ -527,28 +599,22 @@ extension on _ServiceDetailViewState {
       if (unit.actions.contains(action)) action,
   ];
 
-  String? _definitionCommand(ServiceUnit unit) =>
-      ref.read(_provider.notifier).definitionTerminalCommand(unit);
+  String? _definitionCommand(WidgetRef ref, ServiceUnit unit) =>
+      ref.read(servicesProvider(spi.id).notifier).definitionTerminalCommand(unit);
 }
 
 // --- Actions ---
 
-extension on _ServiceDetailViewState {
-  Future<void> _loadLog(ServiceUnit unit) async {
-    _rebuild(() => _logLoading = true);
-    final log = await ref.read(_provider.notifier).recentLog(unit);
-    if (!mounted || _logFor?.$1 != unit.key) return;
-    _rebuild(() {
-      _log = log;
-      _logLoading = false;
-    });
-  }
+extension on ServiceDetailView {
+  Future<void> _run(
+    BuildContext context,
+    WidgetRef ref,
+    ServiceUnit unit,
+    ServiceAction action,
+  ) => ServiceUi.runAction(context, ref, spi, unit, action);
 
-  Future<void> _run(ServiceUnit unit, ServiceAction action) =>
-      ServiceUi.runAction(context, ref, widget.spi, unit, action);
-
-  void _openInTerminal(String command) =>
-      ServiceUi.openInTerminal(context, widget.spi, command);
+  void _openInTerminal(BuildContext context, String command) =>
+      ServiceUi.openInTerminal(context, spi, command);
 }
 
 /// What the list and the detail view both draw and both do.

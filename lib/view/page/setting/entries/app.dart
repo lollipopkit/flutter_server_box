@@ -60,7 +60,10 @@ extension AppSettingEntries on AppSettingsHost {
   List<SettingsGroup> buildAppearanceSettings() {
     // The rows themselves are shared with the other apps on fl_lib; which page
     // they are on, and the groups they are read in, are this app's.
-    final appearance = ThemeAppearance(context, setStateSafe);
+    final appearance = ThemeAppearance(context, (fn) {
+      fn();
+      refresh();
+    });
     SettingsRow row(ThemeSettingRow r) =>
         SettingsRow(r.label, r.build, keywords: r.keywords);
     return [
@@ -124,7 +127,7 @@ extension AppSettingEntries on AppSettingsHost {
             // Read again on the way back: the point of sending someone there
             // is that they change it, and a row still saying it is off would
             // make them wonder whether it took.
-            setStateSafe(() {});
+            refresh();
           },
         );
       },
@@ -220,7 +223,7 @@ extension AppSettingEntries on AppSettingsHost {
           if (report == null) return;
           final kept = await CrashReportSheet.show(context, report);
           // The row goes when the report does.
-          if (kept) return;
+          if (kept || !mounted) return;
           clearSavedCrashReport();
         },
       ),

@@ -57,35 +57,139 @@ class ProcessPage extends ConsumerStatefulWidget {
   static const route = AppRouteArg(page: ProcessPage.new, path: '/process');
 }
 
+const _unset = Object();
+
+final class _ProcessUiState {
+  const _ProcessUiState({
+    this.result = ProcTable.empty,
+    this.loadErrorMessage,
+    this.hasLoaded = false,
+    this.isRefreshing = false,
+    this.procSortMode = ProcSortMode.cpu,
+    this.sortAscending = false,
+    this.query = '',
+    this.showKernelThreads = false,
+    this.expanded,
+  });
+
+  final PsView result;
+  final String? loadErrorMessage;
+  final bool hasLoaded;
+  final bool isRefreshing;
+  final ProcSortMode procSortMode;
+  final bool sortAscending;
+  final String query;
+  final bool showKernelThreads;
+  final ProcRow? expanded;
+
+  _ProcessUiState copyWith({
+    PsView? result,
+    Object? loadErrorMessage = _unset,
+    bool? hasLoaded,
+    bool? isRefreshing,
+    ProcSortMode? procSortMode,
+    bool? sortAscending,
+    String? query,
+    bool? showKernelThreads,
+    Object? expanded = _unset,
+  }) {
+    return _ProcessUiState(
+      result: result ?? this.result,
+      loadErrorMessage: identical(loadErrorMessage, _unset)
+          ? this.loadErrorMessage
+          : loadErrorMessage as String?,
+      hasLoaded: hasLoaded ?? this.hasLoaded,
+      isRefreshing: isRefreshing ?? this.isRefreshing,
+      procSortMode: procSortMode ?? this.procSortMode,
+      sortAscending: sortAscending ?? this.sortAscending,
+      query: query ?? this.query,
+      showKernelThreads: showKernelThreads ?? this.showKernelThreads,
+      expanded: identical(expanded, _unset)
+          ? this.expanded
+          : expanded as ProcRow?,
+    );
+  }
+}
+
+final _processUiProvider = NotifierProvider.autoDispose
+    .family<_ProcessUiNotifier, _ProcessUiState, Object>(
+      _ProcessUiNotifier.new,
+    );
+
+final class _ProcessUiNotifier extends Notifier<_ProcessUiState> {
+  _ProcessUiNotifier(Object _);
+
+  @override
+  _ProcessUiState build() => const _ProcessUiState();
+
+  void setRefreshing(bool value) {
+    if (!ref.mounted || state.isRefreshing == value) return;
+    state = state.copyWith(isRefreshing: value);
+  }
+
+  void setLoadError(String message) {
+    if (!ref.mounted) return;
+    state = state.copyWith(
+      result: ProcTable.empty,
+      loadErrorMessage: message,
+      hasLoaded: true,
+    );
+  }
+
+  void setParseFailed(PsView failed) {
+    if (!ref.mounted) return;
+    state = state.copyWith(
+      result: failed,
+      loadErrorMessage: null,
+      hasLoaded: true,
+    );
+  }
+
+  void setParsed(PsView parsed) {
+    if (!ref.mounted) return;
+    state = state.copyWith(
+      result: parsed,
+      procSortMode: parsed.sort,
+      sortAscending: parsed.ascending,
+      loadErrorMessage: null,
+      hasLoaded: true,
+    );
+  }
+
+  void setSorted(PsView sorted) {
+    if (!ref.mounted) return;
+    state = state.copyWith(
+      result: sorted,
+      procSortMode: sorted.sort,
+      sortAscending: sorted.ascending,
+    );
+  }
+
+  void setQuery(String value) => state = state.copyWith(query: value);
+
+  void setShowKernelThreads(bool value) =>
+      state = state.copyWith(showKernelThreads: value);
+
+  void toggleKernelThreads() =>
+      state = state.copyWith(showKernelThreads: !state.showKernelThreads);
+
+  void setExpanded(ProcRow? row) => state = state.copyWith(expanded: row);
+}
+
 class _ProcessPageState extends ConsumerState<ProcessPage>
     with WidgetsBindingObserver {
+  final _stateKey = Object();
   Timer? _timer;
   Completer<void>? _refreshCompleter;
   final _searchCtrl = TextEditingController();
-
-  PsView _result = ProcTable.empty;
   PsView? _lastValidResult;
-  String? _loadErrorMessage;
-  bool _hasLoaded = false;
-  bool _isRefreshing = false;
-
-  // Issue #64: CPU sorting keeps high-churn lists visibly fresh and surfaces
-  // the processes that normally need attention first.
-  ProcSortMode _procSortMode = ProcSortMode.cpu;
-  bool _sortAscending = false;
-
-  String _query = '';
-
-  /// Off by default. On an idle Linux machine kernel threads are most of the
-  /// list, and none of them is anything a user started or can usefully stop.
-  bool _showKernelThreads = false;
-
-  /// The one row showing its command line and actions. Held as the process,
-  /// not the PID, so a PID reused between refreshes does not open on whatever
-  /// took the number.
-  ProcRow? _expanded;
 
   late final _provider = serverProvider(widget.args.spi.id);
+
+  _ProcessUiNotifier get _uiNotifier =>
+      ref.read(_processUiProvider(_stateKey).notifier);
+
+  _ProcessUiState get _ui => ref.read(_processUiProvider(_stateKey));
 
   @override
   void dispose() {
@@ -99,7 +203,7 @@ class _ProcessPageState extends ConsumerState<ProcessPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _refresh();
+    Future.microtask(_refresh);
     _startRefreshTimer();
   }
 
@@ -130,14 +234,13 @@ class _ProcessPageState extends ConsumerState<ProcessPage>
 
   Future<void> _refresh({bool userTriggered = false}) async {
     if (!mounted) return;
-    if (_isRefreshing) {
+    if (_ui.isRefreshing) {
       await _refreshCompleter?.future;
       return;
     }
     final refreshCompleter = Completer<void>();
     _refreshCompleter = refreshCompleter;
-    _isRefreshing = true;
-    if (_hasLoaded) setState(() {});
+    _uiNotifier.setRefreshing(true);
     // Taken for this sample only: a refresh that ends without a valid table
     // leaves no baseline, so the next rate never averages over the gap.
     final previous = _lastValidResult;
@@ -146,9 +249,7 @@ class _ProcessPageState extends ConsumerState<ProcessPage>
       final serverState = ref.read(_provider);
       final systemType = serverState.status.system;
       if (!_canRunProcessCmd(serverState)) {
-        _result = ProcTable.empty;
-        _loadErrorMessage = libL10n.disconnected;
-        _hasLoaded = true;
+        _uiNotifier.setLoadError(libL10n.disconnected);
         if (userTriggered && mounted) {
           Toast.show(libL10n.disconnected);
         }
@@ -167,55 +268,42 @@ class _ProcessPageState extends ConsumerState<ProcessPage>
           .combined;
       if (!mounted) return;
       if (result.trim().isEmpty) {
-        _result = ProcTable.empty;
-        _loadErrorMessage = libL10n.empty;
-        _hasLoaded = true;
+        _uiNotifier.setLoadError(libL10n.empty);
         if (userTriggered) Toast.show(libL10n.empty);
         return;
       }
 
-      final requestedSort = _procSortMode;
+      final uiBeforeParse = _ui;
       final parsed = await ProcTable.parse(
         result,
         systemType,
-        sort: requestedSort,
-        ascending: _sortAscending,
+        sort: uiBeforeParse.procSortMode,
+        ascending: uiBeforeParse.sortAscending,
         previous: previous,
       );
       if (!mounted) return;
       if (parsed.issue != null) {
-        _result = ProcTable.failed(parsed.issue);
-        _loadErrorMessage = null;
-        _hasLoaded = true;
+        _uiNotifier.setParseFailed(ProcTable.failed(parsed.issue));
         return;
       }
       // The order the table could answer: the one asked for, or the one
       // it fell back to.
-      _procSortMode = parsed.sort;
-      _sortAscending = parsed.ascending;
-      _result = parsed;
       _lastValidResult = parsed;
-      _loadErrorMessage = null;
-      _hasLoaded = true;
+      _uiNotifier.setParsed(parsed);
     } on TimeoutException catch (e, s) {
       Loggers.app.warning('Process page command timed out', e, s);
-      if (mounted && (userTriggered || !_hasLoaded)) {
+      if (mounted && (userTriggered || !_ui.hasLoaded)) {
         Toast.error(libL10n.error);
       }
-      _result = ProcTable.empty;
-      _loadErrorMessage = libL10n.error;
-      _hasLoaded = true;
+      if (mounted) _uiNotifier.setLoadError(libL10n.error);
     } catch (e, s) {
       Loggers.app.warning('Process page refresh failed', e, s);
-      if (mounted && (userTriggered || !_hasLoaded)) {
+      if (mounted && (userTriggered || !_ui.hasLoaded)) {
         Toast.error(libL10n.error);
       }
-      _result = ProcTable.empty;
-      _loadErrorMessage = libL10n.error;
-      _hasLoaded = true;
+      if (mounted) _uiNotifier.setLoadError(libL10n.error);
     } finally {
-      _isRefreshing = false;
-      if (mounted) setState(() {});
+      if (mounted) _uiNotifier.setRefreshing(false);
       if (!refreshCompleter.isCompleted) refreshCompleter.complete();
       if (identical(_refreshCompleter, refreshCompleter)) {
         _refreshCompleter = null;
@@ -224,30 +312,27 @@ class _ProcessPageState extends ConsumerState<ProcessPage>
   }
 
   Future<void> _selectSort(ProcSortMode mode) async {
-    if (!_result.sorts.contains(mode)) return;
+    final current = _ui;
+    if (!current.result.sorts.contains(mode)) return;
     final system = ref.read(_provider).status.system;
     // The same order again turns it round; another starts at its own default.
-    final ascending = _procSortMode == mode ? !_sortAscending : null;
-    final source = _result;
+    final ascending = current.procSortMode == mode
+        ? !current.sortAscending
+        : null;
+    final source = current.result;
     final sorted = await source.sortedBy(system, mode, ascending: ascending);
     // A refresh that landed meanwhile already holds the newer table.
-    if (!mounted || !identical(_result, source)) return;
-    setState(() {
-      _result = sorted;
-      _procSortMode = sorted.sort;
-      _sortAscending = sorted.ascending;
-    });
-  }
-
-  void _rebuild(VoidCallback update) {
-    if (mounted) setState(update);
+    if (!mounted || !identical(_ui.result, source)) return;
+    _uiNotifier.setSorted(sorted);
   }
 
   @override
   Widget build(BuildContext context) {
+    final ui = ref.watch(_processUiProvider(_stateKey));
     final system = ref.watch(_provider.select((s) => s.status.system));
+    final barActions = _barActions(ui);
     final sink = widget.actionsSink;
-    sink?.publish(this, _barActions());
+    sink?.publish(this, barActions);
     return Scaffold(
       appBar: sink != null
           ? null
@@ -256,20 +341,20 @@ class _ProcessPageState extends ConsumerState<ProcessPage>
                 up: libL10n.process,
                 down: widget.args.spi.name,
               ),
-              actions: [for (final a in _barActions()) a.button()],
+              actions: [for (final a in barActions) a.button()],
             ),
       body: LayoutBuilder(
         builder: (context, constraints) {
           final layout = _ProcessLayout.fromWidth(
             constraints.maxWidth,
-            _result.columns,
+            ui.result.columns,
           );
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              layout.wide ? _buildWideToolbar() : _buildNarrowToolbar(),
+              layout.wide ? _buildWideToolbar(ui) : _buildNarrowToolbar(ui),
               Divider(height: 1, color: Hairline.color(context)),
-              Expanded(child: _buildContent(layout, system)),
+              Expanded(child: _buildContent(ui, layout, system)),
             ],
           );
         },
@@ -291,8 +376,8 @@ class _ProcessPageState extends ConsumerState<ProcessPage>
 // --- Widget builders ---
 
 extension _ProcessPageWidgets on _ProcessPageState {
-  List<BarAction> _barActions() {
-    final parseIssue = _result.issue;
+  List<BarAction> _barActions(_ProcessUiState ui) {
+    final parseIssue = ui.result.issue;
     return [
       if (parseIssue != null)
         BarAction(
@@ -312,7 +397,7 @@ extension _ProcessPageWidgets on _ProcessPageState {
       BarAction(
         icon: Icons.refresh,
         label: libL10n.refresh,
-        loading: _isRefreshing,
+        loading: ui.isRefreshing,
         onTap: () => _refresh(userTriggered: true),
       ),
     ];
@@ -321,7 +406,7 @@ extension _ProcessPageWidgets on _ProcessPageState {
   /// Search, the machine's load, how many processes, and the kernel-thread
   /// switch, on one line. Each keeps its own width: shrunk to share the line
   /// they wrapped inside themselves and the bar grew a second row.
-  Widget _buildWideToolbar() {
+  Widget _buildWideToolbar(_ProcessUiState ui) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: _kPad, vertical: 9),
       child: Row(
@@ -334,23 +419,23 @@ extension _ProcessPageWidgets on _ProcessPageState {
           Expanded(
             child: Row(
               children: [
-                if (_loadText() case final load?) ...[
+                if (_loadText(ui) case final load?) ...[
                   Flexible(child: load),
                   const SizedBox(width: 13),
                 ],
-                Text(_countText(), maxLines: 1, style: _metaStyle),
+                Text(_countText(ui), maxLines: 1, style: _metaStyle),
               ],
             ),
           ),
-          ?_buildKernelSwitch(shrinkLabel: false),
+          ?_buildKernelSwitch(ui, shrinkLabel: false),
         ],
       ),
     );
   }
 
-  Widget _buildNarrowToolbar() {
-    final load = _loadText();
-    final kernelSwitch = _buildKernelSwitch(shrinkLabel: true);
+  Widget _buildNarrowToolbar(_ProcessUiState ui) {
+    final load = _loadText(ui);
+    final kernelSwitch = _buildKernelSwitch(ui, shrinkLabel: true);
     return Padding(
       padding: const EdgeInsets.fromLTRB(_kPad, 7, _kPad, 9),
       child: Column(
@@ -361,12 +446,12 @@ extension _ProcessPageWidgets on _ProcessPageState {
           Row(
             children: [
               if (load != null) Expanded(child: load) else const Spacer(),
-              Text(_countText(), maxLines: 1, style: _metaStyle),
+              Text(_countText(ui), maxLines: 1, style: _metaStyle),
             ],
           ),
-          if (_result.procs.isNotEmpty) ...[
+          if (ui.result.procs.isNotEmpty) ...[
             const SizedBox(height: 9),
-            _buildSortChips(),
+            _buildSortChips(ui),
           ],
           if (kernelSwitch != null) ...[
             const SizedBox(height: 5),
@@ -383,8 +468,8 @@ extension _ProcessPageWidgets on _ProcessPageState {
 
   /// `load 1.42 · 0.98 · 0.71`, the minute figure in bold: the other two say
   /// whether it is rising.
-  Widget? _loadText() {
-    final load = _result.load;
+  Widget? _loadText(_ProcessUiState ui) {
+    final load = ui.result.load;
     if (load == null) return null;
     String fmt(double value) => value.toStringAsFixed(2);
     return Text.rich(
@@ -407,8 +492,9 @@ extension _ProcessPageWidgets on _ProcessPageState {
     );
   }
 
-  String _countText() {
-    final shown = _result.procs.length - (_showKernelThreads ? 0 : _kernelCount);
+  String _countText(_ProcessUiState ui) {
+    final shown =
+        ui.result.procs.length - (ui.showKernelThreads ? 0 : _kernelCount(ui));
     return context.l10n.processCount(shown);
   }
 
@@ -416,8 +502,11 @@ extension _ProcessPageWidgets on _ProcessPageState {
   /// a Linux container, whose PID namespace has no kernel threads in it.
   /// [shrinkLabel] when the switch has a line of its own: the wide bar's row
   /// lays it out unbounded, where a flexible child is an error.
-  Widget? _buildKernelSwitch({required bool shrinkLabel}) {
-    final count = _kernelCount;
+  Widget? _buildKernelSwitch(
+    _ProcessUiState ui, {
+    required bool shrinkLabel,
+  }) {
+    final count = _kernelCount(ui);
     if (count == 0) return null;
     final label = Text(
       context.l10n.processShowKernelThreads(count),
@@ -426,12 +515,12 @@ extension _ProcessPageWidgets on _ProcessPageState {
       style: _metaStyle,
     );
     final toggle = SwitchX(
-      value: _showKernelThreads,
-      onChanged: (value) => _rebuild(() => _showKernelThreads = value),
+      value: ui.showKernelThreads,
+      onChanged: _uiNotifier.setShowKernelThreads,
     );
     return InkWell(
       borderRadius: BorderRadius.circular(7),
-      onTap: () => _rebuild(() => _showKernelThreads = !_showKernelThreads),
+      onTap: _uiNotifier.toggleKernelThreads,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -445,17 +534,17 @@ extension _ProcessPageWidgets on _ProcessPageState {
 
   /// The four orders worth one tap; the rest are behind the menu at the end,
   /// which also stays put when a chip is not offered.
-  Widget _buildSortChips() {
+  Widget _buildSortChips(_ProcessUiState ui) {
     const primary = [
       ProcSortMode.cpu,
       ProcSortMode.mem,
       ProcSortMode.rss,
       ProcSortMode.pid,
     ];
-    final chips = primary.where(_result.sorts.contains).toList();
+    final chips = primary.where(ui.result.sorts.contains).toList();
     final more = ProcSortMode.values
         .where((mode) => !primary.contains(mode))
-        .where(_result.sorts.contains)
+        .where(ui.result.sorts.contains)
         .toList();
     return Row(
       children: [
@@ -467,18 +556,18 @@ extension _ProcessPageWidgets on _ProcessPageState {
                 for (final mode in chips) ...[
                   _SortChip(
                     label: _sortLabel(mode),
-                    active: _procSortMode == mode,
-                    ascending: _sortAscending,
+                    active: ui.procSortMode == mode,
+                    ascending: ui.sortAscending,
                     onTap: () => _selectSort(mode),
                   ),
                   const SizedBox(width: 7),
                 ],
-                if (more.contains(_procSortMode))
+                if (more.contains(ui.procSortMode))
                   _SortChip(
-                    label: _sortLabel(_procSortMode),
+                    label: _sortLabel(ui.procSortMode),
                     active: true,
-                    ascending: _sortAscending,
-                    onTap: () => _selectSort(_procSortMode),
+                    ascending: ui.sortAscending,
+                    onTap: () => _selectSort(ui.procSortMode),
                   ),
               ],
             ),
@@ -491,7 +580,7 @@ extension _ProcessPageWidgets on _ProcessPageState {
               for (final mode in more)
                 ContextMenuAction(
                   text: _sortLabel(mode),
-                  checked: mode == _procSortMode,
+                  checked: mode == ui.procSortMode,
                   onTap: () => _selectSort(mode),
                 ),
             ],
@@ -504,9 +593,13 @@ extension _ProcessPageWidgets on _ProcessPageState {
     );
   }
 
-  Widget _buildContent(_ProcessLayout layout, SystemType system) {
-    if (!_hasLoaded && _result.procs.isEmpty) return UIs.centerLoading;
-    final procs = _visibleProcs();
+  Widget _buildContent(
+    _ProcessUiState ui,
+    _ProcessLayout layout,
+    SystemType system,
+  ) {
+    if (!ui.hasLoaded && ui.result.procs.isEmpty) return UIs.centerLoading;
+    final procs = _visibleProcs(ui);
     if (procs.isEmpty) {
       return RefreshIndicator(
         onRefresh: () => _refresh(userTriggered: true),
@@ -516,8 +609,8 @@ extension _ProcessPageWidgets on _ProcessPageState {
             SliverFillRemaining(
               hasScrollBody: false,
               child: CenterGreyTitle(
-                _result.procs.isEmpty
-                    ? (_loadErrorMessage ?? libL10n.empty)
+                ui.result.procs.isEmpty
+                    ? (ui.loadErrorMessage ?? libL10n.empty)
                     : libL10n.empty,
               ).paddingSymmetric(horizontal: _kPad),
             ),
@@ -535,8 +628,8 @@ extension _ProcessPageWidgets on _ProcessPageState {
         itemBuilder: (_, index) {
           final row = procs[index];
           return layout.wide
-              ? _buildWideRow(row, layout, system)
-              : _buildNarrowRow(row, system);
+              ? _buildWideRow(ui, row, layout, system)
+              : _buildNarrowRow(ui, row, system);
         },
       ),
     );
@@ -544,21 +637,21 @@ extension _ProcessPageWidgets on _ProcessPageState {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildHeader(layout),
+        _buildHeader(ui, layout),
         Expanded(child: list),
       ],
     );
   }
 
-  Widget _buildHeader(_ProcessLayout layout) {
+  Widget _buildHeader(_ProcessUiState ui, _ProcessLayout layout) {
     final scheme = Theme.of(context).colorScheme;
     Widget cell(String label, ProcSortMode mode, {bool end = false}) =>
         _SortHeader(
           label: label,
-          active: _procSortMode == mode,
-          ascending: _sortAscending,
+          active: ui.procSortMode == mode,
+          ascending: ui.sortAscending,
           alignEnd: end,
-          onTap: _result.sorts.contains(mode)
+          onTap: ui.result.sorts.contains(mode)
               ? () => _selectSort(mode)
               : null,
         );
@@ -614,10 +707,15 @@ extension _ProcessPageWidgets on _ProcessPageState {
     );
   }
 
-  Widget _buildWideRow(ProcRow row, _ProcessLayout layout, SystemType system) {
+  Widget _buildWideRow(
+    _ProcessUiState ui,
+    ProcRow row,
+    _ProcessLayout layout,
+    SystemType system,
+  ) {
     final scheme = Theme.of(context).colorScheme;
-    final expanded = _isExpanded(row);
-    final canStop = row.killable && _result.signals.isNotEmpty;
+    final expanded = _isExpanded(ui, row);
+    final canStop = row.killable && ui.result.signals.isNotEmpty;
     final dim = TextStyle(color: scheme.onSurfaceVariant);
     Widget end(String text, {TextStyle? style}) => Text(
       text,
@@ -690,7 +788,7 @@ extension _ProcessPageWidgets on _ProcessPageState {
                     color: scheme.error,
                   ),
                   onTap: () =>
-                      _confirmKill(row, system, _defaultSignal(system)),
+                      _confirmKill(row, system, _defaultSignal(ui)),
                 ),
               ),
             ),
@@ -715,7 +813,7 @@ extension _ProcessPageWidgets on _ProcessPageState {
                 _kPad,
                 13,
               ),
-              child: _buildDetail(row, system, wide: true),
+              child: _buildDetail(ui, row, system, wide: true),
             ),
         ],
       ),
@@ -725,9 +823,13 @@ extension _ProcessPageWidgets on _ProcessPageState {
   /// Name and CPU on the first line, where the eye runs down the page; PID,
   /// user, memory and RSS under them. Behind both, a bar as wide as the CPU
   /// share, which is what makes a busy row findable before any number is read.
-  Widget _buildNarrowRow(ProcRow row, SystemType system) {
+  Widget _buildNarrowRow(
+    _ProcessUiState ui,
+    ProcRow row,
+    SystemType system,
+  ) {
     final scheme = Theme.of(context).colorScheme;
-    final expanded = _isExpanded(row);
+    final expanded = _isExpanded(ui, row);
     final share = ((row.proc.cpu ?? 0) / 100).clamp(0.0, 1.0);
     final barColor = _kCpuColor.withValues(alpha: 0.2);
     final secondary = [
@@ -818,7 +920,7 @@ extension _ProcessPageWidgets on _ProcessPageState {
           if (expanded)
             Padding(
               padding: const EdgeInsets.fromLTRB(_kPad, 0, _kPad, 13),
-              child: _buildDetail(row, system, wide: false),
+              child: _buildDetail(ui, row, system, wide: false),
             ),
         ],
       ),
@@ -830,7 +932,12 @@ extension _ProcessPageWidgets on _ProcessPageState {
   /// Stopping is offered here and on a hovered row, not on every row: a red
   /// button on each of a hundred lines was the loudest thing on the page and
   /// one slip from stopping the wrong process.
-  Widget _buildDetail(ProcRow row, SystemType system, {required bool wide}) {
+  Widget _buildDetail(
+    _ProcessUiState ui,
+    ProcRow row,
+    SystemType system, {
+    required bool wide,
+  }) {
     final scheme = Theme.of(context).colorScheme;
     final meta = <(String, String)>[
       if (row.proc.ppid case final ppid?) ('PPID', '$ppid'),
@@ -852,7 +959,7 @@ extension _ProcessPageWidgets on _ProcessPageState {
       if (!wide && row.proc.writeSpeed != null)
         ('W/s', _formatNullableSpeed(row.proc.writeSpeed)),
     ];
-    final signals = row.killable ? _result.signals : const <ProcSignal>[];
+    final signals = row.killable ? ui.result.signals : const <ProcSignal>[];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -907,7 +1014,7 @@ extension _ProcessPageWidgets on _ProcessPageState {
               label: Text(libL10n.copy),
             ),
             for (final signal in signals)
-              _buildStopButton(row, system, signal, wide: wide),
+              _buildStopButton(ui, row, system, signal, wide: wide),
           ],
         ),
       ],
@@ -915,6 +1022,7 @@ extension _ProcessPageWidgets on _ProcessPageState {
   }
 
   Widget _buildStopButton(
+    _ProcessUiState ui,
     ProcRow row,
     SystemType system,
     ProcSignal signal, {
@@ -923,7 +1031,7 @@ extension _ProcessPageWidgets on _ProcessPageState {
     final scheme = Theme.of(context).colorScheme;
     final label = _signalLabel(signal, system, withName: wide);
     final polite = signal == ProcSignal.term || system == SystemType.windows;
-    final onPressed = _isRefreshing
+    final onPressed = ui.isRefreshing
         ? null
         : () => _confirmKill(row, system, signal);
     if (!polite) {
@@ -968,12 +1076,13 @@ extension _ProcessPageWidgets on _ProcessPageState {
 // --- Utils ---
 
 extension _ProcessPageUtils on _ProcessPageState {
-  int get _kernelCount => _result.procs.where((p) => p.isKernelThread).length;
+  int _kernelCount(_ProcessUiState ui) =>
+      ui.result.procs.where((p) => p.isKernelThread).length;
 
-  List<ProcRow> _visibleProcs() {
-    final needle = _query.trim().toLowerCase();
-    return _result.procs
-        .where((row) => _showKernelThreads || !row.isKernelThread)
+  List<ProcRow> _visibleProcs(_ProcessUiState ui) {
+    final needle = ui.query.trim().toLowerCase();
+    return ui.result.procs
+        .where((row) => ui.showKernelThreads || !row.isKernelThread)
         .where(
           (row) =>
               needle.isEmpty ||
@@ -984,13 +1093,14 @@ extension _ProcessPageUtils on _ProcessPageState {
         .toList(growable: false);
   }
 
-  bool _isExpanded(ProcRow row) {
-    final expanded = _expanded;
+  bool _isExpanded(_ProcessUiState ui, ProcRow row) {
+    final expanded = ui.expanded;
     return expanded != null && _isSameProcess(expanded, row);
   }
 
   void _toggleExpanded(ProcRow row) {
-    _rebuild(() => _expanded = _isExpanded(row) ? null : row);
+    final ui = _ui;
+    _uiNotifier.setExpanded(_isExpanded(ui, row) ? null : row);
   }
 
   String _sortLabel(ProcSortMode mode) => switch (mode) {
@@ -1004,7 +1114,7 @@ extension _ProcessPageUtils on _ProcessPageState {
     ProcSortMode.name => libL10n.name,
   };
 
-  ProcSignal _defaultSignal(SystemType system) => _result.signals.first;
+  ProcSignal _defaultSignal(_ProcessUiState ui) => ui.result.signals.first;
 
   /// `Stop (SIGTERM)` and `Force kill (SIGKILL)` where there is room, without
   /// the signal where there is not. On Windows the one stop there is is a
@@ -1120,7 +1230,7 @@ extension _ProcessPageActions on _ProcessPageState {
 
     switch (outcome) {
       case ProcKillOutcome.succeeded:
-        _rebuild(() => _expanded = null);
+        _uiNotifier.setExpanded(null);
         await _refresh(userTriggered: true);
       case ProcKillOutcome.targetChanged:
         Toast.show(context.l10n.processKillTargetChanged);
@@ -1372,6 +1482,6 @@ extension on _ProcessPageState {
   Widget _searchPill() => SearchPill(
     controller: _searchCtrl,
     hint: context.l10n.processSearchHint,
-    onChanged: (value) => _rebuild(() => _query = value),
+    onChanged: _uiNotifier.setQuery,
   );
 }

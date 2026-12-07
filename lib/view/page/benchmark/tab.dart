@@ -1,5 +1,3 @@
-// ignore_for_file: invalid_use_of_protected_member
-
 import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
@@ -13,7 +11,6 @@ import 'package:server_box/data/model/server/benchmark/yabs_options.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/benchmark.dart';
 import 'package:server_box/data/provider/server/all.dart';
-import 'package:server_box/data/store/benchmark.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/benchmark/compare.dart';
 import 'package:server_box/view/page/benchmark/history_tile.dart';
@@ -23,6 +20,187 @@ import 'package:server_box/view/widget/pane_settings.dart';
 import 'package:server_box/view/widget/server_picker.dart';
 
 enum _HistoryFilter { all, completed, issues }
+
+const _unset = Object();
+
+final _benchmarkTabProvider = NotifierProvider.autoDispose
+    .family<_BenchmarkTabNotifier, _BenchmarkTabState, Object>(
+      _BenchmarkTabNotifier.new,
+    );
+
+final class _BenchmarkTabState {
+  const _BenchmarkTabState({
+    this.selectedId,
+    this.viewingRunId,
+    this.comparingIds,
+    this.seedOptions,
+    this.filter = _HistoryFilter.all,
+    this.history = const [],
+    this.running = const {},
+    this.tick = 0,
+  });
+
+  final String? selectedId;
+  final String? viewingRunId;
+  final (String, String)? comparingIds;
+  final YabsOptions? seedOptions;
+  final _HistoryFilter filter;
+  final List<BenchmarkRun> history;
+  final Set<String> running;
+  final int tick;
+
+  String? get detailId {
+    if (comparingIds case final pair?) return 'compare:${pair.$1}:${pair.$2}';
+    return viewingRunId;
+  }
+
+  List<BenchmarkRun> get comparableRuns => [
+    for (final r in history)
+      if (r.status == BenchmarkStatus.completed && r.result != null) r,
+  ];
+
+  _BenchmarkTabState copyWith({
+    Object? selectedId = _unset,
+    Object? viewingRunId = _unset,
+    Object? comparingIds = _unset,
+    Object? seedOptions = _unset,
+    _HistoryFilter? filter,
+    List<BenchmarkRun>? history,
+    Set<String>? running,
+    int? tick,
+  }) => _BenchmarkTabState(
+    selectedId: identical(selectedId, _unset)
+        ? this.selectedId
+        : selectedId as String?,
+    viewingRunId: identical(viewingRunId, _unset)
+        ? this.viewingRunId
+        : viewingRunId as String?,
+    comparingIds: identical(comparingIds, _unset)
+        ? this.comparingIds
+        : comparingIds as (String, String)?,
+    seedOptions: identical(seedOptions, _unset)
+        ? this.seedOptions
+        : seedOptions as YabsOptions?,
+    filter: filter ?? this.filter,
+    history: history ?? this.history,
+    running: running ?? this.running,
+    tick: tick ?? this.tick,
+  );
+}
+
+final class _BenchmarkTabNotifier extends Notifier<_BenchmarkTabState> {
+  _BenchmarkTabNotifier(this.key);
+
+  final Object key;
+  Timer? _tick;
+  var _total = 0;
+  var _runningLogBytes = 0;
+  Set<String> _running = const {};
+
+  @override
+  _BenchmarkTabState build() {
+    final rev = Stores.benchmark.listRevision();
+    _total = rev.total;
+    _running = rev.running;
+    _runningLogBytes = rev.runningLogBytes;
+
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
+    ref.onDispose(() {
+      _tick?.cancel();
+      _tick = null;
+    });
+
+    return _BenchmarkTabState(
+      history: Stores.benchmark.all(),
+      running: rev.running,
+    );
+  }
+
+  void _onTick() {
+    if (!ref.mounted) return;
+    final rev = Stores.benchmark.listRevision();
+    if (rev.total != _total ||
+        !setEquals(rev.running, _running) ||
+        rev.runningLogBytes != _runningLogBytes) {
+      _total = rev.total;
+      _running = rev.running;
+      _runningLogBytes = rev.runningLogBytes;
+      state = state.copyWith(
+        history: Stores.benchmark.all(),
+        running: rev.running,
+        tick: state.tick + 1,
+      );
+    } else if (rev.running.isNotEmpty) {
+      state = state.copyWith(tick: state.tick + 1);
+    }
+  }
+
+  void setFilter(_HistoryFilter filter) {
+    state = state.copyWith(filter: filter);
+  }
+
+  void closeDetail() {
+    state = state.copyWith(viewingRunId: null, comparingIds: null);
+  }
+
+  void selectServer(String serverId) {
+    state = state.copyWith(
+      selectedId: serverId,
+      viewingRunId: null,
+      comparingIds: null,
+      seedOptions: null,
+    );
+  }
+
+  void ensureSelected(String serverId, Set<String> availableIds) {
+    final current = state.selectedId;
+    if (current != null && availableIds.contains(current)) return;
+    state = state.copyWith(selectedId: serverId);
+  }
+
+  void viewRun(String runId) {
+    state = state.copyWith(comparingIds: null, viewingRunId: runId);
+  }
+
+  void setComparing(String aId, String bId) {
+    state = state.copyWith(viewingRunId: null, comparingIds: (aId, bId));
+  }
+
+  void clearSeedOptions() {
+    if (state.seedOptions != null) {
+      state = state.copyWith(seedOptions: null);
+    }
+  }
+
+  void rerun({required String? targetId, required YabsOptions options}) {
+    state = state.copyWith(
+      selectedId: targetId,
+      seedOptions: (targetId != null && state.running.contains(targetId))
+          ? null
+          : options,
+      viewingRunId: null,
+      comparingIds: null,
+    );
+  }
+
+  void onRunDeleted(String runId) {
+    final rev = Stores.benchmark.listRevision();
+    _total = rev.total;
+    _running = rev.running;
+    _runningLogBytes = rev.runningLogBytes;
+    final clearCompare = switch (state.comparingIds) {
+      final pair? when pair.$1 == runId || pair.$2 == runId => true,
+      _ => false,
+    };
+    state = state.copyWith(
+      history: Stores.benchmark.all(),
+      running: rev.running,
+      tick: state.tick + 1,
+      viewingRunId: state.viewingRunId == runId ? null : _unset,
+      comparingIds: clearCompare ? null : _unset,
+    );
+  }
+}
 
 /// The benchmark tab: pick a machine, run one, read results, and compare runs
 /// across servers.
@@ -34,88 +212,18 @@ class BenchmarkTabPage extends ConsumerStatefulWidget {
 }
 
 class _BenchmarkTabPageState extends ConsumerState<BenchmarkTabPage> {
-  /// The machine the right column runs against.
-  String? _selectedId;
-
-  /// A past run being read, or null for the selected machine's own column.
-  String? _viewingRunId;
-
-  /// Two runs being compared in the right column, or null.
-  (String, String)? _comparingIds;
-
-  /// Explicit options seeded by "Re-run" from a past result.
-  YabsOptions? _seedOptions;
-
-  /// Active status filter for the history list.
-  ///
-  /// Held in a [ValueNotifier] so the history sheet (mounted on the root
-  /// navigator) rebuilds when a chip is tapped or an item is deleted.
-  final _filter = ValueNotifier(_HistoryFilter.all);
-
-  /// Bumped whenever the history list changes, so an open history sheet
-  /// redraws after a deletion.
-  final _sheetRev = ValueNotifier<int>(0);
+  final _stateKey = Object();
 
   /// The bar's search controller.
   final _search = InlineSearchController();
 
-  late final _listListenable = Listenable.merge([_search, _filter, _sheetRev]);
-
-  /// Redraws the elapsed clock of a run in flight.
-  Timer? _tick;
-
-  /// Cached runs list; null means re-read from [BenchmarkStore.all].
-  List<BenchmarkRun>? _history;
-
-  /// Which servers had a run in flight when [_history] was last read.
-  Set<String> _running = const {};
-
-  /// How many runs there were then. See [BenchmarkStore.listRevision].
-  int _total = 0;
-
-  /// Total log length across running runs, so phase pills update as polls land.
-  int _runningLogBytes = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _syncRevision();
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
-  }
-
-  void _onTick() {
-    if (!mounted) return;
-    final rev = Stores.benchmark.listRevision();
-    if (rev.total != _total ||
-        !setEquals(rev.running, _running) ||
-        rev.runningLogBytes != _runningLogBytes) {
-      _total = rev.total;
-      _running = rev.running;
-      _runningLogBytes = rev.runningLogBytes;
-      _history = null;
-      _sheetRev.value++;
-    } else if (rev.running.isEmpty) {
-      return;
-    } else {
-      _sheetRev.value++;
-    }
-    setState(() {});
-  }
-
-  void _syncRevision() {
-    final rev = Stores.benchmark.listRevision();
-    _total = rev.total;
-    _running = rev.running;
-    _runningLogBytes = rev.runningLogBytes;
-    _history = null;
-  }
+  _BenchmarkTabState get _st => ref.read(_benchmarkTabProvider(_stateKey));
+  _BenchmarkTabNotifier get _notifier =>
+      ref.read(_benchmarkTabProvider(_stateKey).notifier);
 
   @override
   void dispose() {
-    _tick?.cancel();
     _search.dispose();
-    _filter.dispose();
-    _sheetRev.dispose();
     super.dispose();
   }
 
@@ -133,30 +241,31 @@ class _BenchmarkTabPageState extends ConsumerState<BenchmarkTabPage> {
     for (final spi in Stores.server.fetch()) spi.id: spi.name,
   };
 
-  Spi? get _selected {
-    final id = _selectedId;
-    return id == null ? null : _byId[id];
-  }
-
-  List<BenchmarkRun> get _allRuns => _history ??= Stores.benchmark.all();
-
-  List<BenchmarkRun> get _comparableRuns => [
-    for (final r in _allRuns)
-      if (r.status == BenchmarkStatus.completed && r.result != null) r,
-  ];
-
-  String? get _detailId {
-    if (_comparingIds case final pair?) return 'compare:${pair.$1}:${pair.$2}';
-    return _viewingRunId;
+  String? _effectiveSelectedId(
+    List<Spi> servers,
+    Map<String, Spi> byId,
+    _BenchmarkTabState st,
+  ) {
+    if (st.selectedId != null && byId.containsKey(st.selectedId)) {
+      return st.selectedId;
+    }
+    return _runningIdAmong(servers, st.running) ?? servers.firstOrNull?.id;
   }
 
   @override
   Widget build(BuildContext context) {
+    final st = ref.watch(_benchmarkTabProvider(_stateKey));
     final servers = _servers;
     final byId = _byId;
-    if (_selectedId == null || !byId.containsKey(_selectedId)) {
-      _selectedId = _runningIdAmong(servers) ?? servers.firstOrNull?.id;
+    final selectedId = _effectiveSelectedId(servers, byId, st);
+    if (selectedId != null && st.selectedId != selectedId) {
+      final availableIds = byId.keys.toSet();
+      Future.microtask(() {
+        if (!mounted) return;
+        _notifier.ensureSelected(selectedId, availableIds);
+      });
     }
+    final selected = selectedId == null ? null : byId[selectedId];
 
     return PaneSettings.listenAll((paneWidth, paneCollapsed) {
       return AdaptivePanes.detail(
@@ -166,21 +275,19 @@ class _BenchmarkTabPageState extends ConsumerState<BenchmarkTabPage> {
         onCollapsedChanged: PaneSettings.saveCollapsed,
         collapseTooltip: libL10n.fold,
         expandTooltip: libL10n.open,
-        detailId: _detailId,
-        onCloseDetail: () => setState(() {
-          _viewingRunId = null;
-          _comparingIds = null;
-        }),
-        detailBuilder: (_) => _buildDetail(),
-        listBuilder: (_, split) =>
-            split ? _buildList(servers, true) : _buildSingle(servers),
+        detailId: st.detailId,
+        onCloseDetail: _notifier.closeDetail,
+        detailBuilder: (_) => _buildDetail(st, byId, selected, selectedId),
+        listBuilder: (_, split) => split
+            ? _buildList(servers, true)
+            : _buildSingle(servers, st, selected, selectedId),
       );
     });
   }
 
-  String? _runningIdAmong(List<Spi> servers) {
+  String? _runningIdAmong(List<Spi> servers, Set<String> running) {
     for (final spi in servers) {
-      if (_running.contains(spi.id)) return spi.id;
+      if (running.contains(spi.id)) return spi.id;
     }
     return null;
   }
@@ -190,26 +297,36 @@ class _BenchmarkTabPageState extends ConsumerState<BenchmarkTabPage> {
 
 extension _Widgets on _BenchmarkTabPageState {
   Widget _buildList(List<Spi> servers, bool split, {bool inSheet = false}) {
-    return ListenBuilder(
-      listenable: _listListenable,
-      builder: () => _buildListWith(servers, split, inSheet: inSheet),
+    return Consumer(
+      builder: (_, ref, _) {
+        final st = ref.watch(_benchmarkTabProvider(_stateKey));
+        return ListenBuilder(
+          listenable: _search,
+          builder: () => _buildListWith(servers, split, st, inSheet: inSheet),
+        );
+      },
     );
   }
 
-  Widget _buildSingle(List<Spi> servers) {
-    final spi = _selected;
+  Widget _buildSingle(
+    List<Spi> servers,
+    _BenchmarkTabState st,
+    Spi? selected,
+    String? selectedId,
+  ) {
+    final spi = selected;
     if (spi == null) return _buildList(servers, false);
-    final canCompare = _comparableRuns.length >= 2;
+    final canCompare = st.comparableRuns.length >= 2;
     return BenchmarkRunPage(
       key: ValueKey(spi.id),
       args: SpiRequiredArgs(spi),
-      seedOptions: _seedOptions,
-      onStarted: _clearSeedOptions,
+      seedOptions: st.seedOptions,
+      onStarted: _notifier.clearSeedOptions,
       appBar: SwitcherBar(
         switcher: SessionSwitcherLabel(
           name: spi.name,
           icon: Icons.dns_outlined,
-          onTap: () => _pickServer(false),
+          onTap: () => _pickServer(false, selectedId),
         ),
         actions: [
           if (canCompare)
@@ -230,17 +347,19 @@ extension _Widgets on _BenchmarkTabPageState {
 
   Widget _buildListWith(
     List<Spi> servers,
-    bool split, {
+    bool split,
+    _BenchmarkTabState st, {
     bool inSheet = false,
   }) {
     final byId = _byId;
     final needle = _search.needle;
-    final all = _allRuns;
-    final canCompare = _comparableRuns.length >= 2;
+    final all = st.history;
+    final canCompare = st.comparableRuns.length >= 2;
+    final selectedId = _effectiveSelectedId(servers, byId, st);
 
     final history = [
       for (final run in all)
-        if (_matchesFilter(run) &&
+        if (_matchesFilter(run, st.filter) &&
             (needle.isEmpty ||
                 (byId[run.serverId]?.name.toLowerCase().contains(needle) ??
                     false)))
@@ -271,7 +390,7 @@ extension _Widgets on _BenchmarkTabPageState {
                 BarAction(
                   icon: Icons.play_arrow,
                   label: l10n.benchmark,
-                  onTap: () => _pickServer(split),
+                  onTap: () => _pickServer(split, selectedId),
                 ),
             ],
           ),
@@ -281,7 +400,7 @@ extension _Widgets on _BenchmarkTabPageState {
           ? _centered(l10n.benchmarkNoServers)
           : Column(
               children: [
-                if (all.isNotEmpty) _buildFilterBar(all.length),
+                if (all.isNotEmpty) _buildFilterBar(all.length, st.filter),
                 Expanded(
                   child: ListView(
                     padding: const EdgeInsets.symmetric(
@@ -291,7 +410,7 @@ extension _Widgets on _BenchmarkTabPageState {
                     children: [
                       if (history.isEmpty)
                         _centered(
-                          needle.isEmpty && _filter.value == _HistoryFilter.all
+                          needle.isEmpty && st.filter == _HistoryFilter.all
                               ? l10n.benchmarkNoRuns
                               : libL10n.empty,
                         )
@@ -302,8 +421,8 @@ extension _Widgets on _BenchmarkTabPageState {
                             serverName: byId[run.serverId]?.name,
                             selected:
                                 split &&
-                                _comparingIds == null &&
-                                _viewingRunId == run.id,
+                                st.comparingIds == null &&
+                                st.viewingRunId == run.id,
                             onTap: () => _openRun(run, split, inSheet: inSheet),
                             onCompare: canCompare
                                 ? () => _openCompare(
@@ -312,7 +431,7 @@ extension _Widgets on _BenchmarkTabPageState {
                                     primary: run,
                                   )
                                 : null,
-                            onDelete: () => _onDelete(run),
+                            onDelete: () => _onDelete(run, selectedId),
                           ),
                       UIs.height13,
                     ],
@@ -323,12 +442,12 @@ extension _Widgets on _BenchmarkTabPageState {
     );
   }
 
-  Widget _buildFilterBar(int totalCount) {
+  Widget _buildFilterBar(int totalCount, _HistoryFilter filter) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(13, 5, 13, 3),
       child: SegmentedTabs<_HistoryFilter>(
         expand: true,
-        selected: _filter.value,
+        selected: filter,
         segments: [
           SegmentedTab(
             value: _HistoryFilter.all,
@@ -346,18 +465,19 @@ extension _Widgets on _BenchmarkTabPageState {
             label: l10n.benchmarkFilterIssues,
           ),
         ],
-        onSelected: (v) => _filter.value = v,
+        onSelected: _notifier.setFilter,
       ),
     );
   }
 
-  bool _matchesFilter(BenchmarkRun run) => switch (_filter.value) {
-    _HistoryFilter.all => true,
-    _HistoryFilter.completed => run.status == BenchmarkStatus.completed,
-    _HistoryFilter.issues =>
-      run.status == BenchmarkStatus.failed ||
-          run.status == BenchmarkStatus.cancelled,
-  };
+  bool _matchesFilter(BenchmarkRun run, _HistoryFilter filter) =>
+      switch (filter) {
+        _HistoryFilter.all => true,
+        _HistoryFilter.completed => run.status == BenchmarkStatus.completed,
+        _HistoryFilter.issues =>
+          run.status == BenchmarkStatus.failed ||
+              run.status == BenchmarkStatus.cancelled,
+      };
 
   Widget _centered(String text) {
     return Padding(
@@ -366,39 +486,43 @@ extension _Widgets on _BenchmarkTabPageState {
     );
   }
 
-  Widget _buildDetail() {
-    if (_comparingIds case final pair?) {
-      final runA = _allRuns.firstWhereOrNull((r) => r.id == pair.$1);
-      final runB = _allRuns.firstWhereOrNull((r) => r.id == pair.$2);
+  Widget _buildDetail(
+    _BenchmarkTabState st,
+    Map<String, Spi> byId,
+    Spi? selected,
+    String? selectedId,
+  ) {
+    if (st.comparingIds case final pair?) {
+      final runA = st.history.firstWhereOrNull((r) => r.id == pair.$1);
+      final runB = st.history.firstWhereOrNull((r) => r.id == pair.$2);
       if (runA != null && runB != null) {
         return BenchmarkComparePage(
           args: BenchmarkCompareArgs(initialA: runA, initialB: runB),
-          onChanged: (aId, bId) =>
-              setState(() => _comparingIds = (aId, bId)),
+          onChanged: _notifier.setComparing,
         );
       }
     }
-    if (_viewingRunId case final id?) {
-      final run = _allRuns.firstWhereOrNull((run) => run.id == id);
+    if (st.viewingRunId case final id?) {
+      final run = st.history.firstWhereOrNull((run) => run.id == id);
       if (run != null) {
-        final canCompare = _comparableRuns.length >= 2;
+        final canCompare = st.comparableRuns.length >= 2;
         return BenchmarkResultPage(
           args: run,
-          serverName: _byId[run.serverId]?.name,
+          serverName: byId[run.serverId]?.name,
           showCompare: canCompare,
           onCompare: (r) => _openCompare(split: true, primary: r),
-          onRerun: (r) => _rerun(r),
+          onRerun: (r) => _rerun(r, selectedId),
         );
       }
     }
-    final spi = _selected;
+    final spi = selected;
     if (spi == null) return const EmptyPane(icon: Icons.speed_outlined);
     return BenchmarkRunPage(
       key: ValueKey(spi.id),
       args: SpiRequiredArgs(spi),
-      seedOptions: _seedOptions,
-      onStarted: _clearSeedOptions,
-      onPickServer: () => _pickServer(true),
+      seedOptions: st.seedOptions,
+      onStarted: _notifier.clearSeedOptions,
+      onPickServer: () => _pickServer(true, selectedId),
       inPane: true,
     );
   }
@@ -407,21 +531,16 @@ extension _Widgets on _BenchmarkTabPageState {
 // --- Actions ---
 
 extension _Actions on _BenchmarkTabPageState {
-  Future<void> _pickServer(bool split) async {
+  Future<void> _pickServer(bool split, String? selectedId) async {
     final spi = await pickServer(
       context,
-      selectedId: _selectedId,
-      trailingOf: (spi) => _running.contains(spi.id)
+      selectedId: selectedId,
+      trailingOf: (spi) => _st.running.contains(spi.id)
           ? const Icon(Icons.timelapse, size: 17)
           : null,
     );
     if (spi == null || !mounted) return;
-    setState(() {
-      _selectedId = spi.id;
-      _viewingRunId = null;
-      _comparingIds = null;
-      _seedOptions = null;
-    });
+    _notifier.selectServer(spi.id);
   }
 
   Future<void> _showHistorySheet(List<Spi> servers) async {
@@ -437,16 +556,15 @@ extension _Actions on _BenchmarkTabPageState {
     bool inSheet = false,
   }) async {
     if (split) {
-      setState(() {
-        _comparingIds = null;
-        _viewingRunId = run.id;
-      });
+      _notifier.viewRun(run.id);
       return;
     }
     if (inSheet) context.popSheet();
     final rerunOptions = await BenchmarkResultPage.route.go(context, run);
     if (rerunOptions != null && mounted) {
-      _rerun(run, options: rerunOptions);
+      final byId = _byId;
+      final selectedId = _st.selectedId ?? byId.keys.firstOrNull;
+      _rerun(run, selectedId, options: rerunOptions);
     }
   }
 
@@ -455,7 +573,7 @@ extension _Actions on _BenchmarkTabPageState {
     bool inSheet = false,
     BenchmarkRun? primary,
   }) async {
-    final comparable = _comparableRuns;
+    final comparable = _st.comparableRuns;
     if (comparable.length < 2) {
       Toast.show(l10n.benchmarkNoComparable);
       return;
@@ -484,10 +602,7 @@ extension _Actions on _BenchmarkTabPageState {
     }
 
     if (split) {
-      setState(() {
-        _viewingRunId = null;
-        _comparingIds = (runA.id, runB!.id);
-      });
+      _notifier.setComparing(runA.id, runB.id);
       return;
     }
     unawaited(
@@ -498,46 +613,25 @@ extension _Actions on _BenchmarkTabPageState {
     );
   }
 
-  void _clearSeedOptions() {
-    if (_seedOptions != null && mounted) {
-      setState(() => _seedOptions = null);
-    }
-  }
-
-  void _rerun(BenchmarkRun run, {YabsOptions? options}) {
+  void _rerun(BenchmarkRun run, String? currentSelectedId, {YabsOptions? options}) {
     final targetId = _byId.containsKey(run.serverId)
         ? run.serverId
-        : _selectedId;
-    setState(() {
-      _selectedId = targetId;
-      _seedOptions = (targetId != null && _running.contains(targetId))
-          ? null
-          : (options ?? run.options);
-      _viewingRunId = null;
-      _comparingIds = null;
-    });
+        : currentSelectedId;
+    _notifier.rerun(targetId: targetId, options: options ?? run.options);
   }
 
-  Future<void> _onDelete(BenchmarkRun run) async {
+  Future<void> _onDelete(BenchmarkRun run, String? currentSelectedId) async {
     final ok = await context.showSheet<bool>(
       title: libL10n.attention,
       child: Text(l10n.benchmarkDeleteConfirm),
       actions: Btnx.cancelRedOk,
     );
     if (ok != true || !mounted) return;
-    if (run.serverId == _selectedId) {
+    if (run.serverId == currentSelectedId) {
       ref.read(benchmarkProvider(run.serverId).notifier).remove(run.id);
     } else {
       Stores.benchmark.remove(run.id);
     }
-    setState(() {
-      _syncRevision();
-      _sheetRev.value++;
-      if (_viewingRunId == run.id) _viewingRunId = null;
-      if (_comparingIds case final pair?
-          when pair.$1 == run.id || pair.$2 == run.id) {
-        _comparingIds = null;
-      }
-    });
+    _notifier.onRunDeleted(run.id);
   }
 }

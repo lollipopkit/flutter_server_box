@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/file/archive_inspector.dart';
@@ -48,9 +49,63 @@ final class FilePreviewArgs {
   archiveLoader;
 }
 
+typedef _FilePreviewKey = ({Object token, int initialSize, DateTime? initialModified});
+
+final _filePreviewProvider = NotifierProvider.autoDispose
+    .family<_FilePreviewNotifier, _FilePreviewState, _FilePreviewKey>(
+      _FilePreviewNotifier.new,
+    );
+
+final class _FilePreviewState {
+  const _FilePreviewState({
+    this.rev = 0,
+    required this.fileSize,
+    this.modified,
+  });
+
+  final int rev;
+  final int fileSize;
+  final DateTime? modified;
+
+  _FilePreviewState copyWith({
+    int? rev,
+    int? fileSize,
+    DateTime? modified,
+  }) => _FilePreviewState(
+    rev: rev ?? this.rev,
+    fileSize: fileSize ?? this.fileSize,
+    modified: modified ?? this.modified,
+  );
+}
+
+final class _FilePreviewNotifier extends Notifier<_FilePreviewState> {
+  _FilePreviewNotifier(this.key);
+
+  final _FilePreviewKey key;
+
+  @override
+  _FilePreviewState build() => _FilePreviewState(
+    fileSize: key.initialSize,
+    modified: key.initialModified,
+  );
+
+  void bumpRevision({int? fileSize, DateTime? modified}) {
+    state = state.copyWith(
+      rev: state.rev + 1,
+      fileSize: fileSize,
+      modified: modified,
+    );
+  }
+
+  void updateMeta(int fileSize, DateTime? modified) {
+    if (fileSize == state.fileSize && modified == state.modified) return;
+    state = state.copyWith(fileSize: fileSize, modified: modified);
+  }
+}
+
 /// Unified built-in file preview page for images, SVGs, structured data
 /// (JSON/YAML/XML/CSV/HTML), archives, and PDF/audio/video quick-open cards.
-class FilePreviewPage extends StatefulWidget {
+class FilePreviewPage extends ConsumerStatefulWidget {
   const FilePreviewPage({super.key, required this.args});
 
   final FilePreviewArgs args;
@@ -61,13 +116,15 @@ class FilePreviewPage extends StatefulWidget {
   );
 
   @override
-  State<FilePreviewPage> createState() => _FilePreviewPageState();
+  ConsumerState<FilePreviewPage> createState() => _FilePreviewPageState();
 }
 
-class _FilePreviewPageState extends State<FilePreviewPage> {
-  var _rev = 0;
-  late int _fileSize = widget.args.fileSize;
-  late DateTime? _modified = widget.args.modified;
+class _FilePreviewPageState extends ConsumerState<FilePreviewPage> {
+  late final _FilePreviewKey _stateKey = (
+    token: Object(),
+    initialSize: widget.args.fileSize,
+    initialModified: widget.args.modified,
+  );
 
   Future<void> _openEditor() async {
     final openEditor = widget.args.onOpenEditor;
@@ -86,30 +143,32 @@ class _FilePreviewPageState extends State<FilePreviewPage> {
     try {
       final stat = await File(widget.args.nativePath).stat();
       if (!mounted) return;
-      setState(() {
-        _rev++;
-        if (stat.type != FileSystemEntityType.notFound) {
-          _fileSize = stat.size;
-          _modified = stat.modified;
-        }
-      });
+      final notifier = ref.read(_filePreviewProvider(_stateKey).notifier);
+      if (stat.type != FileSystemEntityType.notFound) {
+        notifier.bumpRevision(fileSize: stat.size, modified: stat.modified);
+      } else {
+        notifier.bumpRevision();
+      }
     } catch (_) {
-      if (mounted) setState(() => _rev++);
+      if (mounted) {
+        ref.read(_filePreviewProvider(_stateKey).notifier).bumpRevision();
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final args = widget.args;
+    final st = ref.watch(_filePreviewProvider(_stateKey));
     return Scaffold(
       appBar: CustomAppBar(
         title: TwoLineText(
           up: args.title,
-          down: _fileSize.bytes2Str,
+          down: st.fileSize.bytes2Str,
         ),
         actions: [
           if (args.onOpenEditor != null &&
-              _fileSize <= FilePreviewLimits.editorMaxBytes())
+              st.fileSize <= FilePreviewLimits.editorMaxBytes())
             Btn.icon(
               icon: const Icon(Icons.edit_outlined, size: 20),
               text: libL10n.edit,
@@ -130,38 +189,39 @@ class _FilePreviewPageState extends State<FilePreviewPage> {
           ),
         ],
       ),
-      body: _buildBody(context),
+      body: _buildBody(context, st),
     );
   }
 
-  Widget _buildBody(BuildContext context) {
+  Widget _buildBody(BuildContext context, _FilePreviewState st) {
     final args = widget.args;
     return switch (args.kind) {
-      FilePreviewKind.image when _fileSize <= FilePreviewLimits.imageMaxBytes =>
+      FilePreviewKind.image
+          when st.fileSize <= FilePreviewLimits.imageMaxBytes =>
         ImagePreviewView(
-          key: ValueKey(_rev),
+          key: ValueKey(st.rev),
           nativePath: args.nativePath,
-          fileSize: _fileSize,
+          fileSize: st.fileSize,
         ),
-      FilePreviewKind.svg when _fileSize <= FilePreviewLimits.svgMaxBytes =>
+      FilePreviewKind.svg when st.fileSize <= FilePreviewLimits.svgMaxBytes =>
         SvgPreviewView(
-          key: ValueKey(_rev),
+          key: ValueKey(st.rev),
           nativePath: args.nativePath,
-          fileSize: _fileSize,
+          fileSize: st.fileSize,
         ),
       FilePreviewKind.structured
-          when _fileSize <= FilePreviewLimits.structuredMaxBytes =>
+          when st.fileSize <= FilePreviewLimits.structuredMaxBytes =>
         StructuredPreviewView(
-          key: ValueKey(_rev),
+          key: ValueKey(st.rev),
           nativePath: args.nativePath,
           format: structuredFormatForName(args.title) ?? StructuredFormat.json,
           onOpenEditor: args.onOpenEditor == null ? null : _openEditor,
           loader: args.structuredLoader,
         ),
       FilePreviewKind.archive
-          when _fileSize <= FilePreviewLimits.archiveMaxBytes() =>
+          when st.fileSize <= FilePreviewLimits.archiveMaxBytes() =>
         ArchivePreviewView(
-          key: ValueKey(_rev),
+          key: ValueKey(st.rev),
           nativePath: args.nativePath,
           fileName: args.title,
           loader: args.archiveLoader,
@@ -169,19 +229,19 @@ class _FilePreviewPageState extends State<FilePreviewPage> {
       FilePreviewKind.structured || FilePreviewKind.svg =>
         _OversizedTextFallbackCard(
           args: args,
-          fileSize: _fileSize,
-          modified: _modified,
+          fileSize: st.fileSize,
+          modified: st.modified,
           canEdit:
               args.onOpenEditor != null &&
-              _fileSize <= FilePreviewLimits.editorMaxBytes(),
+              st.fileSize <= FilePreviewLimits.editorMaxBytes(),
           onOpenEditor: _openEditor,
           onOpenChunkedText: () => _openChunked(context, initialHex: false),
           onInspectHex: () => _openChunked(context, initialHex: true),
         ),
       _ => _MediaDocumentCard(
         args: args,
-        fileSize: _fileSize,
-        modified: _modified,
+        fileSize: st.fileSize,
+        modified: st.modified,
         onInspectHex: () => _openChunked(context, initialHex: true),
       ),
     };
@@ -206,11 +266,10 @@ class _FilePreviewPageState extends State<FilePreviewPage> {
       Toast.error('${libL10n.fail}: ${args.title}');
       return;
     }
-    if (mounted && stat.size != _fileSize) {
-      setState(() {
-        _fileSize = stat.size;
-        _modified = stat.modified;
-      });
+    if (mounted && stat.size != ref.read(_filePreviewProvider(_stateKey)).fileSize) {
+      ref
+          .read(_filePreviewProvider(_stateKey).notifier)
+          .updateMeta(stat.size, stat.modified);
     }
     await LargeFileViewerPage.route.go(
       context,

@@ -1,4 +1,5 @@
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
@@ -20,22 +21,24 @@ void main() {
     bool busy = false,
   }) async {
     await tester.pumpWidget(
-      MaterialApp(
-        locale: const Locale('en'),
-        localizationsDelegates: app_locale.appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Builder(
-          builder: (context) {
-            app_locale.l10n = AppLocalizations.of(context)!;
-            context.setLibL10n();
-            return Scaffold(
-              body: BenchmarkConfig(
-                initial: initial,
-                busy: busy,
-                onStart: onStart,
-              ),
-            );
-          },
+      ProviderScope(
+        child: MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: app_locale.appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) {
+              app_locale.l10n = AppLocalizations.of(context)!;
+              context.setLibL10n();
+              return Scaffold(
+                body: BenchmarkConfig(
+                  initial: initial,
+                  busy: busy,
+                  onStart: onStart,
+                ),
+              );
+            },
+          ),
         ),
       ),
     );

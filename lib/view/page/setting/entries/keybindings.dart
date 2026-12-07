@@ -27,10 +27,62 @@ class KeybindingsPage extends ConsumerStatefulWidget {
   ConsumerState<KeybindingsPage> createState() => _KeybindingsPageState();
 }
 
+final class _KeybindingsFilterState {
+  const _KeybindingsFilterState({this.needle = '', this.onlyModified = false});
+
+  final String needle;
+  final bool onlyModified;
+
+  _KeybindingsFilterState copyWith({String? needle, bool? onlyModified}) =>
+      _KeybindingsFilterState(
+        needle: needle ?? this.needle,
+        onlyModified: onlyModified ?? this.onlyModified,
+      );
+}
+
+final _keybindingsFilterProvider = NotifierProvider.autoDispose
+    .family<_KeybindingsFilterNotifier, _KeybindingsFilterState, Object>(
+      _KeybindingsFilterNotifier.new,
+    );
+
+final class _KeybindingsFilterNotifier
+    extends Notifier<_KeybindingsFilterState> {
+  _KeybindingsFilterNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _KeybindingsFilterState build() => const _KeybindingsFilterState();
+
+  void setNeedle(String raw) {
+    final next = raw.trim().toLowerCase();
+    if (next != state.needle) state = state.copyWith(needle: next);
+  }
+
+  void toggleOnlyModified() {
+    state = state.copyWith(onlyModified: !state.onlyModified);
+  }
+}
+
+final _recorderChordProvider = NotifierProvider.autoDispose
+    .family<_RecorderChordNotifier, String?, Object>(
+      _RecorderChordNotifier.new,
+    );
+
+final class _RecorderChordNotifier extends Notifier<String?> {
+  _RecorderChordNotifier(this.key);
+
+  final Object key;
+
+  @override
+  String? build() => null;
+
+  void setChord(String chord) => state = chord;
+}
+
 class _KeybindingsPageState extends ConsumerState<KeybindingsPage> {
+  final _stateKey = Object();
   final _search = TextEditingController();
-  var _needle = '';
-  var _onlyModified = false;
 
   @override
   void dispose() {
@@ -41,9 +93,15 @@ class _KeybindingsPageState extends ConsumerState<KeybindingsPage> {
   @override
   Widget build(BuildContext context) {
     final kb = ref.watch(keybindingsProvider);
+    final filter = ref.watch(_keybindingsFilterProvider(_stateKey));
+    final filterNotifier = ref.read(
+      _keybindingsFilterProvider(_stateKey).notifier,
+    );
     final rows = [
       for (final c in KbCommand.values)
-        if ((!_onlyModified || kb.isModified(c)) && _matches(kb, c)) c,
+        if ((!filter.onlyModified || kb.isModified(c)) &&
+            _matches(kb, c, filter.needle))
+          c,
     ];
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -59,8 +117,7 @@ class _KeybindingsPageState extends ConsumerState<KeybindingsPage> {
                   hint: l10n.kbSearchHint,
                   suggestion: false,
                   noWrap: true,
-                  onChanged: (v) =>
-                      setState(() => _needle = v.trim().toLowerCase()),
+                  onChanged: filterNotifier.setNeedle,
                 ),
               ),
               Btn.icon(
@@ -68,11 +125,11 @@ class _KeybindingsPageState extends ConsumerState<KeybindingsPage> {
                 icon: Icon(
                   Icons.edit_outlined,
                   size: 18,
-                  color: _onlyModified
+                  color: filter.onlyModified
                       ? Theme.of(context).colorScheme.primary
                       : null,
                 ),
-                onTap: () => setState(() => _onlyModified = !_onlyModified),
+                onTap: filterNotifier.toggleOnlyModified,
               ),
               Btn.icon(
                 text: l10n.kbResetAll,
@@ -107,11 +164,11 @@ class _KeybindingsPageState extends ConsumerState<KeybindingsPage> {
     );
   }
 
-  bool _matches(KbState kb, KbCommand c) {
-    if (_needle.isEmpty) return true;
-    return c.title.toLowerCase().contains(_needle) ||
-        kb.labelOf(c).toLowerCase().contains(_needle) ||
-        c.scope.label.toLowerCase().contains(_needle);
+  bool _matches(KbState kb, KbCommand c, String needle) {
+    if (needle.isEmpty) return true;
+    return c.title.toLowerCase().contains(needle) ||
+        kb.labelOf(c).toLowerCase().contains(needle) ||
+        c.scope.label.toLowerCase().contains(needle);
   }
 
   Future<void> _resetAll() async {
@@ -286,8 +343,8 @@ class _Recorder extends ConsumerStatefulWidget {
 }
 
 class _RecorderState extends ConsumerState<_Recorder> {
+  final _stateKey = Object();
   final _focus = FocusNode();
-  String? _chord;
 
   @override
   void dispose() {
@@ -314,12 +371,14 @@ class _RecorderState extends ConsumerState<_Recorder> {
       return KeyEventResult.handled;
     }
     final chord = KbChord.fromEvent(e, hw);
-    if (chord != null) setState(() => _chord = chord);
+    if (chord != null) {
+      ref.read(_recorderChordProvider(_stateKey).notifier).setChord(chord);
+    }
     return KeyEventResult.handled;
   }
 
   void _confirm() {
-    final chord = _chord;
+    final chord = ref.read(_recorderChordProvider(_stateKey));
     if (chord == null) return;
     ref.read(keybindingsProvider.notifier).bind(widget.command, chord);
     context.popSheet();
@@ -334,8 +393,8 @@ class _RecorderState extends ConsumerState<_Recorder> {
   @override
   Widget build(BuildContext context) {
     final kb = ref.watch(keybindingsProvider);
+    final chord = ref.watch(_recorderChordProvider(_stateKey));
     final scheme = Theme.of(context).colorScheme;
-    final chord = _chord;
     final conflicts = chord == null
         ? const <KbCommand>[]
         : kb.conflictsOf(widget.command, chord);

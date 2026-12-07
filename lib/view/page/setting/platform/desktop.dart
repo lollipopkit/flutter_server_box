@@ -9,6 +9,30 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/tray.dart';
 
+final _trayReadingsPickProvider = NotifierProvider.autoDispose
+    .family<_TrayReadingsPickNotifier, Set<String>, Object>(
+      _TrayReadingsPickNotifier.new,
+    );
+
+final class _TrayReadingsPickNotifier extends Notifier<Set<String>> {
+  _TrayReadingsPickNotifier(this.key);
+
+  final Object key;
+
+  @override
+  Set<String> build() => Stores.setting.trayMetrics.fetch().toSet();
+
+  void toggle(String name, bool selected) {
+    final next = Set<String>.from(state);
+    if (selected) {
+      next.add(name);
+    } else {
+      next.remove(name);
+    }
+    state = next;
+  }
+}
+
 /// Builds the desktop platform settings groups. Shared by [DesktopSettingsPage]
 /// and global settings search in [AppSettingsPage].
 List<SettingsGroup> buildDesktopSettingsGroups(
@@ -18,32 +42,40 @@ List<SettingsGroup> buildDesktopSettingsGroups(
   final setting = Stores.setting;
 
   Future<void> pickReadings() async {
-    final picked = {...setting.trayMetrics.fetch()};
-    final ok = await context.showSheet<bool>(
+    final stateKey = Object();
+    final picked = await context.showSheet<Set<String>>(
       title: l10n.trayReadings,
-      child: StatefulBuilder(
-        builder: (_, setState) => Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final metric in TrayMetric.values)
-              CheckboxListTile(
-                dense: true,
-                title: Text(metric.label),
-                value: picked.contains(metric.name),
-                onChanged: (on) => setState(() {
-                  if (on == true) {
-                    picked.add(metric.name);
-                  } else {
-                    picked.remove(metric.name);
-                  }
-                }),
-              ),
-          ],
-        ),
+      child: Consumer(
+        builder: (_, sheetRef, _) {
+          final selected = sheetRef.watch(_trayReadingsPickProvider(stateKey));
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final metric in TrayMetric.values)
+                CheckboxListTile(
+                  dense: true,
+                  title: Text(metric.label),
+                  value: selected.contains(metric.name),
+                  onChanged: (on) => sheetRef
+                      .read(_trayReadingsPickProvider(stateKey).notifier)
+                      .toggle(metric.name, on == true),
+                ),
+            ],
+          );
+        },
       ),
-      actions: Btnx.cancelOk,
+      actions: [
+        Btn.cancel(),
+        Consumer(
+          builder: (sheetCtx, sheetRef, _) => Btn.ok(
+            onTap: () => sheetCtx.popSheet(
+              sheetRef.read(_trayReadingsPickProvider(stateKey)),
+            ),
+          ),
+        ),
+      ],
     );
-    if (ok != true || !context.mounted) return;
+    if (picked == null || !context.mounted) return;
     await setting.trayMetrics.set([
       for (final m in TrayMetric.values)
         if (picked.contains(m.name)) m.name,

@@ -10,37 +10,131 @@ import 'package:server_box/data/model/virt/virt_manage.dart';
 import 'package:server_box/data/model/virt/virt_resources.dart';
 import 'package:server_box/view/page/virt/edit_pane.dart';
 
+const _unset = Object();
+
+final class _NetEditState {
+  const _NetEditState({
+    this.seedGen,
+    this.mode,
+    this.dhcp,
+    this.vlanAware,
+    this.autostart,
+    this.restartOnSave = true,
+    this.saving = false,
+    this.rev = 0,
+  });
+
+  final int? seedGen;
+  final String? mode;
+  final bool? dhcp;
+  final bool? vlanAware;
+  final bool? autostart;
+  final bool restartOnSave;
+  final bool saving;
+  final int rev;
+
+  _NetEditState copyWith({
+    Object? seedGen = _unset,
+    Object? mode = _unset,
+    Object? dhcp = _unset,
+    Object? vlanAware = _unset,
+    Object? autostart = _unset,
+    bool? restartOnSave,
+    bool? saving,
+    int? rev,
+  }) => _NetEditState(
+    seedGen: identical(seedGen, _unset) ? this.seedGen : seedGen as int?,
+    mode: identical(mode, _unset) ? this.mode : mode as String?,
+    dhcp: identical(dhcp, _unset) ? this.dhcp : dhcp as bool?,
+    vlanAware: identical(vlanAware, _unset)
+        ? this.vlanAware
+        : vlanAware as bool?,
+    autostart: identical(autostart, _unset)
+        ? this.autostart
+        : autostart as bool?,
+    restartOnSave: restartOnSave ?? this.restartOnSave,
+    saving: saving ?? this.saving,
+    rev: rev ?? this.rev,
+  );
+}
+
+final _netEditProvider = NotifierProvider.autoDispose
+    .family<_NetEditNotifier, _NetEditState, Object>(_NetEditNotifier.new);
+
+final class _NetEditNotifier extends Notifier<_NetEditState> {
+  _NetEditNotifier(this.key);
+
+  final Object key;
+
+  @override
+  _NetEditState build() => const _NetEditState();
+
+  _NetEditState _forGen(int gen) => state.seedGen == gen
+      ? state
+      : _NetEditState(seedGen: gen, saving: state.saving, rev: state.rev);
+
+  void touch(int gen) {
+    final base = _forGen(gen);
+    state = base.copyWith(rev: base.rev + 1);
+  }
+
+  void setMode(int gen, String value) =>
+      state = _forGen(gen).copyWith(mode: value);
+
+  void setDhcp(int gen, bool value) =>
+      state = _forGen(gen).copyWith(dhcp: value);
+
+  void setVlanAware(int gen, bool value) =>
+      state = _forGen(gen).copyWith(vlanAware: value);
+
+  void setAutostart(int gen, bool value) =>
+      state = _forGen(gen).copyWith(autostart: value);
+
+  void setRestartOnSave(int gen, bool value) =>
+      state = _forGen(gen).copyWith(restartOnSave: value);
+
+  void clearDraft() => state = _NetEditState(
+    saving: state.saving,
+    rev: state.rev + 1,
+  );
+
+  void setSaving(bool value) => state = state.copyWith(saving: value);
+
+  void finishSave({required bool clearDraft}) => state = clearDraft
+      ? _NetEditState(saving: false, rev: state.rev + 1)
+      : state.copyWith(saving: false);
+}
+
 /// Configuration draft and editor rows for [VirtNetworkView].
 mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
     on ConsumerState<W>, VirtPaneRows<W> {
   String get netServerId;
   Future<bool> manageNet(VirtResourceChange change);
 
+  final _netEditKey = Object();
+
+  _NetEditNotifier get _netEditNotifier =>
+      ref.read(_netEditProvider(_netEditKey).notifier);
+
   /// The read the rows were filled from: what the draft is compared with,
   /// and the base Save sends unless a newer read has the same definition
   /// ([_save]). Null until a build fills the rows.
   VirtNetwork? _seeded;
+  int _seedGen = 0;
 
   final _bridge = TextEditingController();
   final _cidr = TextEditingController();
   final _ports = TextEditingController();
   final _dhcpStart = TextEditingController();
   final _dhcpEnd = TextEditingController();
-  var _mode = '';
-  var _dhcp = false;
-  var _vlanAware = false;
-  var _autostart = true;
-
-  /// Restart the running network on Save, where the change waits for one.
-  var _restartOnSave = true;
 
   /// The static hosts, as drafts of their own: a MAC, an address, a name.
   /// Kept through bridge mode, which does not send them, for switching
   /// back.
   var _hosts = <_HostDraft>[];
-  var _saving = false;
 
-  bool get netSaving => _saving;
+  bool get netSaving =>
+      ref.watch(_netEditProvider(_netEditKey).select((s) => s.saving));
 
   void disposeNetDraft() {
     for (final c in [_bridge, _cidr, _ports, _dhcpStart, _dhcpEnd]) {
@@ -55,13 +149,14 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
   /// without local edits.
   void syncNetDraft(VirtNetwork? net) {
     if (net != null &&
-        (_seeded?.id != net.id || (_seeded != net && !_dirty))) {
+        (_seeded?.id != net.id || (_seeded != net && !_isDirty(ref.read(_netEditProvider(_netEditKey)))))) {
       _seed(net);
     }
   }
 
   /// Fills the rows from [net], leaving no draft.
   void _seed(VirtNetwork net) {
+    _seedGen++;
     _seeded = net;
     _bridge.text = net.bridge ?? '';
     // The IPv4 address the rows edit; an IPv6 one is left to the host.
@@ -69,33 +164,48 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
     _ports.text = net.ports.join(' ');
     _dhcpStart.text = net.dhcpRange?.$1 ?? '';
     _dhcpEnd.text = net.dhcpRange?.$2 ?? '';
-    _mode = net.mode;
-    _dhcp = net.dhcpRange != null;
-    _vlanAware = net.vlanAware ?? false;
-    _autostart = net.autostart ?? true;
-    _restartOnSave = true;
     for (final h in _hosts) {
       h.dispose();
     }
     _hosts = [for (final h in net.hosts) _HostDraft(h.mac, h.ip, h.name)];
   }
 
+  String _modeOf(_NetEditState s) =>
+      s.seedGen == _seedGen && s.mode != null ? s.mode! : (_seeded?.mode ?? '');
+
+  bool _dhcpOf(_NetEditState s) => s.seedGen == _seedGen && s.dhcp != null
+      ? s.dhcp!
+      : (_seeded?.dhcpRange != null);
+
+  bool _vlanAwareOf(_NetEditState s) =>
+      s.seedGen == _seedGen && s.vlanAware != null
+      ? s.vlanAware!
+      : (_seeded?.vlanAware ?? false);
+
+  bool _autostartOf(_NetEditState s) =>
+      s.seedGen == _seedGen && s.autostart != null
+      ? s.autostart!
+      : (_seeded?.autostart ?? true);
+
+  bool _restartOnSaveOf(_NetEditState s) =>
+      s.seedGen == _seedGen ? s.restartOnSave : true;
+
   /// Whether the rows say something other than [_seeded]: a draft to save
   /// or revert.
-  bool get _dirty {
+  bool _isDirty(_NetEditState s) {
     final n = _seeded;
     if (n == null) return false;
     final cidr = _cidr.text.trim() != (n.ipv4Cidr ?? '');
     if (n.node != null) {
       return cidr ||
           _ports.text.trim() != n.ports.join(' ') ||
-          _vlanAware != (n.vlanAware ?? false) ||
-          _autostart != (n.autostart ?? true);
+          _vlanAwareOf(s) != (n.vlanAware ?? false) ||
+          _autostartOf(s) != (n.autostart ?? true);
     }
     return cidr ||
-        _mode != n.mode ||
+        _modeOf(s) != n.mode ||
         _bridge.text.trim() != (n.bridge ?? '') ||
-        _dhcp != (n.dhcpRange != null) ||
+        _dhcpOf(s) != (n.dhcpRange != null) ||
         _dhcpStart.text.trim() != (n.dhcpRange?.$1 ?? '') ||
         _dhcpEnd.text.trim() != (n.dhcpRange?.$2 ?? '') ||
         !listEquals(
@@ -105,24 +215,24 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
   }
 
   /// What Save sends, made from [base].
-  VirtResourceChange _change(VirtNetwork base) {
+  VirtResourceChange _change(VirtNetwork base, _NetEditState s) {
     final cidr = _cidr.text.trim();
     if (base.node != null) {
       final seeded = _seeded ?? base;
       final ports = _ports.text.trim();
+      final vlanAware = _vlanAwareOf(s);
+      final autostart = _autostartOf(s);
       return VirtNetworkEditBridge(
         base,
         ports: ports == seeded.ports.join(' ') ? null : ports,
         cidr: cidr == (seeded.ipv4Cidr ?? '') ? null : cidr,
-        vlanAware: _vlanAware == (seeded.vlanAware ?? false)
-            ? null
-            : _vlanAware,
-        autostart: _autostart == (seeded.autostart ?? true)
-            ? null
-            : _autostart,
+        vlanAware: vlanAware == (seeded.vlanAware ?? false) ? null : vlanAware,
+        autostart: autostart == (seeded.autostart ?? true) ? null : autostart,
       );
     }
-    final bridged = _mode == 'bridge';
+    final mode = _modeOf(s);
+    final dhcp = _dhcpOf(s);
+    final bridged = mode == 'bridge';
     // One row for the address and its prefix, as the design has it; the
     // host takes them apart. A missing or unreadable prefix is null, which
     // [virtResourceIssue] refuses as the CIDR it is not.
@@ -130,14 +240,14 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
     final address = at < 0 ? cidr : cidr.substring(0, at);
     return VirtNetworkEdit(
       base,
-      mode: _mode,
+      mode: mode,
       bridge: bridged ? _bridge.text.trim() : null,
       address: bridged ? null : address,
       prefix: bridged || address.isEmpty || at < 0
           ? null
           : int.tryParse(cidr.substring(at + 1)),
-      dhcpStart: _dhcp && !bridged ? _dhcpStart.text.trim() : null,
-      dhcpEnd: _dhcp && !bridged ? _dhcpEnd.text.trim() : null,
+      dhcpStart: dhcp && !bridged ? _dhcpStart.text.trim() : null,
+      dhcpEnd: dhcp && !bridged ? _dhcpEnd.text.trim() : null,
       hosts: [
         // A row left wholly empty is no host; one with anything in it is,
         // and is checked as one rather than dropped.
@@ -151,7 +261,7 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
               name: h.entry.$3.isEmpty ? null : h.entry.$3,
             ),
       ],
-      restart: _restartOnSave,
+      restart: _restartOnSaveOf(s),
     );
   }
 
@@ -202,10 +312,14 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
     VirtCapabilities caps,
     bool busy,
   ) {
-    final bridged = _mode == 'bridge';
-    final (issue, text) = _issue(net, all);
+    final s = ref.watch(_netEditProvider(_netEditKey));
+    final mode = _modeOf(s);
+    final dhcp = _dhcpOf(s);
+    final bridged = mode == 'bridge';
+    final dirty = _isDirty(s);
+    final (issue, text) = _issue(net, all, s);
     String? on(Set<VirtResIssue> which) => which.contains(issue) ? text : null;
-    final change = _change(_seeded ?? net);
+    final change = _change(_seeded ?? net, s);
     return [
       paneChoice([
         for (final (m, icon, label, sub) in [
@@ -219,8 +333,8 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
             icon: icon,
             label: label,
             sub: sub,
-            selected: m == _mode,
-            onTap: busy ? null : () => setState(() => _mode = m),
+            selected: m == mode,
+            onTap: busy ? null : () => _netEditNotifier.setMode(_seedGen, m),
           ),
       ]),
       if (bridged)
@@ -234,7 +348,7 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
           suggestion: false,
           enabled: !busy,
           errorText: on(const {VirtResIssue.bridgeInvalid}),
-          onChanged: (_) => setState(() {}),
+          onChanged: (_) => _netEditNotifier.touch(_seedGen),
         )])
       else ...[
         _cidrInput(busy, hint: '192.168.150.1/24', errorText: on(const {
@@ -247,12 +361,12 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
         paneToggle(
           Icons.dns_outlined,
           'DHCP',
-          _dhcp,
+          dhcp,
           key: 'net:edit:dhcp',
           note: l10n.virtNetDhcpTip,
-          onChanged: busy ? null : (v) => setState(() => _dhcp = v),
+          onChanged: busy ? null : (v) => _netEditNotifier.setDhcp(_seedGen, v),
         ),
-        if (_dhcp)
+        if (dhcp)
           paneInputRow([
             Input(
               key: const ValueKey('net:edit:dhcp:start'),
@@ -263,7 +377,7 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
               suggestion: false,
               enabled: !busy,
               errorText: on(const {VirtResIssue.dhcpInvalid}),
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => _netEditNotifier.touch(_seedGen),
             ),
             Input(
               key: const ValueKey('net:edit:dhcp:end'),
@@ -272,7 +386,7 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
               noWrap: true,
               suggestion: false,
               enabled: !busy,
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => _netEditNotifier.touch(_seedGen),
             ),
           ]),
       ],
@@ -285,12 +399,17 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
           _hosts.isEmpty ? l10n.virtNetHostEmpty : l10n.virtNetHostOthers,
           l10n.virtNetHostAdd,
           key: 'net:edit:host:add',
-          onTap: busy ? null : () => setState(() => _hosts.add(_HostDraft())),
+          onTap: busy
+              ? null
+              : () {
+                  _hosts.add(_HostDraft());
+                  _netEditNotifier.touch(_seedGen);
+                },
         ),
       ],
       // Only where the change waits for one: a static host alone applies
       // live, and a switch that did nothing would be a lie.
-      if (_dirty && net.active && _needsRestart(change)) ...[
+      if (dirty && net.active && _needsRestart(change)) ...[
         paneCallout(
           libL10n.attention,
           net.users.isEmpty
@@ -300,13 +419,15 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
         paneToggle(
           Icons.restart_alt,
           l10n.virtNetEditRestart,
-          _restartOnSave,
+          _restartOnSaveOf(s),
           key: 'net:edit:restart',
           note: l10n.virtNetEditRestartNote,
-          onChanged: busy ? null : (v) => setState(() => _restartOnSave = v),
+          onChanged: busy
+              ? null
+              : (v) => _netEditNotifier.setRestartOnSave(_seedGen, v),
         ),
       ],
-      ..._draftRows(net, busy, issue, text),
+      ..._draftRows(net, s, busy, issue, text),
     ];
   }
 
@@ -314,7 +435,8 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
   /// awareness and autostart, and that they wait for the configuration to
   /// be applied.
   List<Widget> pveEditRows(VirtNetwork net, List<VirtNetwork> all, bool busy) {
-    final (issue, text) = _issue(net, all);
+    final s = ref.watch(_netEditProvider(_netEditKey));
+    final (issue, text) = _issue(net, all, s);
     String? on(Set<VirtResIssue> which) => which.contains(issue) ? text : null;
     final ipv4 = net.ipv4Cidr;
     final others = [for (final c in net.cidrs) if (c != ipv4) c];
@@ -330,7 +452,7 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
         suggestion: false,
         enabled: !busy,
         errorText: on(const {VirtResIssue.bridgeInvalid}),
-        onChanged: (_) => setState(() {}),
+        onChanged: (_) => _netEditNotifier.touch(_seedGen),
       )]),
       _cidrInput(busy, hint: '10.20.0.1/24', errorText: on(const {VirtResIssue.cidrInvalid})),
       // Sent back as they are: the rows edit IPv4 only.
@@ -341,22 +463,26 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
       paneToggle(
         Icons.segment,
         l10n.virtNetVlanAware,
-        _vlanAware,
+        _vlanAwareOf(s),
         key: 'net:edit:vlan',
         note: l10n.virtNetVlanTip,
-        onChanged: busy ? null : (v) => setState(() => _vlanAware = v),
+        onChanged: busy
+            ? null
+            : (v) => _netEditNotifier.setVlanAware(_seedGen, v),
       ),
       paneToggle(
         Icons.power_settings_new,
         l10n.virtHwAutostart,
-        _autostart,
+        _autostartOf(s),
         key: 'net:edit:autostart',
-        onChanged: busy ? null : (v) => setState(() => _autostart = v),
+        onChanged: busy
+            ? null
+            : (v) => _netEditNotifier.setAutostart(_seedGen, v),
       ),
       if (net.comment case final c? when c.isNotEmpty)
         paneField(Icons.notes, libL10n.note, c),
       paneText(l10n.virtNetPveApplyNote),
-      ..._draftRows(net, busy, issue, text),
+      ..._draftRows(net, s, busy, issue, text),
     ];
   }
 
@@ -371,18 +497,22 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
       suggestion: false,
       enabled: !busy,
       errorText: errorText,
-      onChanged: (_) => setState(() {}),
+      onChanged: (_) => _netEditNotifier.touch(_seedGen),
     )]);
   }
 
   /// Why the draft cannot be saved, and that said for the rows; nothing
   /// while there is no draft — the network as the host has it is not the
   /// user's to fix.
-  (VirtResIssue?, String?) _issue(VirtNetwork net, List<VirtNetwork> all) {
-    if (!_dirty) return (null, null);
+  (VirtResIssue?, String?) _issue(
+    VirtNetwork net,
+    List<VirtNetwork> all,
+    _NetEditState s,
+  ) {
+    if (!_isDirty(s)) return (null, null);
     final pve = net.node != null;
     final issue = virtResourceIssue(
-      _change(_seeded ?? net),
+      _change(_seeded ?? net, s),
       host: pve ? VirtHostKind.pve : VirtHostKind.libvirt,
       networks: all,
     );
@@ -392,11 +522,12 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
   /// Save and Revert, with why Save is held back; nothing without a draft.
   List<Widget> _draftRows(
     VirtNetwork net,
+    _NetEditState s,
     bool busy,
     VirtResIssue? issue,
     String? text,
   ) {
-    if (!_dirty) return const [];
+    if (!_isDirty(s)) return const [];
     return [
       if (issue != null) paneText(text ?? libL10n.fail, error: true),
       paneActions([
@@ -404,7 +535,12 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
           l10n.virtHwRevert,
           key: 'net:edit:revert',
           icon: Icons.undo,
-          onTap: _saving ? null : () => setState(() => _seed(net)),
+          onTap: s.saving
+              ? null
+              : () {
+                  _seed(net);
+                  _netEditNotifier.clearDraft();
+                },
         ),
         VirtPaneAction(
           libL10n.save,
@@ -434,7 +570,7 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
             suggestion: false,
             enabled: !busy,
             errorText: bad ? l10n.virtNetHostInvalid : null,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => _netEditNotifier.touch(_seedGen),
           ),
           paneInputLine(
             [
@@ -448,7 +584,7 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
                   noWrap: true,
                   suggestion: false,
                   enabled: !busy,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) => _netEditNotifier.touch(_seedGen),
                 ),
               ),
               Expanded(
@@ -461,7 +597,7 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
                   noWrap: true,
                   suggestion: false,
                   enabled: !busy,
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) => _netEditNotifier.touch(_seedGen),
                 ),
               ),
             ],
@@ -471,7 +607,10 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
               icon: const Icon(Icons.delete_outline, size: 18),
               onTap: busy
                   ? null
-                  : () => setState(() => _hosts.removeAt(i).dispose()),
+                  : () {
+                      _hosts.removeAt(i).dispose();
+                      _netEditNotifier.touch(_seedGen);
+                    },
             ),
           ),
         ],
@@ -491,16 +630,13 @@ mixin VirtNetworkEditMixin<W extends ConsumerStatefulWidget>
     final seeded = _seeded;
     if (seeded == null) return;
     final base = seeded.xml == net.xml ? net : seeded;
-    setState(() => _saving = true);
-    final applied = await virtManageFor(ref, netServerId, _change(base));
+    final change = _change(base, ref.read(_netEditProvider(_netEditKey)));
+    _netEditNotifier.setSaving(true);
+    final applied = await virtManageFor(ref, netServerId, change);
     if (!mounted) return;
-    setState(() {
-      _saving = false;
-      // Filled again from the network as it is read next.
-      if (applied == VirtApplied.done || applied == VirtApplied.conflict) {
-        _seeded = null;
-      }
-    });
+    final clear = applied == VirtApplied.done || applied == VirtApplied.conflict;
+    if (clear) _seeded = null;
+    _netEditNotifier.finishSave(clearDraft: clear);
   }
 }
 
