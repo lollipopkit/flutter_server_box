@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:server_box/data/file/file_preview.dart';
 
 /// Maximum archive entries returned in a read-only preview listing.
 const kArchiveMaxEntries = 5000;
@@ -61,21 +62,32 @@ final class ArchiveInspectRequest {
   const ArchiveInspectRequest({
     required this.path,
     required this.name,
+    this.maxInputBytes = 50 * 1024 * 1024,
     this.maxEntries = kArchiveMaxEntries,
     this.maxDecompressedBytes = kArchiveMaxDecompressedBytes,
   });
 
   final String path;
   final String name;
+  final int maxInputBytes;
   final int maxEntries;
   final int maxDecompressedBytes;
 }
 
 /// Top-level isolate entry point that inspects an archive file safely without
-/// extracting anything to disk.
+/// extracting anything to disk, bounding the input read to [ArchiveInspectRequest.maxInputBytes].
 ArchiveInspectResult inspectArchiveFile(ArchiveInspectRequest req) {
   try {
-    final bytes = File(req.path).readAsBytesSync();
+    final bytes = readFileBytesBoundedSync(req.path, req.maxInputBytes);
+    if (bytes == null) {
+      return ArchiveInspectResult(
+        format: 'archive',
+        entries: const [],
+        totalEntries: 0,
+        totalUncompressedBytes: 0,
+        error: 'Archive exceeds ${req.maxInputBytes} bytes preview limit.',
+      );
+    }
     return inspectArchiveBytes(
       bytes,
       name: req.name,

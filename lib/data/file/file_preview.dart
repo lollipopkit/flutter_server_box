@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:fl_lib/fl_lib.dart';
@@ -77,6 +78,30 @@ abstract final class FilePreviewLimits {
         FilePreviewKind.text => editorMaxBytes(mobile: mobile),
         FilePreviewKind.binary => null,
       };
+}
+
+/// Reads up to [maxBytes] bytes from [path] in 64 KB chunks.
+///
+/// Returns `null` if the file exceeds [maxBytes], preventing isolates from
+/// allocating unbounded memory when a file grows after routing stat checks.
+Uint8List? readFileBytesBoundedSync(String path, int maxBytes) {
+  const chunkSize = 64 * 1024;
+  final raf = File(path).openSync(mode: FileMode.read);
+  try {
+    final builder = BytesBuilder(copy: false);
+    final chunk = Uint8List(chunkSize);
+    var total = 0;
+    while (true) {
+      final n = raf.readIntoSync(chunk);
+      if (n == 0) break;
+      total += n;
+      if (total > maxBytes) return null;
+      builder.add(Uint8List.fromList(chunk.sublist(0, n)));
+    }
+    return builder.takeBytes();
+  } finally {
+    raf.closeSync();
+  }
 }
 
 const _imageExts = {

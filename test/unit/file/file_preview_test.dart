@@ -268,6 +268,51 @@ f: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]
       expect(hit, isNotNull);
       final hitSlice = await utf8Source.readSlice(hit!, 6);
       expect(utf8.decode(hitSlice), '目标');
+
+      // Bounded search stops at maxScanBytes with reachedLimit=true and resumes cleanly.
+      final part1 = await searchChunkedSourceBounded(
+        source,
+        'needle_here',
+        startOffset: 0,
+        maxScanBytes: 512,
+        windowBytes: 256,
+      );
+      expect(part1.matchOffset, isNull);
+      expect(part1.reachedLimit, isTrue);
+      expect(part1.nextOffset, greaterThan(0));
+
+      final part2 = await searchChunkedSourceBounded(
+        source,
+        'needle_here',
+        startOffset: part1.nextOffset,
+        maxScanBytes: 4096,
+        windowBytes: 256,
+      );
+      expect(part2.matchOffset, found);
+    });
+
+    test('bounded isolate readers refuse oversized structured and archive files', () async {
+      final bigJson = File('${dir.path}/oversized.json')
+        ..writeAsStringSync('{"a":"${'x' * 2048}"}');
+      final sRes = parseStructuredFile(
+        StructuredParseRequest(
+          path: bigJson.path,
+          format: StructuredFormat.json,
+          maxBytes: 512,
+        ),
+      );
+      expect(sRes.error, isNotNull);
+
+      final bigZip = File('${dir.path}/oversized.zip')
+        ..writeAsBytesSync(Uint8List(2048));
+      final aRes = inspectArchiveFile(
+        ArchiveInspectRequest(
+          path: bigZip.path,
+          name: 'oversized.zip',
+          maxInputBytes: 512,
+        ),
+      );
+      expect(aRes.error, isNotNull);
     });
 
     test('BackendChunkedFileSource stops reading after requested length', () async {
@@ -373,6 +418,26 @@ f: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]
         isEmpty,
       );
       await controller.close();
+    });
+
+    test('routes onProgress callback errors through staging cleanup', () async {
+      final dst = File('${dir.path}/progress_err.txt');
+      await dst.writeAsString('intact');
+
+      await expectLater(
+        stageStreamToLocalFile(
+          Stream.fromIterable([utf8.encode('hello'), utf8.encode('world')]),
+          dst.path,
+          onProgress: (_) => throw StateError('progress boom'),
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(await dst.readAsString(), 'intact');
+      expect(
+        dir.listSync().where((e) => e.path.contains('sb-part')),
+        isEmpty,
+      );
     });
   });
 }

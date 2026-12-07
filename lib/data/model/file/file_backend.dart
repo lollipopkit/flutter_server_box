@@ -140,7 +140,13 @@ Future<void> stageStreamToLocalFile(
   bool Function()? cancelled,
   Future<void>? cancelSignal,
 }) async {
-  if (cancelled?.call() ?? false) throw const FileStageCancelled();
+  var signalFired = false;
+  if (cancelSignal != null) {
+    unawaited(cancelSignal.then((_) => signalFired = true));
+  }
+  bool isCancelled() => signalFired || (cancelled?.call() ?? false);
+
+  if (isCancelled()) throw const FileStageCancelled();
   final target = File(localPath);
   await target.parent.create(recursive: true);
   final staging = File(stagingNameFor(localPath));
@@ -152,10 +158,10 @@ Future<void> stageStreamToLocalFile(
         sink,
         maxBytes: maxBytes,
         onProgress: onProgress,
-        cancelled: cancelled,
+        isCancelled: isCancelled,
         cancelSignal: cancelSignal,
       );
-      if (cancelled?.call() ?? false) throw const FileStageCancelled();
+      if (isCancelled()) throw const FileStageCancelled();
       await sink.close();
     } catch (_) {
       try {
@@ -163,6 +169,10 @@ Future<void> stageStreamToLocalFile(
       } catch (_) {}
       rethrow;
     }
+    // Re-check both cancellation mechanisms right before committing so a
+    // cancellation arriving while `sink.close()` was pending never promotes
+    // the staged file over `localPath`.
+    if (isCancelled()) throw const FileStageCancelled();
     await staging.rename(localPath);
   } catch (_) {
     if (await staging.exists()) {
@@ -179,52 +189,65 @@ Future<void> _pipeToSink(
   IOSink sink, {
   int? maxBytes,
   void Function(int bytes)? onProgress,
-  bool Function()? cancelled,
+  required bool Function() isCancelled,
   Future<void>? cancelSignal,
 }) async {
-  final completer = Completer<void>();
   var total = 0;
   var closed = false;
-  late final StreamSubscription<List<int>> sub;
+  StreamSubscription<List<int>>? sub;
+  late final StreamController<List<int>> controller;
 
   void fail(Object error, [StackTrace? stack]) {
     if (closed) return;
     closed = true;
-    sub.cancel().ignore();
-    if (!completer.isCompleted) {
-      completer.completeError(error, stack ?? StackTrace.current);
+    sub?.cancel().ignore();
+    if (!controller.isClosed) {
+      controller.addError(error, stack ?? StackTrace.current);
+      controller.close().ignore();
     }
   }
 
-  void succeed() {
-    if (closed) return;
-    closed = true;
-    if (!completer.isCompleted) completer.complete();
-  }
-
-  sub = source.listen(
-    (chunk) {
-      if (closed) return;
-      if (cancelled?.call() ?? false) {
-        fail(const FileStageCancelled());
-        return;
-      }
-      total += chunk.length;
-      if (maxBytes != null && total > maxBytes) {
-        fail(FileTooLargeException(total));
-        return;
-      }
-      onProgress?.call(total);
-      try {
-        sink.add(chunk);
-      } catch (e, s) {
-        fail(e, s);
-      }
+  controller = StreamController<List<int>>(
+    onListen: () {
+      sub = source.listen(
+        (chunk) {
+          if (closed) return;
+          try {
+            if (isCancelled()) {
+              fail(const FileStageCancelled());
+              return;
+            }
+            total += chunk.length;
+            if (maxBytes != null && total > maxBytes) {
+              fail(FileTooLargeException(total));
+              return;
+            }
+            onProgress?.call(total);
+            controller.add(chunk);
+          } catch (e, s) {
+            fail(e, s);
+          }
+        },
+        onError: (Object e, StackTrace s) => fail(e, s),
+        onDone: () {
+          if (closed) return;
+          closed = true;
+          if (!controller.isClosed) controller.close().ignore();
+        },
+        cancelOnError: true,
+      );
     },
-    onError: (Object e, StackTrace s) => fail(e, s),
-    onDone: succeed,
-    cancelOnError: true,
+    onPause: () => sub?.pause(),
+    onResume: () => sub?.resume(),
+    onCancel: () {
+      closed = true;
+      return sub?.cancel();
+    },
   );
+
+  // Observe asynchronous destination write errors immediately so a full disk
+  // or broken pipe aborts a stalled source rather than hanging until EOF.
+  unawaited(sink.done.then<void>((_) {}, onError: (Object e, StackTrace s) => fail(e, s)));
 
   if (cancelSignal != null) {
     unawaited(
@@ -234,7 +257,10 @@ Future<void> _pipeToSink(
     );
   }
 
-  await completer.future;
+  // `sink.addStream` preserves native Dart stream backpressure by pausing
+  // `controller` (and thus `source`) whenever the underlying file writer
+  // cannot keep up.
+  await sink.addStream(controller.stream);
   await sink.flush();
 }
 

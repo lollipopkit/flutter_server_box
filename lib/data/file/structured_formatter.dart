@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:server_box/data/file/file_preview.dart';
 import 'package:xml/xml.dart';
@@ -90,16 +89,26 @@ final class StructuredParseRequest {
   const StructuredParseRequest({
     required this.path,
     required this.format,
+    this.maxBytes = FilePreviewLimits.structuredMaxBytes,
   });
 
   final String path;
   final StructuredFormat format;
+  final int maxBytes;
 }
 
-/// Isolate entry point that reads and parses a structured file.
+/// Isolate entry point that reads and parses a structured file with a strict
+/// byte ceiling so growing files cannot cause unbounded allocation.
 StructuredParseResult parseStructuredFile(StructuredParseRequest req) {
   try {
-    final text = utf8.decode(File(req.path).readAsBytesSync());
+    final bytes = readFileBytesBoundedSync(req.path, req.maxBytes);
+    if (bytes == null) {
+      return StructuredParseResult(
+        format: req.format,
+        error: 'File exceeds ${req.maxBytes} bytes structured preview limit.',
+      );
+    }
+    final text = utf8.decode(bytes);
     return parseStructuredText(text, req.format);
   } catch (e) {
     return StructuredParseResult(format: req.format, error: '$e');

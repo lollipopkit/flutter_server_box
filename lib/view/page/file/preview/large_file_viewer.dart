@@ -60,6 +60,10 @@ class _LargeFileViewerPageState extends State<LargeFileViewerPage> {
   var _showSearch = false;
   var _requestSeq = 0;
   String? _lastSearchQuery;
+  int? _searchCursor;
+  int? _searchOrigin;
+  var _searchWrapped = false;
+  int? _searchScannedTo;
 
   Uint8List _bytes = Uint8List(0);
   List<String> _lines = const [];
@@ -199,28 +203,65 @@ class _LargeFileViewerPageState extends State<LargeFileViewerPage> {
   Future<void> _runSearch() async {
     final query = _searchCtrl.text;
     if (query.isEmpty || _searching || !_source.supportsRandomAccess) return;
+    final total = _source.totalSize;
+    if (total <= 0) return;
+
     setState(() => _searching = true);
     try {
-      // Search from `_offset` for a fresh query so matches at byte 0 are not
-      // skipped; advance to `_offset + 1` when stepping to the next match.
-      final start = _lastSearchQuery == query
-          ? (_offset + 1 < _source.totalSize ? _offset + 1 : 0)
-          : _offset;
-      _lastSearchQuery = query;
-      var found = await searchChunkedSource(_source, query, startOffset: start);
-      if (found == null && start > 0) {
-        found = await searchChunkedSource(
+      // Fresh query starts at `_offset` so matches at byte 0 are not skipped.
+      if (_lastSearchQuery != query || _searchCursor == null) {
+        _lastSearchQuery = query;
+        _searchOrigin = _offset;
+        _searchWrapped = false;
+        _searchCursor = _offset;
+      }
+
+      var start = _searchCursor!;
+      var endBound = _searchWrapped ? (_searchOrigin ?? total) : total;
+      var res = await searchChunkedSourceBounded(
+        _source,
+        query,
+        startOffset: start,
+        endOffset: endBound,
+      );
+
+      // When the first forward pass hits EOF and started past 0, wrap once to
+      // scan the prefix `[0, origin)`.
+      if (res.matchOffset == null &&
+          res.reachedEof &&
+          !_searchWrapped &&
+          (_searchOrigin ?? 0) > 0) {
+        _searchWrapped = true;
+        start = 0;
+        endBound = _searchOrigin!;
+        res = await searchChunkedSourceBounded(
           _source,
           query,
-          startOffset: 0,
-          maxScanBytes: start,
+          startOffset: start,
+          endOffset: endBound,
         );
       }
+
       if (!mounted) return;
-      if (found == null) {
-        Toast.show(l10n.filePreviewNotFound);
+      if (res.matchOffset != null) {
+        final match = res.matchOffset!;
+        _searchScannedTo = null;
+        _searchCursor = match + 1 < total ? match + 1 : 0;
+        if (match + 1 >= total) _searchWrapped = true;
+        await _loadAt(match);
+      } else if (res.reachedLimit) {
+        // Bounded scan paused before covering the whole file: advance cursor so
+        // pressing Next/Enter resumes from `res.nextOffset` instead of falsely
+        // claiming the query was not found.
+        _searchCursor = res.nextOffset;
+        setState(() => _searchScannedTo = res.nextOffset);
+        Toast.show('${res.nextOffset.bytes2Str} / ${total.bytes2Str}');
       } else {
-        await _loadAt(found);
+        _searchCursor = null;
+        _searchOrigin = null;
+        _searchWrapped = false;
+        setState(() => _searchScannedTo = null);
+        Toast.show(l10n.filePreviewNotFound);
       }
     } catch (e) {
       if (mounted) Toast.error(libL10n.fail, body: '$e');
@@ -288,6 +329,16 @@ class _LargeFileViewerPageState extends State<LargeFileViewerPage> {
                     ),
                   ),
                   const SizedBox(width: 8),
+                  if (_searchScannedTo != null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: Text(
+                        '${_searchScannedTo!.bytes2Str}/${total.bytes2Str}',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
                   Btn.icon(
                     icon: _searching
                         ? SizedLoading.small

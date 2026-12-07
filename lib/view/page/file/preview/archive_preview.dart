@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/file/archive_inspector.dart';
+import 'package:server_box/data/file/file_preview.dart';
 
 /// Read-only hierarchical archive browser for `.zip`, `.tar`, `.gz`, `.bz2`,
 /// `.tar.gz`, `.tar.bz2`, etc.
@@ -34,7 +35,11 @@ class _ArchivePreviewViewState extends State<ArchivePreviewView> {
   Future<void> _load() async {
     final res = await compute(
       inspectArchiveFile,
-      ArchiveInspectRequest(path: widget.nativePath, name: widget.fileName),
+      ArchiveInspectRequest(
+        path: widget.nativePath,
+        name: widget.fileName,
+        maxInputBytes: FilePreviewLimits.archiveMaxBytes(),
+      ),
     );
     if (!mounted) return;
     setState(() {

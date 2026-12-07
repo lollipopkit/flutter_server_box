@@ -268,6 +268,121 @@ String formatHexDump(
   bytesPerLine: bytesPerLine,
 ).join('\n');
 
+/// Result of a bounded forward search over a [ChunkedFileSource].
+final class ChunkedSearchResult {
+  const ChunkedSearchResult({
+    required this.matchOffset,
+    required this.nextOffset,
+    required this.reachedLimit,
+    required this.reachedEof,
+  });
+
+  /// Byte offset of the match if found within the scan budget, else `null`.
+  final int? matchOffset;
+
+  /// Byte offset where the next resumed search should continue.
+  final int nextOffset;
+
+  /// `true` when scanning stopped because `maxScanBytes` was reached before EOF.
+  final bool reachedLimit;
+
+  /// `true` when scanning reached `source.totalSize` (or the caller's end bound).
+  final bool reachedEof;
+}
+
+/// Searches forward from [startOffset] in [source] for a case-insensitive
+/// match of [query], scanning at most [maxScanBytes] bytes (and never past
+/// [endOffset] when provided).
+Future<ChunkedSearchResult> searchChunkedSourceBounded(
+  ChunkedFileSource source,
+  String query, {
+  int startOffset = 0,
+  int? endOffset,
+  int maxScanBytes = 4 * 1024 * 1024,
+  int windowBytes = FilePreviewLimits.textChunkBytes,
+}) async {
+  final limitEnd = endOffset != null && endOffset < source.totalSize
+      ? endOffset
+      : source.totalSize;
+  if (query.isEmpty || startOffset >= limitEnd) {
+    return ChunkedSearchResult(
+      matchOffset: null,
+      nextOffset: startOffset,
+      reachedLimit: false,
+      reachedEof: true,
+    );
+  }
+  final queryBytes = Uint8List.fromList(utf8.encode(query));
+  final isAscii = queryBytes.every((b) => b < 0x80);
+  final asciiNeedle = isAscii
+      ? Uint8List.fromList(queryBytes.map(_asciiLower).toList())
+      : null;
+  final overlap = queryBytes.length + 4;
+  var cursor = startOffset;
+  var scanned = 0;
+
+  while (cursor < limitEnd && scanned < maxScanBytes) {
+    final remaining = limitEnd - cursor;
+    final toRead = remaining < windowBytes ? remaining : windowBytes;
+    final bytes = await source.readSlice(cursor, toRead);
+    if (bytes.isEmpty) {
+      return ChunkedSearchResult(
+        matchOffset: null,
+        nextOffset: cursor,
+        reachedLimit: false,
+        reachedEof: true,
+      );
+    }
+
+    if (asciiNeedle != null) {
+      final hit = _indexOfAsciiIgnoreCase(bytes, asciiNeedle);
+      if (hit >= 0) {
+        final offset = cursor + hit;
+        return ChunkedSearchResult(
+          matchOffset: offset,
+          nextOffset: offset + 1,
+          reachedLimit: false,
+          reachedEof: false,
+        );
+      }
+    } else {
+      final hit = _indexOfUtf8IgnoreCase(
+        bytes,
+        query,
+        offset: cursor,
+        totalSize: source.totalSize,
+      );
+      if (hit >= 0) {
+        final offset = cursor + hit;
+        return ChunkedSearchResult(
+          matchOffset: offset,
+          nextOffset: offset + 1,
+          reachedLimit: false,
+          reachedEof: false,
+        );
+      }
+    }
+
+    scanned += bytes.length;
+    if (cursor + bytes.length >= limitEnd) {
+      return ChunkedSearchResult(
+        matchOffset: null,
+        nextOffset: limitEnd,
+        reachedLimit: false,
+        reachedEof: true,
+      );
+    }
+    final step = bytes.length > overlap ? bytes.length - overlap : bytes.length;
+    cursor += step;
+  }
+  return ChunkedSearchResult(
+    matchOffset: null,
+    nextOffset: cursor,
+    reachedLimit: cursor < limitEnd,
+    reachedEof: cursor >= limitEnd,
+  );
+}
+
 /// Searches forward from [startOffset] in [source] for a case-insensitive
 /// match of [query], scanning at most [maxScanBytes] bytes.
 ///
@@ -281,39 +396,14 @@ Future<int?> searchChunkedSource(
   int maxScanBytes = 4 * 1024 * 1024,
   int windowBytes = FilePreviewLimits.textChunkBytes,
 }) async {
-  if (query.isEmpty || startOffset >= source.totalSize) return null;
-  final queryBytes = Uint8List.fromList(utf8.encode(query));
-  final isAscii = queryBytes.every((b) => b < 0x80);
-  final asciiNeedle = isAscii
-      ? Uint8List.fromList(queryBytes.map(_asciiLower).toList())
-      : null;
-  final overlap = queryBytes.length + 4;
-  var cursor = startOffset;
-  var scanned = 0;
-
-  while (cursor < source.totalSize && scanned < maxScanBytes) {
-    final bytes = await source.readSlice(cursor, windowBytes);
-    if (bytes.isEmpty) break;
-
-    if (asciiNeedle != null) {
-      final hit = _indexOfAsciiIgnoreCase(bytes, asciiNeedle);
-      if (hit >= 0) return cursor + hit;
-    } else {
-      final hit = _indexOfUtf8IgnoreCase(
-        bytes,
-        query,
-        offset: cursor,
-        totalSize: source.totalSize,
-      );
-      if (hit >= 0) return cursor + hit;
-    }
-
-    scanned += bytes.length;
-    if (cursor + bytes.length >= source.totalSize) break;
-    final step = bytes.length > overlap ? bytes.length - overlap : bytes.length;
-    cursor += step;
-  }
-  return null;
+  final res = await searchChunkedSourceBounded(
+    source,
+    query,
+    startOffset: startOffset,
+    maxScanBytes: maxScanBytes,
+    windowBytes: windowBytes,
+  );
+  return res.matchOffset;
 }
 
 int _asciiLower(int b) => (b >= 0x41 && b <= 0x5A) ? b + 32 : b;
