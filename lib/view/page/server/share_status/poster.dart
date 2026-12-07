@@ -328,22 +328,13 @@ class StatusPosterCard extends StatelessWidget {
           : const EdgeInsets.fromLTRB(2, 11, 2, 0),
       child: Row(
         children: [
-          Container(
-            width: 15,
-            height: 15,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: scheme.primary,
-              borderRadius: BorderRadius.circular(_isCrisp ? 3 : 4),
-            ),
-            child: Text(
-              'S',
-              style: TextStyle(
-                fontSize: 9.5,
-                fontWeight: FontWeight.w700,
-                height: 1,
-                color: scheme.onPrimary,
-              ),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(_isCrisp ? 3 : 4),
+            child: Image.asset(
+              'assets/app_icon.png',
+              width: 16,
+              height: 16,
+              filterQuality: FilterQuality.high,
             ),
           ),
           const SizedBox(width: 6),
