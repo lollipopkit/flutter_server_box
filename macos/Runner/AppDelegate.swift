@@ -140,6 +140,23 @@ class AppDelegate: FlutterAppDelegate {
         }
       }
     }
-    super.applicationDidFinishLaunching(notification)
+
+    // FlutterAppDelegate observes NSApplicationDidFinishLaunchingNotification
+    // via FlutterAppLifecycleRegistrar and does not currently implement this
+    // selector; guard super so future Flutter versions are still forwarded
+    // before the Dart entrypoint runs.
+    if FlutterAppDelegate.instancesRespond(
+      to: #selector(NSApplicationDelegate.applicationDidFinishLaunching(_:))
+    ) {
+      super.applicationDidFinishLaunching(notification)
+    }
+
+    // MainMenu.xib keeps the window hidden at launch (`visibleAtLaunch="NO"`)
+    // so starting minimized to the tray does not flash a window. Because
+    // `FlutterViewController` otherwise waits for `viewWillAppear` to start
+    // its engine, run the default entrypoint once launch setup is complete.
+    if let controller = mainFlutterWindow?.contentViewController as? FlutterViewController {
+      controller.engine.run(withEntrypoint: nil)
+    }
   }
 }
