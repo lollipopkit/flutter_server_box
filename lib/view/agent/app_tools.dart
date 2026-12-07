@@ -556,7 +556,8 @@ final class RemoteDesktopTool extends ToolFunc {
             'This profile keeps no password: ask the user for it with ask_user, a secret field, and pass it as password.',
           );
         }
-        if (!c.read(serverProvider(p.serverId)).capabilities.tcpRelay) {
+        if (p.serverId case final sid?
+            when !c.read(serverProvider(sid)).capabilities.tcpRelay) {
           throw const LlmException('This server cannot relay a connection, which remote desktop needs.');
         }
         c.read(remoteDesktopSessionsProvider.notifier).open(p, sessionPassword: given);
