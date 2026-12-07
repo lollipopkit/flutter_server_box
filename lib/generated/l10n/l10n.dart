@@ -13666,6 +13666,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'New shell here'**
   String get termNewShellHere;
+
+  /// Privacy toggle on server status share page to hide hostname and IP address.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide host & IP'**
+  String get hideHostAndIp;
+
+  /// Preview mode tab label for plain text status summary on share page.
+  ///
+  /// In en, this message translates to:
+  /// **'Plain text'**
+  String get sharePlainText;
 }
 
 class _AppLocalizationsDelegate

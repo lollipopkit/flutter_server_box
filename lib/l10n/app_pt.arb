@@ -2254,5 +2254,7 @@
   "termFollowAppBg": "Seguir o fundo do tema do app",
   "termFollowAppBgTip": "Usa a cor de fundo do tema do app em vez da paleta quando ambos estão no mesmo modo claro ou escuro.",
   "termLiveSessions": "{count, plural, =1{1 ativa} other{{count} ativas}}",
-  "termNewShellHere": "Novo terminal aqui"
+  "termNewShellHere": "Novo terminal aqui",
+  "hideHostAndIp": "Ocultar host e IP",
+  "sharePlainText": "Texto simples"
 }

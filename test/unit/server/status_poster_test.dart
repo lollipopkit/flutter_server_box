@@ -48,7 +48,9 @@ ServerState _state() {
     temps: Temperatures(),
     system: SystemType.linux,
     diskIO: DiskIO(),
-  )..more[StatusCmdType.sys] = 'Debian 13';
+  )..more[StatusCmdType.sys] = 'Debian 13'
+    ..more[StatusCmdType.host] = 'web-01.internal'
+    ..ips = const ['8.8.8.8'];
   for (final (i, bytes) in [0, 1000, 3000].indexed) {
     ns.update([NetSpeedPart('eth0', BigInt.from(bytes), BigInt.from(bytes), i + 1)]);
     status.recordSample(timeMs: (i + 1) * 1000);
@@ -88,18 +90,23 @@ void main() {
     ).split('\n');
     expect(open.first, 'web · Live');
     expect(open, contains('Debian 13'));
+    expect(open, contains('web-01.internal · 8.8.8.8'));
     expect(open.where((l) => l.startsWith(libL10n.memory)), hasLength(1));
     expect(open.where((l) => l.startsWith('CPU')), isEmpty);
-    expect(open.last, '— ServerBox');
+    expect(open.last, '— ${StatusPoster.appVersion}');
 
     final hidden = poster.summary(
       shown: {PosterSection.mem},
       range: 'Live',
       hideName: true,
       hideSystem: true,
+      hideHost: true,
     );
     expect(hidden, isNot(contains('web')));
     expect(hidden, isNot(contains('Debian')));
+    expect(hidden, isNot(contains('web-01.internal')));
+    expect(hidden, isNot(contains('8.8.8.8')));
+    expect(hidden, endsWith('— ${StatusPoster.appVersion}'));
   });
 
   test('a stored window reads only what it carries', () {

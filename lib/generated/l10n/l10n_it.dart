@@ -8067,4 +8067,10 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get termNewShellHere => 'Nuovo terminale qui';
+
+  @override
+  String get hideHostAndIp => 'Nascondi host e IP';
+
+  @override
+  String get sharePlainText => 'Testo semplice';
 }

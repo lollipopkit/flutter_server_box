@@ -8041,4 +8041,10 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get termNewShellHere => 'Новый терминал здесь';
+
+  @override
+  String get hideHostAndIp => 'Скрыть хост и IP';
+
+  @override
+  String get sharePlainText => 'Текст';
 }

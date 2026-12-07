@@ -2254,5 +2254,7 @@
   "termFollowAppBg": "Achtergrond van app-thema volgen",
   "termFollowAppBgTip": "Gebruik de achtergrondkleur van het app-thema in plaats van het palet wanneer beide dezelfde lichte of donkere modus gebruiken.",
   "termLiveSessions": "{count} actief",
-  "termNewShellHere": "Nieuwe terminal hier"
+  "termNewShellHere": "Nieuwe terminal hier",
+  "hideHostAndIp": "Host en IP verbergen",
+  "sharePlainText": "Platte tekst"
 }

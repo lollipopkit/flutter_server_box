@@ -8061,4 +8061,10 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get termNewShellHere => 'Novo terminal aqui';
+
+  @override
+  String get hideHostAndIp => 'Ocultar host e IP';
+
+  @override
+  String get sharePlainText => 'Texto simples';
 }
