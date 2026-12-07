@@ -7977,4 +7977,10 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get termNewShellHere => 'Burada yeni terminal';
+
+  @override
+  String get hideHostAndIp => 'Host və IP-ni gizlət';
+
+  @override
+  String get sharePlainText => 'Düz mətn';
 }

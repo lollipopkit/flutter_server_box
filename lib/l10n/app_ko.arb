@@ -2254,5 +2254,7 @@
   "termFollowAppBg": "앱 테마 배경 따르기",
   "termFollowAppBgTip": "라이트/다크 모드가 일치할 때 팔레트 배경색 대신 앱 테마의 배경색을 사용합니다.",
   "termLiveSessions": "{count}개 활성",
-  "termNewShellHere": "여기서 새 터미널"
+  "termNewShellHere": "여기서 새 터미널",
+  "hideHostAndIp": "호스트 및 IP 숨기기",
+  "sharePlainText": "텍스트"
 }

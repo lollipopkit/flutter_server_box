@@ -8092,4 +8092,10 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get termNewShellHere => 'Nueva terminal aquí';
+
+  @override
+  String get hideHostAndIp => 'Ocultar host e IP';
+
+  @override
+  String get sharePlainText => 'Texto plano';
 }

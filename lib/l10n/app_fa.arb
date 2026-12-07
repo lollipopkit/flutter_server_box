@@ -2265,5 +2265,7 @@
   "termFollowAppBg": "پیروی از پس‌زمینه پوسته برنامه",
   "termFollowAppBgTip": "وقتی هر دو در یک حالت روشن یا تیره هستند، به جای رنگ پس‌زمینه پالت از رنگ پس‌زمینه پوسته برنامه استفاده شود.",
   "termLiveSessions": "{count} فعال",
-  "termNewShellHere": "ترمینال جدید در همینجا"
+  "termNewShellHere": "ترمینال جدید در همینجا",
+  "hideHostAndIp": "پنهان کردن میزبان و IP",
+  "sharePlainText": "متن ساده"
 }

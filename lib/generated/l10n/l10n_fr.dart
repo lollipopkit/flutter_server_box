@@ -8107,4 +8107,10 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get termNewShellHere => 'Nouveau terminal ici';
+
+  @override
+  String get hideHostAndIp => 'Masquer l’hôte et l’IP';
+
+  @override
+  String get sharePlainText => 'Texte brut';
 }

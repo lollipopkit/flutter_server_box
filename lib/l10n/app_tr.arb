@@ -2254,5 +2254,7 @@
   "termFollowAppBg": "Uygulama teması arka planını izle",
   "termFollowAppBgTip": "Her ikisi de aynı açık veya koyu modu kullandığında palet yerine uygulama temasının arka plan rengini kullanır.",
   "termLiveSessions": "{count} aktif",
-  "termNewShellHere": "Burada yeni terminal"
+  "termNewShellHere": "Burada yeni terminal",
+  "hideHostAndIp": "Ana bilgisayar ve IP gizle",
+  "sharePlainText": "Düz metin"
 }
