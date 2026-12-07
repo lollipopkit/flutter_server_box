@@ -381,7 +381,8 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
                 ? null
                 : () async {
                     if (await managePool(VirtVolumeResize(pool, v, bytes: grown)) &&
-                        mounted) {
+                        mounted &&
+                        _grow[v.id] == grown) {
                       setState(() => _grow.remove(v.id));
                     }
                   },
@@ -491,8 +492,11 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
   }) async {
     setState(() => _working.add(v.id));
     try {
+      final hostKind = ref.read(virtHostProvider(poolServerId)).kind;
+      final notifier = poolNotifier;
       final hwProvider = virtHardwareProvider(poolServerId, guest.id);
       final hw = await ref.refresh(hwProvider.future);
+      if (!mounted) return;
       final VirtHwChange change;
       if (iso) {
         final drive = hw.disks.firstWhereOrNull(
@@ -509,12 +513,12 @@ mixin VirtPoolVolumesMixin<W extends ConsumerStatefulWidget>
         final own = v.copyWith(users: [for (final u in v.users) if (u.guestId != guest.id) u]);
         change = VirtHwAttachVolume(storage: pool, volume: own);
       }
-      final issue = virtHwIssue(hw, change, host: ref.read(virtHostProvider(poolServerId)).kind);
+      final issue = virtHwIssue(hw, change, host: hostKind);
       if (issue == VirtHwIssue.volumeInUse) {
         Toast.warn(l10n.virtVolInUse);
         return;
       }
-      final outcome = await poolNotifier.changeHardware(guest.id, hw, change);
+      final outcome = await notifier.changeHardware(guest.id, hw, change);
       if (!mounted) return;
       if (outcome.liveError case final e?) {
         Toast.info(l10n.virtHwAppliesOnRestart, body: e);

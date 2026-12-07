@@ -196,8 +196,12 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('net:pending:pve1:apply')));
     await tester.pump();
-    // Sheet must not open while busy
     expect(find.text(app_locale.l10n.virtNetApplyAsk('pve1')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('net:pending:pve1:revert')));
+    await tester.pump();
+    expect(find.text(app_locale.l10n.virtNetRevertAsk('pve1')), findsNothing);
+    expect(host.managed, isEmpty);
   });
 
   testWidgets('network confirmation and pick sheets return expected results', (

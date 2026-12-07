@@ -247,11 +247,10 @@ extension on _SharesPageState {
       final view = await SharesManager.read(await _exec());
       if (!mounted) return;
       _rebuild(() => _view = view);
-      unawaited(_loadUsers());
-      unawaited(_loadFolders());
       if (view.tools.contains('smbd') || view.tools.contains('exportfs')) {
         unawaited(_readConnections(quiet: true));
       }
+      await Future.wait([_loadUsers(), _loadFolders()]);
     } catch (e, s) {
       Loggers.app.warning('Read shares on ${widget.args.spi.id}', e, s);
       if (mounted) _rebuild(() => _failure = '$e');

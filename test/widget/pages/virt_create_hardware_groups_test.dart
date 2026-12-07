@@ -145,6 +145,24 @@ void main() {
       expect(pveNoNic.gateway, isNull);
       expect(pveNoNic.dns, isEmpty);
       expect(pveNoNic.searchDomains, isEmpty);
+
+      final dhcpCi = buildVirtCreateCloudInit(
+        pve: false,
+        withNic: true,
+        isStatic: false,
+        user: 'debian',
+        password: '',
+        sshKeys: '',
+        hostname: 'web-dhcp',
+        address: '10.0.0.5/24',
+        gateway: '10.0.0.1',
+        dns: '1.1.1.1, 9.9.9.9',
+        searchDomains: 'lab.local',
+      );
+      expect(dhcpCi.address, isNull);
+      expect(dhcpCi.gateway, isNull);
+      expect(dhcpCi.dns, ['1.1.1.1', '9.9.9.9']);
+      expect(dhcpCi.searchDomains, ['lab.local']);
     });
 
     test('resolveVirtCreateIssue checks storage and image before spec validation', () {
@@ -201,12 +219,54 @@ void main() {
       );
     });
 
-    test('reportVirtGuestCreated handles success, kept disk, and startError', () {
-      reportVirtGuestCreated(validSpec, const VirtCreated(id: 'qemu/100'));
-      reportVirtGuestCreated(
-        validSpec,
-        const VirtCreated(id: 'qemu/100', diskKeptBytes: 20 << 30),
+    testWidgets('reportVirtGuestCreated emits success notification on clean create', (
+      tester,
+    ) async {
+      addTearDown(Toast.dismissAll);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: app_locale.appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (_, child) => ToastHost(child: child ?? const SizedBox()),
+          home: Builder(
+            builder: (context) {
+              app_locale.l10n = AppLocalizations.of(context)!;
+              context.setLibL10n();
+              return const Scaffold(body: SizedBox.shrink());
+            },
+          ),
+        ),
       );
+      await tester.pump();
+
+      reportVirtGuestCreated(validSpec, const VirtCreated(id: 'qemu/100'));
+      await tester.pump();
+      expect(find.text(app_locale.l10n.virtCreated(validSpec.name)), findsOneWidget);
+      expect(find.text(app_locale.l10n.virtCreatedNotStarted(validSpec.name)), findsNothing);
+    });
+
+    testWidgets('reportVirtGuestCreated emits warning with start error and kept disk size', (
+      tester,
+    ) async {
+      addTearDown(Toast.dismissAll);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: app_locale.appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (_, child) => ToastHost(child: child ?? const SizedBox()),
+          home: Builder(
+            builder: (context) {
+              app_locale.l10n = AppLocalizations.of(context)!;
+              context.setLibL10n();
+              return const Scaffold(body: SizedBox.shrink());
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+
       reportVirtGuestCreated(
         validSpec,
         const VirtCreated(
@@ -215,6 +275,13 @@ void main() {
           diskKeptBytes: 20 << 30,
         ),
       );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(app_locale.l10n.virtCreatedNotStarted(validSpec.name)), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.keyboard_arrow_down));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.textContaining('failed to start'), findsOneWidget);
+      expect(find.textContaining((20 << 30).bytes2Str), findsOneWidget);
     });
   });
 

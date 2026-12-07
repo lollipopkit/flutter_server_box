@@ -434,13 +434,11 @@ extension on _BackupPageState {
     },
   );
 
-  Future<bool> _ensureBakPwd(BuildContext context, {bool resync = true}) async {
-    final ok = await BackupPasswordActions.ensureBakPwd(
-      context,
-      resync: resync,
-      onDeleted: _reloadBakPwd,
-    );
-    if (ok) _reloadBakPwd();
-    return ok;
-  }
+  Future<bool> _ensureBakPwd(BuildContext context, {bool resync = true}) =>
+      BackupPasswordActions.ensureBakPwd(
+        context,
+        resync: resync,
+        onSaved: _reloadBakPwd,
+        onDeleted: _reloadBakPwd,
+      );
 }

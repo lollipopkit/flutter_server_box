@@ -64,10 +64,12 @@ class _FakeHost extends VirtHostNotifier {
   _FakeHost({
     required this.appliedBases,
     required this.appliedChanges,
+    this.outcomes,
   });
 
   final List<String?> appliedBases;
   final List<VirtHwChange> appliedChanges;
+  final List<Future<VirtHwOutcome> Function()>? outcomes;
 
   @override
   VirtHostState build(String serverId) => VirtHostState(
@@ -91,6 +93,10 @@ class _FakeHost extends VirtHostNotifier {
   ) async {
     appliedBases.add(base.revision);
     appliedChanges.add(change);
+    final queue = outcomes;
+    if (queue != null && queue.isNotEmpty) {
+      return queue.removeAt(0)();
+    }
     return const VirtHwOutcome();
   }
 }
@@ -243,9 +249,20 @@ void main() {
 
       await tester.tap(find.text(libL10n.save));
       await pumpSheet(tester);
-      final mac = await future;
-      expect(mac, isNotNull);
-      expect(mac!.startsWith('bc:24:11:'), isTrue);
+      final pveMac = await future;
+      expect(pveMac, isNotNull);
+      expect(pveMac!.startsWith('bc:24:11:'), isTrue);
+
+      // Libvirt mode generates 52:54:00: prefix.
+      final libvirtFuture = showVirtEditMacSheet(ctx, nic, isPve: false);
+      await pumpSheet(tester);
+      await tester.tap(find.text(app_locale.l10n.virtHwMacGenerate));
+      await tester.pump();
+      await tester.tap(find.text(libL10n.save));
+      await pumpSheet(tester);
+      final libvirtMac = await libvirtFuture;
+      expect(libvirtMac, isNotNull);
+      expect(libvirtMac!.startsWith('52:54:00:'), isTrue);
     });
 
     testWidgets('confirmation sheets for device, nic, and firmware switch', (
@@ -286,6 +303,19 @@ void main() {
       final appliedChanges = <VirtHwChange>[];
       late _BaseHostState state;
 
+      final outcomes = <Future<VirtHwOutcome> Function()>[
+        () async => const VirtHwOutcome(),
+        () async => throw const VirtErr(
+          type: VirtErrType.conflict,
+          message: 'stale',
+        ),
+        () async => throw const VirtErr(
+          type: VirtErrType.unreachable,
+          message: 'timeout',
+        ),
+        () async => const VirtHwOutcome(),
+      ];
+
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -293,6 +323,7 @@ void main() {
               () => _FakeHost(
                 appliedBases: appliedBases,
                 appliedChanges: appliedChanges,
+                outcomes: outcomes,
               ),
             ),
           ],
@@ -346,7 +377,7 @@ void main() {
       expect(state.hwDrafted.containsKey('cpu'), isFalse);
       expect(appliedBases.last, 'rev-new');
 
-      // When draft fields changed under it, started base is sent back.
+      // Conflict: started base is sent back, and draft is cleared.
       const newerDiffCpu = VirtHardware(
         kind: VirtGuestKind.qemu,
         running: true,
@@ -355,14 +386,41 @@ void main() {
         revision: 'rev-conflict',
       );
       state.hwDrafted['cpu'] = started;
+      var conflictCleared = false;
       await state.hwSaveDraft(
         'cpu',
         newerDiffCpu,
         (h) => h.cpu.cores,
         const VirtHwSetCpu(sockets: 1, cores: 4),
-        () {},
+        () => conflictCleared = true,
       );
       expect(appliedBases.last, 'rev-old');
+      expect(conflictCleared, isTrue);
+      expect(state.hwDrafted.containsKey('cpu'), isFalse);
+
+      // Transient failure preserves the draft for a subsequent retry.
+      state.hwDrafted['cpu'] = started;
+      var retryCleared = false;
+      await state.hwSaveDraft(
+        'cpu',
+        newerSameCpu,
+        (h) => h.cpu.cores,
+        const VirtHwSetCpu(sockets: 1, cores: 4),
+        () => retryCleared = true,
+      );
+      expect(retryCleared, isFalse);
+      expect(state.hwDrafted.containsKey('cpu'), isTrue);
+
+      // Subsequent retry succeeds and clears the draft.
+      await state.hwSaveDraft(
+        'cpu',
+        newerSameCpu,
+        (h) => h.cpu.cores,
+        const VirtHwSetCpu(sockets: 1, cores: 4),
+        () => retryCleared = true,
+      );
+      expect(retryCleared, isTrue);
+      expect(state.hwDrafted.containsKey('cpu'), isFalse);
     });
 
     testWidgets('hwStorageChoice and hwIsoPicker render loading, error, and data', (

@@ -269,17 +269,70 @@ void main() {
       active: true,
     );
     final host = _FakeVolumesHost(hostKind: VirtHostKind.pve, vmid: 105);
-    await pumpVolumes(
-      tester,
-      host: host,
-      pool: pool,
-      isPve: true,
-      vols: const AsyncData([]),
-      onManage: (c) async {
-        managed.add(c);
-        return true;
-      },
+    final inventory = <VirtVolume>[];
+    final volsNotifier = ValueNotifier<AsyncValue<List<VirtVolume>>>(
+      const AsyncData([]),
     );
+    addTearDown(volsNotifier.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        key: UniqueKey(),
+        overrides: [
+          virtHostProvider(_serverId).overrideWith(() => host),
+          virtVolumesProvider(_serverId, pool.id).overrideWith(
+            (ref) async => List<VirtVolume>.of(inventory),
+          ),
+          virtHardwareProvider(_serverId, _guest.id).overrideWith(
+            (ref) async => _guestHw,
+          ),
+        ],
+        child: MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: app_locale.appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Consumer(
+            builder: (context, ref, _) {
+              app_locale.l10n = AppLocalizations.of(context)!;
+              context.setLibL10n();
+              return Scaffold(
+                body: ValueListenableBuilder<AsyncValue<List<VirtVolume>>>(
+                  valueListenable: volsNotifier,
+                  builder: (_, vols, _) => _VolumesHarness(
+                    pool: pool,
+                    vols: vols,
+                    caps: const VirtCapabilities(
+                      storageEdit: true,
+                      volumeResize: true,
+                      volumeClone: true,
+                      upload: true,
+                    ),
+                    isPve: true,
+                    onManage: (c) async {
+                      managed.add(c);
+                      if (c is VirtVolumeCreate) {
+                        final added = VirtVolume(
+                          id: 'local-lvm:${c.name}',
+                          name: c.name,
+                          capacity: c.gib << 30,
+                          format: 'raw',
+                        );
+                        inventory.add(added);
+                        ref.invalidate(virtVolumesProvider(_serverId, pool.id));
+                        volsNotifier.value = AsyncData(List.of(inventory));
+                      }
+                      return true;
+                    },
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
 
     await tester.tap(find.byKey(const ValueKey('pool:vol:new:empty')));
     await tester.pump();
@@ -302,6 +355,13 @@ void main() {
     final created = managed.single as VirtVolumeCreate;
     expect(created.name, 'vm-105-disk-0');
     expect(created.gib, 30);
+
+    // Created volume is automatically expanded so its details appear without another tap.
+    expect(find.text('vm-105-disk-0'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('pool:vol:vm-105-disk-0:delete')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('volume rows support resize, clone, delete, attach disk, and insert ISO', (

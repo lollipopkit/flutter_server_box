@@ -283,7 +283,9 @@ class SmbPasswordRow extends StatelessWidget {
         .where((user) => !user.isSystem(uidMin) && !user.isRoot)
         .map((user) => user.name)
         .toList();
-    final user = selectedUser ?? accounts.firstOrNull ?? '';
+    final user = accounts.contains(selectedUser)
+        ? selectedUser!
+        : (accounts.firstOrNull ?? '');
     return ListTile(
       title: Text(l10n.sharingPasswords),
       subtitle: Text(l10n.sharingPasswordsBody),
@@ -296,7 +298,7 @@ class SmbPasswordRow extends StatelessWidget {
                   ? const SizedBox.shrink()
                   : DropdownButton<String>(
                       isExpanded: true,
-                      value: accounts.contains(user) ? user : accounts.first,
+                      value: user,
                       items: [
                         for (final account in accounts)
                           DropdownMenuItem(

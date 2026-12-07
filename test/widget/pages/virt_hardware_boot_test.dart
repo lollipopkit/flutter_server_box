@@ -209,9 +209,11 @@ void main() {
     expect(find.byKey(const ValueKey('hw:toggle:hw:fw:secure')), findsOneWidget);
     expect(find.text(app_locale.l10n.virtHwFirmwareWarnTitle), findsOneWidget);
 
-    // Tapping BIOS on a running VM does nothing.
+    // Tapping BIOS on a running VM does not open a firmware confirmation sheet.
     await tester.tap(find.byKey(const ValueKey('hw:fw:bios')));
     await pumpSheet(tester);
+    expect(find.text(libL10n.ok), findsNothing);
+    expect(find.text(libL10n.cancel), findsNothing);
     expect(changes, isEmpty);
   });
 

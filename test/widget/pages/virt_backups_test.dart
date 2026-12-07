@@ -265,23 +265,29 @@ void main() {
       contains('edit:${_sampleBackup.id}:notes=nightly snap:protect=true'),
     );
 
-    // Two-step delete
+    // Two-step delete: first press only arms confirmation, second deletes.
     await tester.tap(find.byKey(ValueKey('$key:delete')));
     await tester.pump();
     expect(find.byKey(ValueKey('$key:confirm')), findsOneWidget);
+    expect(calls.where((c) => c.startsWith('delete:')), isEmpty);
 
     await tester.tap(find.byKey(ValueKey('$key:delete')));
     await tester.pump();
-    expect(calls, contains('delete:${_sampleBackup.id}'));
+    expect(
+      calls.where((c) => c.startsWith('delete:')),
+      ['delete:${_sampleBackup.id}'],
+    );
 
-    // Two-step restore in place
+    // Two-step restore in place: first press arms, second restores once.
     await tester.tap(find.byKey(ValueKey('$key:restore')));
     await tester.pump();
+    expect(calls.where((c) => c.startsWith('restore:')), isEmpty);
+
     await tester.tap(find.byKey(ValueKey('$key:restore')));
     await tester.pump();
     expect(
-      calls,
-      contains('restore:${_sampleBackup.id}:vmid=null:storage=null'),
+      calls.where((c) => c.startsWith('restore:')),
+      ['restore:${_sampleBackup.id}:vmid=null:storage=null'],
     );
 
     // Restore as new guest

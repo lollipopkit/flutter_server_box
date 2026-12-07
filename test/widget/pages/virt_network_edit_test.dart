@@ -17,10 +17,11 @@ import '../../helpers/test_db.dart';
 const _serverId = 'srv-net-edit';
 
 class _FakeNetEditHost extends VirtHostNotifier {
-  _FakeNetEditHost({required this.hostKind});
+  _FakeNetEditHost({required this.hostKind, List<VirtResourceChange>? managed})
+    : managed = managed ?? <VirtResourceChange>[];
 
   final VirtHostKind hostKind;
-  final managed = <VirtResourceChange>[];
+  final List<VirtResourceChange> managed;
 
   @override
   VirtHostState build(String serverId) => VirtHostState(
@@ -114,7 +115,12 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          virtHostProvider(_serverId).overrideWith(() => host),
+          virtHostProvider(_serverId).overrideWith(
+            () => _FakeNetEditHost(
+              hostKind: host.hostKind,
+              managed: host.managed,
+            ),
+          ),
         ],
         child: MaterialApp(
           locale: const Locale('en'),
@@ -178,20 +184,46 @@ void main() {
     expect(autostartChanges.single, isA<VirtNetworkSetAutostart>());
     expect((autostartChanges.single as VirtNetworkSetAutostart).on, isFalse);
 
-    // Edit CIDR: becomes dirty and shows restart warning + Save/Revert
+    // Edit CIDR then Revert restores original CIDR and hides Save/Revert
+    await tester.enterText(
+      find.byKey(const ValueKey('net:edit:cidr')),
+      '192.168.140.1/24',
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('net:edit:save')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('net:edit:revert')));
+    await tester.tap(find.byKey(const ValueKey('net:edit:revert')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('net:edit:save')), findsNothing);
+
+    // Edit CIDR + DHCP range, toggle restart off, and save -> restart: false
     await tester.enterText(
       find.byKey(const ValueKey('net:edit:cidr')),
       '192.168.130.1/24',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('net:edit:dhcp:start')),
+      '192.168.130.10',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('net:edit:dhcp:end')),
+      '192.168.130.200',
     );
     await tester.pump();
     expect(find.byKey(const ValueKey('net:edit:save')), findsOneWidget);
     expect(find.byKey(const ValueKey('hw:toggle:net:edit:restart')), findsOneWidget);
 
-    // Revert restores original CIDR and hides Save/Revert
-    await tester.ensureVisible(find.byKey(const ValueKey('net:edit:revert')));
-    await tester.tap(find.byKey(const ValueKey('net:edit:revert')));
+    await tester.ensureVisible(find.byKey(const ValueKey('hw:toggle:net:edit:restart')));
+    await tester.tap(find.byKey(const ValueKey('hw:toggle:net:edit:restart')));
     await tester.pump();
-    expect(find.byKey(const ValueKey('net:edit:save')), findsNothing);
+    await tester.ensureVisible(find.byKey(const ValueKey('net:edit:save')));
+    await tester.tap(find.byKey(const ValueKey('net:edit:save')));
+    await tester.pumpAndSettle();
+    expect(host.managed.last, isA<VirtNetworkEdit>());
+    final cidrEdit = host.managed.last as VirtNetworkEdit;
+    expect(cidrEdit.address, '192.168.130.1');
+    expect(cidrEdit.prefix, 24);
+    expect(cidrEdit.restart, isFalse);
 
     // Add a static host entry (does not require restart)
     await tester.ensureVisible(find.byKey(const ValueKey('net:edit:host:add')));
@@ -217,9 +249,10 @@ void main() {
     // Save dispatches VirtNetworkEdit via virtManageFor
     await tester.ensureVisible(find.byKey(const ValueKey('net:edit:save')));
     await tester.tap(find.byKey(const ValueKey('net:edit:save')));
-    await tester.pump();
-    expect(host.managed.single, isA<VirtNetworkEdit>());
-    final edit = host.managed.single as VirtNetworkEdit;
+    await tester.pumpAndSettle();
+    expect(host.managed.length, 2);
+    expect(host.managed.last, isA<VirtNetworkEdit>());
+    final edit = host.managed.last as VirtNetworkEdit;
     expect(edit.hosts.length, 1);
     expect(edit.hosts.single.name, 'db01');
   });

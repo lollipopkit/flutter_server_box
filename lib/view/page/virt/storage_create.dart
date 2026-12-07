@@ -101,7 +101,11 @@ class _VirtPoolCreateViewState extends ConsumerState<VirtPoolCreateView>
       'zfspool' => (l10n.virtPoolSourceZfs, 'rpool/data'),
       _ => (libL10n.path, pve ? '/mnt/data' : '/var/lib/libvirt/$name'),
     };
-    final ready = change != null && issue == null && !_creating;
+    final ready =
+        change != null &&
+        issue == null &&
+        !_creating &&
+        (!pve || (node != null && node.isNotEmpty));
     return Scaffold(
       appBar: virtResourceBar(
         name: pve ? l10n.virtStorageAdd : l10n.virtPoolNew,

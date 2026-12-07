@@ -173,6 +173,7 @@ abstract final class BackupPasswordActions {
   static Future<bool> ensureBakPwd(
     BuildContext context, {
     bool resync = true,
+    VoidCallback? onSaved,
     VoidCallback? onDeleted,
   }) async {
     final saved = await SecureStoreProps.bakPwd.read();
@@ -197,13 +198,15 @@ abstract final class BackupPasswordActions {
     );
 
     if (result == true && context.mounted) {
-      return setBakPwd(
+      final changed = await setBakPwd(
         context,
         hint: l10n.remoteBackupPasswordRequired,
         emptyMessage: l10n.remoteBackupPasswordRequired,
         resync: resync,
         onDeleted: onDeleted,
       );
+      if (changed) onSaved?.call();
+      return changed;
     }
 
     return false;
