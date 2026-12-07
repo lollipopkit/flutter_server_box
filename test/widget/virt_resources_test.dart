@@ -1358,7 +1358,7 @@ void _phase10(
       await type(tester, 'net:edit:ports', 'nic2 nic3');
       await tap(tester, 'net:edit:save');
       final sent = _sent.single as VirtNetworkEditBridge;
-      expect((sent.ports, sent.cidr), ('nic2 nic3', ''));
+      expect((sent.ports, sent.cidr), ('nic2 nic3', null));
     });
 
     testWidgets('PVE: the address goes with its prefix; the host\'s own is not offered', (
@@ -1393,7 +1393,7 @@ void _phase10(
       await tap(tester, 'net:edit:save');
       final sent = _sent.single as VirtNetworkEditBridge;
       expect(sent.cidr, '10.89.0.1/16');
-      expect(sent.ports, 'nic1');
+      expect(sent.ports, isNull);
 
       // The management bridge: no rows to edit, no delete, and why.
       await tester.tap(find.byKey(const ValueKey('net:pve/vmbr0')));
