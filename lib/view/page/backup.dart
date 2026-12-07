@@ -1,8 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:dio/dio.dart' show CancelToken, DioException;
+import 'package:dio/dio.dart' show DioException;
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,19 +18,15 @@ import 'package:server_box/core/sync/lkc_log.dart';
 import 'package:server_box/core/sync/lkc_prefs.dart';
 import 'package:server_box/core/sync/remotes.dart';
 import 'package:server_box/core/sync/sync.dart';
-import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/core/utils/pending_ops.dart';
-import 'package:server_box/data/model/app/bak/backup_reader.dart';
-import 'package:server_box/data/model/server/pve_config.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/snippet.dart';
-import 'package:server_box/data/provider/snippet.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/schema.dart';
-import 'package:server_box/data/store/store_reload.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/view/page/backup/import_actions.dart';
+import 'package:server_box/view/page/backup/password_actions.dart';
 import 'package:server_box/view/page/backup/service.dart';
 import 'package:server_box/view/page/backup/source.dart';
+import 'package:server_box/view/page/backup/webdav_sheet.dart';
 import 'package:server_box/view/page/server/widget/server_share.dart';
 import 'package:server_box/view/page/setting/group.dart';
 import 'package:webdav_client_plus/webdav_client_plus.dart' show WebdavException;
@@ -179,61 +174,23 @@ final class _BackupPageState extends ConsumerState<BackupPage>
     );
   }
 
-  Future<void> _onTapDeleteBakPwd() async {
-    if (_hasEnabledRemoteSync) {
-      Toast.show(l10n.remoteBackupPasswordRequired);
-      return;
-    }
-    // In iCloud Keychain: gone from every device.
-    if (await SecureStoreProps.bakPwd.inSyncedStore()) {
-      if (!mounted) return;
-      final ok = await context.showSheet<bool>(
-        title: libL10n.delete,
-        child: Text(l10n.backupPasswordRemoveSynced),
-        actions: Btnx.cancelRedOk,
-      );
-      if (ok != true) return;
-    }
-    await SecureStoreProps.bakPwd.write(null);
-    Toast.show(l10n.backupPasswordRemoved);
-    if (mounted) {
-      setState(() {
-        _bakPwd = SecureStoreProps.bakPwd.read();
-      });
-    }
+  void _reloadBakPwd() {
+    if (!mounted) return;
+    setState(() {
+      _bakPwd = SecureStoreProps.bakPwd.read();
+    });
   }
 
-  bool get _hasEnabledRemoteSync => SyncDestination.current != SyncDestination.off;
-
-  /// Shows why an initial sync failed, optionally offering a destructive
-  /// remote reset when [onResetRemote] is provided and [error] is a key error.
   Future<bool> _showEnableFailure(
     Object error, {
     Future<bool> Function()? onResetRemote,
   }) async {
     if (!mounted) return false;
-    final canReset =
-        (error is SyncPasswordMismatch || error is SyncKeyNotHere) &&
-        onResetRemote != null;
-    final wantReset = await context.showSheet<bool>(
-      title: libL10n.fail,
-      child: Text(syncFailureText(error) ?? '$error'),
-      actions: [
-        if (canReset)
-          TextButton(
-            onPressed: () => context.popSheet(true),
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: Text(l10n.syncResetRemote),
-          ),
-        Btn.ok(onTap: () => context.popSheet(false)),
-      ],
+    return BackupPasswordActions.showEnableFailure(
+      context,
+      error,
+      onResetRemote: onResetRemote,
     );
-    if (wantReset == true && mounted) {
-      return await onResetRemote!();
-    }
-    return false;
   }
 
   Future<bool> _onTapSetBakPwd(
@@ -242,81 +199,15 @@ final class _BackupPageState extends ConsumerState<BackupPage>
     String? emptyMessage,
     bool resync = true,
   }) async {
-    final currentPwd = await SecureStoreProps.bakPwd.read();
-    if (!context.mounted) return false;
-    final controller = TextEditingController(text: currentPwd ?? '');
-    final node = FocusNode();
-    final result = await context.showSheet<bool>(
-      title: l10n.backupPassword,
-      // Both disposed by the tree. The focus node has the same problem the
-      // controller does — the field holds it while the route animates out —
-      // and here they were also disposed on two paths, so an early return had
-      // to remember both.
-      child: DisposeWith(
-        notifiers: [controller, node],
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(hint ?? l10n.backupPasswordTip, style: UIs.textGrey),
-            UIs.height13,
-            Input(
-              label: l10n.backupPassword,
-              controller: controller,
-              node: node,
-              obscureText: true,
-              onReveal: (currentPwd?.isNotEmpty ?? false) ? AppAuth.confirm : null,
-              onSubmitted: (_) => context.popSheet(true),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        if (currentPwd?.isNotEmpty ?? false)
-          TextButton(
-            onPressed: () {
-              context.popSheet();
-              unawaited(_onTapDeleteBakPwd());
-            },
-            child: Text(libL10n.delete, style: const TextStyle(color: Colors.red)),
-          ),
-        ...Btnx.oks,
-      ],
+    final changed = await BackupPasswordActions.setBakPwd(
+      context,
+      hint: hint,
+      emptyMessage: emptyMessage,
+      resync: resync,
+      onDeleted: _reloadBakPwd,
     );
-    if (result != true) return false;
-
-    final pwd = controller.text.trim();
-    if (pwd.isEmpty) {
-      Toast.show(emptyMessage ?? libL10n.empty);
-      return false;
-    }
-    final previous = currentPwd;
-    final hadMismatch = SyncCoordinator.hasPasswordMismatch;
-    if (previous != pwd) {
-      // First: the remotes' keys are still sealed with it, and a restart
-      // before they are sealed again must still open them.
-      await SyncKeyring.passwordChanged(previous);
-      await SecureStoreProps.bakPwd.write(pwd);
-    }
-    if (resync && (previous != pwd || hadMismatch)) {
-      // Sealed again now (or re-checked after confirming the same password);
-      // the syncs then go on with it.
-      unawaited(
-        SyncKeyring.recheck().whenComplete(() {
-          unawaited(lkcLog.sync());
-          unawaited(fileLog.sync());
-          // Not to upload (the backup is sealed to the key): to clear what the
-          // last one said of the password.
-          if (_hasEnabledRemoteSync) bakSync.syncSoon(milliDelay: 0, throttleMilli: 0);
-        }),
-      );
-    }
-    Toast.show(l10n.backupPasswordSet);
-    if (mounted) {
-      setState(() {
-        _bakPwd = SecureStoreProps.bakPwd.read();
-      });
-    }
-    return true;
+    if (changed) _reloadBakPwd();
+    return changed;
   }
 
   /// A new key and a new backup password together: a device that still knows
@@ -354,14 +245,8 @@ final class _BackupPageState extends ConsumerState<BackupPage>
     });
   }
 
-  void _showLkcErr(Object e, StackTrace s, String operation) {
-    final err = e is LkcSyncError ? e.exception : e;
-    context.showErrSheet(
-      err is LkcException ? err.text(libL10n) : err,
-      s,
-      operation,
-    );
-  }
+  void _showLkcErr(Object e, StackTrace s, String operation) =>
+      BackupPasswordActions.showLkcErr(context, e, s, operation);
 
   void _refreshIcloudStatus({bool notify = true}) {
     // Also after a sync that outlived the page.
@@ -396,7 +281,7 @@ final class _BackupPageState extends ConsumerState<BackupPage>
     return ListTile(
       title: Text(libL10n.server),
       leading: const Icon(BoxIcons.bx_server),
-      onTap: () => _onBulkImportServers(context),
+      onTap: () => BackupImportActions.bulkImportServers(context),
       trailing: const Icon(Icons.keyboard_arrow_right),
     );
   }
@@ -406,68 +291,7 @@ final class _BackupPageState extends ConsumerState<BackupPage>
       title: Text(libL10n.snippet),
       leading: const Icon(MingCute.code_line),
       trailing: const Icon(Icons.keyboard_arrow_right),
-      onTap: () async {
-        final data = await context.showImportSheet(
-          title: libL10n.snippet,
-          modelDef: Snippet.example.toJson(),
-        );
-        if (data == null || !context.mounted) return;
-        String str;
-        try {
-          str = utf8.decode(data);
-        } on FormatException catch (e, s) {
-          context.showErrSheet(e, s, libL10n.error);
-          return;
-        }
-        final text = str.trim();
-        if (!await _routeImport(context, text)) return;
-        final (list, _) = await context.showLoadingSheet(
-          fn: () => compute((s) => json.decode(s) as List, text),
-        );
-        if (list == null || list.isEmpty || !context.mounted) return;
-        final snippets = <Snippet>[];
-        final errs = <String>[];
-        for (final item in list) {
-          try {
-            final snippet = Snippet.fromJson(
-              Map<String, dynamic>.from(item as Map),
-            );
-            snippets.add(snippet);
-          } catch (e) {
-            errs.add(e.toString());
-          }
-        }
-        if (errs.isNotEmpty) {
-          await context.showSheet(
-            title: libL10n.error,
-            child: SingleChildScrollView(child: Text(errs.join('\n'))),
-          );
-          return;
-        }
-        if (snippets.isEmpty) {
-          Toast.show(libL10n.empty);
-          return;
-        }
-        final snippetNames = snippets.map((e) => e.name).join(', ');
-        // The dialog answers; the page acts on the answer, and closes
-        // itself. Doing both from the button meant two pops in a row from a
-        // callback that can see two navigators.
-        final confirmed = await context.showSheet<bool>(
-          title: libL10n.attention,
-          child: SingleChildScrollView(
-            child: Text(
-              libL10n.askContinue('${libL10n.import} [$snippetNames]'),
-            ),
-          ),
-          actions: Btn.ok().toList,
-        );
-        if (confirmed != true || !context.mounted) return;
-        final notifier = ref.read(snippetProvider.notifier);
-        for (final snippet in snippets) {
-          notifier.add(snippet);
-        }
-        context.pop();
-      },
+      onTap: () => BackupImportActions.importSnippet(context, ref),
     );
   }
 
@@ -476,46 +300,14 @@ final class _BackupPageState extends ConsumerState<BackupPage>
 }
 
 extension on _BackupPageState {
-  /// Hands an imported document to whichever reader owns it, and answers
-  /// whether that is the calling tile.
-  ///
-  /// Every import tile here takes the same dialog and the same document, so a
-  /// backup can arrive at any of them. Restoring it is what keeps that from
-  /// being an error, since the tile's own reader would answer with a cast
-  /// failure — which says what went wrong and not what to do instead.
-  ///
-  /// A document this answers false for is not the caller's to read: it was a
-  /// backup and has been restored, it could not be read and the failure is on
-  /// screen, or the page was gone before that could be decided. Every caller's
-  /// next step opens another dialog, which is why none of the three continues.
-  Future<bool> _routeImport(BuildContext context, String text) async {
-    // An encrypted envelope is not JSON, so it is recognised before anything
-    // tries to parse it.
-    if (AgeCryptor.isEncryptedText(text)) {
-      await BackupService.restoreFromText(context, text);
-      return false;
-    }
-    final (isBackup, err) = await context.showLoadingSheet(
-      fn: () => compute(BackupReader.isBackup, text),
-    );
-    // A context that has been deactivated cannot open the dialog every caller
-    // leads with, and `showLoadingSheet` closes the one it was reading behind
-    // on its own, so this is reachable.
-    if (!context.mounted) return false;
-    // Reported by `showLoadingSheet` in a dialog of its own already; throwing
-    // it raised a second one for the same failure.
-    if (err != null) return false;
-    if (isBackup != true) return true;
-    await BackupService.restoreFromText(context, text);
-    return false;
-  }
-
   /// Whether iCloud holds versions of the backup it could not reconcile.
   Future<bool> _loadIcloudConflict() async {
     if (!isICloudSupported) return false;
     try {
       final files = await icloud.list();
-      return files.any((file) => file.relativePath == Paths.bakName && file.hasUnresolvedConflicts);
+      return files.any(
+        (file) => file.relativePath == Paths.bakName && file.hasUnresolvedConflicts,
+      );
     } catch (e, s) {
       Loggers.app.warning('Check iCloud conflict failed', e, s);
       return false;
@@ -544,7 +336,9 @@ extension on _BackupPageState {
       if (!context.mounted) return;
       await BackupService.restoreData(context, dlFile);
     } catch (e, s) {
-      if (context.mounted) context.showErrSheet(syncFailureText(e) ?? e, s, libL10n.restore);
+      if (context.mounted) {
+        context.showErrSheet(syncFailureText(e) ?? e, s, libL10n.restore);
+      }
       Loggers.app.warning('Download webdav backup failed', e, s);
     } finally {
       if (mounted) remoteLoading.value = false;
@@ -566,7 +360,9 @@ extension on _BackupPageState {
       await SyncRemotes.webdav.upload(relativePath: bakName);
       Loggers.app.info('Upload webdav backup success');
     } catch (e, s) {
-      if (context.mounted) context.showErrSheet(syncFailureText(e) ?? e, s, libL10n.upload);
+      if (context.mounted) {
+        context.showErrSheet(syncFailureText(e) ?? e, s, libL10n.upload);
+      }
       Loggers.app.warning('Upload webdav backup failed', e, s);
     } finally {
       if (mounted) remoteLoading.value = false;
@@ -627,412 +423,22 @@ extension on _BackupPageState {
     });
   }
 
-  Future<_WebdavEditOutcome?> _onTapWebdavSetting(
+  Future<WebdavEditOutcome?> _onTapWebdavSetting(
     BuildContext context, {
     String? initialError,
-  }) async {
-    if (!context.mounted) return null;
-    Future<_WebdavEditOutcome?>? commitInFlight;
-    final result = await showResizableSheet<_WebdavEditOutcome>(
-      context,
-      restLimit: SheetScaffold.restLimit,
-      builder: (_) => _WebdavSettingSheet(
-        initialError: initialError,
-        onEdited: () {
-          if (mounted) _webdavEdited.value++;
-        },
-        onCommitStarted: (commit) => commitInFlight = commit,
-      ),
-    );
-    if (commitInFlight case final commit?) {
-      final outcome = await commit;
-      return result ?? outcome;
-    }
-    return result;
-  }
+  }) => showWebdavSettingSheet(
+    context,
+    initialError: initialError,
+    onEdited: () {
+      if (mounted) _webdavEdited.value++;
+    },
+  );
 
-  void _onBulkImportServers(BuildContext context) async {
-    final data = await context.showImportSheet(
-      title: libL10n.server,
-      // `pve` beside the server's own fields: it is a table of its own, not
-      // part of `Spi`, and this is the one place the import shape is shown.
-      modelDef: {...Spix.example.toJson(), 'pve': PveConfig.example.toJson()},
-    );
-    if (data == null) return;
-    String text;
-    try {
-      text = utf8.decode(data);
-    } on FormatException catch (e, s) {
-      context.showErrSheet(e, s, libL10n.error);
-      return;
-    }
-
-    try {
-      text = text.trim();
-      if (!await _routeImport(context, text)) return;
-      final (spis, err) = await context.showLoadingSheet(
-        fn: () => compute((String val) {
-          final list = json.decode(val) as List;
-          return [
-            for (final e in list)
-              (
-                spi: Spi.fromJson(Map<String, dynamic>.from(e as Map)),
-                pve: PveConfig.fromServerRecord(e),
-              ),
-          ];
-        }, text),
-      );
-      if (err != null || spis == null) return;
-      final sure = await context.showSheet<bool>(
-        title: libL10n.import,
-        child: Text(libL10n.askContinue('${spis.length} ${libL10n.server}')),
-        actions: Btnx.oks,
-      );
-      if (sure == true) {
-        final (suc, err) = await context.showLoadingSheet(
-          fn: () async {
-            final usedIds = <String>{};
-            for (final (:spi, :pve) in spis) {
-              // Preserve valid ids while resolving missing or duplicate ids
-              // within this import.
-              final isIdUsed = spi.id.isEmpty || usedIds.contains(spi.id);
-              final spiWithId = isIdUsed
-                  ? spi.copyWith(id: ShortId.generate())
-                  : spi;
-              Stores.server.put(spiWithId);
-              // Only when the record has one: an import adds, and a record
-              // without PVE says nothing about a server that already had it.
-              if (pve != null) Stores.pve.put(spiWithId.id, pve);
-              usedIds.add(spiWithId.id);
-            }
-            return true;
-          },
-        );
-        if (err != null || suc != true) return;
-        StoreReload.after(const {ReloadedStore.servers});
-        Toast.success(libL10n.success);
-      }
-    } catch (e, s) {
-      if (context.mounted) context.showErrSheet(e, s, libL10n.import);
-      Loggers.app.warning('Import servers failed', e, s);
-    }
-  }
-
-  Future<bool> _ensureBakPwd(BuildContext context, {bool resync = true}) async {
-    final saved = await SecureStoreProps.bakPwd.read();
-    if (saved != null && saved.isNotEmpty) return true;
-
-    // Remote backups contain credentials and private keys, so encryption is
-    // mandatory rather than an optional warning.
-    final result = await context.showSheet<bool>(
-      title: l10n.backupPassword,
-      child: Text(l10n.remoteBackupPasswordRequired, style: UIs.textGrey),
-      actions: [
-        TextButton(
-          onPressed: () => context.popSheet(false),
-          child: Text(libL10n.cancel),
-        ),
-        TextButton(
-          onPressed: () => context.popSheet(true),
-          child: Text(libL10n.setting),
-        ),
-      ],
-    );
-
-    if (result == true) {
-      return _onTapSetBakPwd(
+  Future<bool> _ensureBakPwd(BuildContext context, {bool resync = true}) =>
+      BackupPasswordActions.ensureBakPwd(
         context,
-        hint: l10n.remoteBackupPasswordRequired,
-        emptyMessage: l10n.remoteBackupPasswordRequired,
         resync: resync,
+        onSaved: _reloadBakPwd,
+        onDeleted: _reloadBakPwd,
       );
-    }
-
-    return false;
-  }
-}
-
-final class _WebdavSettingSheet extends StatefulWidget {
-  const _WebdavSettingSheet({
-    required this.initialError,
-    required this.onEdited,
-    required this.onCommitStarted,
-  });
-
-  final String? initialError;
-  final VoidCallback onEdited;
-  final ValueSetter<Future<_WebdavEditOutcome?>> onCommitStarted;
-
-  @override
-  State<_WebdavSettingSheet> createState() => _WebdavSettingSheetState();
-}
-
-final class _WebdavSettingSheetState extends State<_WebdavSettingSheet> {
-  final _hasSaved = SyncRemotes.hasWebdav;
-  late final _url = TextEditingController(text: SyncRemotes.webdavUrl ?? '');
-  late final _user = TextEditingController(text: SyncRemotes.webdavUser ?? '');
-  late final _pwd = TextEditingController(text: SyncRemotes.webdavPwd ?? '');
-  final _nodeUrl = FocusNode();
-  final _nodeUser = FocusNode();
-  final _nodePwd = FocusNode();
-
-  bool _busy = false;
-  bool _committing = false;
-  late String? _error = widget.initialError;
-  CancelToken? _activeCancel;
-
-  @override
-  void dispose() {
-    _activeCancel?.cancel();
-    _url.dispose();
-    _user.dispose();
-    _pwd.dispose();
-    _nodeUrl.dispose();
-    _nodeUser.dispose();
-    _nodePwd.dispose();
-    super.dispose();
-  }
-
-  void _clearError(String _) {
-    if (_error != null) setState(() => _error = null);
-  }
-
-  /// Null when the settings could not be written; the editor stays open with
-  /// the error.
-  Future<_WebdavEditOutcome?> _commitSave(String url, String user, String pwd) async {
-    // Capture old store id BEFORE mutating SyncRemotes (webdavAccount reads live state).
-    final oldId = fileLog.storeIdOf(SyncRemotes.webdav);
-    try {
-      SyncRemotes.setWebdav(url: url, user: user, pwd: pwd);
-    } catch (e, s) {
-      _commitFailed(e, s);
-      return null;
-    }
-    final newId = fileLog.storeIdOf(SyncRemotes.webdav);
-    try {
-      // The sync shortcut remembers a tag from *a* WebDAV server, and the
-      // backend's type is the same whichever one it points at. Pointing it
-      // somewhere new is exactly when the skip would be wrong.
-      await BakSyncer.forgetCheckpoint();
-      if (oldId != null && oldId != newId) {
-        await fileLog.forgetRemote(id: oldId);
-      } else {
-        fileLog.reset();
-      }
-    } catch (e, s) {
-      Loggers.app.warning('WebDAV post-save cleanup failed', e, s);
-    }
-    bakSync.lastFailure.value = null;
-    widget.onEdited();
-    Toast.success(libL10n.success);
-    return _WebdavEditOutcome.saved;
-  }
-
-  /// As [_commitSave]. Sync may be off by the time the clear fails: the page
-  /// is told, and Delete stays for the retry.
-  Future<_WebdavEditOutcome?> _commitRemove() async {
-    final oldId = fileLog.storeIdOf(SyncRemotes.webdav);
-    try {
-      if (PrefProps.webdavSync.get()) {
-        await PrefProps.webdavSync.set(false);
-      }
-    } catch (e, s) {
-      Loggers.app.warning('WebDAV disable failed during removal', e, s);
-    }
-    try {
-      SyncRemotes.clearWebdav();
-    } catch (e, s) {
-      widget.onEdited();
-      _commitFailed(e, s);
-      return null;
-    }
-    try {
-      await BakSyncer.forgetCheckpoint();
-      await fileLog.forgetRemote(id: oldId);
-    } catch (e, s) {
-      Loggers.app.warning('WebDAV removal cleanup failed', e, s);
-    }
-    bakSync.lastFailure.value = null;
-    widget.onEdited();
-    return _WebdavEditOutcome.removed;
-  }
-
-  void _commitFailed(Object e, StackTrace s) {
-    Loggers.app.warning('WebDAV settings write failed', e, s);
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _committing = false;
-      _error = syncFailureText(e) ?? '$e';
-    });
-  }
-
-  Future<void> _submit() async {
-    if (_busy) return;
-    final url = _url.text.trim();
-    final user = _user.text.trim();
-    final pwd = _pwd.text;
-    final parsed = Uri.tryParse(url);
-    if (url.isEmpty ||
-        parsed == null ||
-        (parsed.scheme != 'http' && parsed.scheme != 'https') ||
-        parsed.host.isEmpty) {
-      setState(() => _error = libL10n.invalidUrl);
-      return;
-    }
-    final cancel = _activeCancel = CancelToken();
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await Webdav.test(url, user, pwd, cancelToken: cancel);
-    } catch (e, s) {
-      if (!cancel.isCancelled) {
-        Loggers.app.warning('WebDAV test failed', e, s);
-      }
-      if (mounted && !cancel.isCancelled) {
-        setState(() {
-          _busy = false;
-          _error = e is FormatException ? libL10n.invalidUrl : (syncFailureText(e) ?? '$e');
-        });
-      }
-      return;
-    } finally {
-      if (identical(_activeCancel, cancel)) _activeCancel = null;
-    }
-    if (!mounted || cancel.isCancelled) return;
-    setState(() => _committing = true);
-    final commit = _commitSave(url, user, pwd);
-    widget.onCommitStarted(commit);
-    final outcome = await commit;
-    if (outcome == null || !mounted) return;
-    setState(() => _committing = false);
-    context.popSheet(outcome);
-  }
-
-  Future<void> _remove() async {
-    if (_busy) return;
-    final activeBeforeConfirm = PrefProps.webdavSync.get();
-    final confirmed = await context.showSheet<bool>(
-      title: '${libL10n.delete} WebDAV',
-      child: Text(activeBeforeConfirm ? l10n.webdavRemoveActiveConfirm : l10n.webdavRemoveConfirm),
-      actions: Btnx.cancelRedOk,
-    );
-    if (confirmed != true || !mounted) return;
-    setState(() {
-      _busy = true;
-      _committing = true;
-    });
-    final commit = _commitRemove();
-    widget.onCommitStarted(commit);
-    final outcome = await commit;
-    if (outcome == null || !mounted) return;
-    setState(() => _committing = false);
-    context.popSheet(outcome);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final errText = _error;
-    return PopScope(
-      canPop: !_committing,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) _activeCancel?.cancel();
-      },
-      child: SheetScaffold(
-        title: const Text('WebDAV'),
-        actions: [
-          if (_hasSaved)
-            TextButton(
-              onPressed: _busy ? null : _remove,
-              child: Text(
-                libL10n.delete,
-                style: TextStyle(color: _busy ? null : scheme.error),
-              ),
-            ),
-          TextButton(
-            onPressed: _committing
-                ? null
-                : () {
-                    _activeCancel?.cancel();
-                    context.popSheet();
-                  },
-            child: Text(libL10n.cancel),
-          ),
-          FilledButton.tonal(
-            onPressed: _busy ? null : _submit,
-            child: _busy ? SizedLoading.small : Text(libL10n.save),
-          ),
-        ],
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (errText != null) ...[
-                Container(
-                  key: const ValueKey('webdav_error_banner'),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: scheme.errorContainer,
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(Icons.warning_amber_rounded, size: 18, color: scheme.onErrorContainer),
-                      UIs.width7,
-                      Expanded(
-                        child: Text(
-                          errText,
-                          style: UIs.text13.copyWith(color: scheme.onErrorContainer),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                UIs.height13,
-              ],
-              Input(
-                key: const ValueKey('webdav_url_input'),
-                label: 'URL',
-                hint: 'https://example.com/dav/',
-                controller: _url,
-                node: _nodeUrl,
-                type: TextInputType.url,
-                suggestion: false,
-                enabled: !_busy,
-                onChanged: _clearError,
-                onSubmitted: (_) => FocusScope.of(context).requestFocus(_nodeUser),
-              ),
-              Input(
-                key: const ValueKey('webdav_user_input'),
-                label: libL10n.user,
-                controller: _user,
-                node: _nodeUser,
-                suggestion: false,
-                enabled: !_busy,
-                onChanged: _clearError,
-                onSubmitted: (_) => FocusScope.of(context).requestFocus(_nodePwd),
-              ),
-              Input(
-                key: const ValueKey('webdav_pwd_input'),
-                label: libL10n.pwd,
-                controller: _pwd,
-                node: _nodePwd,
-                obscureText: true,
-                onReveal: (SyncRemotes.webdavPwd?.isNotEmpty ?? false) ? AppAuth.confirm : null,
-                suggestion: false,
-                enabled: !_busy,
-                onChanged: _clearError,
-                onSubmitted: (_) => _submit(),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }

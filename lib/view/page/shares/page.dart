@@ -17,6 +17,8 @@ import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/server/single.dart';
+import 'package:server_box/view/page/shares/cards.dart';
+import 'package:server_box/view/page/shares/editors.dart';
 import 'package:server_box/view/widget/pullable_issue.dart';
 
 final class SharesPage extends ConsumerStatefulWidget {
@@ -112,7 +114,11 @@ extension on _SharesPageState {
       );
     }
     if (_failure case final failure?) {
-      return PullableIssueView(title: libL10n.fail, detail: _failureDetail ?? failure, onRetry: _refresh);
+      return PullableIssueView(
+        title: libL10n.fail,
+        detail: _failureDetail ?? failure,
+        onRetry: _refresh,
+      );
     }
     final view = _view;
     if (view == null) {
@@ -154,270 +160,76 @@ extension on _SharesPageState {
   List<Widget> _smbContent(Shares view) {
     if (!view.tools.contains('smbd')) {
       return [
-        _notice(
-          l10n.sharingNoSamba,
-          l10n.sharingInstallSamba,
-          () => _install(nfs: false),
+        SharesNoticeCard(
+          text: l10n.sharingNoSamba,
+          action: l10n.sharingInstallSamba,
+          busy: _busy,
+          onTap: () => _install(nfs: false),
         ),
       ];
     }
     return [
-      CardX(
-        margin: const EdgeInsets.only(bottom: 11),
-        child: Column(
-          children: [
-            ListTile(
-              title: Text(l10n.sharingService),
-              subtitle: Text('Samba'),
-              trailing: _serviceBadge(view.smbActive),
-            ),
-            if (!view.tools.contains('smbpasswd'))
-              ListTile(
-                title: Text(l10n.sharingPasswordsBody),
-                trailing: const Icon(Icons.info_outline),
-              )
-            else
-              _smbPasswordRow(),
-          ],
-        ),
+      SmbServiceCard(
+        active: view.smbActive,
+        hasSmbPasswd: view.tools.contains('smbpasswd'),
+        users: _users,
+        uidMin: _uidMin,
+        selectedUser: _passwordUser,
+        busy: _busy,
+        onUserChanged: (value) => _rebuild(() => _passwordUser = value),
+        onSetPassword: _setPassword,
       ),
       if (view.smb.isEmpty)
-        _empty(Icons.folder_shared, l10n.sharingNoShares)
+        SharesEmptyView(icon: Icons.folder_shared, title: l10n.sharingNoShares)
       else
-        for (final share in view.smb) _smbCard(share),
-      _connectionsCard(),
+        for (final share in view.smb)
+          SmbShareCard(
+            share: share,
+            busy: _busy,
+            onRemove: () => _removeSmb(share),
+            onEdit: () => _editSmb(share),
+          ),
+      SharesConnectionsCard(
+        connections: _connections,
+        locked: _connectionsLocked,
+        busy: _busy,
+        onRefresh: _readConnections,
+      ),
     ];
   }
 
   List<Widget> _nfsContent(Shares view) {
     if (!view.tools.contains('exportfs')) {
       return [
-        _notice(
-          l10n.sharingNoNfs,
-          l10n.sharingInstallNfs,
-          () => _install(nfs: true),
+        SharesNoticeCard(
+          text: l10n.sharingNoNfs,
+          action: l10n.sharingInstallNfs,
+          busy: _busy,
+          onTap: () => _install(nfs: true),
         ),
       ];
     }
     return [
-      CardX(
-        margin: const EdgeInsets.only(bottom: 11),
-        child: ListTile(
-          title: Text(l10n.sharingNfsServer),
-          subtitle: Text(l10n.sharingService),
-          trailing: _serviceBadge(view.nfsActive),
-        ),
-      ),
+      NfsServiceCard(active: view.nfsActive),
       if (view.nfs.isEmpty)
-        _empty(Icons.lan, l10n.sharingNoExports)
+        SharesEmptyView(icon: Icons.lan, title: l10n.sharingNoExports)
       else
-        for (final export in view.nfs) _nfsCard(export),
-      _connectionsCard(nfs: true),
+        for (final export in view.nfs)
+          NfsExportCard(
+            export: export,
+            busy: _busy,
+            onRemove: () => _removeNfs(export),
+            onEdit: () => _editNfs(export),
+          ),
+      SharesConnectionsCard(
+        connections: _connections,
+        locked: _connectionsLocked,
+        busy: _busy,
+        nfs: true,
+        onRefresh: _readConnections,
+      ),
     ];
   }
-
-  Widget _notice(String text, String action, VoidCallback onTap) => CardX(
-    margin: const EdgeInsets.only(bottom: 11),
-    child: ListTile(
-      title: Text(text),
-      trailing: TextButton.icon(
-        onPressed: _busy ? null : onTap,
-        icon: const Icon(Icons.download, size: 17),
-        label: Text(action),
-      ),
-    ),
-  );
-
-  Widget _empty(IconData icon, String title) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 60),
-    child: Column(
-      children: [Icon(icon, size: 45, color: UIs.textGrey.color), Text(title)],
-    ),
-  );
-
-  Widget _serviceBadge(bool running) => Chip(
-    label: Text(running ? l10n.sharingRunning : l10n.sharingStopped),
-    visualDensity: VisualDensity.compact,
-    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-  );
-
-  Widget _smbCard(SmbShare share) => CardX(
-    margin: const EdgeInsets.only(bottom: 11),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ListTile(
-          title: Text(share.name),
-          subtitle: Text(share.path, style: const TextStyle(fontFamily: 'monospace')),
-          trailing: share.managed
-              ? null
-              : Chip(
-                  label: Text(l10n.sharingElsewhere),
-                  visualDensity: VisualDensity.compact,
-                ),
-        ),
-        if (share.comment?.isNotEmpty == true)
-          ListTile(dense: true, title: Text(share.comment!)),
-        ListTile(
-          dense: true,
-          title: Text(_smbAccess(share)),
-        ),
-        if (share.managed)
-          OverflowBar(
-            alignment: MainAxisAlignment.end,
-            children: [
-              TextButton(
-                onPressed: _busy ? null : () => _removeSmb(share),
-                child: Text(l10n.sharingRemove),
-              ),
-              TextButton(
-                onPressed: _busy ? null : () => _editSmb(share),
-                child: Text(l10n.sharingEdit),
-              ),
-            ],
-          ),
-      ],
-    ),
-  );
-
-  Widget _nfsCard(NfsExport export) => CardX(
-    margin: const EdgeInsets.only(bottom: 11),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ListTile(
-          title: Text(export.path, style: const TextStyle(fontFamily: 'monospace')),
-          trailing: export.managed
-              ? null
-              : Chip(
-                  label: Text(l10n.sharingElsewhere),
-                  visualDensity: VisualDensity.compact,
-                ),
-        ),
-        for (final client in export.clients)
-          ListTile(
-            dense: true,
-            title: Text(client.host, style: const TextStyle(fontFamily: 'monospace')),
-            subtitle: Text(_clientText(client)),
-          ),
-        if (export.managed)
-          OverflowBar(
-            alignment: MainAxisAlignment.end,
-            children: [
-              TextButton(
-                onPressed: _busy ? null : () => _removeNfs(export),
-                child: Text(l10n.sharingRemove),
-              ),
-              TextButton(
-                onPressed: _busy ? null : () => _editNfs(export),
-                child: Text(l10n.sharingEdit),
-              ),
-            ],
-          ),
-      ],
-    ),
-  );
-
-  Widget _smbPasswordRow() {
-    final accounts = _users
-        .where((user) => !user.isSystem(_uidMin) && !user.isRoot)
-        .map((user) => user.name)
-        .toList();
-    final user = _passwordUser ?? accounts.firstOrNull ?? '';
-    return ListTile(
-      title: Text(l10n.sharingPasswords),
-      subtitle: Text(l10n.sharingPasswordsBody),
-      trailing: SizedBox(
-        width: 190,
-        child: Row(
-          children: [
-            Expanded(
-              child: accounts.isEmpty
-                  ? const SizedBox.shrink()
-                  : DropdownButton<String>(
-                      isExpanded: true,
-                      value: accounts.contains(user) ? user : accounts.first,
-                      items: [
-                        for (final account in accounts)
-                          DropdownMenuItem(value: account, child: Text(account)),
-                      ],
-                      onChanged: (value) => _rebuild(() => _passwordUser = value),
-                    ),
-            ),
-            IconButton(
-              tooltip: l10n.sharingSetPassword,
-              icon: const Icon(Icons.password),
-              onPressed: _busy || !viewHas('smbpasswd') || accounts.isEmpty
-                  ? null
-                  : () => _setPassword(user),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  bool viewHas(String tool) => _view?.tools.contains(tool) ?? false;
-
-  Widget _connectionsCard({bool nfs = false}) {
-    final connections = _connections;
-    final locked = _connectionsLocked;
-    final labels = nfs
-        ? [if (connections != null) ...connections.nfs]
-        : [
-            if (connections != null)
-              for (final item in connections.smb)
-                '${item.share} · ${item.user ?? '—'} · ${item.machine}',
-          ];
-    return CardX(
-      margin: const EdgeInsets.only(bottom: 11),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ListTile(
-            title: Text(l10n.sharingConnectedNow),
-            trailing: IconButton(
-              tooltip: locked
-                  ? l10n.sharingShowConnections
-                  : libL10n.refresh,
-              icon: Icon(locked ? Icons.lock_outline : Icons.refresh),
-              onPressed: _busy ? null : _readConnections,
-            ),
-          ),
-          if (locked)
-            ListTile(
-              title: Text(l10n.sharingShowConnectionsBody),
-              trailing: TextButton(
-                onPressed: _busy ? null : _readConnections,
-                child: Text(l10n.sharingShowConnections),
-              ),
-            )
-          else if (connections != null && labels.isEmpty)
-            ListTile(title: Text(l10n.sharingNobodyConnected))
-          else
-            for (final label in labels) ListTile(dense: true, title: Text(label)),
-        ],
-      ),
-    );
-  }
-
-  String _smbAccess(SmbShare share) => [
-    share.readOnly ? l10n.sharingReadOnly : l10n.sharingReadWrite,
-    if (share.guest) l10n.sharingGuest,
-    if (share.timeMachine) l10n.sharingTimeMachine,
-    if (share.recycle) l10n.sharingRecycle,
-    if (share.users.isNotEmpty) share.users.join(', '),
-  ].join(' · ');
-
-  String _clientText(NfsClient client) => [
-    client.readOnly ? l10n.sharingReadOnly : l10n.sharingReadWrite,
-    switch (client.squash) {
-      'all' => l10n.sharingSquashAll,
-      'none' => l10n.sharingSquashNone,
-      _ => l10n.sharingSquashRoot,
-    },
-    ...client.options,
-  ].join(' · ');
 }
 
 extension on _SharesPageState {
@@ -435,11 +247,10 @@ extension on _SharesPageState {
       final view = await SharesManager.read(await _exec());
       if (!mounted) return;
       _rebuild(() => _view = view);
-      unawaited(_loadUsers());
-      unawaited(_loadFolders());
       if (view.tools.contains('smbd') || view.tools.contains('exportfs')) {
         unawaited(_readConnections(quiet: true));
       }
+      await Future.wait([_loadUsers(), _loadFolders()]);
     } catch (e, s) {
       Loggers.app.warning('Read shares on ${widget.args.spi.id}', e, s);
       if (mounted) _rebuild(() => _failure = '$e');
@@ -458,7 +269,11 @@ extension on _SharesPageState {
         });
       }
     } catch (e, s) {
-      Loggers.app.warning('Read users for shares on ${widget.args.spi.id}', e, s);
+      Loggers.app.warning(
+        'Read users for shares on ${widget.args.spi.id}',
+        e,
+        s,
+      );
     }
   }
 
@@ -478,7 +293,11 @@ extension on _SharesPageState {
       }.toList();
       if (mounted) _rebuild(() => _folders = folders);
     } catch (e, s) {
-      Loggers.app.warning('Read mounted folders on ${widget.args.spi.id}', e, s);
+      Loggers.app.warning(
+        'Read mounted folders on ${widget.args.spi.id}',
+        e,
+        s,
+      );
     }
   }
 
@@ -498,7 +317,11 @@ extension on _SharesPageState {
       } on SudoRejected {
         if (mounted) _rebuild(() => _connectionsLocked = true);
       } catch (e, s) {
-        Loggers.app.warning('Read share connections on ${widget.args.spi.id}', e, s);
+        Loggers.app.warning(
+          'Read share connections on ${widget.args.spi.id}',
+          e,
+          s,
+        );
       }
       return;
     }
@@ -516,10 +339,11 @@ extension on _SharesPageState {
           _connectionsLocked = false;
         });
       }
-    } else if (outcome.error is SudoCancelled || outcome.error is SudoRejected) {
+    } else if (outcome.error is SudoCancelled ||
+        outcome.error is SudoRejected) {
       if (mounted) _rebuild(() => _connectionsLocked = true);
     } else if (outcome.error != null) {
-      _showShareError(outcome.error!);
+      Toast.error(shareErrorMessage(outcome.error!));
     }
   }
 
@@ -540,7 +364,11 @@ extension on _SharesPageState {
     } on SudoRejected catch (e) {
       return _ShareResult.failure(e);
     } catch (e, s) {
-      Loggers.app.warning('Privileged share action on ${widget.args.spi.id}', e, s);
+      Loggers.app.warning(
+        'Privileged share action on ${widget.args.spi.id}',
+        e,
+        s,
+      );
       return _ShareResult.failure(SharesCommandFailed('$e'));
     }
   }
@@ -560,32 +388,16 @@ extension on _SharesPageState {
         }
         await _refresh();
       } else if (outcome.error is! SudoCancelled) {
-        _showShareError(outcome.error!);
+        Toast.error(shareErrorMessage(outcome.error!));
       }
     } finally {
       if (mounted) _rebuild(() => _busy = false);
     }
   }
 
-  void _showShareError(Exception error) {
-    final message = switch (error) {
-      SharesNotAFolder(:final path) => l10n.sharingNotAFolder(path ?? ''),
-      SharesRefused(:final detail) => l10n.sharingRefused(detail),
-      SharesInvalid(:final error) => switch (error) {
-        ShareError.duplicate => l10n.sharingDuplicate,
-        ShareError.invalidName => l10n.sharingInvalidName,
-        ShareError.invalidPath => l10n.sharingInvalidPath,
-        ShareError.invalidUser || ShareError.invalidClient => l10n.sharingInvalidClient,
-        ShareError.invalidSquash || ShareError.invalidComment => l10n.sharingInvalidPath,
-        ShareError.invalidPassword => l10n.sharingInvalidPassword,
-      },
-      _ => '$error',
-    };
-    Toast.error(message);
-  }
-
   Future<void> _install({required bool nfs}) async {
-    final ok = await _confirm(
+    final ok = await confirmShareAction(
+      context,
       nfs ? l10n.sharingInstallNfs : l10n.sharingInstallSamba,
       nfs ? l10n.sharingInstallNfsBody : l10n.sharingInstallSambaBody,
     );
@@ -602,7 +414,8 @@ extension on _SharesPageState {
   }
 
   Future<void> _removeSmb(SmbShare share) async {
-    final ok = await _confirm(
+    final ok = await confirmShareAction(
+      context,
       l10n.sharingRemove,
       l10n.sharingRemoveSmbBody(share.name),
     );
@@ -610,7 +423,9 @@ extension on _SharesPageState {
     await _write(
       (exec, password) => SharesManager.setSmb(
         exec,
-        _managedSmb(_view!.smb.where((item) => item.name != share.name).toList()),
+        _managedSmb(
+          _view!.smb.where((item) => item.name != share.name).toList(),
+        ),
         isRoot: widget.args.spi.isRoot,
         password: password,
       ),
@@ -618,7 +433,8 @@ extension on _SharesPageState {
   }
 
   Future<void> _removeNfs(NfsExport export) async {
-    final ok = await _confirm(
+    final ok = await confirmShareAction(
+      context,
       l10n.sharingRemove,
       l10n.sharingRemoveNfsBody(export.path),
     );
@@ -634,35 +450,8 @@ extension on _SharesPageState {
   }
 
   Future<void> _setPassword(String user) async {
-    final password = TextEditingController();
-    final repeated = TextEditingController();
-    final ok = await context.showSheet<bool>(
-      title: l10n.sharingSetPassword,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Input(
-            controller: password,
-            label: l10n.sharingNewPassword,
-            obscureText: true,
-          ),
-          Input(
-            controller: repeated,
-            label: l10n.sharingNewPasswordAgain,
-            obscureText: true,
-          ),
-        ],
-      ),
-      actions: Btnx.cancelOk,
-    );
-    final value = password.text;
-    final matches = value == repeated.text;
-    _disposeLater([password, repeated]);
-    if (ok != true || !mounted) return;
-    if (!matches || value.isEmpty) {
-      Toast.error(matches ? l10n.sharingInvalidPassword : l10n.sharingPasswordsDiffer);
-      return;
-    }
+    final value = await showSmbPasswordSheet(context);
+    if (value == null || !mounted) return;
     await _write<void>(
       (exec, sudoPassword) => SharesManager.setSmbPassword(
         exec,
@@ -677,105 +466,24 @@ extension on _SharesPageState {
   Future<void> _addSmb() => _editSmb();
 
   Future<void> _editSmb([SmbShare? original]) async {
-    final name = TextEditingController(text: original?.name ?? '');
-    final path = TextEditingController(text: original?.path ?? '/mnt/');
-    final comment = TextEditingController(text: original?.comment ?? '');
-    var readOnly = original?.readOnly ?? false;
-    var guest = original?.guest ?? false;
-    var timeMachine = original?.timeMachine ?? false;
-    var recycle = original?.recycle ?? false;
-    final users = [...?original?.users];
-    final ok = await context.showSheet<bool>(
-      title: original == null ? l10n.sharingAddShare : l10n.sharingEdit,
-      child: StatefulBuilder(
-        builder: (context, setDialogState) => SizedBox(
-          width: 520,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Input(controller: name, label: l10n.storageName),
-                Input(
-                  controller: path,
-                  label: l10n.sharingFolder,
-                  hint: l10n.sharingFolderHint,
-                  suggestion: false,
-                ),
-                if (_folders.isNotEmpty)
-                  Wrap(
-                    spacing: 5,
-                    children: [
-                      for (final folder in _folders)
-                        ActionChip(
-                          label: Text(folder),
-                          onPressed: () => path.text = folder,
-                        ),
-                    ],
-                  ),
-                Input(controller: comment, label: l10n.sharingComment),
-                CheckboxListTile(
-                  value: readOnly,
-                  title: Text(l10n.sharingReadOnly),
-                  onChanged: (value) => setDialogState(() => readOnly = value ?? false),
-                ),
-                CheckboxListTile(
-                  value: guest,
-                  title: Text(l10n.sharingGuestLabel),
-                  onChanged: (value) => setDialogState(() => guest = value ?? false),
-                ),
-                CheckboxListTile(
-                  value: timeMachine,
-                  title: Text(l10n.sharingTimeMachineOption),
-                  onChanged: (value) => setDialogState(() => timeMachine = value ?? false),
-                ),
-                CheckboxListTile(
-                  value: recycle,
-                  title: Text(l10n.sharingRecycleOption),
-                  onChanged: (value) => setDialogState(() => recycle = value ?? false),
-                ),
-                if (_users.isNotEmpty) ...[
-                  Text(l10n.sharingUsersHint, style: UIs.text12Grey),
-                  for (final user in _users.where((u) => !u.isSystem(_uidMin) && !u.isRoot))
-                    CheckboxListTile(
-                      dense: true,
-                      value: users.contains(user.name),
-                      title: Text(user.name),
-                      onChanged: (value) => setDialogState(() {
-                        if (value == true) {
-                          users.add(user.name);
-                        } else {
-                          users.remove(user.name);
-                        }
-                      }),
-                    ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-      actions: Btnx.cancelOk,
+    final draft = await showSmbShareEditorSheet(
+      context,
+      original: original,
+      folders: _folders,
+      users: _users,
+      uidMin: _uidMin,
     );
-    final draft = SmbShare(
-      name: name.text.trim(),
-      path: path.text.trim(),
-      comment: comment.text.trim().isEmpty ? null : comment.text.trim(),
-      readOnly: readOnly,
-      guest: guest,
-      users: users,
-      timeMachine: timeMachine,
-      recycle: recycle,
-      managed: true,
-    );
-    _disposeLater([name, path, comment]);
-    if (ok != true || !mounted) return;
-    final confirmed = await _confirm(
+    if (draft == null || !mounted) return;
+    final confirmed = await confirmShareAction(
+      context,
       l10n.sharingSave,
       l10n.sharingSaveSmbBody(draft.name, draft.path),
     );
     if (!confirmed || !mounted) return;
     final next = _managedSmb([
-      ...?_view?.smb.where((item) => item.managed && item.name != original?.name),
+      ...?_view?.smb.where(
+        (item) => item.managed && item.name != original?.name,
+      ),
       draft,
     ]);
     await _write(
@@ -791,90 +499,18 @@ extension on _SharesPageState {
   Future<void> _addNfs() => _editNfs();
 
   Future<void> _editNfs([NfsExport? original]) async {
-    final path = TextEditingController(text: original?.path ?? '/mnt/');
-    final clients = <_NfsClientDraft>[
-      for (final client in original?.clients ?? const [
-        NfsClient(host: '', readOnly: false, squash: 'root', options: []),
-      ])
-        _NfsClientDraft(client),
-    ];
-    final ok = await context.showSheet<bool>(
-      title: original == null ? l10n.sharingAddExport : l10n.sharingEdit,
-      child: StatefulBuilder(
-        builder: (context, setDialogState) => SizedBox(
-          width: 560,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Input(controller: path, label: l10n.sharingFolder),
-                Text(l10n.sharingClientsHint, style: UIs.text12Grey),
-                for (final client in clients)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Input(
-                          controller: client.host,
-                          label: l10n.sharingClient,
-                        ),
-                      ),
-                      DropdownButton<String>(
-                        value: client.squash,
-                        items: [
-                          DropdownMenuItem(value: 'root', child: Text(l10n.sharingSquashRoot)),
-                          DropdownMenuItem(value: 'all', child: Text(l10n.sharingSquashAll)),
-                          DropdownMenuItem(value: 'none', child: Text(l10n.sharingSquashNone)),
-                        ],
-                        onChanged: (value) => setDialogState(() => client.squash = value ?? 'root'),
-                      ),
-                      Checkbox(
-                        value: client.readOnly,
-                        onChanged: (value) => setDialogState(() => client.readOnly = value ?? false),
-                      ),
-                      IconButton(
-                        tooltip: l10n.sharingRemove,
-                        icon: const Icon(Icons.remove_circle_outline),
-                        onPressed: clients.length == 1
-                            ? null
-                            : () => setDialogState(() => clients.remove(client)),
-                      ),
-                    ],
-                  ),
-                TextButton.icon(
-                  onPressed: () => setDialogState(() => clients.add(_NfsClientDraft.empty())),
-                  icon: const Icon(Icons.add),
-                  label: Text(l10n.sharingAddClient),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      actions: Btnx.cancelOk,
-    );
-    final draft = NfsExport(
-      path: path.text.trim(),
-      clients: [
-        for (final client in clients)
-          if (client.host.text.trim().isNotEmpty)
-            NfsClient(
-              host: client.host.text.trim(),
-              readOnly: client.readOnly,
-              squash: client.squash,
-              options: const [],
-            ),
-      ],
-      managed: true,
-    );
-    _disposeLater([path, ...clients.map((client) => client.host)]);
-    if (ok != true || !mounted) return;
-    final confirmed = await _confirm(
+    final draft = await showNfsExportEditorSheet(context, original: original);
+    if (draft == null || !mounted) return;
+    final confirmed = await confirmShareAction(
+      context,
       l10n.sharingSave,
       l10n.sharingSaveNfsBody(draft.path),
     );
     if (!confirmed || !mounted) return;
     final next = [
-      ...?_view?.nfs.where((item) => item.managed && item.path != original?.path),
+      ...?_view?.nfs.where(
+        (item) => item.managed && item.path != original?.path,
+      ),
       draft,
     ];
     await _write(
@@ -891,22 +527,6 @@ extension on _SharesPageState {
     for (final item in list)
       if (item.managed) item,
   ];
-
-  Future<bool> _confirm(String title, String body) async =>
-      await context.showSheet<bool>(
-        title: libL10n.attention,
-        child: Text(body),
-        actions: Btnx.cancelRedOk,
-      ) ==
-      true;
-
-  void _disposeLater(List<TextEditingController> controllers) {
-    Future<void>.delayed(const Duration(milliseconds: 350), () {
-      for (final controller in controllers) {
-        controller.dispose();
-      }
-    });
-  }
 }
 
 final class _ShareResult<T> {
@@ -917,19 +537,4 @@ final class _ShareResult<T> {
   final Exception? error;
 
   bool get succeeded => error == null && value != null;
-}
-
-final class _NfsClientDraft {
-  _NfsClientDraft(NfsClient client)
-    : host = TextEditingController(text: client.host),
-      readOnly = client.readOnly,
-      squash = client.squash;
-
-  factory _NfsClientDraft.empty() => _NfsClientDraft(
-    const NfsClient(host: '', readOnly: false, squash: 'root', options: []),
-  );
-
-  final TextEditingController host;
-  bool readOnly;
-  String squash;
 }

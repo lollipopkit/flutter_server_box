@@ -23,8 +23,6 @@ extension _SyncDestUi on SyncDestination {
   };
 }
 
-enum _WebdavEditOutcome { saved, removed }
-
 enum _SyncResetMode { local, remote }
 
 String? _webdavHostLabel(String? url) {
@@ -519,7 +517,7 @@ extension _SyncActions on _BackupPageState {
       case SyncDestination.webdav:
         if (!SyncRemotes.hasWebdav) {
           final outcome = await _onTapWebdavSetting(context);
-          if (!mounted || outcome != _WebdavEditOutcome.saved || !SyncRemotes.hasWebdav) {
+          if (!mounted || outcome != WebdavEditOutcome.saved || !SyncRemotes.hasWebdav) {
             return false;
           }
         }
@@ -566,7 +564,7 @@ extension _SyncActions on _BackupPageState {
               );
               if (edit != true || !mounted) return false;
               final outcome = await _onTapWebdavSetting(context, initialError: errText);
-              if (outcome != _WebdavEditOutcome.saved) return false;
+              if (outcome != WebdavEditOutcome.saved) return false;
           }
         }
         return false;
@@ -614,7 +612,7 @@ extension _SyncActions on _BackupPageState {
   }) async {
     final outcome = await _onTapWebdavSetting(context, initialError: initialError);
     if (mounted &&
-        outcome == _WebdavEditOutcome.saved &&
+        outcome == WebdavEditOutcome.saved &&
         SyncDestination.current == SyncDestination.webdav) {
       unawaited(_syncNow());
     }
