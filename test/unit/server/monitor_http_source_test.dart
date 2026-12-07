@@ -146,21 +146,38 @@ void main() {
     expect(source.matches(c3), isFalse);
   });
 
-  test('fetchStatus applies metrics, records agent timestamp, and measures lastRequestMs', () async {
+  test('fetchStatus applies metrics, skips baseline-only history gap, and records once counters have a window', () async {
     final source = MonitorHttpDataSource(makeCred());
     addTearDown(source.close);
 
     expect(source.lastRequestMs, isNull);
     final status = InitStatus.status;
-    final updated = await source.fetchStatus(status);
+    final first = await source.fetchStatus(status);
 
     expect(source.lastRequestMs, isNotNull);
     expect(source.lastRequestMs, greaterThanOrEqualTo(0));
-    expect(updated.history.length, 1);
+    expect(first.cpu.usedPercent(), closeTo(37.5, 0.1));
+    expect(first.history.isEmpty, isTrue);
+
+    // Seed agent history before poll #2, mirroring real app startup.
+    final seeded = await source.fetchHistory(minutes: 30, maxPoints: 50);
+    first.history.seed([seeded.first]);
+
+    metricsBody = {
+      ...metricsBody,
+      'timestamp': '2026-06-01T12:00:05Z',
+      'network': {'rx_bytes': 6024, 'tx_bytes': 3012},
+    };
+    final second = await source.fetchStatus(first);
+
+    expect(second.history.length, 2);
     expect(
-      updated.history.time.last,
-      DateTime.parse('2026-06-01T12:00:00Z').millisecondsSinceEpoch,
+      second.history.time.last,
+      DateTime.parse('2026-06-01T12:00:05Z').millisecondsSinceEpoch,
     );
+    expect(second.history.cpu.toList(), [22.5, closeTo(37.5, 0.1)]);
+    expect(second.history.netRx.toList(), [1024.0, closeTo(1000.0, 0.1)]);
+    expect(second.history.netTx.toList(), [512.0, closeTo(500.0, 0.1)]);
   });
 
   test('fetchHistory maps all fields, picks busiest GPU, and handles empty nested lists', () async {

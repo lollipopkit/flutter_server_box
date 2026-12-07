@@ -225,7 +225,7 @@ void main() {
 
       final fields = find.byType(TextField);
       await tester.enterText(fields.at(0), ' media ');
-      await tester.tap(find.widgetWithText(ActionChip, '/srv/media'));
+      await tester.tap(find.widgetWithText(TagChip, '/srv/media'));
       await tester.pump();
       await tester.enterText(fields.at(2), '  home media  ');
 

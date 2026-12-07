@@ -371,7 +371,7 @@ void main() {
     await tester.pump();
     expect(passwordFor, 'alice');
 
-    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.tap(find.byType(ContextMenuButton));
     await tester.pumpAndSettle();
     await tester.tap(find.text('bob').last);
     await tester.pumpAndSettle();
@@ -405,9 +405,9 @@ void main() {
       ),
     );
 
-    expect(find.byType(DropdownButton<String>), findsNothing);
-    final btn = tester.widget<IconButton>(find.byType(IconButton));
-    expect(btn.onPressed, isNull);
+    expect(find.byType(ContextMenuButton), findsNothing);
+    final btn = tester.widget<Btn>(find.byType(Btn));
+    expect(btn.onTap, isNull);
     expect(called, isFalse);
   });
 

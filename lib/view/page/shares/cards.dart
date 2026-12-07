@@ -20,14 +20,17 @@ class SharesNoticeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final primary = Theme.of(context).colorScheme.primary;
     return CardX(
       margin: const EdgeInsets.only(bottom: 11),
       child: ListTile(
         title: Text(text),
-        trailing: TextButton.icon(
-          onPressed: busy ? null : onTap,
-          icon: const Icon(Icons.download, size: 17),
-          label: Text(action),
+        trailing: Btn.row(
+          onTap: busy ? null : onTap,
+          icon: Icon(Icons.download, size: 17, color: primary),
+          text: action,
+          textStyle: TextStyle(color: primary),
+          mainAxisSize: MainAxisSize.min,
         ),
       ),
     );
@@ -58,10 +61,16 @@ class SharesServiceBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Chip(
-      label: Text(running ? l10n.sharingRunning : l10n.sharingStopped),
-      visualDensity: VisualDensity.compact,
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return TagChip(
+      text: running ? l10n.sharingRunning : l10n.sharingStopped,
+      color: running
+          ? Colors.green.withValues(alpha: isDark ? 0.22 : 0.14)
+          : theme.colorScheme.surfaceContainerHighest,
+      textColor: running
+          ? (isDark ? Colors.green.shade300 : Colors.green.shade800)
+          : theme.colorScheme.onSurfaceVariant,
     );
   }
 }
@@ -154,6 +163,7 @@ class SmbShareCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return CardX(
       margin: const EdgeInsets.only(bottom: 11),
       child: Column(
@@ -167,27 +177,41 @@ class SmbShareCard extends StatelessWidget {
             ),
             trailing: share.managed
                 ? null
-                : Chip(
-                    label: Text(l10n.sharingElsewhere),
-                    visualDensity: VisualDensity.compact,
+                : TagChip(
+                    text: l10n.sharingElsewhere,
+                    color: scheme.surfaceContainerHighest,
+                    textColor: scheme.onSurfaceVariant,
                   ),
           ),
-          if (share.comment?.isNotEmpty == true)
-            ListTile(dense: true, title: Text(share.comment!)),
-          ListTile(dense: true, title: Text(_smbAccess(share))),
-          if (share.managed)
-            OverflowBar(
-              alignment: MainAxisAlignment.end,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextButton(
-                  onPressed: busy ? null : onRemove,
-                  child: Text(l10n.sharingRemove),
-                ),
-                TextButton(
-                  onPressed: busy ? null : onEdit,
-                  child: Text(l10n.sharingEdit),
-                ),
+                if (share.comment?.isNotEmpty == true) ...[
+                  Text(share.comment!),
+                  const SizedBox(height: 4),
+                ],
+                Text(_smbAccess(share), style: UIs.text12Grey),
               ],
+            ),
+          ),
+          if (share.managed)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+              child: OverflowBar(
+                alignment: MainAxisAlignment.end,
+                children: [
+                  Btn.text(
+                    onTap: busy ? null : onRemove,
+                    text: l10n.sharingRemove,
+                  ),
+                  Btn.text(
+                    onTap: busy ? null : onEdit,
+                    text: l10n.sharingEdit,
+                  ),
+                ],
+              ),
             ),
         ],
       ),
@@ -211,6 +235,7 @@ class NfsExportCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return CardX(
       margin: const EdgeInsets.only(bottom: 11),
       child: Column(
@@ -223,9 +248,10 @@ class NfsExportCard extends StatelessWidget {
             ),
             trailing: export.managed
                 ? null
-                : Chip(
-                    label: Text(l10n.sharingElsewhere),
-                    visualDensity: VisualDensity.compact,
+                : TagChip(
+                    text: l10n.sharingElsewhere,
+                    color: scheme.surfaceContainerHighest,
+                    textColor: scheme.onSurfaceVariant,
                   ),
           ),
           for (final client in export.clients)
@@ -238,18 +264,21 @@ class NfsExportCard extends StatelessWidget {
               subtitle: Text(_clientText(client)),
             ),
           if (export.managed)
-            OverflowBar(
-              alignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: busy ? null : onRemove,
-                  child: Text(l10n.sharingRemove),
-                ),
-                TextButton(
-                  onPressed: busy ? null : onEdit,
-                  child: Text(l10n.sharingEdit),
-                ),
-              ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+              child: OverflowBar(
+                alignment: MainAxisAlignment.end,
+                children: [
+                  Btn.text(
+                    onTap: busy ? null : onRemove,
+                    text: l10n.sharingRemove,
+                  ),
+                  Btn.text(
+                    onTap: busy ? null : onEdit,
+                    text: l10n.sharingEdit,
+                  ),
+                ],
+              ),
             ),
         ],
       ),
@@ -286,38 +315,45 @@ class SmbPasswordRow extends StatelessWidget {
     final user = accounts.contains(selectedUser)
         ? selectedUser!
         : (accounts.firstOrNull ?? '');
+    final canTapPwd = !busy && canSetPassword && accounts.isNotEmpty;
     return ListTile(
       title: Text(l10n.sharingPasswords),
       subtitle: Text(l10n.sharingPasswordsBody),
-      trailing: SizedBox(
-        width: 190,
-        child: Row(
-          children: [
-            Expanded(
-              child: accounts.isEmpty
-                  ? const SizedBox.shrink()
-                  : DropdownButton<String>(
-                      isExpanded: true,
-                      value: user,
-                      items: [
-                        for (final account in accounts)
-                          DropdownMenuItem(
-                            value: account,
-                            child: Text(account),
-                          ),
-                      ],
-                      onChanged: onUserChanged,
-                    ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (accounts.isNotEmpty)
+            ContextMenuButton(
+              enabled: !busy,
+              actions: () => [
+                for (final account in accounts)
+                  ContextMenuAction(
+                    text: account,
+                    checked: account == user,
+                    onTap: () => onUserChanged(account),
+                  ),
+              ],
+              child: ContextMenuButton.value(
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 140),
+                  child: Text(
+                    user,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
             ),
-            IconButton(
-              tooltip: l10n.sharingSetPassword,
-              icon: const Icon(Icons.password),
-              onPressed: busy || !canSetPassword || accounts.isEmpty
-                  ? null
-                  : () => onSetPassword(user),
+          Btn.icon(
+            text: l10n.sharingSetPassword,
+            icon: Icon(
+              Icons.password,
+              size: 19,
+              color: canTapPwd ? null : Theme.of(context).disabledColor,
             ),
-          ],
-        ),
+            onTap: canTapPwd ? () => onSetPassword(user) : null,
+          ),
+        ],
       ),
     );
   }
@@ -355,20 +391,24 @@ class SharesConnectionsCard extends StatelessWidget {
         children: [
           ListTile(
             title: Text(l10n.sharingConnectedNow),
-            trailing: IconButton(
-              tooltip: locked
+            trailing: Btn.icon(
+              text: locked
                   ? l10n.sharingShowConnections
                   : libL10n.refresh,
-              icon: Icon(locked ? Icons.lock_outline : Icons.refresh),
-              onPressed: busy ? null : onRefresh,
+              icon: Icon(
+                locked ? Icons.lock_outline : Icons.refresh,
+                size: 19,
+                color: busy ? Theme.of(context).disabledColor : null,
+              ),
+              onTap: busy ? null : onRefresh,
             ),
           ),
           if (locked)
             ListTile(
               title: Text(l10n.sharingShowConnectionsBody),
-              trailing: TextButton(
-                onPressed: busy ? null : onRefresh,
-                child: Text(l10n.sharingShowConnections),
+              trailing: Btn.text(
+                onTap: busy ? null : onRefresh,
+                text: l10n.sharingShowConnections,
               ),
             )
           else if (connections != null && labels.isEmpty)

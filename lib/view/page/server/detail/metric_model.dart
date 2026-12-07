@@ -97,6 +97,7 @@ class DetailMetric {
     required this.bigNote,
     required this.series,
     required this.format,
+    this.sparkSamples,
     this.percent,
     this.stats = const [],
     this.binary = false,
@@ -127,6 +128,10 @@ class DetailMetric {
 
   final List<MetricStat> stats;
   final List<HistorySeries> series;
+
+  /// Host-aggregate samples for KPI sparklines when [series] splits into
+  /// per-device lines (whose per-device history may be live-only).
+  final List<double?>? sparkSamples;
   final String Function(double) format;
 
   /// Whether the axis should step in multiples of 1024.
@@ -145,6 +150,7 @@ class DetailMetric {
   factory DetailMetric.fromMetric(
     ServerMetric metric, {
     required List<HistorySeries> series,
+    List<double?>? sparkSamples,
     String? note,
     List<MetricStat> stats = const [],
   }) => DetailMetric(
@@ -157,6 +163,7 @@ class DetailMetric {
     percent: metric.percent,
     stats: stats,
     series: series,
+    sparkSamples: sparkSamples,
     format: metric.format,
     binary: metric.binary,
   );
@@ -599,6 +606,7 @@ List<DetailMetric> serverDetailMetrics(
           }),
         ),
         stats: _rateStats(w.diskWrite),
+        sparkSamples: w.diskWrite,
         // Per device where there is more than one, because that is the
         // question a machine with six disks raises. With one there is
         // nothing to tell apart and the two directions are worth more.
@@ -629,6 +637,7 @@ List<DetailMetric> serverDetailMetrics(
           ),
         ),
         stats: _rateStats(w.netTx, prefix: '↑ '),
+        sparkSamples: w.netTx,
         series:
             deviceSeries(ServerMetricKind.netSpeed) ??
             [
@@ -647,6 +656,7 @@ List<DetailMetric> serverDetailMetrics(
       views.add(
         DetailMetric.fromMetric(
           trafficMetric,
+          sparkSamples: txWindow,
           note: _busiestNote(
             ns.realIfaces.length,
             _busiest(
@@ -709,6 +719,7 @@ List<DetailMetric> serverDetailMetrics(
     views.add(
       DetailMetric.fromMetric(
         m,
+        sparkSamples: w.temp,
         note: ss.temps.devices.length > 1
             ? l10n.sensorsHottestFmt(ss.temps.devices.length, sensor)
             : sensor,

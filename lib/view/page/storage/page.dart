@@ -251,7 +251,11 @@ final class _StoragePageState extends ConsumerState<StoragePage> {
           if (isDesktop)
             Btn.icon(
               text: libL10n.refresh,
-              icon: const Icon(Icons.refresh, size: 18),
+              icon: Icon(
+                Icons.refresh,
+                size: 18,
+                color: ui.busy ? Theme.of(context).disabledColor : null,
+              ),
               onTap: ui.busy ? null : _refresh,
             ),
         ],
@@ -318,19 +322,29 @@ extension on _StoragePageState {
           sliver: SliverList.list(
             children: switch (ui.tab) {
               _StorageTab.disks => [
-                Row(
-                  children: [
-                    Text(l10n.storageDisks, style: UIs.text11Grey),
-                    const Spacer(),
-                    TextButton.icon(
-                      onPressed: ui.busy ? null : () => _readHealth(),
-                      icon: Icon(
-                        ui.healthLocked ? Icons.lock_outline : Icons.health_and_safety,
-                        size: 17,
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    children: [
+                      Text(l10n.storageDisks, style: UIs.text11Grey),
+                      const Spacer(),
+                      Btn.row(
+                        mainAxisSize: MainAxisSize.min,
+                        onTap: ui.busy ? null : () => _readHealth(),
+                        icon: Icon(
+                          ui.healthLocked
+                              ? Icons.lock_outline
+                              : Icons.health_and_safety,
+                          size: 17,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        text: l10n.storageHealthRead,
+                        textStyle: TextStyle(
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
                       ),
-                      label: Text(l10n.storageHealthRead),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 if (disks.isEmpty)
                   _empty(Icons.storage, l10n.storageNoDisks)
@@ -381,7 +395,8 @@ extension on _StoragePageState {
               spacing: 4,
               children: [
                 if (busy != null) _badge(_busyText(busy)),
-                if (health != null) _badge(_healthText(health)),
+                if (health != null)
+                  _badge(_healthText(health), verdict: health.verdict),
               ],
             ),
           ),
@@ -393,44 +408,48 @@ extension on _StoragePageState {
               subtitle: health.lastTest == null
                   ? null
                   : Text(_testText(health.lastTest!), style: UIs.text11Grey),
-              trailing: IconButton(
-                tooltip: l10n.storageDetails,
-                icon: const Icon(Icons.monitor_heart_outlined),
-                onPressed: () => _showHealth(health),
+              trailing: Btn.icon(
+                text: l10n.storageDetails,
+                icon: const Icon(Icons.monitor_heart_outlined, size: 19),
+                onTap: () => _showHealth(health),
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(13, 0, 13, 9),
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              spacing: 5,
-              children: [
-                if (health?.supported == true)
-                  TextButton(
-                    onPressed: ui.busy || health!.testing != null
-                        ? null
-                        : () => _runAction(
-                            StorageAction.smartTest(device: disk.path, long: false),
-                            l10n.storageSmartTest,
-                            l10n.storageSmartTestBody(disk.path),
-                          ),
-                    child: Text(l10n.storageSmartTest),
-                  ),
-                if (busy == null && ui.has('sfdisk'))
-                  TextButton(
-                    onPressed: ui.busy
-                        ? null
-                        : () => _runAction(
-                            StorageAction.partition(device: disk.path),
-                            l10n.storageInitialize,
-                            l10n.storageInitializeBody(disk.path),
-                            confirmWord: disk.path,
-                          ),
-                    child: Text(l10n.storageInitialize),
-                  ),
-              ],
+          if (health?.supported == true || (busy == null && ui.has('sfdisk')))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(13, 0, 13, 9),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 5,
+                children: [
+                  if (health?.supported == true)
+                    Btn.text(
+                      onTap: ui.busy || health!.testing != null
+                          ? null
+                          : () => _runAction(
+                              StorageAction.smartTest(
+                                device: disk.path,
+                                long: false,
+                              ),
+                              l10n.storageSmartTest,
+                              l10n.storageSmartTestBody(disk.path),
+                            ),
+                      text: l10n.storageSmartTest,
+                    ),
+                  if (busy == null && ui.has('sfdisk'))
+                    Btn.text(
+                      onTap: ui.busy
+                          ? null
+                          : () => _runAction(
+                              StorageAction.partition(device: disk.path),
+                              l10n.storageInitialize,
+                              l10n.storageInitializeBody(disk.path),
+                              confirmWord: disk.path,
+                            ),
+                      text: l10n.storageInitialize,
+                    ),
+                ],
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -460,16 +479,17 @@ extension on _StoragePageState {
       subtitle: Text(facts.isEmpty ? l10n.storageNoFilesystem : facts.join(' · ')),
       trailing: Wrap(
         spacing: 2,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           if (view.system.contains(volume.path) || busy == 'systemPartition')
             _badge(l10n.storageBusySystem)
           else if (busy != null)
             _badge(_busyText(busy)),
           if (opened != null)
-            IconButton(
+            _iconAction(
               tooltip: l10n.storageLock,
-              icon: const Icon(Icons.lock_outline),
-              onPressed: ui.busy
+              icon: Icons.lock_outline,
+              onTap: ui.busy
                   ? null
                   : () => _runAction(
                       StorageAction.lock(device: volume.path),
@@ -478,16 +498,16 @@ extension on _StoragePageState {
                     ),
             )
           else if (volume.fstype == 'crypto_LUKS' && ui.has('cryptsetup'))
-            IconButton(
+            _iconAction(
               tooltip: l10n.storageUnlock,
-              icon: const Icon(Icons.lock_open),
-              onPressed: ui.busy ? null : () => _unlock(volume),
+              icon: Icons.lock_open,
+              onTap: ui.busy ? null : () => _unlock(volume),
             ),
           if (view.growablePartitions.contains(volume.path) && ui.has('sfdisk'))
-            IconButton(
+            _iconAction(
               tooltip: l10n.storageGrowPartition,
-              icon: const Icon(Icons.open_in_full),
-              onPressed: ui.busy
+              icon: Icons.open_in_full,
+              onTap: ui.busy
                   ? null
                   : () => _runAction(
                       StorageAction.growPartition(device: volume.path),
@@ -499,10 +519,10 @@ extension on _StoragePageState {
               mounted &&
               !view.system.contains(volume.path) &&
               busy != 'systemPartition')
-            IconButton(
+            _iconAction(
               tooltip: l10n.storageUnmount,
-              icon: const Icon(Icons.eject),
-              onPressed: ui.busy
+              icon: Icons.eject,
+              onTap: ui.busy
                   ? null
                   : () => _runAction(
                       StorageAction.unmount(mountpoint: volume.mountpoints.first),
@@ -511,16 +531,16 @@ extension on _StoragePageState {
                     ),
             )
           else if (busy == null && volume.mountable)
-            IconButton(
+            _iconAction(
               tooltip: l10n.storageMount,
-              icon: const Icon(Icons.folder_open),
-              onPressed: ui.busy ? null : () => _mount(volume),
+              icon: Icons.folder_open,
+              onTap: ui.busy ? null : () => _mount(volume),
             ),
           if (volume.expandable)
-            IconButton(
+            _iconAction(
               tooltip: l10n.storageExpand,
-              icon: const Icon(Icons.expand),
-              onPressed: ui.busy
+              icon: Icons.expand,
+              onTap: ui.busy
                   ? null
                   : () => _runAction(
                       StorageAction.expandFilesystem(device: volume.path),
@@ -529,10 +549,10 @@ extension on _StoragePageState {
                     ),
             ),
           if (busy == null)
-            IconButton(
+            _iconAction(
               tooltip: l10n.storageFormat,
-              icon: const Icon(Icons.delete_sweep_outlined),
-              onPressed: ui.busy ? null : () => _format(volume),
+              icon: Icons.delete_sweep_outlined,
+              onTap: ui.busy ? null : () => _format(volume),
             ),
         ],
       ),
@@ -563,6 +583,11 @@ extension on _StoragePageState {
                   : degraded
                   ? l10n.storageDegraded
                   : l10n.storageHealthy,
+              verdict: array.state != 'active'
+                  ? HealthVerdict.failing
+                  : degraded
+                  ? HealthVerdict.wearing
+                  : HealthVerdict.healthy,
             ),
           ),
           if (device != null) _volume(ui, view, device, device),
@@ -586,10 +611,10 @@ extension on _StoragePageState {
                     ? l10n.storageSpare
                     : l10n.storageActive,
               ),
-              trailing: IconButton(
+              trailing: _iconAction(
                 tooltip: l10n.storageRemoveMember,
-                icon: const Icon(Icons.remove_circle_outline),
-                onPressed: ui.busy
+                icon: Icons.remove_circle_outline,
+                onTap: ui.busy
                     ? null
                     : () => _runAction(
                         StorageAction.removeFromRaid(array: array.name, device: '/dev/${member.name}'),
@@ -602,31 +627,42 @@ extension on _StoragePageState {
                       ),
               ),
             ),
-          OverflowBar(
-            alignment: MainAxisAlignment.end,
-            children: [
-              TextButton(
-                onPressed: ui.busy
-                    ? null
-                    : () => _runAction(
-                        StorageAction.deleteRaid(array: array.name),
-                        l10n.storageDeleteRaid,
-                        l10n.storageDeleteRaidBody(array.name),
-                        confirmWord: array.name,
-                      ),
-                child: Text(l10n.storageDeleteRaid),
-              ),
-              if (array.growable)
-                TextButton(
-                  onPressed: ui.busy ? null : () => _pickDevice(array, grow: true),
-                  child: Text(l10n.storageGrowRaid),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+            child: OverflowBar(
+              alignment: MainAxisAlignment.end,
+              children: [
+                Btn.text(
+                  onTap: ui.busy
+                      ? null
+                      : () => _runAction(
+                          StorageAction.deleteRaid(array: array.name),
+                          l10n.storageDeleteRaid,
+                          l10n.storageDeleteRaidBody(array.name),
+                          confirmWord: array.name,
+                        ),
+                  text: l10n.storageDeleteRaid,
                 ),
-              TextButton.icon(
-                onPressed: ui.busy ? null : () => _pickDevice(array),
-                icon: const Icon(Icons.add),
-                label: Text(l10n.storageAddMember),
-              ),
-            ],
+                if (array.growable)
+                  Btn.text(
+                    onTap: ui.busy ? null : () => _pickDevice(array, grow: true),
+                    text: l10n.storageGrowRaid,
+                  ),
+                Btn.row(
+                  mainAxisSize: MainAxisSize.min,
+                  onTap: ui.busy ? null : () => _pickDevice(array),
+                  icon: Icon(
+                    Icons.add,
+                    size: 17,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  text: l10n.storageAddMember,
+                  textStyle: TextStyle(
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -644,46 +680,65 @@ extension on _StoragePageState {
             subtitle: Text(
               '${l10n.storageUsage(_bytes(pool.size), _bytes(pool.allocated))} · ${l10n.storageFree(_bytes(pool.free))}',
             ),
-            trailing: _badge(pool.health),
+            trailing: _badge(
+              pool.health,
+              verdict: switch (pool.health.toUpperCase()) {
+                'ONLINE' => HealthVerdict.healthy,
+                'DEGRADED' => HealthVerdict.wearing,
+                'FAULTED' || 'UNAVAIL' => HealthVerdict.failing,
+                _ => null,
+              },
+            ),
           ),
           if (pool.scan case final scan?)
             ListTile(dense: true, title: Text(l10n.storageScan), subtitle: Text(scan)),
           for (final (index, vdev) in pool.vdevs.indexed)
             _poolDevice(ui, pool, vdev, index),
-          OverflowBar(
-            alignment: MainAxisAlignment.end,
-            children: [
-              TextButton(
-                onPressed: ui.busy
-                    ? null
-                    : () => _runAction(
-                        StorageAction.destroyPool(name: pool.name),
-                        l10n.storageDestroyPool,
-                        l10n.storageDestroyPoolBody(pool.name),
-                        confirmWord: pool.name,
-                      ),
-                child: Text(l10n.storageDestroyPool),
-              ),
-              TextButton(
-                onPressed: ui.busy ? null : () => _pickPoolDevice(pool),
-                child: Text(l10n.storageAddSpare),
-              ),
-              TextButton(
-                onPressed: ui.busy ? null : () => _createPoolVdev(pool),
-                child: Text(l10n.storageAddToPool),
-              ),
-              TextButton.icon(
-                onPressed: ui.busy
-                    ? null
-                    : () => _runAction(
-                        StorageAction.scrubPool(name: pool.name),
-                        l10n.storageScrub,
-                        l10n.storageScrubBody(pool.name),
-                      ),
-                icon: const Icon(Icons.cleaning_services),
-                label: Text(l10n.storageScrub),
-              ),
-            ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+            child: OverflowBar(
+              alignment: MainAxisAlignment.end,
+              children: [
+                Btn.text(
+                  onTap: ui.busy
+                      ? null
+                      : () => _runAction(
+                          StorageAction.destroyPool(name: pool.name),
+                          l10n.storageDestroyPool,
+                          l10n.storageDestroyPoolBody(pool.name),
+                          confirmWord: pool.name,
+                        ),
+                  text: l10n.storageDestroyPool,
+                ),
+                Btn.text(
+                  onTap: ui.busy ? null : () => _pickPoolDevice(pool),
+                  text: l10n.storageAddSpare,
+                ),
+                Btn.text(
+                  onTap: ui.busy ? null : () => _createPoolVdev(pool),
+                  text: l10n.storageAddToPool,
+                ),
+                Btn.row(
+                  mainAxisSize: MainAxisSize.min,
+                  onTap: ui.busy
+                      ? null
+                      : () => _runAction(
+                          StorageAction.scrubPool(name: pool.name),
+                          l10n.storageScrub,
+                          l10n.storageScrubBody(pool.name),
+                        ),
+                  icon: Icon(
+                    Icons.cleaning_services,
+                    size: 17,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  text: l10n.storageScrub,
+                  textStyle: TextStyle(
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -710,10 +765,10 @@ extension on _StoragePageState {
         spacing: 0,
         children: [
           if (can.online)
-            IconButton(
+            _iconAction(
               tooltip: l10n.storageOnline,
-              icon: const Icon(Icons.link),
-              onPressed: ui.busy
+              icon: Icons.link,
+              onTap: ui.busy
                   ? null
                   : () => _runAction(
                       StorageAction.onlineInPool(name: pool.name, device: device.name),
@@ -722,26 +777,26 @@ extension on _StoragePageState {
                     ),
             ),
           if (can.replace)
-            IconButton(
+            _iconAction(
               tooltip: l10n.storageReplace,
-              icon: const Icon(Icons.swap_horiz),
-              onPressed: ui.busy
+              icon: Icons.swap_horiz,
+              onTap: ui.busy
                   ? null
                   : () => _pickReplacement(pool, device.name),
             ),
           if (can.attach)
-            IconButton(
+            _iconAction(
               tooltip: l10n.storageAttach,
-              icon: const Icon(Icons.call_merge),
-              onPressed: ui.busy
+              icon: Icons.call_merge,
+              onTap: ui.busy
                   ? null
                   : () => _pickAttach(pool, device.name),
             ),
           if (can.remove)
-            IconButton(
+            _iconAction(
               tooltip: l10n.storageRemoveDevice,
-              icon: const Icon(Icons.remove_circle_outline),
-              onPressed: ui.busy
+              icon: Icons.remove_circle_outline,
+              onTap: ui.busy
                   ? null
                   : () => _runAction(
                       StorageAction.removeFromPool(name: pool.name, device: device.name),
@@ -754,11 +809,43 @@ extension on _StoragePageState {
     );
   }
 
-  Widget _badge(String text) => Chip(
-    label: Text(text, style: const TextStyle(fontSize: 11)),
-    visualDensity: VisualDensity.compact,
-    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  Widget _iconAction({
+    required String tooltip,
+    required IconData icon,
+    required VoidCallback? onTap,
+  }) => Btn.icon(
+    text: tooltip,
+    icon: Icon(
+      icon,
+      size: 19,
+      color: onTap == null ? Theme.of(context).disabledColor : null,
+    ),
+    onTap: onTap,
   );
+
+  Widget _badge(String text, {HealthVerdict? verdict}) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final (Color bg, Color fg) = switch (verdict) {
+      HealthVerdict.healthy => (
+        Colors.green.withValues(alpha: isDark ? 0.22 : 0.14),
+        isDark ? Colors.green.shade300 : Colors.green.shade800,
+      ),
+      HealthVerdict.wearing => (
+        Colors.orange.withValues(alpha: isDark ? 0.22 : 0.14),
+        isDark ? Colors.orange.shade300 : Colors.orange.shade800,
+      ),
+      HealthVerdict.failing => (
+        theme.colorScheme.errorContainer,
+        theme.colorScheme.onErrorContainer,
+      ),
+      _ => (
+        theme.colorScheme.surfaceContainerHighest,
+        theme.colorScheme.onSurfaceVariant,
+      ),
+    };
+    return TagChip(text: text, color: bg, textColor: fg);
+  }
 
   Widget _notice(String text) => CardX(
     margin: const EdgeInsets.only(bottom: 11),
@@ -1076,18 +1163,12 @@ extension on _StoragePageState {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(l10n.storageFormatBody(device.path)),
-                DropdownButtonFormField<String>(
-                  initialValue: state.fs,
-                  items: [
-                    for (final option in options)
-                      DropdownMenuItem(value: option, child: Text(option)),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) notifier.setFs(value);
-                  },
-                  decoration: InputDecoration(
-                    labelText: l10n.storageFilesystem,
-                  ),
+                InputDropdown<String>(
+                  value: state.fs,
+                  items: options,
+                  itemText: (option) => option,
+                  label: l10n.storageFilesystem,
+                  onChanged: notifier.setFs,
                 ),
                 Input(controller: controllers[0], label: l10n.storageLabel),
                 if (hasCryptsetup)
@@ -1103,11 +1184,9 @@ extension on _StoragePageState {
                     obscureText: true,
                     hint: l10n.storagePassphraseHint,
                   ),
-                  TextField(
+                  Input(
                     controller: controllers[2],
-                    decoration: InputDecoration(
-                      labelText: l10n.storagePassphraseAgain,
-                    ),
+                    label: l10n.storagePassphraseAgain,
                     obscureText: true,
                   ),
                 ],
@@ -1278,21 +1357,12 @@ extension on _StoragePageState {
                 children: [
                   if (poolName == null)
                     Input(controller: name, label: l10n.storageName),
-                  DropdownButtonFormField<String>(
-                    initialValue: state.layout,
-                    decoration: InputDecoration(
-                      labelText: raid ? l10n.storageLevel : l10n.storageLayout,
-                    ),
-                    items: [
-                      for (final (:value, minimum: _) in choices)
-                        DropdownMenuItem(
-                          value: value,
-                          child: Text(raid ? 'RAID $value' : value),
-                        ),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) notifier.setLayout(value);
-                    },
+                  InputDropdown<String>(
+                    value: state.layout,
+                    items: [for (final c in choices) c.value],
+                    itemText: (value) => raid ? 'RAID $value' : value,
+                    label: raid ? l10n.storageLevel : l10n.storageLayout,
+                    onChanged: notifier.setLayout,
                   ),
                   Text(l10n.storagePickDevices(minimum(state.layout))),
                   Flexible(
@@ -1350,29 +1420,34 @@ extension on _StoragePageState {
     final view = _ui.view;
     final free = view == null ? <BlockDevice>[] : _free(view);
     if (free.isEmpty) return null;
-    var path = free.first.path;
-    final ok = await context.showSheet<bool>(
-      title: title,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(message),
-          DropdownButtonFormField<String>(
-            initialValue: path,
-            items: [
-              for (final device in free)
-                DropdownMenuItem(
-                  value: device.path,
-                  child: Text('${device.path} · ${_bytes(device.size)}'),
-                ),
-            ],
-            onChanged: (value) => path = value ?? path,
-          ),
-        ],
-      ),
-      actions: Btnx.cancelOk,
-    );
-    return ok == true ? path : null;
+    final selected = free.first.path.vn;
+    final labels = {
+      for (final device in free)
+        device.path: '${device.path} · ${_bytes(device.size)}',
+    };
+    try {
+      final ok = await context.showSheet<bool>(
+        title: title,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(message),
+            selected.listenVal(
+              (path) => InputDropdown<String>(
+                value: path,
+                items: [for (final device in free) device.path],
+                itemText: (value) => labels[value] ?? value,
+                onChanged: (value) => selected.value = value,
+              ),
+            ),
+          ],
+        ),
+        actions: Btnx.cancelOk,
+      );
+      return ok == true ? selected.value : null;
+    } finally {
+      Future<void>.delayed(const Duration(milliseconds: 350), selected.dispose);
+    }
   }
 
   Future<void> _pickDevice(MdArray array, {bool grow = false}) async {

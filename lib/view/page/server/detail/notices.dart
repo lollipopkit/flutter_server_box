@@ -31,7 +31,7 @@ extension on _ServerDetailPageState {
     final bmcCard = _buildBmc(srv);
 
     final showTopStrip =
-        widget.bare && serverDetailFuncBtns(srv).entries.isNotEmpty;
+        widget.hostTopFuncStrip && serverDetailFuncBtns(srv).entries.isNotEmpty;
     final topStripH = showTopStrip ? topFuncStripHeightOf(context) : 0.0;
     return _hosted(
       srv,

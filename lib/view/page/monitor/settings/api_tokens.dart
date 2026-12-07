@@ -443,19 +443,20 @@ Widget _buildPermissionFields({
       ),
       if (scopes.contains(MonitorApiToken.scopeExec)) ...[
         UIs.height13,
-        SegmentedButton<String>(
+        SegmentedTabs<String>(
+          expand: true,
           segments: [
-            ButtonSegment(
+            SegmentedTab(
               value: MonitorMcpCommandPolicy.modeAllowAll,
-              label: Text(llmL10n.permModeBypass),
+              label: llmL10n.permModeBypass,
             ),
-            ButtonSegment(
+            SegmentedTab(
               value: MonitorMcpCommandPolicy.modeAllowlist,
-              label: Text(l10n.monitorMcpAllowlist),
+              label: l10n.monitorMcpAllowlist,
             ),
           ],
-          selected: {mode},
-          onSelectionChanged: (next) => onModeChanged(next.first),
+          selected: mode,
+          onSelected: onModeChanged,
         ),
         UIs.height7,
         Input(

@@ -101,8 +101,18 @@ void _applyCpu(ServerStatus ss, MonitorMetrics m) {
   final percents = _cpuPercents(m);
   if (percents == null) return;
 
-  // Index 0 of the previous sample is the "cpu" summary; per-core starts at 1
+  // Index 0 of the previous sample is the "cpu" summary; per-core starts at 1.
+  // Monitor already computed exact usage percentages for its cycle, so on a
+  // fresh [Cpus] push a zero baseline first — otherwise `hasWindow` stays false
+  // on poll #1 and `usedPercent()` reports null until poll #2.
   final prev = ss.cpu.now;
+  if (prev.isEmpty) {
+    ss.cpu.update([
+      SingleCpuCore('cpu', 0, 0, 0, 0, 0, 0, 0),
+      for (var i = 0; i < percents.length; i++)
+        SingleCpuCore('cpu$i', 0, 0, 0, 0, 0, 0, 0),
+    ]);
+  }
   var totalUsed = 0;
   var totalIdle = 0;
   final perCore = <SingleCpuCore>[];

@@ -1175,32 +1175,38 @@ class _PortForwardEditorFormState
   String _remotePortHint(PortForwardType type) =>
       type == PortForwardType.dynamic ? '' : context.l10n.portForward_remotePort;
 
+  bool _kindAllowed(PortForwardType type) => switch (type) {
+    PortForwardType.local || PortForwardType.dynamic => widget.kinds.relay,
+    PortForwardType.remote => widget.kinds.listen,
+  };
+
   Widget _buildTypeSelector(PortForwardType selectedType) {
-    return SegmentedButton<PortForwardType>(
-      showSelectedIcon: false,
+    return SegmentedTabs<PortForwardType>(
+      expand: true,
       segments: [
-        ButtonSegment(
-          value: PortForwardType.local,
-          enabled: widget.kinds.relay,
-          label: Text(libL10n.local),
-          icon: const Icon(Icons.arrow_forward, size: 16),
-        ),
-        ButtonSegment(
-          value: PortForwardType.remote,
-          enabled: widget.kinds.listen,
-          label: Text(libL10n.remote),
-          icon: const Icon(Icons.arrow_back, size: 16),
-        ),
-        ButtonSegment(
-          value: PortForwardType.dynamic,
-          enabled: widget.kinds.relay,
-          label: const Text('SOCKS5'),
-          icon: const Icon(Icons.hub, size: 16),
-        ),
+        if (widget.kinds.relay || selectedType == PortForwardType.local)
+          SegmentedTab(
+            value: PortForwardType.local,
+            label: libL10n.local,
+            icon: Icons.arrow_forward,
+          ),
+        if (widget.kinds.listen || selectedType == PortForwardType.remote)
+          SegmentedTab(
+            value: PortForwardType.remote,
+            label: libL10n.remote,
+            icon: Icons.arrow_back,
+          ),
+        if (widget.kinds.relay || selectedType == PortForwardType.dynamic)
+          const SegmentedTab(
+            value: PortForwardType.dynamic,
+            label: 'SOCKS5',
+            icon: Icons.hub,
+          ),
       ],
-      selected: {selectedType},
-      onSelectionChanged: (selection) {
-        _formNotifier.setType(selection.first);
+      selected: selectedType,
+      onSelected: (next) {
+        if (!_kindAllowed(next)) return;
+        _formNotifier.setType(next);
         _notifyDirty();
       },
     );
