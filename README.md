@@ -26,21 +26,21 @@ Thanks to <a href="https://openai.com">OpenAI</a> for providing six months of Ch
 
 <table>
   <tr>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/home.jpg?v=20261125" alt="Desktop server list"></td>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/server-details.jpg?v=20261125" alt="Desktop server details"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/home.jpg?v=20261208" alt="Desktop server list"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/server-details.jpg?v=20261208" alt="Desktop server details"></td>
   </tr>
   <tr>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/terminal.jpg?v=20261125" alt="Desktop terminal"></td>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/files.jpg?v=20261125" alt="Desktop files"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/terminal.jpg?v=20261208" alt="Desktop terminal"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/files.jpg?v=20261208" alt="Desktop files"></td>
   </tr>
 </table>
 
 <table>
   <tr>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/home.jpg" alt="iPhone server list"></td>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/server-details.jpg" alt="iPhone server details"></td>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/terminal.jpg" alt="iPhone terminal"></td>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/files.jpg" alt="iPhone files"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/home.jpg?v=20261208" alt="iPhone server list"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/server-details.jpg?v=20261208" alt="iPhone server details"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/terminal.jpg?v=20261208" alt="iPhone terminal"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/files.jpg?v=20261208" alt="iPhone files"></td>
   </tr>
 </table>
 
@@ -51,46 +51,122 @@ Thanks to <a href="https://openai.com">OpenAI</a> for providing six months of Ch
 **Desktop**
 <table>
   <tr>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/container.jpg?v=20261125" alt="Desktop containers"></td>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/process.jpg?v=20261125" alt="Desktop processes"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/workspace.jpg?v=20261208" alt="Desktop workspace"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/remote-desktop.jpg?v=20261208" alt="Desktop remote desktop"></td>
   </tr>
   <tr>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/users.jpg?v=20261125" alt="Desktop users"></td>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/agent.jpg?v=20261125" alt="Desktop Agent"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/container.jpg?v=20261208" alt="Desktop containers"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/process.jpg?v=20261208" alt="Desktop processes"></td>
   </tr>
   <tr>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/settings.jpg?v=20261125" alt="Desktop themes and settings"></td>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/more.jpg?v=20261125" alt="Desktop tools"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/services.jpg?v=20261208" alt="Desktop services"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/users.jpg?v=20261208" alt="Desktop users"></td>
+  </tr>
+  <tr>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/storage.jpg?v=20261208" alt="Desktop storage"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/shares.jpg?v=20261208" alt="Desktop network shares"></td>
+  </tr>
+  <tr>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/firewall.jpg?v=20261208" alt="Desktop firewall"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/scheduled-tasks.jpg?v=20261208" alt="Desktop scheduled tasks"></td>
+  </tr>
+  <tr>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/virt.jpg?v=20261208" alt="Desktop virtualization"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/bench.jpg?v=20261208" alt="Desktop benchmark"></td>
+  </tr>
+  <tr>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/agent.jpg?v=20261208" alt="Desktop Agent"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/monitor.jpg?v=20261208" alt="Desktop Monitor"></td>
+  </tr>
+  <tr>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/snippets.jpg?v=20261208" alt="Desktop snippets"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/port-forward.jpg?v=20261208" alt="Desktop port forwarding"></td>
+  </tr>
+  <tr>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/globe.jpg?v=20261208" alt="Desktop 3D globe"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/themes.jpg?v=20261208" alt="Desktop theme store"></td>
+  </tr>
+  <tr>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/settings.jpg?v=20261208" alt="Desktop settings"></td>
+    <td></td>
   </tr>
 </table>
 
 **iPhone Duo**
 <table>
   <tr>
-    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/home.jpg" alt="iPhone Duo server list"></td>
-    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/server-details.jpg" alt="iPhone Duo server details"></td>
-    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/terminal.jpg" alt="iPhone Duo terminal"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/home.jpg?v=20261208" alt="iPhone Duo server list"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/server-details.jpg?v=20261208" alt="iPhone Duo server details"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/terminal.jpg?v=20261208" alt="iPhone Duo terminal"></td>
   </tr>
   <tr>
-    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/files.jpg" alt="iPhone Duo files"></td>
-    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/agent.jpg" alt="iPhone Duo Agent"></td>
-    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/settings.jpg" alt="iPhone Duo themes and settings"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/files.jpg?v=20261208" alt="iPhone Duo files"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/workspace.jpg?v=20261208" alt="iPhone Duo workspace"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/remote-desktop.jpg?v=20261208" alt="iPhone Duo remote desktop"></td>
+  </tr>
+  <tr>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/container.jpg?v=20261208" alt="iPhone Duo containers"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/process.jpg?v=20261208" alt="iPhone Duo processes"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/services.jpg?v=20261208" alt="iPhone Duo services"></td>
+  </tr>
+  <tr>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/users.jpg?v=20261208" alt="iPhone Duo users"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/storage.jpg?v=20261208" alt="iPhone Duo storage"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/shares.jpg?v=20261208" alt="iPhone Duo network shares"></td>
+  </tr>
+  <tr>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/firewall.jpg?v=20261208" alt="iPhone Duo firewall"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/scheduled-tasks.jpg?v=20261208" alt="iPhone Duo scheduled tasks"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/virt.jpg?v=20261208" alt="iPhone Duo virtualization"></td>
+  </tr>
+  <tr>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/bench.jpg?v=20261208" alt="iPhone Duo benchmark"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/agent.jpg?v=20261208" alt="iPhone Duo Agent"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/monitor.jpg?v=20261208" alt="iPhone Duo Monitor"></td>
+  </tr>
+  <tr>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/snippets.jpg?v=20261208" alt="iPhone Duo snippets"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/port-forward.jpg?v=20261208" alt="iPhone Duo port forwarding"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/globe.jpg?v=20261208" alt="iPhone Duo 3D globe"></td>
+  </tr>
+  <tr>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/themes.jpg?v=20261208" alt="iPhone Duo theme store"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/settings.jpg?v=20261208" alt="iPhone Duo settings"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/more.jpg?v=20261208" alt="iPhone Duo tools menu"></td>
   </tr>
 </table>
 
 **iPhone**
 <table>
   <tr>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/container.jpg" alt="iPhone containers"></td>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/process.jpg" alt="iPhone processes"></td>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/services.jpg" alt="iPhone services"></td>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/users.jpg" alt="iPhone users"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/workspace.jpg?v=20261208" alt="iPhone workspace"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/remote-desktop.jpg?v=20261208" alt="iPhone remote desktop"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/container.jpg?v=20261208" alt="iPhone containers"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/process.jpg?v=20261208" alt="iPhone processes"></td>
   </tr>
   <tr>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/agent.jpg" alt="iPhone Agent"></td>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/bench.jpg" alt="iPhone benchmark"></td>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/virt.jpg" alt="iPhone virtualization"></td>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/themes.jpg" alt="iPhone theme store"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/services.jpg?v=20261208" alt="iPhone services"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/users.jpg?v=20261208" alt="iPhone users"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/storage.jpg?v=20261208" alt="iPhone storage"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/shares.jpg?v=20261208" alt="iPhone network shares"></td>
+  </tr>
+  <tr>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/firewall.jpg?v=20261208" alt="iPhone firewall"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/scheduled-tasks.jpg?v=20261208" alt="iPhone scheduled tasks"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/virt.jpg?v=20261208" alt="iPhone virtualization"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/bench.jpg?v=20261208" alt="iPhone benchmark"></td>
+  </tr>
+  <tr>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/agent.jpg?v=20261208" alt="iPhone Agent"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/monitor.jpg?v=20261208" alt="iPhone Monitor"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/snippets.jpg?v=20261208" alt="iPhone snippets"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/port-forward.jpg?v=20261208" alt="iPhone port forwarding"></td>
+  </tr>
+  <tr>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/globe.jpg?v=20261208" alt="iPhone 3D globe"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/themes.jpg?v=20261208" alt="iPhone theme store"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/settings.jpg?v=20261208" alt="iPhone settings"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/more.jpg?v=20261208" alt="iPhone tools menu"></td>
   </tr>
 </table>
 </details>

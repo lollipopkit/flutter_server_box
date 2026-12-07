@@ -86,7 +86,7 @@ const it: Translation = {
     bench: {
       title: 'Benchmark in un tocco',
       description:
-        'Esegui YABS per misurare disco, rete e CPU e salvare i risultati insieme a snippet e desktop remoto.',
+        'Esegui YABS per misurare disco, rete e CPU e archivia i risultati per confrontare i tuoi server nel tempo.',
     },
     virt: {
       title: 'Virtualizzazione',
@@ -97,6 +97,61 @@ const it: Translation = {
       title: 'Store dei temi',
       description:
         'Personalizza palette, icone, sfondi e schermate di avvio dallo store integrato oppure crea il tuo tema.',
+    },
+    workspace: {
+      title: 'Workspace multipannello',
+      description:
+        'Affianca terminali, gestori file e stato live degli host in layout divisi salvati per ogni flusso di lavoro.',
+    },
+    remoteDesktop: {
+      title: 'Desktop remoto',
+      description:
+        'Collegati a desktop grafici tramite RDP e VNC con profili salvati, tunnel SSH e ridimensionamento adattivo.',
+    },
+    storage: {
+      title: 'Archiviazione e S.M.A.R.T.',
+      description:
+        'Controlla dischi, partizioni, mount, array RAID mdadm, pool ZFS e stato di salute da un’unica vista.',
+    },
+    shares: {
+      title: 'Condivisioni di rete',
+      description:
+        'Gestisci condivisioni SMB e NFS, regole di accesso client e password senza modificare manualmente i file di configurazione.',
+    },
+    firewall: {
+      title: 'Gestione firewall',
+      description:
+        'Ispeziona e gestisci le regole su UFW e firewalld con filtri chiari per porta, protocollo e sorgente.',
+    },
+    scheduledTasks: {
+      title: 'Attività pianificate',
+      description:
+        'Visualizza, crea, modifica e attiva job crontab utente con pianificazioni leggibili e anteprima della prossima esecuzione.',
+    },
+    monitor: {
+      title: 'ServerBox Monitor',
+      description:
+        'Abbina ServerBox Monitor via HTTPS senza mantenere SSH aperto per notifiche push, metriche storiche e gestione web.',
+    },
+    snippets: {
+      title: 'Snippet di comandi',
+      description:
+        'Salva script riutilizzabili con variabili, organizzali per tag ed eseguili su uno o più server.',
+    },
+    portForward: {
+      title: 'Port forwarding',
+      description:
+        'Configura tunnel SSH locali, remoti e SOCKS5 con indicatori di stato live e riconnessione rapida.',
+    },
+    globe: {
+      title: 'Globo 3D dei server',
+      description:
+        'Visualizza ogni nodo su un globo 3D interattivo con raggiungibilità e carico in tempo reale.',
+    },
+    settings: {
+      title: 'Impostazioni e sincronizzazione',
+      description:
+        'Configura aspetto, terminale, chiavi SSH e sincronizzazione crittografata end-to-end tra tutti i tuoi dispositivi.',
     },
   },
   capabilities: {
