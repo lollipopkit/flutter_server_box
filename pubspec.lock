@@ -1596,8 +1596,8 @@ packages:
     dependency: transitive
     description:
       path: "."
-      ref: "12ed6427595532904179f90212a9dd0381c0ca05"
-      resolved-ref: "12ed6427595532904179f90212a9dd0381c0ca05"
+      ref: main
+      resolved-ref: c02e77559ebb4e35f9ca0e12eee8a467aabb625e
       url: "https://github.com/lollipopkit/re-editor"
     source: git
     version: "0.10.0"
