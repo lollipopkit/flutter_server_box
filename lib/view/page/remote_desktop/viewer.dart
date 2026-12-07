@@ -277,7 +277,10 @@ class _RemoteDesktopViewerState extends ConsumerState<RemoteDesktopViewer> {
     _syncCursor(session);
     _scheduleGuide(session);
     final pixels = session.frameBgra;
-    if (pixels != null && session.width > 0 && session.height > 0) {
+    final settling =
+        session.connectionState == ffi.RemoteDesktopConnectionState.connecting ||
+        session.connectionState == ffi.RemoteDesktopConnectionState.reconnecting;
+    if (!settling && pixels != null && session.width > 0 && session.height > 0) {
       _frame.submit(
         pixels: pixels,
         width: session.width,

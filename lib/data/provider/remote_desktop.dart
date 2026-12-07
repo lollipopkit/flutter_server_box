@@ -1035,6 +1035,7 @@ class RemoteDesktopSessions extends _$RemoteDesktopSessions {
       (view) => view.copyWith(
         connectionState: ffi.RemoteDesktopConnectionState.reconnecting,
         reconnectAttempt: entry.retryCount,
+        clearFrame: true,
       ),
     );
     await Future<void>.delayed(delay);
