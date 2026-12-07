@@ -258,7 +258,7 @@ Future<void> initApp(
   // Before anything can open the licence page. Cheap: the callback only runs
   // when that page asks for it.
   registerDistMarkLicenses();
-  await _initData();
+  await _initData(enableCloudSync: enableCloudSync);
   // After the stores and their migrations, before the first frame: a chat the
   // Agent tab opens at once needs the runtime already there.
   await LlmHost.init();
@@ -342,7 +342,7 @@ Future<bool> _askKeyLost(StoreUnreadableException e) async {
   return choice.future;
 }
 
-Future<void> _initData() async {
+Future<void> _initData({bool enableCloudSync = true}) async {
   // `extended_image` caches under `getTemporaryDirectory()` and makes its own
   // folder there with a plain `create()`, no `recursive`. On macOS that
   // directory is `~/Library/Caches/<bundle id>`, which nothing has to have
@@ -371,7 +371,7 @@ Future<void> _initData() async {
   final imported = await SandboxImport.run();
   await _openStores(fromImport: imported == SandboxImportResult.imported);
 
-  await _migrateStorage();
+  await _migrateStorage(enableCloudSync: enableCloudSync);
   await SyncRemotes.adopt();
   await SyncRemotes.dropRetired();
 
@@ -605,7 +605,7 @@ Future<void> _startBackgroundServices({bool enableCloudSync = true}) async {
 }
 
 /// The storage layout brought up to this build's, before any provider loads.
-Future<void> _migrateStorage() async {
+Future<void> _migrateStorage({bool enableCloudSync = true}) async {
   // fl_lib's Rust stamps synced changes (`SyncRecorder`), and the storage step
   // below seeds those stamps (`m033`). Without it nothing is stamped and the
   // app still starts.
@@ -648,15 +648,17 @@ Future<void> _migrateStorage() async {
 
   // Pick up sync history written under the pre-v3 remote filename. Runs at
   // most once per remote and is best-effort — see `inheritLegacyRemote`.
-  unawaited(
-    (() async {
-      try {
-        await bakSync.inheritLegacyRemote();
-      } catch (e, s) {
-        Loggers.app.warning('inheritLegacyRemote failed', e, s);
-      }
-    })(),
-  );
+  if (enableCloudSync) {
+    unawaited(
+      (() async {
+        try {
+          await bakSync.inheritLegacyRemote();
+        } catch (e, s) {
+          Loggers.app.warning('inheritLegacyRemote failed', e, s);
+        }
+      })(),
+    );
+  }
 }
 
 Future<void> _initWindow({required bool startMinimized}) async {

@@ -568,6 +568,8 @@ extension on _StoragePageState {
 
   Widget _raidCard(_StoragePageStateData ui, StorageView view, MdArray array) {
     final degraded = array.degraded;
+    final isActive =
+        array.state == 'active' || array.state.startsWith('active ');
     final device = storageArrayDevice(view, array.name);
     return CardX(
       margin: const EdgeInsets.only(bottom: 11),
@@ -578,12 +580,12 @@ extension on _StoragePageState {
             title: Text('/dev/${array.name} · ${array.level ?? array.state}'),
             subtitle: Text('${l10n.storageState}: ${array.state}'),
             trailing: _badge(
-              array.state != 'active'
+              !isActive
                   ? array.state
                   : degraded
                   ? l10n.storageDegraded
                   : l10n.storageHealthy,
-              verdict: array.state != 'active'
+              verdict: !isActive
                   ? HealthVerdict.failing
                   : degraded
                   ? HealthVerdict.wearing

@@ -49,6 +49,9 @@ const _view = '''
  ]}
 ]}
 ### mdstat
+Personalities : [raid1]
+md0 : active (auto-read-only) raid1 sdb1[1] sda1[0]
+      1048576 blocks super 1.2 [2/2] [UU]
 ### zpool
 ### zstatus
 ### tools
@@ -100,6 +103,12 @@ void main() {
     expect(find.text(app_locale.l10n.storageDisks).first, findsOneWidget);
     expect(find.textContaining('Test SSD'), findsOneWidget);
     expect(find.text('/dev/sda1'), findsOneWidget);
+
+    await tester.tap(find.text(app_locale.l10n.storageRaid).first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('/dev/md0'), findsOneWidget);
+    expect(find.text(app_locale.l10n.storageHealthy), findsOneWidget);
+
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

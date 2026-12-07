@@ -10,12 +10,20 @@ Features:
   9:41 status bar, clears overrides on exit, and shuts down simulators it booted.
 - Reads Monitor & optional sudo passwords from 1Password once per run (driven
   by an optional local `--config <json>` file, never committed to git) and
-  delivers them to the test process over an authenticated one-time loopback
-  `GET /seed` endpoint so secrets are never written to disk or compiled into
-  Flutter build artifacts.
-- Automatically probes HTTPS Monitor self-signed TLS SHA-256 fingerprints.
+  delivers them to the test process over an authenticated one-time `GET /seed`
+  endpoint (loopback for local targets; pinned ephemeral TLS for physical
+  devices) so secrets are never written to disk or compiled into Flutter build
+  artifacts.
+- Verifies HTTPS endpoints using operator-pinned `certSha256`, the system CA
+  trust store, or SSH-fetched PVE leaf certs (with optional explicit
+  `--trust-tofu-certs` opt-in for unpinned self-signed LAN monitors).
 - Optionally creates a temporary read-only `PVEAuditor` API token for simulator
-  Virt shots and revokes it unconditionally on exit (including SIGTERM/SIGHUP).
+  Virt shots and revokes it unconditionally on exit (including SIGTERM/SIGHUP),
+  reporting any failed revocation.
+- Stages captures & JPEG conversions in a temporary directory and publishes to
+  `--out-dir` only after success, preserving previous images on failure.
+- Cleans up seeded credentials even after crashes or kills (simulator sandbox
+  uninstall; cleanup-only sweep on non-simulator targets).
 - Captures real-time screenshots atomically as each feature page settles:
   * macOS: in-process Retina `RepaintBoundary` PNG posted to loopback bridge.
   * iOS Simulators: host runs `xcrun simctl io <udid> screenshot` synchronously
@@ -73,6 +81,7 @@ def run(
     cwd: Path | None = None,
     capture: bool = False,
     check: bool = True,
+    timeout: float | None = None,
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         cmd,
@@ -81,16 +90,38 @@ def run(
         text=True,
         capture_output=capture,
         check=check,
+        timeout=timeout,
     )
+
+
+def _parse_https_host_port(addr: str) -> tuple[str, int] | None:
+    parsed = urllib.parse.urlsplit(addr.strip())
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        return None
+    try:
+        port = parsed.port or 443
+    except ValueError:
+        return None
+    return parsed.hostname, port
+
+
+def _verify_tls_system_ca(host: str, port: int, timeout: float = 5.0) -> bool:
+    """Return True if the HTTPS endpoint validates against the system trust store."""
+    ctx = ssl.create_default_context()
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            with ctx.wrap_socket(sock, server_hostname=host):
+                return True
+    except (OSError, ssl.SSLError):
+        return False
 
 
 def probe_tls_sha256(addr: str, timeout: float = 5.0) -> str | None:
     """Return lowercase hex SHA-256 fingerprint of an HTTPS endpoint's leaf cert."""
-    m = re.match(r"^https://([^/:]+)(?::(\d+))?", addr.strip())
-    if not m:
+    parsed = _parse_https_host_port(addr)
+    if not parsed:
         return None
-    host = m.group(1)
-    port = int(m.group(2) or 443)
+    host, port = parsed
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
@@ -104,6 +135,59 @@ def probe_tls_sha256(addr: str, timeout: float = 5.0) -> str | None:
     except OSError as exc:
         log(f"Warning: TLS fingerprint probe failed for {host}:{port}: {exc}")
         return None
+
+
+def resolve_tls_cert_sha256(
+    addr: str,
+    *,
+    configured_pin: str | None = None,
+    allow_insecure: bool = False,
+    allow_tofu: bool = False,
+) -> str | None:
+    """Resolve a trusted TLS pin without blindly trusting unverified certificates.
+
+    Precedence:
+    1. Operator-supplied `certSha256` pin from local config.
+    2. System CA verification (returns None -> standard CA validation).
+    3. Explicit `allow_insecure` or `--trust-tofu-certs` opt-in.
+    """
+    if configured_pin and configured_pin.strip():
+        return configured_pin.strip().lower()
+    parsed = _parse_https_host_port(addr)
+    if not parsed:
+        return None
+    host, port = parsed
+    if _verify_tls_system_ca(host, port):
+        return None
+    if allow_insecure:
+        return None
+    if allow_tofu:
+        pin = probe_tls_sha256(addr)
+        if pin:
+            log(f"Warning: using TOFU TLS pin for {host}:{port} (--trust-tofu-certs): {pin[:16]}...")
+        return pin
+    raise ValueError(
+        f"HTTPS endpoint {host}:{port} did not verify against the system CA trust store and has no "
+        f"configured 'certSha256' pin. Add 'certSha256' in your --config JSON, or pass "
+        f"--trust-tofu-certs on a trusted LAN."
+    )
+
+
+def fetch_pve_cert_sha256_over_ssh(ssh_host: str) -> str | None:
+    """Read PVE's leaf TLS cert SHA-256 fingerprint over authenticated SSH."""
+    cmd = (
+        "for f in /etc/pve/local/pveproxy-ssl.pem /etc/pve/local/pve-ssl.pem; do "
+        "if [ -r \"$f\" ]; then "
+        "openssl x509 -in \"$f\" -noout -fingerprint -sha256; exit 0; "
+        "fi; done; exit 1"
+    )
+    proc = run(["ssh", "--", ssh_host, cmd], capture=True, check=False)
+    if proc.returncode != 0:
+        return None
+    m = re.search(r"=\s*([0-9A-Fa-f:]{95})", proc.stdout)
+    if not m:
+        return None
+    return m.group(1).replace(":", "").lower()
 
 
 def load_local_config(path_arg: str) -> dict[str, Any]:
@@ -121,7 +205,11 @@ def load_local_config(path_arg: str) -> dict[str, Any]:
     return data
 
 
-def fetch_monitor_seeds(monitor_specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def fetch_monitor_seeds(
+    monitor_specs: list[dict[str, Any]],
+    *,
+    allow_tofu: bool = False,
+) -> list[dict[str, Any]]:
     """Read all Monitor & optional sudo passwords from 1Password in one invocation."""
     if not monitor_specs:
         return []
@@ -135,10 +223,12 @@ def fetch_monitor_seeds(monitor_specs: list[dict[str, Any]]) -> list[dict[str, A
     values: dict[str, str] = {}
     if refs:
         # Single shell call so 1Password CLI prompts at most once per process tree.
+        # Use `--no-newline` without `.strip()` so intentional leading/trailing
+        # whitespace in credentials is preserved intact.
         py_one_liner = (
             "import json, subprocess, sys; "
             "refs = sys.argv[1:]; "
-            "out = [subprocess.check_output(['op', 'read', r], text=True).strip() for r in refs]; "
+            "out = [subprocess.check_output(['op', 'read', '--no-newline', r], text=True) for r in refs]; "
             "print(json.dumps(out))"
         )
         proc = run([sys.executable, "-c", py_one_liner, *refs], capture=True, check=False)
@@ -150,8 +240,14 @@ def fetch_monitor_seeds(monitor_specs: list[dict[str, Any]]) -> list[dict[str, A
     seeds: list[dict[str, Any]] = []
     for spec in monitor_specs:
         addr = str(spec.get("addr") or "")
-        probe_tls = bool(spec.get("probeTls", addr.startswith("https://")))
-        cert_sha = probe_tls_sha256(addr) if probe_tls else None
+        allow_insecure = bool(spec.get("allowInsecure", False))
+        configured_pin = spec.get("certSha256")
+        cert_sha = resolve_tls_cert_sha256(
+            addr,
+            configured_pin=str(configured_pin) if configured_pin else None,
+            allow_insecure=allow_insecure,
+            allow_tofu=allow_tofu,
+        )
         op_ref = spec.get("opRef")
         sudo_ref = spec.get("sudoOpRef")
         seeds.append(
@@ -163,7 +259,7 @@ def fetch_monitor_seeds(monitor_specs: list[dict[str, Any]]) -> list[dict[str, A
                 "pwd": values.get(str(op_ref), "") if op_ref else "",
                 "sudoPwd": values.get(str(sudo_ref), "") if sudo_ref else "",
                 "certSha256": cert_sha,
-                "allowInsecure": bool(spec.get("allowInsecure", False)),
+                "allowInsecure": allow_insecure,
             }
         )
     return seeds
@@ -174,10 +270,13 @@ def ephemeral_pve_token(
     *,
     ssh_host: str,
     pve_https_addr: str,
+    configured_cert_sha256: str | None = None,
+    allow_tofu: bool = False,
 ) -> Any:
     """Create a temporary read-only PVEAuditor API token for simulator Virt shots.
 
-    Removed (ACL first, then token) unconditionally on exit.
+    Removed (ACL first, then token) unconditionally on exit, reporting any
+    revocation failure unless token absence is confirmed.
     """
     token_name = f"sbshot{secrets.token_hex(4)}"
     token_id = f"root@pam!{token_name}"
@@ -220,7 +319,15 @@ def ephemeral_pve_token(
             log(f"Warning: failed to grant PVEAuditor ACL to {token_id}: {acl_proc.stderr.strip()}")
             yield None
             return
-        cert_sha = probe_tls_sha256(pve_https_addr)
+        cert_sha = (
+            (configured_cert_sha256 or "").strip().lower()
+            or fetch_pve_cert_sha256_over_ssh(ssh_host)
+            or resolve_tls_cert_sha256(
+                pve_https_addr,
+                configured_pin=configured_cert_sha256,
+                allow_tofu=allow_tofu,
+            )
+        )
         log(f"Created temporary read-only PVE token {token_id} (will revoke on exit)")
         yield {
             "addr": "https://127.0.0.1:8006",
@@ -231,23 +338,57 @@ def ephemeral_pve_token(
     finally:
         if attempted_create:
             log(f"Revoking temporary PVE token {token_id}...")
-            revoke = run(
+            acl_rm = run(
                 [
                     "ssh",
                     "--",
                     ssh_host,
-                    (
-                        f"pveum acl delete / --tokens {shlex.quote(token_id)} --roles PVEAuditor 2>/dev/null || true; "
-                        f"pveum user token remove root@pam {shlex.quote(token_name)} 2>/dev/null || true"
-                    ),
+                    f"pveum acl delete / --tokens {shlex.quote(token_id)} --roles PVEAuditor",
                 ],
                 capture=True,
                 check=False,
             )
-            if revoke.returncode != 0:
+            tok_rm = run(
+                [
+                    "ssh",
+                    "--",
+                    ssh_host,
+                    f"pveum user token remove root@pam {shlex.quote(token_name)}",
+                ],
+                capture=True,
+                check=False,
+            )
+            if tok_rm.returncode != 0:
+                check_proc = run(
+                    [
+                        "ssh",
+                        "--",
+                        ssh_host,
+                        "pveum user token list root@pam --output-format json",
+                    ],
+                    capture=True,
+                    check=False,
+                )
+                confirmed_absent = False
+                if check_proc.returncode == 0:
+                    try:
+                        tokens = json.loads(check_proc.stdout)
+                        if isinstance(tokens, list):
+                            confirmed_absent = not any(
+                                isinstance(t, dict) and t.get("tokenid") == token_name
+                                for t in tokens
+                            )
+                    except json.JSONDecodeError:
+                        confirmed_absent = False
+                if not confirmed_absent:
+                    log(
+                        f"WARNING: failed to revoke temporary PVE token {token_id} on {ssh_host} "
+                        f"(exit={tok_rm.returncode}): {tok_rm.stderr.strip()}"
+                    )
+            elif acl_rm.returncode != 0:
                 log(
-                    f"WARNING: failed to revoke temporary PVE token {token_id} on {ssh_host} "
-                    f"(exit={revoke.returncode}): {revoke.stderr.strip()}"
+                    f"Note: PVE token {token_id} removed, but ACL delete returned "
+                    f"exit={acl_rm.returncode}: {acl_rm.stderr.strip()}"
                 )
 
 
@@ -268,6 +409,7 @@ def find_simulator(
     *,
     preferred_names: list[str],
     explicit_udid: str | None = None,
+    exclude_pattern: str | None = None,
 ) -> tuple[dict[str, Any] | None, str | None]:
     """Find an existing simulator without creating new ones.
 
@@ -281,11 +423,15 @@ def find_simulator(
                 return None, d.get("availabilityError") or "runtime unavailable"
         return None, f"UDID {explicit_udid} not found"
 
+    exclude_rx = re.compile(exclude_pattern, re.IGNORECASE) if exclude_pattern else None
     matched_unavailable: list[dict[str, Any]] = []
     for pattern in preferred_names:
         rx = re.compile(pattern, re.IGNORECASE)
         for d in devices:
-            if rx.search(d.get("name", "")):
+            name = d.get("name", "")
+            if exclude_rx and exclude_rx.search(name):
+                continue
+            if rx.search(name):
                 if d.get("isAvailable"):
                     return d, None
                 matched_unavailable.append(d)
@@ -402,23 +548,34 @@ def ensure_duo_inner_display_active(
                 return True
         return False
 
-    def inner_is_lit() -> bool:
+    def inner_is_lit(probe_deadline: float | None = None) -> bool:
         probe_png.unlink(missing_ok=True)
-        proc = run(
-            [
-                "xcrun",
-                "simctl",
-                "io",
-                udid,
-                "screenshot",
-                "--type=png",
-                "--display",
-                display_id,
-                str(probe_png),
-            ],
-            capture=True,
-            check=False,
-        )
+        timeout: float | None = 15.0
+        if probe_deadline is not None:
+            remaining = probe_deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            timeout = max(1.0, remaining)
+        try:
+            proc = run(
+                [
+                    "xcrun",
+                    "simctl",
+                    "io",
+                    udid,
+                    "screenshot",
+                    "--type=png",
+                    "--display",
+                    display_id,
+                    str(probe_png),
+                ],
+                capture=True,
+                check=False,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            probe_png.unlink(missing_ok=True)
+            return False
         if proc.returncode != 0 or not probe_png.exists() or probe_png.stat().st_size == 0:
             return False
         return not is_png_all_black(probe_png)
@@ -428,11 +585,13 @@ def ensure_duo_inner_display_active(
         time.sleep(1)
     time.sleep(3)
 
-    def inner_is_stably_lit() -> bool:
-        if not inner_is_lit():
+    def inner_is_stably_lit(probe_deadline: float | None = None) -> bool:
+        if not inner_is_lit(probe_deadline):
             return False
+        if probe_deadline is not None and time.monotonic() + 1.5 >= probe_deadline:
+            return inner_is_lit(probe_deadline)
         time.sleep(1.5)
-        return inner_is_lit()
+        return inner_is_lit(probe_deadline)
 
     if inner_is_stably_lit():
         return True
@@ -456,16 +615,25 @@ def ensure_duo_inner_display_active(
     )
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
-        time.sleep(2)
-        if inner_is_stably_lit():
+        sleep_s = min(2.0, max(0.0, deadline - time.monotonic()))
+        if sleep_s > 0:
+            time.sleep(sleep_s)
+        if time.monotonic() >= deadline:
+            break
+        if inner_is_stably_lit(deadline):
             log("iPhone Duo inner screen is now active!")
             return True
     log("Timed out waiting for iPhone Duo inner screen to unfold.")
     return False
 
 
-def boot_simulator(udid: str) -> bool:
-    """Boot simulator if shutdown; return True if we booted it."""
+def boot_simulator(
+    udid: str,
+    *,
+    booted_sims: list[str] | None = None,
+    status_bar_sims: list[str] | None = None,
+) -> bool:
+    """Boot simulator if shutdown; register ownership before waiting for bootstatus."""
     devices = list_simulators()
     state = next((d.get("state") for d in devices if d.get("udid") == udid), "")
     booted_by_us = False
@@ -473,6 +641,8 @@ def boot_simulator(udid: str) -> bool:
         log(f"Booting simulator {udid}...")
         run(["xcrun", "simctl", "boot", udid])
         booted_by_us = True
+        if booted_sims is not None and udid not in booted_sims:
+            booted_sims.append(udid)
     # Beta runtimes (e.g. iPhone Duo) may return non-zero from bootstatus due to
     # background data migration warnings even when already Booted and usable.
     status_proc = run(["xcrun", "simctl", "bootstatus", udid, "-b"], capture=True, check=False)
@@ -484,6 +654,8 @@ def boot_simulator(udid: str) -> bool:
                 f"{status_proc.stderr.strip()}"
             )
         log(f"Note: bootstatus exited {status_proc.returncode} for {udid}, but state is Booted; continuing.")
+    if status_bar_sims is not None and udid not in status_bar_sims:
+        status_bar_sims.append(udid)
     # Clean Apple marketing status bar: 9:41, 100% charged, full signal.
     run(
         [
@@ -577,8 +749,66 @@ def is_valid_png_file(path: Path) -> bool:
         return fh.read(len(PNG_MAGIC)) == PNG_MAGIC
 
 
+def generate_ephemeral_bridge_cert(
+    tmp_dir: Path,
+    host_ip: str,
+) -> tuple[Path, Path, str]:
+    """Generate a short-lived self-signed TLS cert for physical-device LAN bridge."""
+    key_path = tmp_dir / "bridge-key.pem"
+    cert_path = tmp_dir / "bridge-cert.pem"
+    run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:prime256v1",
+            "-nodes",
+            "-keyout",
+            str(key_path),
+            "-out",
+            str(cert_path),
+            "-days",
+            "1",
+            "-subj",
+            f"/CN={host_ip}",
+            "-addext",
+            f"subjectAltName=IP:{host_ip}",
+        ],
+        capture=True,
+    )
+    os.chmod(key_path, 0o600)
+    pem_text = cert_path.read_text(encoding="utf-8")
+    der = ssl.PEM_cert_to_DER_cert(pem_text)
+    sha256_hex = hashlib.sha256(der).hexdigest().lower()
+    return cert_path, key_path, sha256_hex
+
+
+def read_ios_bundle_id() -> str | None:
+    """Read the main Runner target's PRODUCT_BUNDLE_IDENTIFIER from Xcode project."""
+    pbxproj = REPO_ROOT / "ios" / "Runner.xcodeproj" / "project.pbxproj"
+    if not pbxproj.is_file():
+        return None
+    text = pbxproj.read_text(encoding="utf-8", errors="ignore")
+    for m in re.finditer(r"PRODUCT_BUNDLE_IDENTIFIER\s*=\s*([A-Za-z0-9._-]+)\s*;", text):
+        bid = m.group(1)
+        if not any(bid.endswith(suffix) for suffix in (".LinuxFiles", ".StatusWidget", ".WatchEnd")):
+            return bid
+    return None
+
+
+def uninstall_simulator_app(udid: str) -> None:
+    """Remove the installed app from a simulator so seeded credentials cannot persist."""
+    bundle_id = read_ios_bundle_id()
+    if not bundle_id:
+        return
+    run(["xcrun", "simctl", "uninstall", udid, bundle_id], capture=True, check=False)
+
+
 class ShotBridgeServer:
-    """Authenticated local HTTP server that supplies in-memory seed data and saves screenshots."""
+    """Authenticated local HTTP(S) server that supplies in-memory seed data and saves screenshots."""
 
     def __init__(
         self,
@@ -589,6 +819,8 @@ class ShotBridgeServer:
         sim_udid: str = "",
         sim_display: str | None = None,
         physical_device_id: str = "",
+        tls_cert_path: Path | None = None,
+        tls_key_path: Path | None = None,
     ) -> None:
         self.out_dir = out_dir
         self._seed_payload = seed_payload
@@ -597,6 +829,8 @@ class ShotBridgeServer:
         self.sim_udid = sim_udid
         self.sim_display = sim_display
         self.physical_device_id = physical_device_id
+        self._tls_cert_path = tls_cert_path
+        self._tls_key_path = tls_key_path
         self.token = secrets.token_urlsafe(24)
         self.captured: list[str] = []
         self._lock = threading.Lock()
@@ -604,10 +838,16 @@ class ShotBridgeServer:
         self._thread: threading.Thread | None = None
 
     @property
+    def seed_consumed(self) -> bool:
+        with self._lock:
+            return self._seed_consumed
+
+    @property
     def url(self) -> str:
         assert self._httpd is not None
         host, port = self._httpd.server_address[:2]
-        return f"http://{host}:{port}"
+        scheme = "https" if self._tls_cert_path else "http"
+        return f"{scheme}://{host}:{port}"
 
     def _capture_to_file(self, out_file: Path, body: bytes) -> tuple[bool, str]:
         if self.sim_udid:
@@ -744,6 +984,14 @@ class ShotBridgeServer:
                     self._send_json(500, {"ok": False, "error": detail})
 
         self._httpd = http.server.ThreadingHTTPServer((self.bind_host, 0), Handler)
+        if self._tls_cert_path and self._tls_key_path:
+            tls_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+            tls_ctx.load_cert_chain(
+                certfile=str(self._tls_cert_path),
+                keyfile=str(self._tls_key_path),
+            )
+            self._httpd.socket = tls_ctx.wrap_socket(self._httpd.socket, server_side=True)
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
         self._thread.start()
         return self
@@ -758,8 +1006,17 @@ class ShotBridgeServer:
             self._thread = None
 
 
-def convert_pngs_to_jpg(target_dir: Path, max_edge: int, quality: int) -> int:
-    pngs = sorted(target_dir.glob("*.png"))
+def convert_pngs_to_jpg(
+    target_dir: Path,
+    max_edge: int,
+    quality: int,
+    *,
+    names: list[str] | None = None,
+) -> int:
+    if names is not None:
+        pngs = [target_dir / f"{name}.png" for name in names if (target_dir / f"{name}.png").is_file()]
+    else:
+        pngs = sorted(target_dir.glob("*.png"))
     for png in pngs:
         jpg = png.with_suffix(".jpg")
         run(
@@ -782,12 +1039,42 @@ def convert_pngs_to_jpg(target_dir: Path, max_edge: int, quality: int) -> int:
     return len(pngs)
 
 
+def publish_staged_images(
+    stage_dir: Path,
+    out_dir: Path,
+    names: list[str],
+    *,
+    replace_all: bool,
+) -> None:
+    """Atomically publish converted PNG + JPG files from staging into out_dir."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    staged_filenames: set[str] = set()
+    for name in names:
+        for ext in (".png", ".jpg"):
+            src = stage_dir / f"{name}{ext}"
+            if src.is_file():
+                dst = out_dir / src.name
+                tmp_dst = out_dir / f".{src.name}.tmp"
+                try:
+                    shutil.copy2(src, tmp_dst)
+                    os.replace(tmp_dst, dst)
+                finally:
+                    tmp_dst.unlink(missing_ok=True)
+                staged_filenames.add(src.name)
+    if replace_all:
+        for ext in ("*.png", "*.jpg"):
+            for existing in out_dir.glob(ext):
+                if existing.name not in staged_filenames:
+                    existing.unlink(missing_ok=True)
+
+
 def upload_target(
     target: str,
     target_dir: Path,
     *,
     remote: str,
     backup: bool,
+    names: list[str] | None = None,
 ) -> None:
     if ":" not in remote:
         raise ValueError(f"Invalid --remote format (expected host:/path): {remote}")
@@ -808,14 +1095,22 @@ def upload_target(
         prep = f"mkdir -p {shlex.quote(remote_dir)}"
     run(["ssh", "--", host, prep])
 
-    log(f"Uploading {target} PNG + JPG screenshots to {host}:{remote_dir}/...")
+    if names is not None:
+        includes = []
+        for name in names:
+            includes.append(f"--include={name}.png")
+            includes.append(f"--include={name}.jpg")
+        log(f"Uploading {len(names)} filtered {target} shot(s) to {host}:{remote_dir}/...")
+    else:
+        includes = ["--include=*.png", "--include=*.jpg"]
+        log(f"Uploading {target} PNG + JPG screenshots to {host}:{remote_dir}/...")
+
     run(
         [
             "rsync",
             "-avz",
             "-s",
-            "--include=*.png",
-            "--include=*.jpg",
+            *includes,
             "--exclude=*",
             f"{target_dir}/",
             f"{host}:{remote_dir}/",
@@ -823,19 +1118,49 @@ def upload_target(
     )
 
 
-def clear_stale_images(target_dir: Path) -> None:
-    if not target_dir.exists():
-        return
-    for ext in ("*.png", "*.jpg"):
-        for f in target_dir.glob(ext):
-            f.unlink(missing_ok=True)
+def _run_cleanup_sweep(
+    *,
+    device_id: str,
+    tmp_dir: Path,
+    target: str,
+    use_drive_publish_port: bool = False,
+) -> None:
+    """Remove leftover temporary `shot-*` servers / `!sbshot` PVE tokens after an interrupted run."""
+    defines_path = tmp_dir / f"defines-cleanup-{target}.json"
+    fd = os.open(defines_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump({"SB_SHOT_TARGET": target, "SB_SHOT_CLEANUP_ONLY": "1"}, fh)
+    if use_drive_publish_port:
+        cmd = [
+            "flutter",
+            "drive",
+            "--no-pub",
+            "-d",
+            device_id,
+            "--driver=integration_test/driver.dart",
+            "--target=integration_test/screenshot_test.dart",
+            "--publish-port",
+            f"--dart-define-from-file={defines_path}",
+        ]
+    else:
+        cmd = [
+            "flutter",
+            "test",
+            "--no-pub",
+            "-d",
+            device_id,
+            "integration_test/screenshot_test.dart",
+            f"--dart-define-from-file={defines_path}",
+        ]
+    log(f"Running post-failure credential cleanup sweep on {target} ({device_id})...")
+    run(cmd, capture=True, check=False)
 
 
 def run_capture(
     *,
     target: str,
     device_id: str,
-    out_dir: Path,
+    stage_dir: Path,
     tmp_dir: Path,
     features: str,
     seeds: list[dict[str, Any]],
@@ -845,12 +1170,18 @@ def run_capture(
     sim_display: str | None = None,
     physical_device_id: str = "",
     use_drive_publish_port: bool = False,
-) -> bool:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    if not features.strip():
-        clear_stale_images(out_dir)
+) -> tuple[bool, list[str]]:
+    stage_dir.mkdir(parents=True, exist_ok=True)
 
     bind_host = get_lan_ip() if physical_device_id else "127.0.0.1"
+    tls_cert_path: Path | None = None
+    tls_key_path: Path | None = None
+    tls_cert_sha256 = ""
+    if physical_device_id:
+        tls_cert_path, tls_key_path, tls_cert_sha256 = generate_ephemeral_bridge_cert(
+            tmp_dir, bind_host
+        )
+
     send_bytes = not sim_udid
     seed_payload: dict[str, Any] = {
         "monitors": seeds,
@@ -858,22 +1189,25 @@ def run_capture(
     }
 
     with ShotBridgeServer(
-        out_dir=out_dir,
+        out_dir=stage_dir,
         seed_payload=seed_payload,
         bind_host=bind_host,
         sim_udid=sim_udid,
         sim_display=sim_display,
         physical_device_id=physical_device_id,
+        tls_cert_path=tls_cert_path,
+        tls_key_path=tls_key_path,
     ) as bridge:
         # Only non-secret run options are written to the dart-define file; all
         # Monitor/PVE/sudo credentials stay in RAM and are fetched once via
-        # authenticated `GET /seed`.
+        # authenticated `GET /seed` (over pinned TLS for physical devices).
         defines = {
             "SB_SHOT_TARGET": target,
             "SB_SHOT_FEATURES": features,
             "SB_SHOT_MAC_SIZE": mac_size,
             "SB_SHOT_CALLBACK_URL": bridge.url,
             "SB_SHOT_CALLBACK_TOKEN": bridge.token,
+            "SB_SHOT_CALLBACK_CERT_SHA256": tls_cert_sha256,
             "SB_SHOT_SEND_BYTES": "1" if send_bytes else "0",
         }
         defines_path = tmp_dir / f"defines-{target}.json"
@@ -906,17 +1240,34 @@ def run_capture(
 
         disp_info = f" display={sim_display}" if sim_display else ""
         log(f"Running capture for target={target} device={device_id}{disp_info}...")
-        proc = run(cmd, check=False)
-        if proc.returncode != 0:
-            log(
-                f"Error: capture command exited with code {proc.returncode} for {target} "
-                f"(captured {len(bridge.captured)} shots)"
-            )
-            return False
-        if not bridge.captured:
+        succeeded_cmd = False
+        try:
+            proc = run(cmd, check=False)
+            if proc.returncode != 0:
+                log(
+                    f"Error: capture command exited with code {proc.returncode} for {target} "
+                    f"(captured {len(bridge.captured)} shots)"
+                )
+                return False, []
+            succeeded_cmd = True
+        finally:
+            if sim_udid:
+                # Always wipe simulator app sandbox after capture so seeded
+                # Monitor/PVE credentials cannot remain even after a crash/kill.
+                uninstall_simulator_app(sim_udid)
+            elif not succeeded_cmd and seeds and bridge.seed_consumed:
+                _run_cleanup_sweep(
+                    device_id=device_id,
+                    tmp_dir=tmp_dir,
+                    target=target,
+                    use_drive_publish_port=use_drive_publish_port,
+                )
+
+        captured_unique = list(dict.fromkeys(bridge.captured))
+        if not captured_unique:
             log(f"Error: 0 screenshots received by bridge for {target}")
-            return False
-        return True
+            return False, []
+        return True, captured_unique
 
 
 def _install_termination_handlers() -> None:
@@ -1005,6 +1356,11 @@ def main() -> int:
         default="",
         help="Optional local JSON file with snippets/workspace/portForwards/remoteDesktops for fresh simulator sandboxes",
     )
+    parser.add_argument(
+        "--trust-tofu-certs",
+        action="store_true",
+        help="Allow Trust-On-First-Use TLS fingerprint probing for unpinned self-signed HTTPS monitors",
+    )
     parser.add_argument("--jpg-max-edge", type=int, default=1440)
     parser.add_argument("--jpg-quality", type=int, default=85)
     args = parser.parse_args()
@@ -1074,7 +1430,15 @@ def main() -> int:
         log(f"Loaded optional seed data from {seed_path.name}")
 
     monitor_specs = local_cfg.get("monitors") or []
-    seeds = [] if args.skip_1password else fetch_monitor_seeds(monitor_specs)
+    try:
+        seeds = (
+            []
+            if args.skip_1password
+            else fetch_monitor_seeds(monitor_specs, allow_tofu=args.trust_tofu_certs)
+        )
+    except ValueError as exc:
+        log(f"Error: {exc}")
+        return 2
     if not args.skip_1password and monitor_specs and not seeds:
         log("Error: failed to read Monitor credentials from 1Password (pass --skip-1password to reuse existing app servers).")
         return 1
@@ -1087,6 +1451,7 @@ def main() -> int:
     succeeded = []
     skipped: list[str] = []
     failed = []
+    is_filtered = bool(args.features.strip())
 
     pve_token_cfg = local_cfg.get("pveToken")
     has_pve_seed = any(s.get("key") == "pve" for s in seeds)
@@ -1104,6 +1469,10 @@ def main() -> int:
         ephemeral_pve_token(
             ssh_host=str(pve_token_cfg["sshHost"]),
             pve_https_addr=str(pve_token_cfg["httpsAddr"]),
+            configured_cert_sha256=(
+                str(pve_token_cfg["certSha256"]) if pve_token_cfg.get("certSha256") else None
+            ),
+            allow_tofu=args.trust_tofu_certs,
         )
         if need_pve_token
         else contextlib.nullcontext(None)
@@ -1121,13 +1490,15 @@ def main() -> int:
         try:
             for target in targets:
                 target_out = out_root / target
+                stage_dir = tmp_path / f"stage-{target}"
+                captured_names: list[str] = []
                 if target == "mac":
                     quit_debug_macos_app()
                     try:
-                        ok = run_capture(
+                        ok, captured_names = run_capture(
                             target=target,
                             device_id="macos",
-                            out_dir=target_out,
+                            stage_dir=stage_dir,
                             tmp_dir=tmp_path,
                             features=args.features,
                             seeds=seeds,
@@ -1137,10 +1508,10 @@ def main() -> int:
                     finally:
                         quit_debug_macos_app()
                 elif target == "iphone" and args.iphone_device:
-                    ok = run_capture(
+                    ok, captured_names = run_capture(
                         target=target,
                         device_id=args.iphone_device,
-                        out_dir=target_out,
+                        stage_dir=stage_dir,
                         tmp_dir=tmp_path,
                         features=args.features,
                         seeds=seeds,
@@ -1153,6 +1524,7 @@ def main() -> int:
                         sim_devices,
                         preferred_names=[r"^iPhone 18 Pro$", r"^iPhone 18", r"^iPhone "],
                         explicit_udid=args.iphone_udid or None,
+                        exclude_pattern=r"\bduo\b",
                     )
                     if dev is None:
                         log(f"Skipping {target}: {reason}")
@@ -1160,13 +1532,15 @@ def main() -> int:
                         continue
                     udid = dev["udid"]
                     log(f"Selected simulator for {target}: {dev['name']} ({udid})")
-                    if boot_simulator(udid):
-                        booted_sims.append(udid)
-                    status_bar_sims.append(udid)
-                    ok = run_capture(
+                    boot_simulator(
+                        udid,
+                        booted_sims=booted_sims,
+                        status_bar_sims=status_bar_sims,
+                    )
+                    ok, captured_names = run_capture(
                         target=target,
                         device_id=udid,
-                        out_dir=target_out,
+                        stage_dir=stage_dir,
                         tmp_dir=tmp_path,
                         features=args.features,
                         seeds=sim_seeds,
@@ -1186,9 +1560,11 @@ def main() -> int:
                         continue
                     udid = dev["udid"]
                     log(f"Selected simulator for {target}: {dev['name']} ({udid})")
-                    if boot_simulator(udid):
-                        booted_sims.append(udid)
-                    status_bar_sims.append(udid)
+                    boot_simulator(
+                        udid,
+                        booted_sims=booted_sims,
+                        status_bar_sims=status_bar_sims,
+                    )
                     duo_display = args.duo_display.strip() or detect_simulator_display(udid)
                     if duo_display and not ensure_duo_inner_display_active(
                         udid,
@@ -1199,10 +1575,10 @@ def main() -> int:
                         log(f"Skipping {target}: inner screen (display={duo_display}) remained folded/off")
                         skipped.append(f"{target} (inner screen folded)")
                         continue
-                    ok = run_capture(
+                    ok, captured_names = run_capture(
                         target=target,
                         device_id=udid,
-                        out_dir=target_out,
+                        stage_dir=stage_dir,
                         tmp_dir=tmp_path,
                         features=args.features,
                         seeds=sim_seeds,
@@ -1213,19 +1589,26 @@ def main() -> int:
                 else:
                     continue
 
-                if not ok:
+                if not ok or not captured_names:
                     failed.append(target)
                     continue
 
                 count = convert_pngs_to_jpg(
-                    target_out,
+                    stage_dir,
                     max_edge=args.jpg_max_edge,
                     quality=args.jpg_quality,
+                    names=captured_names,
                 )
-                log(f"Converted {count} PNG(s) to {args.jpg_max_edge}px JPG in {target_out}")
                 if count == 0:
                     failed.append(f"{target} (0 images)")
                     continue
+                publish_staged_images(
+                    stage_dir,
+                    target_out,
+                    captured_names,
+                    replace_all=not is_filtered,
+                )
+                log(f"Published {count} PNG + {args.jpg_max_edge}px JPG shot(s) to {target_out}")
 
                 if not args.no_upload:
                     upload_target(
@@ -1233,6 +1616,7 @@ def main() -> int:
                         target_out,
                         remote=remote,
                         backup=not args.no_backup,
+                        names=captured_names if is_filtered else None,
                     )
                 succeeded.append(f"{target} ({count} shots)")
         finally:

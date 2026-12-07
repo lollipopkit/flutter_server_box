@@ -44,7 +44,7 @@ class _MapHistory {
   void remove(String id) {
     if (!_all.containsKey(id)) return;
     final next = Map<String, String>.from(_all)..remove(id);
-    _store.set(_name, next);
+    _store.set(_name, next, updateLastUpdateTsOnSet: false);
   }
 
   String? fetch(String id) => _all[id];
