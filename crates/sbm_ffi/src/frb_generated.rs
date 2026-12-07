@@ -27,14 +27,14 @@
 
 // Section: imports
 
-use crate::api::pve::*;
 use crate::api::agent_pipe::*;
+use crate::api::bmc::*;
 use crate::api::virt::*;
 use crate::api::mosh::*;
+use crate::api::pve::*;
 use crate::api::remote_desktop::*;
-use crate::api::bmc::*;
-use crate::api::control_master::*;
-use crate::api::ssh_crypto::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::ssh_crypto::*;
+use crate::api::control_master::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};
 
@@ -2380,9 +2380,10 @@ let api_der = <Vec<u8>>::sse_decode(&mut deserializer);deserializer.end();
             let api_runtime_name = <String>::sse_decode(&mut deserializer);
 let api_action = <String>::sse_decode(&mut deserializer);
 let api_id = <Option<String>>::sse_decode(&mut deserializer);
-let api_force = <bool>::sse_decode(&mut deserializer);deserializer.end();
+let api_force = <bool>::sse_decode(&mut deserializer);
+let api_is_windows = <Option<bool>>::sse_decode(&mut deserializer);deserializer.end();
                 transform_result_sse::<_, String>((move || {
-                     let output_ok = crate::api::container::container_action_command(api_runtime_name, api_action, api_id, api_force)?;   std::result::Result::Ok(output_ok)
+                     let output_ok = crate::api::container::container_action_command(api_runtime_name, api_action, api_id, api_force, api_is_windows)?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__container__container_batch_command_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "container_batch_command", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
@@ -2390,18 +2391,20 @@ let api_force = <bool>::sse_decode(&mut deserializer);deserializer.end();
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_runtime_name = <String>::sse_decode(&mut deserializer);
 let api_kinds = <Vec<String>>::sse_decode(&mut deserializer);
-let api_separator = <String>::sse_decode(&mut deserializer);deserializer.end();
+let api_separator = <String>::sse_decode(&mut deserializer);
+let api_is_windows = <Option<bool>>::sse_decode(&mut deserializer);deserializer.end();
                 transform_result_sse::<_, String>((move || {
-                     let output_ok = crate::api::container::container_batch_command(api_runtime_name, api_kinds, api_separator)?;   std::result::Result::Ok(output_ok)
+                     let output_ok = crate::api::container::container_batch_command(api_runtime_name, api_kinds, api_separator, api_is_windows)?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__container__container_command_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "container_command", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_runtime_name = <String>::sse_decode(&mut deserializer);
-let api_kind = <String>::sse_decode(&mut deserializer);deserializer.end();
+let api_kind = <String>::sse_decode(&mut deserializer);
+let api_is_windows = <Option<bool>>::sse_decode(&mut deserializer);deserializer.end();
                 transform_result_sse::<_, String>((move || {
-                     let output_ok = crate::api::container::container_command(api_runtime_name, api_kind)?;   std::result::Result::Ok(output_ok)
+                     let output_ok = crate::api::container::container_command(api_runtime_name, api_kind, api_is_windows)?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__container__container_count_unused_tagged_images_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "container_count_unused_tagged_images", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
@@ -2417,18 +2420,20 @@ let api_container_images = <Vec<String>>::sse_decode(&mut deserializer);deserial
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_runtime_name = <String>::sse_decode(&mut deserializer);
-let api_all_unused = <bool>::sse_decode(&mut deserializer);deserializer.end();
+let api_all_unused = <bool>::sse_decode(&mut deserializer);
+let api_is_windows = <Option<bool>>::sse_decode(&mut deserializer);deserializer.end();
                 transform_result_sse::<_, String>((move || {
-                     let output_ok = crate::api::container::container_image_prune_command(api_runtime_name, api_all_unused)?;   std::result::Result::Ok(output_ok)
+                     let output_ok = crate::api::container::container_image_prune_command(api_runtime_name, api_all_unused, api_is_windows)?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__container__container_image_pull_command_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "container_image_pull_command", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_runtime_name = <String>::sse_decode(&mut deserializer);
-let api_reference = <String>::sse_decode(&mut deserializer);deserializer.end();
+let api_reference = <String>::sse_decode(&mut deserializer);
+let api_is_windows = <Option<bool>>::sse_decode(&mut deserializer);deserializer.end();
                 transform_result_sse::<_, String>((move || {
-                     let output_ok = crate::api::container::container_image_pull_command(api_runtime_name, api_reference)?;   std::result::Result::Ok(output_ok)
+                     let output_ok = crate::api::container::container_image_pull_command(api_runtime_name, api_reference, api_is_windows)?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__container__container_image_reference_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "container_image_reference", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
@@ -2443,9 +2448,10 @@ let api_reference = <String>::sse_decode(&mut deserializer);deserializer.end();
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_runtime_name = <String>::sse_decode(&mut deserializer);
-let api_id = <String>::sse_decode(&mut deserializer);deserializer.end();
+let api_id = <String>::sse_decode(&mut deserializer);
+let api_is_windows = <Option<bool>>::sse_decode(&mut deserializer);deserializer.end();
                 transform_result_sse::<_, String>((move || {
-                     let output_ok = crate::api::container::container_image_remove_command(api_runtime_name, api_id)?;   std::result::Result::Ok(output_ok)
+                     let output_ok = crate::api::container::container_image_remove_command(api_runtime_name, api_id, api_is_windows)?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__container__container_is_not_installed_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "container_is_not_installed", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
@@ -2471,9 +2477,10 @@ let api_exit_code = <i32>::sse_decode(&mut deserializer);deserializer.end();
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_runtime_name = <String>::sse_decode(&mut deserializer);
-let api_id = <String>::sse_decode(&mut deserializer);deserializer.end();
+let api_id = <String>::sse_decode(&mut deserializer);
+let api_is_windows = <Option<bool>>::sse_decode(&mut deserializer);deserializer.end();
                 transform_result_sse::<_, String>((move || {
-                     let output_ok = crate::api::container::container_logs_command(api_runtime_name, api_id)?;   std::result::Result::Ok(output_ok)
+                     let output_ok = crate::api::container::container_logs_command(api_runtime_name, api_id, api_is_windows)?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__container__container_menu_items_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "container_menu_items", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
@@ -2536,9 +2543,10 @@ let api_version = <Option<String>>::sse_decode(&mut deserializer);deserializer.e
             let api_runtime_name = <String>::sse_decode(&mut deserializer);
 let api_image = <String>::sse_decode(&mut deserializer);
 let api_name = <String>::sse_decode(&mut deserializer);
-let api_extra_args = <Vec<String>>::sse_decode(&mut deserializer);deserializer.end();
+let api_extra_args = <Vec<String>>::sse_decode(&mut deserializer);
+let api_is_windows = <Option<bool>>::sse_decode(&mut deserializer);deserializer.end();
                 transform_result_sse::<_, String>((move || {
-                     let output_ok = crate::api::container::container_run_command(api_runtime_name, api_image, api_name, api_extra_args)?;   std::result::Result::Ok(output_ok)
+                     let output_ok = crate::api::container::container_run_command(api_runtime_name, api_image, api_name, api_extra_args, api_is_windows)?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__container__container_runtime_command_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "container_runtime_command", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
@@ -2547,9 +2555,10 @@ let api_extra_args = <Vec<String>>::sse_decode(&mut deserializer);deserializer.e
             let api_command = <String>::sse_decode(&mut deserializer);
 let api_runtime_name = <String>::sse_decode(&mut deserializer);
 let api_container_host = <Option<String>>::sse_decode(&mut deserializer);
-let api_sudo = <bool>::sse_decode(&mut deserializer);deserializer.end();
+let api_sudo = <bool>::sse_decode(&mut deserializer);
+let api_is_windows = <Option<bool>>::sse_decode(&mut deserializer);deserializer.end();
                 transform_result_sse::<_, String>((move || {
-                     let output_ok = crate::api::container::container_runtime_command(api_command, api_runtime_name, api_container_host, api_sudo)?;   std::result::Result::Ok(output_ok)
+                     let output_ok = crate::api::container::container_runtime_command(api_command, api_runtime_name, api_container_host, api_sudo, api_is_windows)?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__container__container_separator_prefix_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "container_separator_prefix", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
@@ -2564,9 +2573,10 @@ let api_sudo = <bool>::sse_decode(&mut deserializer);deserializer.end();
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_runtime_name = <String>::sse_decode(&mut deserializer);
-let api_id = <String>::sse_decode(&mut deserializer);deserializer.end();
+let api_id = <String>::sse_decode(&mut deserializer);
+let api_is_windows = <Option<bool>>::sse_decode(&mut deserializer);deserializer.end();
                 transform_result_sse::<_, String>((move || {
-                     let output_ok = crate::api::container::container_shell_command(api_runtime_name, api_id)?;   std::result::Result::Ok(output_ok)
+                     let output_ok = crate::api::container::container_shell_command(api_runtime_name, api_id, api_is_windows)?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__container__container_system_prune_command_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "container_system_prune_command", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
@@ -2574,9 +2584,10 @@ let api_id = <String>::sse_decode(&mut deserializer);deserializer.end();
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_runtime_name = <String>::sse_decode(&mut deserializer);
 let api_all_unused_images = <bool>::sse_decode(&mut deserializer);
-let api_include_volumes = <bool>::sse_decode(&mut deserializer);deserializer.end();
+let api_include_volumes = <bool>::sse_decode(&mut deserializer);
+let api_is_windows = <Option<bool>>::sse_decode(&mut deserializer);deserializer.end();
                 transform_result_sse::<_, String>((move || {
-                     let output_ok = crate::api::container::container_system_prune_command(api_runtime_name, api_all_unused_images, api_include_volumes)?;   std::result::Result::Ok(output_ok)
+                     let output_ok = crate::api::container::container_system_prune_command(api_runtime_name, api_all_unused_images, api_include_volumes, api_is_windows)?;   std::result::Result::Ok(output_ok)
                 })()) })
             }fn wire__crate__api__container__container_user_facing_output_impl(ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "container_user_facing_output", port: None, mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync }, move || {
@@ -27034,14 +27045,14 @@ crate::api::virt_libvirt::VirtResourceOp::NetDelete{name} => { <i32>::sse_encode
 
 // Section: imports
 
-use crate::api::pve::*;
 use crate::api::agent_pipe::*;
+use crate::api::bmc::*;
 use crate::api::virt::*;
 use crate::api::mosh::*;
+use crate::api::pve::*;
 use crate::api::remote_desktop::*;
-use crate::api::bmc::*;
-use crate::api::control_master::*;
-use crate::api::ssh_crypto::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::ssh_crypto::*;
+use crate::api::control_master::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
 
@@ -27208,14 +27219,14 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 
 // Section: imports
 
-use crate::api::pve::*;
 use crate::api::agent_pipe::*;
+use crate::api::bmc::*;
 use crate::api::virt::*;
 use crate::api::mosh::*;
+use crate::api::pve::*;
 use crate::api::remote_desktop::*;
-use crate::api::bmc::*;
-use crate::api::control_master::*;
-use crate::api::ssh_crypto::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::ssh_crypto::*;
+use crate::api::control_master::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
                 use flutter_rust_bridge::for_generated::wasm_bindgen;

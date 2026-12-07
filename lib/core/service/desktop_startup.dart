@@ -251,7 +251,8 @@ abstract final class DesktopStartup {
       // Connects inside the `try`: dbus.dart 0.7 does not report a failed
       // connection to the signal streams below.
       await client.ping();
-      final token = 'serverbox_${DateTime.now().microsecondsSinceEpoch}';
+      final requestHandle =
+          'serverbox_${DateTime.now().microsecondsSinceEpoch}';
 
       // The portal's unique name, looked up before anything is sent. A
       // stream filtered by the well-known name learns the owner only after
@@ -306,7 +307,7 @@ abstract final class DesktopStartup {
         path: DBusObjectPath(_portalPath),
       );
       final options = <String, DBusValue>{
-        'handle_token': DBusString(token),
+        'handle_token': DBusString(requestHandle),
         'autostart': DBusBoolean(enabled),
         'dbus-activatable': const DBusBoolean(false),
         if (enabled) 'commandline': DBusArray.string(commandline),

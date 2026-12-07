@@ -12,6 +12,7 @@ import 'package:server_box/data/model/container/image.dart';
 import 'package:server_box/data/model/container/ps.dart';
 import 'package:server_box/data/model/container/type.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
+import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/container.dart' as ffi;
@@ -186,8 +187,8 @@ class ContainerNotifier extends _$ContainerNotifier {
     ContainerRefreshTarget target,
     String? containerHost,
   ) async {
-    /// Podman is rootless
-    if (type == ContainerType.podman) {
+    /// Podman is rootless, and Windows has no POSIX sudo.
+    if (type == ContainerType.podman || _isWindows) {
       return completer.complete(false);
     }
     if (!Stores.setting.containerTrySudo.fetch()) {
@@ -202,7 +203,11 @@ class ContainerNotifier extends _$ContainerNotifier {
       final exec = await ref.read(serverProvider(serverId).notifier).ensureExec();
       final res = await exec.run(
         _wrap(
-          ffi.containerCommand(runtimeName: type.name, kind: probe),
+          ffi.containerCommand(
+            runtimeName: type.name,
+            kind: probe,
+            isWindows: _isWindows,
+          ),
           type: type,
           containerHost: containerHost,
         ),
@@ -262,7 +267,11 @@ class ContainerNotifier extends _$ContainerNotifier {
       final exec = await ref.read(serverProvider(serverId).notifier).ensureExec();
       final result = await exec.runWithSudo(
         _wrap(
-          ffi.containerCommand(runtimeName: type.name, kind: 'df'),
+          ffi.containerCommand(
+            runtimeName: type.name,
+            kind: 'df',
+            isWindows: _isWindows,
+          ),
           sudo: needSudo,
           type: type,
           containerHost: containerHost,
@@ -449,6 +458,7 @@ class ContainerNotifier extends _$ContainerNotifier {
           runtimeName: type.name,
           kinds: commands,
           separator: separator,
+          isWindows: _isWindows,
         ),
         sudo: needSudo,
         type: type,
@@ -672,6 +682,12 @@ class ContainerNotifier extends _$ContainerNotifier {
 
   String get _runtime => state.type.name;
 
+  bool get _isWindows {
+    final server = ref.read(serverProvider(serverId));
+    return (server.spi.customSystemType ?? server.status.system) ==
+        SystemType.windows;
+  }
+
   Future<ContainerErr?> _action(
     String action, {
     String? id,
@@ -684,6 +700,7 @@ class ContainerNotifier extends _$ContainerNotifier {
       action: action,
       id: id,
       force: force,
+      isWindows: _isWindows,
     ),
     refreshTarget: refreshTarget,
     password: password,
@@ -708,13 +725,21 @@ class ContainerNotifier extends _$ContainerNotifier {
       _action('prune_volumes', refreshTarget: null, password: password);
 
   Future<ContainerErr?> removeImage(String id, {String? password}) => run(
-    ffi.containerImageRemoveCommand(runtimeName: _runtime, id: id),
+    ffi.containerImageRemoveCommand(
+      runtimeName: _runtime,
+      id: id,
+      isWindows: _isWindows,
+    ),
     refreshTarget: ContainerRefreshTarget.images,
     password: password,
   );
 
   Future<ContainerErr?> pullImage(String reference, {String? password}) => run(
-    ffi.containerImagePullCommand(runtimeName: _runtime, reference: reference),
+    ffi.containerImagePullCommand(
+      runtimeName: _runtime,
+      reference: reference,
+      isWindows: _isWindows,
+    ),
     refreshTarget: ContainerRefreshTarget.images,
     password: password,
   );
@@ -724,6 +749,7 @@ class ContainerNotifier extends _$ContainerNotifier {
       ffi.containerImagePruneCommand(
         runtimeName: _runtime,
         allUnused: allUnused,
+        isWindows: _isWindows,
       );
 
   /// The command [pruneSystem] runs, for the dialog that asks first.
@@ -734,6 +760,7 @@ class ContainerNotifier extends _$ContainerNotifier {
     runtimeName: _runtime,
     allUnusedImages: allUnusedImages,
     includeVolumes: includeVolumes,
+    isWindows: _isWindows,
   );
 
   /// `run -itd`, every part quoted; [extraArgs] from [parseContainerRunArgs].
@@ -746,13 +773,20 @@ class ContainerNotifier extends _$ContainerNotifier {
     image: image,
     name: name,
     extraArgs: extraArgs,
+    isWindows: _isWindows,
   );
 
-  String logsCommand(String id) =>
-      ffi.containerLogsCommand(runtimeName: _runtime, id: id);
+  String logsCommand(String id) => ffi.containerLogsCommand(
+    runtimeName: _runtime,
+    id: id,
+    isWindows: _isWindows,
+  );
 
-  String shellCommand(String id) =>
-      ffi.containerShellCommand(runtimeName: _runtime, id: id);
+  String shellCommand(String id) => ffi.containerShellCommand(
+    runtimeName: _runtime,
+    id: id,
+    isWindows: _isWindows,
+  );
 
   Future<ContainerErr?> pruneImages({
     bool allUnused = false,
@@ -800,9 +834,12 @@ class ContainerNotifier extends _$ContainerNotifier {
     // `Redact.command` keeps; it drops the argument, which is a container the
     // user named.
     final engine = state.type.name;
+    final normalizedCmd = cmd.startsWith('& ') ? cmd.substring(2) : cmd;
     final verb = Diag.enabled
         ? Redact.command(
-            cmd.startsWith('$engine ') ? cmd.substring(engine.length + 1) : cmd,
+            normalizedCmd.startsWith('$engine ')
+                ? normalizedCmd.substring(engine.length + 1)
+                : normalizedCmd,
           )
         : '';
     if (Diag.enabled) {
@@ -962,6 +999,7 @@ class ContainerNotifier extends _$ContainerNotifier {
     runtimeName: type.name,
     containerHost: containerHost,
     sudo: sudo,
+    isWindows: _isWindows,
   );
 }
 

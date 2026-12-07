@@ -8,7 +8,6 @@ import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/ssh_proxy.dart';
 import 'package:server_box/data/store/entity_store.dart';
-import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/status/server_side_tile.dart';
 
@@ -19,6 +18,7 @@ final class SshProxyEditPageArgs {
   final ValueChanged<SshProxy>? onSaved;
   final VoidCallback? onDeleted;
   final ValueChanged<bool>? onDirtyChanged;
+  final void Function(BuildContext context, Spi spi)? onOpenServer;
 
   const SshProxyEditPageArgs({
     this.proxy,
@@ -26,6 +26,7 @@ final class SshProxyEditPageArgs {
     this.onSaved,
     this.onDeleted,
     this.onDirtyChanged,
+    this.onOpenServer,
   });
 }
 
@@ -448,6 +449,7 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
         ),
       );
     }
+    final onOpenServer = widget.args?.onOpenServer;
     return CardX(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -456,19 +458,27 @@ class _SshProxyEditPageState extends ConsumerState<SshProxyEditPage> {
           runSpacing: 6,
           children: [
             for (final spi in servers)
-              ActionChip(
-                avatar: const Icon(Icons.dns_outlined, size: 15),
-                label: Text(
-                  spi.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              if (onOpenServer != null)
+                ActionChip(
+                  avatar: const Icon(Icons.dns_outlined, size: 15),
+                  label: Text(
+                    spi.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => onOpenServer(context, spi),
+                )
+              else
+                Chip(
+                  avatar: const Icon(Icons.dns_outlined, size: 15),
+                  label: Text(
+                    spi.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  visualDensity: VisualDensity.compact,
                 ),
-                visualDensity: VisualDensity.compact,
-                onPressed: () => ServerEditPage.route.go(
-                  context,
-                  args: ServerEditArgs(spi),
-                ),
-              ),
           ],
         ),
       ),

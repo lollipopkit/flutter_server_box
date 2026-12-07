@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `command_kind`, `image_back`, `image_item`, `item`, `runtime`, `status_name`, `status`
@@ -17,24 +18,31 @@ String containerImageReference({required ContainerImageItem image}) =>
 String containerSeparatorPrefix() =>
     RustLib.instance.api.crateApiContainerContainerSeparatorPrefix();
 
-/// `version`, `ps`, `stats`, `images` or `df` as one `sh -c`, their outputs
-/// told apart by `separator` — which carries the caller's freshness marker.
+/// `version`, `ps`, `stats`, `images` or `df` as one `sh -c` (or PowerShell
+/// snippet when `is_windows`), their outputs told apart by `separator` — which
+/// carries the caller's freshness marker.
 String containerBatchCommand({
   required String runtimeName,
   required List<String> kinds,
   required String separator,
+  bool? isWindows,
 }) => RustLib.instance.api.crateApiContainerContainerBatchCommand(
   runtimeName: runtimeName,
   kinds: kinds,
   separator: separator,
+  isWindows: isWindows,
 );
 
 /// One command (`version`, `ps`, ...) on its own.
-String containerCommand({required String runtimeName, required String kind}) =>
-    RustLib.instance.api.crateApiContainerContainerCommand(
-      runtimeName: runtimeName,
-      kind: kind,
-    );
+String containerCommand({
+  required String runtimeName,
+  required String kind,
+  bool? isWindows,
+}) => RustLib.instance.api.crateApiContainerContainerCommand(
+  runtimeName: runtimeName,
+  kind: kind,
+  isWindows: isWindows,
+);
 
 /// `command` with the runtime's environment, under `sudo -S` when asked. No
 /// password travels in it: `sudo -S` reads one from stdin.
@@ -43,11 +51,13 @@ String containerRuntimeCommand({
   required String runtimeName,
   String? containerHost,
   required bool sudo,
+  bool? isWindows,
 }) => RustLib.instance.api.crateApiContainerContainerRuntimeCommand(
   command: command,
   runtimeName: runtimeName,
   containerHost: containerHost,
   sudo: sudo,
+  isWindows: isWindows,
 );
 
 /// `start`, `stop`, `restart` or `remove` (with `id`), `prune_containers` or
@@ -57,45 +67,55 @@ String containerActionCommand({
   required String action,
   String? id,
   required bool force,
+  bool? isWindows,
 }) => RustLib.instance.api.crateApiContainerContainerActionCommand(
   runtimeName: runtimeName,
   action: action,
   id: id,
   force: force,
+  isWindows: isWindows,
 );
 
 String containerImagePruneCommand({
   required String runtimeName,
   required bool allUnused,
+  bool? isWindows,
 }) => RustLib.instance.api.crateApiContainerContainerImagePruneCommand(
   runtimeName: runtimeName,
   allUnused: allUnused,
+  isWindows: isWindows,
 );
 
 String containerSystemPruneCommand({
   required String runtimeName,
   required bool allUnusedImages,
   required bool includeVolumes,
+  bool? isWindows,
 }) => RustLib.instance.api.crateApiContainerContainerSystemPruneCommand(
   runtimeName: runtimeName,
   allUnusedImages: allUnusedImages,
   includeVolumes: includeVolumes,
+  isWindows: isWindows,
 );
 
 String containerImageRemoveCommand({
   required String runtimeName,
   required String id,
+  bool? isWindows,
 }) => RustLib.instance.api.crateApiContainerContainerImageRemoveCommand(
   runtimeName: runtimeName,
   id: id,
+  isWindows: isWindows,
 );
 
 String containerImagePullCommand({
   required String runtimeName,
   required String reference,
+  bool? isWindows,
 }) => RustLib.instance.api.crateApiContainerContainerImagePullCommand(
   runtimeName: runtimeName,
   reference: reference,
+  isWindows: isWindows,
 );
 
 /// `run -itd`, every user-typed part quoted. `extra_args` is
@@ -105,11 +125,13 @@ String containerRunCommand({
   required String image,
   required String name,
   required List<String> extraArgs,
+  bool? isWindows,
 }) => RustLib.instance.api.crateApiContainerContainerRunCommand(
   runtimeName: runtimeName,
   image: image,
   name: name,
   extraArgs: extraArgs,
+  isWindows: isWindows,
 );
 
 /// What a user typed as `docker run` arguments, split the way a shell would
@@ -121,18 +143,22 @@ List<String> containerParseRunArgs({required String raw}) =>
 String containerLogsCommand({
   required String runtimeName,
   required String id,
+  bool? isWindows,
 }) => RustLib.instance.api.crateApiContainerContainerLogsCommand(
   runtimeName: runtimeName,
   id: id,
+  isWindows: isWindows,
 );
 
 /// A shell inside a container, the best one it has.
 String containerShellCommand({
   required String runtimeName,
   required String id,
+  bool? isWindows,
 }) => RustLib.instance.api.crateApiContainerContainerShellCommand(
   runtimeName: runtimeName,
   id: id,
+  isWindows: isWindows,
 );
 
 /// The actions a container in `status` is offered, in menu order.

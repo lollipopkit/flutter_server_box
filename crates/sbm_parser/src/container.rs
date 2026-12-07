@@ -40,7 +40,9 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 /// One argument-quoting rule for the whole crate.
-use crate::script::shell_quote_unix as single_quote;
+use crate::script::{
+    encoded_powershell_command, is_ps_single_quote, shell_quote_ps, shell_quote_unix as single_quote,
+};
 use crate::sudo::SudoEntry;
 
 /// The prefix of the marker line this module's caller echoes between batched
@@ -53,6 +55,7 @@ pub const SEPARATOR_PREFIX: &str = "SrvBoxContainerSep";
 
 /// `--format "{{json .}}"`, the one template every runtime answers in JSON.
 const JSON_FORMAT: &str = "--format \"{{json .}}\"";
+const JSON_FORMAT_PS: &str = "--format '{{json .}}'";
 
 /// The Docker `ps` template, verbatim.
 ///
@@ -68,7 +71,8 @@ const PODMAN_NOT_FOUND: &str = "podman: not found";
 const PODMAN_EMULATION: &str = "Emulate Docker CLI using podman";
 
 static DOCKER_NOT_FOUND: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"command not found|Unknown command|Command '\w+' not found").expect("valid regex")
+    Regex::new(r"command not found|Unknown command|Command '\w+' not found|is not recognized as")
+        .expect("valid regex")
 });
 
 static DOCKER_PUBLISHED_PORT: LazyLock<Regex> =
@@ -136,7 +140,23 @@ pub enum ContainerCmd {
 
 impl ContainerCmd {
     pub fn exec(self, ty: ContainerType) -> String {
+        self.exec_for_os(ty, false)
+    }
+
+    pub fn exec_for_os(self, ty: ContainerType, is_windows: bool) -> String {
         let name = ty.name();
+        if is_windows {
+            return match self {
+                Self::Version => format!("& {name} version {JSON_FORMAT_PS}"),
+                Self::Ps => match ty {
+                    ContainerType::Docker => format!("& {name} ps -a --format '{DOCKER_PS_FORMAT}'"),
+                    ContainerType::Podman => format!("& {name} ps -a --format '{{{{json .}}}}\\t{{{{.Status}}}}'"),
+                },
+                Self::Stats => format!("& {name} stats --no-stream {JSON_FORMAT_PS}"),
+                Self::Images => format!("& {name} image ls --digests {JSON_FORMAT_PS}"),
+                Self::Df => format!("& {name} system df {JSON_FORMAT_PS}"),
+            };
+        }
         match self {
             Self::Version => format!("{name} version {JSON_FORMAT}"),
             Self::Ps => match ty {
@@ -159,9 +179,95 @@ impl ContainerCmd {
     /// freshness marker — a marker reused across refreshes would let an
     /// answer to the previous one be read as an answer to this one.
     pub fn exec_selected(cmds: &[Self], ty: ContainerType, separator: &str) -> String {
-        let commands: Vec<String> = cmds.iter().map(|cmd| cmd.exec(ty)).collect();
-        join_commands(&commands, separator)
+        Self::exec_selected_for_os(cmds, ty, separator, false)
     }
+
+    pub fn exec_selected_for_os(
+        cmds: &[Self],
+        ty: ContainerType,
+        separator: &str,
+        is_windows: bool,
+    ) -> String {
+        let commands: Vec<String> = cmds.iter().map(|cmd| cmd.exec_for_os(ty, is_windows)).collect();
+        if is_windows {
+            join_commands_windows(&commands, separator)
+        } else {
+            join_commands(&commands, separator)
+        }
+    }
+}
+
+/// Quote an argument for a native executable invoked from Windows PowerShell.
+///
+/// Single quotes keep PowerShell metacharacters (`$`, `` ` ``, `;`, `|`, etc.)
+/// literal; embedded double quotes are escaped as `\"` (doubling any
+/// immediately preceding backslashes) so Windows PowerShell 5.1 does not strip
+/// them when constructing the Win32 command line.
+fn ps_native_arg(s: &str) -> String {
+    if s.is_empty() {
+        // Windows PowerShell 5.1 drops bare `''` when invoking a native exe.
+        return "'\"\"'".to_string();
+    }
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('\'');
+    let mut backslashes = 0usize;
+    for ch in s.chars() {
+        match ch {
+            '\\' => backslashes += 1,
+            '"' => {
+                for _ in 0..(backslashes * 2 + 1) {
+                    out.push('\\');
+                }
+                backslashes = 0;
+                out.push('"');
+            }
+            c if is_ps_single_quote(c) => {
+                for _ in 0..backslashes {
+                    out.push('\\');
+                }
+                backslashes = 0;
+                out.push(c);
+                out.push(c);
+            }
+            _ => {
+                for _ in 0..backslashes {
+                    out.push('\\');
+                }
+                backslashes = 0;
+                out.push(ch);
+            }
+        }
+    }
+    for _ in 0..backslashes {
+        out.push('\\');
+    }
+    out.push('\'');
+    out
+}
+
+fn quote_arg(s: &str, is_windows: bool) -> String {
+    if is_windows {
+        ps_native_arg(s)
+    } else {
+        single_quote(s)
+    }
+}
+
+/// Join PowerShell commands separated by `separator` + exit code, to be
+/// wrapped by [`build_runtime_command_for_os`] with `is_windows = true`.
+pub fn join_commands_windows(commands: &[String], separator: &str) -> String {
+    let mut lines = Vec::with_capacity(commands.len() * 3);
+    for (i, cmd) in commands.iter().enumerate() {
+        lines.push("$global:LASTEXITCODE = $null".to_string());
+        lines.push(cmd.clone());
+        if i + 1 < commands.len() {
+            lines.push(format!(
+                "$__sbm_ec = if ($LASTEXITCODE -is [int]) {{ $LASTEXITCODE }} elseif ($?) {{ 0 }} else {{ 1 }}; Write-Output ({} + $__sbm_ec)",
+                shell_quote_ps(separator)
+            ));
+        }
+    }
+    lines.join("\n")
 }
 
 /// Several command lines as one shell invocation, told apart by `separator`.
@@ -251,6 +357,42 @@ pub fn build_runtime_command(
     container_host: Option<&str>,
     sudo: bool,
 ) -> String {
+    build_runtime_command_for_os(command, ty, container_host, sudo, false)
+}
+
+/// OS-aware variant of [`build_runtime_command`]. On Windows, wraps the
+/// PowerShell command body in `powershell -EncodedCommand` with UTF-8 output
+/// encoding and optional `$env:DOCKER_HOST` / `$env:CONTAINER_HOST` so it runs
+/// cleanly regardless of whether the remote SSH default shell is `cmd.exe` or
+/// PowerShell.
+pub fn build_runtime_command_for_os(
+    command: &str,
+    ty: ContainerType,
+    container_host: Option<&str>,
+    sudo: bool,
+    is_windows: bool,
+) -> String {
+    if is_windows {
+        let mut lines = vec![
+            "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)".to_string(),
+            format!(
+                "if (-not (Get-Command {} -ErrorAction SilentlyContinue)) {{ [Console]::Error.WriteLine('{}: command not found'); exit 127 }}",
+                ty.name(),
+                ty.name()
+            ),
+        ];
+        if let Some(host) = container_host.filter(|host| !host.is_empty()) {
+            lines.push(format!("$env:{} = {}", ty.host_var(), shell_quote_ps(host)));
+        }
+        lines.push("$global:LASTEXITCODE = $null".to_string());
+        lines.push(command.to_string());
+        lines.push(
+            "if ($LASTEXITCODE -is [int]) { exit $LASTEXITCODE } elseif ($?) { exit 0 } else { exit 1 }"
+                .to_string(),
+        );
+        return encoded_powershell_command(&lines.join("\n"));
+    }
+
     let mut environment = vec!["LANG=en_US.UTF-8".to_string()];
     if let Some(host) = container_host.filter(|host| !host.is_empty()) {
         environment.push(format!("{}={}", ty.host_var(), single_quote(host)));
@@ -268,10 +410,19 @@ pub fn build_runtime_command(
 
 /// `docker run`, with every user-typed part quoted.
 pub fn build_run_cmd(image: &str, name: &str, extra_args: &[String]) -> String {
-    let image_arg = single_quote(image);
+    build_run_cmd_for_os(image, name, extra_args, false)
+}
+
+pub fn build_run_cmd_for_os(
+    image: &str,
+    name: &str,
+    extra_args: &[String],
+    is_windows: bool,
+) -> String {
+    let image_arg = quote_arg(image, is_windows);
     let args = extra_args
         .iter()
-        .map(|arg| single_quote(arg))
+        .map(|arg| quote_arg(arg, is_windows))
         .collect::<Vec<_>>()
         .join(" ");
     let suffix = if args.is_empty() {
@@ -282,7 +433,7 @@ pub fn build_run_cmd(image: &str, name: &str, extra_args: &[String]) -> String {
     let name_arg = if name.is_empty() {
         String::new()
     } else {
-        format!(" --name {}", single_quote(name))
+        format!(" --name {}", quote_arg(name, is_windows))
     };
     format!("run -itd{name_arg} {suffix}")
 }
@@ -635,28 +786,37 @@ impl ContainerAction {
     /// trimmed, as it was validated: a name of only spaces is the omitted name
     /// it was accepted as, never `--name '  '`.
     pub fn exec(&self, ty: ContainerType) -> Result<String, ContainerActionError> {
+        self.exec_for_os(ty, false)
+    }
+
+    pub fn exec_for_os(
+        &self,
+        ty: ContainerType,
+        is_windows: bool,
+    ) -> Result<String, ContainerActionError> {
         self.validate()?;
         let name = ty.name();
+        let prefix = if is_windows { "& " } else { "" };
         Ok(match self {
-            Self::Start { id } => format!("{name} start {}", single_quote(id.trim())),
-            Self::Stop { id } => format!("{name} stop {}", single_quote(id.trim())),
-            Self::Restart { id } => format!("{name} restart {}", single_quote(id.trim())),
+            Self::Start { id } => format!("{prefix}{name} start {}", quote_arg(id.trim(), is_windows)),
+            Self::Stop { id } => format!("{prefix}{name} stop {}", quote_arg(id.trim(), is_windows)),
+            Self::Restart { id } => format!("{prefix}{name} restart {}", quote_arg(id.trim(), is_windows)),
             Self::Remove { id, force } => {
                 let flag = if *force { " -f" } else { "" };
-                format!("{name} rm{flag} {}", single_quote(id.trim()))
+                format!("{prefix}{name} rm{flag} {}", quote_arg(id.trim(), is_windows))
             }
-            Self::PruneContainers => format!("{name} container prune -f"),
-            Self::PruneVolumes => format!("{name} volume prune -f"),
-            Self::RemoveImage { id } => image_remove_command(ty, id.trim()),
-            Self::PullImage { reference } => image_pull_command(ty, reference.trim()),
+            Self::PruneContainers => format!("{prefix}{name} container prune -f"),
+            Self::PruneVolumes => format!("{prefix}{name} volume prune -f"),
+            Self::RemoveImage { id } => image_remove_command_for_os(ty, id.trim(), is_windows),
+            Self::PullImage { reference } => image_pull_command_for_os(ty, reference.trim(), is_windows),
             Self::PruneImages { all_unused } => {
-                format!("{name} {}", build_image_prune_cmd(*all_unused))
+                format!("{prefix}{name} {}", build_image_prune_cmd(*all_unused))
             }
             Self::PruneSystem {
                 all_unused_images,
                 include_volumes,
             } => format!(
-                "{name} {}",
+                "{prefix}{name} {}",
                 build_system_prune_cmd(*all_unused_images, *include_volumes)
             ),
             Self::Run {
@@ -666,8 +826,8 @@ impl ContainerAction {
             } => {
                 let extra = parse_run_args(args).map_err(|_| ContainerActionError::InvalidArgs)?;
                 format!(
-                    "{name} {}",
-                    build_run_cmd(image.trim(), container_name.trim(), &extra)
+                    "{prefix}{name} {}",
+                    build_run_cmd_for_os(image.trim(), container_name.trim(), &extra, is_windows)
                 )
             }
         })
@@ -711,12 +871,22 @@ pub enum ContainerActionKind {
 /// Remove an image, forced: an image a stopped container still references is
 /// refused otherwise, and that container is what the user is clearing up.
 pub fn image_remove_command(ty: ContainerType, id: &str) -> String {
-    format!("{} rmi {} -f", ty.name(), single_quote(id))
+    image_remove_command_for_os(ty, id, false)
+}
+
+pub fn image_remove_command_for_os(ty: ContainerType, id: &str, is_windows: bool) -> String {
+    let prefix = if is_windows { "& " } else { "" };
+    format!("{prefix}{} rmi {} -f", ty.name(), quote_arg(id, is_windows))
 }
 
 /// Pull an image by reference (`repository:tag`).
 pub fn image_pull_command(ty: ContainerType, reference: &str) -> String {
-    format!("{} pull {}", ty.name(), single_quote(reference))
+    image_pull_command_for_os(ty, reference, false)
+}
+
+pub fn image_pull_command_for_os(ty: ContainerType, reference: &str, is_windows: bool) -> String {
+    let prefix = if is_windows { "& " } else { "" };
+    format!("{prefix}{} pull {}", ty.name(), quote_arg(reference, is_windows))
 }
 
 /// Follow a container's output in a terminal.
@@ -725,11 +895,16 @@ pub fn image_pull_command(ty: ContainerType, reference: &str) -> String {
 /// that is still happening; `--tail 100` so opening it on a container that has
 /// been up for a year does not send a year of lines.
 pub fn logs_command(ty: ContainerType, id: &str) -> String {
+    logs_command_for_os(ty, id, false)
+}
+
+pub fn logs_command_for_os(ty: ContainerType, id: &str, is_windows: bool) -> String {
+    let prefix = if is_windows { "& " } else { "" };
     format!(
-        "{} logs -f --tail {} {}",
+        "{prefix}{} logs -f --tail {} {}",
         ty.name(),
         LOG_TAIL,
-        single_quote(id)
+        quote_arg(id, is_windows)
     )
 }
 
@@ -760,9 +935,20 @@ pub const LOG_TAIL: u32 = 100;
 /// else usually has no ash, so the command tries them in order and falls back
 /// to `sh`, which POSIX requires.
 pub fn shell_command(ty: ContainerType, id: &str) -> String {
+    shell_command_for_os(ty, id, false)
+}
+
+pub fn shell_command_for_os(ty: ContainerType, id: &str, is_windows: bool) -> String {
     // `command -v` prints the path it found, so its output is discarded: a
     // container shell that opened with a stray `/bin/ash` line on it was
     // reporting the lookup, not the shell.
+    if is_windows {
+        return format!(
+            "& {} exec -it {} sh -c 'command -v bash >/dev/null && exec bash || command -v ash >/dev/null && exec ash || exec sh'",
+            ty.name(),
+            quote_arg(id, true)
+        );
+    }
     format!(
         "{} exec -it {} sh -c \"command -v bash >/dev/null && exec bash || command -v ash >/dev/null && exec ash || exec sh\"",
         ty.name(),
@@ -3782,5 +3968,111 @@ mod tests {
         .unwrap();
         assert_eq!(rx_only.net_rx_bytes, Some(42));
         assert_eq!(rx_only.net_tx_bytes, None);
+    }
+
+    fn decode_encoded_powershell(command: &str) -> String {
+        use base64::Engine as _;
+        let encoded = command
+            .strip_prefix("powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ")
+            .expect("encoded powershell wrapper");
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .expect("valid base64");
+        let (chunks, remainder) = bytes.as_chunks::<2>();
+        assert!(remainder.is_empty(), "utf-16le must have even byte length");
+        let units: Vec<u16> = chunks.iter().map(|&chunk| u16::from_le_bytes(chunk)).collect();
+        String::from_utf16(&units).expect("valid utf-16le")
+    }
+
+    #[test]
+    fn windows_runtime_command_uses_encoded_powershell_without_export_or_sudo() {
+        let batch = ContainerCmd::exec_selected_for_os(
+            &[ContainerCmd::Version, ContainerCmd::Ps],
+            ContainerType::Docker,
+            "SrvBoxContainerSep_1",
+            true,
+        );
+        let wrapped = build_runtime_command_for_os(
+            &batch,
+            ContainerType::Docker,
+            Some("npipe:////./pipe/docker_engine"),
+            true,
+            true,
+        );
+        let script = decode_encoded_powershell(&wrapped);
+        assert!(!script.contains("export "));
+        assert!(!script.contains("sudo "));
+        assert!(!script.contains("sh -c"));
+        assert!(script.contains("[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)"));
+        assert!(script.contains("Get-Command docker -ErrorAction SilentlyContinue"));
+        assert!(script.contains("$env:DOCKER_HOST = 'npipe:////./pipe/docker_engine'"));
+        assert!(script.contains("$global:LASTEXITCODE = $null"));
+        assert!(script.contains("& docker version --format '{{json .}}'"));
+        assert!(script.contains("Write-Output ('SrvBoxContainerSep_1' + $__sbm_ec)"));
+        assert!(script.contains("& docker ps -a --format '{{.ID}}\\t"));
+    }
+
+    #[test]
+    fn windows_quoting_and_not_installed_detection() {
+        let run = build_run_cmd_for_os(
+            "nginx:latest",
+            "web'1",
+            &[
+                "-v".into(),
+                r"C:\work\dir:/app".into(),
+                "-v".into(),
+                r"C:\my dir\".into(),
+                "--entrypoint".into(),
+                "".into(),
+                "-e".into(),
+                r#"MSG=hi "there""#.into(),
+            ],
+            true,
+        );
+        assert_eq!(
+            run,
+            r#"run -itd --name 'web''1' '-v' 'C:\work\dir:/app' '-v' 'C:\my dir\' '--entrypoint' '""' '-e' 'MSG=hi \"there\"' 'nginx:latest'"#
+        );
+
+        // Unicode smart single quotes must be doubled so PowerShell 5.1 cannot
+        // treat them as closing string delimiters (command injection).
+        let smart_run = build_run_cmd_for_os(
+            "nginx:latest",
+            "",
+            &["--label".into(), "x=ok\u{2019}; Write-Output INJECTED; #".into()],
+            true,
+        );
+        assert_eq!(
+            smart_run,
+            "run -itd '--label' 'x=ok\u{2019}\u{2019}; Write-Output INJECTED; #' 'nginx:latest'"
+        );
+
+        let smart_host = build_runtime_command_for_os(
+            "& docker ps",
+            ContainerType::Docker,
+            Some("tcp://host\u{2019}; Write-Output INJECTED; #"),
+            false,
+            true,
+        );
+        let smart_host_script = decode_encoded_powershell(&smart_host);
+        assert!(smart_host_script.contains(
+            "$env:DOCKER_HOST = 'tcp://host\u{2019}\u{2019}; Write-Output INJECTED; #'"
+        ));
+
+        let shell = shell_command_for_os(ContainerType::Docker, "abc123", true);
+        assert!(shell.starts_with("& docker exec -it 'abc123' sh -c '"));
+
+        assert!(is_not_installed(
+            ContainerType::Docker,
+            "",
+            "'docker' is not recognized as an internal or external command",
+            1,
+        ));
+        assert!(is_not_installed(
+            ContainerType::Docker,
+            "",
+            "docker : The term 'docker' is not recognized as the name of a cmdlet",
+            1,
+        ));
     }
 }

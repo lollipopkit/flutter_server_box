@@ -5,9 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/inset.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
+import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/provider/bmc/bmc_credential.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
+import 'package:server_box/view/page/bmc/common.dart';
 import 'package:server_box/view/page/bmc/credential/edit.dart';
+import 'package:server_box/view/page/bmc/edit.dart';
 import 'package:server_box/view/widget/search_pill.dart';
 import 'package:server_box/view/widget/status/server_side_tile.dart';
 
@@ -135,6 +138,15 @@ class _BmcCredentialsListPageState
     );
   }
 
+  static void _openTarget(BuildContext context, BmcTarget target) {
+    unawaited(
+      BmcTargetEditPage.route.go(
+        context,
+        args: BmcTargetEditArgs(target: target),
+      ),
+    );
+  }
+
   Widget? _buildEditor({
     required bool isCreating,
     required BmcCredential? selectedCred,
@@ -146,6 +158,7 @@ class _BmcCredentialsListPageState
           embedded: true,
           onDirtyChanged: (dirty) => _editorDirty = dirty,
           onSaved: (saved) => _selectTarget(saved.id),
+          onOpenTarget: _openTarget,
         ),
       );
     }
@@ -163,6 +176,7 @@ class _BmcCredentialsListPageState
           },
           onSaved: (saved) => _selectTarget(saved.id),
           onDeleted: () => _selectTarget(null),
+          onOpenTarget: _openTarget,
         ),
       );
     }
@@ -293,7 +307,10 @@ class _BmcCredentialsListPageState
                         ),
                         onTap: () => BmcCredentialEditPage.route.go(
                           context,
-                          args: BmcCredentialEditPageArgs(cred: cred),
+                          args: BmcCredentialEditPageArgs(
+                            cred: cred,
+                            onOpenTarget: _openTarget,
+                          ),
                         ),
                       ),
                     );

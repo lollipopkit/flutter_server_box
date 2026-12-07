@@ -190,7 +190,12 @@ extension _Actions on _ServerEditPageState {
   Future<void> _onEditSshProxy(SshProxy proxy) async {
     await SshProxyEditPage.route.go(
       context,
-      args: SshProxyEditPageArgs(proxy: proxy),
+      args: SshProxyEditPageArgs(
+        proxy: proxy,
+        onOpenServer: (ctx, spi) => unawaited(
+          ServerEditPage.route.go(ctx, args: ServerEditArgs(spi)),
+        ),
+      ),
     );
     if (!mounted) return;
     final live = ref.read(sshProxyProvider).proxies;

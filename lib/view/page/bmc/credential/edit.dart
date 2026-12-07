@@ -8,8 +8,6 @@ import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/provider/bmc/bmc_credential.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/store/entity_store.dart';
-import 'package:server_box/view/page/bmc/common.dart';
-import 'package:server_box/view/page/bmc/edit.dart';
 import 'package:server_box/view/widget/group_title.dart';
 
 final class BmcCredentialEditPageArgs {
@@ -19,6 +17,7 @@ final class BmcCredentialEditPageArgs {
   final ValueChanged<BmcCredential>? onSaved;
   final VoidCallback? onDeleted;
   final ValueChanged<bool>? onDirtyChanged;
+  final void Function(BuildContext context, BmcTarget target)? onOpenTarget;
 
   const BmcCredentialEditPageArgs({
     this.cred,
@@ -26,6 +25,7 @@ final class BmcCredentialEditPageArgs {
     this.onSaved,
     this.onDeleted,
     this.onDirtyChanged,
+    this.onOpenTarget,
   });
 }
 
@@ -307,6 +307,7 @@ class _BmcCredentialEditPageState extends ConsumerState<BmcCredentialEditPage> {
         ),
       );
     }
+    final onOpenTarget = widget.args?.onOpenTarget;
     return CardX(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -315,19 +316,27 @@ class _BmcCredentialEditPageState extends ConsumerState<BmcCredentialEditPage> {
           runSpacing: 6,
           children: [
             for (final target in targets)
-              ActionChip(
-                avatar: const Icon(Icons.developer_board, size: 15),
-                label: Text(
-                  target.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              if (onOpenTarget != null)
+                ActionChip(
+                  avatar: const Icon(Icons.developer_board, size: 15),
+                  label: Text(
+                    target.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => onOpenTarget(context, target),
+                )
+              else
+                Chip(
+                  avatar: const Icon(Icons.developer_board, size: 15),
+                  label: Text(
+                    target.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  visualDensity: VisualDensity.compact,
                 ),
-                visualDensity: VisualDensity.compact,
-                onPressed: () => BmcTargetEditPage.route.go(
-                  context,
-                  args: BmcTargetEditArgs(target: target),
-                ),
-              ),
           ],
         ),
       ),

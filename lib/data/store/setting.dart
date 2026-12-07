@@ -9,15 +9,16 @@ import 'package:server_box/data/model/app/float_shell_config.dart';
 import 'package:server_box/data/model/app/menu/server_func.dart';
 import 'package:server_box/data/model/app/motion.dart';
 import 'package:server_box/data/model/app/tab.dart';
+import 'package:server_box/data/model/app/tag_entry.dart';
 import 'package:server_box/data/model/app/tray.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/server_picker_sort.dart';
 import 'package:server_box/data/model/server/server_sort.dart';
+import 'package:server_box/data/model/terminal/palette.dart'
+    show kDefaultTerminalPaletteId;
 import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/model/terminal/virtual_key.dart';
 import 'package:server_box/data/res/default.dart';
-import 'package:server_box/data/res/terminal_palettes.dart'
-    show TerminalPalettes;
 import 'package:server_box/data/store/field_prop.dart';
 
 /// The virtual-key lists, read as names and nothing else.
@@ -735,7 +736,7 @@ class SettingStore extends SqliteStore with ThemeSettings {
   /// Unknown ids fall back to the built-in ServerBox palette at use time.
   late final termPaletteLightId = propertyDefault(
     'termPaletteLightId',
-    TerminalPalettes.serverBoxId,
+    kDefaultTerminalPaletteId,
   );
 
   /// The selected terminal palette id for dark terminal appearance.
@@ -743,7 +744,7 @@ class SettingStore extends SqliteStore with ThemeSettings {
   /// Unknown ids fall back to the built-in ServerBox palette at use time.
   late final termPaletteDarkId = propertyDefault(
     'termPaletteDarkId',
-    TerminalPalettes.serverBoxId,
+    kDefaultTerminalPaletteId,
   );
 
   /// When true and the terminal's light/dark mode matches the app's, paint
@@ -1155,6 +1156,26 @@ class SettingStore extends SqliteStore with ThemeSettings {
     const [],
     fromObj: _mapList,
   );
+
+  /// Persists any tags in [rawNames] that are not yet in [serverTagRegistry],
+  /// stamping the setting for cross-device sync and notifying listeners.
+  void ensureServerTagsRegistered(Iterable<String> rawNames) {
+    final stored = [
+      for (final item in serverTagRegistry.fetch()) ?TagEntry.fromJson(item),
+    ];
+    final storedNames = {for (final e in stored) e.name};
+    final sanitized = <String>[];
+    var needsPersist = false;
+    for (final raw in rawNames) {
+      final name = sanitizeTagName(raw);
+      if (name.isEmpty) continue;
+      sanitized.add(name);
+      if (!storedNames.contains(name)) needsPersist = true;
+    }
+    if (!needsPersist) return;
+    final next = reconcileTagEntries(stored, sanitized);
+    serverTagRegistry.put([for (final e in next) e.toJson()]);
+  }
 
   /// Whether the built-in "Ungrouped" filter entry is shown on the server tab.
   late final serverShowUngroupedTag = propertyDefault(
