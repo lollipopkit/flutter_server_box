@@ -68,6 +68,7 @@ final class SshFileEdit {
     void Function(int received, int? total)? onProgress,
     bool Function()? cancelled,
     Future<void>? cancelSignal,
+    void Function()? onBeforeCommit,
   }) async {
     var useSudo = sudoMode.value && sudoHelper.enabled;
     String? sudoPassword;
@@ -163,10 +164,13 @@ final class SshFileEdit {
           maxBytes: maxBytes,
           password: sudoPassword,
           onPasswordAccepted: (pwd) => sudoPassword = pwd,
+          onProgress: onProgress == null
+              ? null
+              : (bytes) => onProgress(bytes, resolvedSize),
           cancelled: cancelled,
           cancelSignal: cancelSignal,
+          onBeforeCommit: onBeforeCommit,
         );
-        if (resolvedSize != null) onProgress?.call(resolvedSize!, resolvedSize);
       } else {
         try {
           await stageStreamToLocalFile(
@@ -178,6 +182,7 @@ final class SshFileEdit {
                 : (bytes) => onProgress(bytes, resolvedSize),
             cancelled: cancelled,
             cancelSignal: cancelSignal,
+            onBeforeCommit: onBeforeCommit,
           );
         } catch (e) {
           if (e is FileStageCancelled || (cancelled?.call() ?? false)) {
@@ -211,25 +216,36 @@ final class SshFileEdit {
             maxBytes: maxBytes,
             password: sudoPassword,
             onPasswordAccepted: (pwd) => sudoPassword = pwd,
+            onProgress: onProgress == null
+                ? null
+                : (bytes) => onProgress(bytes, resolvedSize),
             cancelled: cancelled,
             cancelSignal: cancelSignal,
+            onBeforeCommit: onBeforeCommit,
           );
           if (cancelled?.call() ?? false) return const SshFileEditCancelled();
-          if (resolvedSize != null) {
-            onProgress?.call(resolvedSize!, resolvedSize);
-          }
           sudoMode.value = true;
         }
       }
     } on FileTooLargeException catch (e) {
-      var actualSize = e.size;
+      int? freshSize;
       try {
-        final fresh = await rawBackend.stat(remotePath, followLinks: true);
-        if (fresh?.size != null && fresh!.size! > actualSize) {
-          actualSize = fresh.size!;
+        final fresh = useSudo
+            ? await sudoHelper.statFile(
+                remotePath,
+                followLinks: true,
+                password: sudoPassword,
+                onPasswordAccepted: (pwd) => sudoPassword = pwd,
+              )
+            : await rawBackend.stat(remotePath, followLinks: true);
+        if (fresh?.size != null && fresh!.size! >= e.size) {
+          freshSize = fresh.size!;
         }
       } catch (_) {}
-      return SshFileEditTooLarge(actualSize, requiresSudo: useSudo);
+      // Do not pass a partial capped read count as the complete file size when
+      // a reliable size cannot be refreshed; propagate a retryable error instead.
+      if (freshSize == null) rethrow;
+      return SshFileEditTooLarge(freshSize, requiresSudo: useSudo);
     } on FileStageCancelled {
       return const SshFileEditCancelled();
     } on SudoCancelled {

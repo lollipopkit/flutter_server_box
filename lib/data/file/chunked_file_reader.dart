@@ -147,14 +147,16 @@ final class BackendChunkedFileSource implements ChunkedFileSource {
   }
 }
 
-/// Decodes a mid-file UTF-8 byte slice safely, returning both the decoded text
-/// and the number of leading orphaned continuation bytes skipped.
-({String text, int leadingTrimmed}) decodeUtf8SliceWithMeta(
+/// Decodes a mid-file UTF-8 byte slice safely, returning the decoded text along
+/// with the leading orphaned continuation byte count and trailing incomplete
+/// multi-byte character byte count trimmed from the slice.
+({String text, int leadingTrimmed, int trailingTrimmed})
+decodeUtf8SliceWithMeta(
   Uint8List bytes, {
   required int offset,
   required int totalSize,
 }) {
-  if (bytes.isEmpty) return (text: '', leadingTrimmed: 0);
+  if (bytes.isEmpty) return (text: '', leadingTrimmed: 0, trailingTrimmed: 0);
   var start = 0;
   var end = bytes.length;
 
@@ -186,13 +188,21 @@ final class BackendChunkedFileSource implements ChunkedFileSource {
     }
   }
 
-  if (start >= end) return (text: '', leadingTrimmed: start);
+  final trailingTrimmed = bytes.length - end;
+  if (start >= end) {
+    return (
+      text: '',
+      leadingTrimmed: start,
+      trailingTrimmed: trailingTrimmed,
+    );
+  }
   final view = start == 0 && end == bytes.length
       ? bytes
       : Uint8List.sublistView(bytes, start, end);
   return (
     text: utf8.decode(view, allowMalformed: true),
     leadingTrimmed: start,
+    trailingTrimmed: trailingTrimmed,
   );
 }
 
@@ -291,20 +301,31 @@ final class ChunkedSearchResult {
 }
 
 /// Searches forward from [startOffset] in [source] for a case-insensitive
-/// match of [query], scanning at most [maxScanBytes] bytes (and never past
-/// [endOffset] when provided).
+/// match of [query], scanning at most [maxScanBytes] bytes (and never reading
+/// past [endOffset] when provided). When [maxScanBytes] is smaller than the
+/// UTF-8 byte length of [query], at least `queryBytes.length` bytes are read so
+/// a single candidate match can still be tested while guaranteeing forward
+/// progress on resume.
+///
+/// When [maxMatchStart] is provided, only matches whose starting byte offset is
+/// strictly less than [maxMatchStart] are accepted (allowing wrapped searches
+/// to read past the wrap boundary to match strings crossing it).
 Future<ChunkedSearchResult> searchChunkedSourceBounded(
   ChunkedFileSource source,
   String query, {
   int startOffset = 0,
   int? endOffset,
+  int? maxMatchStart,
   int maxScanBytes = 4 * 1024 * 1024,
   int windowBytes = FilePreviewLimits.textChunkBytes,
 }) async {
   final limitEnd = endOffset != null && endOffset < source.totalSize
       ? endOffset
       : source.totalSize;
-  if (query.isEmpty || startOffset >= limitEnd) {
+  if (query.isEmpty ||
+      startOffset >= limitEnd ||
+      (maxMatchStart != null && startOffset >= maxMatchStart) ||
+      maxScanBytes <= 0) {
     return ChunkedSearchResult(
       matchOffset: null,
       nextOffset: startOffset,
@@ -313,82 +334,118 @@ Future<ChunkedSearchResult> searchChunkedSourceBounded(
     );
   }
   final queryBytes = Uint8List.fromList(utf8.encode(query));
+  final effectiveBudget =
+      maxScanBytes < queryBytes.length ? queryBytes.length : maxScanBytes;
   final isAscii = queryBytes.every((b) => b < 0x80);
   final asciiNeedle = isAscii
       ? Uint8List.fromList(queryBytes.map(_asciiLower).toList())
       : null;
-  final overlap = queryBytes.length + 4;
-  var cursor = startOffset;
+  final kmpLps = asciiNeedle != null ? _buildKmpLps(asciiNeedle) : null;
+  final overlap = isAscii ? queryBytes.length - 1 : queryBytes.length + 3;
+  final effectiveWindow = windowBytes > overlap ? windowBytes : overlap + 1;
+
+  var readPos = startOffset;
   var scanned = 0;
+  var carry = Uint8List(0);
 
-  while (cursor < limitEnd && scanned < maxScanBytes) {
-    final remaining = limitEnd - cursor;
-    final toRead = remaining < windowBytes ? remaining : windowBytes;
-    final bytes = await source.readSlice(cursor, toRead);
-    if (bytes.isEmpty) {
+  while (readPos < limitEnd && scanned < effectiveBudget) {
+    final remaining = limitEnd - readPos;
+    final budgetLeft = effectiveBudget - scanned;
+    var toRead = remaining < effectiveWindow ? remaining : effectiveWindow;
+    if (toRead > budgetLeft) toRead = budgetLeft;
+    if (toRead <= 0) break;
+
+    final fresh = await source.readSlice(readPos, toRead);
+    if (fresh.isEmpty) {
       return ChunkedSearchResult(
         matchOffset: null,
-        nextOffset: cursor,
+        nextOffset: readPos,
         reachedLimit: false,
         reachedEof: true,
       );
     }
 
-    if (asciiNeedle != null) {
-      final hit = _indexOfAsciiIgnoreCase(bytes, asciiNeedle);
-      if (hit >= 0) {
-        final offset = cursor + hit;
-        return ChunkedSearchResult(
-          matchOffset: offset,
-          nextOffset: offset + 1,
-          reachedLimit: false,
-          reachedEof: false,
-        );
-      }
+    final windowOffset = readPos - carry.length;
+    final Uint8List window;
+    if (carry.isEmpty) {
+      window = fresh;
     } else {
-      final hit = _indexOfUtf8IgnoreCase(
-        bytes,
-        query,
-        offset: cursor,
-        totalSize: source.totalSize,
-      );
-      if (hit >= 0) {
-        final offset = cursor + hit;
-        return ChunkedSearchResult(
-          matchOffset: offset,
-          nextOffset: offset + 1,
-          reachedLimit: false,
-          reachedEof: false,
-        );
-      }
+      window = Uint8List(carry.length + fresh.length)
+        ..setRange(0, carry.length, carry)
+        ..setRange(carry.length, carry.length + fresh.length, fresh);
     }
 
-    scanned += bytes.length;
-    if (cursor + bytes.length >= limitEnd) {
+    final hit = asciiNeedle != null
+        ? _indexOfAsciiIgnoreCaseKmp(window, asciiNeedle, kmpLps!)
+        : _indexOfUtf8IgnoreCase(
+            window,
+            query,
+            offset: windowOffset,
+            totalSize: source.totalSize,
+          );
+    if (hit >= 0) {
+      final offset = windowOffset + hit;
+      if (maxMatchStart != null && offset >= maxMatchStart) {
+        return ChunkedSearchResult(
+          matchOffset: null,
+          nextOffset: maxMatchStart,
+          reachedLimit: false,
+          reachedEof: true,
+        );
+      }
+      return ChunkedSearchResult(
+        matchOffset: offset,
+        nextOffset: offset + 1,
+        reachedLimit: false,
+        reachedEof: false,
+      );
+    }
+
+    readPos += fresh.length;
+    scanned += fresh.length;
+
+    if (readPos >= limitEnd ||
+        (maxMatchStart != null && readPos - overlap >= maxMatchStart)) {
       return ChunkedSearchResult(
         matchOffset: null,
-        nextOffset: limitEnd,
+        nextOffset: maxMatchStart != null && maxMatchStart < limitEnd
+            ? maxMatchStart
+            : limitEnd,
         reachedLimit: false,
         reachedEof: true,
       );
     }
-    final step = bytes.length > overlap ? bytes.length - overlap : bytes.length;
-    cursor += step;
+
+    if (overlap > 0) {
+      final keep = window.length < overlap ? window.length : overlap;
+      carry = Uint8List.fromList(
+        window.sublist(window.length - keep, window.length),
+      );
+    }
   }
+
+  // Rewind nextOffset by the carried overlap so resuming from nextOffset can
+  // still find matches split across the scan-budget boundary. When the budget
+  // is smaller than the carry, advance to `startOffset + 1` (clamped to
+  // `readPos`) so candidate starts inside the carry are preserved while still
+  // guaranteeing forward progress.
+  final minNext = startOffset + 1 < readPos ? startOffset + 1 : readPos;
+  final candidateResume = readPos - carry.length;
+  final resumeOffset = candidateResume > minNext ? candidateResume : minNext;
   return ChunkedSearchResult(
     matchOffset: null,
-    nextOffset: cursor,
-    reachedLimit: cursor < limitEnd,
-    reachedEof: cursor >= limitEnd,
+    nextOffset: resumeOffset,
+    reachedLimit: readPos < limitEnd,
+    reachedEof: readPos >= limitEnd,
   );
 }
 
 /// Searches forward from [startOffset] in [source] for a case-insensitive
 /// match of [query], scanning at most [maxScanBytes] bytes.
 ///
-/// Uses exact byte-level ASCII matching for ASCII queries (avoiding malformed
-/// UTF-8 expansion or case-folding length drift) and exact UTF-8 byte-offset
-/// tracking for non-ASCII queries.
+/// Uses exact byte-level ASCII matching (KMP) for ASCII queries (avoiding
+/// malformed UTF-8 expansion or case-folding length drift) and exact UTF-8
+/// byte-offset tracking for non-ASCII queries.
 Future<int?> searchChunkedSource(
   ChunkedFileSource source,
   String query, {
@@ -408,21 +465,45 @@ Future<int?> searchChunkedSource(
 
 int _asciiLower(int b) => (b >= 0x41 && b <= 0x5A) ? b + 32 : b;
 
-int _indexOfAsciiIgnoreCase(Uint8List haystack, Uint8List needleLower) {
-  final nLen = needleLower.length;
-  final limit = haystack.length - nLen;
-  if (limit < 0) return -1;
-  final first = needleLower[0];
-  for (var i = 0; i <= limit; i++) {
-    if (_asciiLower(haystack[i]) != first) continue;
-    var matched = true;
-    for (var j = 1; j < nLen; j++) {
-      if (_asciiLower(haystack[i + j]) != needleLower[j]) {
-        matched = false;
-        break;
-      }
+List<int> _buildKmpLps(Uint8List needle) {
+  final lps = List<int>.filled(needle.length, 0);
+  var len = 0;
+  var i = 1;
+  while (i < needle.length) {
+    if (needle[i] == needle[len]) {
+      len++;
+      lps[i] = len;
+      i++;
+    } else if (len != 0) {
+      len = lps[len - 1];
+    } else {
+      lps[i] = 0;
+      i++;
     }
-    if (matched) return i;
+  }
+  return lps;
+}
+
+int _indexOfAsciiIgnoreCaseKmp(
+  Uint8List haystack,
+  Uint8List needleLower,
+  List<int> lps,
+) {
+  final nLen = needleLower.length;
+  if (nLen == 0) return 0;
+  if (haystack.length < nLen) return -1;
+  var i = 0;
+  var j = 0;
+  while (i < haystack.length) {
+    if (_asciiLower(haystack[i]) == needleLower[j]) {
+      i++;
+      j++;
+      if (j == nLen) return i - j;
+    } else if (j != 0) {
+      j = lps[j - 1];
+    } else {
+      i++;
+    }
   }
   return -1;
 }

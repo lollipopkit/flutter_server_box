@@ -9,6 +9,45 @@ import 'package:server_box/data/file/structured_formatter.dart';
 
 enum _StructuredMode { structured, formatted }
 
+const _kMaxInlineValueChars = 512;
+const _kMaxCsvCellChars = 256;
+const _kMaxMonospaceLineChars = 1024;
+
+String _boundedPreviewText(String value, int maxChars) {
+  if (value.length <= maxChars) return value;
+  var cut = maxChars;
+  if (cut > 0) {
+    final prev = value.codeUnitAt(cut - 1);
+    if (prev >= 0xD800 && prev <= 0xDBFF) cut--;
+  }
+  return '${value.substring(0, cut)}…';
+}
+
+Future<void> _showFullValueSheet(
+  BuildContext context, {
+  required String title,
+  required String value,
+}) async {
+  await context.showSheet<void>(
+    title: title,
+    child: SizedBox(
+      height: 360,
+      child: _VirtualizedMonospaceView(text: value),
+    ),
+    actions: [
+      Btn.cancel(),
+      Btn.text(
+        text: libL10n.copy,
+        onTap: () {
+          Pfs.copy(value);
+          Toast.show(libL10n.copy);
+          context.popSheet();
+        },
+      ),
+    ],
+  );
+}
+
 /// Read-only formatted / virtualized tree / table preview for JSON, JSONL,
 /// YAML, XML, CSV, TSV, and HTML files.
 class StructuredPreviewView extends StatefulWidget {
@@ -17,11 +56,13 @@ class StructuredPreviewView extends StatefulWidget {
     required this.nativePath,
     required this.format,
     this.onOpenEditor,
+    this.loader,
   });
 
   final String nativePath;
   final StructuredFormat format;
   final VoidCallback? onOpenEditor;
+  final Future<StructuredParseResult> Function(StructuredParseRequest)? loader;
 
   @override
   State<StructuredPreviewView> createState() => _StructuredPreviewViewState();
@@ -43,10 +84,13 @@ class _StructuredPreviewViewState extends State<StructuredPreviewView> {
   }
 
   Future<void> _load() async {
-    final res = await compute(
-      parseStructuredFile,
-      StructuredParseRequest(path: widget.nativePath, format: widget.format),
+    final req = StructuredParseRequest(
+      path: widget.nativePath,
+      format: widget.format,
     );
+    final res = widget.loader != null
+        ? await widget.loader!(req)
+        : await compute(parseStructuredFile, req);
     if (!mounted) return;
     _expanded.clear();
     // Auto-expand only small root sets so initial build stays instant.
@@ -217,57 +261,85 @@ class _StructuredPreviewViewState extends State<StructuredPreviewView> {
     final indent = (row.depth * 16.0).clamp(0.0, 224.0);
 
     if (!node.isBranch) {
+      final fullValue = node.value;
+      final isLongValue =
+          fullValue != null && fullValue.length > _kMaxInlineValueChars;
+      final displayValue = fullValue == null
+          ? null
+          : _boundedPreviewText(fullValue, _kMaxInlineValueChars);
       return InkWell(
-        onTap: node.value == null
+        onTap: fullValue == null
             ? null
             : () {
-                Pfs.copy(node.value!);
-                Toast.show(libL10n.copy);
+                if (isLongValue) {
+                  _showFullValueSheet(
+                    context,
+                    title: node.label,
+                    value: fullValue,
+                  );
+                } else {
+                  Pfs.copy(fullValue);
+                  Toast.show(libL10n.copy);
+                }
               },
         borderRadius: BorderRadius.circular(6),
         child: Padding(
           padding: EdgeInsets.fromLTRB(indent + 20, 4, 8, 4),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Flexible(
-                flex: node.value == null ? 1 : 0,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 220),
-                  child: Text(
-                    node.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: cs.primary,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final avail = constraints.maxWidth.isFinite
+                  ? constraints.maxWidth
+                  : 220.0;
+              final maxLabelWidth = (avail * 0.45).clamp(0.0, 220.0);
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Flexible(
+                    flex: displayValue == null ? 1 : 0,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: displayValue == null
+                            ? constraints.maxWidth
+                            : maxLabelWidth,
+                      ),
+                      child: Text(
+                        node.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: cs.primary,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
-              if (node.value != null) ...[
-                Text(
-                  ': ',
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 13,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    node.value!,
-                    style: TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 13,
-                      color: _valueColor(cs, node.typeTag),
+                  if (displayValue != null) ...[
+                    Text(
+                      ': ',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 13,
+                        color: cs.onSurfaceVariant,
+                      ),
                     ),
-                  ),
-                ),
-              ],
-            ],
+                    Expanded(
+                      child: Text(
+                        displayValue,
+                        maxLines: 6,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 13,
+                          color: _valueColor(cs, node.typeTag),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
           ),
         ),
       );
@@ -450,12 +522,10 @@ class _CsvTableViewState extends State<_CsvTableView> {
                                   Expanded(
                                     child: Padding(
                                       padding: const EdgeInsets.only(right: 8),
-                                      child: SelectableText(
-                                        c < row.length ? row[c] : '',
-                                        style: const TextStyle(
-                                          fontFamily: 'monospace',
-                                          fontSize: 12.5,
-                                        ),
+                                      child: _buildCsvCell(
+                                        context,
+                                        header: table.headers[c],
+                                        value: c < row.length ? row[c] : '',
                                       ),
                                     ),
                                   ),
@@ -474,6 +544,26 @@ class _CsvTableViewState extends State<_CsvTableView> {
       ],
     );
   }
+  Widget _buildCsvCell(
+    BuildContext context, {
+    required String header,
+    required String value,
+  }) {
+    const style = TextStyle(fontFamily: 'monospace', fontSize: 12.5);
+    if (value.length <= _kMaxCsvCellChars) {
+      return SelectableText(value, style: style);
+    }
+    return InkWell(
+      onTap: () => _showFullValueSheet(context, title: header, value: value),
+      borderRadius: BorderRadius.circular(4),
+      child: Text(
+        _boundedPreviewText(value, _kMaxCsvCellChars),
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      ),
+    );
+  }
 }
 
 /// Line-virtualized monospace text view so multi-hundred-KB formatted documents
@@ -489,13 +579,36 @@ class _VirtualizedMonospaceView extends StatefulWidget {
 }
 
 class _VirtualizedMonospaceViewState extends State<_VirtualizedMonospaceView> {
-  late List<String> _lines = const LineSplitter().convert(widget.text);
+  late List<String> _lines = _splitBoundedLines(widget.text);
+
+  static List<String> _splitBoundedLines(String text) {
+    final result = <String>[];
+    for (final line in const LineSplitter().convert(text)) {
+      if (line.length <= _kMaxMonospaceLineChars) {
+        result.add(line);
+        continue;
+      }
+      var i = 0;
+      while (i < line.length) {
+        var end = i + _kMaxMonospaceLineChars;
+        if (end >= line.length) {
+          end = line.length;
+        } else {
+          final prev = line.codeUnitAt(end - 1);
+          if (prev >= 0xD800 && prev <= 0xDBFF && end > i + 1) end--;
+        }
+        result.add(line.substring(i, end));
+        i = end;
+      }
+    }
+    return result;
+  }
 
   @override
   void didUpdateWidget(_VirtualizedMonospaceView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.text != widget.text) {
-      _lines = const LineSplitter().convert(widget.text);
+      _lines = _splitBoundedLines(widget.text);
     }
   }
 

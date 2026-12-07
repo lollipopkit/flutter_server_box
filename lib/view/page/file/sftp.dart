@@ -9,6 +9,7 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/files.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
+import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/file/backend/sftp_escalation.dart';
 import 'package:server_box/data/file/backend/sftp_sudo.dart';
 import 'package:server_box/data/file/backend/sftp_timeout.dart';
@@ -718,11 +719,19 @@ extension _Edit on _SftpPageState {
         return;
       }
       if (!mounted) return;
+      final destPath = serverLocalPath(_spi.id, remotePath);
+      final settled = await settleTakenNames(
+        context,
+        const LocalFileBackend(),
+        [(name: entry.name, isDir: false, path: destPath)],
+      );
+      if (settled == null || settled.go.isEmpty || !mounted) return;
       ref.read(fileTransferProvider.notifier).add(
         FileTransfer(
           from: _refOf(remotePath),
-          to: LocalFileRef(serverLocalPath(_spi.id, remotePath)),
-          replace: true,
+          to: LocalFileRef(destPath),
+          replace: settled.replacing.containsKey(destPath),
+          approved: settled.replacing[destPath],
         ),
       );
       Toast.show(libL10n.download);
@@ -731,14 +740,25 @@ extension _Edit on _SftpPageState {
     // Known binary formats stream directly in the chunked hex inspector instead
     // of downloading up to 20 MB first.
     if (downloadCap == null && !_sudoMode.value) {
-      final resolved = await resolveRegularFile(handle.backend, entry, remotePath);
-      if (resolved == null || !mounted) return;
+      FileEntry? fresh;
+      try {
+        fresh = await handle.backend.stat(remotePath, followLinks: true);
+      } catch (e, s) {
+        Loggers.app.warning('Failed to stat $remotePath', e, s);
+        if (mounted) Toast.error('${libL10n.fail}: ${entry.name}', body: '$e');
+        return;
+      }
+      if (!mounted) return;
+      if (fresh == null || fresh.kind != FileKind.file || fresh.size == null) {
+        Toast.error('${libL10n.fail}: ${entry.name}');
+        return;
+      }
       await openRemoteChunkedViewer(
         context,
         backend: handle.backend,
         remotePath: remotePath,
         title: entry.name,
-        totalSize: resolved.size ?? 0,
+        totalSize: fresh.size!,
         supportsRandomAccess: supportsRandomAccess,
         initialHex: true,
         onDownload: queueDownload,
@@ -766,14 +786,16 @@ extension _Edit on _SftpPageState {
         await runCancellableDownload<SshFileEditOpenResult>(
           context,
           fileName: entry.name,
-          fn: (onProgress, isCancelled, cancelSignal) => coordinator.open(
-            remotePath: remotePath,
-            localPath: localPath,
-            maxBytes: effectiveCap,
-            onProgress: onProgress,
-            cancelled: isCancelled,
-            cancelSignal: cancelSignal,
-          ),
+          fn: (onProgress, isCancelled, cancelSignal, beginCommit) =>
+              coordinator.open(
+                remotePath: remotePath,
+                localPath: localPath,
+                maxBytes: effectiveCap,
+                onProgress: onProgress,
+                cancelled: isCancelled,
+                cancelSignal: cancelSignal,
+                onBeforeCommit: beginCommit,
+              ),
         );
     if (cancelled || err != null || opened == null || !mounted) return;
 

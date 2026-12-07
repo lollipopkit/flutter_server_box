@@ -59,6 +59,9 @@ class _LargeFileViewerPageState extends State<LargeFileViewerPage> {
   var _searching = false;
   var _showSearch = false;
   var _requestSeq = 0;
+  var _searchSeq = 0;
+  var _leadingTrimmed = 0;
+  var _trailingTrimmed = 0;
   String? _lastSearchQuery;
   int? _searchCursor;
   int? _searchOrigin;
@@ -89,10 +92,21 @@ class _LargeFileViewerPageState extends State<LargeFileViewerPage> {
     super.dispose();
   }
 
-  Future<void> _loadAt(int targetOffset, {bool scrollToEnd = false}) async {
+  Future<void> _loadAt(
+    int targetOffset, {
+    bool scrollToEnd = false,
+    bool invalidateSearch = true,
+  }) async {
     final total = _source.totalSize;
     final clamped = total <= 0 ? 0 : targetOffset.clamp(0, total - 1);
     final seq = ++_requestSeq;
+    if (invalidateSearch) {
+      _searchSeq++;
+      _searchCursor = null;
+      _searchOrigin = null;
+      _searchWrapped = false;
+      _searchScannedTo = null;
+    }
     setState(() {
       _loading = true;
       _error = null;
@@ -100,15 +114,27 @@ class _LargeFileViewerPageState extends State<LargeFileViewerPage> {
     try {
       final slice = await _source.readSlice(clamped, _chunkSize);
       if (!mounted || seq != _requestSeq) return;
-      final lines = _hexMode
-          ? formatHexDumpLines(slice, baseOffset: clamped)
-          : const LineSplitter().convert(
-              decodeUtf8Slice(slice, offset: clamped, totalSize: total),
-            );
+      final List<String> lines;
+      var leadingTrimmed = 0;
+      var trailingTrimmed = 0;
+      if (_hexMode) {
+        lines = formatHexDumpLines(slice, baseOffset: clamped);
+      } else {
+        final meta = decodeUtf8SliceWithMeta(
+          slice,
+          offset: clamped,
+          totalSize: total,
+        );
+        leadingTrimmed = meta.leadingTrimmed;
+        trailingTrimmed = meta.trailingTrimmed;
+        lines = const LineSplitter().convert(meta.text);
+      }
       setState(() {
         _offset = clamped;
         _bytes = slice;
         _lines = lines;
+        _leadingTrimmed = leadingTrimmed;
+        _trailingTrimmed = trailingTrimmed;
         _loading = false;
       });
       if (scrollToEnd) {
@@ -142,12 +168,19 @@ class _LargeFileViewerPageState extends State<LargeFileViewerPage> {
   }
 
   void _prevChunk() {
-    final prev = _offset - _chunkSize;
+    if (_offset <= 0) return;
+    // Align backward paging so any character whose continuation bytes were
+    // trimmed at the start of the current page fits whole on the previous page.
+    var prev = _offset + _leadingTrimmed - _chunkSize;
+    if (prev >= _offset) prev = _offset - _chunkSize;
     _loadAt(prev < 0 ? 0 : prev);
   }
 
   void _nextChunk() {
-    final next = _offset + _bytes.length;
+    // Start the next page before any incomplete trailing UTF-8 character so
+    // the following page decodes and displays it whole.
+    final step = _bytes.length - _trailingTrimmed;
+    final next = _offset + (step > 0 ? step : _bytes.length);
     if (next < _source.totalSize) {
       _loadAt(next);
     }
@@ -206,6 +239,8 @@ class _LargeFileViewerPageState extends State<LargeFileViewerPage> {
     final total = _source.totalSize;
     if (total <= 0) return;
 
+    final mySearchSeq = ++_searchSeq;
+    final queryBytesLen = utf8.encode(query).length;
     setState(() => _searching = true);
     try {
       // Fresh query starts at `_offset` so matches at byte 0 are not skipped.
@@ -217,38 +252,49 @@ class _LargeFileViewerPageState extends State<LargeFileViewerPage> {
       }
 
       var start = _searchCursor!;
-      var endBound = _searchWrapped ? (_searchOrigin ?? total) : total;
+      final origin = _searchOrigin ?? total;
+      // When wrapped, allow reading slightly past `_searchOrigin` so matches
+      // starting before `_searchOrigin` that cross it are still found, while
+      // rejecting matches starting at or after `_searchOrigin`.
+      var endBound = _searchWrapped
+          ? (origin + queryBytesLen + 3).clamp(0, total)
+          : total;
+      var maxMatchStart = _searchWrapped ? origin : null;
       var res = await searchChunkedSourceBounded(
         _source,
         query,
         startOffset: start,
         endOffset: endBound,
+        maxMatchStart: maxMatchStart,
       );
+      if (!mounted || mySearchSeq != _searchSeq) return;
 
       // When the first forward pass hits EOF and started past 0, wrap once to
-      // scan the prefix `[0, origin)`.
+      // scan matches starting in `[0, origin)`.
       if (res.matchOffset == null &&
           res.reachedEof &&
           !_searchWrapped &&
-          (_searchOrigin ?? 0) > 0) {
+          origin > 0) {
         _searchWrapped = true;
         start = 0;
-        endBound = _searchOrigin!;
+        endBound = (origin + queryBytesLen + 3).clamp(0, total);
+        maxMatchStart = origin;
         res = await searchChunkedSourceBounded(
           _source,
           query,
           startOffset: start,
           endOffset: endBound,
+          maxMatchStart: maxMatchStart,
         );
+        if (!mounted || mySearchSeq != _searchSeq) return;
       }
 
-      if (!mounted) return;
       if (res.matchOffset != null) {
         final match = res.matchOffset!;
         _searchScannedTo = null;
         _searchCursor = match + 1 < total ? match + 1 : 0;
         if (match + 1 >= total) _searchWrapped = true;
-        await _loadAt(match);
+        await _loadAt(match, invalidateSearch: false);
       } else if (res.reachedLimit) {
         // Bounded scan paused before covering the whole file: advance cursor so
         // pressing Next/Enter resumes from `res.nextOffset` instead of falsely
@@ -264,9 +310,15 @@ class _LargeFileViewerPageState extends State<LargeFileViewerPage> {
         Toast.show(l10n.filePreviewNotFound);
       }
     } catch (e) {
-      if (mounted) Toast.error(libL10n.fail, body: '$e');
+      if (mounted && mySearchSeq == _searchSeq) {
+        Toast.error(libL10n.fail, body: '$e');
+      }
     } finally {
-      if (mounted) setState(() => _searching = false);
+      if (mounted && mySearchSeq == _searchSeq) {
+        setState(() => _searching = false);
+      } else if (mounted && _searching) {
+        setState(() => _searching = false);
+      }
     }
   }
 
@@ -274,7 +326,9 @@ class _LargeFileViewerPageState extends State<LargeFileViewerPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final total = _source.totalSize;
-    final endByte = _offset + _bytes.length;
+    final effectiveLen =
+        _bytes.length > _trailingTrimmed ? _bytes.length - _trailingTrimmed : _bytes.length;
+    final endByte = _offset + effectiveLen;
     final rangeSubtitle = total == 0
         ? '0 B'
         : '${_offset.bytes2Str}–${endByte.bytes2Str} / ${total.bytes2Str}';

@@ -4,8 +4,8 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/data/file/file_preview.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
-import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
@@ -72,20 +72,23 @@ void main() {
     });
   });
 
-  group('fitsEditor', () {
-    test('accepts files up to editorMaxSize and rejects larger ones', () {
-      expect(fitsEditor('ok.txt', 0), isTrue);
-      expect(fitsEditor('exact.txt', Miscs.editorMaxSize), isTrue);
-      expect(fitsEditor('big.bin', Miscs.editorMaxSize + 1), isFalse);
+  group('FilePreviewLimits', () {
+    test('provides platform-aware editor ceilings', () {
+      expect(FilePreviewLimits.editorMaxBytes(mobile: true), 10 * 1024 * 1024);
+      expect(FilePreviewLimits.editorMaxBytes(mobile: false), 20 * 1024 * 1024);
+      expect(
+        FilePreviewLimits.downloadCapFor(FilePreviewKind.binary),
+        isNull,
+      );
     });
   });
 
-  group('resolveEditableFile', () {
+  group('resolveRegularFile', () {
     test('returns regular file directly without calling stat when size known', () async {
       final backend = _FakeBackend();
       const entry = FileEntry(name: 'a.conf', kind: FileKind.file, size: 128);
 
-      final resolved = await resolveEditableFile(backend, entry, '/etc/a.conf');
+      final resolved = await resolveRegularFile(backend, entry, '/etc/a.conf');
 
       expect(resolved, same(entry));
       expect(backend.statCalls, 0);
@@ -96,7 +99,7 @@ void main() {
       final backend = _FakeBackend(statResult: target);
       const link = FileEntry(name: 'link.conf', kind: FileKind.link);
 
-      final resolved = await resolveEditableFile(backend, link, '/etc/link.conf');
+      final resolved = await resolveRegularFile(backend, link, '/etc/link.conf');
 
       expect(resolved, same(target));
       expect(backend.statCalls, 1);
@@ -107,30 +110,30 @@ void main() {
       final backend = _FakeBackend(statResult: target);
       const entry = FileEntry(name: 'nosize.txt', kind: FileKind.file);
 
-      final resolved = await resolveEditableFile(backend, entry, '/tmp/nosize.txt');
+      final resolved = await resolveRegularFile(backend, entry, '/tmp/nosize.txt');
 
       expect(resolved, same(target));
       expect(backend.statCalls, 1);
     });
 
-    test('returns null for directories and oversized files', () async {
+    test('returns null for directories and accepts large regular files', () async {
       final backend = _FakeBackend();
       const dir = FileEntry(name: 'dir', kind: FileKind.dir, size: 0);
       final big = FileEntry(
         name: 'big.log',
         kind: FileKind.file,
-        size: Miscs.editorMaxSize + 10,
+        size: FilePreviewLimits.editorMaxBytes(mobile: false) + 10,
       );
 
-      expect(await resolveEditableFile(backend, dir, '/dir'), isNull);
-      expect(await resolveEditableFile(backend, big, '/big.log'), isNull);
+      expect(await resolveRegularFile(backend, dir, '/dir'), isNull);
+      expect(await resolveRegularFile(backend, big, '/big.log'), same(big));
     });
 
     test('returns null when stat returns null', () async {
       final backend = _FakeBackend(statResult: null);
       const link = FileEntry(name: 'dangling', kind: FileKind.link);
 
-      expect(await resolveEditableFile(backend, link, '/dangling'), isNull);
+      expect(await resolveRegularFile(backend, link, '/dangling'), isNull);
     });
 
     test('catches or rethrows stat errors based on catchStatErrors', () async {
@@ -138,11 +141,11 @@ void main() {
       const link = FileEntry(name: 'secret', kind: FileKind.link);
 
       expect(
-        await resolveEditableFile(backend, link, '/secret', catchStatErrors: true),
+        await resolveRegularFile(backend, link, '/secret', catchStatErrors: true),
         isNull,
       );
       await expectLater(
-        resolveEditableFile(backend, link, '/secret', catchStatErrors: false),
+        resolveRegularFile(backend, link, '/secret', catchStatErrors: false),
         throwsStateError,
       );
     });

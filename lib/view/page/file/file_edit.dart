@@ -138,6 +138,25 @@ Future<void> openLocalPreviewOrEditor(
   final editorLimit = FilePreviewLimits.editorMaxBytes();
 
   Future<void> launchEditor(BuildContext ctx) async {
+    final fresh = await File(nativePath).stat();
+    if (!ctx.mounted) return;
+    if (fresh.type == FileSystemEntityType.notFound) {
+      Toast.error('${libL10n.fail}: $title');
+      return;
+    }
+    if (fresh.size > FilePreviewLimits.editorMaxBytes()) {
+      await LargeFileViewerPage.route.go(
+        ctx,
+        LargeFileViewerArgs(
+          title: title,
+          source: LocalChunkedFileSource(nativePath, fresh.size),
+          nativePath: nativePath,
+          mimeType: mime,
+          initialHex: false,
+        ),
+      );
+      return;
+    }
     if (openEditor != null) {
       await openEditor(ctx);
       return;
@@ -155,29 +174,12 @@ Future<void> openLocalPreviewOrEditor(
     );
   }
 
-  // Binary files always open in the chunked hex/metadata inspector rather than
-  // failing UTF-8 decoding in the text editor.
-  if (kind == FilePreviewKind.binary) {
-    await LargeFileViewerPage.route.go(
-      context,
-      LargeFileViewerArgs(
-        title: title,
-        source: LocalChunkedFileSource(nativePath, fileSize),
-        nativePath: nativePath,
-        mimeType: mime,
-        initialHex: true,
-      ),
-    );
-    return;
-  }
-
-  // Explicit Edit action bypasses SVG/structured read-only previews when the
-  // file is editable text within safe memory limits.
+  // Explicit Edit action checks whether the leading bytes are valid UTF-8 text
+  // (tolerating truncation when the file is larger than `head`) before routing
+  // to the binary hex viewer, so text files with generic/binary extensions can
+  // still be edited when within safe limits.
   if (forceEditor &&
-      (kind == FilePreviewKind.text ||
-          kind == FilePreviewKind.markdown ||
-          kind == FilePreviewKind.svg ||
-          kind == FilePreviewKind.structured)) {
+      isLikelyUtf8Text(head, truncated: fileSize > head.length)) {
     if (fileSize <= editorLimit) {
       await launchEditor(context);
     } else {
@@ -192,6 +194,22 @@ Future<void> openLocalPreviewOrEditor(
         ),
       );
     }
+    return;
+  }
+
+  // Binary files always open in the chunked hex/metadata inspector rather than
+  // failing UTF-8 decoding in the text editor.
+  if (kind == FilePreviewKind.binary) {
+    await LargeFileViewerPage.route.go(
+      context,
+      LargeFileViewerArgs(
+        title: title,
+        source: LocalChunkedFileSource(nativePath, fileSize),
+        nativePath: nativePath,
+        mimeType: mime,
+        initialHex: true,
+      ),
+    );
     return;
   }
 
@@ -380,8 +398,11 @@ Future<void> openRemoteChunkedViewer(
 
 /// Runs an asynchronous download [fn] behind a cancellable progress sheet.
 ///
-/// Returns `(result, error, cancelled)`. If the user taps Cancel, [isCancelled]
-/// flips to `true`, the sheet closes, and the caller's stream aborts cleanly.
+/// Returns `(result, error, cancelled)`. If the user taps Cancel before the
+/// local file commit begins, [isCancelled] flips to `true`, the sheet closes,
+/// and the caller's stream aborts cleanly. Once [beginCommit] is invoked,
+/// cancellation is suppressed until the commit finishes so the sheet reports
+/// the real outcome.
 Future<(T? result, Object? error, bool cancelled)> runCancellableDownload<T>(
   BuildContext context, {
   required String fileName,
@@ -389,18 +410,22 @@ Future<(T? result, Object? error, bool cancelled)> runCancellableDownload<T>(
     void Function(int received, int? total) onProgress,
     bool Function() isCancelled,
     Future<void> cancelSignal,
+    void Function() beginCommit,
   ) fn,
 }) async {
   if (!context.mounted) return (null, null, true);
   final progress = ValueNotifier<(int received, int? total)>((0, null));
   final cancelCompleter = Completer<void>();
   var cancelled = false;
+  var committing = false;
+  var completed = false;
   var sheetClosed = false;
   void Function()? closeSheet;
   T? result;
   Object? error;
 
   void triggerCancel() {
+    if (committing) return;
     cancelled = true;
     if (!cancelCompleter.isCompleted) cancelCompleter.complete();
   }
@@ -418,13 +443,18 @@ Future<(T? result, Object? error, bool cancelled)> runCancellableDownload<T>(
                 progress.value = (received, total);
               }
             },
-            () => cancelled || sheetClosed,
+            () => !committing && (cancelled || sheetClosed),
             cancelCompleter.future,
+            () => committing = true,
           );
+          completed = true;
         } on FileStageCancelled {
+          committing = false;
           triggerCancel();
+          completed = true;
         } catch (e) {
           if (!cancelled && !sheetClosed) error = e;
+          completed = true;
         } finally {
           close();
         }
@@ -457,6 +487,7 @@ Future<(T? result, Object? error, bool cancelled)> runCancellableDownload<T>(
       actions: [
         Btn.cancel(
           onTap: () {
+            if (committing) return;
             triggerCancel();
             (closeSheet ?? () => context.popSheet())();
           },
@@ -465,10 +496,11 @@ Future<(T? result, Object? error, bool cancelled)> runCancellableDownload<T>(
     );
   } finally {
     // Prevent any late `onProgress` callbacks from touching `progress` after
-    // `DisposeWith` tears it down, and cancel in-flight work if the sheet was
-    // dismissed externally.
+    // `DisposeWith` tears it down, and cancel in-flight work only if the
+    // callback has not completed (so a completed `null` result is not mistaken
+    // for cancellation).
     sheetClosed = true;
-    if (result == null && error == null) triggerCancel();
+    if (!completed) triggerCancel();
   }
 
   if (error != null && !cancelled) {

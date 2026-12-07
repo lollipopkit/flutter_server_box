@@ -332,8 +332,22 @@ bool _hasWebpMagic(Uint8List b) =>
     b[10] == 0x42 &&
     b[11] == 0x50;
 
-bool _hasBmpMagic(Uint8List b) =>
-    b.length >= 2 && b[0] == 0x42 && b[1] == 0x4D;
+bool _hasBmpMagic(Uint8List b) {
+  // Require a valid 14-byte BITMAPFILEHEADER + DIB header size so ordinary
+  // UTF-8 text starting with "BM" (e.g. "BMR report") is not misclassified.
+  if (b.length < 26 || b[0] != 0x42 || b[1] != 0x4D) return false;
+  // Reserved bytes 6..9 in BITMAPFILEHEADER must be zero.
+  if (b[6] != 0 || b[7] != 0 || b[8] != 0 || b[9] != 0) return false;
+  final data = ByteData.sublistView(b);
+  final fileSize = data.getUint32(2, Endian.little);
+  final pixelOffset = data.getUint32(10, Endian.little);
+  final dibSize = data.getUint32(14, Endian.little);
+  if (fileSize < 26 || pixelOffset < 26 || pixelOffset > fileSize) return false;
+  return switch (dibSize) {
+    12 || 40 || 52 || 56 || 64 || 108 || 124 => pixelOffset >= 14 + dibSize,
+    _ => false,
+  };
+}
 
 bool _hasPdfMagic(Uint8List b) =>
     b.length >= 5 &&

@@ -313,7 +313,8 @@ ArchiveInspectResult _decodeZip(
   var truncated = false;
   String? warning;
 
-  for (final header in ZipDirectory().headers(input, files: false)) {
+  final directory = ZipDirectory();
+  for (final header in directory.headers(input, verify: true, files: false)) {
     totalEntries++;
     final size = header.uncompressedSize < 0 ? 0 : header.uncompressedSize;
     totalUncompressed = _saturatingAdd(totalUncompressed, size);
@@ -342,6 +343,9 @@ ArchiveInspectResult _decodeZip(
         hasTraversal: traversal,
       ),
     );
+  }
+  if (directory.filePosition < 0) {
+    throw ArchiveException('Invalid or truncated ZIP archive');
   }
 
   return ArchiveInspectResult(

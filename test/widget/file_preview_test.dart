@@ -1,13 +1,17 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_lib/generated/l10n/lib_l10n.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/data/file/archive_inspector.dart';
 import 'package:server_box/data/file/chunked_file_reader.dart';
 import 'package:server_box/data/file/file_preview.dart';
+import 'package:server_box/data/file/structured_formatter.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
 import 'package:server_box/view/page/file/preview/file_preview_page.dart';
@@ -39,6 +43,7 @@ void main() {
     await tester.runAsync(
       () => file.writeAsString('{"service":"nginx","port":443}'),
     );
+    final loadGate = Completer<StructuredParseResult>();
     var editTapped = false;
 
     await tester.pumpWidget(
@@ -50,14 +55,18 @@ void main() {
             kind: FilePreviewKind.structured,
             fileSize: file.lengthSync(),
             onOpenEditor: (_) async => editTapped = true,
+            structuredLoader: (req) {
+              final res = parseStructuredFile(req);
+              if (!loadGate.isCompleted) loadGate.complete(res);
+              return Future.value(res);
+            },
           ),
         ),
       ),
     );
-    for (var i = 0; i < 40 && find.text('service').evaluate().isEmpty; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump();
-    }
+    await loadGate.future;
+    await tester.pumpAndSettle();
+
     expect(find.text('service'), findsOneWidget);
     expect(find.text('nginx'), findsOneWidget);
 
@@ -75,6 +84,7 @@ void main() {
       ..addFile(ArchiveFile('etc/hosts', 9, utf8.encode('127.0.0.1')));
     final file = File('${dir.path}/conf.zip');
     await tester.runAsync(() => file.writeAsBytes(ZipEncoder().encode(archive)));
+    final loadGate = Completer<ArchiveInspectResult>();
 
     await tester.pumpWidget(
       wrap(
@@ -84,14 +94,17 @@ void main() {
             nativePath: file.path,
             kind: FilePreviewKind.archive,
             fileSize: file.lengthSync(),
+            archiveLoader: (req) {
+              final res = inspectArchiveFile(req);
+              if (!loadGate.isCompleted) loadGate.complete(res);
+              return Future.value(res);
+            },
           ),
         ),
       ),
     );
-    for (var i = 0; i < 40 && find.text('etc').evaluate().isEmpty; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump();
-    }
+    await loadGate.future;
+    await tester.pumpAndSettle();
     expect(find.text('etc'), findsOneWidget);
 
     await tester.tap(find.text('etc'));
@@ -102,49 +115,61 @@ void main() {
   testWidgets('LargeFileViewerPage loads chunked text, toggles hex, and jumps tail', (
     tester,
   ) async {
-    final file = File('${dir.path}/access.log');
     final filler = 'log-entry-0123456789\n' * 6800;
-    final headText = 'HEAD_MARKER\n$filler\nTAIL_MARKER';
-    await tester.runAsync(() => file.writeAsString(headText));
-    final size = file.lengthSync();
+    final bytes = Uint8List.fromList(
+      utf8.encode('HEAD_MARKER\n$filler\nTAIL_MARKER'),
+    );
+    final source = _MemoryChunkedSource(bytes);
 
     await tester.pumpWidget(
       wrap(
         LargeFileViewerPage(
           args: LargeFileViewerArgs(
             title: 'access.log',
-            source: LocalChunkedFileSource(file.path, size),
-            nativePath: file.path,
+            source: source,
             mimeType: 'text/plain',
           ),
         ),
       ),
     );
-    for (var i = 0; i < 40 && find.textContaining('HEAD_MARKER').evaluate().isEmpty; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump();
-    }
-    expect(find.textContaining('HEAD_MARKER'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('HEAD_MARKER'), findsOneWidget);
 
     // Toggle to hex mode at head (HEAD_MARKER starts at byte 0: 48 45 41 44)
     await tester.tap(find.byIcon(Icons.data_object));
-    for (var i = 0; i < 40 && find.textContaining('48 45 41 44').evaluate().isEmpty; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump();
-    }
+    await tester.pumpAndSettle();
     expect(find.textContaining('48 45 41 44'), findsOneWidget);
 
-    // Toggle back to text and jump to tail chunk
+    // Toggle back to text mode: assert exact line text so hex ASCII column
+    // cannot satisfy the check.
     await tester.tap(find.byIcon(Icons.notes_outlined));
-    for (var i = 0; i < 40 && find.textContaining('HEAD_MARKER').evaluate().isEmpty; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump();
-    }
+    await tester.pumpAndSettle();
+    expect(find.text('HEAD_MARKER'), findsOneWidget);
+
     await tester.tap(find.byIcon(Icons.last_page));
-    for (var i = 0; i < 40 && find.textContaining('TAIL_MARKER').evaluate().isEmpty; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump();
-    }
-    expect(find.textContaining('TAIL_MARKER'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('TAIL_MARKER'), findsOneWidget);
   });
+}
+
+final class _MemoryChunkedSource implements ChunkedFileSource {
+  _MemoryChunkedSource(this._data);
+
+  final Uint8List _data;
+
+  @override
+  int get totalSize => _data.length;
+
+  @override
+  bool get supportsRandomAccess => true;
+
+  @override
+  Future<Uint8List> readSlice(int offset, int length) async {
+    if (offset >= _data.length || length <= 0) return Uint8List(0);
+    final end = offset + length > _data.length ? _data.length : offset + length;
+    return Uint8List.sublistView(_data, offset, end);
+  }
+
+  @override
+  Future<void> close() async {}
 }

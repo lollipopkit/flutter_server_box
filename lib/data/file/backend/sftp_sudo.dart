@@ -121,25 +121,35 @@ final class SftpSudoHelper {
     required int maxBytes,
     String? password,
     void Function(String password)? onPasswordAccepted,
+    void Function(int bytes)? onProgress,
     bool Function()? cancelled,
     Future<void>? cancelSignal,
+    void Function()? onBeforeCommit,
   }) async {
     if (cancelled?.call() ?? false) throw const FileStageCancelled();
+    final tracker = onProgress == null
+        ? null
+        : _SudoBase64ProgressTracker(onProgress);
     final output = await _runAndRead(
       files.filesSudoReadCommand(path: remotePath, maxBytes: maxBytes),
       password: password,
       onPasswordAccepted: onPasswordAccepted,
+      onStdout: tracker?.addChunk,
+      cancelled: cancelled,
+      cancelSignal: cancelSignal,
     );
     if (cancelled?.call() ?? false) throw const FileStageCancelled();
     final read = parseShellSudoRead(output, maxBytes: maxBytes);
     if (read.size > maxBytes) {
       throw FileTooLargeException(read.size);
     }
+    onProgress?.call(read.bytes.length);
     await stageStreamToLocalFile(
       Stream<List<int>>.value(read.bytes),
       localPath,
       cancelled: cancelled,
       cancelSignal: cancelSignal,
+      onBeforeCommit: onBeforeCommit,
     );
   }
 
@@ -258,28 +268,50 @@ final class SftpSudoHelper {
     String innerCommand, {
     String? password,
     void Function(String password)? onPasswordAccepted,
+    OnExecOutput? onStdout,
+    bool Function()? cancelled,
+    Future<void>? cancelSignal,
   }) => _runScript(
     (pwd) => _buildSudoCommand(innerCommand, pwd),
     password: password,
     onPasswordAccepted: onPasswordAccepted,
+    onStdout: onStdout,
+    cancelled: cancelled,
+    cancelSignal: cancelSignal,
   );
 
   Future<String> _runScript(
     String Function(String password) scriptFor, {
     String? password,
     void Function(String password)? onPasswordAccepted,
+    OnExecOutput? onStdout,
+    bool Function()? cancelled,
+    Future<void>? cancelSignal,
   }) async {
+    if (cancelled?.call() ?? false) throw const FileStageCancelled();
     final pwd = password ?? await ensurePassword();
+    if (cancelled?.call() ?? false) throw const FileStageCancelled();
     if (pwd == null) throw const SudoCancelled();
 
     var acceptedPassword = pwd;
-    var result = await _runStdinScript(scriptFor(pwd));
+    var result = await _runStdinScript(
+      scriptFor(pwd),
+      onStdout: onStdout,
+      cancel: cancelSignal,
+    );
+    if (cancelled?.call() ?? false) throw const FileStageCancelled();
     if (result.rejected) {
       forgetPassword?.call();
       final retryPwd = await ensurePassword(force: true);
+      if (cancelled?.call() ?? false) throw const FileStageCancelled();
       if (retryPwd == null) throw const SudoCancelled();
       acceptedPassword = retryPwd;
-      result = await _runStdinScript(scriptFor(retryPwd));
+      result = await _runStdinScript(
+        scriptFor(retryPwd),
+        onStdout: onStdout,
+        cancel: cancelSignal,
+      );
+      if (cancelled?.call() ?? false) throw const FileStageCancelled();
       if (result.rejected) {
         forgetPassword?.call();
         throw const SudoRejected();
@@ -293,8 +325,17 @@ final class SftpSudoHelper {
     return result.stdout;
   }
 
-  Future<SudoExecResult> _runStdinScript(String script) async {
-    final result = await exec.run(script, entry: 'cat | sh');
+  Future<SudoExecResult> _runStdinScript(
+    String script, {
+    OnExecOutput? onStdout,
+    Future<void>? cancel,
+  }) async {
+    final result = await exec.run(
+      script,
+      entry: 'cat | sh',
+      onStdout: onStdout,
+      cancel: cancel,
+    );
     return SudoExecResult(
       result,
       rejected: script_ffi.sudoPasswordRejected(stderr: result.stderr),
@@ -303,6 +344,78 @@ final class SftpSudoHelper {
 
   static String _buildSudoCommand(String command, String password) =>
       files.filesSudoCommand(inner: command, password: password);
+}
+
+/// Estimates cumulative decoded file bytes as framed `sudo_read_command`
+/// base64 stdout arrives (`__sb_out__<size>\n<base64>__sb_ok__`).
+final class _SudoBase64ProgressTracker {
+  _SudoBase64ProgressTracker(this._onProgress);
+
+  static const _outMark = '__sb_out__';
+  static const _okMark = '__sb_ok__';
+
+  final void Function(int bytes) _onProgress;
+  final _headerBuf = StringBuffer();
+  var _inBody = false;
+  var _done = false;
+  int? _reportedSize;
+  var _pendingTail = '';
+  var _b64DataChars = 0;
+  var _lastReported = -1;
+
+  void addChunk(String chunk) {
+    if (_done || chunk.isEmpty) return;
+    var bodyChunk = chunk;
+    if (!_inBody) {
+      _headerBuf.write(chunk);
+      final bufStr = _headerBuf.toString();
+      final outIdx = bufStr.indexOf(_outMark);
+      if (outIdx < 0) return;
+      final afterOut = outIdx + _outMark.length;
+      final nl = bufStr.indexOf('\n', afterOut);
+      if (nl < 0) return;
+      _reportedSize = int.tryParse(bufStr.substring(afterOut, nl).trim());
+      _inBody = true;
+      bodyChunk = bufStr.substring(nl + 1);
+      _headerBuf.clear();
+    }
+
+    final combined = '$_pendingTail$bodyChunk';
+    final okIdx = combined.indexOf(_okMark);
+    final String safePart;
+    if (okIdx >= 0) {
+      safePart = combined.substring(0, okIdx);
+      _pendingTail = '';
+      _done = true;
+    } else if (combined.length > _okMark.length) {
+      final split = combined.length - _okMark.length;
+      safePart = combined.substring(0, split);
+      _pendingTail = combined.substring(split);
+    } else {
+      _pendingTail = combined;
+      return;
+    }
+
+    for (var i = 0; i < safePart.length; i++) {
+      final c = safePart.codeUnitAt(i);
+      final isB64 =
+          (c >= 0x41 && c <= 0x5A) ||
+          (c >= 0x61 && c <= 0x7A) ||
+          (c >= 0x30 && c <= 0x39) ||
+          c == 0x2B ||
+          c == 0x2F;
+      if (isB64) _b64DataChars++;
+    }
+
+    var decoded = (_b64DataChars * 3) ~/ 4;
+    if (_reportedSize != null && decoded > _reportedSize!) {
+      decoded = _reportedSize!;
+    }
+    if (decoded > _lastReported) {
+      _lastReported = decoded;
+      _onProgress(decoded);
+    }
+  }
 }
 
 /// The command ran as root and failed; [output] is what it printed.

@@ -157,7 +157,7 @@ StructuredParseResult _parseJson(String text) {
 StructuredParseResult _parseJsonl(String text) {
   final budget = _NodeBudget(kStructuredMaxTreeNodes);
   final roots = <StructuredNode>[];
-  final prettyBuf = StringBuffer();
+  final writer = _BoundedWriter(kStructuredMaxPrettyChars, budget);
   var lineNo = 0;
   for (final raw in const LineSplitter().convert(text)) {
     final trimmed = raw.trim();
@@ -173,15 +173,9 @@ StructuredParseResult _parseJsonl(String text) {
         _buildDynamicNode('[$lineNo]', decoded, budget, Set<Object>.identity(), 0),
       );
     }
-    if (prettyBuf.length < kStructuredMaxPrettyChars) {
-      if (prettyBuf.isNotEmpty) prettyBuf.writeln();
-      _writeBoundedJson(
-        decoded,
-        prettyBuf,
-        budget,
-        depth: 0,
-        maxChars: kStructuredMaxPrettyChars,
-      );
+    if (!writer.isFull) {
+      if (writer.isNotEmpty) writer.writeln();
+      _writeBoundedJson(decoded, writer, budget, depth: 0);
     } else {
       budget.truncated = true;
     }
@@ -189,7 +183,7 @@ StructuredParseResult _parseJsonl(String text) {
   return StructuredParseResult(
     format: StructuredFormat.jsonl,
     roots: roots,
-    prettyText: prettyBuf.isEmpty ? null : prettyBuf.toString(),
+    prettyText: writer.isEmpty ? null : writer.toString(),
     truncated: budget.truncated,
   );
 }
@@ -222,17 +216,56 @@ StructuredParseResult _parseXml(String text) {
   );
 }
 
+final class _BoundedWriter {
+  _BoundedWriter(this.maxChars, this.budget);
+
+  final int maxChars;
+  final _NodeBudget budget;
+  final _buf = StringBuffer();
+  var _truncated = false;
+
+  bool get isFull => _truncated || _buf.length >= maxChars;
+  bool get isEmpty => _buf.isEmpty;
+  bool get isNotEmpty => _buf.isNotEmpty;
+
+  void write(String s) {
+    if (s.isEmpty) return;
+    if (isFull) {
+      budget.truncated = true;
+      return;
+    }
+    final rem = maxChars - _buf.length;
+    if (s.length <= rem) {
+      _buf.write(s);
+      return;
+    }
+    _truncated = true;
+    budget.truncated = true;
+    var cut = rem;
+    // Avoid splitting a UTF-16 surrogate pair at the truncation boundary.
+    if (cut > 0 && _isHighSurrogate(s.codeUnitAt(cut - 1))) {
+      cut--;
+    }
+    if (cut > 0) _buf.write(s.substring(0, cut));
+  }
+
+  void writeln([String s = '']) {
+    if (s.isNotEmpty) write(s);
+    write('\n');
+  }
+
+  @override
+  String toString() => _buf.toString();
+
+  static bool _isHighSurrogate(int codeUnit) =>
+      codeUnit >= 0xD800 && codeUnit <= 0xDBFF;
+}
+
 String? _formatBoundedJson(Object? value, _NodeBudget budget) {
   try {
-    final buf = StringBuffer();
-    _writeBoundedJson(
-      value,
-      buf,
-      budget,
-      depth: 0,
-      maxChars: kStructuredMaxPrettyChars,
-    );
-    return buf.toString();
+    final writer = _BoundedWriter(kStructuredMaxPrettyChars, budget);
+    _writeBoundedJson(value, writer, budget, depth: 0);
+    return writer.toString();
   } catch (_) {
     // Preserve already-built tree even if formatting fails.
     budget.truncated = true;
@@ -242,12 +275,11 @@ String? _formatBoundedJson(Object? value, _NodeBudget budget) {
 
 void _writeBoundedJson(
   Object? value,
-  StringBuffer buf,
+  _BoundedWriter out,
   _NodeBudget budget, {
   required int depth,
-  required int maxChars,
 }) {
-  if (buf.length >= maxChars) {
+  if (out.isFull) {
     budget.truncated = true;
     return;
   }
@@ -255,89 +287,78 @@ void _writeBoundedJson(
   final childIndent = '  ' * (depth + 1);
   if (value is Map) {
     if (value.isEmpty) {
-      buf.write('{}');
+      out.write('{}');
       return;
     }
     if (depth >= kStructuredMaxDepth) {
       budget.truncated = true;
-      buf.write('{...}');
+      out.write('{...}');
       return;
     }
-    buf.writeln('{');
+    out.writeln('{');
     var idx = 0;
     for (final entry in value.entries) {
-      if (buf.length >= maxChars) {
+      if (out.isFull) {
         budget.truncated = true;
         return;
       }
-      buf.write(childIndent);
-      buf.write(jsonEncode('${entry.key}'));
-      buf.write(': ');
-      _writeBoundedJson(
-        entry.value,
-        buf,
-        budget,
-        depth: depth + 1,
-        maxChars: maxChars,
-      );
+      out.write(childIndent);
+      out.write(jsonEncode('${entry.key}'));
+      out.write(': ');
+      _writeBoundedJson(entry.value, out, budget, depth: depth + 1);
       idx++;
-      if (idx < value.length) buf.write(',');
-      buf.writeln();
+      if (idx < value.length) out.write(',');
+      out.writeln();
     }
-    buf.write('$indent}');
+    out.write('$indent}');
     return;
   }
   if (value is List) {
     if (value.isEmpty) {
-      buf.write('[]');
+      out.write('[]');
       return;
     }
     if (depth >= kStructuredMaxDepth) {
       budget.truncated = true;
-      buf.write('[...]');
+      out.write('[...]');
       return;
     }
-    buf.writeln('[');
+    out.writeln('[');
     for (var i = 0; i < value.length; i++) {
-      if (buf.length >= maxChars) {
+      if (out.isFull) {
         budget.truncated = true;
         return;
       }
-      buf.write(childIndent);
-      _writeBoundedJson(
-        value[i],
-        buf,
-        budget,
-        depth: depth + 1,
-        maxChars: maxChars,
-      );
-      if (i + 1 < value.length) buf.write(',');
-      buf.writeln();
+      out.write(childIndent);
+      _writeBoundedJson(value[i], out, budget, depth: depth + 1);
+      if (i + 1 < value.length) out.write(',');
+      out.writeln();
     }
-    buf.write('$indent]');
+    out.write('$indent]');
     return;
   }
-  final encoded = jsonEncode(value);
-  if (buf.length + encoded.length > maxChars) {
-    budget.truncated = true;
-    final rem = maxChars - buf.length;
-    if (rem > 0) buf.write(encoded.substring(0, rem));
-    return;
-  }
-  buf.write(encoded);
+  out.write(jsonEncode(value));
 }
+
+String _escapeXmlText(String input) => input
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+
+String _escapeXmlAttr(String input) => input
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('\r', '&#xD;')
+    .replaceAll('\n', '&#xA;')
+    .replaceAll('\t', '&#x9;');
 
 String? _formatBoundedXml(XmlElement root, _NodeBudget budget) {
   try {
-    final buf = StringBuffer();
-    _writeBoundedXml(
-      root,
-      buf,
-      budget,
-      depth: 0,
-      maxChars: kStructuredMaxPrettyChars,
-    );
-    return buf.toString();
+    final writer = _BoundedWriter(kStructuredMaxPrettyChars, budget);
+    _writeBoundedXml(root, writer, budget, depth: 0);
+    return writer.toString();
   } catch (_) {
     budget.truncated = true;
     return null;
@@ -346,56 +367,68 @@ String? _formatBoundedXml(XmlElement root, _NodeBudget budget) {
 
 void _writeBoundedXml(
   XmlElement element,
-  StringBuffer buf,
+  _BoundedWriter out,
   _NodeBudget budget, {
   required int depth,
-  required int maxChars,
 }) {
-  if (buf.length >= maxChars) {
+  if (out.isFull) {
     budget.truncated = true;
     return;
   }
   final indent = '  ' * depth;
+  final childIndent = '  ' * (depth + 1);
   final name = element.name.qualified;
-  buf.write('$indent<$name');
+  out.write('$indent<$name');
   for (final attr in element.attributes) {
-    if (buf.length >= maxChars) {
+    if (out.isFull) {
       budget.truncated = true;
       return;
     }
-    buf.write(' ${attr.name.qualified}="${attr.value}"');
+    out.write(' ${attr.name.qualified}="${_escapeXmlAttr(attr.value)}"');
   }
-  final children = element.childElements.toList();
-  if (children.isEmpty) {
+
+  final hasChildElement = element.children.any((n) => n is XmlElement);
+  if (!hasChildElement) {
     final text = element.innerText.trim();
     if (text.isEmpty) {
-      buf.writeln('/>');
+      out.writeln('/>');
     } else {
-      buf.writeln('>$text</$name>');
+      out.write('>');
+      out.write(_escapeXmlText(text));
+      out.writeln('</$name>');
     }
     return;
   }
   if (depth >= kStructuredMaxDepth) {
     budget.truncated = true;
-    buf.writeln('>...</$name>');
+    out.writeln('>...</$name>');
     return;
   }
-  buf.writeln('>');
-  for (final child in children) {
-    if (buf.length >= maxChars) {
+  out.writeln('>');
+  for (final node in element.children) {
+    if (out.isFull) {
       budget.truncated = true;
       return;
     }
-    _writeBoundedXml(
-      child,
-      buf,
-      budget,
-      depth: depth + 1,
-      maxChars: maxChars,
-    );
+    if (node is XmlElement) {
+      _writeBoundedXml(node, out, budget, depth: depth + 1);
+    } else if (node is XmlCDATA) {
+      if (node.value.isNotEmpty) {
+        out.write(childIndent);
+        out.write('<![CDATA[');
+        out.write(node.value.replaceAll(']]>', ']]]]><![CDATA[>'));
+        out.writeln(']]>');
+      }
+    } else if (node is XmlText) {
+      final trimmed = node.value.trim();
+      if (trimmed.isNotEmpty) {
+        out.write(childIndent);
+        out.writeln(_escapeXmlText(trimmed));
+      }
+    }
   }
-  if (buf.length < maxChars) {
-    buf.writeln('$indent</$name>');
+  if (!out.isFull) {
+    out.writeln('$indent</$name>');
   }
 }
 
@@ -447,12 +480,31 @@ StructuredParseResult _parseHtml(String text) {
   );
 }
 
+/// Finds the first unquoted `>` closing an HTML tag starting at [lt] in O(N),
+/// ignoring `>` characters inside single- or double-quoted attribute values.
+int _findHtmlTagEnd(String html, int lt) {
+  var quote = 0;
+  for (var j = lt + 1; j < html.length; j++) {
+    final c = html.codeUnitAt(j);
+    if (quote != 0) {
+      if (c == quote) quote = 0;
+      continue;
+    }
+    if (c == 0x22 /* " */ || c == 0x27 /* ' */) {
+      quote = c;
+    } else if (c == 0x3E /* > */) {
+      return j;
+    }
+  }
+  return -1;
+}
+
 /// Linear-time O(N) `<title>...</title>` extractor without backtracking regexes.
 String? _extractHtmlTitleLinear(String html) {
   final lower = html.toLowerCase();
   final open = lower.indexOf('<title');
   if (open < 0) return null;
-  final openEnd = lower.indexOf('>', open + 6);
+  final openEnd = _findHtmlTagEnd(html, open);
   if (openEnd < 0) return null;
   final close = lower.indexOf('</title>', openEnd + 1);
   if (close < 0) return null;
@@ -496,7 +548,34 @@ String _stripHtmlLinear(String html) {
     if (lt > i) {
       out.write(html.substring(i, lt));
     }
-    final gt = html.indexOf('>', lt + 1);
+    // Skip HTML comments directly so apostrophes inside comments (e.g.
+    // `<!-- Don't edit -->`) never enter quoted-attribute mode.
+    if (lt + 3 < len &&
+        html.codeUnitAt(lt + 1) == 0x21 /* ! */ &&
+        html.codeUnitAt(lt + 2) == 0x2D /* - */ &&
+        html.codeUnitAt(lt + 3) == 0x2D /* - */) {
+      final commentEnd = html.indexOf('-->', lt + 4);
+      if (commentEnd < 0) break;
+      i = commentEnd + 3;
+      continue;
+    }
+    // Treat bare `<` in body text (not followed by ASCII letter, `/`, `!`, `?`)
+    // as literal text rather than opening a tag.
+    if (lt + 1 < len) {
+      final next = html.codeUnitAt(lt + 1);
+      final isTagStart =
+          (next >= 0x41 && next <= 0x5A) ||
+          (next >= 0x61 && next <= 0x7A) ||
+          next == 0x2F /* / */ ||
+          next == 0x21 /* ! */ ||
+          next == 0x3F /* ? */;
+      if (!isTagStart) {
+        out.write('<');
+        i = lt + 1;
+        continue;
+      }
+    }
+    final gt = _findHtmlTagEnd(html, lt);
     if (gt < 0) {
       // Unclosed trailing `<`; stop cleanly in O(1).
       break;
@@ -574,6 +653,7 @@ List<List<String>> parseCsvRows(
   var row = <String>[];
   final cell = StringBuffer();
   var inQuotes = false;
+  var rowStarted = false;
   var colTruncated = false;
   var i = 0;
 
@@ -590,6 +670,7 @@ List<List<String>> parseCsvRows(
     finishCell();
     rows.add(row);
     row = <String>[];
+    rowStarted = false;
   }
 
   while (i < input.length && rows.length < maxRows) {
@@ -612,10 +693,12 @@ List<List<String>> parseCsvRows(
 
     if (c == 0x22 /* " */ && cell.isEmpty) {
       inQuotes = true;
+      rowStarted = true;
       i++;
       continue;
     }
     if (c == delimCode) {
+      rowStarted = true;
       finishCell();
       i++;
       continue;
@@ -631,11 +714,12 @@ List<List<String>> parseCsvRows(
       i++;
       continue;
     }
+    rowStarted = true;
     if (row.length < maxCols) cell.writeCharCode(c);
     i++;
   }
 
-  if (rows.length < maxRows && (cell.isNotEmpty || row.isNotEmpty)) {
+  if (rows.length < maxRows && rowStarted) {
     finishRow();
   }
   return (rows: rows, colTruncated: colTruncated);
@@ -775,19 +859,51 @@ StructuredNode _buildXmlNode(
       ),
     );
   }
-  final childElements = element.childElements.toList();
-  for (final child in childElements) {
-    if (budget.exhausted) {
-      budget.truncated = true;
-      break;
+  final hasChildElement = element.children.any((n) => n is XmlElement);
+  final emitTextChildren = hasChildElement || children.isNotEmpty;
+  var contentChildrenCount = 0;
+  if (emitTextChildren) {
+    for (final node in element.children) {
+      if (node is XmlElement) {
+        if (budget.exhausted) {
+          budget.truncated = true;
+          break;
+        }
+        contentChildrenCount++;
+        children.add(_buildXmlNode(node, budget, depth + 1));
+      } else if (node is XmlCDATA) {
+        if (node.value.isNotEmpty) {
+          if (!budget.take()) break;
+          contentChildrenCount++;
+          children.add(
+            StructuredNode(
+              label: '#cdata',
+              value: node.value,
+              typeTag: 'text',
+            ),
+          );
+        }
+      } else if (node is XmlText) {
+        final trimmed = node.value.trim();
+        if (trimmed.isNotEmpty) {
+          if (!budget.take()) break;
+          contentChildrenCount++;
+          children.add(
+            StructuredNode(
+              label: '#text',
+              value: trimmed,
+              typeTag: 'text',
+            ),
+          );
+        }
+      }
     }
-    children.add(_buildXmlNode(child, budget, depth + 1));
   }
-  final text = childElements.isEmpty ? element.innerText.trim() : null;
+  final text = !emitTextChildren ? element.innerText.trim() : null;
   return StructuredNode(
     label: '<${element.name.qualified}>',
     value: text != null && text.isNotEmpty ? text : null,
-    typeTag: childElements.isNotEmpty ? '(${childElements.length})' : null,
+    typeTag: contentChildrenCount > 0 ? '($contentChildrenCount)' : null,
     children: children,
   );
 }

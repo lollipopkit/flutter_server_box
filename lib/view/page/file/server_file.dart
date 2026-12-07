@@ -22,6 +22,7 @@ import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/file/file_browser.dart';
 import 'package:server_box/view/page/file/file_edit.dart';
+import 'package:server_box/view/page/file/send_to.dart';
 import 'package:server_box/view/page/file/sftp.dart';
 import 'package:server_box/view/page/file/show_transfers.dart';
 
@@ -329,23 +330,44 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
         return;
       }
       if (!mounted) return;
+      final destPath = serverLocalPath(_spi.id, path);
+      final settled = await settleTakenNames(
+        context,
+        const LocalFileBackend(),
+        [(name: entry.name, isDir: false, path: destPath)],
+      );
+      if (settled == null || settled.go.isEmpty || !mounted) return;
       ref.read(fileTransferProvider.notifier).add(
         FileTransfer(
           from: MonitorFileRef.forServer(_spi, path),
-          to: LocalFileRef(serverLocalPath(_spi.id, path)),
-          replace: true,
+          to: LocalFileRef(destPath),
+          replace: settled.replacing.containsKey(destPath),
+          approved: settled.replacing[destPath],
         ),
       );
       Toast.show(libL10n.download);
     }
 
     if (downloadCap == null || (knownSize != null && knownSize > downloadCap)) {
+      FileEntry? fresh;
+      try {
+        fresh = await _backend.stat(path, followLinks: true);
+      } catch (e, s) {
+        Loggers.app.warning('Failed to stat $path', e, s);
+        if (mounted) Toast.error('${libL10n.fail}: ${entry.name}', body: '$e');
+        return;
+      }
+      if (!mounted) return;
+      if (fresh == null || fresh.kind != FileKind.file || fresh.size == null) {
+        Toast.error('${libL10n.fail}: ${entry.name}');
+        return;
+      }
       await openRemoteChunkedViewer(
         context,
         backend: _backend,
         remotePath: path,
         title: entry.name,
-        totalSize: knownSize ?? 0,
+        totalSize: fresh.size!,
         supportsRandomAccess: true,
         initialHex: isKnownBinaryPreviewKind(kindByName),
         onDownload: queueDownload,
@@ -358,7 +380,7 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
     final (opened, err, cancelled) = await runCancellableDownload<({String? version})?>(
       context,
       fileName: entry.name,
-      fn: (onProgress, isCancelled, cancelSignal) async {
+      fn: (onProgress, isCancelled, cancelSignal, beginCommit) async {
         // Before the bytes: a change in between then reads as a change at
         // save, never as one silently overwritten.
         final version = await _backend.versionOf(path);
@@ -371,16 +393,14 @@ class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
             onProgress: (bytes) => onProgress(bytes, knownSize),
             cancelled: isCancelled,
             cancelSignal: cancelSignal,
+            onBeforeCommit: beginCommit,
           );
         } on FileTooLargeException catch (e) {
-          var actual = e.size;
-          try {
-            final fresh = await _backend.stat(path, followLinks: true);
-            if (fresh?.size != null && fresh!.size! > actual) {
-              actual = fresh.size!;
-            }
-          } catch (_) {}
-          oversizedBytes = actual;
+          final fresh = await _backend.stat(path, followLinks: true);
+          if (fresh?.size == null || fresh!.size! < e.size) {
+            rethrow;
+          }
+          oversizedBytes = fresh.size!;
           return null;
         }
         return (version: version,);

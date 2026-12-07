@@ -15,13 +15,44 @@ class ImagePreviewView extends StatefulWidget {
   final String nativePath;
   final int fileSize;
 
+  /// Returns the [ExtendedFileImageProvider] key used by [ImagePreviewView]
+  /// so callers can evict the exact cache entry when the underlying file
+  /// changes on disk.
+  static ExtendedFileImageProvider imageProviderFor(String nativePath) =>
+      ExtendedFileImageProvider(File(nativePath));
+
+  /// Evicts the cached decoded image for [nativePath].
+  static Future<bool> evictCache(String nativePath) =>
+      imageProviderFor(nativePath).evict();
+
   @override
   State<ImagePreviewView> createState() => _ImagePreviewViewState();
 }
 
 class _ImagePreviewViewState extends State<ImagePreviewView> {
   final _gestureKey = GlobalKey<ExtendedImageGestureState>();
+  late ExtendedFileImageProvider _provider = ImagePreviewView.imageProviderFor(
+    widget.nativePath,
+  );
   (int width, int height)? _dimensions;
+
+  @override
+  void didUpdateWidget(ImagePreviewView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.nativePath != widget.nativePath) {
+      _provider.evict().ignore();
+      _provider = ImagePreviewView.imageProviderFor(widget.nativePath);
+      _dimensions = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    // Evict on close so reopening the preview after a remote download or local
+    // edit replaces the file at the same native path renders fresh bytes.
+    _provider.evict().ignore();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,8 +63,8 @@ class _ImagePreviewViewState extends State<ImagePreviewView> {
         Expanded(
           child: ColoredBox(
             color: context.isDark ? Colors.black : cs.surfaceContainerLowest,
-            child: ExtendedImage.file(
-              File(widget.nativePath),
+            child: ExtendedImage(
+              image: _provider,
               fit: BoxFit.contain,
               mode: ExtendedImageMode.gesture,
               extendedImageGestureKey: _gestureKey,

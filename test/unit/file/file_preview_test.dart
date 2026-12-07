@@ -396,16 +396,20 @@ f: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]
       await dst.writeAsString('keep');
 
       final controller = StreamController<List<int>>();
+      final firstChunkConsumed = Completer<void>();
       final cancelSignal = Completer<void>();
 
       final future = stageStreamToLocalFile(
         controller.stream,
         dst.path,
+        onProgress: (_) {
+          if (!firstChunkConsumed.isCompleted) firstChunkConsumed.complete();
+        },
         cancelSignal: cancelSignal.future,
       );
 
       controller.add(utf8.encode('first-chunk'));
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await firstChunkConsumed.future;
       cancelSignal.complete();
 
       await expectLater(
@@ -438,6 +442,184 @@ f: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]
         dir.listSync().where((e) => e.path.contains('sb-part')),
         isEmpty,
       );
+    });
+  });
+
+  group('review regression coverage', () {
+    test('BMP sniffer ignores text starting with BM while matching valid BMP headers', () {
+      expect(
+        sniffFilePreviewKind('README', Uint8List.fromList(utf8.encode('BMR report\n'))),
+        FilePreviewKind.text,
+      );
+      expect(
+        classifyFilePreviewByName('logo.bmp'),
+        FilePreviewKind.image,
+      );
+      // Valid 54-byte BMP header (14-byte file header + 40-byte BITMAPINFOHEADER)
+      final bmp = Uint8List(54);
+      bmp[0] = 0x42; // 'B'
+      bmp[1] = 0x4D; // 'M'
+      final bd = ByteData.sublistView(bmp);
+      bd.setUint32(2, 54, Endian.little);
+      bd.setUint32(10, 54, Endian.little);
+      bd.setUint32(14, 40, Endian.little);
+      expect(sniffFilePreviewKind('noext', bmp), FilePreviewKind.image);
+    });
+
+    test('archive inspector distinguishes truncated ZIP from valid empty ZIP', () {
+      final truncated = Uint8List.fromList([0x50, 0x4B, 0x03, 0x04, 0x00, 0x00]);
+      final bad = inspectArchiveBytes(truncated, name: 'broken.zip');
+      expect(bad.error, isNotNull);
+
+      // Minimal valid empty ZIP (22-byte EOCD record).
+      final emptyZip = Uint8List(22);
+      ByteData.sublistView(emptyZip).setUint32(0, 0x06054b50, Endian.little);
+      final ok = inspectArchiveBytes(emptyZip, name: 'empty.zip');
+      expect(ok.error, isNull);
+      expect(ok.entries, isEmpty);
+    });
+
+    test('chunked search enforces maxScanBytes budget, handles small slices, and supports wrapped maxMatchStart', () async {
+      final data = Uint8List.fromList(utf8.encode('0123456789__NEEDLE__end'));
+      final source = BackendChunkedFileSource(
+        backend: _FakeReadBackend(data),
+        remotePath: '/f',
+        totalSize: data.length,
+      );
+
+      // Budget of 10 must not return the match starting at byte 12 even with
+      // windowBytes: 16.
+      final first = await searchChunkedSourceBounded(
+        source,
+        'needle',
+        startOffset: 0,
+        maxScanBytes: 10,
+        windowBytes: 16,
+      );
+      expect(first.matchOffset, isNull);
+      expect(first.reachedLimit, isTrue);
+
+      // Resuming from nextOffset finds the match.
+      final resumed = await searchChunkedSourceBounded(
+        source,
+        'needle',
+        startOffset: first.nextOffset,
+        maxScanBytes: 20,
+        windowBytes: 4,
+      );
+      expect(resumed.matchOffset, 12);
+
+      // Wrapped search crossing origin (origin=15 inside NEEDLE at 12..18).
+      final wrapped = await searchChunkedSourceBounded(
+        source,
+        'needle',
+        startOffset: 0,
+        endOffset: 24,
+        maxMatchStart: 15,
+      );
+      expect(wrapped.matchOffset, 12);
+
+      // Match starting at >= maxMatchStart is excluded.
+      final excluded = await searchChunkedSourceBounded(
+        source,
+        'needle',
+        startOffset: 0,
+        endOffset: 24,
+        maxMatchStart: 12,
+      );
+      expect(excluded.matchOffset, isNull);
+      await source.close();
+
+      // Tiny scan budget smaller than carry retains candidate starts (e.g.
+      // multi-byte UTF-8 character split at byte 3 of "xxxéz").
+      final utf8Data = Uint8List.fromList(utf8.encode('xxxéz'));
+      final utf8Source = BackendChunkedFileSource(
+        backend: _FakeReadBackend(utf8Data),
+        remotePath: '/u',
+        totalSize: utf8Data.length,
+      );
+      final pass1 = await searchChunkedSourceBounded(
+        utf8Source,
+        'é',
+        startOffset: 0,
+        maxScanBytes: 4,
+      );
+      expect(pass1.matchOffset, isNull);
+      expect(pass1.reachedLimit, isTrue);
+      expect(pass1.nextOffset, 1);
+
+      final pass2 = await searchChunkedSourceBounded(
+        utf8Source,
+        'é',
+        startOffset: pass1.nextOffset,
+        maxScanBytes: 4,
+      );
+      expect(pass2.matchOffset, 3);
+      await utf8Source.close();
+    });
+
+    test('decodeUtf8SliceWithMeta reports trailingTrimmed for split multi-byte char', () {
+      // 'a' + 3-byte '€' (E2 82 AC) -> slice ends after 0xE2 (1 trailing byte)
+      final full = Uint8List.fromList([0x61, 0xE2, 0x82, 0xAC, 0x62]);
+      final meta = decodeUtf8SliceWithMeta(
+        Uint8List.sublistView(full, 0, 2),
+        offset: 0,
+        totalSize: full.length,
+      );
+      expect(meta.text, 'a');
+      expect(meta.leadingTrimmed, 0);
+      expect(meta.trailingTrimmed, 1);
+    });
+
+    test('structured formatter escapes XML, preserves mixed content, CSV empty quoted row, HTML quoted >, and 512 KiB cap', () {
+      final xmlRes = parseStructuredText(
+        '<p title="a &quot;b&quot; &lt;c&gt;">before <b>mid &amp; &lt;1&gt;</b> after</p>',
+        StructuredFormat.xml,
+      );
+      expect(xmlRes.error, isNull);
+      expect(xmlRes.prettyText, contains('title="a &quot;b&quot; &lt;c&gt;"'));
+      expect(xmlRes.prettyText, contains('before'));
+      expect(xmlRes.prettyText, contains('mid &amp; &lt;1&gt;'));
+      expect(xmlRes.prettyText, contains('after'));
+      final childLabels = xmlRes.roots.first.children.map((c) => c.label).toList();
+      expect(childLabels, containsAllInOrder(['@title', '#text', '<b>', '#text']));
+
+      // CSV EOF quoted empty record is retained while trailing newline does not add extra row.
+      expect(parseCsvRows('h\n""'), [
+        ['h'],
+        [''],
+      ]);
+      expect(parseCsvRows('h\n'), [
+        ['h'],
+      ]);
+      expect(parseCsvRows(''), isEmpty);
+
+      // HTML > inside quoted attribute, comments with apostrophes, and bare <
+      // with apostrophes do not drop subsequent text.
+      final htmlRes = parseStructuredText(
+        '<html><body><!-- Don\'t edit --><div title="x > y">visible</div>'
+        '<p>3 < 5 and it\'s ok</p><p>next</p></body></html>',
+        StructuredFormat.html,
+      );
+      expect(htmlRes.html?.readableText, contains('visible'));
+      expect(htmlRes.html?.readableText, contains("3 < 5 and it's ok"));
+      expect(htmlRes.html?.readableText, contains('next'));
+
+      // XML element with attributes and text (no child elements) keeps text in tree.
+      final attrTextXml = parseStructuredText(
+        '<item id="1">Hello</item>',
+        StructuredFormat.xml,
+      );
+      expect(
+        attrTextXml.roots.first.children.map((c) => '${c.label}:${c.value}'),
+        ['@id:1', '#text:Hello'],
+      );
+
+      // JSON formatted output stays strictly within kStructuredMaxPrettyChars.
+      final hugeKey = 'k' * (kStructuredMaxPrettyChars + 100);
+      final bigJson = parseStructuredText('{"$hugeKey":1}', StructuredFormat.json);
+      expect(bigJson.truncated, isTrue);
+      expect(bigJson.prettyText!.length, lessThanOrEqualTo(kStructuredMaxPrettyChars));
     });
   });
 }

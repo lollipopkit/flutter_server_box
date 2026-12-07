@@ -12,10 +12,12 @@ class ArchivePreviewView extends StatefulWidget {
     super.key,
     required this.nativePath,
     required this.fileName,
+    this.loader,
   });
 
   final String nativePath;
   final String fileName;
+  final Future<ArchiveInspectResult> Function(ArchiveInspectRequest)? loader;
 
   @override
   State<ArchivePreviewView> createState() => _ArchivePreviewViewState();
@@ -33,14 +35,14 @@ class _ArchivePreviewViewState extends State<ArchivePreviewView> {
   }
 
   Future<void> _load() async {
-    final res = await compute(
-      inspectArchiveFile,
-      ArchiveInspectRequest(
-        path: widget.nativePath,
-        name: widget.fileName,
-        maxInputBytes: FilePreviewLimits.archiveMaxBytes(),
-      ),
+    final req = ArchiveInspectRequest(
+      path: widget.nativePath,
+      name: widget.fileName,
+      maxInputBytes: FilePreviewLimits.archiveMaxBytes(),
     );
+    final res = widget.loader != null
+        ? await widget.loader!(req)
+        : await compute(inspectArchiveFile, req);
     if (!mounted) return;
     setState(() {
       _result = res;

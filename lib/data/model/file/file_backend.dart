@@ -139,6 +139,7 @@ Future<void> stageStreamToLocalFile(
   void Function(int bytes)? onProgress,
   bool Function()? cancelled,
   Future<void>? cancelSignal,
+  void Function()? onBeforeCommit,
 }) async {
   var signalFired = false;
   if (cancelSignal != null) {
@@ -171,8 +172,11 @@ Future<void> stageStreamToLocalFile(
     }
     // Re-check both cancellation mechanisms right before committing so a
     // cancellation arriving while `sink.close()` was pending never promotes
-    // the staged file over `localPath`.
+    // the staged file over `localPath`. Once the rename starts, notify the
+    // caller so UI cancellation waits for the commit outcome instead of
+    // reporting cancellation on a file that already landed.
     if (isCancelled()) throw const FileStageCancelled();
+    onBeforeCommit?.call();
     await staging.rename(localPath);
   } catch (_) {
     if (await staging.exists()) {
