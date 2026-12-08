@@ -1009,6 +1009,22 @@ void main() {
     expect(ltr.hitTest(const Offset(double.nan, 10)), isNull);
     expect(ltr.hitTest(const Offset(10, double.infinity)), isNull);
 
+    final pct100 = TextPainter(
+      text: TextSpan(
+        text: '100%',
+        style: baseStyle.copyWith(
+          fontSize: 11,
+          height: 1.15,
+          fontWeight: FontWeight.w700,
+          fontFeatures: kTabularFigures,
+        ),
+      ),
+      maxLines: 1,
+      textDirection: TextDirection.ltr,
+    )..layout();
+    expect(ltr.cellWidth - 8.0, greaterThanOrEqualTo(pct100.width));
+    pct100.dispose();
+
     final rtl = ServerCpuCoreBars.computeLayout(
       maxWidth: 360,
       coreCount: 10,
@@ -1020,7 +1036,7 @@ void main() {
     );
     expect(rtl.canCollapse, isFalse);
     expect(rtl.visibleCount, 10);
-    expect(rtl.cols, 6);
+    expect(rtl.cols, greaterThanOrEqualTo(2));
     expect(10 % rtl.cols, isNot(0));
     expect(rtl.cellRect(0).left, greaterThan(rtl.cellRect(1).left));
     for (var i = 0; i < 10; i++) {

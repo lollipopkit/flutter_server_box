@@ -450,8 +450,8 @@ class ServerCpuCoreBars extends StatefulWidget {
   static const _gap = 5.0;
   static const _hairlineWidth = 0.8;
 
-  static Object? _cachedHeightKey;
-  static double? _cachedCellHeight;
+  static Object? _cachedMetricsKey;
+  static ({double minWidth, double height})? _cachedCellMetrics;
 
   /// Computes grid dimensions for [maxWidth] and [coreCount].
   static CpuCoreGridLayout computeLayout({
@@ -484,16 +484,21 @@ class ServerCpuCoreBars extends StatefulWidget {
 
     final safeWidth = maxWidth.isFinite ? maxWidth : minWidth;
     final safeCount = coreCount <= 0 ? 0 : coreCount;
-    final scale = textScaler.scale(14) / 14;
     final isCrisp = style == StatusLayoutStyle.crisp;
     final gap = isCrisp ? 0.0 : _gap;
     final leftOffset = isCrisp ? _hairlineWidth : 0.0;
     final topOffset = isCrisp ? _hairlineWidth : 0.0;
     final contentWidth = math.max(0.0, safeWidth - leftOffset);
-    final cellMin = isCrisp
-        ? math.max(56.0, 56.0 * scale)
-        : math.max(minWidth, minWidth * math.min(scale, 1.35));
-    final cols = math.max(1, ((contentWidth + gap) / (cellMin + gap)).floor());
+    final metrics = _cellMetricsFor(
+      style: style,
+      textScaler: textScaler,
+      textDirection: textDirection,
+      baseTextStyle: baseTextStyle,
+    );
+    final cols = math.max(
+      1,
+      ((contentWidth + gap) / (metrics.minWidth + gap)).floor(),
+    );
     final totalRows = safeCount == 0 ? 0 : (safeCount + cols - 1) ~/ cols;
     final collapsed = !expanded && totalRows > defaultVisibleRows;
     final rows = collapsed ? defaultVisibleRows : totalRows;
@@ -501,12 +506,7 @@ class ServerCpuCoreBars extends StatefulWidget {
         ? math.min(safeCount, cols * defaultVisibleRows)
         : safeCount;
     final cellWidth = math.max(0.0, (contentWidth - gap * (cols - 1)) / cols);
-    final cellHeight = _cellHeightFor(
-      style: style,
-      textScaler: textScaler,
-      textDirection: textDirection,
-      baseTextStyle: baseTextStyle,
-    );
+    final cellHeight = metrics.height;
     final totalHeight = rows == 0
         ? 0.0
         : topOffset + rows * cellHeight + math.max(0, rows - 1) * gap;
@@ -529,70 +529,109 @@ class ServerCpuCoreBars extends StatefulWidget {
     );
   }
 
-  static double _cellHeightFor({
+  static ({double minWidth, double height}) _cellMetricsFor({
     required StatusLayoutStyle style,
     required TextScaler textScaler,
     required TextDirection textDirection,
     required TextStyle baseTextStyle,
   }) {
     final key = (style, textScaler, textDirection, baseTextStyle);
-    if (_cachedHeightKey == key && _cachedCellHeight != null) {
-      return _cachedCellHeight!;
+    if (_cachedMetricsKey == key && _cachedCellMetrics != null) {
+      return _cachedCellMetrics!;
     }
-    final double height;
+    final scale = textScaler.scale(14) / 14;
+    final ({double minWidth, double height}) metrics;
     if (style == StatusLayoutStyle.crisp) {
-      final idH = _measureLineHeight(
-        baseTextStyle.copyWith(fontSize: 9, height: 1.1),
+      final idSize = _measureText(
+        'C99',
+        baseTextStyle.copyWith(
+          fontSize: 9,
+          height: 1.1,
+          fontFeatures: kTabularFigures,
+        ),
         textScaler,
         textDirection,
       );
-      final valH = _measureLineHeight(
+      final valSize = _measureText(
+        '100%',
         baseTextStyle.copyWith(
           fontSize: 10,
           height: 1.1,
           fontWeight: FontWeight.w600,
+          fontFeatures: kTabularFigures,
         ),
         textScaler,
         textDirection,
       );
-      height = (5.0 + math.max(idH, valH) + 4.0 + 2.0 + 5.0 + _hairlineWidth)
-          .ceilToDouble();
+      final height =
+          (5.0 +
+                  math.max(idSize.height, valSize.height) +
+                  4.0 +
+                  2.0 +
+                  5.0 +
+                  _hairlineWidth)
+              .ceilToDouble();
+      final fittedMinW =
+          (idSize.width + 2.0 + valSize.width + 10.0 + _hairlineWidth)
+              .ceilToDouble();
+      metrics = (
+        minWidth: math.max(math.max(56.0, 56.0 * scale), fittedMinW),
+        height: height,
+      );
     } else {
-      final idH = _measureLineHeight(
-        baseTextStyle.copyWith(fontSize: 9.5, height: 1.15),
+      final idSize = _measureText(
+        'C999',
+        baseTextStyle.copyWith(
+          fontSize: 9.5,
+          height: 1.15,
+          fontFeatures: kTabularFigures,
+        ),
         textScaler,
         textDirection,
       );
-      final valH = _measureLineHeight(
+      final valSize = _measureText(
+        '100%',
         baseTextStyle.copyWith(
           fontSize: 11,
           height: 1.15,
           fontWeight: FontWeight.w700,
+          fontFeatures: kTabularFigures,
         ),
         textScaler,
         textDirection,
       );
-      height = (6.0 + idH + 2.0 + valH + 6.0).ceilToDouble();
+      final height = (6.0 + idSize.height + 2.0 + valSize.height + 6.0)
+          .ceilToDouble();
+      final fittedMinW = (math.max(idSize.width, valSize.width) + 8.0)
+          .ceilToDouble();
+      metrics = (
+        minWidth: math.max(
+          math.max(minWidth, minWidth * math.min(scale, 1.35)),
+          fittedMinW,
+        ),
+        height: height,
+      );
     }
-    _cachedHeightKey = key;
-    _cachedCellHeight = height;
-    return height;
+    _cachedMetricsKey = key;
+    _cachedCellMetrics = metrics;
+    return metrics;
   }
 
-  static double _measureLineHeight(
+  static Size _measureText(
+    String sample,
     TextStyle style,
     TextScaler textScaler,
     TextDirection textDirection,
   ) {
     final tp = TextPainter(
-      text: TextSpan(text: '88%', style: style),
+      text: TextSpan(text: sample, style: style),
       maxLines: 1,
       textDirection: textDirection,
       textScaler: textScaler,
     )..layout();
-    final h = tp.height;
+    final size = tp.size;
     tp.dispose();
-    return h;
+    return size;
   }
 
   static String _shortCoreId(String id) {
