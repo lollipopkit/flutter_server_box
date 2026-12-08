@@ -19,6 +19,7 @@ import 'package:server_box/view/page/setting/seq/known_hosts.dart';
 import 'package:server_box/view/page/setting/seq/srv_orders.dart';
 import 'package:server_box/view/page/setting/seq/virtual_key.dart';
 import 'package:server_box/view/page/ssh/proxy/list.dart';
+import 'package:server_box/view/page/tailscale/list.dart';
 
 /// The menu, built here because every title comes from the l10n of the
 /// moment. A group with settings of its own carries them in a leaf under
@@ -212,7 +213,7 @@ List<SettingsNode> buildSettingsNodes() {
       id: 'credentials',
       title: l10n.settingsCredentials,
       icon: Icons.key_outlined,
-      groupTitle: l10n.security,
+      groupTitle: l10n.settingsGroupConnections,
       children: [
         SettingsNode.leaf(
           id: 'credentials.privateKey',
@@ -220,13 +221,6 @@ List<SettingsNode> buildSettingsNodes() {
           icon: Icons.key_outlined,
           keywords: 'ssh key ed25519 rsa pem passphrase',
           page: () => const PrivateKeysListPage(),
-        ),
-        SettingsNode.leaf(
-          id: 'credentials.sshProxy',
-          title: l10n.sshProxies,
-          icon: Icons.alt_route,
-          keywords: 'socks5 http connect proxy jump',
-          page: () => const SshProxiesListPage(),
         ),
         SettingsNode.leaf(
           id: 'credentials.bmcCredential',
@@ -241,6 +235,27 @@ List<SettingsNode> buildSettingsNodes() {
           icon: Icons.verified_user_outlined,
           keywords: 'known_hosts fingerprint host key trust',
           page: () => const KnownHostsPage(embedded: true),
+        ),
+      ],
+    ),
+    SettingsNode.branch(
+      id: 'network',
+      title: l10n.settingsNetwork,
+      icon: Icons.lan_outlined,
+      children: [
+        SettingsNode.leaf(
+          id: 'network.sshProxy',
+          title: l10n.sshProxies,
+          icon: Icons.alt_route,
+          keywords: 'socks5 http connect proxy jump',
+          page: () => const SshProxiesListPage(),
+        ),
+        SettingsNode.leaf(
+          id: 'network.tailscale',
+          title: l10n.tailscaleAccounts,
+          icon: Icons.hub_outlined,
+          keywords: 'tailscale headscale tsnet vpn tailnet mesh',
+          page: () => const TailscaleAccountsListPage(),
         ),
       ],
     ),

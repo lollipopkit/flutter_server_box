@@ -106,6 +106,31 @@ void main() {
       expect(share.bmc?.addr, 'https://bmc.local');
     });
 
+    test('tailscale account bindings are stripped and reported as omitted', () {
+      const withTailscale = Spi(
+        id: 'srv-ts',
+        name: 'ts-host',
+        ssh: SshCredential(
+          ip: '100.64.0.10',
+          port: 22,
+          user: 'root',
+          tailscaleAccountId: 'ts-acc-1',
+        ),
+        monitorHttp: MonitorHttpCredential(
+          addr: 'https://100.64.0.10:3770',
+          tailscaleAccountId: 'ts-acc-1',
+        ),
+      );
+
+      expect(
+        ServerShare.omissionsOf(withTailscale),
+        contains(ServerShareOmission.tailscale),
+      );
+      final share = ServerShare.of(withTailscale);
+      expect(share.spi.ssh?.tailscaleAccountId, isNull);
+      expect(share.spi.monitorHttp?.tailscaleAccountId, isNull);
+    });
+
     test('a key id nothing can resolve is dropped, not handed over', () {
       // The sender's store has no `k-gone`. Keeping the id would hand over a
       // server that looks like it uses key auth and cannot authenticate.

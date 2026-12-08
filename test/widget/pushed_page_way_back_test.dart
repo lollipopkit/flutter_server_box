@@ -82,6 +82,7 @@ import 'package:server_box/view/page/ssh/proxy/edit.dart';
 import 'package:server_box/view/page/ssh/snippet_run.dart';
 import 'package:server_box/view/page/ssh/text_view.dart';
 import 'package:server_box/view/page/storage/page.dart';
+import 'package:server_box/view/page/tailscale/edit.dart';
 import 'package:server_box/view/page/uptimer/common.dart';
 import 'package:server_box/view/page/uptimer/detail.dart';
 import 'package:server_box/view/page/uptimer/edit.dart';
@@ -409,6 +410,7 @@ void main() {
       ),
     ),
     'SshProxyEditPage': (c) => SshProxyEditPage.route.go(c),
+    'TailscaleAccountEditPage': (c) => TailscaleAccountEditPage.route.go(c),
     'WebAppPage': (c) {
       stored();
       WebAppPage.route.go(

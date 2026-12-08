@@ -7527,7 +7527,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get shareOmittedMissingProxy => 'SSH プロキシ。この端末のプロキシ一覧に保存されていないためです。';
 
   @override
-  String get settingsCredentials => '認証情報とネットワーク';
+  String get shareOmittedTailscale => 'Tailscale ネットワーク紐付け。';
+
+  @override
+  String get settingsCredentials => '認証情報';
 
   @override
   String get tray => 'トレイ';
@@ -7682,6 +7685,103 @@ class AppLocalizationsJa extends AppLocalizations {
   String get tagAllHidden => 'すべてのタグが非表示です';
 
   @override
+  String get tailscaleAccount => 'Tailscale アカウント';
+
+  @override
+  String get tailscaleAccounts => 'Tailscale';
+
+  @override
+  String get tailscaleAuthMode => '認証方式';
+
+  @override
+  String get tailscaleAuthInteractive => '対話型サインイン';
+
+  @override
+  String get tailscaleAuthKey => 'Auth キー';
+
+  @override
+  String get tailscaleControlUrl => 'コントロールサーバー URL';
+
+  @override
+  String get tailscaleHostname => 'ノードホスト名';
+
+  @override
+  String get tailscaleEphemeral => '一時ノード';
+
+  @override
+  String get tailscaleSession => 'セッション';
+
+  @override
+  String get tailscaleSignIn => 'サインイン';
+
+  @override
+  String get tailscaleConnect => '接続';
+
+  @override
+  String get tailscaleDisconnect => '切断';
+
+  @override
+  String get tailscaleLogout => 'ログアウト';
+
+  @override
+  String get tailscaleLogoutConfirm =>
+      'このデバイスを tailnet からログアウトし、ローカルの Tailscale ノード状態を削除しますか？';
+
+  @override
+  String get tailscaleStateConnected => '接続済み';
+
+  @override
+  String get tailscaleStateConnecting => '接続中';
+
+  @override
+  String get tailscaleStateNeedsLogin => 'サインインが必要';
+
+  @override
+  String get tailscaleStateNeedsApproval => '承認が必要';
+
+  @override
+  String get tailscaleStateDisconnected => '未接続';
+
+  @override
+  String get tailscaleUnavailable => 'このビルドではユーザー空間 Tailscale を利用できません。';
+
+  @override
+  String tailscaleAccountInUse(int count) {
+    return '$count 台のサーバーがこのアカウントを使用しています。削除すると Tailscale 紐付けが解除されます。';
+  }
+
+  @override
+  String get tailscalePeers => 'ピア';
+
+  @override
+  String get tailscalePickPeer => 'ピアを選択';
+
+  @override
+  String get tailscaleNoPeers => 'この tailnet にピアはありません。';
+
+  @override
+  String tailscalePeersOnline(int online, int total) {
+    return '$online/$total オンライン';
+  }
+
+  @override
+  String tailscaleViewAllPeers(int count) {
+    return 'すべて表示 ($count)';
+  }
+
+  @override
+  String tailscaleShowMobileDevices(int count) {
+    return 'モバイルを表示 ($count)';
+  }
+
+  @override
+  String get tailscaleBatchImport => '一括インポート';
+
+  @override
+  String get sshTailscaleConflict =>
+      'Tailscale は踏み台サーバー、プロキシ、ProxyCommand と併用できません。';
+
+  @override
   String termLiveSessions(int count) {
     return '$count 件稼働中';
   }
@@ -7752,4 +7852,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get remoteDesktopHideKeyboard => 'キーボードを隠す';
+
+  @override
+  String get settingsNetwork => 'ネットワーク';
+
+  @override
+  String get settingsGroupConnections => '接続';
 }

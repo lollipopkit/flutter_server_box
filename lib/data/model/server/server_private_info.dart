@@ -18,9 +18,13 @@ part 'server_private_info.g.dart';
 enum SpiValidationError {
   jumpServerAndProxyCommandConflict,
 
-  /// [SshCredential.proxyId] cannot be combined with jump servers or
-  /// [SshCredential.proxyCommand].
+  /// [SshCredential.proxyId] cannot be combined with jump servers,
+  /// [SshCredential.tailscaleAccountId], or [SshCredential.proxyCommand].
   sshProxyConflict,
+
+  /// [SshCredential.tailscaleAccountId] cannot be combined with jump servers,
+  /// [SshCredential.proxyId], or [SshCredential.proxyCommand].
+  sshTailscaleConflict,
 
   /// Neither [Spi.ssh] nor [Spi.monitorHttp] is configured, and the server
   /// is not [Spi.local].
@@ -222,6 +226,14 @@ extension Spix on Spi {
   MonitorHttpCredential? get monitorOn =>
       monitorEnabled && !local ? monitor : null;
 
+  /// [monitorOn] when a process other than this app (a home-screen widget, a
+  /// paired watch) can reach it: an agent behind the app's userspace tailnet
+  /// answers only here.
+  MonitorHttpCredential? get monitorDirect => switch (monitorOn) {
+    final m? when m.tailscaleAccountId == null => m,
+    _ => null,
+  };
+
   SpiValidationError? validate() {
     // Nothing is dialled, so nothing about the parked configuration can be in
     // conflict.
@@ -243,11 +255,16 @@ extension Spix on Spi {
     final proxy = s.proxyCommand;
     final hasProxyCommand = proxy != null && proxy.trim().isNotEmpty;
     final hasProxy = s.proxyId != null && s.proxyId!.trim().isNotEmpty;
+    final hasTailscale =
+        s.tailscaleAccountId != null && s.tailscaleAccountId!.trim().isNotEmpty;
     if (hasJumpServer && hasProxyCommand) {
       return SpiValidationError.jumpServerAndProxyCommandConflict;
     }
-    if (hasProxy && (hasJumpServer || hasProxyCommand)) {
+    if (hasProxy && (hasJumpServer || hasProxyCommand || hasTailscale)) {
       return SpiValidationError.sshProxyConflict;
+    }
+    if (hasTailscale && (hasJumpServer || hasProxyCommand)) {
+      return SpiValidationError.sshTailscaleConflict;
     }
     return null;
   }

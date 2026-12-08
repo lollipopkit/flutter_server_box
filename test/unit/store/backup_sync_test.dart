@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
@@ -12,12 +13,15 @@ import 'package:server_box/core/sync/failure.dart';
 import 'package:server_box/core/sync/sync.dart';
 import 'package:server_box/data/model/app/bak/backup.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/res/misc.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/sync_records.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -221,11 +225,24 @@ void main() {
         pwd: 'proxy-secret',
       ),
     );
+    Stores.tailscaleAccount.put(
+      const TailscaleAccount(
+        id: 'ts-bak-auth',
+        name: 'corp-tailnet',
+        controlUrl: 'https://headscale.example.com',
+        authMode: TailscaleAuthMode.authKey,
+        authKey: 'tskey-auth-secret-123',
+      ),
+    );
     Stores.server.put(
       const Spi(
         id: 's-bak-proxy',
         name: 'bak-proxy-srv',
         ssh: SshCredential(ip: '10.0.0.2', proxyId: 'p-bak-auth'),
+        monitorHttp: MonitorHttpCredential(
+          addr: 'https://100.64.0.9:3770',
+          tailscaleAccountId: 'ts-bak-auth',
+        ),
       ),
     );
     final plain = await BackupArchive.backup('plain.json', null);
@@ -237,9 +254,44 @@ void main() {
     expect(plainProxy['port'], 1080);
     expect(plainProxy['user'], isNull);
     expect(plainProxy['pwd'], isNull);
+    final plainTs =
+        unencrypted.tailscaleAccounts['ts-bak-auth'] as Map<String, dynamic>;
+    expect(plainTs['name'], 'corp-tailnet');
+    expect(plainTs['controlUrl'], 'https://headscale.example.com');
+    expect(plainTs['authKey'], isNull);
+
+    // Also verify `withoutSecrets()` strips `authKey` when `tailscaleAccounts`
+    // holds typed `TailscaleAccount` instances rather than decoded JSON maps.
+    final typedStripped = BackupV2(
+      version: BackupV2.formatVer,
+      date: 1,
+      spis: const {},
+      snippets: const {},
+      keys: const {},
+      container: const {},
+      history: const {},
+      settings: const {},
+      tailscaleAccounts: {
+        'ts-obj': const TailscaleAccount(
+          id: 'ts-obj',
+          name: 'typed-net',
+          authMode: TailscaleAuthMode.authKey,
+          authKey: 'tskey-auth-typed-secret',
+        ),
+      },
+    ).withoutSecrets();
+    expect(
+      (typedStripped.tailscaleAccounts['ts-obj'] as TailscaleAccount).authKey,
+      isNull,
+    );
     expect(
       ((unencrypted.spis['s-bak-proxy'] as Map)['ssh'] as Map)['proxyId'],
       'p-bak-auth',
+    );
+    expect(
+      ((unencrypted.spis['s-bak-proxy'] as Map)['monitorHttp']
+          as Map)['tailscaleAccountId'],
+      'ts-bak-auth',
     );
 
     final sealed = await BackupArchive.backup('sealed.age', 'remote-password');
@@ -252,9 +304,15 @@ void main() {
     final sealedProxy = opened.sshProxies['p-bak-auth'] as Map<String, dynamic>;
     expect(sealedProxy['user'], 'alice');
     expect(sealedProxy['pwd'], 'proxy-secret');
+    final sealedTs =
+        opened.tailscaleAccounts['ts-bak-auth'] as Map<String, dynamic>;
+    expect(sealedTs['authKey'], 'tskey-auth-secret-123');
     final syncedProxy = fromSync.sshProxies['p-bak-auth'] as Map<String, dynamic>;
     expect(syncedProxy['user'], 'alice');
     expect(syncedProxy['pwd'], 'proxy-secret');
+    final syncedTs =
+        fromSync.tailscaleAccounts['ts-bak-auth'] as Map<String, dynamic>;
+    expect(syncedTs['authKey'], 'tskey-auth-secret-123');
 
     // Nor carried into one from another device's.
     final carried = await BackupArchive.backup('carried.json', null, only: {SyncCategory.ai}, carry: opened);
@@ -264,6 +322,223 @@ void main() {
     expect(carriedProxy['host'], 'proxy.example.com');
     expect(carriedProxy['user'], isNull);
     expect(carriedProxy['pwd'], isNull);
+    final carriedTs =
+        clear.tailscaleAccounts['ts-bak-auth'] as Map<String, dynamic>;
+    expect(carriedTs['name'], 'corp-tailnet');
+    expect(carriedTs['authKey'], isNull);
+
+    // Restoring a plain backup (`withoutSecrets()`) over an existing local
+    // account must preserve the saved local authKey for the same control server
+    // even when `force: true` or the backup has a newer timestamp.
+    await unencrypted.merge(force: true);
+    final afterForcedPlain = Stores.tailscaleAccount.fetchOne('ts-bak-auth')!;
+    expect(afterForcedPlain.authKey, 'tskey-auth-secret-123');
+
+    // A non-forced newer plain backup also preserves the saved local authKey.
+    final newerPlain = unencrypted.copyWith(
+      tailscaleAccounts: {
+        ...unencrypted.tailscaleAccounts,
+        StoreDefaults.defaultLastUpdateTsKey: {
+          'ts-bak-auth': DateTime.now().millisecondsSinceEpoch + 60000,
+        },
+      },
+    );
+    await newerPlain.merge(force: false);
+    expect(
+      Stores.tailscaleAccount.fetchOne('ts-bak-auth')!.authKey,
+      'tskey-auth-secret-123',
+    );
+
+    // Switching to a different control server in a plain backup does NOT carry
+    // over the old control server's authKey.
+    final switchedControl = unencrypted.copyWith(
+      tailscaleAccounts: {
+        ...unencrypted.tailscaleAccounts,
+        'ts-bak-auth': {
+          ...plainTs,
+          'controlUrl': 'https://other.headscale.example',
+        },
+      },
+    );
+    await switchedControl.merge(force: true);
+    expect(Stores.tailscaleAccount.fetchOne('ts-bak-auth')!.authKey, isNull);
+  });
+
+  test('Tailscale accounts and linked server routes sync across devices', () async {
+    Stores.tailscaleAccount.put(
+      const TailscaleAccount(
+        id: 'ts-sync-1',
+        name: 'work-tailnet',
+        controlUrl: 'https://hs.work.example',
+        hostname: 'serverbox-work',
+        authMode: TailscaleAuthMode.authKey,
+        authKey: 'tskey-auth-work',
+        ephemeral: true,
+      ),
+    );
+    Stores.server.put(
+      const Spi(
+        id: 'srv-ts-1',
+        name: 'work-box',
+        ssh: SshCredential(
+          ip: '100.64.0.10',
+          pwd: 'pw',
+          tailscaleAccountId: 'ts-sync-1',
+        ),
+        monitorHttp: MonitorHttpCredential(
+          addr: 'https://100.64.0.10:3770',
+          tailscaleAccountId: 'ts-sync-1',
+        ),
+      ),
+    );
+    await write('remote.json');
+    await becomeAnotherDevice();
+
+    await bakSync.sync(throttleMilli: 0, rs: _FileRemote(remote));
+
+    final restoredAccount = Stores.tailscaleAccount.fetchOne('ts-sync-1');
+    expect(restoredAccount, isNotNull);
+    expect(restoredAccount!.name, 'work-tailnet');
+    expect(restoredAccount.controlUrl, 'https://hs.work.example');
+    expect(restoredAccount.hostname, 'serverbox-work');
+    expect(restoredAccount.authKey, 'tskey-auth-work');
+    expect(restoredAccount.ephemeral, isTrue);
+
+    final restoredServer = Stores.server.fetchOneRaw('srv-ts-1');
+    expect(restoredServer, isNotNull);
+    expect(restoredServer!.ssh!.tailscaleAccountId, 'ts-sync-1');
+    expect(restoredServer.monitorHttp!.tailscaleAccountId, 'ts-sync-1');
+  });
+
+  test('BackupV2 restore resolves Tailscale name collisions and unencrypted stripped authKeys', () async {
+    Stores.tailscaleAccount.put(
+      const TailscaleAccount(id: 'ts-local-1', name: 'shared-net'),
+    );
+    final futureTs = DateTime.now().millisecondsSinceEpoch + 10000;
+    const collidingAuthKeyWithoutSecret = TailscaleAccount(
+      id: 'ts-bak-new',
+      name: 'shared-net',
+      authMode: TailscaleAuthMode.authKey,
+    );
+    const linkedSrv = Spi(
+      id: 'srv-bak-ts',
+      name: 'bak-ts-box',
+      ssh: SshCredential(ip: '100.64.0.20', tailscaleAccountId: 'ts-bak-new'),
+      monitorHttp: MonitorHttpCredential(
+        addr: 'https://100.64.0.20:3770',
+        tailscaleAccountId: 'ts-bak-new',
+      ),
+    );
+
+    await BackupV2(
+      version: BackupV2.formatVer,
+      date: futureTs,
+      spis: {
+        'srv-bak-ts': jsonDecode(jsonEncode(linkedSrv.toJson())),
+        StoreDefaults.defaultLastUpdateTsKey: {'srv-bak-ts': futureTs},
+      },
+      snippets: const {},
+      keys: const {},
+      container: const {},
+      history: const {},
+      settings: const {},
+      tailscaleAccounts: {
+        'ts-bak-new': jsonDecode(jsonEncode(collidingAuthKeyWithoutSecret.toJson())),
+        StoreDefaults.defaultLastUpdateTsKey: {'ts-bak-new': futureTs},
+      },
+    ).merge(force: false);
+
+    final local = Stores.tailscaleAccount.fetchOne('ts-local-1');
+    final restored = Stores.tailscaleAccount.fetchOne('ts-bak-new');
+    expect(local?.name, 'shared-net');
+    expect(restored, isNotNull);
+    expect(restored!.name, isNot(equals('shared-net')));
+    expect(restored.authMode, TailscaleAuthMode.authKey);
+    expect(restored.authKey, isNull);
+
+    final server = Stores.server.fetchOneRaw('srv-bak-ts');
+    expect(server, isNotNull);
+    expect(server?.ssh?.tailscaleAccountId, 'ts-bak-new');
+    expect(server?.monitorHttp?.tailscaleAccountId, 'ts-bak-new');
+  });
+
+  test('EntityRecords retains Tailscale links across alias delete and resolves pending/aliased ops', () {
+    SqliteDb.instance.execute('PRAGMA foreign_keys = ON;');
+    Map<String, Object?> serverDoc(Spi spi) => {
+      'spi': jsonDecode(jsonEncode(spi.toJson())),
+      'container': const <String, Object?>{},
+      'pve': null,
+    };
+
+    const canon = TailscaleAccount(
+      id: 'ts-canon-keep',
+      name: 'canon-ts',
+      hostname: 'phone-a',
+    );
+    Stores.tailscaleAccount.put(canon);
+    SqliteDb.instance.execute(
+      'INSERT INTO sync_state (k, v) VALUES (?, ?);',
+      ['alias:tailscale_account:ts-alias-del', 'ts-canon-keep'],
+    );
+    const sKeep = Spi(
+      id: 's-ts-keep',
+      name: 'ts-keep',
+      ssh: SshCredential(ip: '100.64.0.11', tailscaleAccountId: 'ts-canon-keep'),
+      monitorHttp: MonitorHttpCredential(
+        addr: 'https://100.64.0.11:3770',
+        tailscaleAccountId: 'ts-canon-keep',
+      ),
+    );
+    Stores.server.put(sKeep);
+
+    final opBaseMs = SyncClock.now() + 10000;
+    String opH(int offset) =>
+        syncStampOf(ms: BigInt.from(opBaseMs + offset), device: BigInt.one);
+
+    const sAliasedRef = Spi(
+      id: 's-ts-aliased',
+      name: 'ts-aliased',
+      ssh: SshCredential(ip: '100.64.0.12', tailscaleAccountId: 'ts-alias-del'),
+      monitorHttp: MonitorHttpCredential(
+        addr: 'https://100.64.0.12:3770',
+        tailscaleAccountId: 'ts-pending-future',
+      ),
+    );
+    final updatedCanon = canon.copyWith(hostname: () => 'phone-b');
+    final touched = EntityRecords.instance.write([
+      (c: 'tailscale_account', id: 'ts-alias-del', h: opH(1), d: null),
+      (c: 'tailscale_account', id: updatedCanon.id, h: opH(2), d: updatedCanon.toJson()),
+      (c: 'server', id: sAliasedRef.id, h: opH(3), d: serverDoc(sAliasedRef)),
+    ]);
+
+    expect(touched, contains('server'));
+    expect(Stores.server.fetchOneRaw('s-ts-keep')!.ssh!.tailscaleAccountId, 'ts-canon-keep');
+    expect(Stores.server.fetchOneRaw('s-ts-keep')!.monitorHttp!.tailscaleAccountId, 'ts-canon-keep');
+    expect(Stores.server.fetchOneRaw('s-ts-aliased')!.ssh!.tailscaleAccountId, 'ts-canon-keep');
+    expect(
+      Stores.server.fetchOneRaw('s-ts-aliased')!.monitorHttp!.tailscaleAccountId,
+      'ts-pending-future',
+    );
+    expect(
+      Stores.server.pendingMonitorTailscaleIdOf('s-ts-aliased'),
+      'ts-pending-future',
+    );
+
+    const futureAcc = TailscaleAccount(id: 'ts-pending-future', name: 'later-ts');
+    EntityRecords.instance.write([
+      (c: 'tailscale_account', id: futureAcc.id, h: opH(4), d: futureAcc.toJson()),
+    ]);
+    expect(
+      Stores.server.fetchOneRaw('s-ts-aliased')!.monitorHttp!.tailscaleAccountId,
+      'ts-pending-future',
+    );
+    expect(Stores.server.pendingMonitorTailscaleIdOf('s-ts-aliased'), isNull);
+
+    EntityRecords.instance.write([
+      (c: 'tailscale_account', id: 'ts-canon-keep', h: opH(5), d: null),
+    ]);
+    expect(Stores.server.fetchOneRaw('s-ts-keep')!.ssh!.tailscaleAccountId, isNull);
+    expect(Stores.server.fetchOneRaw('s-ts-keep')!.monitorHttp!.tailscaleAccountId, isNull);
   });
 
   test('a sync nobody waits for handles its own network failure', () async {

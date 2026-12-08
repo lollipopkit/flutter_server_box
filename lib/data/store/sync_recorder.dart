@@ -35,6 +35,7 @@ abstract final class SyncedStores {
     'server',
     'private_key',
     'ssh_proxy',
+    'tailscale_account',
     'bmc_credential',
     'bmc_target',
     'snippet',

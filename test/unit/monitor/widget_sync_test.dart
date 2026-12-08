@@ -15,6 +15,7 @@ import 'package:server_box/core/service/watch_sync.dart';
 import 'package:server_box/core/service/widget_sync.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/spi_fixture.dart';
@@ -401,6 +402,47 @@ void main() {
     );
 
     expect(entries(result).single['id'], 'a');
+  });
+
+  test('a monitor behind the app\'s own tailnet is not published', () async {
+    // The widget and the watch dial the address themselves, outside the
+    // process that runs the userspace tailnet.
+    final direct = monitorSpi(id: 's1', name: 'S');
+    final tailnet = direct.copyWith(
+      monitorHttp: direct.monitorHttp!.withTailscaleAccountId('acc'),
+    );
+    expect(
+      entries(payload(servers: [tailnet], tokens: {'s1': tok('t')})),
+      isEmpty,
+    );
+    expect(
+      reusableScopedTokens(
+        serverIds: const ['s1'],
+        lookup: (_) => tailnet,
+        existing: {'s1': tok('live-token')},
+        now: DateTime.utc(2026, 1, 1),
+      ),
+      isEmpty,
+    );
+
+    final queued = <String>[];
+    revokeScopedTokensLeftBehind(
+      direct,
+      tailnet,
+      queueWatchRevoke: (spi) => queued.add('watch ${spi.monitorHttp?.tailscaleAccountId}'),
+      queueWidgetRevoke: (spi) => queued.add('widget ${spi.monitorHttp?.tailscaleAccountId}'),
+    );
+    expect(queued, ['watch null', 'widget null']);
+
+    await openTestDb();
+    addTearDown(() async {
+      await getIt.reset();
+      await closeTestDb();
+    });
+    Stores.tailscaleAccount.put(const TailscaleAccount(id: 'acc', name: 'Tailnet'));
+    Stores.server.put(tailnet);
+    expect(WidgetSync.monitorServers(), isEmpty);
+    expect(WatchSync.syncedServerIds(), isEmpty);
   });
 
   group('the client id a widget token is scoped to', () {

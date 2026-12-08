@@ -148,8 +148,10 @@ final class PveSectionState {
       ssh?.alterUrl?.trim(),
       ssh?.resolvedJumpIds.join(','),
       ssh?.proxyId?.trim(),
+      ssh?.tailscaleAccountId?.trim(),
       ssh?.proxyCommand?.trim(),
       s.monitorOn?.addr.trim(),
+      s.monitorOn?.tailscaleAccountId?.trim(),
     ].join('\u0000');
   }
 
@@ -221,8 +223,12 @@ final class MonitorSectionState {
   final fallbackCtrl = TextEditingController();
   final pwdCtrl = TextEditingController();
   final cert = ValueNotifier<String?>(null);
+  final _certRouteNotifier = ValueNotifier<int>(0);
   String? _certAddr;
+  String? _certTailscaleAccountId;
   final allowInsecure = ValueNotifier(false);
+
+  Listenable get certListenable => _certRouteNotifier;
 
   Iterable<TextEditingController> get secretControllers => [pwdCtrl];
 
@@ -232,8 +238,13 @@ final class MonitorSectionState {
     fallbackAddr: fallbackCtrl.text,
   ).tlsAddr?.trim();
 
-  String? get pinnedCertForCurrentAddr =>
-      _certAddr?.trim() == tlsAddr ? cert.value : null;
+  String? get pinnedCertForCurrentAddr => pinnedCertFor();
+
+  String? pinnedCertFor({String? tailscaleAccountId}) =>
+      _certAddr?.trim() == tlsAddr &&
+          _certTailscaleAccountId == tailscaleAccountId?.selfNotEmptyOrNull
+      ? cert.value
+      : null;
 
   void init(MonitorHttpCredential? monitorHttp) {
     if (monitorHttp == null) return;
@@ -242,21 +253,33 @@ final class MonitorSectionState {
     pwdCtrl.text = monitorHttp.pwd ?? '';
     cert.value = monitorHttp.certSha256;
     _certAddr = monitorHttp.tlsAddr;
+    _certTailscaleAccountId = monitorHttp.tailscaleAccountId?.selfNotEmptyOrNull;
+    _certRouteNotifier.value++;
     allowInsecure.value = monitorHttp.allowInsecure;
   }
 
-  void setPinnedCert({required String addr, required String pin}) {
+  void setPinnedCert({
+    required String addr,
+    required String pin,
+    String? tailscaleAccountId,
+  }) {
     _certAddr = addr;
+    _certTailscaleAccountId = tailscaleAccountId?.selfNotEmptyOrNull;
     cert.value = pin;
+    _certRouteNotifier.value++;
   }
 
   void clearCert() {
     cert.value = null;
+    _certAddr = null;
+    _certTailscaleAccountId = null;
+    _certRouteNotifier.value++;
   }
 
   SectionResult<MonitorHttpCredential?, MonitorValidationError> validate({
     required bool enabled,
     required MonitorHttpCredential? previous,
+    String? tailscaleAccountId,
   }) {
     final addr = addrCtrl.text.selfNotEmptyOrNull;
     if (enabled && addr == null) {
@@ -271,8 +294,9 @@ final class MonitorSectionState {
         // Not edited here: kept for the same agent only.
         // TODO: remove with `MonitorHttpCredential.legacyUser`.
         legacyUser: previous?.addr == addr ? previous?.legacyUser : null,
-        certSha256: pinnedCertForCurrentAddr,
+        certSha256: pinnedCertFor(tailscaleAccountId: tailscaleAccountId),
         allowInsecure: allowInsecure.value,
+        tailscaleAccountId: tailscaleAccountId,
       ),
     );
   }
@@ -282,6 +306,7 @@ final class MonitorSectionState {
     fallbackCtrl.dispose();
     pwdCtrl.dispose();
     cert.dispose();
+    _certRouteNotifier.dispose();
     allowInsecure.dispose();
   }
 }

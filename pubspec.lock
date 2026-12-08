@@ -250,7 +250,7 @@ packages:
     source: hosted
     version: "0.6.3"
   code_assets:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: code_assets
       sha256: "1ef22a0be3af9370bd9481ac76db114db92bfe75d5ca2b2d7bc911764478a4d9"
@@ -433,7 +433,7 @@ packages:
     source: hosted
     version: "1.3.3"
   ffi:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: ffi
       sha256: "6d7fd89431262d8f3125e81b50d3847a091d846eafcd4fdb88dd06f36d705a45"
@@ -832,8 +832,8 @@ packages:
     dependency: "direct dev"
     description:
       path: "packages/freezed"
-      ref: "0133556f71242fb57602d7a0e5e877e26b7a9d97"
-      resolved-ref: "0133556f71242fb57602d7a0e5e877e26b7a9d97"
+      ref: "5966201b3a41c1bbdab4b6efd87de3417adb2103"
+      resolved-ref: "5966201b3a41c1bbdab4b6efd87de3417adb2103"
       url: "https://github.com/uveshm003/freezed"
     source: git
     version: "4.0.3"
@@ -907,7 +907,7 @@ packages:
     source: hosted
     version: "2.6.0"
   hooks:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: hooks
       sha256: eaac480a35ec0814146c2c48d96aaa829e0e44a7662c88ae84c9edf4bc35651f
@@ -1983,7 +1983,7 @@ packages:
     source: hosted
     version: "1.1.0"
   url_launcher:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: url_launcher
       sha256: e8cc955c97e06df9879140a1fe301f3d493f01b7c62dec7f46834be31d7e9fda

@@ -6,6 +6,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/service/in_flight_work.dart';
+import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/file/backend/monitor.dart';
@@ -17,6 +18,9 @@ import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 
 /// One transfer, and everything a list has to say about it.
 class FileTransferStatus {
@@ -117,6 +121,37 @@ class FileTransferStatus {
 
   /// From queued to [dispose], which every way a transfer ends goes through.
   final _releaseInFlight = InFlightWork.hold();
+  final _settled = Completer<void>();
+  final _committingRouteRef = TailscaleScopedRouteRef();
+
+  /// Completes once this transfer has ended (finished, failed, or cancelled)
+  /// and released its resources.
+  Future<void> get settled => _settled.future;
+
+  /// Grants this committing transfer a scoped route for [account] so new
+  /// connections during tree commit or rollback still resolve [account] after
+  /// it is deleted from storage, until [dispose] releases all tokens.
+  void retainTailscaleRoute(TailscaleAccount account) {
+    if (_disposed) return;
+    final key = account.id.trim();
+    if (key.isEmpty) return;
+    final prev = _committingRouteRef.tokens[key];
+    if (prev != null) {
+      TailscaleManager.shared.releaseScopedRoute(prev);
+    }
+    _committingRouteRef.tokens[key] = TailscaleManager.shared.grantScopedRoute(
+      account,
+    );
+  }
+
+  void _releaseTailscaleRoute() {
+    if (_committingRouteRef.tokens.isEmpty) return;
+    final tokens = _committingRouteRef.tokens.values.toList();
+    _committingRouteRef.tokens.clear();
+    for (final token in tokens) {
+      TailscaleManager.shared.releaseScopedRoute(token);
+    }
+  }
 
   @override
   bool operator ==(Object other) =>
@@ -149,7 +184,9 @@ class FileTransferStatus {
       return;
     }
     _disposed = true;
+    _releaseTailscaleRoute();
     _releaseInFlight();
+    if (!_settled.isCompleted) _settled.complete();
     // Read before the worker is killed: a transfer that finished has already
     // renamed its staged copy into place and has nothing to clean up.
     final unfinished = status != FileTransferStage.finished;
@@ -262,6 +299,7 @@ class FileTransferStatus {
       // or it fails over there with nothing to say why.
       for (final ref in [_activeJob.from, _activeJob.to]) {
         if (ref is SshFileRef) await ref.creds.unlockKeys();
+        if (ref is MonitorFileRef) await ref.tailscale?.prepare();
       }
       // Unlocking asks for a passphrase, so this await lasts as long as
       // somebody takes to answer it — plenty of time to cancel. `dispose` has
@@ -280,7 +318,12 @@ class FileTransferStatus {
   ///
   /// The same events an isolate would send, so nothing downstream can tell the
   /// difference — including the list, which shows one row either way.
-  Future<void> _runHere() async {
+  Future<void> _runHere() => runZoned(
+    _runHereBody,
+    zoneValues: {tailscaleScopedRouteZoneKey: _committingRouteRef},
+  );
+
+  Future<void> _runHereBody() async {
     final active = _activeJob;
     final source = _backendFor(active.from);
     // One session where both ends are the same place: copying within one
@@ -389,7 +432,17 @@ class FileTransferStatus {
     if (backendFactory case final factory?) return factory(ref);
     return switch (ref) {
       LocalFileRef() => const LocalFileBackend(),
-      MonitorFileRef(:final monitor) => MonitorFileBackend(monitor),
+      // On the main isolate, omit explicit Tailscale overrides when the store
+      // is registered so this backend shares the server's `MonitorClientLease`
+      // with status polling and the Monitor tab.
+      MonitorFileRef(:final monitor, :final tailscale) =>
+        getIt.isRegistered<TailscaleAccountStore>()
+            ? MonitorFileBackend(monitor)
+            : MonitorFileBackend(
+                monitor,
+                tailscaleAccount: tailscale?.account,
+                tailscaleStateRoot: tailscale?.stateRoot,
+              ),
       SshFileRef() => throw StateError('SFTP transfers run in an isolate'),
     };
   }

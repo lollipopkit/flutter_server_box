@@ -1,5 +1,7 @@
+import 'package:server_box/core/tailscale/engine.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 
 /// Every string this install knows to be the user's, and what replaces it.
 ///
@@ -17,10 +19,13 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 /// Numbered rather than hashed. A reader following one server through a log
 /// needs to see the same token twice; they do not need it to mean anything.
 abstract final class KnownIdentifiers {
-  /// The identifiers of [servers] and [bmcTargets], in the order they are stored.
+  /// The identifiers of [servers], [bmcTargets], and [tailscaleAccounts], in
+  /// the order they are stored.
   static Map<String, String> of(
     List<Spi> servers, {
     List<BmcTarget> bmcTargets = const [],
+    List<TailscaleAccount> tailscaleAccounts = const [],
+    Map<String, TailscaleNodeState> tailscaleStates = const {},
   }) {
     final out = <String, String>{};
     final serverNumbers = <String, int>{};
@@ -46,7 +51,41 @@ abstract final class KnownIdentifiers {
       _add(out, bmc.addr, '<bmc-$n>');
       _add(out, _hostOf(bmc.addr), '<bmc-$n>');
     }
+    final seenStateIds = <String>{};
+    for (var i = 0; i < tailscaleAccounts.length; i++) {
+      final account = tailscaleAccounts[i];
+      final n = i + 1;
+      _add(out, account.name, '<tailscale-$n>');
+      _add(out, account.hostname, '<tailscale-host-$n>');
+      _add(out, account.controlUrl, '<tailscale-ctrl-$n>');
+      _add(out, _hostOf(account.controlUrl), '<tailscale-ctrl-$n>');
+      _add(out, account.authKey, '<tailscale-key-$n>');
+      if (tailscaleStates[account.id] case final state?) {
+        seenStateIds.add(account.id);
+        _addTailscaleState(out, state, n);
+      }
+    }
+    var nextTsState = tailscaleAccounts.length + 1;
+    for (final entry in tailscaleStates.entries) {
+      if (seenStateIds.contains(entry.key)) continue;
+      _addTailscaleState(out, entry.value, nextTsState++);
+    }
     return out;
+  }
+
+  static void _addTailscaleState(
+    Map<String, String> out,
+    TailscaleNodeState state,
+    int n,
+  ) {
+    _add(out, state.tailnet, '<tailscale-tailnet-$n>');
+    _add(out, state.selfName, '<tailscale-self-$n>');
+    _add(out, state.selfDnsName, '<tailscale-dns-$n>');
+    _add(out, state.authUrl, '<tailscale-auth-$n>');
+    _add(out, _hostOf(state.authUrl), '<tailscale-auth-host-$n>');
+    for (var j = 0; j < state.ips.length; j++) {
+      _add(out, state.ips[j], '<tailscale-ip-$n-${j + 1}>');
+    }
   }
 
   /// Applies [identifiers] to [text] in a single pass, longest match first.

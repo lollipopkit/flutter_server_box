@@ -7,8 +7,13 @@ import 'package:fl_tty/fl_tty.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
+import 'package:server_box/core/tailscale/errors.dart';
+import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:server_box/src/rust/api/tailscale.dart' as ts_ffi;
 
 /// The peers of the tailnet this device is on, read from the local
@@ -91,7 +96,7 @@ final class TailscaleDiscovery implements SshDiscovery {
   /// The peers of a `tailscale status --json`, by MagicDNS name when the
   /// tailnet has it.
   @visibleForTesting
-  SshDiscoveryRun parse(String json) {
+  SshDiscoveryRun parse(String json, {String? tailscaleAccountId}) {
     final ts_ffi.TailscaleStatusItem status;
     try {
       status = ts_ffi.tailscaleParseStatus(raw: json);
@@ -117,7 +122,10 @@ final class TailscaleDiscovery implements SshDiscovery {
           server: Spi(
             name: name.isEmpty ? address : name,
             id: ShortId.generate(),
-            ssh: SshCredential(ip: address),
+            ssh: SshCredential(
+              ip: address,
+              tailscaleAccountId: tailscaleAccountId,
+            ),
           ),
           detail: [?ip, if (os.isNotEmpty) os].join(' · '),
           online: p.online,
@@ -134,5 +142,55 @@ final class TailscaleDiscovery implements SshDiscovery {
       hosts: hosts,
       scope: status.magicDnsSuffix ?? status.tailnet,
     );
+  }
+}
+
+/// Peers of a configured userspace [TailscaleAccount], read from its in-process
+/// `tsnet` LocalAPI so discovery works on mobile and desktop without the system
+/// Tailscale VPN app.
+final class UserspaceTailscaleDiscovery implements SshDiscovery {
+  const UserspaceTailscaleDiscovery(this.account);
+
+  final TailscaleAccount account;
+
+  @override
+  String get id => 'tailscale:${account.id}';
+
+  @override
+  String get label => 'Tailscale · ${account.name}';
+
+  @override
+  IconData get icon => Icons.hub_outlined;
+
+  @override
+  bool get auto => TailscaleManager.shared.stateOf(account.id).isRunning;
+
+  @override
+  SshDiscoveryCredential? get credential => null;
+
+  TailscaleAccount? _resolveCurrentAccount() {
+    if (!getIt.isRegistered<TailscaleAccountStore>()) return account;
+    return getIt<TailscaleAccountStore>().fetchOne(account.id);
+  }
+
+  @override
+  Future<String?> scope() async =>
+      (_resolveCurrentAccount() ?? account).controlHostLabel;
+
+  @override
+  Future<SshDiscoveryRun> discover({String? input}) async {
+    final current = _resolveCurrentAccount();
+    if (current == null) {
+      throw const SshDiscoveryException('Tailscale account no longer exists.');
+    }
+    try {
+      final raw = await TailscaleManager.shared.statusJson(current);
+      return const TailscaleDiscovery('').parse(
+        raw,
+        tailscaleAccountId: current.id,
+      );
+    } on TailscaleErr catch (e) {
+      throw SshDiscoveryException(e.message);
+    }
   }
 }

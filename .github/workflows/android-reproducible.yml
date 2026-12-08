@@ -73,6 +73,11 @@ jobs:
 
       - uses: ./.github/actions/setup-flutter
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
+
       - name: Create a path-independent source tree
         shell: bash
         run: |
@@ -126,14 +131,20 @@ jobs:
               exit 1
             }
 
-          # Every library a build hook compiles from Rust (and the C its
+          go_mod_cache="$(go env GOMODCACHE)"
+          go_root="$(go env GOROOT)"
+          # Every library a build hook compiles from Rust or Go (and the C its
           # crates bring along).
-          for name in libsbm_ffi libfl_pi_llm; do
+          for name in libsbm_ffi libfl_pi_llm libserverbox_tsnet; do
             library="$RUNNER_TEMP/$name-${{ matrix.instance }}-${{ matrix.abi }}.so"
             unzip -p "$apk" "lib/${{ matrix.jni_abi }}/$name.so" > "$library"
             for forbidden in \
               "$RUNNER_TEMP/${{ matrix.source_directory }}" \
-              "$HOME/.cargo"; do
+              "$HOME/.cargo" \
+              "$HOME/go" \
+              "$go_mod_cache" \
+              "$go_root"; do
+              [ -n "$forbidden" ] || continue
               if grep -aFq -- "$forbidden" "$library"; then
                 echo "::error::$name.so contains host path: $forbidden"
                 exit 1

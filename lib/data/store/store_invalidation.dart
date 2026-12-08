@@ -1,6 +1,7 @@
 import 'package:server_box/core/ssh/identities.dart';
 import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/core/ssh/key_unlock.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/store_reload.dart';
 import 'package:server_box/data/store/stores.dart';
 
@@ -11,6 +12,7 @@ abstract final class StoreInvalidation {
     bool servers = false,
     bool keys = false,
     bool proxies = false,
+    bool tailscale = false,
     bool creds = false,
     bool bmcTargets = false,
     bool snippets = false,
@@ -18,6 +20,7 @@ abstract final class StoreInvalidation {
     bool remoteDesktops = false,
     bool containers = false,
     Iterable<String>? keysBefore,
+    List<TailscaleAccount>? tailscaleAccountsBefore,
     bool fromSync = false,
   }) {
     if (keys) {
@@ -32,6 +35,7 @@ abstract final class StoreInvalidation {
       }
     }
     if (proxies) Stores.sshProxy.invalidate(fromSync: fromSync);
+    if (tailscale) Stores.tailscaleAccount.invalidate(fromSync: fromSync);
     if (creds) Stores.bmcCredential.invalidate(fromSync: fromSync);
     if (servers) {
       Stores.server.invalidate(fromSync: fromSync);
@@ -42,9 +46,10 @@ abstract final class StoreInvalidation {
       Stores.snippet.invalidate(fromSync: fromSync);
       Stores.pve.invalidate();
       Stores.bmcTarget.invalidate(fromSync: fromSync);
-    } else if (keys || proxies) {
-      // A deleted private key or proxy cascades/unlinks `server_key`,
-      // `server.ssh_key_id`, or `server.ssh_proxy_id`.
+    } else if (keys || proxies || tailscale) {
+      // A deleted private key, proxy, or Tailscale account cascades/unlinks
+      // `server_key`, `server.ssh_key_id`, `server.ssh_proxy_id`, or
+      // `server.*_tailscale_account_id`.
       Stores.server.invalidate(fromSync: fromSync);
     }
     if ((bmcTargets || creds) && !servers) {
@@ -56,13 +61,17 @@ abstract final class StoreInvalidation {
       Stores.remoteDesktop.invalidate(fromSync: fromSync);
     }
 
-    StoreReload.after({
-      if (servers || keys || proxies) ReloadedStore.servers,
-      if (keys) ReloadedStore.keys,
-      if (proxies) ReloadedStore.sshProxies,
-      if (creds) ReloadedStore.bmcCredentials,
-      if (bmcTargets || servers || creds) ReloadedStore.bmcTargets,
-      if (containers) ReloadedStore.containers,
-    });
+    StoreReload.after(
+      {
+        if (servers || keys || proxies || tailscale) ReloadedStore.servers,
+        if (keys) ReloadedStore.keys,
+        if (proxies) ReloadedStore.sshProxies,
+        if (tailscale) ReloadedStore.tailscaleAccounts,
+        if (creds) ReloadedStore.bmcCredentials,
+        if (bmcTargets || servers || creds) ReloadedStore.bmcTargets,
+        if (containers) ReloadedStore.containers,
+      },
+      tailscaleAccountsBefore: tailscaleAccountsBefore,
+    );
   }
 }
