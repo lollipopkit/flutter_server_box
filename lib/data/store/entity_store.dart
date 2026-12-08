@@ -460,12 +460,16 @@ abstract class EntityStore<T extends Object> {
           }
           db.execute('DELETE FROM $table WHERE $idColumn = ?;', [id]);
           if (table == 'server') {
-            try {
-              db.execute('DELETE FROM sync_state WHERE k = ?;', [
-                'pending_link:server_proxy:$id',
-              ]);
-            } on SqliteException {
-              // Older migration fixtures may not have `sync_state` yet.
+            for (final key in [
+              'pending_link:server_proxy:$id',
+              'pending_link:server_ssh_tailscale:$id',
+              'pending_link:server_monitor_tailscale:$id',
+            ]) {
+              try {
+                db.execute('DELETE FROM sync_state WHERE k = ?;', [key]);
+              } on SqliteException {
+                // Older migration fixtures may not have `sync_state` yet.
+              }
             }
           }
           if (table == 'private_key') {
@@ -589,6 +593,10 @@ abstract class EntityStore<T extends Object> {
       return null;
     }
   }
+
+  /// The currently cached items, or `null` if the store has not been fetched
+  /// since the last invalidation/drop.
+  List<T>? get cached => _cache;
 
   /// Drops the cache without announcing anything.
   ///

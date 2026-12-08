@@ -833,7 +833,7 @@ void main() {
     await tester.tap(menuRow(libL10n.file));
     await settle(tester, 20);
 
-    // Two tabs is a shorter bar than four.
+    // Two tabs is a shorter bar than three.
     expect(tester.getSize(find.byKey(settingsTabsKey)).width, lessThan(four));
   });
 
@@ -1103,21 +1103,28 @@ void main() {
     expect(NavTargetScope.maybeOf(list), isNull);
   });
 
-  testWidgets('credentials branch holds private keys, proxies, BMC and known hosts', (
+  testWidgets('credentials and network branches split keys/BMC/known hosts from proxies/Tailscale', (
     tester,
   ) async {
     await pump(tester, width: 1400);
     expect(menuRow(l10n.settingsCredentials), findsOneWidget);
+    expect(menuRow(l10n.settingsNetwork), findsOneWidget);
     expect(menuRow(l10n.privateKey), findsNothing);
     expect(menuRow(l10n.sshProxies), findsNothing);
+    expect(menuRow(l10n.tailscaleAccounts), findsNothing);
     expect(menuRow(l10n.bmcAccounts), findsNothing);
 
     await tester.tap(menuRow(l10n.settingsCredentials));
     await settle(tester, 20);
     expect(headerTab(l10n.privateKey), findsOneWidget);
-    expect(headerTab(l10n.sshProxies), findsOneWidget);
     expect(headerTab(l10n.bmcAccounts), findsOneWidget);
     expect(headerTab(l10n.sshKnownHostKeys), findsOneWidget);
+    expect(headerTab(l10n.sshProxies), findsNothing);
+
+    await tester.tap(menuRow(l10n.settingsNetwork));
+    await settle(tester, 20);
+    expect(headerTab(l10n.sshProxies), findsOneWidget);
+    expect(headerTab(l10n.tailscaleAccounts), findsOneWidget);
   });
 
   testWidgets('full screen is folded into Appearance instead of its own tab', (
@@ -1329,7 +1336,18 @@ void main() {
       Navigator.of(tester.element(find.text(l10n.sshKeyGenerate).last)).pop();
       await settle(tester, 20);
 
-      for (final tab in [l10n.sshProxies, l10n.bmcAccounts]) {
+      await tester.ensureVisible(tabRow(l10n.bmcAccounts));
+      await settle(tester, 10);
+      await tester.tap(tabRow(l10n.bmcAccounts));
+      await settle(tester, 20);
+      expect(find.byType(FloatingActionButton), findsNothing);
+      expect(find.byTooltip(libL10n.add), findsOneWidget);
+
+      await tester.tap(backBtn);
+      await settle(tester, 20);
+      await tester.tap(menuRow(l10n.settingsNetwork));
+      await settle(tester, 20);
+      for (final tab in [l10n.sshProxies, l10n.tailscaleAccounts]) {
         await tester.ensureVisible(tabRow(tab));
         await settle(tester, 10);
         await tester.tap(tabRow(tab));
@@ -1380,10 +1398,10 @@ void main() {
         );
       }
 
-      // Switch to SSH proxies and verify top-bar `+` opens the editor cleanly.
-      await tester.ensureVisible(tabRow(l10n.sshProxies));
+      // Switch to BMC accounts under Credentials and verify top-bar `+` opens cleanly.
+      await tester.ensureVisible(tabRow(l10n.bmcAccounts));
       await settle(tester, 10);
-      await tester.tap(tabRow(l10n.sshProxies));
+      await tester.tap(tabRow(l10n.bmcAccounts));
       await settle(tester, 20);
 
       expect(find.byType(FloatingActionButton), findsNothing);

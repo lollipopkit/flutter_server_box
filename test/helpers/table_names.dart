@@ -36,6 +36,7 @@ abstract final class Tables {
   static const syncRoots = [
     'private_key',
     'ssh_proxy',
+    'tailscale_account',
     'bmc_credential',
     'bmc_target',
     'server',
@@ -51,6 +52,7 @@ abstract final class Tables {
   static const names = [
     'private_key',
     'ssh_proxy',
+    'tailscale_account',
     'bmc_credential',
     'server',
     'bmc_target',

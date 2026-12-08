@@ -1,6 +1,6 @@
 version: 2
 
-# One group per language, not per directory: `rust`, `flutter`, `web`. What a
+# One group per language, not per directory: `rust`, `flutter`, `web`, `go`. What a
 # review of a dependency bump needs is everything that moves together, and for
 # this repository that boundary is the toolchain — four npm directories are one
 # JavaScript upgrade, three of them linked to each other by `file:`.
@@ -51,6 +51,20 @@ updates:
       default-days: 7
     groups:
       flutter:
+        patterns:
+          - "*"
+
+  # Userspace Tailscale bridge (`native/tailscale`). Dependabot updates go.mod
+  # and go.sum together; regenerate `native/tailscale/build_tags.txt` via
+  # `tailscale.com/cmd/featuretags` when a `tailscale.com` bump adds omit tags.
+  - package-ecosystem: gomod
+    directory: "/native/tailscale"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      go:
         patterns:
           - "*"
 

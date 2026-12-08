@@ -53,7 +53,7 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .dart_tool/hooks_runner
-        key: hooks-${{ runner.os }}-${{ runner.arch }}${{ inputs.key-suffix }}-${{ steps.packages.outputs.tree }}-${{ hashFiles('pubspec.lock', 'Cargo.lock', 'crates/**', 'hook/**') }}
+        key: hooks-${{ runner.os }}-${{ runner.arch }}${{ inputs.key-suffix }}-${{ steps.packages.outputs.tree }}-${{ hashFiles('pubspec.lock', 'Cargo.lock', 'crates/**', 'hook/**', 'native/tailscale/**') }}
         restore-keys: hooks-${{ runner.os }}-${{ runner.arch }}${{ inputs.key-suffix }}-
 
     # What the build reads after this point is what it used; see the prune
@@ -110,4 +110,4 @@ runs:
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .dart_tool/hooks_runner
-        key: hooks-${{ runner.os }}-${{ runner.arch }}${{ inputs.key-suffix }}-${{ steps.packages.outputs.tree }}-${{ hashFiles('pubspec.lock', 'Cargo.lock', 'crates/**', 'hook/**') }}
+        key: hooks-${{ runner.os }}-${{ runner.arch }}${{ inputs.key-suffix }}-${{ steps.packages.outputs.tree }}-${{ hashFiles('pubspec.lock', 'Cargo.lock', 'crates/**', 'hook/**', 'native/tailscale/**') }}

@@ -15,6 +15,7 @@ MonitorHttpCredential _$MonitorHttpCredentialFromJson(
   legacyUser: json['user'] as String?,
   certSha256: json['certSha256'] as String?,
   allowInsecure: json['allowInsecure'] as bool? ?? false,
+  tailscaleAccountId: json['tailscaleAccountId'] as String?,
 );
 
 Map<String, dynamic> _$MonitorHttpCredentialToJson(
@@ -26,4 +27,5 @@ Map<String, dynamic> _$MonitorHttpCredentialToJson(
   'user': ?instance.legacyUser,
   'certSha256': ?instance.certSha256,
   'allowInsecure': instance.allowInsecure,
+  'tailscaleAccountId': ?instance.tailscaleAccountId,
 };

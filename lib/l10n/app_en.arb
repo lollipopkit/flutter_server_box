@@ -9808,7 +9808,8 @@
     }
   },
   "shareOmittedMissingProxy": "The SSH proxy, because it is not in this device’s proxy store.",
-  "settingsCredentials": "Credentials & Network",
+  "shareOmittedTailscale": "The Tailscale network binding.",
+  "settingsCredentials": "Credentials",
   "tray": "Tray",
   "mosh": "Mosh",
   "moshTip": "UDP terminal with local echo prediction and roaming. Requires mosh-server and direct UDP access.",
@@ -9925,6 +9926,66 @@
     }
   },
   "tagAllHidden": "All tags are hidden",
+  "tailscaleAccount": "Tailscale Account",
+  "tailscaleAccounts": "Tailscale",
+  "tailscaleAuthMode": "Authentication",
+  "tailscaleAuthInteractive": "Interactive sign-in",
+  "tailscaleAuthKey": "Auth key",
+  "tailscaleControlUrl": "Control server URL",
+  "tailscaleHostname": "Node hostname",
+  "tailscaleEphemeral": "Ephemeral node",
+  "tailscaleSession": "Session",
+  "tailscaleSignIn": "Sign in",
+  "tailscaleConnect": "Connect",
+  "tailscaleDisconnect": "Disconnect",
+  "tailscaleLogout": "Log out",
+  "tailscaleLogoutConfirm": "Log out this device from the tailnet and clear its local Tailscale node state?",
+  "tailscaleStateConnected": "Connected",
+  "tailscaleStateConnecting": "Connecting",
+  "tailscaleStateNeedsLogin": "Sign-in required",
+  "tailscaleStateNeedsApproval": "Approval required",
+  "tailscaleStateDisconnected": "Disconnected",
+  "tailscaleUnavailable": "Userspace Tailscale is not available in this build.",
+  "tailscaleAccountInUse": "{count, plural, =1{1 server uses it. Its Tailscale binding will be cleared.} other{{count} servers use it. Their Tailscale bindings will be cleared.}}",
+  "@tailscaleAccountInUse": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tailscalePeers": "Peers",
+  "tailscalePickPeer": "Pick peer",
+  "tailscaleNoPeers": "No peers in this tailnet.",
+  "tailscalePeersOnline": "{online}/{total} online",
+  "@tailscalePeersOnline": {
+    "placeholders": {
+      "online": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "tailscaleViewAllPeers": "View all ({count})",
+  "@tailscaleViewAllPeers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tailscaleShowMobileDevices": "Show mobile ({count})",
+  "@tailscaleShowMobileDevices": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tailscaleBatchImport": "Batch import",
+  "sshTailscaleConflict": "Tailscale cannot be combined with jump server, proxy, or ProxyCommand.",
   "termLiveSessions": "{count} live",
   "@termLiveSessions": {
     "description": "Compact pill showing how many terminal sessions are running on a server.",
@@ -10006,5 +10067,7 @@
   "remoteDesktopViaServer": "Via server",
   "remoteDesktopRightClick": "Right click",
   "remoteDesktopMiddleClick": "Middle click",
-  "remoteDesktopHideKeyboard": "Hide keyboard"
+  "remoteDesktopHideKeyboard": "Hide keyboard",
+  "settingsNetwork": "Network",
+  "settingsGroupConnections": "Connections"
 }

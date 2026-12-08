@@ -150,7 +150,11 @@ extension _Actions on _SshDiscoveryViewState {
     for (final MapEntry(:key, value: h) in selected.entries) {
       final ssh = h.server.ssh;
       if (h.via.isNotEmpty || ssh == null) continue;
-      if (ssh.proxyCommand != null || ssh.resolvedJumpIds.isNotEmpty) continue;
+      if (ssh.proxyCommand != null ||
+          ssh.resolvedJumpIds.isNotEmpty ||
+          ssh.tailscaleAccountId != null) {
+        continue;
+      }
       direct[key] = ssh;
     }
     final known = loadKnownHostFingerprints();
@@ -294,12 +298,25 @@ extension _Actions on _SshDiscoveryViewState {
 ) {
   final known = <String>{};
   final byMachine = <String, List<String>>{};
+  bool isDirectServer(Spi? server) {
+    final ssh = server?.ssh;
+    if (ssh == null) return false;
+    return ssh.tailscaleAccountId == null &&
+        ssh.proxyId == null &&
+        ssh.proxyCommand == null &&
+        ssh.resolvedJumpIds.isEmpty;
+  }
+
   for (final MapEntry(:key, value: (:ids, :user)) in keys.entries) {
     final matches = {
       for (final id in ids)
         ...serversWithHostKey(id, knownHosts, servers.keys.toSet()),
     };
-    if (matches.any((id) => user == null || servers[id]?.ssh?.user == user)) {
+    if (matches.any(
+      (id) =>
+          isDirectServer(servers[id]) &&
+          (user == null || servers[id]?.ssh?.user == user),
+    )) {
       known.add(key);
       continue;
     }
@@ -347,6 +364,7 @@ extension _Actions on _SshDiscoveryViewState {
       final (ip, usr, port) = ssh!.parseAlterUrl();
       return ip == other.ip &&
           port == other.port &&
+          ssh.tailscaleAccountId == other.tailscaleAccountId &&
           (!user || usr == other.user);
     } catch (_) {
       return false;

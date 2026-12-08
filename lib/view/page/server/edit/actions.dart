@@ -78,15 +78,27 @@ extension _Discovery on _ServerEditPageState {
         _routeMode.value = _SshRouteMode.command;
       }
     }
+    if (ssh.tailscaleAccountId case final tsId? when tsId.trim().isNotEmpty) {
+      _sshTailscaleAccountId.value = tsId.trim();
+      if (ssh.resolvedJumpIds.isEmpty) {
+        _jumpServers.value = const [];
+        _routeMode.value = _SshRouteMode.tailscale;
+      }
+    }
     if (ssh.controlPath case final path?) _controlPathCtrl.text = path;
     if (_nameController.text.isEmpty) _nameController.text = found.server.name;
   }
 
-  void _initWithDraft(ServerDraft draft) {
+  void _initWithDraft(ServerDraft draft, {String? tailscaleAccountId}) {
     if (draft.host case final host?) _ipController.text = host;
     if (draft.port case final port?) _portController.text = '$port';
     if (draft.user case final user?) _usernameController.text = user;
     _nameController.text = draft.name ?? draft.host ?? '';
+    final tsId = tailscaleAccountId?.trim();
+    if (tsId != null && tsId.isNotEmpty) {
+      _sshTailscaleAccountId.value = tsId;
+      _routeMode.value = _SshRouteMode.tailscale;
+    }
   }
 }
 
@@ -214,6 +226,109 @@ extension _Actions on _ServerEditPageState {
     }
   }
 
+  Future<void> _onAddTailscaleAccount() async {
+    TailscaleAccount? created;
+    await TailscaleAccountEditPage.route.go(
+      context,
+      args: TailscaleAccountEditPageArgs(onSaved: (acc) => created = acc),
+    );
+    if (!mounted) return;
+    if (created case final acc?) {
+      _sshTailscaleAccountId.value = acc.id;
+      _routeMode.value = _SshRouteMode.tailscale;
+    }
+  }
+
+  Future<void> _onEditTailscaleAccount(TailscaleAccount account) async {
+    await TailscaleAccountEditPage.route.go(
+      context,
+      args: TailscaleAccountEditPageArgs(account: account),
+    );
+    if (!mounted) return;
+    final live = ref.read(tailscaleAccountProvider).accounts;
+    if (!live.any((e) => e.id == account.id)) {
+      if (_sshTailscaleAccountId.value == account.id) {
+        _sshTailscaleAccountId.value = null;
+        if (_routeMode.value == _SshRouteMode.tailscale) {
+          _routeMode.value = _SshRouteMode.direct;
+        }
+      }
+      if (_monitorTailscaleAccountId.value == account.id) {
+        _monitorTailscaleAccountId.value = null;
+      }
+      final baseline = spi;
+      if (baseline != null &&
+          (baseline.ssh?.tailscaleAccountId == account.id ||
+              baseline.monitorHttp?.tailscaleAccountId == account.id)) {
+        final expected = baseline.copyWith(
+          ssh: baseline.ssh?.tailscaleAccountId == account.id
+              ? baseline.ssh!.copyWith(tailscaleAccountId: () => null)
+              : baseline.ssh,
+          monitorHttp: baseline.monitorHttp?.tailscaleAccountId == account.id
+              ? baseline.monitorHttp!.withTailscaleAccountId(null)
+              : baseline.monitorHttp,
+        );
+        final current = ref.read(serversProvider).servers[baseline.id];
+        if (current == expected) {
+          spi = current;
+        }
+      }
+    }
+  }
+
+  Future<void> _onTapMonitorTailscaleAccount() async {
+    final accounts = ref.read(tailscaleAccountProvider).accounts;
+    final current = _monitorTailscaleAccountId.value;
+    final picked = await context.showPickSheet<String>(
+      title: l10n.tailscaleAccount,
+      items: [...accounts.map((e) => e.id), _kNewEntity],
+      display: (id) {
+        if (id == _kNewEntity) return '+ ${libL10n.add}';
+        final acc = accounts.firstWhereOrNull((e) => e.id == id);
+        return acc == null ? id : '${acc.name} (${acc.label})';
+      },
+      multi: false,
+      initial: current == null ? null : [current],
+      clearable: true,
+    );
+    if (picked == null || !mounted) return;
+    final choice = picked.firstOrNull;
+    if (choice != _kNewEntity) {
+      _monitorTailscaleAccountId.value = choice;
+      return;
+    }
+    TailscaleAccount? created;
+    await TailscaleAccountEditPage.route.go(
+      context,
+      args: TailscaleAccountEditPageArgs(onSaved: (acc) => created = acc),
+    );
+    if (!mounted) return;
+    if (created case final acc?) {
+      _monitorTailscaleAccountId.value = acc.id;
+    }
+  }
+
+  Future<void> _onPickSshTailscalePeer(TailscaleAccount account) async {
+    final picked = await pickTailscalePeer(context, account: account);
+    if (!mounted || picked == null) return;
+    _ipController.text = picked.address;
+    if (_nameController.text.trim().isEmpty) {
+      _nameController.text = picked.peer.name;
+    }
+  }
+
+  Future<void> _onPickMonitorTailscalePeer(TailscaleAccount account) async {
+    final picked = await pickTailscalePeer(context, account: account);
+    if (!mounted || picked == null) return;
+    _monitor.addrCtrl.text = formatMonitorUrlForPeer(
+      picked.address,
+      existingUrl: _monitor.addrCtrl.text,
+    );
+    if (_nameController.text.trim().isEmpty) {
+      _nameController.text = picked.peer.name;
+    }
+  }
+
   /// Fetches the certificate the BMC presents, shows it, and pins it if the
   /// user agrees.
   Future<void> _onTapBmcCert() async {
@@ -244,13 +359,69 @@ extension _Actions on _ServerEditPageState {
       Toast.error(libL10n.fail, body: l10n.monitorHttpsRequired);
       return;
     }
+    final tsId = _monitorTailscaleAccountId.value?.selfNotEmptyOrNull;
+    bool routeChanged() =>
+        !mounted ||
+        (_monitor.tlsAddr ?? _monitor.addrCtrl.text.trim()) != addr ||
+        _monitorTailscaleAccountId.value?.selfNotEmptyOrNull != tsId;
     final pin = await _reviewCert(
       uri.host,
       uri.port,
-      pinned: _monitor.pinnedCertForCurrentAddr,
+      pinned: _monitor.pinnedCertFor(tailscaleAccountId: tsId),
+      tailscaleAccountId: tsId,
+      isStale: routeChanged,
     );
-    if (pin == null) return;
-    _monitor.setPinnedCert(addr: addr, pin: pin);
+    if (pin == null || routeChanged()) return;
+    _monitor.setPinnedCert(addr: addr, pin: pin, tailscaleAccountId: tsId);
+  }
+
+  Future<CertInfo> _fetchMonitorCertViaTailscale(
+    TailscaleAccount account,
+    String host,
+    int port,
+  ) async {
+    const timeout = Duration(seconds: 15);
+    final (:socket, :abort) = await TailscaleManager.shared
+        .connectSocketWithAbort(
+          account,
+          host,
+          port,
+          timeout: timeout,
+        );
+    var timedOut = false;
+    SecureSocket? secure;
+    try {
+      final handshake = SecureSocket.secure(
+        socket,
+        host: host,
+        onBadCertificate: (_) => true,
+      );
+      unawaited(
+        handshake.then<void>(
+          (lateSock) {
+            if (timedOut) lateSock.destroy();
+          },
+          onError: (Object _) {},
+        ),
+      );
+      secure = await handshake.timeout(
+        timeout,
+        onTimeout: () {
+          timedOut = true;
+          abort();
+          throw TimeoutException('Tailscale TLS cert fetch timed out', timeout);
+        },
+      );
+      final peerCert = secure.peerCertificate;
+      if (peerCert == null) {
+        throw const SocketException('No TLS certificate presented by peer');
+      }
+      return certInfoOf(peerCert);
+    } finally {
+      timedOut = true;
+      await secure?.close().catchError((Object _) {});
+      abort();
+    }
   }
 
   /// Reads the certificate [host]:[port] presents, shows it, and answers its
@@ -260,10 +431,37 @@ extension _Actions on _ServerEditPageState {
   /// end offers — so an impostor at that address learns no password from it.
   /// That is what makes it safe to accept any certificate for this one step,
   /// and it is the only step that does.
-  Future<String?> _reviewCert(String host, int port, {String? pinned}) async {
+  Future<String?> _reviewCert(
+    String host,
+    int port, {
+    String? pinned,
+    String? tailscaleAccountId,
+    bool Function()? isStale,
+  }) async {
     final CertInfo info;
     try {
-      info = await bmcFetchServerCert(host: host, port: port);
+      final tsId = tailscaleAccountId?.trim();
+      if (tsId != null && tsId.isNotEmpty) {
+        final tsAccount =
+            ref
+                .read(tailscaleAccountProvider)
+                .accounts
+                .firstWhereOrNull((e) => e.id == tsId) ??
+            Stores.tailscaleAccount.fetchOne(tsId);
+        if (tsAccount == null) {
+          Toast.error(
+            libL10n.fail,
+            body: TailscaleErr.defaultMessage(TailscaleErrType.accountNotFound),
+          );
+          return null;
+        }
+        info = await _fetchMonitorCertViaTailscale(tsAccount, host, port);
+      } else {
+        info = await bmcFetchServerCert(host: host, port: port);
+      }
+    } on TailscaleErr catch (e) {
+      Toast.error(libL10n.fail, body: e.message);
+      return null;
     } on BmcError catch (e) {
       Toast.error(libL10n.fail, body: e.message);
       return null;
@@ -271,6 +469,7 @@ extension _Actions on _ServerEditPageState {
       Toast.error(libL10n.fail, body: '$e');
       return null;
     }
+    if (!mounted || (isStale?.call() ?? false)) return null;
     if (!mounted) return null;
 
     final accepted = await showCertTrustSheet(
@@ -404,6 +603,8 @@ extension _Actions on _ServerEditPageState {
         return l10n.jumpServerAndProxyCommandCannotBeUsedTogether;
       case SpiValidationError.sshProxyConflict:
         return l10n.sshProxyConflict;
+      case SpiValidationError.sshTailscaleConflict:
+        return l10n.sshTailscaleConflict;
       case SpiValidationError.noConnectionMethod:
         return l10n.noConnectionMethod;
     }
@@ -493,6 +694,19 @@ extension _Actions on _ServerEditPageState {
     // The SSH form is hidden when SSH is switched off, so there is nothing
     // there to validate — and requiring it is what used to make a
     // monitor-only server invent a host and a user named `monitor`.
+    String? validatedSshTailscaleId =
+        !useSsh &&
+            _routeMode.value == _SshRouteMode.tailscale &&
+            _sshTailscaleAccountId.value != null &&
+            (ref
+                    .read(tailscaleAccountProvider)
+                    .accounts
+                    .any((e) => e.id == _sshTailscaleAccountId.value) ||
+                (spi != null &&
+                    Stores.server.pendingSshTailscaleIdOf(spi!.id) ==
+                        _sshTailscaleAccountId.value))
+        ? _sshTailscaleAccountId.value
+        : null;
     if (useSsh) {
       // Said rather than silently dropped: the chosen key was deleted from
       // another pane meanwhile, and going on would write a server with no
@@ -514,6 +728,34 @@ extension _Actions on _ServerEditPageState {
         Toast.show('${libL10n.invalid}: ${l10n.sshProxy}');
         return null;
       }
+      bool validateSelectedTailscale() {
+        final selectedTailscaleId = _routeMode.value == _SshRouteMode.tailscale
+            ? _sshTailscaleAccountId.value
+            : null;
+        if (_routeMode.value == _SshRouteMode.tailscale &&
+            selectedTailscaleId == null) {
+          Toast.show('${libL10n.empty}: ${l10n.tailscaleAccount}');
+          return false;
+        }
+        final isRetainedPendingTailscale =
+            selectedTailscaleId != null &&
+            spi != null &&
+            Stores.server.pendingSshTailscaleIdOf(spi!.id) ==
+                selectedTailscaleId;
+        if (selectedTailscaleId != null &&
+            !isRetainedPendingTailscale &&
+            !ref
+                .read(tailscaleAccountProvider)
+                .accounts
+                .any((e) => e.id == selectedTailscaleId)) {
+          Toast.show('${libL10n.invalid}: ${l10n.tailscaleAccount}');
+          return false;
+        }
+        validatedSshTailscaleId = selectedTailscaleId;
+        return true;
+      }
+
+      if (!validateSelectedTailscale()) return null;
       if (_ipController.text.isEmpty) {
         Toast.show('${libL10n.empty} ${libL10n.host}');
         return null;
@@ -546,6 +788,9 @@ extension _Actions on _ServerEditPageState {
           actions: Btnx.cancelRedOk,
         );
         if (ok != true || !mounted) return null;
+        // Re-verify the selected Tailscale account in case sync deleted it
+        // while the confirmation sheet was open.
+        if (!validateSelectedTailscale()) return null;
       }
       if (_routeMode.value == _SshRouteMode.jump &&
           _areInvalidJumpSelections(_jumpServers.value)) {
@@ -581,9 +826,27 @@ extension _Actions on _ServerEditPageState {
     };
     if (pve == null && _pve.addrCtrl.text.trim().isNotEmpty) return null;
 
+    final monitorTsId = _monitorTailscaleAccountId.value;
+    final isRetainedMonitorTs =
+        monitorTsId != null &&
+        spi != null &&
+        Stores.server.pendingMonitorTailscaleIdOf(spi!.id) == monitorTsId;
+    final hasValidMonitorTs =
+        monitorTsId != null &&
+        (isRetainedMonitorTs ||
+            ref
+                .read(tailscaleAccountProvider)
+                .accounts
+                .any((e) => e.id == monitorTsId));
+    if (useMonitorHttp && monitorTsId != null && !hasValidMonitorTs) {
+      Toast.show('${libL10n.invalid}: ${l10n.tailscaleAccount}');
+      return null;
+    }
+
     final monitorHttp = switch (_monitor.validate(
       enabled: useMonitorHttp,
       previous: spi?.monitorHttp,
+      tailscaleAccountId: hasValidMonitorTs ? monitorTsId : null,
     )) {
       SectionValid(:final value) => value,
       SectionInvalid(:final error) => () {
@@ -644,6 +907,7 @@ extension _Actions on _ServerEditPageState {
       pve: pve,
       wol: wol,
       bmc: bmc,
+      sshTailscaleAccountId: validatedSshTailscaleId,
     );
   }
 
@@ -651,6 +915,7 @@ extension _Actions on _ServerEditPageState {
     _SshRouteMode.direct => false,
     _SshRouteMode.jump => _jumpServers.value.isNotEmpty,
     _SshRouteMode.proxy => _proxyId.value != null,
+    _SshRouteMode.tailscale => _sshTailscaleAccountId.value != null,
     _SshRouteMode.command => _proxyCommandCtrl.text.trim().isNotEmpty,
   };
 
@@ -663,6 +928,7 @@ extension _Actions on _ServerEditPageState {
       :geo,
       :monitorHttp,
       :wol,
+      :sshTailscaleAccountId,
       bmc: _,
       useSsh: _,
       useMonitorHttp: _,
@@ -731,6 +997,7 @@ extension _Actions on _ServerEditPageState {
                                 _proxyId.value))
                 ? _proxyId.value
                 : null,
+            tailscaleAccountId: sshTailscaleAccountId,
             proxyCommand: _routeMode.value == _SshRouteMode.command
                 ? proxyCommandText.selfNotEmptyOrNull
                 : null,
@@ -827,6 +1094,7 @@ extension _Actions on _ServerEditPageState {
       pve: _,
       wol: _,
       bmc: _,
+      sshTailscaleAccountId: _,
     ) = form;
     String auth() {
       if (selectedKeyIds.isNotEmpty || _keyPath.value != null) return 'key';
@@ -875,6 +1143,7 @@ typedef _SaveForm = ({
   PveConfig? pve,
   WakeOnLanCfg? wol,
   BmcCfg? bmc,
+  String? sshTailscaleAccountId,
 });
 
 extension _Utils on _ServerEditPageState {
@@ -1005,11 +1274,16 @@ extension _Utils on _ServerEditPageState {
       // or confirmed proxy deletion.
       _proxyId.value =
           savedProxyId != null && savedProxyId.isNotEmpty ? savedProxyId : null;
+      final savedTsId = ssh.tailscaleAccountId?.trim();
+      _sshTailscaleAccountId.value =
+          savedTsId != null && savedTsId.isNotEmpty ? savedTsId : null;
       _proxyCommandCtrl.text = ssh.proxyCommand ?? '';
       if (_jumpServers.value.isNotEmpty) {
         _routeMode.value = _SshRouteMode.jump;
       } else if (_proxyId.value != null) {
         _routeMode.value = _SshRouteMode.proxy;
+      } else if (_sshTailscaleAccountId.value != null) {
+        _routeMode.value = _SshRouteMode.tailscale;
       } else if (_proxyCommandCtrl.text.trim().isNotEmpty) {
         _routeMode.value = _SshRouteMode.command;
       } else {
@@ -1055,6 +1329,11 @@ extension _Utils on _ServerEditPageState {
     _useMonitorHttp.value = dialled.monitorOn != null;
     _preferMonitorHttp.value = dialled.transport == ServerTransport.monitorHttp;
     _monitor.init(monitorHttp);
+    final savedMonitorTsId = monitorHttp?.tailscaleAccountId?.trim();
+    _monitorTailscaleAccountId.value =
+        savedMonitorTsId != null && savedMonitorTsId.isNotEmpty
+        ? savedMonitorTsId
+        : null;
 
     _bmc.init(ref.read(bmcTargetsProvider).forServer(spi.id));
     _wol.init(spi.wolCfg);

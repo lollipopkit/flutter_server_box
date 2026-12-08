@@ -27,6 +27,17 @@ class ServerStore extends EntityStore<Spi> {
   /// before the referenced `ssh_proxy` row (or its alias) existed locally.
   static const pendingProxySyncPrefix = 'pending_link:server_proxy:';
 
+  /// Prefix in `sync_state` for servers whose synced `ssh.tailscaleAccountId`
+  /// arrived before the referenced `tailscale_account` row existed locally.
+  static const pendingSshTailscaleSyncPrefix =
+      'pending_link:server_ssh_tailscale:';
+
+  /// Prefix in `sync_state` for servers whose synced
+  /// `monitorHttp.tailscaleAccountId` arrived before the referenced
+  /// `tailscale_account` row existed locally.
+  static const pendingMonitorTailscaleSyncPrefix =
+      'pending_link:server_monitor_tailscale:';
+
   ServerStore({
     this._portForwards,
     this._remoteDesktops,
@@ -106,6 +117,14 @@ class ServerStore extends EntityStore<Spi> {
       'value',
     );
     final pendingProxies = _pendingProxies();
+    final pendingSshTailscales = _pendingLinkMap(
+      pendingSshTailscaleSyncPrefix,
+      'accountId',
+    );
+    final pendingMonitorTailscales = _pendingLinkMap(
+      pendingMonitorTailscaleSyncPrefix,
+      'accountId',
+    );
 
     return [
       for (final row in rows)
@@ -118,6 +137,8 @@ class ServerStore extends EntityStore<Spi> {
           keyIds: keys[row['id']],
           envs: envs[row['id']],
           pendingProxyId: pendingProxies[row['id']],
+          pendingSshTailscaleId: pendingSshTailscales[row['id']],
+          pendingMonitorTailscaleId: pendingMonitorTailscales[row['id']],
         ),
     ];
   }
@@ -189,25 +210,115 @@ class ServerStore extends EntityStore<Spi> {
   }
 
   void _clearPendingProxy(String serverId) {
+    _clearPendingLink(pendingProxySyncPrefix, serverId);
+  }
+
+  void _clearAllPendingLinksForServer(String serverId) {
+    for (final prefix in const [
+      pendingProxySyncPrefix,
+      pendingSshTailscaleSyncPrefix,
+      pendingMonitorTailscaleSyncPrefix,
+    ]) {
+      _clearPendingLink(prefix, serverId);
+    }
+  }
+
+  void _clearAllPendingProxies() {
+    for (final prefix in const [
+      pendingProxySyncPrefix,
+      pendingSshTailscaleSyncPrefix,
+      pendingMonitorTailscaleSyncPrefix,
+    ]) {
+      try {
+        db.execute('DELETE FROM sync_state WHERE substr(k, 1, ?) = ?;', [
+          prefix.length,
+          prefix,
+        ]);
+      } on SqliteException {
+        // Older migration fixtures may not have `sync_state` yet.
+      }
+    }
+  }
+
+  Map<String, String> _pendingLinkMap(String prefix, String field) {
+    final ResultSet rows;
     try {
-      db.execute('DELETE FROM sync_state WHERE k = ?;', [
-        '$pendingProxySyncPrefix$serverId',
-      ]);
+      rows = db.select(
+        'SELECT k, v FROM sync_state WHERE substr(k, 1, ?) = ?;',
+        [prefix.length, prefix],
+      );
+    } on SqliteException {
+      return const {};
+    }
+    if (rows.isEmpty) return const {};
+    final out = <String, String>{};
+    for (final row in rows) {
+      final key = row['k'] as String;
+      final serverId = key.substring(prefix.length);
+      try {
+        final decoded = jsonDecode(row['v'] as String);
+        if (decoded is Map) {
+          final val = decoded[field];
+          if (val is String && val.isNotEmpty) {
+            out[serverId] = val;
+          }
+        }
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  String? _pendingLinkOf(String prefix, String field, String serverId) {
+    try {
+      final row = db
+          .select('SELECT v FROM sync_state WHERE k = ?;', ['$prefix$serverId'])
+          .firstOrNull;
+      if (row == null) return null;
+      final decoded = jsonDecode(row['v'] as String);
+      if (decoded is Map) {
+        final val = decoded[field];
+        if (val is String && val.isNotEmpty) return val;
+      }
+    } on SqliteException {
+      return null;
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
+  void _writePendingLink(
+    String prefix,
+    String field,
+    String serverId,
+    String targetId,
+  ) {
+    try {
+      db.execute(
+        'INSERT INTO sync_state (k, v) VALUES (?, ?) '
+        'ON CONFLICT (k) DO UPDATE SET v = excluded.v;',
+        ['$prefix$serverId', jsonEncode({field: targetId})],
+      );
     } on SqliteException {
       // Older migration fixtures may not have `sync_state` yet.
     }
   }
 
-  void _clearAllPendingProxies() {
+  void _clearPendingLink(String prefix, String serverId) {
     try {
-      db.execute('DELETE FROM sync_state WHERE substr(k, 1, ?) = ?;', [
-        pendingProxySyncPrefix.length,
-        pendingProxySyncPrefix,
-      ]);
+      db.execute('DELETE FROM sync_state WHERE k = ?;', ['$prefix$serverId']);
     } on SqliteException {
       // Older migration fixtures may not have `sync_state` yet.
     }
   }
+
+  /// Pending synced/restored SSH Tailscale account ID for [serverId], if any.
+  String? pendingSshTailscaleIdOf(String serverId) =>
+      _pendingLinkOf(pendingSshTailscaleSyncPrefix, 'accountId', serverId);
+
+  /// Pending synced/restored Monitor Tailscale account ID for [serverId], if any.
+  String? pendingMonitorTailscaleIdOf(String serverId) =>
+      _pendingLinkOf(pendingMonitorTailscaleSyncPrefix, 'accountId', serverId);
 
   Map<String, List<String>> _group(String sql, String column) {
     final out = <String, List<String>>{};
@@ -235,6 +346,8 @@ class ServerStore extends EntityStore<Spi> {
     List<String>? keyIds,
     Map<String, String>? envs,
     String? pendingProxyId,
+    String? pendingSshTailscaleId,
+    String? pendingMonitorTailscaleId,
   }) {
     final sshIp = row['ssh_ip'] as String?;
     final monitorAddr = row['monitor_addr'] as String?;
@@ -260,6 +373,9 @@ class ServerStore extends EntityStore<Spi> {
               identityFiles: identityFiles,
               alterUrl: row['ssh_alter_url'] as String?,
               proxyId: (row['ssh_proxy_id'] as String?) ?? pendingProxyId,
+              tailscaleAccountId:
+                  (row['ssh_tailscale_account_id'] as String?) ??
+                  pendingSshTailscaleId,
               proxyCommand: row['ssh_proxy_command'] as String?,
               identityAgent: row['ssh_identity_agent'] as String?,
               forwardAgent: (row['ssh_forward_agent'] as int? ?? 0) == 1,
@@ -301,6 +417,9 @@ class ServerStore extends EntityStore<Spi> {
               pwd: row['monitor_pwd'] as String?,
               certSha256: row['monitor_cert_sha256'] as String?,
               allowInsecure: (row['monitor_allow_insecure'] as int? ?? 0) == 1,
+              tailscaleAccountId:
+                  (row['monitor_tailscale_account_id'] as String?) ??
+                  pendingMonitorTailscaleId,
             ),
       wolCfg: row['wol_mac'] == null
           ? null
@@ -404,6 +523,8 @@ class ServerStore extends EntityStore<Spi> {
       'geo_lon',
       'disk_counts_network',
       'ssh_proxy_id',
+      'ssh_tailscale_account_id',
+      'monitor_tailscale_account_id',
     ];
     upsert(columns, [
       item.id,
@@ -458,7 +579,9 @@ class ServerStore extends EntityStore<Spi> {
       custom?.geo?.lat,
       custom?.geo?.lon,
       (custom?.diskCountsNetwork ?? false) ? 1 : 0,
-      // Populated in [writeLinks] once every referenced proxy exists.
+      // Populated in [writeLinks] once every referenced proxy/account exists.
+      null,
+      null,
       null,
     ]);
 
@@ -580,6 +703,7 @@ class ServerStore extends EntityStore<Spi> {
               resolvedProxyId == existingPending &&
               item.ssh != null &&
               item.ssh!.resolvedJumpIds.isEmpty &&
+              (item.ssh!.tailscaleAccountId?.trim().isEmpty ?? true) &&
               (item.ssh!.proxyCommand?.trim().isEmpty ?? true);
           if (samePendingRoute) {
             pendingToPersist = existingPending;
@@ -609,6 +733,78 @@ class ServerStore extends EntityStore<Spi> {
       _writePendingProxy(item.id, pendingToPersist);
     } else {
       _clearPendingProxy(item.id);
+    }
+
+    _writeTailscaleLink(
+      serverId: item.id,
+      column: 'ssh_tailscale_account_id',
+      prefix: pendingSshTailscaleSyncPrefix,
+      rawAccountId: item.ssh?.tailscaleAccountId,
+      strict: strict,
+      samePendingCheck: (existingPending, candidate) =>
+          existingPending != null &&
+          candidate == existingPending &&
+          item.ssh != null &&
+          item.ssh!.resolvedJumpIds.isEmpty &&
+          (item.ssh!.proxyId?.trim().isEmpty ?? true) &&
+          (item.ssh!.proxyCommand?.trim().isEmpty ?? true),
+    );
+    _writeTailscaleLink(
+      serverId: item.id,
+      column: 'monitor_tailscale_account_id',
+      prefix: pendingMonitorTailscaleSyncPrefix,
+      rawAccountId: item.monitorHttp?.tailscaleAccountId,
+      strict: strict,
+      samePendingCheck: (existingPending, candidate) =>
+          existingPending != null && candidate == existingPending,
+    );
+  }
+
+  void _writeTailscaleLink({
+    required String serverId,
+    required String column,
+    required String prefix,
+    required String? rawAccountId,
+    required bool strict,
+    required bool Function(String? existingPending, String candidate)
+    samePendingCheck,
+  }) {
+    final trimmed = rawAccountId?.trim();
+    String? resolvedId = trimmed == null || trimmed.isEmpty ? null : trimmed;
+    final existingPending = _pendingLinkOf(prefix, 'accountId', serverId);
+    String? pendingToPersist;
+    if (resolvedId != null) {
+      final exists = db.select(
+        'SELECT 1 FROM tailscale_account WHERE id = ?;',
+        [resolvedId],
+      ).isNotEmpty;
+      if (!exists) {
+        if (strict) {
+          if (samePendingCheck(existingPending, resolvedId)) {
+            pendingToPersist = existingPending;
+            resolvedId = null;
+          }
+        } else {
+          final enforceFk =
+              (db.select('PRAGMA foreign_keys;').firstOrNull?['foreign_keys']
+                      as int? ??
+                  0) !=
+              0;
+          if (enforceFk) {
+            pendingToPersist = resolvedId;
+            resolvedId = null;
+          }
+        }
+      }
+    }
+    db.execute('UPDATE server SET $column = ? WHERE id = ?;', [
+      resolvedId,
+      serverId,
+    ]);
+    if (pendingToPersist != null) {
+      _writePendingLink(prefix, 'accountId', serverId, pendingToPersist);
+    } else {
+      _clearPendingLink(prefix, serverId);
     }
   }
 
@@ -724,7 +920,7 @@ class ServerStore extends EntityStore<Spi> {
         id,
       ]);
       db.execute('DELETE FROM $table WHERE $idColumn = ?;', [id]);
-      _clearPendingProxy(id);
+      _clearAllPendingLinksForServer(id);
       synced.tombstone(id, at: at);
     });
     if (!notify) return;
@@ -827,6 +1023,33 @@ class ServerStore extends EntityStore<Spi> {
         if (retainPending) {
           _writePendingProxy(replacement.id, oldPending);
         }
+        final oldSshTailscale = pendingSshTailscaleIdOf(old.id);
+        final replacementSshTs = replacement.ssh?.tailscaleAccountId?.trim();
+        if (oldSshTailscale != null &&
+            replacementSshTs == oldSshTailscale &&
+            replacement.ssh != null &&
+            replacement.ssh!.resolvedJumpIds.isEmpty &&
+            (replacement.ssh!.proxyId?.trim().isEmpty ?? true) &&
+            (replacement.ssh!.proxyCommand?.trim().isEmpty ?? true)) {
+          _writePendingLink(
+            pendingSshTailscaleSyncPrefix,
+            'accountId',
+            replacement.id,
+            oldSshTailscale,
+          );
+        }
+        final oldMonitorTailscale = pendingMonitorTailscaleIdOf(old.id);
+        final replacementMonitorTs =
+            replacement.monitorHttp?.tailscaleAccountId?.trim();
+        if (oldMonitorTailscale != null &&
+            replacementMonitorTs == oldMonitorTailscale) {
+          _writePendingLink(
+            pendingMonitorTailscaleSyncPrefix,
+            'accountId',
+            replacement.id,
+            oldMonitorTailscale,
+          );
+        }
         writeLinks(replacement, strict: true);
 
         // Every table whose `server_id` references this row. A table left out
@@ -885,7 +1108,7 @@ class ServerStore extends EntityStore<Spi> {
         }
 
         db.execute('DELETE FROM server WHERE id = ?;', [old.id]);
-        _clearPendingProxy(old.id);
+        _clearAllPendingLinksForServer(old.id);
         synced.tombstone(old.id, at: at);
         synced.stamp(replacement.id, at: at);
       });

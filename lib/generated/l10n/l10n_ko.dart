@@ -7527,7 +7527,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get shareOmittedMissingProxy => 'SSH 프록시. 이 기기의 프록시 목록에 없기 때문입니다.';
 
   @override
-  String get settingsCredentials => '인증 정보 및 네트워크';
+  String get shareOmittedTailscale => 'Tailscale 네트워크 연결.';
+
+  @override
+  String get settingsCredentials => '인증 정보';
 
   @override
   String get tray => '트레이';
@@ -7682,6 +7685,103 @@ class AppLocalizationsKo extends AppLocalizations {
   String get tagAllHidden => '모든 태그가 숨겨져 있습니다';
 
   @override
+  String get tailscaleAccount => 'Tailscale 계정';
+
+  @override
+  String get tailscaleAccounts => 'Tailscale';
+
+  @override
+  String get tailscaleAuthMode => '인증 방식';
+
+  @override
+  String get tailscaleAuthInteractive => '대화형 로그인';
+
+  @override
+  String get tailscaleAuthKey => 'Auth 키';
+
+  @override
+  String get tailscaleControlUrl => '제어 서버 URL';
+
+  @override
+  String get tailscaleHostname => '노드 호스트명';
+
+  @override
+  String get tailscaleEphemeral => '임시 노드';
+
+  @override
+  String get tailscaleSession => '세션';
+
+  @override
+  String get tailscaleSignIn => '로그인';
+
+  @override
+  String get tailscaleConnect => '연결';
+
+  @override
+  String get tailscaleDisconnect => '연결 해제';
+
+  @override
+  String get tailscaleLogout => '로그아웃';
+
+  @override
+  String get tailscaleLogoutConfirm =>
+      '이 기기를 tailnet에서 로그아웃하고 로컬 Tailscale 노드 상태를 삭제할까요?';
+
+  @override
+  String get tailscaleStateConnected => '연결됨';
+
+  @override
+  String get tailscaleStateConnecting => '연결 중';
+
+  @override
+  String get tailscaleStateNeedsLogin => '로그인 필요';
+
+  @override
+  String get tailscaleStateNeedsApproval => '승인 필요';
+
+  @override
+  String get tailscaleStateDisconnected => '연결 안 됨';
+
+  @override
+  String get tailscaleUnavailable => '이 빌드에서는 사용자 공간 Tailscale을 사용할 수 없습니다.';
+
+  @override
+  String tailscaleAccountInUse(int count) {
+    return '$count개의 서버가 이 계정을 사용 중입니다. 삭제하면 Tailscale 연결이 해제됩니다.';
+  }
+
+  @override
+  String get tailscalePeers => '피어';
+
+  @override
+  String get tailscalePickPeer => '피어 선택';
+
+  @override
+  String get tailscaleNoPeers => '이 tailnet에 피어가 없습니다.';
+
+  @override
+  String tailscalePeersOnline(int online, int total) {
+    return '$online/$total 온라인';
+  }
+
+  @override
+  String tailscaleViewAllPeers(int count) {
+    return '전체 보기 ($count)';
+  }
+
+  @override
+  String tailscaleShowMobileDevices(int count) {
+    return '모바일 표시 ($count)';
+  }
+
+  @override
+  String get tailscaleBatchImport => '일괄 가져오기';
+
+  @override
+  String get sshTailscaleConflict =>
+      'Tailscale은 점프 서버, 프록시 또는 ProxyCommand와 함께 사용할 수 없습니다.';
+
+  @override
   String termLiveSessions(int count) {
     return '$count개 활성';
   }
@@ -7752,4 +7852,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get remoteDesktopHideKeyboard => '키보드 숨기기';
+
+  @override
+  String get settingsNetwork => '네트워크';
+
+  @override
+  String get settingsGroupConnections => '연결';
 }

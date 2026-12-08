@@ -193,7 +193,7 @@ final class _WatchSyncRevisionNotifier extends Notifier<int> {
 class _WatchAppTile extends ConsumerWidget {
   const _WatchAppTile();
 
-  static bool _watchable(Spi spi) => spi.monitor != null;
+  static bool _watchable(Spi spi) => spi.monitorDirect != null;
 
   List<Spi> get _monitorServers =>
       Stores.server.fetch().where(_watchable).toList();

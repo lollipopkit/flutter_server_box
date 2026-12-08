@@ -3,9 +3,10 @@ import 'dart:io';
 import 'package:flutter_rust_bridge_hooks/flutter_rust_bridge_hooks.dart';
 
 import 'rust_build_environment.dart';
+import 'tailscale_build.dart';
 
-/// Builds `crates/sbm_ffi` and hands the result to the Dart/Flutter SDK as a
-/// code asset.
+/// Builds `crates/sbm_ffi` and `native/tailscale` and hands the results to the
+/// Dart/Flutter SDK as code assets.
 ///
 /// This replaces cargokit, which drove cargo from a CocoaPods `script_phase` on
 /// Apple platforms, a CMake step on Linux and Windows, and a gradle plugin on
@@ -29,5 +30,6 @@ void main(List<String> args) async {
         isWindows: Platform.isWindows,
       ),
     ).run(input: input, output: output);
+    await buildTailscaleAsset(input, output);
   });
 }

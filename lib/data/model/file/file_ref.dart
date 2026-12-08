@@ -4,13 +4,16 @@ import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/identities.dart';
 import 'package:server_box/core/ssh/jump_chain.dart';
 import 'package:server_box/core/ssh/key_unlock.dart';
+import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 
 /// One end of a transfer: somewhere files live, and a path in it.
 ///
@@ -156,11 +159,25 @@ final class SshFileRef extends FileRef {
 /// at all: the agent is reached over HTTPS, whose crypto is native rather than
 /// pure Dart, so a transfer with this at either end does not peg the UI
 /// thread the way an SSH one would.
+/// Prepared Tailscale credentials and state root carried across isolates for
+/// [MonitorFileRef] transfers.
+final class MonitorTransferTailscale {
+  MonitorTransferTailscale({required this.account, this.stateRoot});
+
+  final TailscaleAccount account;
+  String? stateRoot;
+
+  Future<void> prepare() async {
+    stateRoot ??= await TailscaleManager.shared.stateRootDir();
+  }
+}
+
 final class MonitorFileRef extends FileRef {
   const MonitorFileRef({
     required this.spi,
     required this.monitor,
     required this.path,
+    this.tailscale,
   });
 
   /// Reads [Spix.monitor] rather than resolving a connect credential.
@@ -176,11 +193,25 @@ final class MonitorFileRef extends FileRef {
     if (monitor == null) {
       throw StateError('${spi.name} has no Monitor to browse');
     }
-    return MonitorFileRef(spi: spi, monitor: monitor, path: path);
+    final tsId = monitor.tailscaleAccountId?.trim();
+    final tsAccount = (tsId != null &&
+            tsId.isNotEmpty &&
+            getIt.isRegistered<TailscaleAccountStore>())
+        ? Stores.tailscaleAccount.fetchOne(tsId)
+        : null;
+    return MonitorFileRef(
+      spi: spi,
+      monitor: monitor,
+      path: path,
+      tailscale: tsAccount == null
+          ? null
+          : MonitorTransferTailscale(account: tsAccount),
+    );
   }
 
   final Spi spi;
   final MonitorHttpCredential monitor;
+  final MonitorTransferTailscale? tailscale;
 
   @override
   final String path;
@@ -193,6 +224,7 @@ final class MonitorFileRef extends FileRef {
     spi: spi,
     monitor: monitor,
     path: _joinPosixChild(path, name),
+    tailscale: tailscale,
   );
 
   @override
@@ -250,10 +282,25 @@ class SshTransferCreds {
       if (proxy != null) collectedProxies[id] = proxy;
     }
 
+    final collectedTailscales = <String, TailscaleAccount>{};
+    void collectTailscale(String? accountId) {
+      final id = accountId?.trim();
+      if (id == null ||
+          id.isEmpty ||
+          collectedTailscales.containsKey(id) ||
+          !getIt.isRegistered<TailscaleAccountStore>()) {
+        return;
+      }
+      final account = Stores.tailscaleAccount.fetchOne(id);
+      if (account != null) collectedTailscales[id] = account;
+    }
+
     collectProxy(ssh?.proxyId);
+    collectTailscale(ssh?.tailscaleAccountId);
     for (final jump in jumpSpisById?.values ?? const <Spi>[]) {
       final jumpSsh = jump.ssh;
       collectProxy(jumpSsh?.proxyId);
+      collectTailscale(jumpSsh?.tailscaleAccountId);
       final jumpKeyRefs = jumpSsh?.keyRefs ?? const <String>[];
       if (jumpKeyRefs.isEmpty ||
           jumpKeyRefs.every(privateKeysByKeyId!.containsKey)) {
@@ -264,6 +311,9 @@ class SshTransferCreds {
 
     if (jumpSpisById != null && jumpSpisById!.isEmpty) jumpSpisById = null;
     if (collectedProxies.isNotEmpty) proxiesById = collectedProxies;
+    if (collectedTailscales.isNotEmpty) {
+      tailscaleAccountsById = collectedTailscales;
+    }
     if (privateKeysByKeyId != null && privateKeysByKeyId!.isEmpty) {
       privateKeysByKeyId = null;
     }
@@ -290,6 +340,8 @@ class SshTransferCreds {
   final Spi spi;
   Map<String, Spi>? jumpSpisById;
   Map<String, SshProxy>? proxiesById;
+  Map<String, TailscaleAccount>? tailscaleAccountsById;
+  String? tailscaleStateRoot;
   Map<String, String>? privateKeysByKeyId;
 
   Map<String, String>? knownHostFingerprints;
@@ -306,6 +358,9 @@ class SshTransferCreds {
   /// Awaited once, where the transfer starts. A key already opened this run
   /// costs nothing here.
   Future<void> unlockKeys() async {
+    if (tailscaleAccountsById != null && tailscaleAccountsById!.isNotEmpty) {
+      tailscaleStateRoot ??= await TailscaleManager.shared.stateRootDir();
+    }
     final keys = privateKeysByKeyId;
     if (keys == null) return;
     final total = keys.length;

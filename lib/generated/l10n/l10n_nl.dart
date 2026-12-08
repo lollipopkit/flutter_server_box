@@ -7891,7 +7891,10 @@ class AppLocalizationsNl extends AppLocalizations {
       'De SSH-proxy, omdat deze niet in de proxyopslag van dit apparaat staat.';
 
   @override
-  String get settingsCredentials => 'Inloggegevens & netwerk';
+  String get shareOmittedTailscale => 'De Tailscale-netwerkkoppeling.';
+
+  @override
+  String get settingsCredentials => 'Inloggegevens';
 
   @override
   String get tray => 'Systeemvak';
@@ -8047,6 +8050,111 @@ class AppLocalizationsNl extends AppLocalizations {
   String get tagAllHidden => 'Alle tags zijn verborgen';
 
   @override
+  String get tailscaleAccount => 'Tailscale-account';
+
+  @override
+  String get tailscaleAccounts => 'Tailscale';
+
+  @override
+  String get tailscaleAuthMode => 'Authenticatie';
+
+  @override
+  String get tailscaleAuthInteractive => 'Interactief aanmelden';
+
+  @override
+  String get tailscaleAuthKey => 'Auth-sleutel';
+
+  @override
+  String get tailscaleControlUrl => 'Control-server-URL';
+
+  @override
+  String get tailscaleHostname => 'Node-hostnaam';
+
+  @override
+  String get tailscaleEphemeral => 'Tijdelijke node';
+
+  @override
+  String get tailscaleSession => 'Sessie';
+
+  @override
+  String get tailscaleSignIn => 'Aanmelden';
+
+  @override
+  String get tailscaleConnect => 'Verbinden';
+
+  @override
+  String get tailscaleDisconnect => 'Verbreken';
+
+  @override
+  String get tailscaleLogout => 'Afmelden';
+
+  @override
+  String get tailscaleLogoutConfirm =>
+      'Dit apparaat afmelden bij het tailnet en de lokale Tailscale-nodestatus wissen?';
+
+  @override
+  String get tailscaleStateConnected => 'Verbonden';
+
+  @override
+  String get tailscaleStateConnecting => 'Verbinden';
+
+  @override
+  String get tailscaleStateNeedsLogin => 'Aanmelden vereist';
+
+  @override
+  String get tailscaleStateNeedsApproval => 'Goedkeuring vereist';
+
+  @override
+  String get tailscaleStateDisconnected => 'Verbroken';
+
+  @override
+  String get tailscaleUnavailable =>
+      'Userspace Tailscale is niet beschikbaar in deze build.';
+
+  @override
+  String tailscaleAccountInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count servers gebruiken dit account. Hun Tailscale-koppelingen worden verwijderd.',
+      one: '1 server gebruikt dit account. De Tailscale-koppeling wordt verwijderd.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get tailscalePeers => 'Peers';
+
+  @override
+  String get tailscalePickPeer => 'Peer kiezen';
+
+  @override
+  String get tailscaleNoPeers => 'Geen peers in dit tailnet.';
+
+  @override
+  String tailscalePeersOnline(int online, int total) {
+    return '$online/$total online';
+  }
+
+  @override
+  String tailscaleViewAllPeers(int count) {
+    return 'Alles tonen ($count)';
+  }
+
+  @override
+  String tailscaleShowMobileDevices(int count) {
+    return 'Mobiel tonen ($count)';
+  }
+
+  @override
+  String get tailscaleBatchImport => 'Batchimport';
+
+  @override
+  String get sshTailscaleConflict =>
+      'Tailscale kan niet worden gecombineerd met jumpserver, proxy of ProxyCommand.';
+
+  @override
   String termLiveSessions(int count) {
     return '$count actief';
   }
@@ -8117,4 +8225,10 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get remoteDesktopHideKeyboard => 'Toetsenbord verbergen';
+
+  @override
+  String get settingsNetwork => 'Netwerk';
+
+  @override
+  String get settingsGroupConnections => 'Verbindingen';
 }

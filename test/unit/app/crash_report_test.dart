@@ -6,7 +6,11 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/service/crash_report.dart';
 import 'package:server_box/core/service/known_identifiers.dart';
+import 'package:server_box/core/service/report_filter.dart';
+import 'package:server_box/core/tailscale/engine.dart';
+import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/data/file/backend/ssh.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 
 import '../../helpers/spi_fixture.dart';
 
@@ -250,6 +254,70 @@ void main() {
       );
     });
 
+    test('KnownIdentifiers redacts Tailscale account name, host, controlUrl, and authKey', () {
+      const account = TailscaleAccount(
+        id: 'ts-1',
+        name: 'corp-tailnet',
+        controlUrl: 'https://headscale.secret.example:8443',
+        hostname: 'my-secret-phone',
+        authMode: TailscaleAuthMode.authKey,
+        authKey: 'tskey-auth-supersecret999',
+      );
+      final ids = KnownIdentifiers.of(
+        [spiFixture(name: 'app-box', id: 's1')],
+        tailscaleAccounts: const [account],
+      );
+      final report = composed(
+        log:
+            'dialing corp-tailnet via my-secret-phone '
+            'https://headscale.secret.example:8443/key '
+            'with headscale.secret.example and tskey-auth-supersecret999',
+        identifiers: ids,
+      );
+
+      expect(report, isNot(contains('corp-tailnet')));
+      expect(report, isNot(contains('my-secret-phone')));
+      expect(report, isNot(contains('headscale.secret.example')));
+      expect(report, isNot(contains('tskey-auth-supersecret999')));
+      expect(report, contains('<tailscale-1>'));
+      expect(report, contains('<tailscale-host-1>'));
+      expect(report, contains('<tailscale-ctrl-1>'));
+      expect(report, contains('<tailscale-key-1>'));
+    });
+
+    test('redacts runtime TailscaleNodeState identifiers', () {
+      final ids = KnownIdentifiers.of(
+        const [],
+        tailscaleAccounts: const [
+          TailscaleAccount(id: 'ts-rt', name: 'corp-ts'),
+        ],
+        tailscaleStates: const {
+          'ts-rt': TailscaleNodeState(
+            state: TailscaleBackendState.running,
+            tailnet: 'acme.ts.net',
+            selfName: 'my-phone',
+            selfDnsName: 'my-phone.acme.ts.net',
+            ips: ['100.64.12.34', 'fd7a:115c:a1e0::1'],
+            authUrl: 'https://login.tailscale.com/a/secret-token',
+          ),
+        },
+      );
+      final report = composed(
+        log:
+            'tailnet=acme.ts.net dns=my-phone.acme.ts.net ip=100.64.12.34 '
+            'auth=https://login.tailscale.com/a/secret-token',
+        identifiers: ids,
+      );
+      expect(report, isNot(contains('acme.ts.net')));
+      expect(report, isNot(contains('my-phone')));
+      expect(report, isNot(contains('100.64.12.34')));
+      expect(report, isNot(contains('secret-token')));
+      expect(report, contains('<tailscale-tailnet-1>'));
+      expect(report, contains('<tailscale-dns-1>'));
+      expect(report, contains('<tailscale-ip-1-1>'));
+      expect(report, contains('<tailscale-auth-1>'));
+    });
+
     test('substitution happens before truncation, not after', () {
       // Otherwise the tail kept is measured against unredacted text, and which
       // lines survive depends on the length of names being removed.
@@ -305,6 +373,30 @@ void main() {
       expect(CrashReport.isAppFault(StateError('bad state')), isTrue);
       expect(CrashReport.isAppFault(ArgumentError('null')), isTrue);
       expect(CrashReport.isAppFault(Exception('unknown')), isTrue);
+    });
+
+    test('classifies external Tailscale failures as non-defects and internal ones as defects', () {
+      for (final type in const [
+        TailscaleErrType.authRequired,
+        TailscaleErrType.authFailed,
+        TailscaleErrType.timeout,
+        TailscaleErrType.dialFailed,
+        TailscaleErrType.eof,
+        TailscaleErrType.io,
+        TailscaleErrType.accountNotFound,
+        TailscaleErrType.unavailable,
+      ]) {
+        final err = TailscaleErr(type: type, message: 'test');
+        expect(ReportFilter.isDefect(err), isFalse, reason: '$type');
+        expect(CrashReport.isAppFault(err), isFalse, reason: '$type');
+      }
+      for (final type in const [
+        TailscaleErrType.internal,
+        TailscaleErrType.invalidHandle,
+      ]) {
+        final err = TailscaleErr(type: type, message: 'test');
+        expect(ReportFilter.isDefect(err), isTrue, reason: '$type');
+      }
     });
   });
 }
