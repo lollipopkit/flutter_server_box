@@ -341,7 +341,7 @@ void main() {
         id: 'tc-1',
         name: 'my-relay-box',
         ssh: SshCredential(
-          ip: SshCredential.tailcatPlaceholderHost,
+          ip: '',
           user: 'tcops',
           tailcatAddress: tcAddr,
           tailcatDerpMapUrl: derpUrl,

@@ -41,7 +41,7 @@ void main() {
 
         const keyId = 'tailcat-test-client';
         final credential = SshCredential(
-          ip: SshCredential.tailcatPlaceholderHost,
+          ip: '',
           user: user,
           port: port,
           keyId: keyId,

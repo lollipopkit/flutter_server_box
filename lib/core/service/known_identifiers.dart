@@ -1,7 +1,6 @@
 import 'package:server_box/core/tailscale/engine.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 
 /// Every string this install knows to be the user's, and what replaces it.
@@ -36,11 +35,8 @@ abstract final class KnownIdentifiers {
       serverNumbers[spi.id] = n;
       _add(out, spi.name, '<server-$n>');
       final ssh = spi.ssh;
-      final isTailcatPlaceholder =
-          ssh?.hasTailcat == true &&
-          ssh!.ip.trim() == SshCredential.tailcatPlaceholderHost;
-      if (!isTailcatPlaceholder) {
-        _add(out, ssh?.ip, '<host-$n>');
+      if (ssh != null && !ssh.hasTailcat) {
+        _add(out, ssh.ip, '<host-$n>');
       }
       _add(out, ssh?.tailcatAddress, '<tailcat-$n>');
       _add(out, ssh?.tailcatDerpMapUrl, '<derp-$n>');

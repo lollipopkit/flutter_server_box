@@ -2212,7 +2212,6 @@
   "tailcatDerpMapUrlInvalid": "无效的 DERP 映射 URL（应以 http:// 或 https:// 开头）",
   "tailcatConflict": "Tailcat 不能与跳板机、代理、Tailscale、ProxyCommand 或 Mosh 同时使用。",
   "tailcatScanQr": "扫描 Tailcat 二维码",
-  "tailcatLibUnavailableTip": "当前构建未包含原生 Tailcat 库。",
   "sshProxyConflict": "代理不能与跳板服务器或 ProxyCommand 同时使用。",
   "sshProxySharedTip": "修改此代理将同步影响所有关联的服务器。",
   "sshProxyInUse": "有 {count} 台服务器正在使用该代理，删除后将转为直连。",

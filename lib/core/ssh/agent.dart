@@ -75,7 +75,7 @@ Future<SSHAgentClient> Function()? sshAgentConnector(
   final path =
       SSHConfig.expandIdentityAgent(
         name,
-        hostname: ssh.ip,
+        hostname: ssh.hasTailcat ? '' : ssh.ip,
         remoteUser: ssh.user,
         originalHost: originalHost,
         port: ssh.port,

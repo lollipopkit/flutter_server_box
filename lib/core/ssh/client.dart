@@ -101,6 +101,12 @@ Future<SSHClient> genClient(
       message: 'No SSH credential configured for ${spi.name}',
     );
   }
+  if (!ssh.hasTailcat && ssh.ip.trim().isEmpty) {
+    throw SSHErr(
+      type: SSHErrType.connect,
+      message: 'No SSH host or Tailcat address configured for ${spi.name}',
+    );
+  }
 
   final visited = visitedServerIds == null ? <String>{} : {...visitedServerIds};
   final currentServerId = hostKeyServerId(spi);
@@ -113,7 +119,7 @@ Future<SSHClient> genClient(
   }
   // Also detect address-level cycles for cloned servers.
   final addrKey = ssh.hasTailcat
-      ? 'tailcat:${Redact.host(ssh.tailcatAddress!.trim())}:${ssh.port}'
+      ? 'tailcat:${ssh.tailcatAddress!.trim()}:${ssh.port}'
       : 'addr:${ssh.ip}:${ssh.port}';
   if (!visited.add(addrKey)) {
     throw SSHErr(
@@ -174,7 +180,7 @@ Future<SSHClient> _genClient(
       data: {
         'server': Redact.id(spi.id),
         'host': ssh.hasTailcat
-            ? SshCredential.tailcatPlaceholderHost
+            ? SshCredential.tailcatDisplayHost
             : Redact.host(ssh.ip),
         'via': via,
       },
@@ -219,7 +225,7 @@ Future<SSHClient> _genClient(
   // Where the socket goes: the configured host, or `alterUrl`'s when the
   // first did not answer. The authorities are scoped to the host dialled.
   var dialHost = ssh.hasTailcat
-      ? SshCredential.tailcatPlaceholderHost
+      ? SshCredential.tailcatDisplayHost
       : ssh.ip;
   var dialPort = ssh.port;
 

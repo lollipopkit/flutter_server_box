@@ -122,9 +122,10 @@ final class SshCredential {
   /// Null uses Tailcat's default relay map (`https://tailcat.dev/derpmap.json`).
   final String? tailcatDerpMapUrl;
 
-  /// Non-secret host placeholder stored in [ip] when a server connects only
-  /// via [tailcatAddress] and has no direct host/IP.
-  static const tailcatPlaceholderHost = 'tailcat';
+  /// Non-secret host label used strictly in display strings when a server
+  /// connects via [tailcatAddress] (stored [ip] is kept empty so old code
+  /// paths can never dial a resolvable hostname).
+  static const tailcatDisplayHost = 'tailcat';
 
   /// Which protocol carries file contents to and from this host.
   ///

@@ -13409,12 +13409,6 @@ abstract class AppLocalizations {
   /// **'Scan Tailcat QR'**
   String get tailcatScanQr;
 
-  /// No description provided for @tailcatLibUnavailableTip.
-  ///
-  /// In en, this message translates to:
-  /// **'Native Tailcat library is not bundled in this build.'**
-  String get tailcatLibUnavailableTip;
-
   /// No description provided for @sshProxyConflict.
   ///
   /// In en, this message translates to:

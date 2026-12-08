@@ -9,11 +9,6 @@ class SshTailcatMigration extends SchemaMigration {
   @override
   int get from => 51;
 
-  /// Both columns are nullable and ignored by v51 builds that neither select
-  /// nor name them in upserts.
-  @override
-  bool get olderBuildsRead => true;
-
   @override
   Future<void> apply() async {
     final db = SqliteDb.instance;

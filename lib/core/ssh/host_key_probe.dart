@@ -23,6 +23,7 @@ Future<HostKeyId?> probeHostKey(
   TailscaleAccount? tailscaleAccount,
   Duration? timeout,
 }) async {
+  if (!ssh.hasTailcat && ssh.ip.trim().isEmpty) return null;
   final usesUserspaceNet =
       tailscaleAccount != null ||
       (ssh.tailscaleAccountId?.trim().isNotEmpty ?? false) ||

@@ -140,7 +140,7 @@ void main() {
           id: 'j-tc',
           name: 'jump-tailcat',
           ssh: SshCredential(
-            ip: SshCredential.tailcatPlaceholderHost,
+            ip: '',
             controlPath: path,
             tailcatAddress: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
           ),

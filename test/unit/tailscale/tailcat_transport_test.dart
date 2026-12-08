@@ -2,13 +2,18 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/tailscale/engine.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/core/tailscale/tailcat_addr.dart';
+import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+
+import '../../helpers/rust_lib_helper.dart';
 
 const _kValidTailcatAddr =
     'tco2FwWCDivNzXCmXJFJTNWGEyzFvTBxEhLpcNwyAppjTOLyI0S2FrWCCBYiRc1wicESP20oKnaespZ2GJ96KMYsycpXMZVEUuRGFpAQ';
@@ -168,10 +173,14 @@ void main() {
   group('Spi Tailcat validation and Mosh exclusion', () {
     test('rejects Tailcat combined with jump, proxy, Tailscale, ProxyCommand, or Mosh', () {
       const base = SshCredential(
-        ip: SshCredential.tailcatPlaceholderHost,
+        ip: '',
         tailcatAddress: _kValidTailcatAddr,
       );
       expect(const Spi(name: 'ok', ssh: base).validate(), isNull);
+      expect(
+        const Spi(name: 'empty-host', ssh: SshCredential(ip: '')).validate(),
+        SpiValidationError.missingSshHost,
+      );
       expect(
         Spi(name: 'jump', ssh: base.copyWith(jumpIds: () => ['j1'])).validate(),
         SpiValidationError.tailcatConflict,
@@ -200,15 +209,35 @@ void main() {
       );
       expect(base.copyWith(moshEnabled: true).canUseMosh, isFalse);
     });
+    test('genClient rejects an empty host without Tailcat address before dialing', () async {
+      await expectLater(
+        () => genClient(const Spi(name: 'stripped-tc', ssh: SshCredential(ip: ''))),
+        throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.connect)),
+      );
+    });
+
+    test('Snippet refuses \${host} expansion on Tailcat servers instead of expanding a placeholder', () async {
+      await initRustLibForTest();
+      const tcSpi = Spi(
+        name: 'tc-box',
+        ssh: SshCredential(ip: '', tailcatAddress: _kValidTailcatAddr),
+      );
+      expect(
+        () => const Snippet(id: 'snip-1', name: 'ping', script: r'echo ${host}')
+            .fmtWithSpi(tcSpi),
+        throwsA(isA<SnippetException>()),
+      );
+    });
   });
 
   group('TailscaleManager Tailcat integration', () {
-    test('connectTailcatSsh enforces 15s floor and passes derpMapUrl', () async {
+    test('connectTailcatSsh honors caller timeout and passes derpMapUrl', () async {
       final fake = _FakeTailcatEngine();
       final manager = TailscaleManager(engine: fake);
 
       expect(manager.validateTailcatAddress(_kValidTailcatAddr), isTrue);
-      expect(fake.validated, [_kValidTailcatAddr]);
+      expect(manager.verifyTailcatAddressIfAvailable(_kValidTailcatAddr), isTrue);
+      expect(fake.validated, [_kValidTailcatAddr, _kValidTailcatAddr]);
 
       final socket = await manager.connectTailcatSsh(
         _kValidTailcatAddr,
@@ -221,9 +250,25 @@ void main() {
       expect(addr, _kValidTailcatAddr);
       expect(port, 2222);
       expect(derp, 'https://derp.example.com/map.json');
-      expect(timeout, const Duration(seconds: 15));
+      expect(timeout, const Duration(seconds: 5));
 
       await socket.close();
+    });
+
+    test('verifyTailcatAddressIfAvailable falls back to syntax when unavailable and rejects internal errors', () {
+      final unavailable = TailscaleManager(engine: _FakeTailcatEngine(available: false));
+      expect(unavailable.verifyTailcatAddressIfAvailable(_kValidTailcatAddr), isTrue);
+      expect(unavailable.verifyTailcatAddressIfAvailable('not-valid'), isFalse);
+
+      final failing = _FakeTailcatEngine()
+        ..onValidate = (_) => throw const TailscaleErr(
+              type: TailscaleErrType.internal,
+              message: 'panic',
+            );
+      expect(
+        TailscaleManager(engine: failing).verifyTailcatAddressIfAvailable(_kValidTailcatAddr),
+        isFalse,
+      );
     });
 
     test('connectTailcatSsh throws unavailable when native library is missing', () async {

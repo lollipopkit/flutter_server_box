@@ -537,7 +537,7 @@ void main() {
         name: 'tc-only',
         id: 'tc-1',
         ssh: SshCredential(
-          ip: SshCredential.tailcatPlaceholderHost,
+          ip: '',
           tailcatAddress: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
         ),
       );
@@ -559,7 +559,7 @@ void main() {
         name: 'tc-mon',
         id: 'tc-3',
         ssh: SshCredential(
-          ip: SshCredential.tailcatPlaceholderHost,
+          ip: '',
           tailcatAddress: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
         ),
         monitorHttp: MonitorHttpCredential(addr: 'https://5.6.7.8:3770'),

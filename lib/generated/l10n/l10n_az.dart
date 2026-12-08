@@ -7816,10 +7816,6 @@ class AppLocalizationsAz extends AppLocalizations {
   String get tailcatScanQr => 'Tailcat QR skan et';
 
   @override
-  String get tailcatLibUnavailableTip =>
-      'Yerli Tailcat kitabxanası bu quruluşa daxil edilməyib.';
-
-  @override
   String get sshProxyConflict =>
       'Proksi vasitəçi server və ya ProxyCommand ilə birlikdə istifadə edilə bilməz.';
 

@@ -7876,10 +7876,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String get tailcatScanQr => 'اسکن QR کد Tailcat';
 
   @override
-  String get tailcatLibUnavailableTip =>
-      'کتابخانه بومی Tailcat در این ساخت گنجانده نشده است.';
-
-  @override
   String get sshProxyConflict =>
       'پراکسی را نمی‌توان هم‌زمان با سرور واسط یا ProxyCommand استفاده کرد.';
 

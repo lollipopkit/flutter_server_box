@@ -2189,7 +2189,6 @@
   "tailcatDerpMapUrlInvalid": "URL de carte DERP invalide (http:// ou https:// attendu)",
   "tailcatConflict": "Tailcat ne peut pas être utilisé avec un serveur de rebond, un proxy, Tailscale, ProxyCommand ou Mosh.",
   "tailcatScanQr": "Scanner le QR Tailcat",
-  "tailcatLibUnavailableTip": "La bibliothèque native Tailcat n’est pas incluse dans cette version.",
   "sshProxyConflict": "Un proxy ne peut pas être utilisé avec un serveur de rebond ou ProxyCommand.",
   "sshProxySharedTip": "La modification de ce proxy s'applique à tous les serveurs associés.",
   "sshProxyInUse": "{count, plural, =1{1 serveur l'utilise. Il passera en connexion directe.} other{{count} serveurs l'utilisent. Ils passeront en connexion directe.}}",

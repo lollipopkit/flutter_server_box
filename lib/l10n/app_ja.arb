@@ -2189,7 +2189,6 @@
   "tailcatDerpMapUrlInvalid": "無効な DERP マップ URL です（http:// または https:// が必要です）",
   "tailcatConflict": "Tailcat は踏み台サーバー、プロキシ、Tailscale、ProxyCommand、または Mosh と併用できません。",
   "tailcatScanQr": "Tailcat QR をスキャン",
-  "tailcatLibUnavailableTip": "このビルドにはネイティブ Tailcat ライブラリが含まれていません。",
   "sshProxyConflict": "プロキシはジャンプサーバーや ProxyCommand と併用できません。",
   "sshProxySharedTip": "このプロキシを編集すると、関連付けられたすべてのサーバーに反映されます。",
   "sshProxyInUse": "{count, plural, =1{1 台のサーバーがこのプロキシを使用しています。直接接続に切り替わります。} other{{count} 台のサーバーがこのプロキシを使用しています。直接接続に切り替わります。}}",

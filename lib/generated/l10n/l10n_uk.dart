@@ -7873,10 +7873,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get tailcatScanQr => 'Сканувати QR Tailcat';
 
   @override
-  String get tailcatLibUnavailableTip =>
-      'Нативна бібліотека Tailcat не включена до цієї збірки.';
-
-  @override
   String get sshProxyConflict =>
       'Проксі не можна використовувати разом із проміжним сервером або ProxyCommand.';
 

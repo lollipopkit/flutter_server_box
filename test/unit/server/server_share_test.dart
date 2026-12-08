@@ -198,7 +198,7 @@ void main() {
         id: 'srv-tc-bare',
         name: 'tc-bare',
         ssh: SshCredential(
-          ip: SshCredential.tailcatPlaceholderHost,
+          ip: '',
           port: 22,
           user: 'root',
           tailcatAddress: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
@@ -641,7 +641,7 @@ void main() {
           id: 'tc-a',
           name: 'tc-a',
           ssh: SshCredential(
-            ip: SshCredential.tailcatPlaceholderHost,
+            ip: '',
             port: 22,
             user: 'ops',
             tailcatAddress: addr1,
@@ -653,7 +653,7 @@ void main() {
           id: 'tc-other-id',
           name: 'tc-same',
           ssh: SshCredential(
-            ip: SshCredential.tailcatPlaceholderHost,
+            ip: '',
             port: 22,
             user: 'ops',
             tailcatAddress: '  $addr1  ',
@@ -665,7 +665,7 @@ void main() {
           id: 'tc-b',
           name: 'tc-b',
           ssh: SshCredential(
-            ip: SshCredential.tailcatPlaceholderHost,
+            ip: '',
             port: 22,
             user: 'ops',
             tailcatAddress: addr2,

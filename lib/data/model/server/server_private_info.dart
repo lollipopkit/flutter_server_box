@@ -32,6 +32,9 @@ enum SpiValidationError {
   /// [SshCredential.proxyCommand], or [SshCredential.moshEnabled].
   tailcatConflict,
 
+  /// [Spi.ssh] is enabled without a direct host/IP or [SshCredential.tailcatAddress].
+  missingSshHost,
+
   /// Neither [Spi.ssh] nor [Spi.monitorHttp] is configured, and the server
   /// is not [Spi.local].
   ///
@@ -257,13 +260,16 @@ extension Spix on Spi {
       return SpiValidationError.noConnectionMethod;
     }
     if (s == null) return null;
+    final hasTailcat = s.hasTailcat;
+    if (!hasTailcat && s.ip.trim().isEmpty) {
+      return SpiValidationError.missingSshHost;
+    }
     final hasJumpServer = s.resolvedJumpIds.isNotEmpty;
     final proxy = s.proxyCommand;
     final hasProxyCommand = proxy != null && proxy.trim().isNotEmpty;
     final hasProxy = s.proxyId != null && s.proxyId!.trim().isNotEmpty;
     final hasTailscale =
         s.tailscaleAccountId != null && s.tailscaleAccountId!.trim().isNotEmpty;
-    final hasTailcat = s.hasTailcat;
     if (hasTailcat &&
         (hasJumpServer ||
             hasProxy ||
@@ -300,7 +306,9 @@ extension Spix on Spi {
     // be noise, and showing `127.0.0.1` would be wrong on every such server.
     // Tailcat addresses are secret capability tokens and are never shown here.
     if (s != null) {
-      final host = s.hasTailcat ? SshCredential.tailcatPlaceholderHost : s.ip;
+      final host = (s.hasTailcat || s.ip.trim().isEmpty)
+          ? SshCredential.tailcatDisplayHost
+          : s.ip;
       return '${s.user}@$host:${s.port}';
     }
     return monitorHttp?.addr ?? id;

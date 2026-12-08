@@ -152,20 +152,11 @@ extension _Actions on _ServerEditPageState {
     if (!mounted || raw == null || raw.trim().isEmpty) return;
 
     final parsed = TailcatAddress.extractFromQr(raw);
-    if (parsed == null) {
+    if (parsed == null ||
+        (_tailcatAvailable &&
+            !TailscaleManager.shared.verifyTailcatAddressIfAvailable(parsed))) {
       Toast.show(l10n.tailcatAddressInvalid);
       return;
-    }
-
-    if (_tailcatAvailable && TailscaleManager.shared.isAvailable) {
-      try {
-        if (!TailscaleManager.shared.validateTailcatAddress(parsed)) {
-          Toast.show(l10n.tailcatAddressInvalid);
-          return;
-        }
-      } on TailscaleErr {
-        // Ignore if the library became unavailable; syntax check passed.
-      }
     }
 
     _tailcatAddressCtrl.text = parsed;
@@ -524,10 +515,9 @@ extension _Actions on _ServerEditPageState {
 
   /// Whether saving leaves an SSH user for a PVE password login: the SSH
   /// credential is written exactly when there is a host (see `_onSave`).
-  bool get _hasPveLoginUser =>
-      _ipController.text.trim().isNotEmpty ||
-      (_routeMode.value == _SshRouteMode.tailcat &&
-          _tailcatAddressCtrl.text.trim().isNotEmpty);
+  bool get _hasPveLoginUser => _routeMode.value == _SshRouteMode.tailcat
+      ? _tailcatAddressCtrl.text.trim().isNotEmpty
+      : _ipController.text.trim().isNotEmpty;
 
   Future<void> _onTapForgetPveCert() async {
     // The dialog answers; this page clears the field it holds — see the
@@ -646,6 +636,8 @@ extension _Actions on _ServerEditPageState {
         return l10n.sshTailscaleConflict;
       case SpiValidationError.tailcatConflict:
         return l10n.tailcatConflict;
+      case SpiValidationError.missingSshHost:
+        return '${libL10n.empty} ${libL10n.host}';
       case SpiValidationError.noConnectionMethod:
         return l10n.noConnectionMethod;
     }
@@ -799,19 +791,14 @@ extension _Actions on _ServerEditPageState {
       if (!validateSelectedTailscale()) return null;
       if (_routeMode.value == _SshRouteMode.tailcat) {
         final tailcatAddr = _tailcatAddressCtrl.text.trim();
-        if (!TailcatAddress.isPlausible(tailcatAddr)) {
+        final validAddr = _tailcatAvailable
+            ? TailscaleManager.shared.verifyTailcatAddressIfAvailable(
+                tailcatAddr,
+              )
+            : TailcatAddress.isPlausible(tailcatAddr);
+        if (!validAddr) {
           Toast.show(l10n.tailcatAddressInvalid);
           return null;
-        }
-        if (_tailcatAvailable && TailscaleManager.shared.isAvailable) {
-          try {
-            if (!TailscaleManager.shared.validateTailcatAddress(tailcatAddr)) {
-              Toast.show(l10n.tailcatAddressInvalid);
-              return null;
-            }
-          } on TailscaleErr {
-            // Ignore if the library became unavailable; syntax check passed.
-          }
         }
         final derpUrl = _tailcatDerpMapCtrl.text.trim();
         if (!TailcatAddress.isValidDerpMapUrl(derpUrl)) {
@@ -989,7 +976,7 @@ extension _Actions on _ServerEditPageState {
       for (final s in ref.read(serversProvider).servers.values)
         if (s.id != _serverId) s.name,
     };
-    const base = SshCredential.tailcatPlaceholderHost;
+    const base = SshCredential.tailcatDisplayHost;
     if (!existingNames.contains(base)) return base;
     for (var i = 2;; i++) {
       final candidate = '$base-$i';
@@ -1007,8 +994,8 @@ extension _Actions on _ServerEditPageState {
       :monitorHttp,
       :wol,
       :sshTailscaleAccountId,
+      :useSsh,
       bmc: _,
-      useSsh: _,
       useMonitorHttp: _,
       pve: _,
     ) = form;
@@ -1024,17 +1011,26 @@ extension _Actions on _ServerEditPageState {
     );
 
     // Same rule as the agent above: kept when switched off, and absent only
-    // when there is no host (or Tailcat peer) to keep.
+    // when there is no host (or Tailcat peer) to keep. In Tailcat mode, never
+    // read the hidden `_ipController` and always store an empty `ip`.
+    final tailcatMode = _routeMode.value == _SshRouteMode.tailcat;
     final tailcatAddrText = _tailcatAddressCtrl.text.trim();
-    final isTailcat =
-        _routeMode.value == _SshRouteMode.tailcat && tailcatAddrText.isNotEmpty;
-    final hasSshTarget = _ipController.text.trim().isNotEmpty || isTailcat;
+    final tailcatDerpText = _tailcatDerpMapCtrl.text.trim();
+    final isTailcat = tailcatMode && tailcatAddrText.isNotEmpty;
+    // Keep a parked, stripped Tailcat SSH record (e.g., restored from a plain
+    // backup with SSH disabled) instead of silently dropping its SSH fields on
+    // unrelated edits.
+    final isParkedTailcat =
+        tailcatMode &&
+        !useSsh &&
+        (tailcatDerpText.isNotEmpty || spi?.ssh?.ip.trim().isEmpty == true);
+    final hasSshTarget = tailcatMode
+        ? (isTailcat || isParkedTailcat)
+        : _ipController.text.trim().isNotEmpty;
     final ssh = !hasSshTarget
         ? null
         : SshCredential(
-            ip: isTailcat
-                ? SshCredential.tailcatPlaceholderHost
-                : _ipController.text,
+            ip: tailcatMode ? '' : _ipController.text,
             port: int.tryParse(_portController.text) ?? 22,
             // Defaulted here and only here, whatever the switch says: a
             // parked configuration is still one somebody will turn back on.
@@ -1086,8 +1082,8 @@ extension _Actions on _ServerEditPageState {
                 ? proxyCommandText.selfNotEmptyOrNull
                 : null,
             tailcatAddress: isTailcat ? tailcatAddrText : null,
-            tailcatDerpMapUrl: isTailcat
-                ? _tailcatDerpMapCtrl.text.trim().selfNotEmptyOrNull
+            tailcatDerpMapUrl: (isTailcat || isParkedTailcat)
+                ? tailcatDerpText.selfNotEmptyOrNull
                 : null,
             fileTransport: _fileTransport.value,
             allowLegacyAlgorithms: _allowLegacyAlgorithms.value,
@@ -1338,11 +1334,14 @@ extension _Utils on _ServerEditPageState {
 
     final ssh = spi.ssh;
     if (ssh != null) {
-      final isTailcatPlaceholder =
-          ssh.ip == SshCredential.tailcatPlaceholderHost &&
-          (ssh.hasTailcat ||
-              (ssh.tailcatDerpMapUrl?.trim().isNotEmpty ?? false));
-      _ipController.text = isTailcatPlaceholder ? '' : ssh.ip;
+      final isTailcatRecord =
+          ssh.hasTailcat ||
+          (ssh.ip.trim().isEmpty &&
+              ssh.resolvedJumpIds.isEmpty &&
+              (ssh.proxyId?.trim().isEmpty ?? true) &&
+              (ssh.tailscaleAccountId?.trim().isEmpty ?? true) &&
+              (ssh.proxyCommand?.trim().isEmpty ?? true));
+      _ipController.text = isTailcatRecord ? '' : ssh.ip;
       _portController.text = ssh.port.toString();
       _usernameController.text = ssh.user;
       _passwordController.text = ssh.pwd ?? '';
@@ -1386,8 +1385,7 @@ extension _Utils on _ServerEditPageState {
         _routeMode.value = _SshRouteMode.tailscale;
       } else if (_proxyCommandCtrl.text.trim().isNotEmpty) {
         _routeMode.value = _SshRouteMode.command;
-      } else if (_tailcatAddressCtrl.text.trim().isNotEmpty ||
-          isTailcatPlaceholder) {
+      } else if (_tailcatAddressCtrl.text.trim().isNotEmpty || isTailcatRecord) {
         _routeMode.value = _SshRouteMode.tailcat;
       } else {
         _routeMode.value = _SshRouteMode.direct;

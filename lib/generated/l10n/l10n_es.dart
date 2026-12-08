@@ -7925,10 +7925,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get tailcatScanQr => 'Escanear QR de Tailcat';
 
   @override
-  String get tailcatLibUnavailableTip =>
-      'La biblioteca nativa de Tailcat no está incluida en esta compilación.';
-
-  @override
   String get sshProxyConflict =>
       'El proxy no se puede usar junto con un servidor de salto ni con ProxyCommand.';
 

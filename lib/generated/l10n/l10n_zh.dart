@@ -7410,9 +7410,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tailcatScanQr => '扫描 Tailcat 二维码';
 
   @override
-  String get tailcatLibUnavailableTip => '当前构建未包含原生 Tailcat 库。';
-
-  @override
   String get sshProxyConflict => '代理不能与跳板服务器或 ProxyCommand 同时使用。';
 
   @override
@@ -15165,9 +15162,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get tailcatScanQr => '掃描 Tailcat QR 碼';
-
-  @override
-  String get tailcatLibUnavailableTip => '目前建置未包含原生 Tailcat 函式庫。';
 
   @override
   String get sshProxyConflict => '代理不能與跳板伺服器或 ProxyCommand 同時使用。';

@@ -2189,7 +2189,6 @@
   "tailcatDerpMapUrlInvalid": "Ongeldige DERP-kaart-URL (http:// of https:// verwacht)",
   "tailcatConflict": "Tailcat kan niet samen worden gebruikt met jump-server, proxy, Tailscale, ProxyCommand of Mosh.",
   "tailcatScanQr": "Tailcat-QR scannen",
-  "tailcatLibUnavailableTip": "De native Tailcat-bibliotheek is niet gebundeld in deze build.",
   "sshProxyConflict": "Proxy kan niet samen met een jumpserver of ProxyCommand worden gebruikt.",
   "sshProxySharedTip": "Het bewerken van deze proxy verandert wat alle gekoppelde servers gebruiken.",
   "sshProxyInUse": "{count, plural, =1{1 server gebruikt deze proxy en schakelt over op een rechtstreekse verbinding.} other{{count} servers gebruiken deze proxy en schakelen over op een rechtstreekse verbinding.}}",

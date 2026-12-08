@@ -7808,10 +7808,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get tailcatScanQr => 'Tailcat QR tara';
 
   @override
-  String get tailcatLibUnavailableTip =>
-      'Yerel Tailcat kitaplığı bu derlemeye dahil değil.';
-
-  @override
   String get sshProxyConflict =>
       'Vekil sunucu, atlama sunucusu veya ProxyCommand ile birlikte kullanılamaz.';
 

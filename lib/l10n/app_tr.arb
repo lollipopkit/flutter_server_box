@@ -2189,7 +2189,6 @@
   "tailcatDerpMapUrlInvalid": "Geçersiz DERP harita URL’si (http:// veya https:// bekleniyor)",
   "tailcatConflict": "Tailcat; atlama sunucusu, proxy, Tailscale, ProxyCommand veya Mosh ile birlikte kullanılamaz.",
   "tailcatScanQr": "Tailcat QR tara",
-  "tailcatLibUnavailableTip": "Yerel Tailcat kitaplığı bu derlemeye dahil değil.",
   "sshProxyConflict": "Vekil sunucu, atlama sunucusu veya ProxyCommand ile birlikte kullanılamaz.",
   "sshProxySharedTip": "Bu vekil sunucuyu düzenlemek, ilişkili tüm sunucuların kullandığı ayarı değiştirir.",
   "sshProxyInUse": "{count, plural, =1{1 sunucu bunu kullanıyor ve doğrudan bağlantıya geçecek.} other{{count} sunucu bunu kullanıyor ve doğrudan bağlantıya geçecek.}}",

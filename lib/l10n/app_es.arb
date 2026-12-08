@@ -2189,7 +2189,6 @@
   "tailcatDerpMapUrlInvalid": "URL del mapa DERP no válida (se esperaba http:// o https://)",
   "tailcatConflict": "Tailcat no se puede usar junto con servidor de salto, proxy, Tailscale, ProxyCommand o Mosh.",
   "tailcatScanQr": "Escanear QR de Tailcat",
-  "tailcatLibUnavailableTip": "La biblioteca nativa de Tailcat no está incluida en esta compilación.",
   "sshProxyConflict": "El proxy no se puede usar junto con un servidor de salto ni con ProxyCommand.",
   "sshProxySharedTip": "Editar este proxy cambia la configuración de todos los servidores asociados.",
   "sshProxyInUse": "{count, plural, =1{1 servidor lo usa. Pasará a conexión directa.} other{{count} servidores lo usan. Pasarán a conexión directa.}}",

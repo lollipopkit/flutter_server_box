@@ -7875,10 +7875,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get tailcatScanQr => 'Сканировать QR Tailcat';
 
   @override
-  String get tailcatLibUnavailableTip =>
-      'Нативная библиотека Tailcat не включена в эту сборку.';
-
-  @override
   String get sshProxyConflict =>
       'Прокси нельзя использовать одновременно с промежуточным сервером или ProxyCommand.';
 

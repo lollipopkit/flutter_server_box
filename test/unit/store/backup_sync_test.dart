@@ -541,7 +541,7 @@ void main() {
     expect(Stores.server.fetchOneRaw('s-ts-keep')!.monitorHttp!.tailscaleAccountId, isNull);
   });
 
-  test('BackupV2 plain restore preserves local Tailcat secret address for same server', () async {
+  test('BackupV2 plain restore disables stripped Tailcat on new device and preserves local address on same device', () async {
     const addr =
         'tco2FwWCDivNzXCmXJFJTNWGEyzFvTBxEhLpcNwyAppjTOLyI0S2FrWCCBYiRc1wicESP20oKnaespZ2GJ96KMYsycpXMZVEUuRGFpAQ';
     const derp = 'https://derp.example.com/map.json';
@@ -549,7 +549,7 @@ void main() {
       id: 'srv-tc-plain',
       name: 'tc-box',
       ssh: SshCredential(
-        ip: SshCredential.tailcatPlaceholderHost,
+        ip: '',
         port: 2222,
         user: 'ops',
         tailcatAddress: addr,
@@ -562,18 +562,34 @@ void main() {
     final plainJson = plain.toJsonString();
     expect(plainJson, isNot(contains(addr)));
 
-    // Restoring the unencrypted backup onto the same device keeps the local
-    // Tailcat capability address intact instead of turning it into a literal
-    // `tailcat` direct host.
+    // 1. Restoring the unencrypted backup onto the same device keeps the local
+    // Tailcat capability address and sshEnabled intact.
     final decoded = BackupV2.fromJson(
       jsonDecode(plainJson) as Map<String, dynamic>,
     );
     await decoded.restoreStores(force: true);
 
-    final restored = Stores.server.fetchOneRaw('srv-tc-plain');
-    expect(restored?.ssh?.hasTailcat, isTrue);
-    expect(restored?.ssh?.tailcatAddress, addr);
-    expect(restored?.ssh?.tailcatDerpMapUrl, derp);
+    final restoredSame = Stores.server.fetchOneRaw('srv-tc-plain');
+    expect(restoredSame?.sshEnabled, isTrue);
+    expect(restoredSame?.ssh?.hasTailcat, isTrue);
+    expect(restoredSame?.ssh?.ip, '');
+    expect(restoredSame?.ssh?.tailcatAddress, addr);
+    expect(restoredSame?.ssh?.tailcatDerpMapUrl, derp);
+
+    // 2. Restoring the same unencrypted backup onto a fresh device (no local
+    // record) leaves SSH disabled with an empty host so it never dials DNS.
+    await Stores.server.clear();
+    final decodedFresh = BackupV2.fromJson(
+      jsonDecode(plainJson) as Map<String, dynamic>,
+    );
+    await decodedFresh.restoreStores(force: true);
+
+    final restoredFresh = Stores.server.fetchOneRaw('srv-tc-plain');
+    expect(restoredFresh?.sshEnabled, isFalse);
+    expect(restoredFresh?.ssh?.hasTailcat, isFalse);
+    expect(restoredFresh?.ssh?.ip, '');
+    expect(restoredFresh?.ssh?.tailcatAddress, isNull);
+    expect(restoredFresh?.ssh?.tailcatDerpMapUrl, derp);
   });
 
   test('a sync nobody waits for handles its own network failure', () async {

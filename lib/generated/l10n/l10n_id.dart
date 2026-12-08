@@ -7823,10 +7823,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get tailcatScanQr => 'Pindai QR Tailcat';
 
   @override
-  String get tailcatLibUnavailableTip =>
-      'Pustaka native Tailcat tidak disertakan dalam build ini.';
-
-  @override
   String get sshProxyConflict =>
       'Proksi tidak dapat digunakan bersamaan dengan server jump atau ProxyCommand.';
 

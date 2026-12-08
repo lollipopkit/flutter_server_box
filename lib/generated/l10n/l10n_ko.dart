@@ -7530,10 +7530,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get tailcatScanQr => 'Tailcat QR 스캔';
 
   @override
-  String get tailcatLibUnavailableTip =>
-      '이 빌드에는 네이티브 Tailcat 라이브러리가 포함되어 있지 않습니다.';
-
-  @override
   String get sshProxyConflict => '프록시는 점프 서버나 ProxyCommand와 함께 사용할 수 없습니다.';
 
   @override

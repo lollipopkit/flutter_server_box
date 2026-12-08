@@ -54,7 +54,7 @@ extension _Widgets on _ServerEditPageState {
         if (_routeMode.value == _SshRouteMode.tailcat &&
             _tailcatAddressCtrl.text.trim().isNotEmpty)
           '${_usernameController.text.selfNotEmptyOrNull ?? 'root'}'
-              '@${SshCredential.tailcatPlaceholderHost}'
+              '@${SshCredential.tailcatDisplayHost}'
               ':${_portController.text.selfNotEmptyOrNull ?? '22'}'
         else if (_ipController.text.trim().isNotEmpty)
           '${_usernameController.text.selfNotEmptyOrNull ?? 'root'}'
@@ -1954,12 +1954,11 @@ extension _Widgets on _ServerEditPageState {
               child: Row(
                 children: [
                   Expanded(child: addrInput),
-                  IconButton(
+                  Btn.icon(
                     key: const ValueKey('tailcat_scan_qr'),
-                    visualDensity: VisualDensity.compact,
-                    tooltip: l10n.tailcatScanQr,
+                    text: l10n.tailcatScanQr,
                     icon: const Icon(Icons.qr_code_scanner),
-                    onPressed: _onTapScanTailcatQr,
+                    onTap: _onTapScanTailcatQr,
                   ),
                 ],
               ),
@@ -1975,11 +1974,6 @@ extension _Widgets on _ServerEditPageState {
           hint: 'https://tailcat.dev/derpmap.json',
           suggestion: false,
         ),
-        if (!_tailcatAvailable)
-          ListTile(
-            leading: const Icon(MingCute.question_line),
-            title: Text(l10n.tailcatLibUnavailableTip, style: UIs.text13Grey),
-          ).cardx,
       ],
     );
   }

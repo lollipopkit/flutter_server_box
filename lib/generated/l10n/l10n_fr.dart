@@ -7938,10 +7938,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get tailcatScanQr => 'Scanner le QR Tailcat';
 
   @override
-  String get tailcatLibUnavailableTip =>
-      'La bibliothèque native Tailcat n’est pas incluse dans cette version.';
-
-  @override
   String get sshProxyConflict =>
       'Un proxy ne peut pas être utilisé avec un serveur de rebond ou ProxyCommand.';
 

@@ -502,7 +502,9 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
     if (spi.local) return 'localhost';
     final ssh = spi.ssh;
     if (ssh != null) {
-      return ssh.hasTailcat ? SshCredential.tailcatPlaceholderHost : ssh.ip;
+      return (ssh.hasTailcat || ssh.ip.trim().isEmpty)
+          ? SshCredential.tailcatDisplayHost
+          : ssh.ip;
     }
     return spi.monitor?.addr ?? '';
   }

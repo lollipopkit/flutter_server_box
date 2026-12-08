@@ -5,7 +5,6 @@ import 'package:fl_lib_scan/fl_lib_scan.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/core/tailscale/tailcat_addr.dart';
 import 'package:server_box/core/utils/app_auth.dart';
@@ -211,15 +210,9 @@ abstract final class ServerShareUi {
     BuildContext context,
     String tailcatAddr,
   ) async {
-    if (TailscaleManager.shared.isAvailable) {
-      try {
-        if (!TailscaleManager.shared.validateTailcatAddress(tailcatAddr)) {
-          Toast.show(l10n.tailcatAddressInvalid);
-          return;
-        }
-      } on TailscaleErr {
-        // Ignore if the library became unavailable; syntax check passed.
-      }
+    if (!TailscaleManager.shared.verifyTailcatAddressIfAvailable(tailcatAddr)) {
+      Toast.show(l10n.tailcatAddressInvalid);
+      return;
     }
     if (!context.mounted) return;
     await ServerEditPage.route.go(
@@ -349,7 +342,9 @@ abstract final class ServerShareUi {
   static String _addrOf(Spi spi) {
     final ssh = spi.ssh;
     if (ssh != null) {
-      final host = ssh.hasTailcat ? SshCredential.tailcatPlaceholderHost : ssh.ip;
+      final host = (ssh.hasTailcat || ssh.ip.trim().isEmpty)
+          ? SshCredential.tailcatDisplayHost
+          : ssh.ip;
       return '${ssh.user}@$host:${ssh.port}';
     }
     return spi.monitorHttp?.addr ?? '';

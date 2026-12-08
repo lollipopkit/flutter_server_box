@@ -7530,9 +7530,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get tailcatScanQr => 'Tailcat QR をスキャン';
 
   @override
-  String get tailcatLibUnavailableTip => 'このビルドにはネイティブ Tailcat ライブラリが含まれていません。';
-
-  @override
   String get sshProxyConflict => 'プロキシはジャンプサーバーや ProxyCommand と併用できません。';
 
   @override

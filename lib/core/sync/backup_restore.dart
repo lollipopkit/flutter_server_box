@@ -700,9 +700,10 @@ extension BackupV2Restore on BackupV2 {
       serverIds[entry.key] = restoredId;
       serverIds[backupId] = restoredId;
       server['id'] = restoredId;
-      // Plain exports (`withoutSecrets()`) strip `ssh.tailcatAddress` while
-      // keeping the `tailcat` placeholder host. Preserve a saved local Tailcat
-      // address for the same server when no conflicting route was introduced.
+      // Plain exports (`withoutSecrets()`) strip `ssh.tailcatAddress`, clear
+      // `ssh.ip` to empty, and disable SSH. Preserve a saved local Tailcat
+      // address (and its enabled state) for the same server when no conflicting
+      // route was introduced.
       final rawSsh = server['ssh'];
       final Map<String, Object?>? sshMap = switch (rawSsh) {
         final SshCredential cred => cred.toJson(),
@@ -715,8 +716,9 @@ extension BackupV2Restore on BackupV2 {
         final incomingAddr = sshMap['tailcatAddress'];
         final hasIncomingAddr =
             incomingAddr is String && incomingAddr.trim().isNotEmpty;
+        final rawIp = sshMap['ip'] is String ? (sshMap['ip'] as String).trim() : '';
         if (!hasIncomingAddr &&
-            sshMap['ip'] == SshCredential.tailcatPlaceholderHost &&
+            (rawIp.isEmpty || rawIp == SshCredential.tailcatDisplayHost) &&
             (sshMap['jumpIds'] is! List || (sshMap['jumpIds'] as List).isEmpty) &&
             (sshMap['proxyId'] is! String ||
                 (sshMap['proxyId'] as String).trim().isEmpty) &&
@@ -724,16 +726,22 @@ extension BackupV2Restore on BackupV2 {
                 (sshMap['tailscaleAccountId'] as String).trim().isEmpty) &&
             (sshMap['proxyCommand'] is! String ||
                 (sshMap['proxyCommand'] as String).trim().isEmpty)) {
-          final localSsh = Stores.server.fetchOneRaw(restoredId)?.ssh;
+          final local = Stores.server.fetchOneRaw(restoredId);
+          final localSsh = local?.ssh;
           final incomingDerp = sshMap['tailcatDerpMapUrl'] is String
               ? (sshMap['tailcatDerpMapUrl'] as String).trim()
               : '';
           final localDerp = localSsh?.tailcatDerpMapUrl?.trim() ?? '';
-          if (localSsh != null &&
+          if (local != null &&
+              localSsh != null &&
               localSsh.hasTailcat &&
               localDerp == incomingDerp) {
+            sshMap['ip'] = '';
             sshMap['tailcatAddress'] = localSsh.tailcatAddress;
             server['ssh'] = sshMap;
+            if (server['sshEnabled'] == false) {
+              server['sshEnabled'] = local.sshEnabled;
+            }
           }
         }
       }
@@ -1780,8 +1788,9 @@ Map<String, Object?> _stripServerTailcatAddresses(Map<String, Object?> spis) => 
       e.key: e.value
     else if (e.value is Spi)
       e.key: switch (e.value as Spi) {
-        final spi when spi.ssh?.tailcatAddress != null => spi.copyWith(
-          ssh: spi.ssh!.copyWith(tailcatAddress: () => null),
+        final spi when spi.ssh?.hasTailcat == true => spi.copyWith(
+          sshEnabled: false,
+          ssh: spi.ssh!.copyWith(ip: '', tailcatAddress: () => null),
         ),
         final spi => spi,
       }
@@ -1799,11 +1808,21 @@ Map<String, Object?> _stripServerMapTailcatAddress(
   };
   final rawSsh = out['ssh'];
   if (rawSsh is SshCredential) {
-    out['ssh'] = rawSsh.copyWith(tailcatAddress: () => null);
+    if (rawSsh.hasTailcat) {
+      out['sshEnabled'] = false;
+      out['ssh'] = rawSsh.copyWith(ip: '', tailcatAddress: () => null);
+    }
   } else if (rawSsh is Map) {
+    final addr = rawSsh['tailcatAddress'];
+    final hadTailcat = addr is String && addr.trim().isNotEmpty;
+    if (hadTailcat) {
+      out['sshEnabled'] = false;
+    }
     out['ssh'] = <String, Object?>{
       for (final field in rawSsh.entries)
-        if (field.key != 'tailcatAddress') '${field.key}': field.value,
+        if (field.key != 'tailcatAddress')
+          '${field.key}':
+              hadTailcat && field.key == 'ip' ? '' : field.value,
     };
   }
   return out;

@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/private_key.dart';
@@ -153,7 +154,7 @@ void main() {
       final saved = Stores.server.fetch().single;
       expect(saved.name, 'my-tailcat-box');
       expect(saved.ssh, isNotNull);
-      expect(saved.ssh!.ip, SshCredential.tailcatPlaceholderHost);
+      expect(saved.ssh!.ip, '');
       expect(saved.ssh!.port, 2222);
       expect(saved.ssh!.user, 'ops');
       expect(saved.ssh!.tailcatAddress, addr);
@@ -315,7 +316,7 @@ void main() {
     expect(find.byKey(const ValueKey('open')), findsOneWidget);
 
     final saved = Stores.server.fetchOneRaw('srv-direct-to-tc')!;
-    expect(saved.ssh?.ip, SshCredential.tailcatPlaceholderHost);
+    expect(saved.ssh?.ip, '');
     expect(saved.ssh?.tailcatAddress, addr);
   });
 
@@ -324,9 +325,9 @@ void main() {
   ) async {
     const existingTailcat = Spi(
       id: 'srv-existing-tc',
-      name: SshCredential.tailcatPlaceholderHost,
+      name: SshCredential.tailcatDisplayHost,
       ssh: SshCredential(
-        ip: SshCredential.tailcatPlaceholderHost,
+        ip: '',
         pwd: 'pw1',
         tailcatAddress: _kSampleTailcatAddr1,
       ),
@@ -366,7 +367,7 @@ void main() {
     final all = Stores.server.fetch();
     expect(all, hasLength(2));
     final created = all.firstWhere((s) => s.id != existingTailcat.id);
-    expect(created.name, '${SshCredential.tailcatPlaceholderHost}-2');
+    expect(created.name, '${SshCredential.tailcatDisplayHost}-2');
   });
 
   testWidgets(
@@ -393,12 +394,12 @@ void main() {
       );
       expect(find.text(app_locale.l10n.sshRouteTailcat), findsNothing);
 
-      // 2. Existing synced Tailcat server still exposes the segment & shows tip.
+      // 2. Existing synced Tailcat server still exposes the segment.
       const syncedTailcat = Spi(
         id: 'srv-synced-tc',
         name: 'synced-tc',
         ssh: SshCredential(
-          ip: SshCredential.tailcatPlaceholderHost,
+          ip: '',
           pwd: 'pw',
           tailcatAddress: _kSampleTailcatAddr1,
         ),
@@ -420,14 +421,6 @@ void main() {
         scrollable: verticalScrollable(),
       );
       expect(tcSeg, findsOneWidget);
-
-      final tip = find.text(app_locale.l10n.tailcatLibUnavailableTip);
-      await tester.scrollUntilVisible(
-        tip,
-        200,
-        scrollable: verticalScrollable(),
-      );
-      expect(tip, findsOneWidget);
     },
   );
 
@@ -516,7 +509,7 @@ void main() {
       expect(find.byKey(const ValueKey('scan')), findsOneWidget);
       final saved = Stores.server.fetch().single;
       expect(saved.name, 'top-right-qr-tc');
-      expect(saved.ssh?.ip, SshCredential.tailcatPlaceholderHost);
+      expect(saved.ssh?.ip, '');
       expect(saved.ssh?.tailcatAddress, addr);
 
       // 2. Bare tc... token also opens ServerEditPage pre-filled in Tailcat mode.
@@ -583,6 +576,46 @@ void main() {
       expect(find.byKey(const ValueKey('scan')), findsOneWidget);
       expect(find.byType(ServerEditPage), findsNothing);
       expect(Stores.server.fetch(), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'preserves parked disabled Tailcat SSH config with custom DERP URL on unrelated save',
+    (tester) async {
+      const derp = 'https://derp.example.com/derpmap.json';
+      const parked = Spi(
+        id: 'srv-parked-tc',
+        name: 'parked-tc',
+        sshEnabled: false,
+        monitorEnabled: true,
+        preferredTransport: ServerTransport.ssh,
+        ssh: SshCredential(
+          ip: '',
+          port: 2222,
+          user: 'ops',
+          tailcatDerpMapUrl: derp,
+        ),
+        monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.5:3770'),
+      );
+
+      await openEditor(tester, server: parked);
+      await tester.enterText(
+        find.widgetWithText(Input, libL10n.name),
+        'parked-tc-renamed',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, libL10n.save));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('open')), findsOneWidget);
+
+      final saved = Stores.server.fetchOneRaw('srv-parked-tc')!;
+      expect(saved.name, 'parked-tc-renamed');
+      expect(saved.sshEnabled, isFalse);
+      expect(saved.ssh, isNotNull);
+      expect(saved.ssh!.ip, '');
+      expect(saved.ssh!.port, 2222);
+      expect(saved.ssh!.user, 'ops');
+      expect(saved.ssh!.tailcatAddress, isNull);
+      expect(saved.ssh!.tailcatDerpMapUrl, derp);
     },
   );
 }

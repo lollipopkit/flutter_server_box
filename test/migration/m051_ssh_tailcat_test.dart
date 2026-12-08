@@ -40,9 +40,9 @@ void main() {
     await SqliteDb.close();
   });
 
-  test('is registered once, from 51, as olderBuildsRead', () {
+  test('is registered once, from 51, and olderBuildsRead is false', () {
     expect(const SshTailcatMigration().from, 51);
-    expect(const SshTailcatMigration().olderBuildsRead, isTrue);
+    expect(const SshTailcatMigration().olderBuildsRead, isFalse);
     expect(kSchemaMigrations.whereType<SshTailcatMigration>(), hasLength(1));
     expect(kSchemaMigrations.last.from, SchemaVersion.current - 1);
   });
@@ -87,7 +87,7 @@ void main() {
       name: 'tailcat-host',
       id: 's-tc',
       ssh: SshCredential(
-        ip: SshCredential.tailcatPlaceholderHost,
+        ip: '',
         port: 2222,
         user: 'ops',
         tailcatAddress: addr,
@@ -169,7 +169,7 @@ void main() {
           id: 'srv-tc-new',
           name: 'tailcat-new',
           ssh: SshCredential(
-            ip: SshCredential.tailcatPlaceholderHost,
+            ip: '',
             port: 2222,
             user: 'ops',
             tailcatAddress: addr,
