@@ -45,6 +45,10 @@ final class TailscaleManager {
   final _knownAccounts = <String, TailscaleAccount>{};
   final _deletedAccountIds = <String>{};
   final _loginWatches = <int>{};
+  var _reconcileSeq = 0;
+  var _opSeq = 0;
+  final _accountMutationSeq = <String, int>{};
+  Future<void> _reconcileChain = Future<void>.value();
   final _stateController =
       StreamController<(String accountId, TailscaleNodeState state)>.broadcast();
 
@@ -89,6 +93,7 @@ final class TailscaleManager {
   void markAccountDeleted(String accountId) {
     final trimmed = accountId.trim();
     if (trimmed.isEmpty) return;
+    _accountMutationSeq[trimmed] = ++_opSeq;
     _deletedAccountIds.add(trimmed);
     _engine.setAccountDeleted(trimmed, deleted: true);
   }
@@ -97,6 +102,7 @@ final class TailscaleManager {
   void clearAccountDeleted(String accountId) {
     final trimmed = accountId.trim();
     if (trimmed.isEmpty) return;
+    _accountMutationSeq[trimmed] = ++_opSeq;
     _deletedAccountIds.remove(trimmed);
     _engine.setAccountDeleted(trimmed, deleted: false);
   }
@@ -694,8 +700,20 @@ final class TailscaleManager {
   Future<void> onAccountUpdated(
     TailscaleAccount old,
     TailscaleAccount fresh,
+  ) {
+    final trimmed = fresh.id.trim();
+    if (_deletedAccountIds.contains(trimmed)) return Future<void>.value();
+    if (trimmed.isNotEmpty) {
+      _accountMutationSeq[trimmed] = ++_opSeq;
+    }
+    return _applyAccountUpdate(old, fresh);
+  }
+
+  Future<void> _applyAccountUpdate(
+    TailscaleAccount old,
+    TailscaleAccount fresh,
   ) async {
-    clearAccountDeleted(fresh.id);
+    if (_deletedAccountIds.contains(fresh.id.trim())) return;
     _knownAccounts[fresh.id] = fresh;
     if (old.sameConnectionConfigAs(fresh)) return;
     await disconnect(fresh.id);
@@ -748,12 +766,43 @@ final class TailscaleManager {
 
   /// Reconciles live nodes and on-disk state directories against [accounts]
   /// after backup restore or sync reload, even if no Tailscale UI provider has
-  /// been instantiated yet. Returns the IDs of accounts whose connection config
-  /// changed or that were deleted so callers can refresh affected servers.
-  Future<Set<String>> reconcileAccounts(List<TailscaleAccount> accounts) async {
-    final byId = {for (final a in accounts) a.id: a};
+  /// been instantiated yet. Serialized in invocation order so superseded
+  /// snapshots cannot clear deletion marks or restore deleted accounts.
+  /// Returns the IDs of accounts whose connection config changed or that were
+  /// deleted so callers can refresh affected servers.
+  Future<Set<String>> reconcileAccounts(List<TailscaleAccount> accounts) {
+    final seq = ++_reconcileSeq;
+    final opSeq = ++_opSeq;
+    final prev = _reconcileChain;
+    final completer = Completer<Set<String>>();
+    _reconcileChain = prev.catchError((Object _) {}).then((_) async {
+      try {
+        final changed = await _reconcileAccountsSerialized(accounts, seq, opSeq);
+        completer.complete(changed);
+      } catch (e, s) {
+        completer.completeError(e, s);
+      }
+    });
+    return completer.future;
+  }
+
+  Future<Set<String>> _reconcileAccountsSerialized(
+    List<TailscaleAccount> accounts,
+    int seq,
+    int opSeq,
+  ) async {
+    if (seq != _reconcileSeq) return const <String>{};
+    bool isSupersededAccount(String id) =>
+        (_accountMutationSeq[id.trim()] ?? 0) > opSeq;
+    final byId = {
+      for (final a in accounts)
+        if (!isSupersededAccount(a.id)) a.id: a,
+    };
     for (final id in byId.keys) {
-      clearAccountDeleted(id);
+      final trimmed = id.trim();
+      if (trimmed.isEmpty || isSupersededAccount(trimmed)) continue;
+      _deletedAccountIds.remove(trimmed);
+      _engine.setAccountDeleted(trimmed, deleted: false);
     }
     final known = Map.of(_knownAccounts);
     final trackedIds = <String>{
@@ -763,29 +812,56 @@ final class TailscaleManager {
     };
     final changedIds = <String>{};
     for (final id in trackedIds) {
+      if (seq != _reconcileSeq) return changedIds;
+      if (isSupersededAccount(id)) continue;
       final fresh = byId[id];
       final old = known[id];
       if (fresh == null) {
         changedIds.add(id);
-        markAccountDeleted(id);
+        final trimmed = id.trim();
+        if (trimmed.isNotEmpty) {
+          _accountMutationSeq[trimmed] = opSeq;
+          _deletedAccountIds.add(trimmed);
+          _engine.setAccountDeleted(trimmed, deleted: true);
+        }
         unawaited(_forget(id, old).catchError(_warnForget));
       } else if (old != null && !old.sameConnectionConfigAs(fresh)) {
         changedIds.add(id);
-        await onAccountUpdated(old, fresh);
+        await _applyAccountUpdate(old, fresh);
       }
     }
-    _knownAccounts
-      ..clear()
-      ..addAll(byId);
+    if (seq != _reconcileSeq) return changedIds;
+    _knownAccounts.removeWhere(
+      (id, _) => !byId.containsKey(id) && !isSupersededAccount(id),
+    );
+    for (final entry in byId.entries) {
+      if (!isSupersededAccount(entry.key)) {
+        _knownAccounts[entry.key] = entry.value;
+      }
+    }
 
     // State directories of accounts deleted on another device.
-    for (final name in await _orphanStateDirs(accounts)) {
+    final orphans = await _orphanStateDirs(accounts, opSeq);
+    if (seq != _reconcileSeq) return changedIds;
+    for (final name in orphans) {
+      if (_isMutatedActiveDir(name, opSeq)) continue;
       unawaited(_forget(name, null, orphan: true).catchError(_warnForget));
     }
     return changedIds;
   }
 
-  Future<List<String>> _orphanStateDirs(List<TailscaleAccount> accounts) async {
+  bool _isMutatedActiveDir(String dirName, int opSeq) =>
+      _accountMutationSeq.entries.any(
+        (e) =>
+            e.value > opSeq &&
+            !_deletedAccountIds.contains(e.key) &&
+            _safeDirNameOrSelf(e.key) == dirName,
+      );
+
+  Future<List<String>> _orphanStateDirs(
+    List<TailscaleAccount> accounts,
+    int opSeq,
+  ) async {
     final orphans = <String>[];
     try {
       final root = Directory(await stateRootDir());
@@ -798,6 +874,9 @@ final class TailscaleManager {
         for (final id in _opening.keys) _accountDirName(id),
         for (final id in _closing.keys) id,
         for (final id in _closing.keys) _safeDirNameOrSelf(id),
+        for (final e in _accountMutationSeq.entries)
+          if (e.value > opSeq && !_deletedAccountIds.contains(e.key))
+            _safeDirNameOrSelf(e.key),
       };
       await for (final entity in root.list(followLinks: false)) {
         if (entity is! Directory) continue;

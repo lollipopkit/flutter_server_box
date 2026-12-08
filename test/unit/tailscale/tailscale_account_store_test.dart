@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
 import 'package:server_box/core/ssh_discovery/tailscale.dart';
@@ -14,6 +15,7 @@ import 'package:server_box/data/model/server/monitor/monitor_http_credential.dar
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/provider/server/tailscale_account.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -78,6 +80,9 @@ final class _FakeTailscaleEngine implements TailscaleEngine {
   final controlByHandle = <int, String>{};
   /// Held open by a test to stretch a start.
   Completer<void>? startGate;
+  /// Held open by a test to stretch a closeNode call.
+  Completer<void>? closeGate;
+  final closedStarted = Completer<void>();
   final stateByHandle = <int, TailscaleNodeState>{};
   final dialedTargets = <(int handle, String host, int port)>[];
   final closedHandles = <int>[];
@@ -180,6 +185,10 @@ final class _FakeTailscaleEngine implements TailscaleEngine {
 
   @override
   Future<void> closeNode(int handle) async {
+    if (closeGate != null) {
+      if (!closedStarted.isCompleted) closedStarted.complete();
+      await closeGate!.future;
+    }
     closedHandles.add(handle);
     openedByAccount.removeWhere((_, v) => v == handle);
     stateByHandle.remove(handle);
@@ -779,6 +788,151 @@ void main() {
     final d4 = await mgr.stateDirFor('work');
     expect({d1, d2, d3, d4}, hasLength(4));
     expect(d3.toLowerCase(), isNot(equals(d4.toLowerCase())));
+  });
+
+  test('TailscaleManager.reconcileAccounts rejects stale snapshot after deletion', () async {
+    final (mgr, engine, _) = await tempManager('ts-reconcile-stale-');
+    const other = TailscaleAccount(
+      id: 'acc-other',
+      name: 'Other',
+      authMode: TailscaleAuthMode.authKey,
+      authKey: 'tskey-auth-2',
+    );
+    await mgr.ensureStarted(keyed);
+    await mgr.ensureStarted(other);
+    final renamed = keyed.copyWith(hostname: () => 'renamed');
+    final otherRenamed = other.copyWith(hostname: () => 'other-renamed');
+    // Start a reconcile that updates both, then immediately delete keyed before
+    // the reconcile runs: keyed stays deleted while unrelated other still gets
+    // reconciled.
+    final stale = mgr.reconcileAccounts([renamed, otherRenamed]);
+    final del = mgr.onAccountDeleted(keyed);
+    await Future.wait([stale, del]);
+    await mgr.settled();
+    expect(engine.deletedAccountIds, contains(keyed.id));
+    expect(engine.deletedAccountIds, isNot(contains(other.id)));
+    expect(mgr.stateOf(other.id).state, TailscaleBackendState.stopped);
+    await expectLater(
+      () => mgr.ensureStarted(renamed),
+      throwsA(
+        isA<TailscaleErr>().having(
+          (e) => e.type,
+          'type',
+          TailscaleErrType.accountNotFound,
+        ),
+      ),
+    );
+    // Explicit re-addition clears the deletion mark.
+    mgr.clearAccountDeleted(keyed.id);
+    expect(engine.deletedAccountIds, isNot(contains(keyed.id)));
+  });
+
+  test('TailscaleManager.reconcileAccounts serializes snapshots and drops superseded pass', () async {
+    final (mgr, engine, _) = await tempManager('ts-reconcile-order-');
+    const other = TailscaleAccount(
+      id: 'acc-other',
+      name: 'Other',
+      authMode: TailscaleAuthMode.authKey,
+      authKey: 'tskey-auth-2',
+    );
+    await mgr.ensureStarted(keyed);
+    await mgr.ensureStarted(other);
+    // Queue an older snapshot containing keyed, immediately superseded by a
+    // newer snapshot that removes keyed.
+    final older = mgr.reconcileAccounts([keyed, other]);
+    final newer = mgr.reconcileAccounts([other]);
+    await Future.wait([older, newer]);
+    await mgr.settled();
+    expect(engine.deletedAccountIds, contains(keyed.id));
+    expect(engine.deletedAccountIds, isNot(contains(other.id)));
+  });
+
+  test('TailscaleManager.reconcileAccounts mid-await deletion is not restored', () async {
+    final (mgr, engine, _) = await tempManager('ts-reconcile-mid-await-');
+    const other = TailscaleAccount(
+      id: 'acc-other',
+      name: 'Other',
+      authMode: TailscaleAuthMode.authKey,
+      authKey: 'tskey-auth-2',
+    );
+    await mgr.ensureStarted(other);
+    await mgr.ensureStarted(keyed);
+    engine.closeGate = Completer<void>();
+
+    // Start reconciling an update to `other` (which suspends inside closeNode)
+    // while keeping `keyed` in the snapshot.
+    final reconcile = mgr.reconcileAccounts([
+      other.copyWith(hostname: () => 'other-v2'),
+      keyed,
+    ]);
+    await engine.closedStarted.future;
+
+    // Delete `keyed` while the reconcile pass is suspended mid-loop.
+    final del = mgr.onAccountDeleted(keyed);
+    engine.closeGate!.complete();
+    engine.closeGate = null;
+
+    await Future.wait([reconcile, del]);
+    await mgr.settled();
+    expect(engine.deletedAccountIds, contains(keyed.id));
+    expect(engine.deletedAccountIds, isNot(contains(other.id)));
+    await expectLater(
+      () => mgr.ensureStarted(keyed),
+      throwsA(
+        isA<TailscaleErr>().having(
+          (e) => e.type,
+          'type',
+          TailscaleErrType.accountNotFound,
+        ),
+      ),
+    );
+  });
+
+  test('TailscaleAccountNotifier.delete reverses deletion mark when transaction fails', () async {
+    final (mgr, engine, _) = await tempManager('ts-delete-rollback-');
+    final prevShared = TailscaleManager.shared;
+    TailscaleManager.shared = mgr;
+    addTearDown(() => TailscaleManager.shared = prevShared);
+
+    Stores.tailscaleAccount.put(keyed);
+    Stores.server.put(
+      Spi(
+        id: 'srv-rollback',
+        name: 'Rollback',
+        ssh: SshCredential(
+          ip: '100.64.0.9',
+          tailscaleAccountId: keyed.id,
+        ),
+      ),
+    );
+    Stores.tailscaleAccount.db.execute('''
+      CREATE TRIGGER fail_tailscale_delete
+      BEFORE DELETE ON tailscale_account
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated delete failure');
+      END;
+    ''');
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    expect(
+      () => container.read(tailscaleAccountProvider.notifier).delete(keyed),
+      throwsA(anything),
+    );
+    expect(engine.deletedAccountIds, isNot(contains(keyed.id)));
+    Stores.tailscaleAccount.dropCache();
+    Stores.server.dropCache();
+    expect(
+      Stores.tailscaleAccount.fetch().any((a) => a.id == keyed.id),
+      isTrue,
+    );
+    expect(
+      Stores.server.fetch().singleWhere((s) => s.id == 'srv-rollback').ssh?.tailscaleAccountId,
+      keyed.id,
+    );
+    // Account remains usable after rollback.
+    expect(await mgr.ensureStarted(keyed), greaterThan(0));
   });
 
   test('TailscaleManager.hasLocalState ignores a key issued by another control server', () async {

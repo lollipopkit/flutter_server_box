@@ -731,3 +731,131 @@ func TestSetAccountDeletedBlocksOpenNode(t *testing.T) {
 	}
 	closeNode(h)
 }
+
+type delayedErrWatcher struct {
+	sent  bool
+	delay time.Duration
+	err   error
+}
+
+func (d *delayedErrWatcher) Next() (ipn.Notify, error) {
+	if !d.sent {
+		d.sent = true
+		running := ipn.Running
+		return ipn.Notify{State: &running}, nil
+	}
+	time.Sleep(d.delay)
+	return ipn.Notify{}, d.err
+}
+
+func (d *delayedErrWatcher) Close() error { return nil }
+
+func TestWatchLoopStableQuietStreamResetsFailureCount(t *testing.T) {
+	origInit, origMax, origLimit, origStable :=
+		watchRetryInitialBackoff, watchRetryMaxBackoff, watchMaxConsecutiveFailures, watchStableWindow
+	watchRetryInitialBackoff = time.Millisecond
+	watchRetryMaxBackoff = 2 * time.Millisecond
+	watchMaxConsecutiveFailures = 2
+	watchStableWindow = 10 * time.Millisecond
+	t.Cleanup(func() {
+		watchRetryInitialBackoff = origInit
+		watchRetryMaxBackoff = origMax
+		watchMaxConsecutiveFailures = origLimit
+		watchStableWindow = origStable
+	})
+
+	h, code, _ := openNode(NodeConfig{
+		AccountID: "acct-watch-quiet-stable",
+		StateDir:  t.TempDir(),
+	})
+	if code != CodeOK {
+		t.Fatalf("openNode failed: %d", code)
+	}
+	defer closeNode(h)
+	node := getNode(h)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var opens atomic.Int32
+	node.watchLoop(ctx, func(ctx context.Context) (ipnBusWatcher, error) {
+		n := opens.Add(1)
+		if n >= 4 {
+			cancel()
+			return nil, context.Canceled
+		}
+		return &delayedErrWatcher{
+			delay: 15 * time.Millisecond,
+			err:   errors.New("idle stream reset"),
+		}, nil
+	}, node.applyNotify)
+
+	if opens.Load() < 4 {
+		t.Fatalf("expected >=4 opens after quiet stable resets, got %d", opens.Load())
+	}
+	node.mu.Lock()
+	failed := node.watchFailed
+	node.mu.Unlock()
+	if failed {
+		t.Fatal("expected watchFailed=false when each quiet stream lasted >= watchStableWindow")
+	}
+}
+
+type zeroEventDelayedErrWatcher struct {
+	delay time.Duration
+	err   error
+}
+
+func (z *zeroEventDelayedErrWatcher) Next() (ipn.Notify, error) {
+	time.Sleep(z.delay)
+	return ipn.Notify{}, z.err
+}
+
+func (z *zeroEventDelayedErrWatcher) Close() error { return nil }
+
+func TestWatchLoopZeroEventDelayedErrStillFails(t *testing.T) {
+	origInit, origMax, origLimit, origStable :=
+		watchRetryInitialBackoff, watchRetryMaxBackoff, watchMaxConsecutiveFailures, watchStableWindow
+	watchRetryInitialBackoff = time.Millisecond
+	watchRetryMaxBackoff = 2 * time.Millisecond
+	watchMaxConsecutiveFailures = 2
+	watchStableWindow = 10 * time.Millisecond
+	t.Cleanup(func() {
+		watchRetryInitialBackoff = origInit
+		watchRetryMaxBackoff = origMax
+		watchMaxConsecutiveFailures = origLimit
+		watchStableWindow = origStable
+	})
+
+	h, code, _ := openNode(NodeConfig{
+		AccountID: "acct-watch-zero-event-delay",
+		StateDir:  t.TempDir(),
+	})
+	if code != CodeOK {
+		t.Fatalf("openNode failed: %d", code)
+	}
+	defer closeNode(h)
+	node := getNode(h)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var opens atomic.Int32
+	node.watchLoop(ctx, func(ctx context.Context) (ipnBusWatcher, error) {
+		opens.Add(1)
+		return &zeroEventDelayedErrWatcher{
+			delay: 15 * time.Millisecond,
+			err:   errors.New("hung before initial notify"),
+		}, nil
+	}, node.applyNotify)
+
+	if opens.Load() != 2 {
+		t.Fatalf("expected exactly 2 opens before giving up, got %d", opens.Load())
+	}
+	node.mu.Lock()
+	failed := node.watchFailed
+	node.mu.Unlock()
+	if !failed {
+		t.Fatal("expected watchFailed=true when stream fails without delivering any notification")
+	}
+}

@@ -351,6 +351,7 @@ extension _Actions on _SshDiscoveryViewState {
       final (ip, usr, port) = ssh!.parseAlterUrl();
       return ip == other.ip &&
           port == other.port &&
+          ssh.tailscaleAccountId == other.tailscaleAccountId &&
           (!user || usr == other.user);
     } catch (_) {
       return false;

@@ -407,6 +407,53 @@ void main() {
       expect(plan.add.last.ssh!.resolvedJumpIds, ['ts-b']);
     });
 
+    test('alternate-address matching scopes by tailscaleAccountId', () {
+      const tsMerged = DiscoveredSshHost(
+        key: 'bastion-ts',
+        server: Spi(
+          name: 'bastion',
+          id: 'ts-b',
+          ssh: SshCredential(
+            ip: 'bastion.example.ts.net',
+            alterUrl: 'root@bastion.example.com:22',
+            tailscaleAccountId: 'acct-a',
+          ),
+        ),
+      );
+      const sameAcctHop = Spi(
+        name: 'bastion-a',
+        id: 'hop-a',
+        ssh: SshCredential(
+          ip: 'bastion.example.com',
+          tailscaleAccountId: 'acct-a',
+        ),
+      );
+      const otherAcctHop = Spi(
+        name: 'bastion-b',
+        id: 'hop-b',
+        ssh: SshCredential(
+          ip: 'bastion.example.com',
+          tailscaleAccountId: 'acct-b',
+        ),
+      );
+
+      final mismatched = planDiscoveredServers([
+        tsMerged,
+        _host('10.0.0.1', via: [bastion]),
+        _host('10.0.0.2', via: [otherAcctHop]),
+      ], const []);
+      expect(mismatched.add.map((e) => e.id), containsAll(['ts-b', 'b', 'hop-b']));
+      expect(mismatched.ids['b'], 'b');
+      expect(mismatched.ids['hop-b'], 'hop-b');
+
+      final matched = planDiscoveredServers([
+        tsMerged,
+        _host('10.0.0.3', via: [sameAcctHop]),
+      ], const []);
+      expect(matched.add.map((e) => e.id), ['ts-b', 'id-10.0.0.3']);
+      expect(matched.ids['hop-a'], 'ts-b');
+    });
+
     test('each server after its hops, along a chain', () {
       const edge = Spi(
         name: 'edge',

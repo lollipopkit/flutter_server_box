@@ -451,13 +451,17 @@ func (n *managedNode) watchLoop(
 			continue
 		}
 
-		streamOpenedAt := time.Now()
+		var healthySince time.Time
 		eventsOnStream := 0
 		var nextErr error
+		var stableBeforeErr bool
 		for {
 			notif, err := watcher.Next()
 			if err != nil {
 				nextErr = err
+				stableBeforeErr = eventsOnStream > 0 &&
+					!healthySince.IsZero() &&
+					time.Since(healthySince) >= watchStableWindow
 				break
 			}
 			eventsOnStream++
@@ -465,7 +469,8 @@ func (n *managedNode) watchLoop(
 			// its initial snapshot (or stayed healthy across the stability
 			// window), so a stream that dies immediately after its initial
 			// snapshot still reaches watchMaxConsecutiveFailures.
-			if eventsOnStream >= 2 || time.Since(streamOpenedAt) >= watchStableWindow {
+			if eventsOnStream >= 2 ||
+				(!healthySince.IsZero() && time.Since(healthySince) >= watchStableWindow) {
 				consecutiveFailures = 0
 				backoff = watchRetryInitialBackoff
 				if backoff <= 0 {
@@ -473,8 +478,22 @@ func (n *managedNode) watchLoop(
 				}
 			}
 			onNotify(notif)
+			if eventsOnStream == 1 {
+				healthySince = time.Now()
+			}
 		}
 		_ = watcher.Close()
+
+		// A quiet stream that delivered its initial notification and stayed
+		// healthy for at least watchStableWindow before its terminating error
+		// gets a fresh retry budget.
+		if stableBeforeErr {
+			consecutiveFailures = 0
+			backoff = watchRetryInitialBackoff
+			if backoff <= 0 {
+				backoff = time.Millisecond
+			}
+		}
 
 		if !waitRetry(nextErr) {
 			return
