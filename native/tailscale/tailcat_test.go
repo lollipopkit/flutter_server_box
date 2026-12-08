@@ -47,6 +47,9 @@ func TestValidateTailcatAddrAndDerpURL(t *testing.T) {
 	if _, code, _ := validateTailcatDerpMapURL("https://"); code != CodeInvalidArg {
 		t.Fatalf("hostless DERP URL: expected CodeInvalidArg, got %d", code)
 	}
+	if _, code, _ := validateTailcatDerpMapURL("https://user:pass@derp.example.com/map.json"); code != CodeInvalidArg {
+		t.Fatalf("userinfo DERP URL: expected CodeInvalidArg, got %d", code)
+	}
 }
 
 func TestSanitizeTailcatErrRedactsAddress(t *testing.T) {

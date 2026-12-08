@@ -1027,6 +1027,7 @@ class ServerStore extends EntityStore<Spi> {
             replacementProxyId == oldPending &&
             replacement.ssh != null &&
             replacement.ssh!.resolvedJumpIds.isEmpty &&
+            (replacement.ssh!.tailscaleAccountId?.trim().isEmpty ?? true) &&
             (replacement.ssh!.proxyCommand?.trim().isEmpty ?? true) &&
             !replacement.ssh!.hasTailcat;
         if (retainPending) {
@@ -1039,7 +1040,8 @@ class ServerStore extends EntityStore<Spi> {
             replacement.ssh != null &&
             replacement.ssh!.resolvedJumpIds.isEmpty &&
             (replacement.ssh!.proxyId?.trim().isEmpty ?? true) &&
-            (replacement.ssh!.proxyCommand?.trim().isEmpty ?? true)) {
+            (replacement.ssh!.proxyCommand?.trim().isEmpty ?? true) &&
+            !replacement.ssh!.hasTailcat) {
           _writePendingLink(
             pendingSshTailscaleSyncPrefix,
             'accountId',

@@ -148,9 +148,11 @@ abstract interface class TailscaleEngine {
     Duration timeout,
   );
 
-  /// Validates a Tailcat `tc...` address via the native bridge, throwing
-  /// [TailscaleErrType.invalidArg] if malformed or returning `false` when the
-  /// native library is unavailable.
+  /// Validates a Tailcat `tc...` address via the native bridge.
+  ///
+  /// Returns `true` when valid, `false` when malformed, or throws
+  /// [TailscaleErr] ([TailscaleErrType.unavailable]) when the native library
+  /// is not loaded.
   bool validateTailcatAddr(String address);
 
   /// Dials a TCP port on a remote Tailcat peer using an ephemeral client.

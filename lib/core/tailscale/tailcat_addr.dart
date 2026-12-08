@@ -52,6 +52,8 @@ abstract final class TailcatAddress {
     final uri = Uri.tryParse(trimmed);
     if (uri == null || !uri.hasScheme) return false;
     final scheme = uri.scheme.toLowerCase();
-    return (scheme == 'https' || scheme == 'http') && uri.host.isNotEmpty;
+    return (scheme == 'https' || scheme == 'http') &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty;
   }
 }

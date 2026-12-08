@@ -54,6 +54,9 @@ func validateTailcatDerpMapURL(rawURL string) (string, int32, string) {
 	if (scheme != "https" && scheme != "http") || parsed.Host == "" {
 		return "", CodeInvalidArg, "DERP map URL must use http:// or https://"
 	}
+	if parsed.User != nil {
+		return "", CodeInvalidArg, "DERP map URL must not include credentials"
+	}
 	return trimmed, CodeOK, ""
 }
 
@@ -106,12 +109,14 @@ func tailcatDialTCP(
 	var closeOnce sync.Once
 	onClose := func() {
 		closeOnce.Do(func() {
-			// Give netstack a bounded moment to flush a final FIN/close frame
-			// over WireGuard/DERP before tearing down the ephemeral client.
-			drainCtx, drainCancel := context.WithTimeout(context.Background(), tailcatDrainTimeout)
-			_ = client.DrainTCP(drainCtx)
-			drainCancel()
-			_ = client.Close()
+			// Run DrainTCP + client.Close off the FFI caller thread so closing
+			// a Tailcat socket never stalls the Flutter UI isolate.
+			go func() {
+				drainCtx, drainCancel := context.WithTimeout(context.Background(), tailcatDrainTimeout)
+				_ = client.DrainTCP(drainCtx)
+				drainCancel()
+				_ = client.Close()
+			}()
 		})
 	}
 	id := registerStandaloneConn(conn, onClose)

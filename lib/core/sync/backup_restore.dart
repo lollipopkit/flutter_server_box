@@ -16,6 +16,7 @@ import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/bmc/bmc_credential.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/res/misc.dart';
@@ -699,6 +700,43 @@ extension BackupV2Restore on BackupV2 {
       serverIds[entry.key] = restoredId;
       serverIds[backupId] = restoredId;
       server['id'] = restoredId;
+      // Plain exports (`withoutSecrets()`) strip `ssh.tailcatAddress` while
+      // keeping the `tailcat` placeholder host. Preserve a saved local Tailcat
+      // address for the same server when no conflicting route was introduced.
+      final rawSsh = server['ssh'];
+      final Map<String, Object?>? sshMap = switch (rawSsh) {
+        final SshCredential cred => cred.toJson(),
+        final Map<Object?, Object?> map => <String, Object?>{
+          for (final f in map.entries) '${f.key}': f.value,
+        },
+        _ => null,
+      };
+      if (sshMap != null) {
+        final incomingAddr = sshMap['tailcatAddress'];
+        final hasIncomingAddr =
+            incomingAddr is String && incomingAddr.trim().isNotEmpty;
+        if (!hasIncomingAddr &&
+            sshMap['ip'] == SshCredential.tailcatPlaceholderHost &&
+            (sshMap['jumpIds'] is! List || (sshMap['jumpIds'] as List).isEmpty) &&
+            (sshMap['proxyId'] is! String ||
+                (sshMap['proxyId'] as String).trim().isEmpty) &&
+            (sshMap['tailscaleAccountId'] is! String ||
+                (sshMap['tailscaleAccountId'] as String).trim().isEmpty) &&
+            (sshMap['proxyCommand'] is! String ||
+                (sshMap['proxyCommand'] as String).trim().isEmpty)) {
+          final localSsh = Stores.server.fetchOneRaw(restoredId)?.ssh;
+          final incomingDerp = sshMap['tailcatDerpMapUrl'] is String
+              ? (sshMap['tailcatDerpMapUrl'] as String).trim()
+              : '';
+          final localDerp = localSsh?.tailcatDerpMapUrl?.trim() ?? '';
+          if (localSsh != null &&
+              localSsh.hasTailcat &&
+              localDerp == incomingDerp) {
+            sshMap['tailcatAddress'] = localSsh.tailcatAddress;
+            server['ssh'] = sshMap;
+          }
+        }
+      }
       decoded[restoredId] = server;
     }
 
@@ -986,8 +1024,9 @@ extension BackupV2Restore on BackupV2 {
         return (bakTs ?? 0) > (currentTs[id] ?? 0);
       }
 
+      final localById = {for (final local in store.fetch()) idOf(local): local};
       final occupiedNames = <String>{};
-      for (final local in store.fetch()) {
+      for (final local in localById.values) {
         final localId = idOf(local);
         final isUpdated = existingUpdates.containsKey(localId) && wins(localId);
         final isDeleted =
@@ -1002,17 +1041,47 @@ extension BackupV2Restore on BackupV2 {
         }
       }
 
+      // Compute transitively blocked updates via a fixed point so blocked
+      // updates keep their existing name (applying their other field changes
+      // without hitting UNIQUE(name)) and new inserts never claim a still-held
+      // name.
+      final movableTargets = <String, String>{};
+      final claimedTargets = <String>{};
       for (final entry in existingUpdates.entries) {
         if (!wins(entry.key)) continue;
         final name = entry.value['name'];
         if (name is! String) continue;
-        if (occupiedNames.contains(name)) {
-          final local = store.fetchOneRaw(entry.key);
-          if (local != null) occupiedNames.add(nameOf(local));
+        if (claimedTargets.add(name)) {
+          movableTargets[entry.key] = name;
         } else {
-          occupiedNames.add(name);
+          final local = localById[entry.key];
+          if (local != null) {
+            entry.value['name'] = nameOf(local);
+            occupiedNames.add(nameOf(local));
+          }
         }
       }
+      var changed = true;
+      while (changed) {
+        changed = false;
+        final blocked = <String>[];
+        for (final entry in movableTargets.entries) {
+          if (occupiedNames.contains(entry.value)) {
+            blocked.add(entry.key);
+          }
+        }
+        for (final id in blocked) {
+          movableTargets.remove(id);
+          final local = localById[id];
+          if (local != null) {
+            existingUpdates[id]!['name'] = nameOf(local);
+            if (occupiedNames.add(nameOf(local))) {
+              changed = true;
+            }
+          }
+        }
+      }
+      occupiedNames.addAll(movableTargets.values);
 
       for (final entry in newInserts.entries) {
         if (!wins(entry.key)) continue;
@@ -1729,7 +1798,9 @@ Map<String, Object?> _stripServerMapTailcatAddress(
     for (final field in server.entries) '${field.key}': field.value,
   };
   final rawSsh = out['ssh'];
-  if (rawSsh is Map) {
+  if (rawSsh is SshCredential) {
+    out['ssh'] = rawSsh.copyWith(tailcatAddress: () => null);
+  } else if (rawSsh is Map) {
     out['ssh'] = <String, Object?>{
       for (final field in rawSsh.entries)
         if (field.key != 'tailcatAddress') '${field.key}': field.value,

@@ -158,6 +158,10 @@ void main() {
       );
       expect(TailcatAddress.isValidDerpMapUrl('ftp://derp.example.com'), isFalse);
       expect(TailcatAddress.isValidDerpMapUrl('https://'), isFalse);
+      expect(
+        TailcatAddress.isValidDerpMapUrl('https://user:pass@derp.example.com/map.json'),
+        isFalse,
+      );
     });
   });
 

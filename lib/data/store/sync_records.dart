@@ -662,13 +662,25 @@ final class EntityRecords implements SyncTableRecords {
           clearKey();
           continue;
         }
+        final isSshRouteColumn =
+            column == 'ssh_proxy_id' || column == 'ssh_tailscale_account_id';
         final serverRows = db.select(
-          'SELECT $column FROM server WHERE id = ?;',
+          isSshRouteColumn
+              ? 'SELECT $column, ssh_tailcat_address FROM server WHERE id = ?;'
+              : 'SELECT $column FROM server WHERE id = ?;',
           [serverId],
         );
         if (serverRows.isEmpty || serverRows.single[column] != null) {
           clearKey();
           continue;
+        }
+        if (isSshRouteColumn) {
+          final tailcatAddr =
+              serverRows.single['ssh_tailcat_address'] as String?;
+          if (tailcatAddr != null && tailcatAddr.trim().isNotEmpty) {
+            clearKey();
+            continue;
+          }
         }
         final extraAlias = extraAliases[pendingId];
         final syncAlias = _aliasOf(targetTable, pendingId);

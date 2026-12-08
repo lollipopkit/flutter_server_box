@@ -84,6 +84,10 @@ extension _Discovery on _ServerEditPageState {
         _jumpServers.value = const [];
         _routeMode.value = _SshRouteMode.tailscale;
       }
+    } else if (found.via.isEmpty &&
+        ssh.proxyCommand == null &&
+        _routeMode.value == _SshRouteMode.tailcat) {
+      _routeMode.value = _SshRouteMode.direct;
     }
     if (ssh.controlPath case final path?) _controlPathCtrl.text = path;
     if (_nameController.text.isEmpty) _nameController.text = found.server.name;
@@ -1334,10 +1338,11 @@ extension _Utils on _ServerEditPageState {
 
     final ssh = spi.ssh;
     if (ssh != null) {
-      _ipController.text =
-          ssh.hasTailcat && ssh.ip == SshCredential.tailcatPlaceholderHost
-          ? ''
-          : ssh.ip;
+      final isTailcatPlaceholder =
+          ssh.ip == SshCredential.tailcatPlaceholderHost &&
+          (ssh.hasTailcat ||
+              (ssh.tailcatDerpMapUrl?.trim().isNotEmpty ?? false));
+      _ipController.text = isTailcatPlaceholder ? '' : ssh.ip;
       _portController.text = ssh.port.toString();
       _usernameController.text = ssh.user;
       _passwordController.text = ssh.pwd ?? '';
@@ -1381,7 +1386,8 @@ extension _Utils on _ServerEditPageState {
         _routeMode.value = _SshRouteMode.tailscale;
       } else if (_proxyCommandCtrl.text.trim().isNotEmpty) {
         _routeMode.value = _SshRouteMode.command;
-      } else if (_tailcatAddressCtrl.text.trim().isNotEmpty) {
+      } else if (_tailcatAddressCtrl.text.trim().isNotEmpty ||
+          isTailcatPlaceholder) {
         _routeMode.value = _SshRouteMode.tailcat;
       } else {
         _routeMode.value = _SshRouteMode.direct;

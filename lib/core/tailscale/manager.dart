@@ -613,8 +613,9 @@ final class TailscaleManager {
 
   /// Validates a Tailcat `tc...` address via the bundled native library.
   ///
-  /// Returns `true` when verified natively, `false` when the native library is
-  /// unavailable in this build, or throws [TailscaleErr] when malformed.
+  /// Returns `true` when valid, `false` when malformed, or throws
+  /// [TailscaleErr] ([TailscaleErrType.unavailable]) when the native library
+  /// is not loaded.
   bool validateTailcatAddress(String address) =>
       _engine.validateTailcatAddr(address);
 

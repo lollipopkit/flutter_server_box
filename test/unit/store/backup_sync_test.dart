@@ -541,6 +541,41 @@ void main() {
     expect(Stores.server.fetchOneRaw('s-ts-keep')!.monitorHttp!.tailscaleAccountId, isNull);
   });
 
+  test('BackupV2 plain restore preserves local Tailcat secret address for same server', () async {
+    const addr =
+        'tco2FwWCDivNzXCmXJFJTNWGEyzFvTBxEhLpcNwyAppjTOLyI0S2FrWCCBYiRc1wicESP20oKnaespZ2GJ96KMYsycpXMZVEUuRGFpAQ';
+    const derp = 'https://derp.example.com/map.json';
+    const localServer = Spi(
+      id: 'srv-tc-plain',
+      name: 'tc-box',
+      ssh: SshCredential(
+        ip: SshCredential.tailcatPlaceholderHost,
+        port: 2222,
+        user: 'ops',
+        tailcatAddress: addr,
+        tailcatDerpMapUrl: derp,
+      ),
+    );
+    Stores.server.put(localServer);
+
+    final plain = (await BackupArchive.loadFromStore()).withoutSecrets();
+    final plainJson = plain.toJsonString();
+    expect(plainJson, isNot(contains(addr)));
+
+    // Restoring the unencrypted backup onto the same device keeps the local
+    // Tailcat capability address intact instead of turning it into a literal
+    // `tailcat` direct host.
+    final decoded = BackupV2.fromJson(
+      jsonDecode(plainJson) as Map<String, dynamic>,
+    );
+    await decoded.restoreStores(force: true);
+
+    final restored = Stores.server.fetchOneRaw('srv-tc-plain');
+    expect(restored?.ssh?.hasTailcat, isTrue);
+    expect(restored?.ssh?.tailcatAddress, addr);
+    expect(restored?.ssh?.tailcatDerpMapUrl, derp);
+  });
+
   test('a sync nobody waits for handles its own network failure', () async {
     // What every edit starts. The remote not answering used to reach the
     // zone as an uncaught error (SERVERBOX-8B).
