@@ -6,6 +6,7 @@ import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/route.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/server.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
@@ -198,7 +199,7 @@ void main() {
     );
     container
         .read(serverProvider(sid).notifier)
-        .updateStatus(richStatus(), latencyMs: 14);
+        .updateStatus(richStatus(), latency: (ms: 14, transport: ServerTransport.ssh));
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }

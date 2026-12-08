@@ -981,6 +981,18 @@ Future<void> _upload(
   }
 }
 
+/// Wraps a connection failure from opening the transfer's destination end in
+/// [_copy], so the main isolate reports the original error directly instead of
+/// pointlessly switching a healthy source endpoint to Monitor and retrying.
+final class TransferDestinationFailure {
+  const TransferDestinationFailure(this.error);
+
+  final Object error;
+
+  @override
+  String toString() => '$error';
+}
+
 /// Any other pair: server to server, and this device to itself.
 ///
 /// [FileBackend.read] into [FileBackend.write], which is the whole of a
@@ -998,7 +1010,12 @@ Future<void> _copy(FileTransfer job, SendPort mainSendPort) async {
     final watch = Stopwatch()..start();
 
     final source = await _openBackend(job, job.from, mainSendPort, closing);
-    final dest = await _openBackend(job, job.to, mainSendPort, closing);
+    final FileBackend dest;
+    try {
+      dest = await _openBackend(job, job.to, mainSendPort, closing);
+    } catch (e) {
+      throw TransferDestinationFailure(e);
+    }
     mainSendPort.send(FileTransferStage.connected);
 
     final moveSnapshot = job.move

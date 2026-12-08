@@ -322,8 +322,10 @@ class SshTransferCreds {
           keyName: privateKeyDisplayName(ref),
         );
       } on SSHErr catch (e, s) {
-        if (total == 1 && !hasFallback) rethrow;
-        lastUnlockError = e;
+        if (PrivateKeyUnlock.isCancelled(e) || (total == 1 && !hasFallback)) {
+          rethrow;
+        }
+        lastUnlockError ??= e;
         keys.remove(ref);
         Loggers.app.warning(
           'Skipping locked transfer SSH key ${privateKeyDisplayName(ref)}',

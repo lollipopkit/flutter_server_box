@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:server_box/core/ssh/mosh.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
@@ -101,6 +102,30 @@ void main() {
       coord.resolveLeavePrompt(DisconnectAction.leave);
       expect(coord.phase, ReconnectPhase.idle);
       expect(events.whereType<ReconnectLeaveRequested>(), hasLength(1));
+
+      coord.dispose();
+      session.dispose();
+    });
+
+    test('a dismissed SSH prompt ends the reconnect without retrying', () async {
+      final backend = _FakeBackend()..isClosed = true;
+      final session = _TestTerminalSession(source: source, backend: backend);
+      final events = <TerminalReconnectEvent>[];
+      var attempts = 0;
+      final coord = makeCoordinator(
+        session: session,
+        events: events,
+        connectBackend: () async {
+          attempts++;
+          throw const SshAuthCancelled();
+        },
+      );
+
+      await coord.reconnectUser();
+
+      expect(attempts, 1);
+      expect(coord.phase, ReconnectPhase.disconnected);
+      expect(session.backend, isNull);
 
       coord.dispose();
       session.dispose();

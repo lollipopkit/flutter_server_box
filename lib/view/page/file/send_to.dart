@@ -434,7 +434,7 @@ Future<({SettledNames settled, FileRef resolvedRef})?> _settleTakenAt(
 }) async {
   Future<({SettledNames settled, FileRef resolvedRef})?> runOn(
     ({FileBackend backend, FileRef resolvedRef}) opened, {
-    required bool canFallbackOnStat,
+    required bool raiseTransportErrors,
   }) async {
     try {
       if (!context.mounted) return null;
@@ -454,7 +454,7 @@ Future<({SettledNames settled, FileRef resolvedRef})?> _settleTakenAt(
         context,
         opened.backend,
         effectiveItems,
-        rethrowTransportErrors: canFallbackOnStat,
+        rethrowTransportErrors: raiseTransportErrors,
       );
       if (settled == null) return null;
       return (settled: settled, resolvedRef: opened.resolvedRef);
@@ -480,7 +480,12 @@ Future<({SettledNames settled, FileRef resolvedRef})?> _settleTakenAt(
       ? _alternateTransportRef(ref, opened.resolvedRef)
       : null;
   try {
-    return await runOn(opened, canFallbackOnStat: fallbackRef != null);
+    // A pinned destination's transport failure is the whole destination's,
+    // not one entry's: raised so the catch below forgets it.
+    return await runOn(
+      opened,
+      raiseTransportErrors: fallbackRef != null || !allowTransportFallback,
+    );
   } catch (e, s) {
     if (fallbackRef == null ||
         !_isStatTransportFailure(e) ||
@@ -508,7 +513,7 @@ Future<({SettledNames settled, FileRef resolvedRef})?> _settleTakenAt(
       Toast.error(libL10n.fail, body: '$e');
       return null;
     }
-    return runOn(fallbackOpened, canFallbackOnStat: false);
+    return runOn(fallbackOpened, raiseTransportErrors: false);
   }
 }
 

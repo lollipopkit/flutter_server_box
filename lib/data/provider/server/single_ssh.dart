@@ -112,10 +112,7 @@ mixin _SshStatus on _ScriptStatus {
     if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
     _markSshVerified();
     // A successful refresh leaves the connection ready for the next poll.
-    state = state.copyWith(
-      conn: ServerConn.finished,
-      activeTransport: ServerTransport.ssh,
-    );
+    _finishRefreshOver(ServerTransport.ssh);
     TermSessionManager.updateStatus(
       _statusSessionId,
       TermSessionStatus.connected,
@@ -468,9 +465,16 @@ mixin _SshStatus on _ScriptStatus {
       // busy the command is; no answer is a connection the network dropped —
       // after a suspension, typically — which `ensureExec` and
       // `ensureShellClient` would otherwise go on handing out.
-      final client = initialClient ?? state.client;
+      //
+      // Only the client this read ran on, and only while it is still the
+      // current one: a replacement installed meanwhile is the next poll's.
+      final client = initialClient;
+      if (client != null && !identical(state.client, client)) {
+        return (raw: '', latencyMs: null, stop: const _RefreshStopped());
+      }
       if (client != null && !await _answersPing(client)) {
-        if (!_isRefreshCurrent(operation, spi)) {
+        if (!_isRefreshCurrent(operation, spi) ||
+            !identical(state.client, client)) {
           return (raw: '', latencyMs: null, stop: const _RefreshStopped());
         }
         return (
@@ -489,7 +493,8 @@ mixin _SshStatus on _ScriptStatus {
           ),
         );
       }
-      if (!_isRefreshCurrent(operation, spi)) {
+      if (!_isRefreshCurrent(operation, spi) ||
+          (client != null && !identical(state.client, client))) {
         return (raw: '', latencyMs: null, stop: const _RefreshStopped());
       }
       // Not _sshFailure: a timed-out status read leaves the connection itself
@@ -556,7 +561,12 @@ mixin _SshStatus on _ScriptStatus {
       // commands take seconds by design. A refresh that started before the
       // server was edited arrives here holding the old host's status.
       if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
-      updateStatus(status, latencyMs: latencyMs);
+      updateStatus(
+        status,
+        latency: latencyMs == null
+            ? null
+            : (ms: latencyMs, transport: ServerTransport.ssh),
+      );
       return null;
     } catch (e, trace) {
       return _sshFailure(

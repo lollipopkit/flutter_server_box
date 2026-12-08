@@ -163,6 +163,10 @@ abstract class ServerState with _$ServerState {
       (client?.isClosed ?? true);
 }
 
+/// How long a status read took, and over which transport: one sample, never
+/// published apart.
+typedef StatusLatency = ({int ms, ServerTransport transport});
+
 /// Factory for opening an [SSHClient] for [spi], defaulting to [genClient].
 typedef SshClientFactory = Future<SSHClient> Function(
   Spi spi, {
@@ -184,7 +188,7 @@ mixin _ServerCore on _$ServerNotifier {
   bool _isRefreshCurrent(int operation, Spi spi);
   bool _beginRefresh(Spi spi);
   void updateConnection(ServerConn conn);
-  void updateStatus(ServerStatus status, {int? latencyMs});
+  void updateStatus(ServerStatus status, {StatusLatency? latency});
   ServerStatus _copyStatus(
     ServerStatus source, {
     Err? err,
@@ -193,6 +197,16 @@ mixin _ServerCore on _$ServerNotifier {
   });
   void _setClient(SSHClient? client);
   void _markSshVerified();
+
+  /// A refresh over [transport] succeeded. A latency taken over another
+  /// transport goes: it is no reading of this one.
+  void _finishRefreshOver(ServerTransport transport) {
+    state = state.copyWith(
+      conn: ServerConn.finished,
+      activeTransport: transport,
+      latencyMs: state.activeTransport == transport ? state.latencyMs : null,
+    );
+  }
 
   SSHClient _adoptConnectedClient(SSHClient client) {
     final concurrent = state.client;
@@ -425,11 +439,14 @@ class ServerNotifier extends _$ServerNotifier
 
   /// Update server status.
   ///
-  /// [latencyMs] rides along rather than being published on its own: a status
+  /// [latency] rides along rather than being published on its own: a status
   /// and the time it took to fetch are one answer, and two assignments to
-  /// [state] are two rebuilds of every card watching this server.
-  /// Null leaves the previous reading alone — most callers here are clearing
-  /// an error rather than reporting a read.
+  /// [state] are two rebuilds of every card watching this server. It carries
+  /// the transport that took it, published as [ServerState.activeTransport]
+  /// in the same update, so a sample taken over the fallback is never shown
+  /// under the primary's badge while the refresh is still finishing.
+  /// Null leaves the previous pair alone — most callers here are clearing an
+  /// error rather than reporting a read.
   ///
   /// A [status] carrying an error drops it instead, whatever was passed. A
   /// read that errored is not a reading, and the paths that report one are not
@@ -437,10 +454,12 @@ class ServerNotifier extends _$ServerNotifier
   /// the session up, so nothing else was going to, and the last good figure
   /// sat in the About card beside the error that replaced it.
   @override
-  void updateStatus(ServerStatus status, {int? latencyMs}) {
+  void updateStatus(ServerStatus status, {StatusLatency? latency}) {
+    final sample = status.err != null ? null : latency;
     state = state.copyWith(
       status: status,
-      latencyMs: status.err != null ? null : (latencyMs ?? state.latencyMs),
+      latencyMs: status.err != null ? null : (sample?.ms ?? state.latencyMs),
+      activeTransport: sample?.transport ?? state.activeTransport,
     );
     _rememberDist(status);
   }

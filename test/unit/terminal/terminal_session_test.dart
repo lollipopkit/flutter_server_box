@@ -6,7 +6,6 @@ import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/terminal.dart';
-import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
@@ -801,7 +800,7 @@ void main() {
     );
 
     test(
-      'cancelling SSH keyboard-interactive prompt throws SshAuthCancelled without Monitor fallback',
+      'a keyboard-interactive prompt that cannot be shown is no cancellation',
       () async {
         var monitorHit = false;
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -837,9 +836,9 @@ void main() {
 
         await expectLater(
           session.connect(),
-          throwsA(isA<SshAuthCancelled>()),
+          throwsA(isA<SSHAuthFailError>()),
         );
-        expect(monitorHit, isFalse);
+        expect(monitorHit, isTrue);
       },
     );
 

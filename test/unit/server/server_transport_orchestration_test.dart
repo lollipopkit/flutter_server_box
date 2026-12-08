@@ -919,8 +919,19 @@ void main() {
       container.read(serversProvider);
 
       final notifier = container.read(serverProvider(spi.id).notifier);
+      // No state may show the fallback's sample under the primary's badge,
+      // not even between the sample and the end of the refresh.
+      final published = <(int?, ServerTransport)>[];
+      container.listen(
+        serverProvider(spi.id),
+        (_, next) => published.add((next.latencyMs, next.effectiveTransport)),
+      );
       // Primary SSH fails -> Monitor fallback records activeTransport + latencyMs.
       await notifier.refresh();
+      expect(
+        published.where((p) => p.$1 != null).map((p) => p.$2).toSet(),
+        {ServerTransport.monitorHttp},
+      );
       final onMonitor = container.read(serverProvider(spi.id));
       expect(onMonitor.activeTransport, ServerTransport.monitorHttp);
       expect(onMonitor.latencyMs, isNotNull);

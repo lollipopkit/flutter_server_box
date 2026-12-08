@@ -46,7 +46,13 @@ mixin _MonitorStatus on _ScriptStatus {
       // apart from the mapping it does on the answer. Timed from here it would
       // be the sum of the two, plus — had the stopwatch run past this line —
       // a synchronous SQLite write and a full rebuild pass.
-      updateStatus(status, latencyMs: source.lastRequestMs);
+      updateStatus(
+        status,
+        latency: switch (source.lastRequestMs) {
+          final ms? => (ms: ms, transport: ServerTransport.monitorHttp),
+          null => null,
+        },
+      );
       // Alongside the status rather than once at connect: what the agent
       // allows is its own config, which can change under a running app, and
       // this poll is already authenticated and periodic. A failure here is
@@ -79,10 +85,7 @@ mixin _MonitorStatus on _ScriptStatus {
       }
 
       if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
-      state = state.copyWith(
-        conn: ServerConn.finished,
-        activeTransport: ServerTransport.monitorHttp,
-      );
+      _finishRefreshOver(ServerTransport.monitorHttp);
       TryLimiter.reset(sid);
       _registerMonitorSession(spi);
       return const _RefreshSucceeded();

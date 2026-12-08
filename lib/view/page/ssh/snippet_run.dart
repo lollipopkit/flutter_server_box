@@ -45,11 +45,10 @@ Future<TerminalSession?> showSnippetRun(
       activeTransport: activeTransport,
     );
 
-  // Whether there is still a shell to carry on with. A snippet that has run to
-  // completion leaves output worth reading but nothing worth moving. Disposed
-  // with the dialog, whose button listens to it while the dialog animates out
-  // — see [DisposeWith].
-  final running = ValueNotifier(true);
+  // Whether there is a shell to carry on with: none until one is bound, and
+  // none once it has ended. Disposed with the dialog, whose button listens to
+  // it while the dialog animates out — see [DisposeWith].
+  final running = ValueNotifier(false);
 
   final carryOn = await context.showSheet<bool>(
     title: snippet.name,
@@ -127,7 +126,7 @@ class _SnippetRunPageState extends ConsumerState<SnippetRunPage> {
   late final MonitorAccess? _granted;
   late final ServerTransport? _activeTransport;
   late final TerminalSession _session;
-  final _running = ValueNotifier(true);
+  final _running = ValueNotifier(false);
 
   /// Whether the session has been given to the terminal tab. It outlives this
   /// page then, and closing it on the way out would hang up the shell the user
@@ -310,8 +309,8 @@ class _SnippetRunViewState extends State<_SnippetRunView> {
       try {
         shell = await _sess.openShell();
       } catch (e) {
-        // Never start transport failover after the dialog/page was dismissed.
-        if (_sess.isClosed || !mounted) rethrow;
+        // Dismissing closes the session; nothing else stops this setup.
+        if (_sess.isClosed) rethrow;
         // If opening a shell fails (whether on an adopted backend or a newly
         // connected Monitor backend whose PTY request failed), exclude the
         // failed transport and fall back to the remaining configured transport.
@@ -334,7 +333,7 @@ class _SnippetRunViewState extends State<_SnippetRunView> {
             backendAlive = false;
           }
         }
-        if (_sess.isClosed || !mounted) rethrow;
+        if (_sess.isClosed) rethrow;
         _sess.dropBackend(alive: backendAlive);
         _sess.writeLn(l10n.waitConnection);
         await _sess.connect(
@@ -352,7 +351,14 @@ class _SnippetRunViewState extends State<_SnippetRunView> {
         _stopped();
         return;
       }
+      if (_sess.isClosed) {
+        shell.close();
+        return;
+      }
       _sess.bindForeground(shell);
+      // Handed over only from here: the terminal tab takes a session as it
+      // is, and starts no shell for one that has none yet.
+      if (mounted) widget.running.value = true;
 
       // Entered, unlike the terminal page's own snippet paths: there the user
       // is at a prompt and can finish the line themselves, whereas this dialog

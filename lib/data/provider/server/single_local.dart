@@ -99,7 +99,10 @@ mixin _LocalStatus on _ScriptStatus {
       );
       final status = await _parseScriptStatus(spi, extended, raw);
       if (!_isRefreshCurrent(operation, spi)) return;
-      updateStatus(status, latencyMs: latencyMs);
+      updateStatus(
+        status,
+        latency: (ms: latencyMs, transport: ServerTransport.local),
+      );
     } catch (e, s) {
       Loggers.app.warning('Local status', e, s);
       _failLocal(
@@ -113,10 +116,7 @@ mixin _LocalStatus on _ScriptStatus {
     }
 
     if (!_isRefreshCurrent(operation, spi)) return;
-    state = state.copyWith(
-      conn: ServerConn.finished,
-      activeTransport: ServerTransport.local,
-    );
+    _finishRefreshOver(ServerTransport.local);
     TryLimiter.reset(spi.id);
   }
 

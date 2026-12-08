@@ -88,6 +88,16 @@ void main() {
         ),
         isFalse,
       );
+      // Monitor-preferred server currently active on SSH stays on SSH.
+      final monitorFirst = server(prefer: ServerTransport.monitorHttp);
+      expect(
+        serverShellUsesAgent(
+          monitorFirst,
+          full,
+          activeTransport: ServerTransport.ssh,
+        ),
+        isFalse,
+      );
     });
 
     test('is the agent for a server that has no SSH at all', () {

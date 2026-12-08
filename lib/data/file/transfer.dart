@@ -61,11 +61,12 @@ class FileTransfer {
   final FileRef from;
   final FileRef to;
 
-  /// Returns a copy targeting [from]/[to] while keeping the already-sampled
-  /// timeouts and transfer options intact (for main-isolate transport failover).
-  FileTransfer copyWithEndpoints({FileRef? from, FileRef? to}) => FileTransfer._(
-    from: from ?? this.from,
-    to: to ?? this.to,
+  /// The same job read from [from], for a source failing over to another
+  /// transport. The destination is never swapped: it is the one the user
+  /// picked, and [replace] / [approved] were confirmed against it.
+  FileTransfer withSource(FileRef from) => FileTransfer._(
+    from: from,
+    to: to,
     isDir: isDir,
     move: move,
     replace: replace,

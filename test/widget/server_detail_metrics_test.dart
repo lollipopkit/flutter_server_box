@@ -14,6 +14,7 @@ import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/route.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/server.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/battery.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
@@ -147,7 +148,7 @@ void main() {
       tester.element(find.byType(ServerDetailPage)),
     );
     final notifier = container.read(serverProvider(sid).notifier);
-    notifier.updateStatus((status ?? statusOf)(), latencyMs: 41);
+    notifier.updateStatus((status ?? statusOf)(), latency: (ms: 41, transport: ServerTransport.ssh));
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -320,7 +321,7 @@ void main() {
     // The same machine with half its memory back.
     final next = statusOf()
       ..mem = const Memory(total: 134217728, free: 8388608, avail: 67108864);
-    notifier.updateStatus(next, latencyMs: 41);
+    notifier.updateStatus(next, latency: (ms: 41, transport: ServerTransport.ssh));
     await settle(tester);
 
     expect(tester.widget(info), same(infoWas));
@@ -396,7 +397,7 @@ void main() {
     );
     container.read(serverProvider('srv-other').notifier).updateStatus(
       statusOf(),
-      latencyMs: 41,
+      latency: (ms: 41, transport: ServerTransport.ssh),
     );
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 100));

@@ -58,8 +58,7 @@ bool serverShellUsesAgent(
   ServerTransport? activeTransport,
 }) {
   if (spi.monitorOn == null) return false;
-  if (activeTransport != ServerTransport.monitorHttp &&
-      spi.transport != ServerTransport.monitorHttp) {
+  if ((activeTransport ?? spi.transport) != ServerTransport.monitorHttp) {
     return false;
   }
   return granted?.ok == true;
@@ -426,7 +425,13 @@ class TerminalSession {
                 onCapabilities: onAgentCapabilities,
               );
               if (closes != _closes) throw const TerminalSessionClosed();
-              final effectiveGrant = probe.err != null && candidates.length == 1
+              final probeErr = probe.err;
+              if (probeErr != null && isTransportFailoverBlocked(probeErr)) {
+                throw probeErr;
+              }
+              // The poller's grant stands in for a probe that failed only
+              // where the agent is the server's sole way in.
+              final effectiveGrant = probeErr != null && server.sshOn == null
                   ? granted
                   : probe.access;
               if (effectiveGrant?.ok == true) {
@@ -477,17 +482,26 @@ class TerminalSession {
     // next crumb never arrives.
     Diag.crumb(SbDiag.terminal, 'open ssh shell', data: {'session': session});
     var userCancelledKi = false;
-    FutureOr<List<String>?> onKi(Spi s, SSHUserInfoRequest req) async {
+    FutureOr<List<String>?> onKi(Spi s, SSHUserInfoRequest req) {
       if (closes != _closes) return null;
-      final res = await KeyboardInteractiveAuth.handle(
+      return KeyboardInteractiveAuth.handle(
         s,
         req,
         context: context ?? AppNavigator.context,
+        onCancelled: () {
+          if (closes == _closes) userCancelledKi = true;
+        },
       );
-      if (res == null && closes == _closes) {
-        userCancelledKi = true;
-      }
-      return res;
+    }
+
+    // A dismissed prompt ends the attempt even when another method (a saved
+    // password) then gets in: the person said no.
+    void checkCancelled(SSHClient client) {
+      if (!userCancelledKi) return;
+      try {
+        client.close();
+      } catch (_) {}
+      throw const SshAuthCancelled();
     }
 
     final SSHClient client;
@@ -496,9 +510,7 @@ class TerminalSession {
         client = await _sshDialer(server, onKeyboardInteractive: onKi);
       } catch (e) {
         if (closes != _closes) throw const TerminalSessionClosed();
-        if (userCancelledKi && e is SSHAuthError) {
-          throw const SshAuthCancelled();
-        }
+        if (userCancelledKi) throw const SshAuthCancelled();
         rethrow;
       }
       if (closes != _closes) {
@@ -507,6 +519,7 @@ class TerminalSession {
         } catch (_) {}
         throw const TerminalSessionClosed();
       }
+      checkCancelled(client);
     } else {
       var timeoutSeconds = 5;
       try {
@@ -521,9 +534,7 @@ class TerminalSession {
         );
       } catch (e) {
         if (closes != _closes) throw const TerminalSessionClosed();
-        if (userCancelledKi && e is SSHAuthError) {
-          throw const SshAuthCancelled();
-        }
+        if (userCancelledKi) throw const SshAuthCancelled();
         rethrow;
       }
       if (closes != _closes) {
@@ -540,9 +551,7 @@ class TerminalSession {
           client.close();
         } catch (_) {}
         if (closes != _closes) throw const TerminalSessionClosed();
-        if (userCancelledKi && e is SSHAuthError) {
-          throw const SshAuthCancelled();
-        }
+        if (userCancelledKi) throw const SshAuthCancelled();
         rethrow;
       } finally {
         _connectingClients.remove(client);
@@ -553,6 +562,7 @@ class TerminalSession {
         } catch (_) {}
         throw const TerminalSessionClosed();
       }
+      checkCancelled(client);
     }
     Diag.crumb(SbDiag.terminal, 'ssh shell ready', data: {'session': session});
     return _sshOrMoshBackend(client);

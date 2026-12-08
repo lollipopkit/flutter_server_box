@@ -108,7 +108,7 @@ void main() {
         reason: 'a reading appeared before anything was measured',
       );
 
-      notifier.updateStatus(fullStatus(), latencyMs: 41);
+      notifier.updateStatus(fullStatus(), latency: (ms: 41, transport: ServerTransport.ssh));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(
@@ -132,7 +132,7 @@ void main() {
       Stores.setting.collapseUIDefault.put(true);
       final notifier = await pumpDetail(tester, size: const Size(320, 900));
 
-      notifier.updateStatus(fullStatus(), latencyMs: 41);
+      notifier.updateStatus(fullStatus(), latency: (ms: 41, transport: ServerTransport.ssh));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
@@ -166,7 +166,7 @@ void main() {
           free: 8388608,
           avail: 16777216,
         );
-      notifier.updateStatus(status, latencyMs: 41);
+      notifier.updateStatus(status, latency: (ms: 41, transport: ServerTransport.ssh));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
@@ -197,7 +197,7 @@ void main() {
       // list of machines, and the latency is a detail-page figure.
       final notifier = await pumpTab(tester, size: const Size(1200, 900));
 
-      notifier.updateStatus(fullStatus(), latencyMs: 41);
+      notifier.updateStatus(fullStatus(), latency: (ms: 41, transport: ServerTransport.ssh));
       notifier.updateConnection(ServerConn.finished);
       await tester.pump();
 
@@ -230,7 +230,7 @@ void main() {
 
       final status = fullStatus();
       status.more[StatusCmdType.uptime] = 'up 1 year, 2 months, 3 days';
-      notifier.updateStatus(status, latencyMs: 1247);
+      notifier.updateStatus(status, latency: (ms: 1247, transport: ServerTransport.ssh));
       notifier.updateConnection(ServerConn.finished);
       await tester.pump();
 
@@ -253,7 +253,7 @@ void main() {
       addTearDown(container.dispose);
       final n = notifier(container);
 
-      n.updateStatus(fullStatus(), latencyMs: 41);
+      n.updateStatus(fullStatus(), latency: (ms: 41, transport: ServerTransport.ssh));
       expect(container.read(serverProvider(sid)).latencyMs, 41);
 
       n.closeConnection();
@@ -269,7 +269,7 @@ void main() {
       addTearDown(container.dispose);
       final n = notifier(container);
 
-      n.updateStatus(fullStatus(), latencyMs: 41);
+      n.updateStatus(fullStatus(), latency: (ms: 41, transport: ServerTransport.ssh));
       expect(container.read(serverProvider(sid)).latencyMs, 41);
 
       n.updateSpi(
@@ -292,7 +292,7 @@ void main() {
       addTearDown(container.dispose);
       final n = notifier(container);
 
-      n.updateStatus(fullStatus(), latencyMs: 41);
+      n.updateStatus(fullStatus(), latency: (ms: 41, transport: ServerTransport.ssh));
 
       // What a status read that timed out publishes. It leaves the session up
       // on purpose, so none of the paths that clear a connection runs, and the
@@ -315,7 +315,7 @@ void main() {
       addTearDown(container.dispose);
       final n = notifier(container);
 
-      n.updateStatus(fullStatus(), latencyMs: 41);
+      n.updateStatus(fullStatus(), latency: (ms: 41, transport: ServerTransport.ssh));
       // What every error-clearing caller does, and none of them measured
       // anything.
       n.updateStatus(fullStatus());

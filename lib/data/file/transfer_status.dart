@@ -67,8 +67,8 @@ class FileTransferStatus {
   bool _fellBackToMonitor = false;
   final void Function() notifyListeners;
 
-  /// The transfer currently being executed (switches from SSH to Monitor
-  /// endpoints when a prepare-phase SSH failure falls back on the main isolate).
+  /// The transfer currently being executed (its source switches from SSH to
+  /// Monitor when a prepare-phase SSH failure falls back on the main isolate).
   FileTransfer get activeJob => _activeJob;
 
   /// Answered with whether the transfer *finished*, for a caller that has
@@ -429,59 +429,38 @@ class FileTransferStatus {
     return false;
   }
 
+  /// Only the source may move to its agent. The destination stays the one
+  /// the user picked (and approved a replacement on): an unreachable one
+  /// fails the transfer, to be sent again somewhere chosen.
   bool _hasMonitorFallbackCandidate() {
-    for (final ref in [_activeJob.from, _activeJob.to]) {
-      if (ref is SshFileRef && ref.spi.monitorOn != null) return true;
-    }
-    return false;
+    final from = _activeJob.from;
+    return from is SshFileRef && from.spi.monitorOn != null;
   }
 
   Future<void> _fallbackToMonitor(dynamic originalError) async {
     worker?.dispose();
     worker = null;
 
-    // Probe each SSH endpoint's Monitor alternative independently so a
-    // dual-transport host can fail over to Monitor even when the other end is
-    // SSH-only (or its own Monitor is unavailable).
-    final probeResults = <MonitorHttpCredential, bool>{};
-    Future<FileRef> resolveEndpoint(FileRef ref) async {
-      if (ref is! SshFileRef) return ref;
-      final monitor = ref.spi.monitorOn;
-      if (monitor == null) return ref;
-      final cached = probeResults[monitor];
-      if (cached != null) {
-        return cached ? MonitorFileRef.forServer(ref.spi, ref.path) : ref;
-      }
-      var ok = false;
-      try {
-        ok = await _probeMonitorAccess(monitor);
-      } catch (e, s) {
-        Loggers.app.warning(
-          'Fallback transfer probe over monitorHttp failed',
-          e,
-          s,
-        );
-      }
-      probeResults[monitor] = ok;
-      return ok ? MonitorFileRef.forServer(ref.spi, ref.path) : ref;
+    final from = _activeJob.from as SshFileRef;
+    var ok = false;
+    try {
+      ok = await _probeMonitorAccess(from.spi.monitorOn!);
+    } catch (e, s) {
+      Loggers.app.warning('Fallback transfer probe over monitorHttp failed', e, s);
     }
-
-    final nextFrom = await resolveEndpoint(_activeJob.from);
     if (_disposed || _cancelled) return;
-    final nextTo = await resolveEndpoint(_activeJob.to);
-    if (_disposed || _cancelled) return;
-
-    final changed = nextFrom != _activeJob.from || nextTo != _activeJob.to;
-    if (!changed) {
+    if (!ok) {
       _failTransfer(originalError);
       return;
     }
 
     Loggers.app.info(
-      'Transfer over ssh failed before streaming, falling back to monitorHttp',
+      'Transfer source over ssh failed before streaming, falling back to monitorHttp',
       originalError,
     );
-    _activeJob = _activeJob.copyWithEndpoints(from: nextFrom, to: nextTo);
+    _activeJob = _activeJob.withSource(
+      MonitorFileRef.forServer(from.spi, from.path),
+    );
     if (!_activeJob.needsIsolate) {
       await _runHere();
       return;
@@ -535,6 +514,9 @@ class FileTransferStatus {
       case final TransferStaging val:
         // An empty path means "renamed into place, nothing left to clean up".
         stagingPath = val.path.isEmpty ? null : val.path;
+      case final TransferDestinationFailure val:
+        _failTransfer(val.error);
+        return;
       default:
         if (_canFallbackToMonitor(event) && _hasMonitorFallbackCandidate()) {
           _fellBackToMonitor = true;

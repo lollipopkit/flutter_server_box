@@ -8,11 +8,11 @@ import 'package:server_box/core/app_navigator.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
 
 /// Asks for a key's passphrase and answers with it, or null if the person
-/// declined.
-///
+/// declined. Throws when it cannot ask at all.
 typedef PassphrasePrompt =
     Future<String?> Function({required String keyName, required bool retry});
 
@@ -156,10 +156,17 @@ abstract final class PrivateKeyUnlock {
     _opened[cacheKey] = openedPem;
   }
 
-  static SSHErr _locked(String keyName) => SSHErr(
+  /// [cancelled]: the person dismissed the prompt just now, which no other
+  /// transport answers for them. A refusal remembered from before is not.
+  static SSHErr _locked(String keyName, {bool cancelled = false}) => SSHErr(
     type: SSHErrType.noPrivateKey,
     message: l10n.sshKeyLockedFmt(keyName),
+    cause: cancelled ? const SshAuthCancelled() : null,
   );
+
+  /// Whether [error] is a passphrase prompt the person dismissed.
+  static bool isCancelled(Object error) =>
+      error is SSHErr && error.cause is SshAuthCancelled;
 
   static Future<String> _ask(
     String pem, {
@@ -195,7 +202,7 @@ abstract final class PrivateKeyUnlock {
       final passphrase = await prompt(keyName: keyName, retry: guesses > 0);
       if (passphrase == null) {
         _declined.add(cacheKey);
-        throw _locked(keyName);
+        throw _locked(keyName, cancelled: true);
       }
       if (passphrase.isEmpty) continue;
       guesses++;
@@ -233,7 +240,7 @@ abstract final class PrivateKeyUnlock {
     required bool retry,
   }) async {
     final context = AppNavigator.context;
-    if (context == null || !context.mounted) return null;
+    if (context == null || !context.mounted) throw _locked(keyName);
 
     final controller = TextEditingController();
     // Disposed with the field, not when the dialog answers. See [DisposeWith].
