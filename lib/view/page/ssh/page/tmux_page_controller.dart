@@ -340,6 +340,12 @@ final class TmuxPageController {
     required String sessionName,
     required bool Function() isCurrent,
   }) async {
+    // Only treat a live non-tmux backend (such as Monitor PTY after failover)
+    // as tmux-incapable; a null backend (or test fixture with a custom
+    // discovery factory) still lets discovery distinguish failure from missing.
+    if (session.backend != null && !session.backend!.supportsTmux) {
+      return TmuxReattachResult.missing;
+    }
     final TmuxSession control;
     try {
       control = await _createDiscoverySession();

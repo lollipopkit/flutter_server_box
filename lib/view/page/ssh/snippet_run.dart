@@ -4,8 +4,10 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
+import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
@@ -35,14 +37,18 @@ Future<TerminalSession?> showSnippetRun(
 }) async {
   final server = ref.read(serverProvider(spi.id));
   final granted = server.agentAccess;
+  final activeTransport = server.activeTransport;
   final session = TerminalSession(source: ServerSource(spi))
-    ..adopt(server.client, granted: granted);
+    ..adopt(
+      server.client,
+      granted: granted,
+      activeTransport: activeTransport,
+    );
 
-  // Whether there is still a shell to carry on with. A snippet that has run to
-  // completion leaves output worth reading but nothing worth moving. Disposed
-  // with the dialog, whose button listens to it while the dialog animates out
-  // — see [DisposeWith].
-  final running = ValueNotifier(true);
+  // Whether there is a shell to carry on with: none until one is bound, and
+  // none once it has ended. Disposed with the dialog, whose button listens to
+  // it while the dialog animates out — see [DisposeWith].
+  final running = ValueNotifier(false);
 
   final carryOn = await context.showSheet<bool>(
     title: snippet.name,
@@ -54,6 +60,19 @@ Future<TerminalSession?> showSnippetRun(
         snippet: snippet,
         spi: spi,
         granted: granted,
+        activeTransport: activeTransport,
+        onAgentCapabilities: (caps) {
+          if (!context.mounted) return;
+          ref
+              .read(serverProvider(spi.id).notifier)
+              .recordAgentCapabilities(spi, caps);
+        },
+        onTransportConnected: (transport) {
+          if (!context.mounted) return;
+          ref
+              .read(serverProvider(spi.id).notifier)
+              .recordActiveTransport(spi, transport);
+        },
         running: running,
       ),
     ),
@@ -105,8 +124,9 @@ class SnippetRunPage extends ConsumerStatefulWidget {
 
 class _SnippetRunPageState extends ConsumerState<SnippetRunPage> {
   late final MonitorAccess? _granted;
+  late final ServerTransport? _activeTransport;
   late final TerminalSession _session;
-  final _running = ValueNotifier(true);
+  final _running = ValueNotifier(false);
 
   /// Whether the session has been given to the terminal tab. It outlives this
   /// page then, and closing it on the way out would hang up the shell the user
@@ -118,8 +138,13 @@ class _SnippetRunPageState extends ConsumerState<SnippetRunPage> {
     super.initState();
     final server = ref.read(serverProvider(widget.args.spi.id));
     _granted = server.agentAccess;
+    _activeTransport = server.activeTransport;
     _session = TerminalSession(source: ServerSource(widget.args.spi))
-      ..adopt(server.client, granted: _granted);
+      ..adopt(
+        server.client,
+        granted: _granted,
+        activeTransport: _activeTransport,
+      );
   }
 
   @override
@@ -172,6 +197,19 @@ class _SnippetRunPageState extends ConsumerState<SnippetRunPage> {
         snippet: widget.args.snippet,
         spi: widget.args.spi,
         granted: _granted,
+        activeTransport: _activeTransport,
+        onAgentCapabilities: (caps) {
+          if (!mounted) return;
+          ref
+              .read(serverProvider(widget.args.spi.id).notifier)
+              .recordAgentCapabilities(widget.args.spi, caps);
+        },
+        onTransportConnected: (transport) {
+          if (!mounted) return;
+          ref
+              .read(serverProvider(widget.args.spi.id).notifier)
+              .recordActiveTransport(widget.args.spi, transport);
+        },
         running: _running,
         expand: true,
       ),
@@ -186,6 +224,9 @@ class _SnippetRunView extends StatefulWidget {
     required this.snippet,
     required this.spi,
     required this.granted,
+    this.activeTransport,
+    this.onAgentCapabilities,
+    this.onTransportConnected,
     required this.running,
     this.expand = false,
   });
@@ -199,6 +240,9 @@ class _SnippetRunView extends StatefulWidget {
   final Spi spi;
 
   final MonitorAccess? granted;
+  final ServerTransport? activeTransport;
+  final void Function(MonitorCapabilities caps)? onAgentCapabilities;
+  final void Function(ServerTransport transport)? onTransportConnected;
   final ValueNotifier<bool> running;
 
   /// Take whatever room there is, rather than the box a dialog can afford.
@@ -249,21 +293,72 @@ class _SnippetRunViewState extends State<_SnippetRunView> {
   /// it is where the same failure would appear in a tab.
   Future<void> _run() async {
     try {
-      if (_sess.backend == null) {
+      final adopted = _sess.backend != null;
+      if (!adopted) {
         _sess.writeLn(l10n.waitConnection);
         await _sess.connect(
           granted: widget.granted,
+          activeTransport: widget.activeTransport,
           context: mounted ? context : null,
+          onAgentCapabilities: widget.onAgentCapabilities,
+          onTransportConnected: widget.onTransportConnected,
         );
       }
 
-      final shell = await _sess.openShell();
+      ShellSession? shell;
+      try {
+        shell = await _sess.openShell();
+      } catch (e) {
+        // Dismissing closes the session; nothing else stops this setup.
+        if (_sess.isClosed) rethrow;
+        // If opening a shell fails (whether on an adopted backend or a newly
+        // connected Monitor backend whose PTY request failed), exclude the
+        // failed transport and fall back to the remaining configured transport.
+        final failedTransport = _sess.backendTransport;
+        if (widget.spi.fallbackTransport == null ||
+            isTransportFailoverBlocked(e) ||
+            failedTransport == null) {
+          rethrow;
+        }
+        // Check whether a borrowed SSH client still responds before dropping
+        // the backend so a single refused shell channel does not close the
+        // poller's live shared connection.
+        final currentBackend = _sess.backend;
+        var backendAlive = false;
+        if (currentBackend != null && !currentBackend.isClosed) {
+          try {
+            await currentBackend.ping().timeout(const Duration(seconds: 2));
+            backendAlive = true;
+          } catch (_) {
+            backendAlive = false;
+          }
+        }
+        if (_sess.isClosed) rethrow;
+        _sess.dropBackend(alive: backendAlive);
+        _sess.writeLn(l10n.waitConnection);
+        await _sess.connect(
+          granted: widget.granted,
+          activeTransport: widget.activeTransport,
+          excludeTransports: {failedTransport},
+          context: mounted ? context : null,
+          onAgentCapabilities: widget.onAgentCapabilities,
+          onTransportConnected: widget.onTransportConnected,
+        );
+        shell = await _sess.openShell();
+      }
       if (shell == null) {
         _sess.writeLn(libL10n.fail);
         _stopped();
         return;
       }
+      if (_sess.isClosed) {
+        shell.close();
+        return;
+      }
       _sess.bindForeground(shell);
+      // Handed over only from here: the terminal tab takes a session as it
+      // is, and starts no shell for one that has none yet.
+      if (mounted) widget.running.value = true;
 
       // Entered, unlike the terminal page's own snippet paths: there the user
       // is at a prompt and can finish the line themselves, whereas this dialog

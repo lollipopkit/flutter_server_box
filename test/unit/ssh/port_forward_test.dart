@@ -20,6 +20,7 @@ import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/data/store/stores.dart';
 
+import '../../helpers/fake_agent_health.dart';
 import '../../helpers/idle_ssh_socket.dart';
 import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/spi_fixture.dart';
@@ -810,12 +811,214 @@ void main() {
         },
       );
     });
+
+    for (final type in [PortForwardType.local, PortForwardType.dynamic]) {
+      test('${type.name}: SSH leading falls back to Monitor when SSH is down', () async {
+        await openTestDb();
+        final store = Stores.portForward;
+        const serverId = 'dual-pf-ssh-down';
+        SqliteDb.instance.execute(
+          "INSERT INTO server (id, name, ssh_ip) VALUES ('$serverId', 'server', '127.0.0.1');",
+        );
+        final config = PortForwardConfig(
+          id: 'pf-${type.name}',
+          serverId: serverId,
+          name: 'test',
+          type: type,
+          localHost: InternetAddress.loopbackIPv4.address,
+          localPort: await _freeLoopbackPort(),
+          remoteHost: type == PortForwardType.dynamic ? null : '127.0.0.1',
+          remotePort: type == PortForwardType.dynamic ? null : 22,
+        );
+        store.put(config);
+
+        final agentServer = await HttpServer.bind(
+          InternetAddress.loopbackIPv4,
+          0,
+        );
+        agentServer.listen((request) async {
+          if (await answerAgentHealth(request)) return;
+          request.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(
+              request.uri.path == '/api/v1/login'
+                  ? '{"token":"test"}'
+                  : '{"access":{"ok":true}}',
+            );
+          await request.response.close();
+        });
+
+        // No SSH client -> ensureShellClient throws SocketException.
+        final server = _FixedServerNotifier(
+          ServerState(
+            spi: spiFixture(name: 'server', id: serverId, ip: '127.0.0.1')
+                .copyWith(
+                  monitorHttp: MonitorHttpCredential(
+                    addr: 'http://127.0.0.1:${agentServer.port}',
+                  ),
+                  preferredTransport: ServerTransport.ssh,
+                ),
+            status: InitStatus.status,
+            agentAccess: MonitorAccess.granted,
+          ),
+        );
+        final container = ProviderContainer(
+          overrides: [serverProvider(serverId).overrideWith(() => server)],
+        );
+        try {
+          final forwards = container.read(portForwardProvider(serverId).notifier);
+          await forwards.startForward(config.id);
+          expect(server.shellDials, 1);
+          expect(
+            forwards.state.activeForwards[config.id]?.isActive,
+            isTrue,
+            reason: forwards.state.activeForwards[config.id]?.error,
+          );
+          expect(
+            container.read(serverProvider(serverId)).activeTransport,
+            ServerTransport.monitorHttp,
+          );
+          await forwards.stopForward(config.id);
+        } finally {
+          container.dispose();
+          await agentServer.close(force: true);
+          await getIt.reset();
+          await closeTestDb();
+        }
+      });
+
+      test('${type.name}: SSH failure does not bind on stale cached grant when Monitor is offline', () async {
+        await openTestDb();
+        final store = Stores.portForward;
+        const serverId = 'dual-pf-both-down';
+        SqliteDb.instance.execute(
+          "INSERT INTO server (id, name, ssh_ip) VALUES ('$serverId', 'server', '127.0.0.1');",
+        );
+        final deadMonitorPort = await _freeLoopbackPort();
+        final config = PortForwardConfig(
+          id: 'pf-down-${type.name}',
+          serverId: serverId,
+          name: 'test',
+          type: type,
+          localHost: InternetAddress.loopbackIPv4.address,
+          localPort: await _freeLoopbackPort(),
+          remoteHost: type == PortForwardType.dynamic ? null : '127.0.0.1',
+          remotePort: type == PortForwardType.dynamic ? null : 22,
+        );
+        store.put(config);
+
+        final server = _FixedServerNotifier(
+          ServerState(
+            spi: spiFixture(name: 'server', id: serverId, ip: '127.0.0.1')
+                .copyWith(
+                  monitorHttp: MonitorHttpCredential(
+                    addr: 'http://127.0.0.1:$deadMonitorPort',
+                  ),
+                  preferredTransport: ServerTransport.ssh,
+                ),
+            status: InitStatus.status,
+            // Cached from an earlier poll, but Monitor is now offline.
+            agentAccess: MonitorAccess.granted,
+          ),
+        );
+        final container = ProviderContainer(
+          overrides: [serverProvider(serverId).overrideWith(() => server)],
+        );
+        try {
+          final forwards = container.read(portForwardProvider(serverId).notifier);
+          await forwards.startForward(config.id);
+          expect(server.shellDials, 1);
+          expect(forwards.state.activeForwards[config.id]?.isActive, isNot(isTrue));
+          expect(forwards.state.activeForwards[config.id]?.error, isNotNull);
+        } finally {
+          container.dispose();
+          await getIt.reset();
+          await closeTestDb();
+        }
+      });
+
+      test('${type.name}: Monitor leading falls back to SSH when agent refuses', () async {
+        await openTestDb();
+        final store = Stores.portForward;
+        const serverId = 'dual-pf-agent-refused';
+        SqliteDb.instance.execute(
+          "INSERT INTO server (id, name, ssh_ip) VALUES ('$serverId', 'server', '127.0.0.1');",
+        );
+        final config = PortForwardConfig(
+          id: 'pf-mon-${type.name}',
+          serverId: serverId,
+          name: 'test',
+          type: type,
+          localHost: InternetAddress.loopbackIPv4.address,
+          localPort: await _freeLoopbackPort(),
+          remoteHost: type == PortForwardType.dynamic ? null : '127.0.0.1',
+          remotePort: type == PortForwardType.dynamic ? null : 22,
+        );
+        store.put(config);
+
+        final socket = IdleSshSocket();
+        final client = SSHClient(socket, username: 'test');
+        final server = _FixedServerNotifier(
+          ServerState(
+            spi: spiFixture(name: 'server', id: serverId, ip: '127.0.0.1')
+                .copyWith(
+                  monitorHttp: const MonitorHttpCredential(
+                    addr: 'https://agent:3770',
+                  ),
+                  preferredTransport: ServerTransport.monitorHttp,
+                ),
+            status: InitStatus.status,
+            client: client,
+            agentAccess: MonitorAccess.none,
+          ),
+        );
+        final container = ProviderContainer(
+          overrides: [serverProvider(serverId).overrideWith(() => server)],
+        );
+        try {
+          final forwards = container.read(portForwardProvider(serverId).notifier);
+          await forwards.startForward(config.id);
+          expect(server.shellDials, 1);
+          expect(
+            forwards.state.activeForwards[config.id]?.isActive,
+            isTrue,
+            reason: forwards.state.activeForwards[config.id]?.error,
+          );
+          // Monitor-led per-connection listeners stay open when SSH drops so
+          // later connections can dial through a recovered Monitor.
+          server.dropSession();
+          await Future<void>.delayed(Duration.zero);
+          expect(
+            forwards.state.activeForwards[config.id]?.isActive,
+            isTrue,
+          );
+          await forwards.stopForward(config.id);
+        } finally {
+          container.dispose();
+          client.close();
+          socket.destroy();
+          await getIt.reset();
+          await closeTestDb();
+        }
+      });
+    }
   });
 }
 
 void _reasons() {
   group('why a remote forward cannot be made', () {
-    ServerState agentLed(MonitorAccess? granted) => ServerState(
+    ServerState agentOnly(MonitorAccess? granted) => ServerState(
+      spi: const Spi(
+        name: 'server',
+        id: 's',
+        monitorHttp: MonitorHttpCredential(addr: 'https://agent:3770'),
+      ),
+      status: InitStatus.status,
+      agentAccess: granted,
+    );
+
+    ServerState dualAgentLed(MonitorAccess? granted) => ServerState(
       spi: spiFixture(name: 'server', id: 's', ip: '127.0.0.1').copyWith(
         monitorHttp: const MonitorHttpCredential(addr: 'https://agent:3770'),
         preferredTransport: ServerTransport.monitorHttp,
@@ -824,11 +1027,11 @@ void _reasons() {
       agentAccess: granted,
     );
 
-    test('an agent refusing plaintext says so', () {
+    test('an agent-only server refusing plaintext says so', () {
       for (final listen in [true, false]) {
         expect(
           portForwardUnavailable(
-            agentLed(
+            agentOnly(
               const MonitorAccess(
                 ok: false,
                 why: MonitorAccessWhy.insecureTransport,
@@ -841,14 +1044,31 @@ void _reasons() {
       }
     });
 
+    test('a dual-transport server with Monitor leading stays available via SSH fallback', () {
+      for (final listen in [true, false]) {
+        expect(
+          portForwardUnavailable(
+            dualAgentLed(
+              const MonitorAccess(
+                ok: false,
+                why: MonitorAccessWhy.insecureTransport,
+              ),
+            ),
+            listen: listen,
+          ),
+          isNull,
+        );
+      }
+    });
+
     test('one that grants access, or has not answered yet, is not held back',
         () {
       for (final listen in [true, false]) {
         expect(
-          portForwardUnavailable(agentLed(MonitorAccess.granted), listen: listen),
+          portForwardUnavailable(agentOnly(MonitorAccess.granted), listen: listen),
           isNull,
         );
-        expect(portForwardUnavailable(agentLed(null), listen: listen), isNull);
+        expect(portForwardUnavailable(agentOnly(null), listen: listen), isNull);
       }
     });
   });

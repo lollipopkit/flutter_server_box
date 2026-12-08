@@ -70,10 +70,7 @@ mixin _History on _MonitorStatus {
   /// The agent that stores [spi]'s history, the leading transport first;
   /// null when nothing does — an agent is the only thing that stores any.
   ServerConnectCredentialMonitorHttp? _historyCredential(Spi spi) {
-    for (final c in [
-      ServerConnectCredential.fromSpi(spi),
-      ServerConnectCredential.fallbackOf(spi),
-    ]) {
+    for (final c in ServerConnectCredential.orderedOf(spi)) {
       if (c is ServerConnectCredentialMonitorHttp) return c;
     }
     return null;

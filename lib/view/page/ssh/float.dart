@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/monitor/terminal.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/terminal/virtual_key.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
@@ -170,12 +171,16 @@ extension _Utils on _FloatTerminalState {
     final spi = widget.session.spi;
     // The same answer the strip on the page reaches, from the same field, so
     // the two cannot come to different conclusions about the same button.
+    final server = spi == null ? null : ref.readPresentServer(spi.id);
     final shellUsesAgent =
-        spi != null &&
-        serverShellUsesAgent(
-          spi,
-          ref.readPresentServer(spi.id)?.agentAccess,
-        );
+        widget.session.backend is MonitorShellBackend ||
+        (spi != null &&
+            widget.session.backend == null &&
+            serverShellUsesAgent(
+              spi,
+              server?.agentAccess,
+              activeTransport: server?.activeTransport,
+            ));
     return Stores.setting.virtualKeys(persistRepairs: false)
         .where((key) => !disabled.contains(key.name))
         .where(

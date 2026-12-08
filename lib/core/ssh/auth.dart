@@ -23,6 +23,7 @@ abstract final class KeyboardInteractiveAuth {
     SSHUserInfoRequest request, {
     BuildContext? context,
     void Function()? onInteractionRequired,
+    void Function()? onCancelled,
     Duration timeout = promptTimeout,
   }) {
     final prepared = _prepareRequest(spi, request);
@@ -44,6 +45,7 @@ abstract final class KeyboardInteractiveAuth {
       ),
       prepared: prepared,
       preferredContext: context,
+      onCancelled: onCancelled,
     );
     _dialogQueue.add(queued);
     queued.timeoutTimer = Timer(timeout, () => _cancelRequest(queued));
@@ -70,6 +72,15 @@ abstract final class KeyboardInteractiveAuth {
         onDismissReady: (dismiss) {
           queued.dismiss = dismiss;
           if (queued.result.isCompleted) dismiss();
+        },
+        onCancel: () {
+          if (queued.cancelledByUser) return;
+          queued.cancelledByUser = true;
+          // Cancel the timeout and notify synchronously on tap so a caller
+          // whose request resolves before the sheet's exit animation finishes
+          // still sees the explicit dismissal.
+          queued.timeoutTimer?.cancel();
+          queued.onCancelled?.call();
         },
       );
       if (queued.result.isCompleted) return;
@@ -205,6 +216,7 @@ abstract final class KeyboardInteractiveAuth {
     SSHUserInfoRequest request, {
     BuildContext? preferredContext,
     required ValueChanged<VoidCallback> onDismissReady,
+    required VoidCallback onCancel,
   }) async {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (lifecycle != null && lifecycle != AppLifecycleState.resumed) {
@@ -239,7 +251,10 @@ abstract final class KeyboardInteractiveAuth {
       ),
       actionsBuilder: (dialogContext) => [
         TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(),
+          onPressed: () {
+            onCancel();
+            Navigator.of(dialogContext).pop();
+          },
           child: Text(libL10n.cancel),
         ),
         TextButton(
@@ -282,16 +297,19 @@ class _QueuedKeyboardInteractiveRequest {
   final SSHUserInfoRequest request;
   final _PreparedKeyboardInteractiveRequest prepared;
   final BuildContext? preferredContext;
+  final VoidCallback? onCancelled;
   final result = Completer<List<String>?>();
 
   Timer? timeoutTimer;
   VoidCallback? dismiss;
+  bool cancelledByUser = false;
 
   _QueuedKeyboardInteractiveRequest({
     required this.spi,
     required this.request,
     required this.prepared,
     required this.preferredContext,
+    this.onCancelled,
   });
 
   void cancel() {

@@ -97,25 +97,17 @@ abstract interface class ServerCapabilities {
     };
   }
 
-  /// What port forwarding can do on [spi], which is the leading transport's
-  /// answer when the agent leads, and [ofSpi]'s otherwise.
-  ///
-  /// Not the union for an agent-led server: a forward there goes through the
-  /// agent alone and never falls back to sshd, so what SSH could do is not
-  /// something it can use. One that leads with SSH still falls back to the
-  /// agent for what a relay carries, which the union says.
+  /// What port forwarding can do on [spi]: the union across all enabled
+  /// transports, matching shell, terminal, files, and remote desktop.
   static ServerCapabilities forwardsOf(
     Spi spi, {
     MonitorAccess? granted,
-  }) => forwardsViaAgent(spi)
-      ? of(ServerConnectCredential.fromSpi(spi), granted: granted)
-      : ofSpi(spi, granted: granted);
+  }) => ofSpi(spi, granted: granted);
 
-  /// Whether [spi]'s forwards go through its agent alone: when the agent
-  /// leads, a forward never touches SSH — no session opened first, no falling
-  /// back to sshd when the agent refuses.
+  /// Whether [spi]'s forwards are served exclusively by its agent (no SSH
+  /// enabled to fall back to).
   static bool forwardsViaAgent(Spi spi) =>
-      spi.transport == ServerTransport.monitorHttp;
+      spi.sshOn == null && spi.monitorOn != null;
 
   /// Whether [spi]'s files would be the agent's, should it serve them: it has
   /// no SSH, or the agent leads.

@@ -16,10 +16,15 @@ import 'package:server_box/core/monitor/terminal.dart';
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/mosh.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
+import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/redrawing_shell.dart';
 import 'package:server_box/data/terminal/terminal_output_buffer.dart';
 import 'package:server_box/data/terminal/terminal_platform.dart';
@@ -44,13 +49,26 @@ import 'package:xterm_plus/ui.dart' show TerminalPredictionOverlay;
 /// SSH carries the session, the same way [Spix.transport] ignores a preference
 /// for a transport that is not configured.
 ///
-/// [granted] is a hint from the status poller. The terminal fetches current
-/// capabilities itself when it opens a new connection.
-bool serverShellUsesAgent(Spi spi, MonitorAccess? granted) {
+/// [granted] is a hint from the status poller. [activeTransport] is the
+/// transport currently answering status polls, so a dual-transport server that
+/// has failed over to its agent keeps the terminal on the agent as well.
+bool serverShellUsesAgent(
+  Spi spi,
+  MonitorAccess? granted, {
+  ServerTransport? activeTransport,
+}) {
   if (spi.monitorOn == null) return false;
-  if (spi.transport != ServerTransport.monitorHttp) return false;
+  if ((activeTransport ?? spi.transport) != ServerTransport.monitorHttp) {
+    return false;
+  }
   return granted?.ok == true;
 }
+
+/// Dials an SSH connection for [TerminalSession.connect].
+typedef TerminalSshDialer = Future<SSHClient> Function(
+  Spi spi, {
+  SSHKeyboardInteractiveHandler? onKeyboardInteractive,
+});
 
 /// The monitor answered, but it cannot open a shell for this server.
 class TerminalRemoteAccessUnavailable implements Exception {
@@ -105,11 +123,17 @@ bool isRetryableTerminalConnectionError(Object error) {
 /// and the plumbing between them. What a particular *view* of one needs — tmux,
 /// keep-alive, the virtual keyboard, state restoration — stays on the page.
 class TerminalSession {
-  TerminalSession({required this.source, this._backend}) {
+  TerminalSession({
+    required this.source,
+    this._backend,
+    this._sshDialer,
+  }) {
     terminal.onPrivateOSC = _handlePrivateOSC;
     terminal.onStatus = _handleTerminalStatus;
     colorScheme.addListener(_syncColorScheme);
   }
+
+  final TerminalSshDialer? _sshDialer;
 
   /// The colors every session's terminal reports to the programs in it
   /// (OSC 10/11/4, light or dark), kept on the terminal's look by
@@ -173,6 +197,16 @@ class TerminalSession {
   /// true to the connection it describes.
   ShellBackend? get backend => _backend;
   ShellBackend? _backend;
+  final Set<SSHClient> _connectingClients = {};
+
+  /// The [ServerTransport] carried by the currently installed [backend], or
+  /// null when disconnected or backed by a non-server source.
+  ServerTransport? get backendTransport => switch (_backend) {
+    MonitorShellBackend() => ServerTransport.monitorHttp,
+    SshShellBackend() || MoshShellBackend() => ServerTransport.ssh,
+    LocalShellBackend() => ServerTransport.local,
+    _ => null,
+  };
 
   ShellSession? _foreground;
 
@@ -244,7 +278,11 @@ class TerminalSession {
   /// A monitor-only server has none — its shell is opened lazily and is the
   /// agent's own PTY — so this is where the two diverge without the caller
   /// having to know which it got.
-  void adopt(SSHClient? client, {MonitorAccess? granted}) {
+  void adopt(
+    SSHClient? client, {
+    MonitorAccess? granted,
+    ServerTransport? activeTransport,
+  }) {
     if (_backend != null) return;
     // A console is opened for itself, by [connect]: nobody else holds one.
     if (source is ConsoleSource) return;
@@ -263,27 +301,35 @@ class TerminalSession {
       _ownsBackend = true;
       return;
     }
-    if (client != null && !client.isClosed) {
+    if (client != null &&
+        !client.isClosed &&
+        activeTransport != ServerTransport.monitorHttp) {
       _backend = _sshOrMoshBackend(client);
       _ownsBackend = false;
       return;
     }
-    _backend = _grantedBackend(granted);
+    _backend = _grantedBackend(granted, activeTransport: activeTransport);
     _ownsBackend = _backend != null;
   }
 
   /// Connects a new source of shells, replacing whatever [backend] held.
   ///
-  /// [granted] is a hint if a fresh capabilities request fails. The terminal
-  /// reads its own grant before opening a monitor PTY, so it does not wait for
-  /// the server status poll to finish at app startup.
+  /// [granted] is a hint if a fresh capabilities request fails on a
+  /// monitor-only server. [activeTransport] lets a dual-transport server that
+  /// has already failed over to Monitor avoid waiting on an unreachable SSH
+  /// primary before trying the agent.
   ///
   /// [context] is only for interactive authentication; the navigator's own is
   /// used when there is no page in front of this session.
   Future<ShellBackend> connect({
     MonitorAccess? granted,
+    ServerTransport? activeTransport,
+    Set<ServerTransport> excludeTransports = const {},
     BuildContext? context,
+    void Function(MonitorCapabilities caps)? onAgentCapabilities,
+    void Function(ServerTransport transport)? onTransportConnected,
   }) async {
+    if (isClosed) throw const TerminalSessionClosed();
     final closes = _closes;
     final session = Redact.id(source.id);
 
@@ -298,6 +344,14 @@ class TerminalSession {
           Loggers.app.warning('Failed to close shell backend', e, st);
         }
         throw const TerminalSessionClosed();
+      }
+      final prev = _backend;
+      if (prev != null && _ownsBackend && !identical(prev, backend)) {
+        try {
+          prev.close();
+        } catch (e, st) {
+          Loggers.app.warning('Failed to close replaced shell backend', e, st);
+        }
       }
       _ownsBackend = true;
       return _backend = backend;
@@ -341,50 +395,193 @@ class TerminalSession {
       return install(LocalShellBackend());
     }
 
-    var currentGrant = granted;
-    final monitor = server.monitor;
-    if (server.transport == ServerTransport.monitorHttp && monitor != null) {
-      final client = MonitorHttpClient(monitor);
-      try {
-        currentGrant = (await client.capabilities()).access;
-      } on MonitorHttpErr {
-        // A known grant can still be attempted: the terminal endpoint checks
-        // permission again. SSH remains the fallback when it is enabled.
-        if (granted?.ok != true && server.sshOn == null) {
-          rethrow;
-        }
-      } finally {
-        client.dispose();
-      }
-    }
+    final allowed = const {
+      ServerTransport.ssh,
+      ServerTransport.monitorHttp,
+    }.difference(excludeTransports);
+    final candidates = ServerConnectCredential.orderedOf(
+      server,
+      prefer: activeTransport,
+      allowed: allowed,
+    );
+    if (candidates.isEmpty) throw const TerminalRemoteAccessUnavailable();
 
-    final agent = _grantedBackend(currentGrant);
-    if (agent != null) {
-      Diag.crumb(
-        SbDiag.terminal,
-        'open agent shell',
-        data: {'session': session},
+    final TransportAttemptResult<ShellBackend> result;
+    try {
+      result = await tryTransports<ShellBackend>(
+        candidates,
+        logContext: 'Terminal for ${server.name}',
+        rethrowFirst: candidates.first is ServerConnectCredentialSsh,
+        shouldFallback: (err) {
+          if (closes != _closes) throw const TerminalSessionClosed();
+          return err is! TerminalSessionClosed;
+        },
+        run: (credential, {required hasNext}) async {
+          if (closes != _closes) throw const TerminalSessionClosed();
+          switch (credential) {
+            case ServerConnectCredentialMonitorHttp(:final monitor):
+              final probe = await _probeMonitorAccess(
+                monitor,
+                onCapabilities: onAgentCapabilities,
+              );
+              if (closes != _closes) throw const TerminalSessionClosed();
+              final probeErr = probe.err;
+              if (probeErr != null && isTransportFailoverBlocked(probeErr)) {
+                throw probeErr;
+              }
+              // The poller's grant stands in for a probe that failed only
+              // where the agent is the server's sole way in.
+              final effectiveGrant = probeErr != null && server.sshOn == null
+                  ? granted
+                  : probe.access;
+              if (effectiveGrant?.ok == true) {
+                Diag.crumb(
+                  SbDiag.terminal,
+                  'open agent shell',
+                  data: {
+                    'session': session,
+                    if (candidates.first is! ServerConnectCredentialMonitorHttp)
+                      'fallback': 'true',
+                  },
+                );
+                return MonitorShellBackend(monitor);
+              }
+              if (probe.err case final err?) throw err;
+              throw const TerminalRemoteAccessUnavailable();
+            case ServerConnectCredentialSsh():
+              return _dialSshBackend(
+                server,
+                session: session,
+                context: context,
+                closes: closes,
+              );
+            case ServerConnectCredentialLocal():
+              throw const TerminalRemoteAccessUnavailable();
+          }
+        },
       );
-      return install(agent);
+    } catch (_) {
+      if (closes != _closes) throw const TerminalSessionClosed();
+      rethrow;
     }
+    final installed = install(result.value);
+    if (candidates.length > 1 || excludeTransports.isNotEmpty) {
+      onTransportConnected?.call(result.credential.transport);
+    }
+    return installed;
+  }
 
-    if (server.sshOn == null) throw const TerminalRemoteAccessUnavailable();
-
+  Future<ShellBackend> _dialSshBackend(
+    Spi server, {
+    required String session,
+    required BuildContext? context,
+    required int closes,
+  }) async {
     // Before `genClient` rather than after: a connection that never returns is
     // exactly the one worth having a record of, and it is the case where the
     // next crumb never arrives.
     Diag.crumb(SbDiag.terminal, 'open ssh shell', data: {'session': session});
-    final client = await genClient(
-      spi!,
-      onKeyboardInteractive: (server, request) =>
-          KeyboardInteractiveAuth.handle(
-            server,
-            request,
-            context: context ?? AppNavigator.context,
-          ),
-    );
+    var userCancelledKi = false;
+    FutureOr<List<String>?> onKi(Spi s, SSHUserInfoRequest req) {
+      if (closes != _closes) return null;
+      return KeyboardInteractiveAuth.handle(
+        s,
+        req,
+        context: context ?? AppNavigator.context,
+        onCancelled: () {
+          if (closes == _closes) userCancelledKi = true;
+        },
+      );
+    }
+
+    // A dismissed prompt ends the attempt even when another method (a saved
+    // password) then gets in: the person said no.
+    void checkCancelled(SSHClient client) {
+      if (!userCancelledKi) return;
+      try {
+        client.close();
+      } catch (_) {}
+      throw const SshAuthCancelled();
+    }
+
+    final SSHClient client;
+    if (_sshDialer != null) {
+      try {
+        client = await _sshDialer(server, onKeyboardInteractive: onKi);
+      } catch (e) {
+        if (closes != _closes) throw const TerminalSessionClosed();
+        if (userCancelledKi) throw const SshAuthCancelled();
+        rethrow;
+      }
+      if (closes != _closes) {
+        try {
+          client.close();
+        } catch (_) {}
+        throw const TerminalSessionClosed();
+      }
+      checkCancelled(client);
+    } else {
+      var timeoutSeconds = 5;
+      try {
+        final configured = Stores.setting.timeout.fetch();
+        if (configured > 0) timeoutSeconds = configured;
+      } catch (_) {}
+      try {
+        client = await genClient(
+          server,
+          timeout: Duration(seconds: timeoutSeconds),
+          onKeyboardInteractive: onKi,
+        );
+      } catch (e) {
+        if (closes != _closes) throw const TerminalSessionClosed();
+        if (userCancelledKi) throw const SshAuthCancelled();
+        rethrow;
+      }
+      if (closes != _closes) {
+        try {
+          client.close();
+        } catch (_) {}
+        throw const TerminalSessionClosed();
+      }
+      _connectingClients.add(client);
+      try {
+        await client.authenticated;
+      } catch (e) {
+        try {
+          client.close();
+        } catch (_) {}
+        if (closes != _closes) throw const TerminalSessionClosed();
+        if (userCancelledKi) throw const SshAuthCancelled();
+        rethrow;
+      } finally {
+        _connectingClients.remove(client);
+      }
+      if (closes != _closes) {
+        try {
+          client.close();
+        } catch (_) {}
+        throw const TerminalSessionClosed();
+      }
+      checkCancelled(client);
+    }
     Diag.crumb(SbDiag.terminal, 'ssh shell ready', data: {'session': session});
-    return install(_sshOrMoshBackend(client));
+    return _sshOrMoshBackend(client);
+  }
+
+  Future<({MonitorAccess? access, MonitorHttpErr? err})> _probeMonitorAccess(
+    MonitorHttpCredential monitor, {
+    void Function(MonitorCapabilities caps)? onCapabilities,
+  }) async {
+    final lease = MonitorClientLease(monitor);
+    try {
+      final caps = await lease.client.capabilities();
+      onCapabilities?.call(caps);
+      return (access: caps.access, err: null);
+    } on MonitorHttpErr catch (e) {
+      return (access: null, err: e);
+    } finally {
+      lease.release();
+    }
   }
 
   ShellBackend _sshOrMoshBackend(SSHClient client) {
@@ -412,10 +609,16 @@ class TerminalSession {
   }
 
   /// The agent's own shell, when [serverShellUsesAgent] says it is the one.
-  ShellBackend? _grantedBackend(MonitorAccess? granted) {
+  ShellBackend? _grantedBackend(
+    MonitorAccess? granted, {
+    ServerTransport? activeTransport,
+  }) {
     final spi = this.spi;
-    if (spi == null || !serverShellUsesAgent(spi, granted)) return null;
-    final monitor = spi.monitor;
+    if (spi == null ||
+        !serverShellUsesAgent(spi, granted, activeTransport: activeTransport)) {
+      return null;
+    }
+    final monitor = spi.monitorOn;
     if (monitor == null) return null;
     return MonitorShellBackend(monitor);
   }
@@ -774,6 +977,17 @@ class TerminalSession {
       data: {'session': Redact.id(source.id), 'owns': '$_ownsBackend'},
     );
     _closes++;
+    if (_connectingClients.isNotEmpty) {
+      final pending = List<SSHClient>.of(_connectingClients);
+      _connectingClients.clear();
+      for (final client in pending) {
+        try {
+          client.close();
+        } catch (e, st) {
+          Loggers.app.warning('Failed to close pending SSH client', e, st);
+        }
+      }
+    }
     final foreground = _foreground;
     if (foreground != null) {
       try {

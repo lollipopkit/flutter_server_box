@@ -55,6 +55,7 @@ jobs:
       website: ${{ steps.filter.outputs.website }}
       android: ${{ steps.filter.outputs.android }}
       docker: ${{ steps.filter.outputs.docker }}
+      dual_transport_e2e: ${{ steps.filter.outputs.dual_transport_e2e }}
       winget: ${{ steps.filter.outputs.winget }}
       linux_packaging: ${{ steps.filter.outputs.linux_packaging }}
       rust_packages: ${{ steps.filter.outputs.rust_packages }}
@@ -73,7 +74,7 @@ jobs:
 
           # Which filters are answered from the diff: all of them on a pull
           # request, none otherwise.
-          strict=' rust rust_packages dart frontend docs website android docker winget linux_packaging '
+          strict=' rust rust_packages dart frontend docs website android docker dual_transport_e2e winget linux_packaging '
 
           # A rename lists both paths. A path the PR deletes or renames away
           # is listed once more as `gone:<path>`, for the filters that care
@@ -194,6 +195,7 @@ jobs:
           emit winget '^\.github/(workflows/(analysis|build)\.yml$|winget/)|^scripts/release/winget\.sh$'
           emit linux_packaging '^\.github/workflows/(analysis|build)\.yml$|^linux/packaging/|^scripts/release/(install-nfpm|package-linux-native|flathub)\.sh$'
           emit docker '^\.github/workflows/analysis\.yml$|^monitor/(src/stacks/|src/container_backups\.rs$|src/api/(stacks|container_backups)\.rs$|tests/stacks_docker\.rs$|tests/apps/)|^crates/sbm_parser/src/(stack|container_backup)\.rs$'
+          emit dual_transport_e2e "$shared|^lib/(core/(ssh/|monitor/|utils/(transport_failover|server_tcp)\.dart)|data/(model/(server/(connect_credential|capabilities|server_private_info)\.dart|terminal/shell_backend\.dart)|provider/(server/|port_forward\.dart)|terminal/terminal_session\.dart|file/(transfer|transfer_status|transfer_worker)\.dart|file/backend/)|view/page/file/(server_file|sftp|send_to)\.dart)|^test/e2e/dual_transport_failover_e2e_test\.dart$|^monitor/src/(api/|cli/|core/|db/|pty\.rs)"
 
       # Which Dart tests run, and on how many runners
       # (`scripts/ci/plan_tests.py`): on a pull request, the ones whose own
@@ -456,6 +458,58 @@ jobs:
 
       - name: Test web apps with Docker
         run: SBM_E2E_DOCKER=1 cargo test -p server_box_monitor --test stacks_docker -- --ignored --nocapture
+
+  dualTransportE2e:
+    name: Dual-transport failover e2e
+    needs: changes
+    if: needs.changes.outputs.dual_transport_e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          lfs: true
+          fetch-depth: 1
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-rust-pinned
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: dual-transport-e2e
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - uses: ./.github/actions/setup-flutter
+        with:
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Install Linux build hook and sshd dependencies
+        run: |
+          sudo rm -f /var/lib/man-db/auto-update
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends -o Dpkg::Options::=--force-unsafe-io \
+            openssh-server pkg-config libgtk-3-dev libx11-dev libxi-dev
+          sudo mkdir -p /run/sshd
+          sudo chmod 0755 /run/sshd
+
+      - uses: ./.github/actions/build-hook-cache
+        with:
+          step: restore
+
+      - name: Build monitor agent for dual-transport e2e
+        env:
+          CARGO_PROFILE_DEV_DEBUG: line-tables-only
+        run: cargo build -p server_box_monitor
+
+      - name: Run dual-transport failover e2e
+        env:
+          SBM_E2E_REQUIRED: "1"
+          SBM_E2E_MONITOR_BIN: target/debug/server_box_monitor
+        run: env -u RUSTUP_TOOLCHAIN flutter test --timeout 60s test/e2e/dual_transport_failover_e2e_test.dart
 
   monitorFrontend:
     name: Monitor frontend

@@ -172,12 +172,16 @@ extension _VirtualKey on SSHPageState {
     // for the same field, so whether this shell will be the agent's is known
     // here too — before the first key is drawn, which is what keeps the strip
     // still.
+    final server = spi == null ? null : ref.readPresentServer(spi.id);
     final shellUsesAgent =
-        spi != null &&
-        serverShellUsesAgent(
-          spi,
-          ref.readPresentServer(spi.id)?.agentAccess,
-        );
+        _sess.backend is MonitorShellBackend ||
+        (spi != null &&
+            _sess.backend == null &&
+            serverShellUsesAgent(
+              spi,
+              server?.agentAccess,
+              activeTransport: server?.activeTransport,
+            ));
     final virtKeys = Stores.setting.virtualKeys()
         .where((key) => !disabled.contains(key.name))
         .toList();

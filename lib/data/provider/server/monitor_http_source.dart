@@ -11,9 +11,8 @@ import 'package:server_box/data/provider/server/data_source.dart';
 
 /// Reads status from a `monitor` agent's HTTP API.
 ///
-/// Deliberately does NOT fall back to SSH on failure: a misconfigured or
-/// unreachable monitor should surface as an error rather than silently
-/// switching the user to a different data source with different semantics.
+/// Transport failover is orchestrated by `ServerNotifier._refreshStatus`; this
+/// data source reports monitor failures directly to its caller.
 class MonitorHttpDataSource implements ServerDataSource {
   MonitorHttpDataSource(this.credential)
     : _lease = MonitorClientLease(credential.monitor);

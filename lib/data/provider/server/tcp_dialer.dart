@@ -15,6 +15,7 @@ extension ServerTcpDialerRef on Ref {
       await read(serverProvider(spi.id).notifier).ensureShellClient(),
     ),
     relayGrant: () => read(serverProvider(spi.id)).agentAccess,
+    activeTransport: () => read(serverProvider(spi.id)).activeTransport,
     transports: transports,
   );
 }

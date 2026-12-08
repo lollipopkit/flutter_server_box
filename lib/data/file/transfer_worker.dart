@@ -981,6 +981,18 @@ Future<void> _upload(
   }
 }
 
+/// Wraps a connection failure from opening the transfer's destination end in
+/// [_copy], so the main isolate reports the original error directly instead of
+/// pointlessly switching a healthy source endpoint to Monitor and retrying.
+final class TransferDestinationFailure {
+  const TransferDestinationFailure(this.error);
+
+  final Object error;
+
+  @override
+  String toString() => '$error';
+}
+
 /// Any other pair: server to server, and this device to itself.
 ///
 /// [FileBackend.read] into [FileBackend.write], which is the whole of a
@@ -998,7 +1010,12 @@ Future<void> _copy(FileTransfer job, SendPort mainSendPort) async {
     final watch = Stopwatch()..start();
 
     final source = await _openBackend(job, job.from, mainSendPort, closing);
-    final dest = await _openBackend(job, job.to, mainSendPort, closing);
+    final FileBackend dest;
+    try {
+      dest = await _openBackend(job, job.to, mainSendPort, closing);
+    } catch (e) {
+      throw TransferDestinationFailure(e);
+    }
     mainSendPort.send(FileTransferStage.connected);
 
     final moveSnapshot = job.move
@@ -1101,17 +1118,26 @@ Future<FileBackend> _openBackend(
       closing.add(backend.close);
       return backend;
     case SshFileRef(:final creds, :final transport):
-      final client = await _connectSsh(creds, mainSendPort);
-      closing.add(() async => client.close());
-      // No escalation: there is nobody on this isolate to ask for a password,
-      // and a refusal is a refusal.
-      final backend = await openSshFileBackend(
-        client,
-        transport: transport,
-        timeout: _prepareTimeout(job),
-      );
-      closing.add(backend.close);
-      return backend;
+      SSHClient? client;
+      try {
+        client = await _connectSsh(creds, mainSendPort);
+        // No escalation: there is nobody on this isolate to ask for a password,
+        // and a refusal is a refusal.
+        final backend = await openSshFileBackend(
+          client,
+          transport: transport,
+          timeout: _prepareTimeout(job),
+        );
+        final openedClient = client;
+        closing.add(() async => openedClient.close());
+        closing.add(backend.close);
+        return backend;
+      } catch (_) {
+        try {
+          client?.close();
+        } catch (_) {}
+        rethrow;
+      }
   }
 }
 

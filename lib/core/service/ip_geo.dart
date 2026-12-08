@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/service/geo_data.dart';
 import 'package:server_box/core/utils/private_address.dart';
+import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/geo.dart';
 import 'package:server_box/data/model/server/geo_source.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -67,18 +68,26 @@ final class IpGeo {
 
     if (!Stores.setting.globeEnabled.fetch()) return (geo: null, miss: null);
 
-    final host = geoHostOf(spi);
+    final hosts = geoHostsOf(spi);
     // A server with no host to take an address from — a monitor address that
     // is not a URL. Nothing to look up, which is [GeoMiss.noData]'s third case.
-    if (host == null) return (geo: null, miss: GeoMiss.noData);
+    if (hosts.isEmpty) return (geo: null, miss: GeoMiss.noData);
 
-    final found = await locateHost(host);
-    // The address this app connects at is not one anything can place. What the
-    // machine said about *itself* might be — see [SelfAddr]. Only for this
-    // miss: a server reached at a public address is already being placed by
-    // the address the world sees it at, so there is nothing to improve on.
-    if (found.miss != GeoMiss.private) return found;
-    return _fromSelfAddr(spi.id) ?? found;
+    ({ResolvedGeo? geo, GeoMiss? miss})? firstMiss;
+    var sawPrivate = false;
+    for (final host in hosts) {
+      final found = await locateHost(host);
+      if (found.geo != null) return found;
+      firstMiss ??= found;
+      if (found.miss == GeoMiss.private) sawPrivate = true;
+    }
+    // None of the configured transport hosts resolved to a public location.
+    // When at least one was a private LAN address, check what the machine
+    // reported about itself ([SelfAddr]) before giving up.
+    if (sawPrivate) {
+      return _fromSelfAddr(spi.id) ?? (geo: null, miss: GeoMiss.private);
+    }
+    return firstMiss ?? (geo: null, miss: GeoMiss.noData);
   }
 
   /// Where the machine put itself, if it has been asked and had an answer.
@@ -144,31 +153,31 @@ final class IpGeo {
     return data.bundle(family)?.lookup(bare);
   }
 
-  /// Which of a server's addresses to place it by.
-  ///
-  /// The leading transport's, falling back to the other — the same order
-  /// `ServerConnectCredential.fromSpi` uses, so the globe draws the server
-  /// where the app would reach it. Null when neither is usable, which for a
-  /// monitor address means one that is not a URL.
-  String? geoHostOf(Spi spi) {
+  /// All enabled transport hosts for [spi], in [ServerConnectCredential.orderedOf]
+  /// order (skipping disabled transports and deduplicating identical hosts).
+  List<String> geoHostsOf(Spi spi) {
     // This device has no address to place it by, and the one parked in its
     // SSH settings is a different machine.
-    if (spi.local) return null;
-    final hosts = spi.transport == ServerTransport.monitorHttp
-        ? [_monitorHost(spi), spi.ssh?.ip]
-        : [spi.ssh?.ip, _monitorHost(spi)];
-    for (final host in hosts) {
-      if (host != null && host.trim().isNotEmpty) return host.trim();
+    if (spi.local) return const [];
+    final out = <String>[];
+    for (final cred in ServerConnectCredential.orderedOf(spi)) {
+      final raw = switch (cred) {
+        ServerConnectCredentialSsh() => spi.sshOn?.ip,
+        ServerConnectCredentialMonitorHttp(:final monitor) =>
+          Uri.tryParse(monitor.addr)?.host,
+        ServerConnectCredentialLocal() => null,
+      };
+      final trimmed = raw?.trim();
+      if (trimmed != null && trimmed.isNotEmpty && !out.contains(trimmed)) {
+        out.add(trimmed);
+      }
     }
-    return null;
+    return out;
   }
 
-  String? _monitorHost(Spi spi) {
-    final addr = spi.monitorHttp?.addr;
-    if (addr == null) return null;
-    final host = Uri.tryParse(addr)?.host;
-    return host == null || host.isEmpty ? null : host;
-  }
+  /// Which of a server's addresses to place it by first, or null when none of
+  /// its enabled transports carries a usable host.
+  String? geoHostOf(Spi spi) => geoHostsOf(spi).firstOrNull;
 
   /// The address for [host], resolving a name if it is one.
   ///

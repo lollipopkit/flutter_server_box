@@ -177,10 +177,31 @@ void main() {
 
       await expectLater(
         open(lockedPem, cacheKey: 'k', keyName: 'k'),
-        throwsA(isA<SSHErr>()),
+        throwsA(predicate(PrivateKeyUnlock.isCancelled)),
+      );
+      // Remembered, but no longer an answer given now.
+      await expectLater(
+        open(lockedPem, cacheKey: 'k', keyName: 'k'),
+        throwsA(isA<SSHErr>().having(PrivateKeyUnlock.isCancelled, 'cancelled', isFalse)),
       );
     },
   );
+
+  test('a prompt that cannot be shown is no refusal', () async {
+    var asked = 0;
+    prompt = ({required keyName, required retry}) async {
+      asked++;
+      throw const SSHErr(type: SSHErrType.noPrivateKey);
+    };
+
+    for (var i = 0; i < 2; i++) {
+      await expectLater(
+        open(lockedPem, cacheKey: 'k', keyName: 'k'),
+        throwsA(isA<SSHErr>().having(PrivateKeyUnlock.isCancelled, 'cancelled', isFalse)),
+      );
+    }
+    expect(asked, 2);
+  });
 
   test('forget makes the next connection ask again', () async {
     var asked = 0;

@@ -87,8 +87,14 @@ Future<void> flushed() =>
     Future<void>.delayed(const Duration(milliseconds: 50));
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   // `MonitorHttpClient` names its protocol from Rust.
   setUpAll(initRustLibForTest);
+  setUp(() {
+    final prevHttp = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = prevHttp);
+  });
 
   final ssh = Spi(
     name: 'ssh',
@@ -564,6 +570,362 @@ void main() {
         throwsA(isA<TerminalRemoteAccessUnavailable>()),
       );
     });
+
+    test(
+      'SSH lead falls back to Monitor when SSH dial fails and agent grants access',
+      () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((request) async {
+          if (await answerAgentHealth(request)) return;
+          request.response.headers.contentType = ContentType.json;
+          request.response.write(
+            request.uri.path == '/api/v1/login'
+                ? '{"token":"test"}'
+                : '{"platform":"linux","version":"2.1.0","access":{"ok":true}}',
+          );
+          await request.response.close();
+        });
+
+        final dual = Spi(
+          name: 'dual',
+          id: 'dual-term-ssh-lead',
+          ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+          monitorHttp: MonitorHttpCredential(
+            addr: 'http://127.0.0.1:${server.port}',
+          ),
+          preferredTransport: ServerTransport.ssh,
+        );
+        var sshAttempts = 0;
+        String? reportedVersion;
+        final session = TerminalSession(
+          source: ServerSource(dual),
+          sshDialer: (spi, {onKeyboardInteractive}) async {
+            sshAttempts++;
+            throw const SocketException('jump host down');
+          },
+        );
+        addTearDown(session.close);
+
+        final backend = await session.connect(
+          onAgentCapabilities: (caps) => reportedVersion = caps.version,
+        );
+        expect(sshAttempts, 1);
+        expect(backend, isA<MonitorShellBackend>());
+        expect(reportedVersion, '2.1.0');
+      },
+    );
+
+    test(
+      'SSH lead rethrows original SSH error when fallback Monitor refuses access',
+      () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((request) async {
+          if (await answerAgentHealth(request)) return;
+          request.response.headers.contentType = ContentType.json;
+          request.response.write(
+            request.uri.path == '/api/v1/login'
+                ? '{"token":"test"}'
+                : '{"access":{"ok":false,"why":"insecure_transport"}}',
+          );
+          await request.response.close();
+        });
+
+        final dual = Spi(
+          name: 'dual',
+          id: 'dual-term-ssh-denied-fallback',
+          ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+          monitorHttp: MonitorHttpCredential(
+            addr: 'http://127.0.0.1:${server.port}',
+          ),
+          preferredTransport: ServerTransport.ssh,
+        );
+        const sshError = SocketException('jump host down');
+        final session = TerminalSession(
+          source: ServerSource(dual),
+          sshDialer: (spi, {onKeyboardInteractive}) async => throw sshError,
+        );
+        addTearDown(session.close);
+
+        await expectLater(session.connect(), throwsA(same(sshError)));
+      },
+    );
+
+    test(
+      'SSH lead follows activeTransport=monitorHttp without dialling SSH, and falls back to SSH if Monitor fails',
+      () async {
+        var agentUp = true;
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((request) async {
+          if (await answerAgentHealth(request)) return;
+          request.response.headers.contentType = ContentType.json;
+          if (!agentUp) {
+            request.response.statusCode = HttpStatus.serviceUnavailable;
+            request.response.write('{"error":"down"}');
+          } else {
+            request.response.write(
+              request.uri.path == '/api/v1/login'
+                  ? '{"token":"test"}'
+                  : '{"access":{"ok":true}}',
+            );
+          }
+          await request.response.close();
+        });
+
+        final dual = Spi(
+          name: 'dual',
+          id: 'dual-term-active-monitor',
+          ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+          monitorHttp: MonitorHttpCredential(
+            addr: 'http://127.0.0.1:${server.port}',
+          ),
+          preferredTransport: ServerTransport.ssh,
+        );
+        var sshAttempts = 0;
+        final sshClient = SSHClient(IdleSshSocket(), username: 'root');
+        addTearDown(sshClient.close);
+
+        final first = TerminalSession(
+          source: ServerSource(dual),
+          sshDialer: (spi, {onKeyboardInteractive}) async {
+            sshAttempts++;
+            return sshClient;
+          },
+        );
+        addTearDown(first.close);
+
+        expect(
+          await first.connect(activeTransport: ServerTransport.monitorHttp),
+          isA<MonitorShellBackend>(),
+        );
+        expect(sshAttempts, 0);
+
+        // If Monitor subsequently goes down, connect falls back to SSH.
+        agentUp = false;
+        final second = TerminalSession(
+          source: ServerSource(dual),
+          sshDialer: (spi, {onKeyboardInteractive}) async {
+            sshAttempts++;
+            return sshClient;
+          },
+        );
+        addTearDown(second.close);
+
+        expect(
+          await second.connect(
+            granted: MonitorAccess.granted,
+            activeTransport: ServerTransport.monitorHttp,
+          ),
+          isA<SshShellBackend>(),
+        );
+        expect(sshAttempts, 1);
+      },
+    );
+
+    test(
+      'closing a session while SSH is dialling aborts without probing fallback Monitor',
+      () async {
+        var monitorHit = false;
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((request) async {
+          monitorHit = true;
+          request.response.statusCode = HttpStatus.ok;
+          await request.response.close();
+        });
+
+        final dual = Spi(
+          name: 'dual',
+          id: 'dual-term-close-race',
+          ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+          monitorHttp: MonitorHttpCredential(
+            addr: 'http://127.0.0.1:${server.port}',
+          ),
+          preferredTransport: ServerTransport.ssh,
+        );
+        final gate = Completer<void>();
+        final session = TerminalSession(
+          source: ServerSource(dual),
+          sshDialer: (spi, {onKeyboardInteractive}) async {
+            await gate.future;
+            throw const SocketException('closed');
+          },
+        );
+
+        final connecting = session.connect();
+        session.close();
+        gate.complete();
+
+        await expectLater(connecting, throwsA(isA<TerminalSessionClosed>()));
+        expect(monitorHit, isFalse);
+      },
+    );
+
+    test(
+      'user-aborted SSH authentication does not silently fall back to Monitor PTY',
+      () async {
+        var monitorHit = false;
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((request) async {
+          monitorHit = true;
+          request.response.statusCode = HttpStatus.ok;
+          await request.response.close();
+        });
+
+        final dual = Spi(
+          name: 'dual',
+          id: 'dual-term-user-abort',
+          ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+          monitorHttp: MonitorHttpCredential(
+            addr: 'http://127.0.0.1:${server.port}',
+          ),
+          preferredTransport: ServerTransport.ssh,
+        );
+        final abortErr = SSHAuthAbortError(
+          'Hostkey verification failed',
+          SSHHostkeyError('mismatch'),
+        );
+        final session = TerminalSession(
+          source: ServerSource(dual),
+          sshDialer: (spi, {onKeyboardInteractive}) async => throw abortErr,
+        );
+        addTearDown(session.close);
+
+        await expectLater(session.connect(), throwsA(same(abortErr)));
+        expect(monitorHit, isFalse);
+      },
+    );
+
+    test(
+      'a keyboard-interactive prompt that cannot be shown is no cancellation',
+      () async {
+        var monitorHit = false;
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((request) async {
+          monitorHit = true;
+          request.response.statusCode = HttpStatus.ok;
+          await request.response.close();
+        });
+
+        final dual = Spi(
+          name: 'dual',
+          id: 'dual-term-ki-cancel',
+          ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+          monitorHttp: MonitorHttpCredential(
+            addr: 'http://127.0.0.1:${server.port}',
+          ),
+          preferredTransport: ServerTransport.ssh,
+        );
+        final session = TerminalSession(
+          source: ServerSource(dual),
+          sshDialer: (spi, {onKeyboardInteractive}) async {
+            await onKeyboardInteractive?.call(
+              spi,
+              SSHUserInfoRequest('2FA', '', [
+                SSHUserInfoPrompt('OTP: ', false),
+              ]),
+            );
+            throw SSHAuthFailError('All authentication methods failed');
+          },
+        );
+        addTearDown(session.close);
+
+        await expectLater(
+          session.connect(),
+          throwsA(isA<SSHAuthFailError>()),
+        );
+        expect(monitorHit, isTrue);
+      },
+    );
+
+    test('connect on an already closed session throws TerminalSessionClosed immediately', () async {
+      var dialCalled = false;
+      final session = TerminalSession(
+        source: ServerSource(ssh),
+        sshDialer: (spi, {onKeyboardInteractive}) async {
+          dialCalled = true;
+          throw StateError('should not dial');
+        },
+      );
+      session.close();
+
+      await expectLater(
+        session.connect(),
+        throwsA(isA<TerminalSessionClosed>()),
+      );
+      expect(dialCalled, isFalse);
+    });
+
+    test(
+      'SSH-first dual-transport server falls back to Monitor on network/timeout SSHAuthAbortError and reports active transport',
+      () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((request) async {
+          if (await answerAgentHealth(request)) return;
+          request.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(
+              request.uri.path == '/api/v1/login'
+                  ? '{"token":"test"}'
+                  : '{"access":{"ok":true}}',
+            );
+          await request.response.close();
+        });
+
+        final dual = Spi(
+          name: 'dual',
+          id: 'dual-term-abort-network',
+          ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+          monitorHttp: MonitorHttpCredential(
+            addr: 'http://127.0.0.1:${server.port}',
+          ),
+          preferredTransport: ServerTransport.ssh,
+        );
+        for (final err in [
+          SSHAuthAbortError('Authentication timed out'),
+          SSHAuthAbortError(
+            'Connection closed',
+            SSHSocketError(const SocketException('reset by peer')),
+          ),
+        ]) {
+          final reported = <ServerTransport>[];
+          final session = TerminalSession(
+            source: ServerSource(dual),
+            sshDialer: (spi, {onKeyboardInteractive}) async => throw err,
+          );
+          addTearDown(session.close);
+
+          final backend = await session.connect(
+            onTransportConnected: reported.add,
+          );
+          expect(backend, isA<MonitorShellBackend>());
+          expect(reported, [ServerTransport.monitorHttp]);
+          expect(session.backendTransport, ServerTransport.monitorHttp);
+        }
+
+        // Excluding a failed Monitor transport forces failover to SSH even when
+        // Monitor's capabilities probe still reports granted.
+        final sshClient = SSHClient(IdleSshSocket(), username: 'root');
+        addTearDown(sshClient.close);
+        final excludedSession = TerminalSession(
+          source: ServerSource(dual),
+          sshDialer: (spi, {onKeyboardInteractive}) async => sshClient,
+        );
+        addTearDown(excludedSession.close);
+        final sshBackend = await excludedSession.connect(
+          activeTransport: ServerTransport.monitorHttp,
+          excludeTransports: const {ServerTransport.monitorHttp},
+        );
+        expect(sshBackend, isA<SshShellBackend>());
+        expect(excludedSession.backendTransport, ServerTransport.ssh);
+      },
+    );
 
     test('an agent granting access is a shell source', () {
       final session = TerminalSession(source: ServerSource(monitor));

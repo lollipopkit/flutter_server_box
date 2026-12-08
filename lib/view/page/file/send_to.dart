@@ -1,25 +1,32 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/file/backend/monitor.dart';
 import 'package:server_box/data/file/backend/sftp_timeout.dart';
 import 'package:server_box/data/file/backend/ssh.dart';
 import 'package:server_box/data/file/transfer.dart';
+import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/file/browse_path.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
+import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/file/args.dart';
 import 'package:server_box/view/page/file/file_workspace_scope.dart';
+import 'package:server_box/view/page/file/server_file.dart';
 import 'package:server_box/view/page/file/transfer_announce.dart';
 import 'package:server_box/view/page/routes.dart';
 import 'package:server_box/view/widget/server_picker.dart';
@@ -52,18 +59,34 @@ Future<void> sendTo(
   if (!_canSend(source, destination, isDir: isDir)) return;
 
   final queue = ref.read(fileTransferProvider.notifier);
-  final settled = await _settleTakenAt(context, ref, destination, [
-    (name: source.name, isDir: isDir, path: destination.path),
-  ]);
-  if (settled == null || settled.go.isEmpty || !context.mounted) return;
+  final settledResult = await _settleTakenAt(
+    context,
+    ref,
+    destination,
+    [(name: source.name, isDir: isDir, path: destination.path)],
+    // When the user explicitly picked this directory in a specific transport's
+    // file browser, do not silently substitute the other transport's filesystem
+    // (which may have a different chroot or root layout); clear `_last` on
+    // failure so the user can re-pick on an available transport.
+    allowTransportFallback: chosen.transport == null,
+    validateResolved: (resolvedDest) =>
+        _canSend(source, resolvedDest, isDir: isDir),
+  );
+  if (settledResult == null ||
+      settledResult.settled.go.isEmpty ||
+      !context.mounted) {
+    return;
+  }
+  final resolvedDestination = settledResult.resolvedRef;
+  final settled = settledResult.settled;
 
   final id = queue.add(
     FileTransfer(
       from: source,
-      to: destination,
+      to: resolvedDestination,
       isDir: isDir,
-      replace: settled.replacing.containsKey(destination.path),
-      approved: settled.replacing[destination.path],
+      replace: settled.replacing.containsKey(resolvedDestination.path),
+      approved: settled.replacing[resolvedDestination.path],
     ),
   );
   await announceQueued(context, ref, [id]);
@@ -84,16 +107,20 @@ Future<_Destination?> _askDestination(
   if (place == null || !context.mounted) return null;
   while (true) {
     final before = _serverOf(ref, place);
-    final dir = await _pickDir(context, ref, place);
-    if (dir == null || !context.mounted) return null;
+    final picked = await _pickDir(context, ref, place);
+    if (picked == null || !context.mounted) return null;
     final after = _serverOf(ref, place);
     if (before == null || after == null) {
-      if (place is _Device) return _last = _Destination(place, dir);
+      if (place is _Device) return _last = _Destination(place, picked.dir);
       Toast.error(libL10n.fail);
       return null;
     }
     if (sameFileEndpoint(before, after)) {
-      return _last = _Destination(place, dir);
+      return _last = _Destination(
+        place,
+        picked.dir,
+        transport: picked.transport,
+      );
     }
   }
 }
@@ -120,6 +147,21 @@ FileRef? _destinationOf(WidgetRef ref, _Destination chosen, FileRef source) {
       // destination outlives an edit of its host.
       final spi = ref.read(serversProvider).servers[spiId];
       if (spi == null) return null;
+      // Preserve the exact transport the user browsed in the directory picker
+      // so a concurrent background transport switch cannot resolve the picked
+      // path onto a different filesystem (e.g. a chrooted SFTP root).
+      if (chosen.transport case final picked?) {
+        final refForPicked = switch (picked) {
+          ServerTransport.local => spi.local ? LocalFileRef(chosen.dir) : null,
+          ServerTransport.monitorHttp =>
+            spi.monitorOn != null
+                ? MonitorFileRef.forServer(spi, chosen.dir)
+                : null,
+          ServerTransport.ssh =>
+            spi.sshOn != null ? SshFileRef.forServer(spi, chosen.dir) : null,
+        };
+        return refForPicked?.child(source.name);
+      }
       // The same order `ServerFilePage` browses in, so what a file is sent
       // over is what the browser showed it over.
       return serverFileRef(ref, spi, chosen.dir).child(source.name);
@@ -309,11 +351,39 @@ typedef SettledNames = ({Set<String> go, Map<String, FileEntry> replacing});
 /// directory, nor the reverse. Nothing is removed here; the transfer replaces
 /// it once its copy is complete, and every other name is committed without
 /// replacing, so one taken while this asked is not overwritten.
+/// Whether [error] from `target.stat()` represents a transport/connection
+/// failure that should fall back to an alternate server transport rather than
+/// being swallowed as a per-entry toast.
+bool _isStatTransportFailure(Object error) {
+  if (isTransportFailoverBlocked(error)) return false;
+  if (isSftpTransportFailure(error)) return true;
+  return switch (error) {
+    SocketException() ||
+    TimeoutException() ||
+    SSHError() ||
+    SSHErr() ||
+    ProcessException() => true,
+    MonitorHttpErr(:final type) => switch (type) {
+      MonitorHttpErrType.net ||
+      MonitorHttpErrType.loginFailed ||
+      MonitorHttpErrType.auth ||
+      MonitorHttpErrType.invalidResponse ||
+      MonitorHttpErrType.notGranted ||
+      MonitorHttpErrType.agentTooOld ||
+      MonitorHttpErrType.clientTooOld ||
+      MonitorHttpErrType.unknown => true,
+      _ => false,
+    },
+    _ => false,
+  };
+}
+
 Future<SettledNames?> settleTakenNames(
   BuildContext context,
   FileBackend target,
-  List<OutgoingEntry> items,
-) async {
+  List<OutgoingEntry> items, {
+  bool rethrowTransportErrors = false,
+}) async {
   final go = <String>{};
   final taken = <(OutgoingEntry, FileEntry)>[];
   for (final item in items) {
@@ -327,6 +397,7 @@ Future<SettledNames?> settleTakenNames(
         taken.add((item, existing));
       }
     } catch (e) {
+      if (rethrowTransportErrors && _isStatTransportFailure(e)) rethrow;
       Toast.error(libL10n.fail, body: '$e');
     }
   }
@@ -345,27 +416,158 @@ Future<SettledNames?> settleTakenNames(
 }
 
 /// [settleTakenNames] at [destination]'s end, over a backend opened for it.
-Future<SettledNames?> _settleTakenAt(
+///
+/// Also returns the resolved [FileRef] matching the transport that actually
+/// opened and checked the destination, so the queued transfer uses the same
+/// transport that checked taken names (even after open-time or stat-time
+/// failover). [filterItems] / [validateResolved] re-check transfer safety once
+/// the resolved transport is known (e.g. Monitor failing over to SSH on the
+/// source server), before prompting to replace or queueing.
+Future<({SettledNames settled, FileRef resolvedRef})?> _settleTakenAt(
   BuildContext context,
   WidgetRef ref,
   FileRef destination,
-  List<OutgoingEntry> items,
-) async {
-  final FileBackend backend;
+  List<OutgoingEntry> items, {
+  bool allowTransportFallback = true,
+  bool Function(FileRef resolvedRef)? validateResolved,
+  List<OutgoingEntry> Function(FileRef resolvedRef)? filterItems,
+}) async {
+  Future<({SettledNames settled, FileRef resolvedRef})?> runOn(
+    ({FileBackend backend, FileRef resolvedRef}) opened, {
+    required bool raiseTransportErrors,
+  }) async {
+    try {
+      if (!context.mounted) return null;
+      if (validateResolved != null && !validateResolved(opened.resolvedRef)) {
+        return null;
+      }
+      final effectiveItems = filterItems != null
+          ? filterItems(opened.resolvedRef)
+          : items;
+      if (effectiveItems.isEmpty) {
+        return (
+          settled: (go: <String>{}, replacing: const <String, FileEntry>{}),
+          resolvedRef: opened.resolvedRef,
+        );
+      }
+      final settled = await settleTakenNames(
+        context,
+        opened.backend,
+        effectiveItems,
+        rethrowTransportErrors: raiseTransportErrors,
+      );
+      if (settled == null) return null;
+      return (settled: settled, resolvedRef: opened.resolvedRef);
+    } finally {
+      unawaited(opened.backend.close().catchError((_) {}));
+    }
+  }
+
+  final ({FileBackend backend, FileRef resolvedRef}) opened;
   try {
-    backend = await _openBackend(ref, destination);
+    opened = await _openBackend(
+      ref,
+      destination,
+      allowFallback: allowTransportFallback,
+    );
   } catch (e) {
-    if (e is _StaleDestination) _last = null;
+    if (e is _StaleDestination || !allowTransportFallback) _last = null;
     Toast.error(libL10n.fail, body: '$e');
     return null;
   }
+
+  final fallbackRef = allowTransportFallback
+      ? _alternateTransportRef(ref, opened.resolvedRef)
+      : null;
   try {
-    if (!context.mounted) return null;
-    return await settleTakenNames(context, backend, items);
-  } finally {
-    unawaited(backend.close().catchError((_) {}));
+    // A pinned destination's transport failure is the whole destination's,
+    // not one entry's: raised so the catch below forgets it.
+    return await runOn(
+      opened,
+      raiseTransportErrors: fallbackRef != null || !allowTransportFallback,
+    );
+  } catch (e, s) {
+    if (fallbackRef == null ||
+        !_isStatTransportFailure(e) ||
+        !context.mounted) {
+      if (!allowTransportFallback) _last = null;
+      Toast.error(libL10n.fail, body: '$e');
+      return null;
+    }
+    Loggers.app.info(
+      'Destination stat over ${opened.resolvedRef.runtimeType} failed, '
+      'retrying over ${fallbackRef.runtimeType}',
+      e,
+      s,
+    );
+    final ({FileBackend backend, FileRef resolvedRef}) fallbackOpened;
+    try {
+      fallbackOpened = await _openBackend(
+        ref,
+        fallbackRef,
+        allowFallback: false,
+        isFallbackRetry: true,
+      );
+    } catch (fallbackErr) {
+      if (fallbackErr is _StaleDestination) _last = null;
+      Toast.error(libL10n.fail, body: '$e');
+      return null;
+    }
+    return runOn(fallbackOpened, raiseTransportErrors: false);
   }
 }
+
+/// Reads the live [Spi] for [id], or null if the server has been deleted.
+///
+/// Checks [ServerNotifier.isDeleted] so a provider kept alive by watchers after
+/// deletion does not masquerade as an existing server, while also catching
+/// [StateError] when the provider was already disposed after deletion.
+Spi? _currentServerSpi(WidgetRef ref, String id) {
+  try {
+    final notifier = ref.read(serverProvider(id).notifier);
+    if (notifier.isDeleted) return null;
+    return ref.read(serverProvider(id)).spi;
+  } on StateError {
+    return null;
+  }
+}
+
+/// Alternate server [FileRef] for stat-time failover, or null when the server
+/// has no other enabled transport or was edited away from [ref]'s endpoint.
+FileRef? _alternateTransportRef(WidgetRef ref, FileRef currentRef) {
+  switch (currentRef) {
+    case LocalFileRef():
+      return null;
+    case MonitorFileRef(:final spi, :final path):
+      final current = _currentServerSpi(ref, spi.id);
+      if (current == null ||
+          !sameFileEndpoint(current, spi) ||
+          current.sshOn == null) {
+        return null;
+      }
+      return SshFileRef.forServer(current, path);
+    case SshFileRef(:final spi, :final path):
+      final current = _currentServerSpi(ref, spi.id);
+      if (current == null ||
+          !sameFileEndpoint(current, spi) ||
+          current.monitorOn == null) {
+        return null;
+      }
+      return MonitorFileRef.forServer(current, path);
+  }
+}
+
+/// Rewrites [destination] to use the transport represented by [template] while
+/// keeping [destination.path].
+FileRef _applyResolvedTransport(FileRef destination, FileRef template) =>
+    switch (template) {
+      LocalFileRef() => destination,
+      MonitorFileRef(:final spi) => MonitorFileRef.forServer(
+        spi,
+        destination.path,
+      ),
+      SshFileRef(:final spi) => SshFileRef.forServer(spi, destination.path),
+    };
 
 /// The server a destination names was edited to point somewhere else after
 /// the ref was built: what is checked here and what the transfer would reach
@@ -383,25 +585,157 @@ final class _StaleDestination implements Exception {
 /// endpoint the ref names: the server's connection is the current one, and a
 /// ref built before an edit would be checked on a host its transfer never
 /// reaches.
-Future<FileBackend> _openBackend(WidgetRef ref, FileRef file) async {
+Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
+  WidgetRef ref,
+  FileRef file, {
+  bool allowFallback = true,
+  bool isFallbackRetry = false,
+}) async {
   switch (file) {
     case LocalFileRef():
-      return const LocalFileBackend();
+      return (backend: const LocalFileBackend(), resolvedRef: file);
     case MonitorFileRef(:final spi, :final monitor):
-      final current = ref.read(serverProvider(spi.id)).spi;
-      if (current.monitor != monitor || !sameFileEndpoint(current, spi)) {
+      final current = _currentServerSpi(ref, spi.id);
+      if (current == null ||
+          current.monitorOn != monitor ||
+          !sameFileEndpoint(current, spi)) {
         throw _StaleDestination(spi.name);
       }
-      return MonitorFileBackend(monitor);
-    case SshFileRef(:final spi, :final transport):
       final notifier = ref.read(serverProvider(spi.id).notifier);
-      final current = ref.read(serverProvider(spi.id)).spi;
-      if (!sameFileEndpoint(current, spi)) throw _StaleDestination(spi.name);
-      return openSshFileBackend(
-        await notifier.ensureShellClient(),
-        transport: transport,
-        timeout: sftpOperationTimeout(Stores.setting.timeout.fetch()),
-      );
+      try {
+        final lease = MonitorClientLease(monitor);
+        final MonitorCapabilities caps;
+        try {
+          caps = await lease.client.capabilities();
+        } finally {
+          lease.release();
+        }
+        final afterProbe = _currentServerSpi(ref, spi.id);
+        if (afterProbe == null ||
+            afterProbe.monitorOn != monitor ||
+            !sameFileEndpoint(afterProbe, spi)) {
+          throw _StaleDestination(spi.name);
+        }
+        notifier.recordAgentCapabilities(afterProbe, caps);
+        if (caps.access.ok) {
+          if (isFallbackRetry) {
+            notifier.recordActiveTransport(
+              afterProbe,
+              ServerTransport.monitorHttp,
+              primaryFailed: true,
+            );
+          }
+          return (backend: MonitorFileBackend(monitor), resolvedRef: file);
+        }
+        throw const MonitorHttpErr(
+          type: MonitorHttpErrType.notGranted,
+          message: 'Monitor agent refused file access',
+        );
+      } catch (e, s) {
+        if (!allowFallback || isTransportFailoverBlocked(e)) rethrow;
+        // Re-read after the probe await: if the server was edited to another
+        // host or deleted while the probe ran, reject instead of dialling the
+        // new host with a ref built for the old one.
+        final latest = _currentServerSpi(ref, spi.id);
+        if (latest == null || !sameFileEndpoint(latest, spi)) {
+          throw _StaleDestination(spi.name);
+        }
+        if (latest.sshOn == null) rethrow;
+        Loggers.app.info(
+          'Destination check over monitorHttp for ${latest.name} failed, '
+          'falling back to ssh',
+          e,
+          s,
+        );
+        final backend = await openSshFileBackend(
+          await notifier.ensureShellClient(),
+          transport: latest.ssh?.fileTransport ?? SshFileTransport.sftp,
+          timeout: sftpOperationTimeout(Stores.setting.timeout.fetch()),
+        );
+        final afterDial = _currentServerSpi(ref, spi.id);
+        if (afterDial == null || !sameFileEndpoint(afterDial, spi)) {
+          unawaited(backend.close().catchError((_) {}));
+          throw _StaleDestination(spi.name);
+        }
+        notifier.recordActiveTransport(
+          afterDial,
+          ServerTransport.ssh,
+          primaryFailed: true,
+        );
+        return (
+          backend: backend,
+          resolvedRef: SshFileRef.forServer(afterDial, file.path),
+        );
+      }
+    case SshFileRef(:final spi, :final transport):
+      final current = _currentServerSpi(ref, spi.id);
+      if (current == null || !sameFileEndpoint(current, spi)) {
+        throw _StaleDestination(spi.name);
+      }
+      final notifier = ref.read(serverProvider(spi.id).notifier);
+      try {
+        final backend = await openSshFileBackend(
+          await notifier.ensureShellClient(),
+          transport: transport,
+          timeout: sftpOperationTimeout(Stores.setting.timeout.fetch()),
+        );
+        final afterDial = _currentServerSpi(ref, spi.id);
+        if (afterDial == null || !sameFileEndpoint(afterDial, spi)) {
+          unawaited(backend.close().catchError((_) {}));
+          throw _StaleDestination(spi.name);
+        }
+        if (isFallbackRetry) {
+          notifier.recordActiveTransport(
+            afterDial,
+            ServerTransport.ssh,
+            primaryFailed: true,
+          );
+        }
+        return (backend: backend, resolvedRef: file);
+      } catch (e, s) {
+        if (!allowFallback || isTransportFailoverBlocked(e)) rethrow;
+        final latest = _currentServerSpi(ref, spi.id);
+        if (latest == null || !sameFileEndpoint(latest, spi)) {
+          throw _StaleDestination(spi.name);
+        }
+        final monitor = latest.monitorOn;
+        if (monitor == null) rethrow;
+        Loggers.app.info(
+          'Destination check over ssh for ${latest.name} failed, '
+          'falling back to monitorHttp',
+          e,
+          s,
+        );
+        final lease = MonitorClientLease(monitor);
+        try {
+          final caps = await lease.client.capabilities();
+          final afterProbe = _currentServerSpi(ref, spi.id);
+          if (afterProbe == null ||
+              afterProbe.monitorOn != monitor ||
+              !sameFileEndpoint(afterProbe, spi)) {
+            throw _StaleDestination(spi.name);
+          }
+          notifier.recordAgentCapabilities(afterProbe, caps);
+          if (caps.access.ok) {
+            notifier.recordActiveTransport(
+              afterProbe,
+              ServerTransport.monitorHttp,
+              primaryFailed: true,
+            );
+            return (
+              backend: MonitorFileBackend(monitor),
+              resolvedRef: MonitorFileRef.forServer(afterProbe, file.path),
+            );
+          }
+        } on _StaleDestination {
+          rethrow;
+        } catch (_) {
+          // Preserve the primary SSH error when fallback also fails.
+        } finally {
+          lease.release();
+        }
+        rethrow;
+      }
   }
 }
 
@@ -455,24 +789,56 @@ Future<List<Future<bool>>?> sendFilesTo(
     }
   }
   if (pairs.isEmpty) return const [];
-  final settled = await _settleTakenAt(context, ref, pairs.first.destination, [
-    for (final p in pairs)
-      (name: p.source.name, isDir: false, path: p.destination.path),
-  ]);
-  if (settled == null || !context.mounted) return null;
+  final validPairs = <({FileRef source, FileRef destination})>[];
+  final settledResult = await _settleTakenAt(
+    context,
+    ref,
+    pairs.first.destination,
+    [
+      for (final p in pairs)
+        (name: p.source.name, isDir: false, path: p.destination.path),
+    ],
+    allowTransportFallback: chosen.transport == null,
+    filterItems: (resolvedTemplate) {
+      validPairs.clear();
+      final seenPaths = <String>{};
+      final filtered = <OutgoingEntry>[];
+      for (final (:source, :destination) in pairs) {
+        final resolvedDest = _applyResolvedTransport(
+          destination,
+          resolvedTemplate,
+        );
+        if (!_canSend(source, resolvedDest, isDir: false)) continue;
+        // Two incoming files sharing the same basename cannot both land at the
+        // same destination path without clobbering each other; report the
+        // collision explicitly instead of silently overwriting a map entry.
+        if (!seenPaths.add(resolvedDest.path)) {
+          Toast.error(l10n.nameAlreadyExistsFmt(source.name));
+          continue;
+        }
+        validPairs.add((source: source, destination: resolvedDest));
+        filtered.add(
+          (name: source.name, isDir: false, path: resolvedDest.path),
+        );
+      }
+      return filtered;
+    },
+  );
+  if (settledResult == null || !context.mounted) return null;
+  final settled = settledResult.settled;
 
   final ids = <int>[];
   final ends = <Future<bool>>[];
-  for (final (:source, :destination) in pairs) {
-    if (!settled.go.contains(destination.path)) continue;
+  for (final (:source, destination: resolvedDestination) in validPairs) {
+    if (!settled.go.contains(resolvedDestination.path)) continue;
     final end = Completer<bool>();
     ids.add(
       queue.add(
         FileTransfer(
           from: source,
-          to: destination,
-          replace: settled.replacing.containsKey(destination.path),
-          approved: settled.replacing[destination.path],
+          to: resolvedDestination,
+          replace: settled.replacing.containsKey(resolvedDestination.path),
+          approved: settled.replacing[resolvedDestination.path],
         ),
         completer: end,
       ),
@@ -491,9 +857,13 @@ Future<List<Future<bool>>?> sendFilesTo(
 _Destination? _last;
 
 class _Destination {
-  const _Destination(this.place, this.dir);
+  const _Destination(this.place, this.dir, {this.transport});
   final _Place place;
   final String dir;
+
+  /// The transport the user actually browsed when picking [dir], or null for
+  /// local device destinations.
+  final ServerTransport? transport;
 }
 
 /// Somewhere files can be put.
@@ -534,26 +904,37 @@ Future<_Place?> _pickPlace(BuildContext context) async {
   };
 }
 
-/// Which directory there, in that place's own browser.
-Future<String?> _pickDir(
+/// Which directory there, in that place's own browser, paired with the
+/// transport that served it.
+Future<({String dir, ServerTransport? transport})?> _pickDir(
   BuildContext context,
   WidgetRef ref,
   _Place place,
-) => switch (place) {
-  _Device() => AppRoutes.openLocalFiles(
-    context,
-    const LocalFilePageArgs(isPickDir: true),
-  ),
-  // The resolving page, not the SFTP one: a destination reached through its
-  // agent's file API is still a place a file can be sent to.
-  _Server(:final spiId) => switch (ref.read(serversProvider).servers[spiId]) {
-    final spi? => AppRoutes.openServerFiles(
-      context,
-      ServerFilePageArgs(spi: spi, isSelect: true),
-    ),
-    null => Future.value(),
-  },
-};
+) async {
+  switch (place) {
+    case _Device():
+      final dir = await AppRoutes.openLocalFiles(
+        context,
+        const LocalFilePageArgs(isPickDir: true),
+      );
+      return dir == null ? null : (dir: dir, transport: null);
+    // The resolving page, not the SFTP one: a destination reached through its
+    // agent's file API is still a place a file can be sent to.
+    case _Server(:final spiId):
+      final spi = ref.read(serversProvider).servers[spiId];
+      if (spi == null) return null;
+      ServerTransport? pickedTransport;
+      final dir = await AppRoutes.openServerFiles(
+        context,
+        ServerFilePageArgs(
+          spi: spi,
+          isSelect: true,
+          onTransportChanged: (t) => pickedTransport = t,
+        ),
+      );
+      return dir == null ? null : (dir: dir, transport: pickedTransport);
+  }
+}
 
 /// How to name a path on [spi], by whichever way its files are reached.
 ///
@@ -562,8 +943,16 @@ Future<String?> _pickDir(
 /// agent's API would be two different filesystems on hosts where the roots do
 /// not line up.
 FileRef serverFileRef(WidgetRef ref, Spi spi, String path) {
-  final caps = ref.read(serverProvider(spi.id)).capabilities;
-  return caps.byteStream
+  if (spi.local) return LocalFileRef(path);
+  final server = ref.read(serverProvider(spi.id));
+  if (serverFilesUseAgent(
+    spi,
+    server.agentAccess,
+    activeTransport: server.activeTransport,
+  )) {
+    return MonitorFileRef.forServer(spi, path);
+  }
+  return server.capabilities.byteStream
       ? SshFileRef.forServer(spi, path)
       : MonitorFileRef.forServer(spi, path);
 }

@@ -49,11 +49,17 @@ final class ServerFilePageArgs {
   /// the home directory.
   final void Function(String path)? onPathChanged;
 
+  /// Told which [ServerTransport] is currently serving this browser, so a
+  /// directory picker (`isSelect: true`) knows which filesystem the returned
+  /// path belongs to even if background polling switches transports meanwhile.
+  final void Function(ServerTransport transport)? onTransportChanged;
+
   const ServerFilePageArgs({
     required this.spi,
     this.isSelect = false,
     this.initPath,
     this.onPathChanged,
+    this.onTransportChanged,
     this.actionsSink,
   });
 }

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:server_box/core/ssh/mosh.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
+import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
@@ -101,6 +103,53 @@ void main() {
       coord.resolveLeavePrompt(DisconnectAction.leave);
       expect(coord.phase, ReconnectPhase.idle);
       expect(events.whereType<ReconnectLeaveRequested>(), hasLength(1));
+
+      coord.dispose();
+      session.dispose();
+    });
+
+    test('a dismissed SSH prompt ends the reconnect without retrying', () async {
+      final backend = _FakeBackend()..isClosed = true;
+      final session = _TestTerminalSession(source: source, backend: backend);
+      final events = <TerminalReconnectEvent>[];
+      var attempts = 0;
+      final coord = makeCoordinator(
+        session: session,
+        events: events,
+        connectBackend: () async {
+          attempts++;
+          throw const SshAuthCancelled();
+        },
+      );
+
+      await coord.reconnectUser();
+
+      expect(attempts, 1);
+      expect(coord.phase, ReconnectPhase.disconnected);
+      expect(session.backend, isNull);
+
+      coord.dispose();
+      session.dispose();
+    });
+
+    test('a dismissed key passphrase prompt also ends the reconnect', () async {
+      final backend = _FakeBackend()..isClosed = true;
+      final session = _TestTerminalSession(source: source, backend: backend);
+      var attempts = 0;
+      final coord = makeCoordinator(
+        session: session,
+        events: [],
+        connectBackend: () async {
+          attempts++;
+          throw const SSHErr(
+            type: SSHErrType.noPrivateKey,
+            cause: SshAuthCancelled(),
+          );
+        },
+      );
+
+      await coord.reconnectUser();
+      expect(attempts, 1);
 
       coord.dispose();
       session.dispose();
@@ -424,6 +473,54 @@ void _abortTests(ServerSource source) {
       coordinator.dispose();
       session.dispose();
     });
+
+    test(
+      'tmux reconnect falling back to a backend without tmux clears tmux state and opens a raw shell',
+      () async {
+        final sshBackend = _FakeBackend(supportsTmux: true);
+        final monitorBackend = _FakeBackend(supportsTmux: false);
+        final session = _TestTerminalSession(
+          source: source,
+          backend: sshBackend,
+        );
+        session.tmux.saveState(sessionName: 'work');
+        var reattachCalls = 0;
+        final events = <TerminalReconnectEvent>[];
+
+        final coordinator = TerminalReconnectCoordinator(
+          session: session,
+          isAdopted: false,
+          connectBackend: () async {
+            session.installBackend(monitorBackend);
+            return monitorBackend;
+          },
+          reattachTmux: (_, {required isCurrent}) async {
+            reattachCalls++;
+            return TmuxReattachResult.failed;
+          },
+          canReconnect: () => true,
+          isOpeningTerminal: () => false,
+          isInitialConnectionReady: () => true,
+          isMoshFallbackAvailable: () => false,
+          confirmUserReconnect: () async => true,
+          onEvent: events.add,
+          maxReconnectAttempts: 1,
+          reconnectBaseInterval: const Duration(milliseconds: 1),
+        );
+
+        await coordinator.reconnectUser();
+
+        expect(reattachCalls, 0);
+        expect(session.tmux.currentSessionName, isNull);
+        expect(
+          events.whereType<ReconnectRestored>().single.rawShell,
+          isNotNull,
+        );
+
+        coordinator.dispose();
+        session.dispose();
+      },
+    );
   });
 }
 
@@ -459,6 +556,8 @@ final class _TestTerminalSession extends TerminalSession {
 }
 
 final class _FakeBackend implements ShellBackend {
+  _FakeBackend({this.supportsTmux = true});
+
   @override
   bool isClosed = false;
 
@@ -471,7 +570,7 @@ final class _FakeBackend implements ShellBackend {
   bool get supportsExec => false;
 
   @override
-  bool get supportsTmux => false;
+  final bool supportsTmux;
 
   @override
   Future<ShellSession> openShell({

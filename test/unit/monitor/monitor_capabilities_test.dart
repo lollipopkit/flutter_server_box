@@ -212,15 +212,13 @@ void main() {
       why: MonitorAccessWhy.insecureTransport,
     );
 
-    test('the agent leading, answers with the agent alone', () {
-      // A forward there never falls back to sshd, so sshd being able to
-      // listen says nothing about what the forward can do.
+    test('the agent leading still falls back to SSH when the agent refuses', () {
       final caps = ServerCapabilities.forwardsOf(
         both(ServerTransport.monitorHttp),
         granted: MonitorAccess.none,
       );
-      expect(caps.tcpRelay, isFalse);
-      expect(caps.remoteListen, isFalse);
+      expect(caps.tcpRelay, isTrue);
+      expect(caps.remoteListen, isTrue);
     });
 
     test('SSH leading, answers with both', () {
@@ -232,20 +230,21 @@ void main() {
       expect(caps.remoteListen, isTrue);
     });
 
-    test('the entry follows the agent where it leads, SSH or not', () {
-      final spi = both(ServerTransport.monitorHttp);
-      expect(ServerFuncBtn.portForward.availableOn(spi, insecure), isFalse);
-      expect(
-        ServerFuncBtn.portForward.availableOn(spi, MonitorAccess.granted),
-        isTrue,
+    test('a dual-transport server remains available when one transport refuses, while agent-only reports why', () {
+      final dual = both(ServerTransport.monitorHttp);
+      expect(ServerFuncBtn.portForward.availableOn(dual, insecure), isTrue);
+      expect(ServerFuncBtn.files.availableOn(dual, insecure), isTrue);
+
+      const agentOnly = Spi(
+        name: 'agent-only',
+        id: 'ao',
+        monitorHttp: monitor,
       );
-      // And says what the agent is missing, as an agent-only server would.
+      expect(ServerFuncBtn.portForward.availableOn(agentOnly, insecure), isFalse);
       expect(
-        ServerFuncBtn.portForward.unavailableReason(spi, insecure),
+        ServerFuncBtn.portForward.unavailableReason(agentOnly, insecure),
         l10n.funcNeedsAgentHttps(ServerFuncBtn.portForward.toStr),
       );
-      // Everything else still asks the union.
-      expect(ServerFuncBtn.files.availableOn(spi, insecure), isTrue);
     });
   });
 

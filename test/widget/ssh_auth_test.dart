@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
 
 import 'package:dartssh2/dartssh2.dart';
@@ -10,10 +12,14 @@ import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/file/transfer_worker.dart';
+import 'package:server_box/data/terminal/terminal_session.dart';
+import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
 
+import '../helpers/idle_ssh_socket.dart';
 import '../helpers/spi_fixture.dart';
 
 final _spi = spiFixture(
@@ -293,6 +299,7 @@ void main() {
       ),
     );
 
+    var cancelled = false;
     final resultFuture =
         KeyboardInteractiveAuth.handle(
               _spi,
@@ -301,6 +308,7 @@ void main() {
               ]),
               context: context,
               timeout: const Duration(seconds: 1),
+              onCancelled: () => cancelled = true,
             )
             as Future<List<String>?>;
 
@@ -311,6 +319,50 @@ void main() {
 
     expect(await resultFuture, isNull);
     expect(find.text('OTP'), findsNothing);
+    expect(cancelled, isFalse);
+  });
+
+  testWidgets('a Cancel the timeout overtakes is still a cancellation', (
+    tester,
+  ) async {
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [LibLocalizations.delegate],
+        supportedLocales: LibLocalizations.supportedLocales,
+        home: Builder(
+          builder: (ctx) {
+            context = ctx;
+            ctx.setLibL10n();
+            return const Scaffold(body: SizedBox());
+          },
+        ),
+      ),
+    );
+
+    var cancelled = false;
+    final resultFuture =
+        KeyboardInteractiveAuth.handle(
+              _spi,
+              SSHUserInfoRequest('OTP', '', [SSHUserInfoPrompt('Code:', false)]),
+              context: context,
+              timeout: const Duration(seconds: 2),
+              onCancelled: () => cancelled = true,
+            )
+            as Future<List<String>?>;
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    // Tapped just before the timeout: cancellation must be observable
+    // immediately (even before the sheet's exit animation finishes or the
+    // timeout window elapses).
+    await tester.pump(const Duration(milliseconds: 990));
+    await tester.tap(find.byType(TextButton).first);
+    expect(cancelled, isTrue);
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pumpAndSettle();
+
+    expect(await resultFuture, isNull);
+    expect(cancelled, isTrue);
   });
 
   testWidgets('keeps a one-time password user-editable', (tester) async {
@@ -412,14 +464,21 @@ void main() {
     final request = SSHUserInfoRequest('OTP', '', [
       SSHUserInfoPrompt('Code:', false),
     ]);
+    var cancelled = false;
     final firstFuture =
-        KeyboardInteractiveAuth.handle(_spi, request, context: context)
+        KeyboardInteractiveAuth.handle(
+              _spi,
+              request,
+              context: context,
+              onCancelled: () => cancelled = true,
+            )
             as Future<List<String>?>;
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '654321');
     await tester.tap(find.byType(TextButton).first);
     await tester.pumpAndSettle();
     expect(await firstFuture, isNull);
+    expect(cancelled, isTrue);
 
     final secondFuture =
         KeyboardInteractiveAuth.handle(_spi, request, context: context)
@@ -478,5 +537,85 @@ void main() {
 
     expect(await first, ['111111']);
     expect(await second, ['222222']);
+  });
+
+  group('terminal session keyboard-interactive dismissal', () {
+    Future<BuildContext> pumpHost(WidgetTester tester) async {
+      late BuildContext context;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [LibLocalizations.delegate],
+          supportedLocales: LibLocalizations.supportedLocales,
+          home: Builder(
+            builder: (ctx) {
+              context = ctx;
+              ctx.setLibL10n();
+              return const Scaffold(body: SizedBox());
+            },
+          ),
+        ),
+      );
+      return context;
+    }
+
+    Future<Object?> connectAndCancel(
+      WidgetTester tester,
+      TerminalSession session,
+    ) async {
+      final context = await pumpHost(tester);
+      Object? error;
+      unawaited(session.connect(context: context).then((_) {}, onError: (Object e) => error = e));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(TextButton).first);
+      await tester.pumpAndSettle();
+      return error;
+    }
+
+    final request = SSHUserInfoRequest('OTP', '', [SSHUserInfoPrompt('Code:', false)]);
+
+    testWidgets('a dismissed prompt ends the connect as cancelled', (tester) async {
+      final session = TerminalSession(
+        source: ServerSource(_spi),
+        sshDialer: (spi, {onKeyboardInteractive}) async {
+          await onKeyboardInteractive?.call(spi, request);
+          throw SSHAuthFailError('All authentication methods failed');
+        },
+      );
+      addTearDown(session.close);
+
+      expect(await connectAndCancel(tester, session), isA<SshAuthCancelled>());
+      expect(session.backend, isNull);
+    });
+
+    testWidgets('another method getting in does not override the dismissal', (tester) async {
+      final client = SSHClient(IdleSshSocket(), username: 'tester');
+      addTearDown(client.close);
+      final session = TerminalSession(
+        source: ServerSource(_spi),
+        sshDialer: (spi, {onKeyboardInteractive}) async {
+          await onKeyboardInteractive?.call(spi, request);
+          return client;
+        },
+      );
+      addTearDown(session.close);
+
+      expect(await connectAndCancel(tester, session), isA<SshAuthCancelled>());
+      expect(session.backend, isNull);
+      expect(client.isClosed, isTrue);
+    });
+
+    testWidgets('a dismissed prompt still yields SshAuthCancelled on non-SSHAuthError transport failures', (tester) async {
+      final session = TerminalSession(
+        source: ServerSource(_spi),
+        sshDialer: (spi, {onKeyboardInteractive}) async {
+          await onKeyboardInteractive?.call(spi, request);
+          throw const SocketException('peer closed after cancel');
+        },
+      );
+      addTearDown(session.close);
+
+      expect(await connectAndCancel(tester, session), isA<SshAuthCancelled>());
+      expect(session.backend, isNull);
+    });
   });
 }

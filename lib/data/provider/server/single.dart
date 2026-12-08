@@ -16,6 +16,7 @@ import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/ssh/system_detector.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/app/scripts/shell_func.dart';
@@ -106,6 +107,13 @@ abstract class ServerState with _$ServerState {
     /// ninety are both ordinary, and offering "30 d" to the first draws an
     /// empty chart and calls it a machine that was idle.
     MonitorCapabilities? agentCapabilities,
+
+    /// The transport that answered the last successful status poll, or null
+    /// when none has answered since this server last disconnected or failed.
+    ///
+    /// Used so dual-transport features (terminal, files, exec) can follow an
+    /// active failover without paying the dead primary's connect timeout again.
+    ServerTransport? activeTransport,
   }) = _ServerState;
 
   const ServerState._();
@@ -120,6 +128,27 @@ abstract class ServerState with _$ServerState {
   ServerCapabilities get capabilities =>
       ServerCapabilities.ofSpi(spi, granted: agentAccess);
 
+  /// The transport currently carrying this server, falling back to the
+  /// configured primary before any poll has answered.
+  ServerTransport get effectiveTransport => activeTransport ?? spi.transport;
+
+  /// Short display name for [effectiveTransport] (`monitor` / `SSH` / `localhost`).
+  String get transportLabel => switch (effectiveTransport) {
+    ServerTransport.monitorHttp => 'monitor',
+    ServerTransport.ssh => 'SSH',
+    ServerTransport.local => 'localhost',
+  };
+
+  /// [transportLabel] with the agent version appended only when the effective
+  /// transport is actually Monitor (never `SSH v1.x.x` after a failover).
+  String get transportBadge => switch (effectiveTransport) {
+    ServerTransport.monitorHttp => switch (agentVersion) {
+      final v? when v.isNotEmpty => '$transportLabel v$v',
+      _ => transportLabel,
+    },
+    ServerTransport.ssh || ServerTransport.local => transportLabel,
+  };
+
   /// Whether running a command would have to open a connection first, i.e.
   /// whether a caller is about to make the user wait.
   ///
@@ -129,8 +158,14 @@ abstract class ServerState with _$ServerState {
   /// one. Testing [client] alone got this wrong for exactly that transport —
   /// it is always null there, and always will be.
   bool get execWillConnect =>
-      capabilities.persistentSession && (client?.isClosed ?? true);
+      effectiveTransport != ServerTransport.monitorHttp &&
+      capabilities.persistentSession &&
+      (client?.isClosed ?? true);
 }
+
+/// How long a status read took, and over which transport: one sample, never
+/// published apart.
+typedef StatusLatency = ({int ms, ServerTransport transport});
 
 /// Factory for opening an [SSHClient] for [spi], defaulting to [genClient].
 typedef SshClientFactory = Future<SSHClient> Function(
@@ -145,6 +180,7 @@ typedef SshClientFactory = Future<SSHClient> Function(
 mixin _ServerCore on _$ServerNotifier {
   /// The status connection's entry in [TermSessionManager].
   String get _statusSessionId => TermSessionManager.statusSessionId(state.spi.id);
+  String get _shellTryId;
 
   int get _operationGeneration;
   Duration get _timeout;
@@ -152,7 +188,7 @@ mixin _ServerCore on _$ServerNotifier {
   bool _isRefreshCurrent(int operation, Spi spi);
   bool _beginRefresh(Spi spi);
   void updateConnection(ServerConn conn);
-  void updateStatus(ServerStatus status, {int? latencyMs});
+  void updateStatus(ServerStatus status, {StatusLatency? latency});
   ServerStatus _copyStatus(
     ServerStatus source, {
     Err? err,
@@ -160,6 +196,17 @@ mixin _ServerCore on _$ServerNotifier {
     SystemType? system,
   });
   void _setClient(SSHClient? client);
+  void _markSshVerified();
+
+  /// A refresh over [transport] succeeded. A latency taken over another
+  /// transport goes: it is no reading of this one.
+  void _finishRefreshOver(ServerTransport transport) {
+    state = state.copyWith(
+      conn: ServerConn.finished,
+      activeTransport: transport,
+      latencyMs: state.activeTransport == transport ? state.latencyMs : null,
+    );
+  }
 
   SSHClient _adoptConnectedClient(SSHClient client) {
     final concurrent = state.client;
@@ -168,11 +215,57 @@ mixin _ServerCore on _$ServerNotifier {
       return concurrent;
     }
     _setClient(client);
+    _markSshVerified();
     return client;
   }
-  void _setFailedState(ServerStatus status, {bool closeClient = false});
+  void _setFailedState(ServerStatus status);
   void _disconnectStatusSession(String serverId);
   Future<CommandExec> ensureScriptExec({VoidCallback? onSshDial, bool unattended = false});
+}
+
+/// Result of attempting a single transport during [_refreshStatus].
+sealed class _RefreshOutcome {
+  const _RefreshOutcome();
+}
+
+final class _RefreshSucceeded extends _RefreshOutcome {
+  const _RefreshSucceeded();
+}
+
+/// The refresh ended without failing the server — superseded by an edit or
+/// disconnect, kept as stale status by `keepStatusWhenErr`, or a live SSH
+/// session whose status command timed out while keep-alive still answered.
+final class _RefreshStopped extends _RefreshOutcome {
+  const _RefreshStopped();
+}
+
+/// A transport failed to refresh status. Deferred to [_refreshStatus] so a
+/// dual-transport server tries its fallback before incrementing [TryLimiter]
+/// or transitioning to [ServerConn.failed].
+final class _RefreshFailed extends _RefreshOutcome {
+  const _RefreshFailed({
+    required this.err,
+    this.cause,
+    this.stack,
+    this.countAttempt = true,
+    this.closeClient = false,
+    this.failedClient,
+    this.removeSession = false,
+    this.logMessage,
+  });
+
+  final Err err;
+  final Object? cause;
+  final StackTrace? stack;
+  final bool countAttempt;
+  final bool closeClient;
+
+  /// The specific SSH client instance this failure observed, when any. Used so
+  /// cleanup only closes that client and never kills a replacement client that
+  /// another caller (e.g. `ensureShellClient`) connected concurrently.
+  final SSHClient? failedClient;
+  final bool removeSession;
+  final String? logMessage;
 }
 
 @Riverpod(keepAlive: true)
@@ -184,11 +277,42 @@ class ServerNotifier extends _$ServerNotifier
         _History,
         _LocalStatus,
         _SshStatus {
-  ServerNotifier({SshClientFactory? sshClientFactory})
-      : _sshClientFactory = sshClientFactory ?? _defaultSshClientFactory;
+  ServerNotifier({
+    SshClientFactory? sshClientFactory,
+    DateTime Function()? clock,
+  })  : _sshClientFactory = sshClientFactory ?? _defaultSshClientFactory,
+        _clock = clock ?? DateTime.now;
+
+  /// How long background polls stay on a working fallback transport before
+  /// probing the failed primary again. Avoids paying a full SSH / jump-host
+  /// connect timeout on every 3-second poll while the primary is unreachable.
+  static const primaryRetryCooldown = Duration(seconds: 60);
+
+  /// Freshness window for skipping redundant SSH keep-alive pings when reusing
+  /// an open client for `ensureExec` on a dual-transport server.
+  static const sshLivenessWindow = Duration(seconds: 3);
+
+  static const _sshProbeTimeout = Duration(seconds: 2);
 
   @override
   final SshClientFactory _sshClientFactory;
+
+  final DateTime Function() _clock;
+  DateTime? _primaryCooldownUntil;
+  DateTime? _sshVerifiedAt;
+  bool _deleted = false;
+
+  /// Whether this server has been removed from [serversProvider] while its
+  /// provider remained alive for active watchers.
+  bool get isDeleted => _deleted;
+
+  @override
+  void _markSshVerified() => _sshVerifiedAt = _clock();
+
+  bool _isSshRecentlyVerified() {
+    final at = _sshVerifiedAt;
+    return at != null && _clock().difference(at) < sshLivenessWindow;
+  }
 
   static Future<SSHClient> _defaultSshClientFactory(
     Spi spi, {
@@ -224,7 +348,7 @@ class ServerNotifier extends _$ServerNotifier
       // and reading `state` after disposal throws.
       _operationGeneration++;
       unawaited(_disposePersistentShell());
-      _monitorSource?.close();
+      _closeMonitorSource();
       try {
         _client?.close();
       } catch (_) {}
@@ -258,14 +382,17 @@ class ServerNotifier extends _$ServerNotifier
       if (last == null) {
         throw StateError('Server $serverId not found');
       }
+      _deleted = true;
       _watchServerInventory(serverId);
       return last.copyWith(
         conn: ServerConn.disconnected,
         client: null,
         latencyMs: null,
+        activeTransport: null,
       );
     }
 
+    _deleted = false;
     _watchServerInventory(serverId);
     return ServerState(spi: spi, status: InitStatus.status);
   }
@@ -276,6 +403,7 @@ class ServerNotifier extends _$ServerNotifier
       final nextSpi = next.servers[serverId];
       if (nextSpi == null) {
         if (prevSpi != null) {
+          _deleted = true;
           closeConnection();
           ref.invalidateSelf();
         }
@@ -311,11 +439,14 @@ class ServerNotifier extends _$ServerNotifier
 
   /// Update server status.
   ///
-  /// [latencyMs] rides along rather than being published on its own: a status
+  /// [latency] rides along rather than being published on its own: a status
   /// and the time it took to fetch are one answer, and two assignments to
-  /// [state] are two rebuilds of every card watching this server.
-  /// Null leaves the previous reading alone — most callers here are clearing
-  /// an error rather than reporting a read.
+  /// [state] are two rebuilds of every card watching this server. It carries
+  /// the transport that took it, published as [ServerState.activeTransport]
+  /// in the same update, so a sample taken over the fallback is never shown
+  /// under the primary's badge while the refresh is still finishing.
+  /// Null leaves the previous pair alone — most callers here are clearing an
+  /// error rather than reporting a read.
   ///
   /// A [status] carrying an error drops it instead, whatever was passed. A
   /// read that errored is not a reading, and the paths that report one are not
@@ -323,10 +454,12 @@ class ServerNotifier extends _$ServerNotifier
   /// the session up, so nothing else was going to, and the last good figure
   /// sat in the About card beside the error that replaced it.
   @override
-  void updateStatus(ServerStatus status, {int? latencyMs}) {
+  void updateStatus(ServerStatus status, {StatusLatency? latency}) {
+    final sample = status.err != null ? null : latency;
     state = state.copyWith(
       status: status,
-      latencyMs: status.err != null ? null : (latencyMs ?? state.latencyMs),
+      latencyMs: status.err != null ? null : (sample?.ms ?? state.latencyMs),
+      activeTransport: sample?.transport ?? state.activeTransport,
     );
     _rememberDist(status);
   }
@@ -431,6 +564,7 @@ class ServerNotifier extends _$ServerNotifier
   /// [ServersNotifier.updateServer] then declined to reconnect, because by its
   /// own reckoning nothing had happened that called for one.
   void updateSpi(Spi spi) {
+    _deleted = false;
     final old = state.spi;
     final reconnect = spi.shouldReconnect(old);
     // What was written to the machine and what was read back from it. Both are
@@ -472,7 +606,10 @@ class ServerNotifier extends _$ServerNotifier
     }
 
     _operationGeneration++;
+    _primaryCooldownUntil = null;
+    _sshVerifiedAt = null;
     unawaited(_disposePersistentShell());
+    _closeMonitorSource();
     state.client?.close();
     _client = null;
     _usePersistentShellForStatus = true;
@@ -482,35 +619,116 @@ class ServerNotifier extends _$ServerNotifier
       conn: ServerConn.disconnected,
       // The edit may have pointed this server at another machine entirely.
       latencyMs: null,
+      activeTransport: null,
       // Including at another agent, whose retention and oldest reading are
       // not this one's. Kept, they decide which windows the range picker
       // offers until the next capabilities fetch lands.
+      agentAccess: null,
+      agentVersion: null,
       agentCapabilities: null,
     );
   }
 
-  @override
-  void _setFailedState(ServerStatus status, {bool closeClient = false}) {
+  /// Publishes [caps] fetched outside the status poller (for example by a
+  /// terminal or file browser fallback) when [spi] is still current.
+  void recordAgentCapabilities(Spi spi, MonitorCapabilities caps) {
+    if (!ref.mounted || state.spi != spi) return;
+    state = state.copyWith(
+      agentAccess: caps.access,
+      agentVersion: caps.version,
+      agentCapabilities: caps,
+    );
+    final platform = caps.platform;
+    if (platform != null && state.status.system != platform) {
+      _forgetInstalledScript(extended: false);
+      updateStatus(_copyStatus(state.status, system: platform));
+    }
+  }
+
+  /// Records a transport chosen outside the status poller (such as a file
+  /// browser or terminal failover) so sibling features and transfer refs
+  /// follow the same active transport without re-hitting a dead primary.
+  ///
+  /// [primaryFailed] indicates the caller just observed the configured primary
+  /// fail before falling back. A success on the already-active fallback without
+  /// re-trying the primary leaves an expired cooldown untouched so a recovered
+  /// primary is probed on the next refresh.
+  void recordActiveTransport(
+    Spi spi,
+    ServerTransport transport, {
+    bool primaryFailed = false,
+  }) {
+    if (!ref.mounted || state.spi != spi) return;
+    if (transport == spi.fallbackTransport) {
+      final now = _clock();
+      final until = _primaryCooldownUntil;
+      final enteringFallback = state.activeTransport != spi.fallbackTransport;
+      if (primaryFailed ||
+          (enteringFallback && (until == null || !now.isBefore(until)))) {
+        _primaryCooldownUntil = now.add(primaryRetryCooldown);
+      }
+    } else if (transport == spi.transport) {
+      _primaryCooldownUntil = null;
+    }
+    if (state.activeTransport != transport) {
+      // Clear latencyMs when switching transports: SSH script timing and
+      // Monitor HTTP timing are not interchangeable and must not be paired
+      // with the other transport's badge.
+      state = state.copyWith(activeTransport: transport, latencyMs: null);
+    }
+  }
+
+  void _closeMonitorSource() {
+    _monitorSource?.close();
+    _monitorSource = null;
+  }
+
+  void _closeCurrentClient({SSHClient? onlyIf}) {
     final client = state.client;
+    if (onlyIf != null && !identical(client, onlyIf)) return;
+    _sshVerifiedAt = null;
+    unawaited(_disposePersistentShell());
+    _forgetInstalledScript(extended: false);
+    if (client == null) return;
+    client.close();
+    _client = null;
+    state = state.copyWith(client: null);
+  }
+
+  @override
+  void _setFailedState(
+    ServerStatus status, {
+    bool closeClient = false,
+    SSHClient? onlyCloseClient,
+  }) {
+    final client = state.client;
+    final shouldClose =
+        closeClient &&
+        (onlyCloseClient == null || identical(client, onlyCloseClient));
     unawaited(_disposePersistentShell());
     // A server that went away may come back without what was on it: a reboot
     // clears `/tmp`, where the script lives by default.
     _forgetInstalledScript(extended: false);
-    if (closeClient) {
+    if (shouldClose) {
+      _sshVerifiedAt = null;
       client?.close();
       _client = null;
     }
     state = state.copyWith(
       status: status,
-      client: closeClient ? null : client,
+      client: shouldClose ? null : client,
       conn: ServerConn.failed,
       latencyMs: null,
+      activeTransport: null,
     );
   }
 
   void closeConnection() {
     _operationGeneration++;
+    _primaryCooldownUntil = null;
+    _sshVerifiedAt = null;
     unawaited(_disposePersistentShell());
+    _closeMonitorSource();
     state.client?.close();
     _client = null;
     _forgetInstalledScript(extended: false);
@@ -518,6 +736,7 @@ class ServerNotifier extends _$ServerNotifier
       client: null,
       conn: ServerConn.disconnected,
       latencyMs: null,
+      activeTransport: null,
     );
   }
 
@@ -544,6 +763,8 @@ class ServerNotifier extends _$ServerNotifier
     final spi = state.spi;
     if (interactive) {
       TryLimiter.reset(spi.id);
+      TryLimiter.reset(_shellTryId);
+      _primaryCooldownUntil = null;
     }
     // Alongside the first poll rather than after it: the card in the list
     // draws the same trend as the page, and built up from live samples alone
@@ -612,6 +833,13 @@ class ServerNotifier extends _$ServerNotifier
     return true;
   }
 
+  bool _inPrimaryCooldown(Spi spi) {
+    final until = _primaryCooldownUntil;
+    return until != null &&
+        state.activeTransport == spi.fallbackTransport &&
+        _clock().isBefore(until);
+  }
+
   /// [interactive] only reaches the SSH path: it gates prompting the user for
   /// keyboard-interactive auth, which has no counterpart over monitor's HTTP
   /// API (credentials there are configured up front, never prompted for).
@@ -619,17 +847,173 @@ class ServerNotifier extends _$ServerNotifier
     required bool interactive,
     required int operation,
   }) async {
-    switch (ServerConnectCredential.fromSpi(state.spi)) {
-      case ServerConnectCredentialSsh():
-        // Connecting is inseparable from fetching here (auth prompts, script
-        // install, session bookkeeping), so the SSH path drives the state
-        // machine itself and hands the reading half to ScriptDataSource
-        await _refreshStatusSsh(interactive: interactive, operation: operation);
-      case ServerConnectCredentialMonitorHttp(:final monitor):
-        await _refreshStatusMonitorHttp(monitor, operation);
-      case ServerConnectCredentialLocal():
-        await _refreshStatusLocal(interactive: interactive, operation: operation);
+    final spi = state.spi;
+    final primary = ServerConnectCredential.fromSpi(spi);
+    if (primary is ServerConnectCredentialLocal) {
+      await _refreshStatusLocal(interactive: interactive, operation: operation);
+      return;
     }
+    if (!_beginRefresh(spi)) return;
+
+    final preferFallback = !interactive && _inPrimaryCooldown(spi);
+    final candidates = ServerConnectCredential.orderedOf(
+      spi,
+      prefer: preferFallback ? spi.fallbackTransport : null,
+    );
+    final first = candidates.isEmpty ? primary : candidates.first;
+    final second = candidates.length > 1 ? candidates[1] : null;
+    if (second == null) {
+      final outcome = await _tryRefreshTransport(
+        first,
+        interactive: interactive,
+        operation: operation,
+        hasFallback: false,
+      );
+      if (outcome is _RefreshFailed) {
+        _commitRefreshFailure(outcome, operation: operation, spi: spi);
+      }
+      return;
+    }
+
+    final firstOutcome = await _tryRefreshTransport(
+      first,
+      interactive: interactive,
+      operation: operation,
+      hasFallback: true,
+    );
+    switch (firstOutcome) {
+      case _RefreshSucceeded():
+        if (!preferFallback) _primaryCooldownUntil = null;
+        return;
+      case _RefreshStopped():
+        return;
+      case _RefreshFailed():
+        break;
+    }
+
+    if (!ref.mounted || !_isRefreshCurrent(operation, spi)) return;
+    if (isTransportFailoverBlocked(firstOutcome.err) ||
+        (firstOutcome.cause != null &&
+            isTransportFailoverBlocked(firstOutcome.cause!))) {
+      _commitRefreshFailure(firstOutcome, operation: operation, spi: spi);
+      return;
+    }
+    if (firstOutcome.closeClient) {
+      _closeCurrentClient(onlyIf: firstOutcome.failedClient);
+    } else if (first is ServerConnectCredentialSsh) {
+      _forgetInstalledScript(extended: false);
+    }
+
+    Loggers.app.info(
+      'Status refresh over ${first.transport.name} for ${spi.name} failed, '
+      'falling back to ${second.transport.name}',
+      firstOutcome.cause ?? firstOutcome.err,
+      firstOutcome.stack,
+    );
+
+    final secondOutcome = await _tryRefreshTransport(
+      second,
+      interactive: interactive,
+      operation: operation,
+      hasFallback: true,
+    );
+    switch (secondOutcome) {
+      case _RefreshSucceeded():
+        _primaryCooldownUntil = preferFallback
+            ? null
+            : _clock().add(primaryRetryCooldown);
+        return;
+      case _RefreshStopped():
+        return;
+      case _RefreshFailed():
+        _primaryCooldownUntil = null;
+        if (!ref.mounted || !_isRefreshCurrent(operation, spi)) return;
+        // Surface the primary transport's failure so interactiveAuth /
+        // passwordChangeRequired and user-ordered diagnostics stay intact,
+        // unless the fallback hit an actionable security rejection (such as a
+        // Monitor certChanged/certUnconfirmed error) that the user must review.
+        final primaryFailure = preferFallback ? secondOutcome : firstOutcome;
+        final fallbackFailure = preferFallback ? firstOutcome : secondOutcome;
+        final fallbackActionable =
+            isTransportFailoverBlocked(fallbackFailure.err) ||
+            (fallbackFailure.cause != null &&
+                isTransportFailoverBlocked(fallbackFailure.cause!));
+        final surfacedFailure = fallbackActionable
+            ? fallbackFailure
+            : primaryFailure;
+        final secondaryFailure = fallbackActionable
+            ? primaryFailure
+            : fallbackFailure;
+        if (secondOutcome.closeClient &&
+            !identical(surfacedFailure, secondOutcome)) {
+          _closeCurrentClient(onlyIf: secondOutcome.failedClient);
+        }
+        Loggers.app.warning(
+          secondaryFailure.logMessage ??
+              'Secondary status refresh for ${spi.name} also failed: '
+                  '${secondaryFailure.err.message}',
+          secondaryFailure.cause ?? secondaryFailure.err,
+          secondaryFailure.stack,
+        );
+        // When the surfaced failure already closed its dead client before
+        // running the fallback, do not repeat closeClient against a replacement
+        // client that may have connected concurrently.
+        _commitRefreshFailure(
+          surfacedFailure,
+          operation: operation,
+          spi: spi,
+          skipCloseClient:
+              identical(surfacedFailure, firstOutcome) &&
+              firstOutcome.closeClient,
+        );
+    }
+  }
+
+  Future<_RefreshOutcome> _tryRefreshTransport(
+    ServerConnectCredential credential, {
+    required bool interactive,
+    required int operation,
+    required bool hasFallback,
+  }) => switch (credential) {
+    ServerConnectCredentialSsh() => _refreshStatusSsh(
+      interactive: interactive,
+      operation: operation,
+      hasFallback: hasFallback,
+    ),
+    ServerConnectCredentialMonitorHttp(:final monitor) =>
+      _refreshStatusMonitorHttp(monitor, operation),
+    ServerConnectCredentialLocal() => Future.value(const _RefreshStopped()),
+  };
+
+  void _commitRefreshFailure(
+    _RefreshFailed failure, {
+    required int operation,
+    required Spi spi,
+    bool skipCloseClient = false,
+  }) {
+    if (!ref.mounted || !_isRefreshCurrent(operation, spi)) {
+      Loggers.app.info('${spi.name}: dropping a superseded failure');
+      return;
+    }
+    if (failure.countAttempt) TryLimiter.inc(spi.id);
+    _setFailedState(
+      _copyStatus(state.status, err: failure.err, setErr: true),
+      closeClient: failure.closeClient && !skipCloseClient,
+      onlyCloseClient: failure.failedClient,
+    );
+    if (failure.removeSession) {
+      TermSessionManager.remove(_statusSessionId);
+    } else if (!spi.local) {
+      TermSessionManager.updateStatus(
+        _statusSessionId,
+        TermSessionStatus.disconnected,
+      );
+    }
+    Loggers.app.warning(
+      failure.logMessage ?? '${spi.name}: ${failure.err.message}',
+      failure.cause ?? failure.err,
+      failure.stack,
+    );
   }
 
   /// Retry-limiter key for connecting the shell, kept apart from the one the
@@ -639,6 +1023,7 @@ class ServerNotifier extends _$ServerNotifier
   /// shell is opened long after the poll that established the server is
   /// reachable. Sharing one key meant a host whose sshd refuses would burn the
   /// limiter and stop the status page from refreshing too.
+  @override
   String get _shellTryId => '${state.spi.id}#shell';
 
   /// Something that can run a command on this server.
@@ -666,61 +1051,122 @@ class ServerNotifier extends _$ServerNotifier
   Future<CommandExec> ensureUnattendedExec() => _ensureExec(unattended: NonInteractiveSsh());
 
   Future<CommandExec> _ensureExec({VoidCallback? onSshDial, NonInteractiveSsh? unattended}) async {
+    final gen = _operationGeneration;
     final spi = state.spi;
-    final fallbackExists = spi.fallbackTransport != null;
-    try {
-      return await _execOver(
-        ServerConnectCredential.fromSpi(spi),
-        onSshDial: onSshDial,
-        unattended: unattended,
-        // Only when there is somewhere to fall through to. Handing back a
-        // `MonitorExec` costs no request, so a dead agent is not discovered
-        // until the *caller's* command runs — outside the catch below, and too
-        // late to retry, since a command is not safe to run twice. One cheap
-        // authenticated request makes that failure land here instead. The
-        // agent-only case pays nothing: there is nothing to fall back to, so
-        // the caller's own error is the answer either way.
-        probe: fallbackExists,
-      );
-    } catch (e, s) {
-      // Only a server the user gave *both* sets of credentials to has one of
-      // these, and giving both is the request: reach this machine either way.
-      // Refusing to use the second because the first was asked for first would
-      // be honouring an ordering preference as though it were an exclusion.
-      final fallback = ServerConnectCredential.fallbackOf(spi);
-      if (fallback == null) rethrow;
-      Loggers.app.info(
-        'Exec over ${spi.transport.name} for ${spi.name} failed, '
-        'falling back to ${spi.fallbackTransport?.name}',
-        e,
-        s,
-      );
-      return await _execOver(fallback, onSshDial: onSshDial, unattended: unattended);
+    final candidates = ServerConnectCredential.orderedOf(
+      spi,
+      prefer: _inPrimaryCooldown(spi) ? spi.fallbackTransport : null,
+    );
+    if (candidates.isEmpty) {
+      candidates.add(ServerConnectCredential.fromSpi(spi));
     }
+
+    void checkCurrent() {
+      if (!ref.mounted || !_isRefreshCurrent(gen, spi)) {
+        throw const ServerChangedConcurrently();
+      }
+    }
+
+    final result = await tryTransports<CommandExec>(
+      candidates,
+      logContext: 'Exec for ${spi.name}',
+      shouldFallback: (_) {
+        checkCurrent();
+        return true;
+      },
+      run: (credential, {required hasNext}) async {
+        final exec = await _execOver(
+          credential,
+          spi: spi,
+          gen: gen,
+          onSshDial: onSshDial,
+          unattended: unattended,
+          // Probe every candidate on a dual-transport server (including the
+          // final fallback) so a dead agent or half-open SSH client fails here
+          // instead of being published as the active transport. Keep the lazy
+          // Monitor-only path when Monitor is the sole candidate.
+          probe: hasNext || candidates.length > 1,
+        );
+        checkCurrent();
+        return exec;
+      },
+      onSuccess: (credential, _) {
+        if (candidates.length > 1) {
+          final primaryFailed =
+              credential.transport == spi.fallbackTransport &&
+              candidates.first.transport == spi.transport;
+          recordActiveTransport(
+            spi,
+            credential.transport,
+            primaryFailed: primaryFailed,
+          );
+        }
+      },
+    );
+    return result.value;
   }
 
   Future<CommandExec> _execOver(
     ServerConnectCredential credential, {
+    required Spi spi,
+    required int gen,
     bool probe = false,
     NonInteractiveSsh? unattended,
     VoidCallback? onSshDial,
   }) async {
     switch (credential) {
       case ServerConnectCredentialSsh():
-        // Connecting *is* the probe here, and it always happens.
+        final existing = state.client;
+        if (probe &&
+            existing != null &&
+            !existing.isClosed &&
+            !_isSshRecentlyVerified()) {
+          final alive = await _answersPing(
+            existing,
+            timeout: _timeout < _sshProbeTimeout ? _timeout : _sshProbeTimeout,
+          );
+          if (!ref.mounted || !_isRefreshCurrent(gen, spi)) {
+            throw const ServerChangedConcurrently();
+          }
+          if (identical(state.client, existing)) {
+            if (alive) {
+              _markSshVerified();
+            } else {
+              Loggers.app.info(
+                'Existing SSH client for ${spi.name} failed keep-alive probe; reconnecting',
+              );
+              _closeCurrentClient();
+            }
+          }
+        }
         return SshExec(
           unattended == null
               ? await ensureShellClient(onSshDial: onSshDial)
               : await _ensureShellClient(unattended: unattended),
-          sudoPassword: () => SudoPassword.known(state.spi.id),
+          sudoPassword: () => SudoPassword.known(spi.id),
         );
       case ServerConnectCredentialMonitorHttp():
+        if (!ref.mounted || !_isRefreshCurrent(gen, spi)) {
+          throw const ServerChangedConcurrently();
+        }
         final source = _monitorSourceFor(credential);
         // A GET the agent answers only to an authenticated caller, so it
         // covers both halves of "can this reach the machine": the agent is up,
-        // and the login still works. Never the caller's command — that is what
-        // must not be attempted twice.
-        if (probe) await source.capabilities();
+        // the login still works, and the agent actually grants remote access.
+        // Never the caller's command — that is what must not be attempted twice.
+        if (probe) {
+          final caps = await source.capabilities();
+          if (!ref.mounted || !_isRefreshCurrent(gen, spi)) {
+            throw const ServerChangedConcurrently();
+          }
+          recordAgentCapabilities(spi, caps);
+          if (!caps.access.ok) {
+            throw const MonitorHttpErr(
+              type: MonitorHttpErrType.notGranted,
+              message: 'Monitor agent refused remote access',
+            );
+          }
+        }
         return source.exec;
       case ServerConnectCredentialLocal():
         if (!LocalServer.isSupported) {
@@ -862,14 +1308,22 @@ class ServerNotifier extends _$ServerNotifier
     // `_setClient`, so a failure there would otherwise leak a connected client
     // that nothing holds a reference to.
     SSHClient? client;
+    var userCancelled = false;
     try {
       client = await _sshClientFactory(
         spi,
         timeout: _timeout,
         unattended: unattended,
-        onKeyboardInteractive: (server, request) => KeyboardInteractiveAuth.handle(server, request, onInteractionRequired: unattended?.decline),
+        onKeyboardInteractive: (server, request) => KeyboardInteractiveAuth.handle(
+          server,
+          request,
+          onInteractionRequired: unattended?.decline,
+          onCancelled: () => userCancelled = true,
+        ),
       );
       await client.authenticated;
+      // A dismissed prompt ends the attempt even when another method got in.
+      if (userCancelled) throw const SshAuthCancelled();
       // Checked after, as every await in the refresh paths already does.
       // Authenticating takes as long as the far side and the user take, and
       // editing the server or disconnecting it bumps the generation — so
@@ -884,7 +1338,7 @@ class ServerNotifier extends _$ServerNotifier
       }
       TryLimiter.reset(_shellTryId);
       return _adoptConnectedClient(client);
-    } catch (e, s) {
+    } catch (err, s) {
       // Authentication is awaited before _setClient, so a failure would leak
       // the newly created client if we only close state.client.
       if (client != null) {
@@ -892,6 +1346,7 @@ class ServerNotifier extends _$ServerNotifier
           client.close();
         } catch (_) {}
       }
+      final Object e = userCancelled ? const SshAuthCancelled() : err;
       // Not counted when it is this server that moved: the limiter is keyed on
       // an id an edit keeps, so charging a superseded attempt to it would stop
       // the *corrected* server reconnecting. `_failSsh` skips it for the same
@@ -899,9 +1354,16 @@ class ServerNotifier extends _$ServerNotifier
       if (!_isRefreshCurrent(gen, origSpi)) {
         Loggers.app.info('Discarded superseded shell connect for ${spi.name}: $e');
         // The person's own answer stays theirs; a failure is the old server's.
-        if (e is SSHAuthAbortError || e is SshInteractionRequired) rethrow;
+        if (e is SSHAuthAbortError ||
+            e is SshInteractionRequired ||
+            isSshAuthCancelled(e)) {
+          Error.throwWithStackTrace(e, s);
+        }
         throw const ServerChangedConcurrently();
       }
+      // The person's own answer: neither a failed attempt for the limiter nor
+      // something another transport answers.
+      if (isSshAuthCancelled(e)) Error.throwWithStackTrace(e, s);
       // A question only the person can answer is not a failed attempt: the
       // limiter would otherwise lock them out of their own server.
       if (e is SshInteractionRequired || unattended?.needsUser == true) {
@@ -909,7 +1371,7 @@ class ServerNotifier extends _$ServerNotifier
       }
       TryLimiter.inc(_shellTryId);
       Loggers.app.warning('Connect shell for ${spi.name}', e, s);
-      rethrow;
+      Error.throwWithStackTrace(e, s);
     }
   }
 }

@@ -6,7 +6,6 @@ import 'package:server_box/core/service/self_addr.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/block_device.dart';
 import 'package:server_box/data/model/server/server.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
 import 'package:server_box/data/model/server/status/disk_smart.dart';
@@ -172,18 +171,13 @@ class DetailHostStrip extends StatelessWidget {
     final uptime = ss.more[StatusCmdType.uptime];
     final host = ss.more[StatusCmdType.host];
     final publicIp = SelfAddr.pick(ss.ips)?.address;
-    final transport = switch (srv.spi.transport) {
-      ServerTransport.monitorHttp => 'monitor',
-      ServerTransport.ssh => 'SSH',
-      ServerTransport.local => 'localhost',
-    };
     final latency = srv.latencyMs;
 
     final facts = <String>[
       if (os != null && os.isNotEmpty) os,
       if (host != null && host.isNotEmpty && host != srv.spi.name) host,
       if (uptime != null && uptime.isNotEmpty) uptime,
-      if (srv.agentVersion case final v?) '$transport v$v' else transport,
+      srv.transportBadge,
     ];
     if (facts.isEmpty && latency == null && publicIp == null) {
       return UIs.placeholder;

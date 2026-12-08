@@ -47,8 +47,33 @@ class FileTransfer {
         Defaults.updateInterval;
   }
 
+  FileTransfer._({
+    required this.from,
+    required this.to,
+    required this.isDir,
+    required this.move,
+    required this.replace,
+    required this.approved,
+    required this.timeoutSeconds,
+    required this.progressUpdateIntervalSeconds,
+  });
+
   final FileRef from;
   final FileRef to;
+
+  /// The same job read from [from], for a source failing over to another
+  /// transport. The destination is never swapped: it is the one the user
+  /// picked, and [replace] / [approved] were confirmed against it.
+  FileTransfer withSource(FileRef from) => FileTransfer._(
+    from: from,
+    to: to,
+    isDir: isDir,
+    move: move,
+    replace: replace,
+    approved: approved,
+    timeoutSeconds: timeoutSeconds,
+    progressUpdateIntervalSeconds: progressUpdateIntervalSeconds,
+  );
 
   /// Whether [from] names a directory, and so a whole tree.
   ///
