@@ -8106,7 +8106,8 @@ class AppLocalizationsRu extends AppLocalizations {
       locale: localeName,
       other:
           '$count серверов используют этот аккаунт. Их привязки Tailscale будут очищены.',
-      one: '1 сервер использует этот аккаунт. Его привязка Tailscale будет очищена.',
+      one:
+          '$count сервер использует этот аккаунт. Его привязка Tailscale будет очищена.',
     );
     return '$_temp0';
   }

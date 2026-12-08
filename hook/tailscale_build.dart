@@ -93,7 +93,7 @@ Future<void> buildTailscaleAsset(BuildInput input, BuildOutputBuilder output) as
   }
   final cc = code.cCompiler?.compiler.toFilePath();
   if (cc != null && cc.isNotEmpty && !_isMsvcCompiler(cc)) {
-    env['CC'] = cc;
+    env['CC'] = _quoteCgoFlag(cc);
   }
   final cgoCFlags = <String>[
     if (env['CGO_CFLAGS'] case final existing? when existing.isNotEmpty)
@@ -125,7 +125,7 @@ Future<void> buildTailscaleAsset(BuildInput input, BuildOutputBuilder output) as
       iosSdkPath = sdkPath;
       iosClang = _xcrunFind(sdk, 'clang');
       if (iosClang != null) {
-        env['CC'] = iosClang;
+        env['CC'] = _quoteCgoFlag(iosClang);
       }
     }
     darwinArch = switch (targetArch) {

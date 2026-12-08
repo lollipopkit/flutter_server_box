@@ -151,6 +151,11 @@ abstract interface class TailscaleEngine {
   Future<void> logoutNode(int handle, Duration timeout);
 
   Future<void> closeNode(int handle);
+
+  /// Marks or clears [accountId] in the process-wide native deleted blocklist
+  /// so background worker isolates cannot reopen a deleted account from a
+  /// stale snapshot.
+  void setAccountDeleted(String accountId, {required bool deleted});
 }
 
 /// Default [TailscaleEngine] backed by `native/tailscale` (`serverbox_tsnet`).
@@ -369,6 +374,14 @@ final class NativeTailscaleEngine implements TailscaleEngine {
       b?.close(handle);
     });
   }
+
+  @override
+  void setAccountDeleted(String accountId, {required bool deleted}) {
+    TailscaleNativeBindings.tryLoad()?.setAccountDeleted(
+      accountId,
+      deleted: deleted,
+    );
+  }
 }
 
 /// Native `sbm_ts_conn_*` stream bridged off the UI thread via dedicated reader
@@ -401,7 +414,8 @@ final class _NativeTailscaleConn implements TailscaleConn {
   late final StreamController<Uint8List> _controller;
   final _done = Completer<void>();
   final _writerPortCompleter = Completer<SendPort>();
-  final _writerExited = Completer<void>();
+  var _writerHasExited = false;
+  Completer<int>? _activeWriteReply;
   ReceivePort? _receivePort;
   ReceivePort? _writerExitPort;
   SendPort? _readerCtrlPort;
@@ -504,9 +518,7 @@ final class _NativeTailscaleConn implements TailscaleConn {
     _writerExitPort = exitPort;
     late final StreamSubscription<Object?> exitSub;
     exitSub = exitPort.listen((_) {
-      if (!_writerExited.isCompleted) {
-        _writerExited.complete();
-      }
+      _markWriterExited();
       if (!_writerPortCompleter.isCompleted) {
         _writerPortCompleter.completeError(
           const TailscaleErr(
@@ -558,9 +570,7 @@ final class _NativeTailscaleConn implements TailscaleConn {
         unawaited(exitSub.cancel());
         exitPort.close();
         _writerExitPort = null;
-        if (!_writerExited.isCompleted) {
-          _writerExited.complete();
-        }
+        _markWriterExited();
         if (!_writerPortCompleter.isCompleted) {
           _writerPortCompleter.completeError(e, s);
         }
@@ -658,21 +668,36 @@ final class _NativeTailscaleConn implements TailscaleConn {
     cmdPort.close();
   }
 
+  void _markWriterExited() {
+    _writerHasExited = true;
+    final pending = _activeWriteReply;
+    if (pending != null && !pending.isCompleted) {
+      pending.complete(-10);
+    }
+  }
+
   Future<int> _sendWriteCmd(Object Function(SendPort reply) build) async {
     final writerPort = await _writerPortCompleter.future;
-    if (_closed || _writerExited.isCompleted) return -1;
+    if (_closed || _writerHasExited) return -1;
     final replyPort = ReceivePort();
+    final replyCompleter = Completer<int>();
+    _activeWriteReply = replyCompleter;
+    final sub = replyPort.listen((msg) {
+      if (!replyCompleter.isCompleted) {
+        replyCompleter.complete(msg is int ? msg : -11);
+      }
+    });
     try {
       writerPort.send(build(replyPort.sendPort));
-      final code = await Future.any<Object?>([
-        replyPort.first,
-        _writerExited.future.then<Object?>((_) => -10),
-      ]).timeout(
+      return await replyCompleter.future.timeout(
         const Duration(milliseconds: _writeTimeoutMs + 5000),
         onTimeout: () => -7,
       );
-      return code is int ? code : -11;
     } finally {
+      if (identical(_activeWriteReply, replyCompleter)) {
+        _activeWriteReply = null;
+      }
+      unawaited(sub.cancel());
       replyPort.close();
     }
   }

@@ -298,7 +298,7 @@ class _TailscalePeersSheetState extends State<_TailscalePeersSheet> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (peers.length > _kSearchThreshold)
+                if (peers.length > _kSearchThreshold || _query.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
                     child: SearchPill(

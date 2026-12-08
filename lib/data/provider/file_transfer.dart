@@ -5,6 +5,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/file/transfer_status.dart';
+import 'package:server_box/data/model/file/file_ref.dart';
 
 part 'file_transfer.freezed.dart';
 part 'file_transfer.g.dart';
@@ -66,6 +67,31 @@ class FileTransferNotifier extends _$FileTransferNotifier {
     if (!item.cancel()) return;
     final next = List<FileTransferStatus>.from(state.transfers)..removeAt(idx);
     _setTransfers(next);
+  }
+
+  /// Cancels any active transfer whose SSH or Monitor endpoint references
+  /// [accountId] so background workers stop using a deleted Tailscale account.
+  void cancelUsingTailscaleAccount(String accountId) {
+    bool usesAccount(FileRef ref) => switch (ref) {
+      LocalFileRef() => false,
+      MonitorFileRef(:final monitor, :final tailscale) =>
+        monitor.tailscaleAccountId == accountId ||
+            tailscale?.account.id == accountId,
+      SshFileRef(:final creds) =>
+        creds.spi.ssh?.tailscaleAccountId == accountId ||
+            (creds.tailscaleAccountsById?.containsKey(accountId) ?? false),
+    };
+    final matchingIds = [
+      for (final item in state.transfers)
+        if (usesAccount(item.job.from) ||
+            usesAccount(item.job.to) ||
+            usesAccount(item.activeJob.from) ||
+            usesAccount(item.activeJob.to))
+          item.id,
+    ];
+    for (final id in matchingIds) {
+      cancel(id);
+    }
   }
 
   /// Removes all transfers that are no longer running (finished or failed).

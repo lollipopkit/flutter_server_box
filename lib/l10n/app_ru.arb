@@ -2296,7 +2296,7 @@
   "tailscaleStateNeedsApproval": "Требуется одобрение",
   "tailscaleStateDisconnected": "Отключено",
   "tailscaleUnavailable": "Userspace Tailscale недоступен в этой сборке.",
-  "tailscaleAccountInUse": "{count, plural, =1{1 сервер использует этот аккаунт. Его привязка Tailscale будет очищена.} other{{count} серверов используют этот аккаунт. Их привязки Tailscale будут очищены.}}",
+  "tailscaleAccountInUse": "{count, plural, one{{count} сервер использует этот аккаунт. Его привязка Tailscale будет очищена.} other{{count} серверов используют этот аккаунт. Их привязки Tailscale будут очищены.}}",
   "tailscalePeers": "Узлы",
   "tailscalePickPeer": "Выбрать узел",
   "tailscaleNoPeers": "В этом tailnet нет узлов.",

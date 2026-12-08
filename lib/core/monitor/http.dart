@@ -293,33 +293,57 @@ class MonitorHttpClient {
       if (tsAccount != null) {
         final useTls = uri.isScheme('https') || uri.isScheme('wss');
         final port = uri.hasPort ? uri.port : (useTls ? 443 : 80);
-        final sock = await TailscaleManager.shared.connectSocket(
-          tsAccount,
-          uri.host,
-          port,
-          timeout: _tailscaleProbeTimeout,
-          stateRoot: tailscaleStateRoot,
-        );
+        final (:socket, :abort) = await TailscaleManager.shared
+            .connectSocketWithAbort(
+              tsAccount,
+              uri.host,
+              port,
+              timeout: _tailscaleProbeTimeout,
+              stateRoot: tailscaleStateRoot,
+            );
         if (_disposed) {
-          sock.destroy();
+          abort();
           return;
         }
-        _probeTailscaleSocket = sock;
+        _probeTailscaleAbort = abort;
+        var timedOutOrAborted = false;
         try {
           if (useTls) {
-            final secure = await SecureSocket.secure(
-              sock,
+            final handshake = SecureSocket.secure(
+              socket,
               host: uri.host,
               onBadCertificate: (cert) =>
                   certPinAccepts(pin: monitor.certSha256, der: cert.der),
-            ).timeout(_tailscaleProbeTimeout);
+            );
+            unawaited(
+              handshake.then<void>(
+                (lateSock) {
+                  if (timedOutOrAborted || _disposed) {
+                    lateSock.destroy();
+                  }
+                },
+                onError: (Object _) {},
+              ),
+            );
+            final secure = await handshake.timeout(
+              _tailscaleProbeTimeout,
+              onTimeout: () {
+                timedOutOrAborted = true;
+                abort();
+                throw TimeoutException(
+                  'Tailscale TLS probe timed out',
+                  _tailscaleProbeTimeout,
+                );
+              },
+            );
             await secure.close();
           }
         } finally {
-          if (identical(_probeTailscaleSocket, sock)) {
-            _probeTailscaleSocket = null;
+          timedOutOrAborted = true;
+          if (identical(_probeTailscaleAbort, abort)) {
+            _probeTailscaleAbort = null;
           }
-          sock.destroy();
+          abort();
         }
       } else {
         // Held as the raw socket, so a handshake that never completes can be
@@ -355,7 +379,7 @@ class MonitorHttpClient {
 
   /// The connection [probePrimary] has open, closed by [dispose].
   RawSocket? _probeSocket;
-  Socket? _probeTailscaleSocket;
+  void Function()? _probeTailscaleAbort;
 
   /// The certificate a handshake refused, for [_certErr]. Kept, not taken:
   /// the pin is fixed for this client's life (a changed credential is a new
@@ -410,53 +434,82 @@ class MonitorHttpClient {
         final account = _resolveTailscaleAccount()!;
         final useTls = uri.isScheme('https') || uri.isScheme('wss');
         final port = uri.hasPort ? uri.port : (useTls ? 443 : 80);
-        final inner = TailscaleManager.shared.startConnect(
-          account,
-          uri.host,
-          port,
-          timeout: _connectTimeout,
-          stateRoot: tailscaleStateRoot,
-        );
-        if (!useTls) return inner;
+        if (!useTls) {
+          return TailscaleManager.shared.startConnect(
+            account,
+            uri.host,
+            port,
+            timeout: _connectTimeout,
+            stateRoot: tailscaleStateRoot,
+          );
+        }
         var cancelled = false;
-        Socket? rawSock;
+        void Function()? abortTransport;
         SecureSocket? secureSock;
-        final secureFuture = inner.socket.then((raw) async {
-          rawSock = raw;
+        final secureFuture = () async {
+          final (:socket, :abort) = await TailscaleManager.shared
+              .connectSocketWithAbort(
+                account,
+                uri.host,
+                port,
+                timeout: _connectTimeout,
+                stateRoot: tailscaleStateRoot,
+              );
+          abortTransport = abort;
           if (cancelled) {
-            raw.destroy();
+            abort();
             throw const SocketException('Connection attempt cancelled');
           }
-          try {
-            final secure = await SecureSocket.secure(
-              raw,
-              host: uri.host,
-              onBadCertificate: (cert) {
-                if (certPinAccepts(pin: monitor.certSha256, der: cert.der)) {
-                  return true;
-                }
-                _refusedCert = cert;
-                return false;
+          final handshake = SecureSocket.secure(
+            socket,
+            host: uri.host,
+            onBadCertificate: (cert) {
+              if (certPinAccepts(pin: monitor.certSha256, der: cert.der)) {
+                return true;
+              }
+              _refusedCert = cert;
+              return false;
+            },
+          );
+          // Destroy any SecureSocket that completes after timeout or cancel.
+          unawaited(
+            handshake.then<void>(
+              (lateSock) {
+                if (cancelled) lateSock.destroy();
               },
-            ).timeout(_connectTimeout);
+              onError: (Object _) {},
+            ),
+          );
+          try {
+            final secure = await handshake.timeout(
+              _connectTimeout,
+              onTimeout: () {
+                cancelled = true;
+                abort();
+                throw TimeoutException(
+                  'Tailscale TLS handshake timed out',
+                  _connectTimeout,
+                );
+              },
+            );
             secureSock = secure;
             if (cancelled) {
               secure.destroy();
+              abort();
               throw const SocketException('Connection attempt cancelled');
             }
             return secure;
           } catch (_) {
-            raw.destroy();
+            abort();
             rethrow;
           }
-        });
+        }();
         secureFuture.ignore();
         return ConnectionTask.fromSocket(
           secureFuture,
           () {
             cancelled = true;
-            inner.cancel();
-            rawSock?.destroy();
+            abortTransport?.call();
             secureSock?.destroy();
           },
         );
@@ -1639,8 +1692,8 @@ class MonitorHttpClient {
     _dio = null;
     unawaited(_probeSocket?.close());
     _probeSocket = null;
-    _probeTailscaleSocket?.destroy();
-    _probeTailscaleSocket = null;
+    _probeTailscaleAbort?.call();
+    _probeTailscaleAbort = null;
     _token = null;
     _loginFuture = null;
   }

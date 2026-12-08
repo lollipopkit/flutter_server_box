@@ -184,6 +184,17 @@ final class _FakeTailscaleEngine implements TailscaleEngine {
     openedByAccount.removeWhere((_, v) => v == handle);
     stateByHandle.remove(handle);
   }
+
+  final deletedAccountIds = <String>{};
+
+  @override
+  void setAccountDeleted(String accountId, {required bool deleted}) {
+    if (deleted) {
+      deletedAccountIds.add(accountId);
+    } else {
+      deletedAccountIds.remove(accountId);
+    }
+  }
 }
 
 void main() {
@@ -455,8 +466,12 @@ void main() {
     addTearDown(socket.destroy);
 
     final received = Completer<String>();
+    final buffer = StringBuffer();
     socket.listen((chunk) {
-      if (!received.isCompleted) received.complete(utf8.decode(chunk));
+      buffer.write(utf8.decode(chunk));
+      if (!received.isCompleted && buffer.length >= 'pong'.length) {
+        received.complete(buffer.toString());
+      }
     });
 
     socket.add(utf8.encode('ping'));
@@ -737,11 +752,33 @@ void main() {
     engine.failLogout = true;
     await seedState(mgr, keyed.id, control: '');
     final deleted = mgr.onAccountDeleted(keyed);
-    final started = mgr.ensureStarted(keyed);
+    // While deleted, a stale caller cannot reopen the deleted account.
+    await expectLater(
+      () => mgr.ensureStarted(keyed),
+      throwsA(
+        isA<TailscaleErr>().having(
+          (e) => e.type,
+          'type',
+          TailscaleErrType.accountNotFound,
+        ),
+      ),
+    );
     await deleted;
-    await started;
+    // Once re-added (clearing the deletion mark), starting sees clean state.
+    mgr.clearAccountDeleted(keyed.id);
+    await mgr.ensureStarted(keyed);
     final dir = await mgr.stateDirFor(keyed.id);
     expect(File('$dir/tailscaled.state').existsSync(), isFalse);
+  });
+
+  test('TailscaleManager gives distinct collision-resistant state dirs for similar IDs', () async {
+    final (mgr, _, _) = await tempManager('ts-dir-distinct-');
+    final d1 = await mgr.stateDirFor('work.lab');
+    final d2 = await mgr.stateDirFor('work_lab');
+    final d3 = await mgr.stateDirFor('Work');
+    final d4 = await mgr.stateDirFor('work');
+    expect({d1, d2, d3, d4}, hasLength(4));
+    expect(d3.toLowerCase(), isNot(equals(d4.toLowerCase())));
   });
 
   test('TailscaleManager.hasLocalState ignores a key issued by another control server', () async {

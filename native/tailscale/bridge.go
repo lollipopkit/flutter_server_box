@@ -101,6 +101,7 @@ var (
 	watchRetryInitialBackoff    = 200 * time.Millisecond
 	watchRetryMaxBackoff        = 5 * time.Second
 	watchMaxConsecutiveFailures = 5
+	watchStableWindow           = 5 * time.Second
 )
 
 type managedConn struct {
@@ -112,15 +113,30 @@ type managedConn struct {
 var (
 	hostinfoOnce sync.Once
 
-	regMu      sync.Mutex
-	nextHandle atomic.Int32
-	nodesByID  = map[int32]*managedNode{}
-	nodesByAcc = map[string]int32{}
+	regMu       sync.Mutex
+	nextHandle  atomic.Int32
+	nodesByID   = map[int32]*managedNode{}
+	nodesByAcc  = map[string]int32{}
+	deletedAccs = map[string]struct{}{}
 
 	connMu     sync.Mutex
 	nextConnID atomic.Int32
 	connsByID  = map[int32]*managedConn{}
 )
+
+func setAccountDeleted(accountID string, deleted bool) {
+	id := strings.TrimSpace(accountID)
+	if id == "" {
+		return
+	}
+	regMu.Lock()
+	if deleted {
+		deletedAccs[id] = struct{}{}
+	} else {
+		delete(deletedAccs, id)
+	}
+	regMu.Unlock()
+}
 
 func initHostinfo() {
 	hostinfoOnce.Do(func() {
@@ -192,6 +208,10 @@ func openNode(cfg NodeConfig) (int32, int32, string) {
 	regMu.Lock()
 	defer regMu.Unlock()
 
+	if _, gone := deletedAccs[cfg.AccountID]; gone {
+		return 0, CodeInvalidHandle, "Tailscale account was deleted"
+	}
+
 	if existingHandle, ok := nodesByAcc[cfg.AccountID]; ok {
 		return existingHandle, CodeOK, ""
 	}
@@ -201,10 +221,17 @@ func openNode(cfg NodeConfig) (int32, int32, string) {
 		hostname = "serverbox"
 	}
 
+	// Pass the official control URL explicitly for default accounts so tsnet
+	// never inherits an unrelated TS_CONTROL_URL from the desktop environment.
+	srvControlURL := cfg.ControlURL
+	if srvControlURL == "" {
+		srvControlURL = ipn.DefaultControlURL
+	}
+
 	srv := &tsnet.Server{
 		Dir:        cfg.StateDir,
 		Hostname:   hostname,
-		ControlURL: cfg.ControlURL,
+		ControlURL: srvControlURL,
 		AuthKey:    cfg.AuthKey,
 		Ephemeral:  cfg.Ephemeral,
 		Logf:       logger.Discard,
@@ -291,12 +318,13 @@ func (n *managedNode) start() int32 {
 		n.setError(err)
 		return CodeIO
 	}
-	// A volume without the backup attribute (a network home) is not backed up
-	// to iCloud or Time Machine either, so the node still starts.
-	_ = excludeFromBackup(stateDir)
-	// Written before the node can persist a key, so state on disk always names
-	// the control server that issued it (TailscaleManager reads it).
-	if err := os.WriteFile(filepath.Join(stateDir, controlMarker), []byte(n.cfg.ControlURL), 0o600); err != nil {
+	if err := excludeFromBackup(stateDir); err != nil {
+		n.setError(err)
+		return CodeIO
+	}
+	// Written atomically before the node can persist a key, so state on disk
+	// always names the control server that issued it (TailscaleManager reads it).
+	if err := writeControlMarker(stateDir, n.cfg.ControlURL); err != nil {
 		n.setError(err)
 		return CodeIO
 	}
@@ -321,6 +349,40 @@ func (n *managedNode) start() int32 {
 
 	go n.watchBus(n.nodeCtx)
 	return CodeOK
+}
+
+func writeControlMarker(stateDir, controlURL string) error {
+	target := filepath.Join(stateDir, controlMarker)
+	if existing, err := os.ReadFile(target); err == nil && string(existing) == controlURL {
+		return nil
+	}
+	tmp, err := os.CreateTemp(stateDir, controlMarker+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.WriteString(controlURL); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, target); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 func (n *managedNode) watchBus(ctx context.Context) {
@@ -366,7 +428,6 @@ func (n *managedNode) watchLoop(
 			n.markWatchFailed(err)
 			return false
 		}
-		n.setError(err)
 		timer := time.NewTimer(backoff)
 		select {
 		case <-ctx.Done():
@@ -390,6 +451,8 @@ func (n *managedNode) watchLoop(
 			continue
 		}
 
+		streamOpenedAt := time.Now()
+		eventsOnStream := 0
 		var nextErr error
 		for {
 			notif, err := watcher.Next()
@@ -397,10 +460,17 @@ func (n *managedNode) watchLoop(
 				nextErr = err
 				break
 			}
-			consecutiveFailures = 0
-			backoff = watchRetryInitialBackoff
-			if backoff <= 0 {
-				backoff = time.Millisecond
+			eventsOnStream++
+			// Only reset retry accounting once the stream has progressed past
+			// its initial snapshot (or stayed healthy across the stability
+			// window), so a stream that dies immediately after its initial
+			// snapshot still reaches watchMaxConsecutiveFailures.
+			if eventsOnStream >= 2 || time.Since(streamOpenedAt) >= watchStableWindow {
+				consecutiveFailures = 0
+				backoff = watchRetryInitialBackoff
+				if backoff <= 0 {
+					backoff = time.Millisecond
+				}
 			}
 			onNotify(notif)
 		}
@@ -799,7 +869,8 @@ func (n *managedNode) logout(timeout time.Duration) int32 {
 	started := n.started && !n.closed
 	n.mu.Unlock()
 	if !started {
-		return closeNode(n.handle)
+		closeNode(n.handle)
+		return CodeNotStarted
 	}
 	logoutCode := CodeOK
 	lc, err := n.srv.LocalClient()

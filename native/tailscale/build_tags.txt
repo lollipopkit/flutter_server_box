@@ -1,4 +1,4 @@
-# Generated via: go run tailscale.com/cmd/featuretags --min --add=netstack,ipnbus,dns,nattraversal,udptransport,oauthkey,bakedroots,cachenetmap,useproxy,useroutes,serve,acme
+# Generated via: go run tailscale.com/cmd/featuretags --min --add=netstack,ipnbus,dns,nattraversal,udptransport,oauthkey,bakedroots,cachenetmap,useproxy,useroutes,serve,acme,tailnetlock,peerapiclient
 ts_omit_ace
 ts_omit_advertiseexitnode
 ts_omit_advertiseroutes
@@ -44,7 +44,6 @@ ts_omit_netlog
 ts_omit_networkmanager
 ts_omit_osrouter
 ts_omit_outboundproxy
-ts_omit_peerapiclient
 ts_omit_peerapiserver
 ts_omit_portlist
 ts_omit_portmapper
@@ -63,7 +62,6 @@ ts_omit_syslog
 ts_omit_syspolicy
 ts_omit_systray
 ts_omit_taildrop
-ts_omit_tailnetlock
 ts_omit_tap
 ts_omit_tpm
 ts_omit_tundevstats

@@ -315,4 +315,7 @@ final class _FakeEngine implements TailscaleEngine {
   Future<void> closeNode(int handle) async {
     _handles.removeWhere((_, v) => v == handle);
   }
+
+  @override
+  void setAccountDeleted(String accountId, {required bool deleted}) {}
 }

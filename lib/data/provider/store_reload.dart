@@ -6,6 +6,7 @@ import 'package:server_box/data/provider/app_container.dart';
 import 'package:server_box/data/provider/bmc/bmc_credential.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/container.dart';
+import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/ssh_proxy.dart';
@@ -26,7 +27,7 @@ void _reload(Set<ReloadedStore> rewritten) {
   // Reconcile userspace Tailscale nodes and on-disk state directories in one
   // serialized pass before servers reconnect, even when
   // `tailscaleAccountProvider` has never been instantiated yet.
-  Future<void>? tailscaleReconcile;
+  Future<Set<String>>? tailscaleReconcile;
   if (rewritten.contains(ReloadedStore.tailscaleAccounts)) {
     providers?.read(tailscaleAccountProvider.notifier).reload();
     if (getIt.isRegistered<TailscaleAccountStore>()) {
@@ -35,6 +36,7 @@ void _reload(Set<ReloadedStore> rewritten) {
           .reconcileAccounts(Stores.tailscaleAccount.fetch())
           .catchError((Object e, StackTrace s) {
             Loggers.app.warning('tailscale reconcile', e, s);
+            return const <String>{};
           });
     }
   }
@@ -62,9 +64,26 @@ void _reload(Set<ReloadedStore> rewritten) {
   if (reloadServers) {
     if (tailscaleReconcile != null) {
       unawaited(
-        tailscaleReconcile.whenComplete(
-          () => providers.read(serversProvider.notifier).reload(),
-        ),
+        tailscaleReconcile.then((changedIds) async {
+          final liveIds = getIt.isRegistered<TailscaleAccountStore>()
+              ? Stores.tailscaleAccount.fetch().map((a) => a.id).toSet()
+              : const <String>{};
+          for (final id in changedIds) {
+            if (!liveIds.contains(id)) {
+              providers
+                  .read(fileTransferProvider.notifier)
+                  .cancelUsingTailscaleAccount(id);
+            }
+          }
+          await providers.read(serversProvider.notifier).reload();
+          // Servers whose stored fields did not change are skipped by
+          // `ServersNotifier.reload()`, so explicitly reset TryLimiter and
+          // refresh servers bound to any changed Tailscale account.
+          final tsNotifier = providers.read(tailscaleAccountProvider.notifier);
+          for (final id in changedIds) {
+            tsNotifier.refreshAffectedServers(id);
+          }
+        }),
       );
     } else {
       // Not awaited: the reload reconnects every server, which a merge has no

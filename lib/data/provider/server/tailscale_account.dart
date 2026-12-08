@@ -6,6 +6,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/provider/entity_helpers.dart';
+import 'package:server_box/data/provider/file_transfer.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
@@ -41,6 +42,7 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
   }
 
   void add(TailscaleAccount account) {
+    TailscaleManager.shared.clearAccountDeleted(account.id);
     state = state.copyWith(
       accounts: entityAdd(Stores.tailscaleAccount, state.accounts, account),
     );
@@ -101,6 +103,13 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
   /// `monitorHttp.tailscaleAccountId` on affected servers atomically, and
   /// tears down its device-local `tsnet` node and state directory.
   void delete(TailscaleAccount account) {
+    // Block cross-isolate worker dials and cancel active transfers using this
+    // account immediately before tearing down storage and runtime state.
+    TailscaleManager.shared.markAccountDeleted(account.id);
+    ref
+        .read(fileTransferProvider.notifier)
+        .cancelUsingTailscaleAccount(account.id);
+
     final affected = Stores.server
         .fetch()
         .where(

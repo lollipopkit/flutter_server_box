@@ -58,6 +58,7 @@ final class DiscoveredSshHost {
         y != null &&
         x.ip == y.ip &&
         x.port == y.port &&
+        x.tailscaleAccountId == y.tailscaleAccountId &&
         (!user || x.user == y.user);
   }
 

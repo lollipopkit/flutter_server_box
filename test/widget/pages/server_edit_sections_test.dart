@@ -280,6 +280,18 @@ void main() {
               as SectionValid<MonitorHttpCredential?, MonitorValidationError>;
       expect(switchedRoute.value?.certSha256, isNull);
       expect(switchedRoute.value?.tailscaleAccountId, 'ts-b');
+
+      // Re-approving the same fingerprint for a different Tailscale account
+      // still notifies certListenable even though `cert.value` is unchanged.
+      var notifications = 0;
+      state.certListenable.addListener(() => notifications++);
+      state.setPinnedCert(
+        addr: 'https://agent.example.com:3770',
+        pin: 'pin-a',
+        tailscaleAccountId: 'ts-b',
+      );
+      expect(notifications, 1);
+      expect(state.pinnedCertFor(tailscaleAccountId: 'ts-b'), 'pin-a');
     });
   });
 

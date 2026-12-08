@@ -355,10 +355,22 @@ func TestConnCloseWriteHalfClose(t *testing.T) {
 		t.Fatalf("connCloseWrite failed: %d", cwCode)
 	}
 
+	var received []byte
 	buf := make([]byte, 32)
-	readN, rCode := connRead(connID, buf, time.Second)
-	if rCode != CodeOK || string(buf[:readN]) != "reply" {
-		t.Fatalf("expected reply after half-close, got %q code=%d", string(buf[:readN]), rCode)
+	deadline := time.Now().Add(time.Second)
+	for len(received) < len("reply") {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			t.Fatalf("timed out waiting for full reply, got %q", string(received))
+		}
+		readN, rCode := connRead(connID, buf, remaining)
+		if rCode != CodeOK {
+			t.Fatalf("expected reply after half-close, got %q code=%d", string(received), rCode)
+		}
+		received = append(received, buf[:readN]...)
+	}
+	if string(received) != "reply" {
+		t.Fatalf("expected reply after half-close, got %q", string(received))
 	}
 	if err := <-peerErrCh; err != nil {
 		t.Fatalf("peer error: %v", err)
@@ -614,4 +626,108 @@ func TestStartWritesControlMarkerBeforeStart(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "tailscaled.state")); !os.IsNotExist(err) {
 		t.Fatalf("state persisted without a control marker: %v", err)
 	}
+}
+
+func TestOpenNodeDefaultsControlURLIgnoringEnv(t *testing.T) {
+	t.Setenv("TS_CONTROL_URL", "https://rogue.example.com")
+	h, code, _ := openNode(NodeConfig{
+		AccountID: "acct-default-ctrl",
+		StateDir:  t.TempDir(),
+	})
+	if code != CodeOK {
+		t.Fatalf("openNode failed: %d", code)
+	}
+	defer closeNode(h)
+	node := getNode(h)
+	if node.srv.ControlURL != ipn.DefaultControlURL {
+		t.Fatalf("expected srv.ControlURL=%q, got %q", ipn.DefaultControlURL, node.srv.ControlURL)
+	}
+	if node.cfg.ControlURL != "" {
+		t.Fatalf("expected marker cfg.ControlURL empty, got %q", node.cfg.ControlURL)
+	}
+}
+
+func TestLogoutOnUnstartedNodeReturnsNotStarted(t *testing.T) {
+	h, code, _ := openNode(NodeConfig{
+		AccountID: "acct-unstarted-logout",
+		StateDir:  t.TempDir(),
+	})
+	if code != CodeOK {
+		t.Fatalf("openNode failed: %d", code)
+	}
+	node := getNode(h)
+	if lCode := node.logout(time.Second); lCode != CodeNotStarted {
+		t.Fatalf("logout on unstarted node = %d, want CodeNotStarted (%d)", lCode, CodeNotStarted)
+	}
+	if getNode(h) != nil {
+		t.Fatal("expected unstarted handle to be closed on logout")
+	}
+}
+
+func TestWatchLoopDiesAfterInitialSnapshotReachesFailureLimit(t *testing.T) {
+	origInit, origMax, origLimit, origStable :=
+		watchRetryInitialBackoff, watchRetryMaxBackoff, watchMaxConsecutiveFailures, watchStableWindow
+	watchRetryInitialBackoff = time.Millisecond
+	watchRetryMaxBackoff = 2 * time.Millisecond
+	watchMaxConsecutiveFailures = 3
+	watchStableWindow = time.Hour
+	t.Cleanup(func() {
+		watchRetryInitialBackoff = origInit
+		watchRetryMaxBackoff = origMax
+		watchMaxConsecutiveFailures = origLimit
+		watchStableWindow = origStable
+	})
+
+	h, code, _ := openNode(NodeConfig{
+		AccountID: "acct-watch-initial-die",
+		StateDir:  t.TempDir(),
+	})
+	if code != CodeOK {
+		t.Fatalf("openNode failed: %d", code)
+	}
+	defer closeNode(h)
+	node := getNode(h)
+	node.mu.Lock()
+	node.started = true
+	node.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	starting := ipn.Starting
+	node.watchLoop(ctx, func(ctx context.Context) (ipnBusWatcher, error) {
+		return &fakeIPNWatcher{
+			events: []ipn.Notify{{State: &starting}},
+			err:    errors.New("eof after initial snapshot"),
+		}, nil
+	}, node.applyNotify)
+
+	node.mu.Lock()
+	failed := node.watchFailed
+	node.mu.Unlock()
+	if !failed {
+		t.Fatal("expected watchFailed=true when stream dies immediately after initial snapshot")
+	}
+}
+
+func TestSetAccountDeletedBlocksOpenNode(t *testing.T) {
+	const id = "acct-deleted-block"
+	setAccountDeleted(id, true)
+	t.Cleanup(func() { setAccountDeleted(id, false) })
+
+	if _, code, _ := openNode(NodeConfig{
+		AccountID: id,
+		StateDir:  t.TempDir(),
+	}); code != CodeInvalidHandle {
+		t.Fatalf("expected CodeInvalidHandle for deleted account, got %d", code)
+	}
+
+	setAccountDeleted(id, false)
+	h, code, _ := openNode(NodeConfig{
+		AccountID: id,
+		StateDir:  t.TempDir(),
+	})
+	if code != CodeOK {
+		t.Fatalf("expected openNode to succeed after clearing deleted flag, got %d", code)
+	}
+	closeNode(h)
 }

@@ -8105,7 +8105,8 @@ class AppLocalizationsUk extends AppLocalizations {
       locale: localeName,
       other:
           '$count серверів використовують цей запис. Їхні прив’язки Tailscale буде очищено.',
-      one: '1 сервер використовує цей запис. Його прив’язку Tailscale буде очищено.',
+      one:
+          '$count сервер використовує цей запис. Його прив’язку Tailscale буде очищено.',
     );
     return '$_temp0';
   }

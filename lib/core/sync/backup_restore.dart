@@ -970,13 +970,14 @@ extension BackupV2Restore on BackupV2 {
       }
     }
 
-    // In a non-forced restore, a backup record whose name collides with a
-    // distinct local row would fail the UNIQUE(name) constraint and be skipped,
-    // leaving dependent servers without their link. Resolve such collisions
-    // explicitly before insertion while keeping no-collision restores untouched.
-    if (!force) {
+    // A backup record whose name collides with a distinct surviving local row
+    // would fail the UNIQUE(name) constraint and be skipped, leaving dependent
+    // servers without their link. Resolve such collisions explicitly before
+    // insertion for both forced and non-forced restores.
+    {
       final currentTs = store.timestamps;
       bool wins(String id) {
+        if (force) return true;
         final bakTs = remappedTimestamps?[id];
         if (!currentTs.containsKey(id)) return true;
         return (bakTs ?? 0) > (currentTs[id] ?? 0);

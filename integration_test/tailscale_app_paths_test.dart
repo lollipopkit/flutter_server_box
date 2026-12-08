@@ -25,13 +25,15 @@ const _key = String.fromEnvironment('SBM_E2E_TAILSCALE_AUTH_KEY');
 const _peer = String.fromEnvironment('SBM_E2E_TAILSCALE_PEER');
 const _monitor = String.fromEnvironment('SBM_E2E_TAILSCALE_MONITOR');
 const _fingerprint = String.fromEnvironment('SBM_E2E_TAILSCALE_FINGERPRINT');
+const _sshPwd = String.fromEnvironment('SBM_E2E_TAILSCALE_SSH_PWD');
 const _marker = 'serverbox-tailscale-e2e';
 const _timeout = Duration(seconds: 45);
 
 // Run on a device with --dart-define-from-file pointing to a private JSON
 // file containing the settings above. Use a disposable tailnet enrollment
-// key and two tailnet-only endpoints: SSH with SFTP on port 2222 and Monitor
-// HTTP with the test marker as its file root on port 3770.
+// key and two tailnet-only endpoints: SSH with SFTP on port 2222 (user `e2e`,
+// accepting no-auth or `SBM_E2E_TAILSCALE_SSH_PWD`) and Monitor HTTP with the
+// test marker as its file root on port 3770.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null;
@@ -89,6 +91,7 @@ Future<void> _verifyAppPaths() async {
       ip: _peer,
       port: 2222,
       user: 'e2e',
+      pwd: _sshPwd.isEmpty ? null : _sshPwd,
       tailscaleAccountId: account.id,
     ),
   );
@@ -113,9 +116,10 @@ Future<void> _verifyAppPaths() async {
   final creds = SshTransferCreds.forServer(spi)
     ..knownHostFingerprints = keyring;
   await creds.unlockKeys();
+  final runId = DateTime.now().microsecondsSinceEpoch;
   final remote = SshFileRef(
     creds: creds,
-    path: '/${account.hostname}-transfer.txt',
+    path: '/${account.hostname}-$runId-transfer.txt',
   );
   await _transfer(LocalFileRef(source.path), remote);
   await _transfer(remote, LocalFileRef(destination.path));

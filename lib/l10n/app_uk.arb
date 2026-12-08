@@ -2296,7 +2296,7 @@
   "tailscaleStateNeedsApproval": "Потрібне схвалення",
   "tailscaleStateDisconnected": "Від’єднано",
   "tailscaleUnavailable": "Userspace Tailscale недоступний у цій збірці.",
-  "tailscaleAccountInUse": "{count, plural, =1{1 сервер використовує цей запис. Його прив’язку Tailscale буде очищено.} other{{count} серверів використовують цей запис. Їхні прив’язки Tailscale буде очищено.}}",
+  "tailscaleAccountInUse": "{count, plural, one{{count} сервер використовує цей запис. Його прив’язку Tailscale буде очищено.} other{{count} серверів використовують цей запис. Їхні прив’язки Tailscale буде очищено.}}",
   "tailscalePeers": "Вузли",
   "tailscalePickPeer": "Вибрати вузол",
   "tailscaleNoPeers": "У цьому tailnet немає вузлів.",

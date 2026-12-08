@@ -243,6 +243,16 @@ func sbm_ts_close(handle C.int32_t) (ret C.int32_t) {
 	return C.int32_t(closeNode(int32(handle)))
 }
 
+//export sbm_ts_set_account_deleted
+func sbm_ts_set_account_deleted(accountID *C.char, deleted C.int32_t) (ret C.int32_t) {
+	defer recoverCode(&ret)
+	if accountID == nil {
+		return C.int32_t(CodeInvalidArg)
+	}
+	setAccountDeleted(C.GoString(accountID), deleted != 0)
+	return C.int32_t(CodeOK)
+}
+
 //export sbm_ts_last_error
 func sbm_ts_last_error(handle C.int32_t, outMsg **C.char) (ret C.int32_t) {
 	defer recoverCode(&ret)

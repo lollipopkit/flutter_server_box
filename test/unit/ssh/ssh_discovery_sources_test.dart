@@ -284,4 +284,7 @@ final class _FakeStatusEngine implements TailscaleEngine {
 
   @override
   Future<void> closeNode(int handle) async {}
+
+  @override
+  void setAccountDeleted(String accountId, {required bool deleted}) {}
 }

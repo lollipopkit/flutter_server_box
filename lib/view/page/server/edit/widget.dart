@@ -1621,7 +1621,11 @@ extension _Widgets on _ServerEditPageState {
   /// set here.
   Widget _buildMonitorCert() {
     return ListenableBuilder(
-      listenable: Listenable.merge([_monitor.cert, _monitorTailscaleAccountId]),
+      listenable: Listenable.merge([
+        _monitor.cert,
+        _monitor.certListenable,
+        _monitorTailscaleAccountId,
+      ]),
       builder: (context, _) {
         // Rebuilt with the URL field (`_buildMonitorHttpFields`) and monitor
         // Tailscale route: a pin taken at another address or tailnet is not

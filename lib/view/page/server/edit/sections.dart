@@ -223,9 +223,12 @@ final class MonitorSectionState {
   final fallbackCtrl = TextEditingController();
   final pwdCtrl = TextEditingController();
   final cert = ValueNotifier<String?>(null);
+  final _certRouteNotifier = ValueNotifier<int>(0);
   String? _certAddr;
   String? _certTailscaleAccountId;
   final allowInsecure = ValueNotifier(false);
+
+  Listenable get certListenable => _certRouteNotifier;
 
   Iterable<TextEditingController> get secretControllers => [pwdCtrl];
 
@@ -251,6 +254,7 @@ final class MonitorSectionState {
     cert.value = monitorHttp.certSha256;
     _certAddr = monitorHttp.tlsAddr;
     _certTailscaleAccountId = monitorHttp.tailscaleAccountId?.selfNotEmptyOrNull;
+    _certRouteNotifier.value++;
     allowInsecure.value = monitorHttp.allowInsecure;
   }
 
@@ -262,12 +266,14 @@ final class MonitorSectionState {
     _certAddr = addr;
     _certTailscaleAccountId = tailscaleAccountId?.selfNotEmptyOrNull;
     cert.value = pin;
+    _certRouteNotifier.value++;
   }
 
   void clearCert() {
     cert.value = null;
     _certAddr = null;
     _certTailscaleAccountId = null;
+    _certRouteNotifier.value++;
   }
 
   SectionResult<MonitorHttpCredential?, MonitorValidationError> validate({
@@ -300,6 +306,7 @@ final class MonitorSectionState {
     fallbackCtrl.dispose();
     pwdCtrl.dispose();
     cert.dispose();
+    _certRouteNotifier.dispose();
     allowInsecure.dispose();
   }
 }

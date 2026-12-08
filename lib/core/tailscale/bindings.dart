@@ -29,6 +29,10 @@ typedef _OpenDart =
 typedef _LookupNative = ffi.Int32 Function(ffi.Pointer<Utf8>);
 typedef _LookupDart = int Function(ffi.Pointer<Utf8>);
 
+typedef _SetDeletedNative =
+    ffi.Int32 Function(ffi.Pointer<Utf8>, ffi.Int32);
+typedef _SetDeletedDart = int Function(ffi.Pointer<Utf8>, int);
+
 typedef _HandleOpNative = ffi.Int32 Function(ffi.Int32);
 typedef _HandleOpDart = int Function(int);
 
@@ -132,6 +136,10 @@ final class TailscaleNativeBindings {
       _close = lib.lookupFunction<_HandleOpNative, _HandleOpDart>(
         'sbm_ts_close',
       ),
+      _setAccountDeleted = lib
+          .lookupFunction<_SetDeletedNative, _SetDeletedDart>(
+            'sbm_ts_set_account_deleted',
+          ),
       _lastError = lib.lookupFunction<_GetStrNative, _GetStrDart>(
         'sbm_ts_last_error',
       ),
@@ -234,6 +242,7 @@ final class TailscaleNativeBindings {
   final _HandleOpDart _connClose;
   final _HandleTimeoutDart _logout;
   final _HandleOpDart _close;
+  final _SetDeletedDart _setAccountDeleted;
   final _GetStrDart _lastError;
   final _FreeStrDart _freeString;
 
@@ -403,6 +412,15 @@ final class TailscaleNativeBindings {
   int logout(int handle, int timeoutMs) => _logout(handle, timeoutMs);
 
   int close(int handle) => _close(handle);
+
+  int setAccountDeleted(String accountId, {required bool deleted}) {
+    final ptr = accountId.toNativeUtf8();
+    try {
+      return _setAccountDeleted(ptr, deleted ? 1 : 0);
+    } finally {
+      calloc.free(ptr);
+    }
+  }
 
   String? lastError(int handle) {
     final outPtr = calloc<ffi.Pointer<Utf8>>();

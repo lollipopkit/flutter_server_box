@@ -950,6 +950,14 @@ extension on _TailscaleAccountEditPageState {
         widget.args?.onSaved?.call(candidate);
         await TailscaleManager.shared.onAccountUpdated(existing, candidate);
       }
+      if (!mounted) return;
+      final live = ref
+          .read(tailscaleAccountProvider)
+          .accounts
+          .firstWhereOrNull((e) => e.id == target.id);
+      if (live == null || !live.sameConnectionConfigAs(target)) {
+        return;
+      }
       if (target.authMode == TailscaleAuthMode.interactive) {
         final state = await TailscaleManager.shared.startInteractiveLogin(
           target,

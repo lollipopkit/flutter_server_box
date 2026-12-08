@@ -175,7 +175,10 @@ Future<Socket> bridgeTailscaleConnToSocket(
       onDone: () {
         sockDone = true;
         unawaited(
-          conn.closeWrite().catchError((Object _) {}).whenComplete(maybeTeardown),
+          conn.closeWrite().then<void>(
+            (_) => maybeTeardown(),
+            onError: (Object _) => teardown(),
+          ),
         );
       },
       cancelOnError: true,
