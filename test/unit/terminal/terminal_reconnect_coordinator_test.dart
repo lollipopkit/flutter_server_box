@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
+import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
@@ -126,6 +127,29 @@ void main() {
       expect(attempts, 1);
       expect(coord.phase, ReconnectPhase.disconnected);
       expect(session.backend, isNull);
+
+      coord.dispose();
+      session.dispose();
+    });
+
+    test('a dismissed key passphrase prompt also ends the reconnect', () async {
+      final backend = _FakeBackend()..isClosed = true;
+      final session = _TestTerminalSession(source: source, backend: backend);
+      var attempts = 0;
+      final coord = makeCoordinator(
+        session: session,
+        events: [],
+        connectBackend: () async {
+          attempts++;
+          throw const SSHErr(
+            type: SSHErrType.noPrivateKey,
+            cause: SshAuthCancelled(),
+          );
+        },
+      );
+
+      await coord.reconnectUser();
+      expect(attempts, 1);
 
       coord.dispose();
       session.dispose();

@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/exec.dart';
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/ssh/exec.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server.dart';
@@ -1054,6 +1055,49 @@ void main() {
         );
       },
     );
+
+    test('a dismissed SSH prompt neither fails over nor counts an attempt', () async {
+      Stores.setting.maxRetryCount.put(1);
+      final spi = dualSpi(preferred: ServerTransport.ssh);
+      Stores.server.put(spi);
+      const cancelled = SSHErr(
+        type: SSHErrType.noPrivateKey,
+        cause: SshAuthCancelled(),
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          serverProvider(spi.id).overrideWith(
+            () => ServerNotifier(
+              sshClientFactory: (
+                spi, {
+                required timeout,
+                onKeyboardInteractive,
+                unattended,
+              }) async => throw cancelled,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(serversProvider);
+      final notifier = container.read(serverProvider(spi.id).notifier);
+
+      await notifier.refresh();
+      final state = container.read(serverProvider(spi.id));
+      expect(metricsCalls, 0);
+      expect(state.conn, ServerConn.failed);
+      expect(state.activeTransport, isNull);
+      expect(state.status.err, same(cancelled));
+      expect(isSshAuthCancelled(state.status.err!), isTrue);
+      expect(TryLimiter.canTry(spi.id), isTrue);
+
+      await expectLater(
+        notifier.ensureShellClient(),
+        throwsA(predicate(isSshAuthCancelled)),
+      );
+      expect(TryLimiter.canTry('${spi.id}#shell'), isTrue);
+    });
 
     test('TryLimiter counts only once when both primary and fallback fail', () async {
       Stores.setting.maxRetryCount.put(2);

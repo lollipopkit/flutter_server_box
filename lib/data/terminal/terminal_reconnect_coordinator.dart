@@ -447,11 +447,10 @@ final class TerminalReconnectCoordinator {
           await connectBackend();
           connected = true;
           break;
-        } on SshAuthCancelled {
-          // The person dismissed the prompt: neither another try nor another
+        } catch (e) {
+          // The person dismissed a prompt: neither another try nor another
           // transport answers that.
-          return false;
-        } catch (_) {
+          if (isSshAuthCancelled(e)) return false;
           Loggers.app.info(
             'SSH reconnect attempt ${attempt + 1}/$maxReconnectAttempts failed',
           );

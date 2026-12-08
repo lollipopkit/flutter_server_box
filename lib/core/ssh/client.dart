@@ -631,6 +631,9 @@ Future<SSHClient> _clientWith({
     } on SshInteractionRequired {
       deferredIdentity = true;
     } on SSHErr catch (e, s) {
+      // Dismissed just now: the person said no to this connection, which no
+      // other key or method answers. A remembered refusal still falls through.
+      if (PrivateKeyUnlock.isCancelled(e)) rethrow;
       lastUnlockError = e;
       if (keyMaterial.length == 1 &&
           ssh.pwd?.isNotEmpty != true &&

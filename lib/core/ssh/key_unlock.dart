@@ -166,7 +166,7 @@ abstract final class PrivateKeyUnlock {
 
   /// Whether [error] is a passphrase prompt the person dismissed.
   static bool isCancelled(Object error) =>
-      error is SSHErr && error.cause is SshAuthCancelled;
+      error is SSHErr && isSshAuthCancelled(error);
 
   static Future<String> _ask(
     String pem, {

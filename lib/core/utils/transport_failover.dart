@@ -15,6 +15,15 @@ final class SshAuthCancelled implements Exception {
   String toString() => 'SSH authentication cancelled';
 }
 
+/// Whether [error] is the person dismissing an SSH prompt just now — the
+/// keyboard-interactive one, or a key's passphrase (`PrivateKeyUnlock`).
+bool isSshAuthCancelled(Object error) => switch (error) {
+  SshAuthCancelled() => true,
+  SSHErr(:final cause?) => isSshAuthCancelled(cause),
+  SSHAuthAbortError(:final reason?) => isSshAuthCancelled(reason),
+  _ => false,
+};
+
 /// Whether [error] represents a security/verification rejection, explicit
 /// cancellation, interaction gate, or superseded server change that must not
 /// trigger silent failover to another transport.

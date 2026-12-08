@@ -1308,14 +1308,22 @@ class ServerNotifier extends _$ServerNotifier
     // `_setClient`, so a failure there would otherwise leak a connected client
     // that nothing holds a reference to.
     SSHClient? client;
+    var userCancelled = false;
     try {
       client = await _sshClientFactory(
         spi,
         timeout: _timeout,
         unattended: unattended,
-        onKeyboardInteractive: (server, request) => KeyboardInteractiveAuth.handle(server, request, onInteractionRequired: unattended?.decline),
+        onKeyboardInteractive: (server, request) => KeyboardInteractiveAuth.handle(
+          server,
+          request,
+          onInteractionRequired: unattended?.decline,
+          onCancelled: () => userCancelled = true,
+        ),
       );
       await client.authenticated;
+      // A dismissed prompt ends the attempt even when another method got in.
+      if (userCancelled) throw const SshAuthCancelled();
       // Checked after, as every await in the refresh paths already does.
       // Authenticating takes as long as the far side and the user take, and
       // editing the server or disconnecting it bumps the generation — so
@@ -1330,7 +1338,7 @@ class ServerNotifier extends _$ServerNotifier
       }
       TryLimiter.reset(_shellTryId);
       return _adoptConnectedClient(client);
-    } catch (e, s) {
+    } catch (err, s) {
       // Authentication is awaited before _setClient, so a failure would leak
       // the newly created client if we only close state.client.
       if (client != null) {
@@ -1338,6 +1346,7 @@ class ServerNotifier extends _$ServerNotifier
           client.close();
         } catch (_) {}
       }
+      final Object e = userCancelled ? const SshAuthCancelled() : err;
       // Not counted when it is this server that moved: the limiter is keyed on
       // an id an edit keeps, so charging a superseded attempt to it would stop
       // the *corrected* server reconnecting. `_failSsh` skips it for the same
@@ -1345,9 +1354,16 @@ class ServerNotifier extends _$ServerNotifier
       if (!_isRefreshCurrent(gen, origSpi)) {
         Loggers.app.info('Discarded superseded shell connect for ${spi.name}: $e');
         // The person's own answer stays theirs; a failure is the old server's.
-        if (e is SSHAuthAbortError || e is SshInteractionRequired) rethrow;
+        if (e is SSHAuthAbortError ||
+            e is SshInteractionRequired ||
+            isSshAuthCancelled(e)) {
+          Error.throwWithStackTrace(e, s);
+        }
         throw const ServerChangedConcurrently();
       }
+      // The person's own answer: neither a failed attempt for the limiter nor
+      // something another transport answers.
+      if (isSshAuthCancelled(e)) Error.throwWithStackTrace(e, s);
       // A question only the person can answer is not a failed attempt: the
       // limiter would otherwise lock them out of their own server.
       if (e is SshInteractionRequired || unattended?.needsUser == true) {
@@ -1355,7 +1371,7 @@ class ServerNotifier extends _$ServerNotifier
       }
       TryLimiter.inc(_shellTryId);
       Loggers.app.warning('Connect shell for ${spi.name}', e, s);
-      rethrow;
+      Error.throwWithStackTrace(e, s);
     }
   }
 }

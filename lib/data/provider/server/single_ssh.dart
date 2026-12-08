@@ -133,6 +133,7 @@ mixin _SshStatus on _ScriptStatus {
     required int operation,
   }) async {
     var keyboardInteractiveRequested = false;
+    var userCancelled = false;
 
     final wol = spi.wolCfg;
     if (wol != null) {
@@ -160,10 +161,16 @@ mixin _SshStatus on _ScriptStatus {
         onKeyboardInteractive: (server, request) {
           keyboardInteractiveRequested = true;
           if (!interactive) return null;
-          return KeyboardInteractiveAuth.handle(server, request);
+          return KeyboardInteractiveAuth.handle(
+            server,
+            request,
+            onCancelled: () => userCancelled = true,
+          );
         },
       );
       await client.authenticated;
+      // A dismissed prompt ends the attempt even when another method got in.
+      if (userCancelled) throw const SshAuthCancelled();
       if (!_isRefreshCurrent(operation, spi)) {
         client.close();
         return const _RefreshStopped();
@@ -198,6 +205,9 @@ mixin _SshStatus on _ScriptStatus {
       }
       if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
       final needsPrompt = keyboardInteractiveRequested && !interactive;
+      // The person's answer, not the server's: blocks failover (via the
+      // cause) and is not charged to the retry limiter.
+      final cancelled = isSshAuthCancelled(e) || userCancelled;
 
       _recordConnection(
         spi,
@@ -210,7 +220,7 @@ mixin _SshStatus on _ScriptStatus {
 
       final errType = needsPrompt
           ? SSHErrType.interactiveAuth
-          : e is SSHAuthError
+          : cancelled || e is SSHAuthError
           ? SSHErrType.auth
           : SSHErrType.connect;
       // Clear either the client adopted by this dial or a closed pre-dial
@@ -223,11 +233,15 @@ mixin _SshStatus on _ScriptStatus {
                   identical(state.client, preDialClient)
               ? preDialClient
               : null);
+      final cause = cancelled ? const SshAuthCancelled() : e;
+      final err = cancelled && e is SSHErr
+          ? e
+          : SSHErr(type: errType, message: e.toString(), cause: cause);
       return _RefreshFailed(
-        err: SSHErr(type: errType, message: e.toString(), cause: e),
-        cause: e,
+        err: err,
+        cause: cause,
         stack: s,
-        countAttempt: !needsPrompt,
+        countAttempt: !needsPrompt && !cancelled,
         closeClient: failedClient != null,
         failedClient: failedClient,
         // Removed, not just marked dead: there is no session to reconnect to

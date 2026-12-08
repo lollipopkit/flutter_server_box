@@ -322,6 +322,49 @@ void main() {
     expect(cancelled, isFalse);
   });
 
+  testWidgets('a Cancel the timeout overtakes is still a cancellation', (
+    tester,
+  ) async {
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: const [LibLocalizations.delegate],
+        supportedLocales: LibLocalizations.supportedLocales,
+        home: Builder(
+          builder: (ctx) {
+            context = ctx;
+            ctx.setLibL10n();
+            return const Scaffold(body: SizedBox());
+          },
+        ),
+      ),
+    );
+
+    var cancelled = false;
+    final resultFuture =
+        KeyboardInteractiveAuth.handle(
+              _spi,
+              SSHUserInfoRequest('OTP', '', [SSHUserInfoPrompt('Code:', false)]),
+              context: context,
+              timeout: const Duration(seconds: 2),
+              onCancelled: () => cancelled = true,
+            )
+            as Future<List<String>?>;
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    // Tapped just before the timeout: cancellation must be observable
+    // immediately (even before the sheet's exit animation finishes or the
+    // timeout window elapses).
+    await tester.pump(const Duration(milliseconds: 990));
+    await tester.tap(find.byType(TextButton).first);
+    expect(cancelled, isTrue);
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pumpAndSettle();
+
+    expect(await resultFuture, isNull);
+    expect(cancelled, isTrue);
+  });
+
   testWidgets('keeps a one-time password user-editable', (tester) async {
     late BuildContext context;
     await tester.pumpWidget(

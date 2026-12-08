@@ -73,14 +73,17 @@ abstract final class KeyboardInteractiveAuth {
           queued.dismiss = dismiss;
           if (queued.result.isCompleted) dismiss();
         },
-        onCancel: () => queued.cancelledByUser = true,
+        onCancel: () {
+          if (queued.cancelledByUser) return;
+          queued.cancelledByUser = true;
+          // Cancel the timeout and notify synchronously on tap so a caller
+          // whose request resolves before the sheet's exit animation finishes
+          // still sees the explicit dismissal.
+          queued.timeoutTimer?.cancel();
+          queued.onCancelled?.call();
+        },
       );
       if (queued.result.isCompleted) return;
-      // Only the Cancel button: a sheet that could not be shown or timed out
-      // is no answer from the person.
-      if (pendingResponses == null && queued.cancelledByUser) {
-        queued.onCancelled?.call();
-      }
       queued.result.complete(
         pendingResponses == null
             ? null
