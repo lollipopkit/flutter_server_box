@@ -23,6 +23,7 @@ import 'package:server_box/data/store/snippet.dart';
 import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/sync_recorder.dart';
 import 'package:server_box/data/store/tables.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 
 final GetIt getIt = GetIt.instance;
 
@@ -52,6 +53,8 @@ abstract final class Stores {
   static PveStore get pve => getIt<PveStore>();
   static PrivateKeyStore get key => getIt<PrivateKeyStore>();
   static SshProxyStore get sshProxy => getIt<SshProxyStore>();
+  static TailscaleAccountStore get tailscaleAccount =>
+      getIt<TailscaleAccountStore>();
   static BmcCredentialStore get bmcCredential => getIt<BmcCredentialStore>();
   static BmcTargetStore get bmcTarget => getIt<BmcTargetStore>();
   static SnippetStore get snippet => getIt<SnippetStore>();
@@ -99,6 +102,7 @@ abstract final class Stores {
     server,
     key,
     sshProxy,
+    tailscaleAccount,
     bmcCredential,
     bmcTarget,
     snippet,
@@ -136,6 +140,9 @@ abstract final class Stores {
     );
     getIt.registerLazySingleton<PrivateKeyStore>(PrivateKeyStore.new);
     getIt.registerLazySingleton<SshProxyStore>(SshProxyStore.new);
+    getIt.registerLazySingleton<TailscaleAccountStore>(
+      TailscaleAccountStore.new,
+    );
     getIt.registerLazySingleton<BmcCredentialStore>(BmcCredentialStore.new);
     getIt.registerLazySingleton<BmcTargetStore>(BmcTargetStore.new);
     getIt.registerLazySingleton<SnippetStore>(SnippetStore.new);

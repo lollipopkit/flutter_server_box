@@ -148,8 +148,10 @@ final class PveSectionState {
       ssh?.alterUrl?.trim(),
       ssh?.resolvedJumpIds.join(','),
       ssh?.proxyId?.trim(),
+      ssh?.tailscaleAccountId?.trim(),
       ssh?.proxyCommand?.trim(),
       s.monitorOn?.addr.trim(),
+      s.monitorOn?.tailscaleAccountId?.trim(),
     ].join('\u0000');
   }
 
@@ -257,6 +259,7 @@ final class MonitorSectionState {
   SectionResult<MonitorHttpCredential?, MonitorValidationError> validate({
     required bool enabled,
     required MonitorHttpCredential? previous,
+    String? tailscaleAccountId,
   }) {
     final addr = addrCtrl.text.selfNotEmptyOrNull;
     if (enabled && addr == null) {
@@ -273,6 +276,7 @@ final class MonitorSectionState {
         legacyUser: previous?.addr == addr ? previous?.legacyUser : null,
         certSha256: pinnedCertForCurrentAddr,
         allowInsecure: allowInsecure.value,
+        tailscaleAccountId: tailscaleAccountId,
       ),
     );
   }

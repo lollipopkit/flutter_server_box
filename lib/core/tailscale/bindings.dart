@@ -1,0 +1,429 @@
+import 'dart:ffi' as ffi;
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:ffi/ffi.dart';
+import 'package:server_box/core/tailscale/errors.dart';
+
+typedef _OpenNative =
+    ffi.Int32 Function(
+      ffi.Pointer<Utf8>,
+      ffi.Pointer<Utf8>,
+      ffi.Pointer<Utf8>,
+      ffi.Pointer<Utf8>,
+      ffi.Pointer<Utf8>,
+      ffi.Int32,
+      ffi.Pointer<ffi.Int32>,
+    );
+typedef _OpenDart =
+    int Function(
+      ffi.Pointer<Utf8>,
+      ffi.Pointer<Utf8>,
+      ffi.Pointer<Utf8>,
+      ffi.Pointer<Utf8>,
+      ffi.Pointer<Utf8>,
+      int,
+      ffi.Pointer<ffi.Int32>,
+    );
+
+typedef _LookupNative = ffi.Int32 Function(ffi.Pointer<Utf8>);
+typedef _LookupDart = int Function(ffi.Pointer<Utf8>);
+
+typedef _HandleOpNative = ffi.Int32 Function(ffi.Int32);
+typedef _HandleOpDart = int Function(int);
+
+typedef _HandleTimeoutNative = ffi.Int32 Function(ffi.Int32, ffi.Int32);
+typedef _HandleTimeoutDart = int Function(int, int);
+
+typedef _GetStrNative =
+    ffi.Int32 Function(ffi.Int32, ffi.Pointer<ffi.Pointer<Utf8>>);
+typedef _GetStrDart = int Function(int, ffi.Pointer<ffi.Pointer<Utf8>>);
+
+typedef _GetStrTimeoutNative =
+    ffi.Int32 Function(ffi.Int32, ffi.Int32, ffi.Pointer<ffi.Pointer<Utf8>>);
+typedef _GetStrTimeoutDart =
+    int Function(int, int, ffi.Pointer<ffi.Pointer<Utf8>>);
+
+typedef _DialTcpNative =
+    ffi.Int32 Function(
+      ffi.Int32,
+      ffi.Pointer<Utf8>,
+      ffi.Int32,
+      ffi.Int32,
+      ffi.Pointer<ffi.Int32>,
+      ffi.Pointer<ffi.Pointer<Utf8>>,
+    );
+typedef _DialTcpDart =
+    int Function(
+      int,
+      ffi.Pointer<Utf8>,
+      int,
+      int,
+      ffi.Pointer<ffi.Int32>,
+      ffi.Pointer<ffi.Pointer<Utf8>>,
+    );
+
+typedef _ConnIoNative =
+    ffi.Int32 Function(
+      ffi.Int32,
+      ffi.Pointer<ffi.Void>,
+      ffi.Int32,
+      ffi.Int32,
+      ffi.Pointer<ffi.Int32>,
+    );
+typedef _ConnIoDart =
+    int Function(
+      int,
+      ffi.Pointer<ffi.Void>,
+      int,
+      int,
+      ffi.Pointer<ffi.Int32>,
+    );
+
+typedef _FreeStrNative = ffi.Void Function(ffi.Pointer<Utf8>);
+typedef _FreeStrDart = void Function(ffi.Pointer<Utf8>);
+
+/// Low-level `dart:ffi` wrapper over `native/tailscale` (`serverbox_tsnet`).
+///
+/// The native library stores active node and connection handles in process-wide
+/// Go maps, so both the main isolate and background isolates (such as SFTP
+/// transfer workers) can open or look up symbols against the same running node.
+final class TailscaleNativeBindings {
+  TailscaleNativeBindings._(ffi.DynamicLibrary lib)
+    : _open = lib.lookupFunction<_OpenNative, _OpenDart>('sbm_ts_open'),
+      _lookup = lib.lookupFunction<_LookupNative, _LookupDart>(
+        'sbm_ts_lookup',
+      ),
+      _start = lib.lookupFunction<_HandleOpNative, _HandleOpDart>(
+        'sbm_ts_start',
+      ),
+      _startLoginInteractive = lib
+          .lookupFunction<_HandleOpNative, _HandleOpDart>(
+            'sbm_ts_start_login_interactive',
+          ),
+      _waitUp = lib.lookupFunction<_HandleTimeoutNative, _HandleTimeoutDart>(
+        'sbm_ts_wait_up',
+      ),
+      _getStateJson = lib.lookupFunction<_GetStrNative, _GetStrDart>(
+        'sbm_ts_get_state_json',
+      ),
+      _statusJson = lib
+          .lookupFunction<_GetStrTimeoutNative, _GetStrTimeoutDart>(
+            'sbm_ts_status_json',
+          ),
+      _dialTcp = lib.lookupFunction<_DialTcpNative, _DialTcpDart>(
+        'sbm_ts_dial_tcp',
+      ),
+      _connRead = lib.lookupFunction<_ConnIoNative, _ConnIoDart>(
+        'sbm_ts_conn_read',
+      ),
+      _connWrite = lib.lookupFunction<_ConnIoNative, _ConnIoDart>(
+        'sbm_ts_conn_write',
+      ),
+      _connCloseWrite = lib.lookupFunction<_HandleOpNative, _HandleOpDart>(
+        'sbm_ts_conn_close_write',
+      ),
+      _connClose = lib.lookupFunction<_HandleOpNative, _HandleOpDart>(
+        'sbm_ts_conn_close',
+      ),
+      _logout = lib.lookupFunction<_HandleTimeoutNative, _HandleTimeoutDart>(
+        'sbm_ts_logout',
+      ),
+      _close = lib.lookupFunction<_HandleOpNative, _HandleOpDart>(
+        'sbm_ts_close',
+      ),
+      _closeAll = lib.lookupFunction<ffi.Int32 Function(), int Function()>(
+        'sbm_ts_close_all',
+      ),
+      _lastError = lib.lookupFunction<_GetStrNative, _GetStrDart>(
+        'sbm_ts_last_error',
+      ),
+      _freeString = lib.lookupFunction<_FreeStrNative, _FreeStrDart>(
+        'sbm_ts_free_string',
+      );
+
+  static TailscaleNativeBindings? _cached;
+  static bool _loadAttempted = false;
+
+  /// Loads the `serverbox_tsnet` library for the current platform, or returns
+  /// null when this build does not bundle it (for example a test build without
+  /// Go enabled).
+  static TailscaleNativeBindings? tryLoad() {
+    if (_loadAttempted) return _cached;
+    _loadAttempted = true;
+    final lib = _openLibrary();
+    if (lib == null) return null;
+    try {
+      _cached = TailscaleNativeBindings._(lib);
+      return _cached;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Loads [TailscaleNativeBindings] or throws [TailscaleErrType.unavailable].
+  static TailscaleNativeBindings requireLoaded() {
+    final loaded = tryLoad();
+    if (loaded == null) {
+      throw const TailscaleErr(
+        type: TailscaleErrType.unavailable,
+        message: 'Userspace Tailscale native library is not bundled in this build',
+      );
+    }
+    return loaded;
+  }
+
+  static ffi.DynamicLibrary? _openLibrary() {
+    if (Platform.isIOS) {
+      final iosPaths = <String>[
+        File(Platform.resolvedExecutable).parent.uri
+            .resolve('Frameworks/serverbox_tsnet.framework/serverbox_tsnet')
+            .toFilePath(),
+        'serverbox_tsnet.framework/serverbox_tsnet',
+      ];
+      for (final p in iosPaths) {
+        try {
+          return ffi.DynamicLibrary.open(p);
+        } catch (_) {}
+      }
+      try {
+        final proc = ffi.DynamicLibrary.process();
+        if (proc.providesSymbol('sbm_ts_open')) return proc;
+      } catch (_) {}
+      return null;
+    }
+    final names = <String>[
+      if (Platform.isMacOS) ...[
+        // Flutter packages macOS native assets as frameworks in app builds.
+        File(Platform.resolvedExecutable).parent.parent.uri
+            .resolve('Frameworks/serverbox_tsnet.framework/serverbox_tsnet')
+            .toFilePath(),
+        'libserverbox_tsnet.dylib',
+        'build/native_assets/macos/libserverbox_tsnet.dylib',
+      ],
+      if (Platform.isLinux) ...[
+        'libserverbox_tsnet.so',
+        'build/native_assets/linux/libserverbox_tsnet.so',
+      ],
+      if (Platform.isAndroid) 'libserverbox_tsnet.so',
+      if (Platform.isWindows) ...[
+        'serverbox_tsnet.dll',
+        r'build\native_assets\windows\serverbox_tsnet.dll',
+      ],
+    ];
+    for (final name in names) {
+      try {
+        return ffi.DynamicLibrary.open(name);
+      } catch (_) {}
+    }
+    try {
+      final proc = ffi.DynamicLibrary.process();
+      if (proc.providesSymbol('sbm_ts_open')) return proc;
+    } catch (_) {}
+    return null;
+  }
+
+  final _OpenDart _open;
+  final _LookupDart _lookup;
+  final _HandleOpDart _start;
+  final _HandleOpDart _startLoginInteractive;
+  final _HandleTimeoutDart _waitUp;
+  final _GetStrDart _getStateJson;
+  final _GetStrTimeoutDart _statusJson;
+  final _DialTcpDart _dialTcp;
+  final _ConnIoDart _connRead;
+  final _ConnIoDart _connWrite;
+  final _HandleOpDart _connCloseWrite;
+  final _HandleOpDart _connClose;
+  final _HandleTimeoutDart _logout;
+  final _HandleOpDart _close;
+  final int Function() _closeAll;
+  final _GetStrDart _lastError;
+  final _FreeStrDart _freeString;
+
+  (int code, int handle) open({
+    required String accountId,
+    required String stateDir,
+    String hostname = '',
+    String controlUrl = '',
+    String authKey = '',
+    bool ephemeral = false,
+  }) {
+    final accPtr = accountId.toNativeUtf8();
+    final dirPtr = stateDir.toNativeUtf8();
+    final hostPtr = hostname.toNativeUtf8();
+    final ctrlPtr = controlUrl.toNativeUtf8();
+    final keyPtr = authKey.toNativeUtf8();
+    final outHandle = calloc<ffi.Int32>();
+    try {
+      final code = _open(
+        accPtr,
+        dirPtr,
+        hostPtr,
+        ctrlPtr,
+        keyPtr,
+        ephemeral ? 1 : 0,
+        outHandle,
+      );
+      return (code, outHandle.value);
+    } finally {
+      calloc.free(accPtr);
+      calloc.free(dirPtr);
+      calloc.free(hostPtr);
+      calloc.free(ctrlPtr);
+      calloc.free(keyPtr);
+      calloc.free(outHandle);
+    }
+  }
+
+  int lookup(String accountId) {
+    final ptr = accountId.toNativeUtf8();
+    try {
+      return _lookup(ptr);
+    } finally {
+      calloc.free(ptr);
+    }
+  }
+
+  int start(int handle) => _start(handle);
+
+  int startLoginInteractive(int handle) => _startLoginInteractive(handle);
+
+  int waitUp(int handle, int timeoutMs) => _waitUp(handle, timeoutMs);
+
+  (int code, String? json) getStateJson(int handle) {
+    final outPtr = calloc<ffi.Pointer<Utf8>>();
+    try {
+      final code = _getStateJson(handle, outPtr);
+      final strPtr = outPtr.value;
+      if (strPtr == ffi.nullptr) return (code, null);
+      try {
+        return (code, strPtr.toDartString());
+      } finally {
+        _freeString(strPtr);
+      }
+    } finally {
+      calloc.free(outPtr);
+    }
+  }
+
+  (int code, String? json) statusJson(int handle, int timeoutMs) {
+    final outPtr = calloc<ffi.Pointer<Utf8>>();
+    try {
+      final code = _statusJson(handle, timeoutMs, outPtr);
+      final strPtr = outPtr.value;
+      if (strPtr == ffi.nullptr) return (code, null);
+      try {
+        return (code, strPtr.toDartString());
+      } finally {
+        _freeString(strPtr);
+      }
+    } finally {
+      calloc.free(outPtr);
+    }
+  }
+
+  (int code, int connId, String? error) dialTcp(
+    int handle,
+    String host,
+    int port,
+    int timeoutMs,
+  ) {
+    final hostPtr = host.toNativeUtf8();
+    final outConn = calloc<ffi.Int32>();
+    final outErr = calloc<ffi.Pointer<Utf8>>();
+    try {
+      final code = _dialTcp(handle, hostPtr, port, timeoutMs, outConn, outErr);
+      final errPtr = outErr.value;
+      String? error;
+      if (errPtr != ffi.nullptr) {
+        try {
+          final msg = errPtr.toDartString();
+          error = msg.isEmpty ? null : msg;
+        } finally {
+          _freeString(errPtr);
+        }
+      }
+      return (code, outConn.value, error);
+    } finally {
+      calloc.free(hostPtr);
+      calloc.free(outConn);
+      calloc.free(outErr);
+    }
+  }
+
+  (int code, Uint8List bytes) connRead(
+    int connId,
+    int maxBytes,
+    int timeoutMs,
+  ) {
+    final buf = calloc<ffi.Uint8>(maxBytes);
+    final outRead = calloc<ffi.Int32>();
+    try {
+      final code = _connRead(
+        connId,
+        buf.cast<ffi.Void>(),
+        maxBytes,
+        timeoutMs,
+        outRead,
+      );
+      final n = outRead.value;
+      if (n <= 0) return (code, Uint8List(0));
+      return (code, Uint8List.fromList(buf.asTypedList(n)));
+    } finally {
+      calloc.free(buf);
+      calloc.free(outRead);
+    }
+  }
+
+  (int code, int written) connWrite(
+    int connId,
+    Uint8List data,
+    int timeoutMs,
+  ) {
+    if (data.isEmpty) return (0, 0);
+    final buf = calloc<ffi.Uint8>(data.length);
+    final outWritten = calloc<ffi.Int32>();
+    try {
+      buf.asTypedList(data.length).setAll(0, data);
+      final code = _connWrite(
+        connId,
+        buf.cast<ffi.Void>(),
+        data.length,
+        timeoutMs,
+        outWritten,
+      );
+      return (code, outWritten.value);
+    } finally {
+      calloc.free(buf);
+      calloc.free(outWritten);
+    }
+  }
+
+  int connCloseWrite(int connId) => _connCloseWrite(connId);
+
+  int connClose(int connId) => _connClose(connId);
+
+  int logout(int handle, int timeoutMs) => _logout(handle, timeoutMs);
+
+  int close(int handle) => _close(handle);
+
+  int closeAll() => _closeAll();
+
+  String? lastError(int handle) {
+    final outPtr = calloc<ffi.Pointer<Utf8>>();
+    try {
+      final code = _lastError(handle, outPtr);
+      final strPtr = outPtr.value;
+      if (code != 0 || strPtr == ffi.nullptr) return null;
+      try {
+        final msg = strPtr.toDartString();
+        return msg.isEmpty ? null : msg;
+      } finally {
+        _freeString(strPtr);
+      }
+    } finally {
+      calloc.free(outPtr);
+    }
+  }
+}

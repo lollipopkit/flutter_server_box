@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/service/crash_report.dart';
 import 'package:server_box/core/service/known_identifiers.dart';
 import 'package:server_box/data/file/backend/ssh.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 
 import '../../helpers/spi_fixture.dart';
 
@@ -248,6 +249,37 @@ void main() {
         composed(log: 'a failure happened', identifiers: ids),
         contains('a failure happened'),
       );
+    });
+
+    test('KnownIdentifiers redacts Tailscale account name, host, controlUrl, and authKey', () {
+      const account = TailscaleAccount(
+        id: 'ts-1',
+        name: 'corp-tailnet',
+        controlUrl: 'https://headscale.secret.example:8443',
+        hostname: 'my-secret-phone',
+        authMode: TailscaleAuthMode.authKey,
+        authKey: 'tskey-auth-supersecret999',
+      );
+      final ids = KnownIdentifiers.of(
+        [spiFixture(name: 'app-box', id: 's1')],
+        tailscaleAccounts: const [account],
+      );
+      final report = composed(
+        log:
+            'dialing corp-tailnet via my-secret-phone '
+            'https://headscale.secret.example:8443/key '
+            'with headscale.secret.example and tskey-auth-supersecret999',
+        identifiers: ids,
+      );
+
+      expect(report, isNot(contains('corp-tailnet')));
+      expect(report, isNot(contains('my-secret-phone')));
+      expect(report, isNot(contains('headscale.secret.example')));
+      expect(report, isNot(contains('tskey-auth-supersecret999')));
+      expect(report, contains('<tailscale-1>'));
+      expect(report, contains('<tailscale-host-1>'));
+      expect(report, contains('<tailscale-ctrl-1>'));
+      expect(report, contains('<tailscale-key-1>'));
     });
 
     test('substitution happens before truncation, not after', () {

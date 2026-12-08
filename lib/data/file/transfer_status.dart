@@ -262,6 +262,7 @@ class FileTransferStatus {
       // or it fails over there with nothing to say why.
       for (final ref in [_activeJob.from, _activeJob.to]) {
         if (ref is SshFileRef) await ref.creds.unlockKeys();
+        if (ref is MonitorFileRef) await ref.tailscale?.prepare();
       }
       // Unlocking asks for a passphrase, so this await lasts as long as
       // somebody takes to answer it — plenty of time to cancel. `dispose` has
@@ -389,7 +390,11 @@ class FileTransferStatus {
     if (backendFactory case final factory?) return factory(ref);
     return switch (ref) {
       LocalFileRef() => const LocalFileBackend(),
-      MonitorFileRef(:final monitor) => MonitorFileBackend(monitor),
+      MonitorFileRef(:final monitor, :final tailscale) => MonitorFileBackend(
+        monitor,
+        tailscaleAccount: tailscale?.account,
+        tailscaleStateRoot: tailscale?.stateRoot,
+      ),
       SshFileRef() => throw StateError('SFTP transfers run in an isolate'),
     };
   }

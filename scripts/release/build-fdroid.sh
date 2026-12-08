@@ -12,6 +12,7 @@ source "$REPO_ROOT/scripts/release/android-build-env.sh"
 
 offline_init_script=""
 offline_cargo_config=""
+offline_go_marker=""
 cleanup() {
   if [ -n "$offline_init_script" ]; then
     rm -f -- "$offline_init_script"
@@ -19,6 +20,9 @@ cleanup() {
   if [ -n "$offline_cargo_config" ]; then
     rm -f -- "$offline_cargo_config"
     rmdir -- "$(dirname "$offline_cargo_config")" 2>/dev/null || true
+  fi
+  if [ -n "$offline_go_marker" ]; then
+    rm -f -- "$offline_go_marker"
   fi
 }
 trap cleanup EXIT
@@ -87,6 +91,30 @@ if [ "${FDROID_OFFLINE:-false}" = true ]; then
       exit 1
     }
   done
+  command -v go >/dev/null 2>&1 || {
+    echo "Go toolchain is not installed while building native/tailscale" >&2
+    exit 1
+  }
+  expected_go_version="$(sed -n -E 's/^go[[:space:]]+([^[:space:]]+)[[:space:]]*$/\1/p' \
+    "$REPO_ROOT/native/tailscale/go.mod")"
+  actual_go_version="$(go version | sed -n -E 's/^go version go([^[:space:]]+).*/\1/p')"
+  [ -n "$expected_go_version" ] && [ -n "$actual_go_version" ] || {
+    echo "Could not determine expected ($expected_go_version) or actual ($actual_go_version) Go version" >&2
+    exit 1
+  }
+  if [ "$(printf '%s\n%s\n' "$expected_go_version" "$actual_go_version" | sort -V | head -n1)" != "$expected_go_version" ]; then
+    echo "Go $actual_go_version is older than required $expected_go_version (native/tailscale/go.mod)" >&2
+    exit 1
+  fi
+  export GOPROXY=off
+  export GOTOOLCHAIN=local
+  (cd "$REPO_ROOT/native/tailscale" && go list -deps . >/dev/null) || {
+    echo "Go modules for native/tailscale are not cached for offline build; run prepare-fdroid.sh" >&2
+    exit 1
+  }
+  mkdir -p "$REPO_ROOT/.dart_tool"
+  offline_go_marker="$REPO_ROOT/.dart_tool/fdroid-offline"
+  : > "$offline_go_marker"
   flutter pub get --offline --enforce-lockfile
 else
   flutter pub get --enforce-lockfile

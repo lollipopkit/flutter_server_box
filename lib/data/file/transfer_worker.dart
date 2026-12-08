@@ -156,6 +156,8 @@ Future<SSHClient> _connectSsh(
     privateKeysByKeyId: creds.privateKeysByKeyId,
     jumpSpisById: creds.jumpSpisById,
     proxiesById: creds.proxiesById ?? const {},
+    tailscaleAccountsById: creds.tailscaleAccountsById ?? const {},
+    tailscaleStateRoot: creds.tailscaleStateRoot,
     knownHostFingerprints: creds.knownHostFingerprints,
     hostCertAuthorities: creds.hostCertAuthorities,
     onKeyboardInteractive: (server, request) =>
@@ -1111,10 +1113,14 @@ Future<FileBackend> _openBackend(
   switch (ref) {
     case LocalFileRef():
       return const LocalFileBackend();
-    case MonitorFileRef(:final monitor):
+    case MonitorFileRef(:final monitor, :final tailscale):
       // No prompts to marshal, but still a session with a connection pool
       // behind it, so it is registered for closing like the SSH one.
-      final backend = MonitorFileBackend(monitor);
+      final backend = MonitorFileBackend(
+        monitor,
+        tailscaleAccount: tailscale?.account,
+        tailscaleStateRoot: tailscale?.stateRoot,
+      );
       closing.add(backend.close);
       return backend;
     case SshFileRef(:final creds, :final transport):

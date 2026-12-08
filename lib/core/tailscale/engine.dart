@@ -1,0 +1,716 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:server_box/core/tailscale/bindings.dart';
+import 'package:server_box/core/tailscale/errors.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
+
+/// Lifecycle phase of a userspace Tailscale node.
+enum TailscaleBackendState {
+  noState,
+  needsLogin,
+  needsMachineAuth,
+  stopped,
+  starting,
+  running;
+
+  static TailscaleBackendState fromWire(String? raw) => switch (raw) {
+    'NeedsLogin' => needsLogin,
+    'NeedsMachineAuth' => needsMachineAuth,
+    'Stopped' => stopped,
+    'Starting' => starting,
+    'Running' => running,
+    _ => noState,
+  };
+}
+
+/// Snapshot of a userspace Tailscale node's runtime state.
+final class TailscaleNodeState {
+  const TailscaleNodeState({
+    this.state = TailscaleBackendState.stopped,
+    this.authUrl,
+    this.tailnet,
+    this.selfName,
+    this.selfDnsName,
+    this.ips = const [],
+    this.lastError,
+  });
+
+  final TailscaleBackendState state;
+  final String? authUrl;
+  final String? tailnet;
+  final String? selfName;
+  final String? selfDnsName;
+  final List<String> ips;
+  final String? lastError;
+
+  bool get isRunning => state == TailscaleBackendState.running;
+  bool get needsLogin => state == TailscaleBackendState.needsLogin;
+  String? get ipv4 => ips.where((e) => !e.contains(':')).firstOrNull;
+  String? get primaryIp => ipv4 ?? ips.firstOrNull;
+
+  factory TailscaleNodeState.fromJson(Map<String, dynamic> json) {
+    final rawIps = json['ips'];
+    return TailscaleNodeState(
+      state: TailscaleBackendState.fromWire(json['state'] as String?),
+      authUrl: _nonEmpty(json['authUrl'] as String?),
+      tailnet: _nonEmpty(json['tailnet'] as String?),
+      selfName: _nonEmpty(json['selfName'] as String?),
+      selfDnsName: _nonEmpty(json['selfDnsName'] as String?),
+      ips: rawIps is List
+          ? [for (final ip in rawIps) if (ip is String && ip.isNotEmpty) ip]
+          : const [],
+      lastError: _nonEmpty(json['lastError'] as String?),
+    );
+  }
+
+  static String? _nonEmpty(String? v) =>
+      v == null || v.isEmpty ? null : v;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TailscaleNodeState &&
+      state == other.state &&
+      authUrl == other.authUrl &&
+      tailnet == other.tailnet &&
+      selfName == other.selfName &&
+      selfDnsName == other.selfDnsName &&
+      lastError == other.lastError &&
+      ips.length == other.ips.length &&
+      [for (var i = 0; i < ips.length; i++) ips[i] == other.ips[i]]
+          .every((e) => e);
+
+  @override
+  int get hashCode => Object.hash(
+    state,
+    authUrl,
+    tailnet,
+    selfName,
+    selfDnsName,
+    lastError,
+    Object.hashAll(ips),
+  );
+}
+
+/// An open bidirectional byte stream dialed over a userspace Tailscale node.
+abstract interface class TailscaleConn {
+  /// Incoming bytes from the remote peer.
+  Stream<Uint8List> get stream;
+
+  /// Sends [data] to the remote peer.
+  Future<void> write(Uint8List data);
+
+  /// Flushes any queued outbound writes.
+  Future<void> flush();
+
+  /// Half-closes the outbound write stream without closing inbound reads.
+  Future<void> closeWrite();
+
+  /// Closes the connection cleanly.
+  Future<void> close();
+
+  /// Force-closes the connection immediately.
+  void destroy();
+
+  /// Completes when the connection is closed or fails.
+  Future<void> get done;
+}
+
+/// Abstraction over the userspace Tailscale backend so tests can inject a fake
+/// engine without starting a real `tsnet` node.
+abstract interface class TailscaleEngine {
+  bool get isAvailable;
+
+  Future<int> openNode({
+    required TailscaleAccount account,
+    required String stateDir,
+    required String defaultHostname,
+  });
+
+  int lookupNode(String accountId);
+
+  Future<void> startNode(int handle);
+
+  Future<void> startLoginInteractive(int handle);
+
+  Future<void> waitUp(int handle, Duration timeout);
+
+  Future<TailscaleNodeState> getState(int handle);
+
+  Future<String> statusJson(int handle, Duration timeout);
+
+  Future<TailscaleConn> dialTcp(
+    int handle,
+    String host,
+    int port,
+    Duration timeout,
+  );
+
+  Future<void> logoutNode(int handle, Duration timeout);
+
+  Future<void> closeNode(int handle);
+
+  Future<void> closeAllNodes();
+}
+
+/// Default [TailscaleEngine] backed by `native/tailscale` (`serverbox_tsnet`).
+final class NativeTailscaleEngine implements TailscaleEngine {
+  const NativeTailscaleEngine();
+
+  @override
+  bool get isAvailable => TailscaleNativeBindings.tryLoad() != null;
+
+  @override
+  Future<int> openNode({
+    required TailscaleAccount account,
+    required String stateDir,
+    required String defaultHostname,
+  }) async {
+    final hostname = account.hostname?.trim();
+    final effectiveHost =
+        hostname != null && hostname.isNotEmpty ? hostname : defaultHostname;
+    final authKey = account.authMode == TailscaleAuthMode.authKey
+        ? (account.authKey?.trim() ?? '')
+        : '';
+    final controlUrl = account.controlUrl?.trim() ?? '';
+    final (code, handle) = await Isolate.run(() {
+      final b = TailscaleNativeBindings.requireLoaded();
+      return b.open(
+        accountId: account.id,
+        stateDir: stateDir,
+        hostname: effectiveHost,
+        controlUrl: controlUrl,
+        authKey: authKey,
+        ephemeral: account.ephemeral,
+      );
+    });
+    if (code != 0 || handle <= 0) {
+      final type = TailscaleErr.typeFromCode(code);
+      throw TailscaleErr(
+        type: type,
+        message:
+            'Failed to open Tailscale node for ${account.name}: '
+            '${TailscaleErr.defaultMessage(type)}',
+      );
+    }
+    return handle;
+  }
+
+  @override
+  int lookupNode(String accountId) {
+    final b = TailscaleNativeBindings.tryLoad();
+    if (b == null) return 0;
+    return b.lookup(accountId);
+  }
+
+  @override
+  Future<void> startNode(int handle) async {
+    final (code, err) = await Isolate.run(() {
+      final b = TailscaleNativeBindings.requireLoaded();
+      final c = b.start(handle);
+      return (c, c == 0 ? null : b.lastError(handle));
+    });
+    if (code != 0) {
+      final type = TailscaleErr.typeFromCode(code);
+      throw TailscaleErr(
+        type: type,
+        message: err ?? TailscaleErr.defaultMessage(type),
+      );
+    }
+  }
+
+  @override
+  Future<void> startLoginInteractive(int handle) async {
+    final (code, err) = await Isolate.run(() {
+      final b = TailscaleNativeBindings.requireLoaded();
+      final c = b.startLoginInteractive(handle);
+      return (c, c == 0 ? null : b.lastError(handle));
+    });
+    if (code != 0) {
+      final type = TailscaleErr.typeFromCode(code);
+      throw TailscaleErr(
+        type: type,
+        message: err ?? TailscaleErr.defaultMessage(type),
+      );
+    }
+  }
+
+  @override
+  Future<void> waitUp(int handle, Duration timeout) async {
+    final timeoutMs = timeout.inMilliseconds;
+    final (code, err, stateRaw) = await Isolate.run(() {
+      final b = TailscaleNativeBindings.requireLoaded();
+      final c = b.waitUp(handle, timeoutMs);
+      if (c == 0) return (0, null, null);
+      final (_, s) = b.getStateJson(handle);
+      return (c, b.lastError(handle), s);
+    });
+    if (code == 0) return;
+    String? authUrl;
+    if (stateRaw != null) {
+      try {
+        final map = jsonDecode(stateRaw);
+        if (map is Map<String, dynamic>) {
+          authUrl = TailscaleNodeState.fromJson(map).authUrl;
+        }
+      } catch (_) {}
+    }
+    final type = TailscaleErr.typeFromCode(code);
+    throw TailscaleErr(
+      type: type,
+      message: err ?? TailscaleErr.defaultMessage(type),
+      authUrl: authUrl,
+    );
+  }
+
+  @override
+  Future<TailscaleNodeState> getState(int handle) async {
+    final (code, raw) = await Isolate.run(() {
+      final b = TailscaleNativeBindings.requireLoaded();
+      return b.getStateJson(handle);
+    });
+    if (code != 0 || raw == null) {
+      final type = TailscaleErr.typeFromCode(code);
+      throw TailscaleErr(
+        type: type,
+        message: TailscaleErr.defaultMessage(type),
+      );
+    }
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic>) {
+      throw const TailscaleErr(
+        type: TailscaleErrType.internal,
+        message: 'Malformed Tailscale node state JSON',
+      );
+    }
+    return TailscaleNodeState.fromJson(decoded);
+  }
+
+  @override
+  Future<String> statusJson(int handle, Duration timeout) async {
+    final timeoutMs = timeout.inMilliseconds;
+    final (code, raw, err) = await Isolate.run(() {
+      final b = TailscaleNativeBindings.requireLoaded();
+      final (c, j) = b.statusJson(handle, timeoutMs);
+      return (c, j, c == 0 ? null : b.lastError(handle));
+    });
+    if (code != 0 || raw == null) {
+      final type = TailscaleErr.typeFromCode(code);
+      throw TailscaleErr(
+        type: type,
+        message: err ?? TailscaleErr.defaultMessage(type),
+      );
+    }
+    return raw;
+  }
+
+  @override
+  Future<TailscaleConn> dialTcp(
+    int handle,
+    String host,
+    int port,
+    Duration timeout,
+  ) async {
+    final timeoutMs = timeout.inMilliseconds;
+    final (code, connId, err, stateRaw) = await Isolate.run(() {
+      final b = TailscaleNativeBindings.requireLoaded();
+      final (c, id, dialErr) = b.dialTcp(handle, host, port, timeoutMs);
+      if (c == 0) return (0, id, null, null);
+      final (_, s) = b.getStateJson(handle);
+      return (c, 0, dialErr ?? b.lastError(handle), s);
+    });
+    if (code != 0 || connId <= 0) {
+      String? authUrl;
+      if (stateRaw != null) {
+        try {
+          final map = jsonDecode(stateRaw);
+          if (map is Map<String, dynamic>) {
+            authUrl = TailscaleNodeState.fromJson(map).authUrl;
+          }
+        } catch (_) {}
+      }
+      final type = TailscaleErr.typeFromCode(code);
+      throw TailscaleErr(
+        type: type,
+        message: err ?? TailscaleErr.defaultMessage(type),
+        authUrl: authUrl,
+      );
+    }
+    return _NativeTailscaleConn(connId);
+  }
+
+  @override
+  Future<void> logoutNode(int handle, Duration timeout) async {
+    final timeoutMs = timeout.inMilliseconds;
+    await Isolate.run(() {
+      final b = TailscaleNativeBindings.tryLoad();
+      b?.logout(handle, timeoutMs);
+    });
+  }
+
+  @override
+  Future<void> closeNode(int handle) async {
+    await Isolate.run(() {
+      final b = TailscaleNativeBindings.tryLoad();
+      b?.close(handle);
+    });
+  }
+
+  @override
+  Future<void> closeAllNodes() async {
+    await Isolate.run(() {
+      final b = TailscaleNativeBindings.tryLoad();
+      b?.closeAll();
+    });
+  }
+}
+
+/// Native `sbm_ts_conn_*` stream bridged off the UI thread via dedicated reader
+/// and writer isolates with credit-based read backpressure. Closing [connId]
+/// from any isolate immediately unblocks any blocked native read or write.
+final class _NativeTailscaleConn implements TailscaleConn {
+  _NativeTailscaleConn(this._connId) {
+    _controller = StreamController<Uint8List>(
+      onListen: _onStreamResume,
+      onResume: _onStreamResume,
+      onCancel: destroy,
+    );
+    _writerPortCompleter.future.ignore();
+    _startWriter();
+    _startReader();
+  }
+
+  static const _readChunkSize = 32 * 1024;
+  static const _maxInFlightChunks = 16;
+  static const _writeTimeoutMs = 30 * 1000;
+
+  final int _connId;
+  late final StreamController<Uint8List> _controller;
+  final _done = Completer<void>();
+  final _writerPortCompleter = Completer<SendPort>();
+  ReceivePort? _receivePort;
+  SendPort? _readerCtrlPort;
+  var _heldCredits = 0;
+  Future<void> _writeChain = Future<void>.value();
+  var _closed = false;
+  var _writeClosed = false;
+  var _writerShutdownSent = false;
+
+  void _onStreamResume() {
+    if (_closed || _heldCredits <= 0) return;
+    final grant = _heldCredits;
+    _heldCredits = 0;
+    _grantReadCredits(grant);
+  }
+
+  void _grantReadCredits(int count) {
+    if (_closed || count <= 0) return;
+    final port = _readerCtrlPort;
+    if (port == null) {
+      _heldCredits += count;
+      return;
+    }
+    port.send(count);
+  }
+
+  void _startReader() {
+    final port = ReceivePort();
+    _receivePort = port;
+    port.listen((message) {
+      if (message is SendPort) {
+        _readerCtrlPort = message;
+        if (_closed) {
+          message.send(-1);
+        } else if (_heldCredits > 0 && !_controller.isPaused) {
+          final grant = _heldCredits;
+          _heldCredits = 0;
+          message.send(grant);
+        }
+        return;
+      }
+      if (message is TransferableTypedData) {
+        if (_closed || _controller.isClosed) return;
+        final bytes = message.materialize().asUint8List();
+        if (bytes.isNotEmpty) {
+          _controller.add(bytes);
+        }
+        if (!_controller.isPaused) {
+          _grantReadCredits(1);
+        } else {
+          _heldCredits++;
+        }
+        return;
+      }
+      if (message is int) {
+        // 0 or -9 (EOF) = clean end; negative error = stream error.
+        if (message != 0 && message != -9 && !_closed && !_controller.isClosed) {
+          final type = TailscaleErr.typeFromCode(message);
+          _controller.addError(
+            TailscaleErr(
+              type: type,
+              message: TailscaleErr.defaultMessage(type),
+            ),
+          );
+        }
+        _finish();
+      }
+    });
+
+    unawaited(
+      Isolate.spawn(
+        _nativeReadLoop,
+        (_connId, port.sendPort, _readChunkSize, _maxInFlightChunks),
+        debugName: 'tailscale-reader-$_connId',
+      ).then<void>((_) {
+        if (_closed) {
+          _closeNative();
+        }
+      }, onError: (Object e, StackTrace s) {
+        if (!_controller.isClosed) _controller.addError(e, s);
+        _finish();
+      }),
+    );
+  }
+
+  void _startWriter() {
+    final handshakePort = ReceivePort();
+    late final StreamSubscription<Object?> sub;
+    sub = handshakePort.listen((msg) {
+      if (msg is SendPort) {
+        if (!_writerPortCompleter.isCompleted) {
+          _writerPortCompleter.complete(msg);
+        }
+        if (_closed || _writerShutdownSent) {
+          msg.send(null);
+        }
+      } else if (!_writerPortCompleter.isCompleted) {
+        _writerPortCompleter.completeError(
+          const TailscaleErr(
+            type: TailscaleErrType.internal,
+            message: 'Tailscale writer isolate failed to initialize.',
+          ),
+        );
+      }
+      unawaited(sub.cancel());
+      handshakePort.close();
+    });
+
+    unawaited(
+      Isolate.spawn(
+        _nativeWriteLoop,
+        (_connId, handshakePort.sendPort, _writeTimeoutMs),
+        debugName: 'tailscale-writer-$_connId',
+      ).then<void>((_) {}, onError: (Object e, StackTrace s) {
+        unawaited(sub.cancel());
+        handshakePort.close();
+        if (!_writerPortCompleter.isCompleted) {
+          _writerPortCompleter.completeError(e, s);
+        }
+      }),
+    );
+  }
+
+  static Future<void> _nativeReadLoop((int, SendPort, int, int) args) async {
+    final (connId, sendPort, chunkSize, initialCredits) = args;
+    final bindings = TailscaleNativeBindings.tryLoad();
+    if (bindings == null) {
+      sendPort.send(-11);
+      return;
+    }
+    final ctrlPort = ReceivePort();
+    sendPort.send(ctrlPort.sendPort);
+    final ctrlIter = StreamIterator<Object?>(ctrlPort);
+    var credits = initialCredits;
+
+    Future<bool> waitForCredits() async {
+      while (credits <= 0) {
+        if (!await ctrlIter.moveNext()) return false;
+        final msg = ctrlIter.current;
+        if (msg is! int || msg <= 0) return false;
+        credits += msg;
+      }
+      return true;
+    }
+
+    try {
+      while (true) {
+        if (!await waitForCredits()) {
+          sendPort.send(0);
+          return;
+        }
+        final (code, bytes) = bindings.connRead(connId, chunkSize, 0);
+        if (bytes.isNotEmpty) {
+          credits--;
+          sendPort.send(TransferableTypedData.fromList([bytes]));
+        }
+        if (code != 0) {
+          sendPort.send(code);
+          return;
+        }
+      }
+    } finally {
+      await ctrlIter.cancel();
+      ctrlPort.close();
+    }
+  }
+
+  static Future<void> _nativeWriteLoop((int, SendPort, int) args) async {
+    final (connId, initPort, writeTimeoutMs) = args;
+    final bindings = TailscaleNativeBindings.tryLoad();
+    if (bindings == null) {
+      initPort.send(-11);
+      return;
+    }
+    final cmdPort = ReceivePort();
+    initPort.send(cmdPort.sendPort);
+    await for (final msg in cmdPort) {
+      if (msg == null) break;
+      if (msg case ('closeWrite', final SendPort reply)) {
+        reply.send(bindings.connCloseWrite(connId));
+        continue;
+      }
+      if (msg case (final TransferableTypedData payload, final SendPort reply)) {
+        final bytes = payload.materialize().asUint8List();
+        var offset = 0;
+        var resultCode = 0;
+        while (offset < bytes.length) {
+          final chunk = Uint8List.sublistView(bytes, offset);
+          final (code, written) = bindings.connWrite(
+            connId,
+            chunk,
+            writeTimeoutMs,
+          );
+          if (code != 0) {
+            resultCode = code;
+            break;
+          }
+          if (written <= 0) {
+            resultCode = -10;
+            break;
+          }
+          offset += written;
+        }
+        reply.send(resultCode);
+      }
+    }
+    cmdPort.close();
+  }
+
+  Future<int> _sendWriteCmd(Object Function(SendPort reply) build) async {
+    final writerPort = await _writerPortCompleter.future;
+    if (_closed) return -1;
+    final replyPort = ReceivePort();
+    try {
+      writerPort.send(build(replyPort.sendPort));
+      final code = await replyPort.first.timeout(
+        const Duration(milliseconds: _writeTimeoutMs + 5000),
+        onTimeout: () => -7,
+      );
+      return code is int ? code : -11;
+    } finally {
+      replyPort.close();
+    }
+  }
+
+  @override
+  Stream<Uint8List> get stream => _controller.stream;
+
+  @override
+  Future<void> write(Uint8List data) {
+    if (_closed || _writeClosed || data.isEmpty) return Future<void>.value();
+    final payload = TransferableTypedData.fromList([Uint8List.fromList(data)]);
+    final next = _writeChain.then((_) async {
+      if (_closed) return;
+      final code = await _sendWriteCmd((reply) => (payload, reply));
+      if (code != 0 && !_closed) {
+        final type = TailscaleErr.typeFromCode(code);
+        final err = TailscaleErr(
+          type: type,
+          message: TailscaleErr.defaultMessage(type),
+        );
+        if (!_controller.isClosed) {
+          _controller.addError(err);
+        }
+        destroy();
+        throw err;
+      }
+    });
+    _writeChain = next.catchError((Object _) {});
+    return next;
+  }
+
+  @override
+  Future<void> flush() => _writeChain;
+
+  @override
+  Future<void> closeWrite() {
+    if (_closed || _writeClosed) return _writeChain;
+    _writeClosed = true;
+    final next = _writeChain.then((_) async {
+      if (_closed) return;
+      final code = await _sendWriteCmd((reply) => ('closeWrite', reply));
+      if (code != 0 && !_closed) {
+        final type = TailscaleErr.typeFromCode(code);
+        throw TailscaleErr(
+          type: type,
+          message: TailscaleErr.defaultMessage(type),
+        );
+      }
+    });
+    _writeChain = next.catchError((Object _) {});
+    return next;
+  }
+
+  @override
+  Future<void> close() async {
+    if (!_closed) {
+      await _writeChain;
+    }
+    destroy();
+    await done;
+  }
+
+  @override
+  void destroy() {
+    if (_closed) return;
+    _closed = true;
+    _closeNative();
+    _readerCtrlPort?.send(-1);
+    _shutdownWriter();
+  }
+
+  void _closeNative() {
+    TailscaleNativeBindings.tryLoad()?.connClose(_connId);
+  }
+
+  void _shutdownWriter() {
+    if (_writerShutdownSent) return;
+    _writerShutdownSent = true;
+    unawaited(
+      _writerPortCompleter.future.then<void>(
+        (port) => port.send(null),
+        onError: (Object _) {},
+      ),
+    );
+  }
+
+  void _finish() {
+    _closed = true;
+    _readerCtrlPort?.send(-1);
+    _readerCtrlPort = null;
+    _shutdownWriter();
+    _receivePort?.close();
+    _receivePort = null;
+    if (!_controller.isClosed) {
+      unawaited(_controller.close());
+    }
+    if (!_done.isCompleted) {
+      _done.complete();
+    }
+  }
+
+  @override
+  Future<void> get done => _done.future;
+}

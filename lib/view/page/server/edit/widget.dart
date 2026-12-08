@@ -571,6 +571,7 @@ extension _Widgets on _ServerEditPageState {
   Widget _buildOptionalGroup({
     required Map<String, Spi> servers,
     required List<SshProxy> proxies,
+    required List<TailscaleAccount> tailscaleAccounts,
   }) {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -582,7 +583,11 @@ extension _Widgets on _ServerEditPageState {
           title: l10n.sshAdvanced,
           summary: Text(l10n.sshAdvancedTip),
           children: [
-            _buildSshRoute(servers: servers, proxies: proxies),
+            _buildSshRoute(
+              servers: servers,
+              proxies: proxies,
+              tailscaleAccounts: tailscaleAccounts,
+            ),
             if (controlMasterSupported) _buildControlPath(),
             _buildFileTransport(),
             _buildAllowLegacyAlgorithms(),
@@ -987,6 +992,7 @@ extension _Widgets on _ServerEditPageState {
         _routeMode,
         _jumpServers,
         _proxyId,
+        _sshTailscaleAccountId,
         _proxyCommandCtrl,
       ]),
       builder: (_, _) {
@@ -995,6 +1001,7 @@ extension _Widgets on _ServerEditPageState {
           _SshRouteMode.direct => false,
           _SshRouteMode.jump => _jumpServers.value.isNotEmpty,
           _SshRouteMode.proxy => _proxyId.value != null,
+          _SshRouteMode.tailscale => _sshTailscaleAccountId.value != null,
           _SshRouteMode.command => _proxyCommandCtrl.text.trim().isNotEmpty,
         };
         final enabled = _moshEnabled.value && !blockedByProxy;
@@ -1314,6 +1321,7 @@ extension _Widgets on _ServerEditPageState {
             // Never with neither: there would be no certificate to review,
             // and the pin of an earlier address to delete.
             if (_monitor.tlsAddr != null) _buildMonitorCert(),
+            _buildMonitorTailscalePicker(),
             // The fallback is the same agent, so permission for plaintext is
             // asked whichever of the two is `http://`.
             if (plain || http(_monitor.fallbackCtrl)) _buildPlainHttpCallout(),
@@ -1720,15 +1728,63 @@ extension _Widgets on _ServerEditPageState {
     );
   }
 
+  Widget _buildMonitorTailscalePicker() {
+    final accounts = ref.watch(tailscaleAccountProvider).accounts;
+    return _monitorTailscaleAccountId.listenVal((selectedId) {
+      final selected = accounts.firstWhereOrNull((e) => e.id == selectedId);
+      final trimmedId = selectedId?.trim();
+      final subtitle = selected != null
+          ? selected.name
+          : (trimmedId != null && trimmedId.isNotEmpty
+                ? '${l10n.tailscaleAccount} ($trimmedId)'
+                : l10n.sshRouteDirect);
+      final accountTile = ListTile(
+        leading: const Icon(Icons.hub_outlined),
+        title: Text(l10n.tailscaleAccounts),
+        subtitle: Text(
+          subtitle,
+          style: UIs.textGrey,
+        ),
+        trailing: const Icon(Icons.keyboard_arrow_right),
+        onTap: _onTapMonitorTailscaleAccount,
+      );
+      if (selected == null) return accountTile.cardx;
+      return CardX(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            accountTile,
+            Divider(
+              height: Hairline.thickness,
+              thickness: Hairline.thickness,
+              indent: 16,
+              endIndent: 16,
+              color: Hairline.color(context),
+            ),
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.devices_outlined, size: 20),
+              title: Text(l10n.tailscalePickPeer),
+              trailing: const Icon(Icons.chevron_right, size: 20),
+              onTap: () => _onPickMonitorTailscalePeer(selected),
+            ),
+          ],
+        ),
+      );
+    });
+  }
+
   Widget _buildSshRoute({
     required Map<String, Spi> servers,
     required List<SshProxy> proxies,
+    required List<TailscaleAccount> tailscaleAccounts,
   }) {
     return ListenableBuilder(
       listenable: Listenable.merge([
         _routeMode,
         _jumpServers,
         _proxyId,
+        _sshTailscaleAccountId,
         _proxyCommandCtrl,
       ]),
       builder: (context, _) {
@@ -1739,6 +1795,7 @@ extension _Widgets on _ServerEditPageState {
           mode,
           servers: servers,
           proxies: proxies,
+          tailscaleAccounts: tailscaleAccounts,
         );
 
         return Padding(
@@ -1794,6 +1851,10 @@ extension _Widgets on _ServerEditPageState {
                   _SshRouteMode.direct => UIs.placeholder,
                   _SshRouteMode.jump => _buildJumpChoices(servers),
                   _SshRouteMode.proxy => _buildProxyChoices(context, proxies),
+                  _SshRouteMode.tailscale => _buildTailscaleChoices(
+                    context,
+                    tailscaleAccounts,
+                  ),
                   _SshRouteMode.command => _buildProxyCommand(),
                 },
               ],
@@ -1808,6 +1869,7 @@ extension _Widgets on _ServerEditPageState {
     _SshRouteMode mode, {
     required Map<String, Spi> servers,
     required List<SshProxy> proxies,
+    required List<TailscaleAccount> tailscaleAccounts,
   }) {
     switch (mode) {
       case _SshRouteMode.direct:
@@ -1824,6 +1886,13 @@ extension _Widgets on _ServerEditPageState {
         return proxy == null
             ? l10n.sshProxy
             : '${proxy.name} · ${proxy.type.label}';
+      case _SshRouteMode.tailscale:
+        final id = _sshTailscaleAccountId.value;
+        if (id == null) return l10n.tailscaleAccounts;
+        final account = tailscaleAccounts.firstWhereOrNull((e) => e.id == id);
+        return account == null
+            ? '${l10n.tailscaleAccount} ($id)'
+            : account.name;
       case _SshRouteMode.command:
         return l10n.sshRouteCommand;
     }
@@ -1835,6 +1904,7 @@ extension _Widgets on _ServerEditPageState {
       (_SshRouteMode.direct, l10n.sshRouteDirect),
       (_SshRouteMode.jump, l10n.sshRouteJump),
       (_SshRouteMode.proxy, l10n.sshProxy),
+      (_SshRouteMode.tailscale, l10n.tailscaleAccounts),
       (_SshRouteMode.command, l10n.sshRouteCommand),
     ];
     return Container(
@@ -1981,6 +2051,174 @@ extension _Widgets on _ServerEditPageState {
           icon: const Icon(Icons.add, size: 18),
           label: Text(libL10n.add),
         ),
+      ],
+    );
+  }
+
+  Widget _buildTailscaleChoices(
+    BuildContext context,
+    List<TailscaleAccount> accounts,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    final selectedId = _sshTailscaleAccountId.value;
+    final selectedAccount = accounts.firstWhereOrNull((e) => e.id == selectedId);
+    final missingSelected =
+        selectedId != null &&
+        selectedId.trim().isNotEmpty &&
+        !accounts.any((e) => e.id == selectedId);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (missingSelected) ...[
+          Material(
+            color: scheme.primaryContainer,
+            borderRadius: BorderRadius.circular(11),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(11),
+              onTap: () => _sshTailscaleAccountId.value = null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 8,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.radio_button_checked,
+                      size: 18,
+                      color: scheme.primary,
+                    ),
+                    UIs.width7,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${l10n.tailscaleAccount} ($selectedId)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w500,
+                              color: scheme.onPrimaryContainer,
+                            ),
+                          ),
+                          Text(
+                            libL10n.empty,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: UIs.text13Grey.copyWith(
+                              color: scheme.onPrimaryContainer.withValues(
+                                alpha: 0.78,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+        ],
+        for (final account in accounts) ...[
+          Material(
+            color: selectedId == account.id
+                ? scheme.primaryContainer
+                : scheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(11),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(11),
+              onTap: () {
+                _sshTailscaleAccountId.value =
+                    selectedId == account.id ? null : account.id;
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 8,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      selectedId == account.id
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_off,
+                      size: 18,
+                      color: selectedId == account.id
+                          ? scheme.primary
+                          : scheme.onSurfaceVariant,
+                    ),
+                    UIs.width7,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            account.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w500,
+                              color: selectedId == account.id
+                                  ? scheme.onPrimaryContainer
+                                  : null,
+                            ),
+                          ),
+                          Text(
+                            account.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: UIs.text13Grey.copyWith(
+                              color: selectedId == account.id
+                                  ? scheme.onPrimaryContainer.withValues(
+                                      alpha: 0.78,
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: libL10n.edit,
+                      icon: const Icon(Icons.edit, size: 18),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _onEditTailscaleAccount(account),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+        ],
+        if (selectedAccount != null)
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  onPressed: () => _onPickSshTailscalePeer(selectedAccount),
+                  icon: const Icon(Icons.devices_outlined, size: 18),
+                  label: Text(l10n.tailscalePickPeer),
+                ),
+              ),
+              UIs.width7,
+              OutlinedButton.icon(
+                onPressed: _onAddTailscaleAccount,
+                icon: const Icon(Icons.add, size: 18),
+                label: Text(libL10n.add),
+              ),
+            ],
+          )
+        else
+          OutlinedButton.icon(
+            onPressed: _onAddTailscaleAccount,
+            icon: const Icon(Icons.add, size: 18),
+            label: Text(libL10n.add),
+          ),
       ],
     );
   }

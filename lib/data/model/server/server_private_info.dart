@@ -18,9 +18,13 @@ part 'server_private_info.g.dart';
 enum SpiValidationError {
   jumpServerAndProxyCommandConflict,
 
-  /// [SshCredential.proxyId] cannot be combined with jump servers or
-  /// [SshCredential.proxyCommand].
+  /// [SshCredential.proxyId] cannot be combined with jump servers,
+  /// [SshCredential.tailscaleAccountId], or [SshCredential.proxyCommand].
   sshProxyConflict,
+
+  /// [SshCredential.tailscaleAccountId] cannot be combined with jump servers,
+  /// [SshCredential.proxyId], or [SshCredential.proxyCommand].
+  sshTailscaleConflict,
 
   /// Neither [Spi.ssh] nor [Spi.monitorHttp] is configured, and the server
   /// is not [Spi.local].
@@ -243,11 +247,16 @@ extension Spix on Spi {
     final proxy = s.proxyCommand;
     final hasProxyCommand = proxy != null && proxy.trim().isNotEmpty;
     final hasProxy = s.proxyId != null && s.proxyId!.trim().isNotEmpty;
+    final hasTailscale =
+        s.tailscaleAccountId != null && s.tailscaleAccountId!.trim().isNotEmpty;
     if (hasJumpServer && hasProxyCommand) {
       return SpiValidationError.jumpServerAndProxyCommandConflict;
     }
-    if (hasProxy && (hasJumpServer || hasProxyCommand)) {
+    if (hasProxy && (hasJumpServer || hasProxyCommand || hasTailscale)) {
       return SpiValidationError.sshProxyConflict;
+    }
+    if (hasTailscale && (hasJumpServer || hasProxyCommand)) {
+      return SpiValidationError.sshTailscaleConflict;
     }
     return null;
   }

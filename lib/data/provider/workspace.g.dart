@@ -119,7 +119,7 @@ final class WorkspaceTemplatesProvider
 }
 
 String _$workspaceTemplatesHash() =>
-    r'5e99787684dab1d51f9c6b98b897d819fb56de11';
+    r'8f2cd5a042e07ade0d47825304189393a178cb84';
 
 /// The saved layouts.
 

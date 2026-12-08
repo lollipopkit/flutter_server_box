@@ -63,6 +63,9 @@ dependencies:
   # so the crash-report filter can recognise its "not signed in to iCloud"
   # exception by type.
   icloud_storage_plus: ^4.4.0
+  # Already in the tree through fl_lib; named so LaunchMode.externalApplication
+  # can be imported for Tailscale interactive sign-in.
+  url_launcher: ^6.2.6
   dartssh2:
     path: packages/dartssh2
   icons_plus:
@@ -111,6 +114,9 @@ dependencies:
     path: packages/fl_pi_llm/fl_pi_llm_ui
   # Imported by the app itself, not only through the packages that bring them
   # in: a transitive dependency can drop or change one under it.
+  code_assets: ^2.2.0
+  ffi: ^2.2.0
+  hooks: ^2.2.0
   path_provider: ^2.1.6
   path: ^1.9.1
   window_manager: ^0.7.1

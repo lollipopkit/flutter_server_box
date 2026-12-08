@@ -1,0 +1,356 @@
+// Copyright (c) ServerBox Contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net"
+	"sync"
+	"testing"
+	"time"
+
+	"tailscale.com/ipn"
+	"tailscale.com/net/netmon"
+	"tailscale.com/net/netns"
+	"tailscale.com/types/logger"
+)
+
+func TestValidateNodeConfig(t *testing.T) {
+	if err := validateNodeConfig(NodeConfig{}); err == nil {
+		t.Fatal("expected empty config to fail validation")
+	}
+	if err := validateNodeConfig(NodeConfig{AccountID: "acc1"}); err == nil {
+		t.Fatal("expected missing state dir to fail validation")
+	}
+	if err := validateNodeConfig(NodeConfig{
+		AccountID:  "acc1",
+		StateDir:   t.TempDir(),
+		ControlURL: "ftp://bad.example.com",
+	}); err == nil {
+		t.Fatal("expected non-http(s) control url to fail validation")
+	}
+	if err := validateNodeConfig(NodeConfig{
+		AccountID:  "acc1",
+		StateDir:   t.TempDir(),
+		ControlURL: "https://headscale.example.com",
+	}); err != nil {
+		t.Fatalf("expected valid headscale config, got %v", err)
+	}
+}
+
+func TestOpenLookupAndCloseLifecycle(t *testing.T) {
+	dir := t.TempDir()
+	h1, code, msg := openNode(NodeConfig{
+		AccountID: "acct-life-1",
+		StateDir:  dir,
+		Hostname:  "test-node",
+	})
+	if code != CodeOK || h1 <= 0 {
+		t.Fatalf("openNode failed: code=%d msg=%s", code, msg)
+	}
+	defer closeNode(h1)
+
+	if got := lookupNode("acct-life-1"); got != h1 {
+		t.Fatalf("lookupNode got %d, want %d", got, h1)
+	}
+
+	// Opening the same account id returns the existing handle idempotently.
+	h2, code, _ := openNode(NodeConfig{
+		AccountID: "acct-life-1",
+		StateDir:  dir,
+	})
+	if code != CodeOK || h2 != h1 {
+		t.Fatalf("expected idempotent handle %d, got %d (code=%d)", h1, h2, code)
+	}
+
+	raw, code := getNode(h1).stateJSON()
+	if code != CodeOK {
+		t.Fatalf("stateJSON failed: code=%d", code)
+	}
+	var snap NodeStateSnapshot
+	if err := json.Unmarshal([]byte(raw), &snap); err != nil {
+		t.Fatalf("invalid state json: %v", err)
+	}
+	if snap.State != "NoState" {
+		t.Fatalf("expected NoState before start, got %q", snap.State)
+	}
+
+	if code := closeNode(h1); code != CodeOK {
+		t.Fatalf("closeNode failed: code=%d", code)
+	}
+	if got := lookupNode("acct-life-1"); got != 0 {
+		t.Fatalf("expected lookupNode 0 after close, got %d", got)
+	}
+	if code := closeNode(h1); code != CodeInvalidHandle {
+		t.Fatalf("expected CodeInvalidHandle on double close, got %d", code)
+	}
+}
+
+func TestApplyNotifyTransitionsAndClearsAuthURL(t *testing.T) {
+	h, code, _ := openNode(NodeConfig{
+		AccountID: "acct-notify-1",
+		StateDir:  t.TempDir(),
+	})
+	if code != CodeOK {
+		t.Fatalf("openNode failed: %d", code)
+	}
+	defer closeNode(h)
+
+	n := getNode(h)
+	needsLogin := ipn.NeedsLogin
+	authURL := "https://login.tailscale.com/a/example"
+	n.applyNotify(ipn.Notify{
+		State:       &needsLogin,
+		BrowseToURL: &authURL,
+	})
+
+	raw, _ := n.stateJSON()
+	var snap NodeStateSnapshot
+	if err := json.Unmarshal([]byte(raw), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.State != "NeedsLogin" || snap.AuthURL != authURL {
+		t.Fatalf("unexpected snapshot: %+v", snap)
+	}
+
+	running := ipn.Running
+	errMsg := "stale error"
+	n.applyNotify(ipn.Notify{ErrMessage: &errMsg})
+	n.applyNotify(ipn.Notify{State: &running})
+	raw, _ = n.stateJSON()
+	snap = NodeStateSnapshot{}
+	if err := json.Unmarshal([]byte(raw), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.State != "Running" || snap.AuthURL != "" || snap.LastError != "" {
+		t.Fatalf("expected Running with cleared AuthURL and LastError, got %+v", snap)
+	}
+}
+
+func TestWaitUpAllowsTransientNeedsLoginWithAuthKey(t *testing.T) {
+	n := &managedNode{
+		cfg:     NodeConfig{AuthKey: "test-key"},
+		started: true,
+		state:   NodeStateSnapshot{State: "NeedsLogin"},
+		notify:  make(chan struct{}),
+	}
+
+	if code := n.waitUp(20 * time.Millisecond); code != CodeTimeout {
+		t.Fatalf("waitUp returned %d while auth-key enrollment was pending", code)
+	}
+
+	url := "https://login.tailscale.com/a/example"
+	n.applyNotify(ipn.Notify{BrowseToURL: &url})
+	if code := n.waitUp(time.Second); code != CodeAuthRequired {
+		t.Fatalf("waitUp returned %d for an interactive sign-in", code)
+	}
+
+	running := ipn.Running
+	n.applyNotify(ipn.Notify{State: &running})
+	if code := n.waitUp(time.Second); code != CodeOK {
+		t.Fatalf("waitUp returned %d after enrollment", code)
+	}
+
+	n2 := &managedNode{
+		cfg:     NodeConfig{AuthKey: "bad-key"},
+		started: true,
+		state:   NodeStateSnapshot{State: "NeedsLogin", LastError: "invalid auth key"},
+		notify:  make(chan struct{}),
+	}
+	if code := n2.waitUp(time.Second); code != CodeAuthFailed {
+		t.Fatalf("waitUp returned %d for NeedsLogin with auth error, want CodeAuthFailed", code)
+	}
+}
+
+func TestConnReadWriteTimeoutEOFAndNodeCloseCascade(t *testing.T) {
+	h, code, _ := openNode(NodeConfig{
+		AccountID: "acct-conn-1",
+		StateDir:  t.TempDir(),
+	})
+	if code != CodeOK {
+		t.Fatalf("openNode failed: %d", code)
+	}
+
+	clientSide, peerSide := net.Pipe()
+	defer peerSide.Close()
+
+	connID := registerConn(getNode(h), clientSide)
+	if connID <= 0 {
+		t.Fatal("registerConn returned 0")
+	}
+
+	// Read with short timeout when peer sends nothing -> CodeTimeout.
+	buf := make([]byte, 32)
+	if readN, rCode := connRead(connID, buf, 20*time.Millisecond); rCode != CodeTimeout || readN != 0 {
+		t.Fatalf("expected timeout, got n=%d code=%d", readN, rCode)
+	}
+
+	// Write from client -> read on peer.
+	errCh := make(chan error, 1)
+	go func() {
+		in := make([]byte, 5)
+		_, err := peerSide.Read(in)
+		if err != nil {
+			errCh <- err
+			return
+		}
+		_, err = peerSide.Write([]byte("world"))
+		errCh <- err
+	}()
+
+	written, wCode := connWrite(connID, []byte("hello"), time.Second)
+	if wCode != CodeOK || written != 5 {
+		t.Fatalf("connWrite got n=%d code=%d", written, wCode)
+	}
+	readN, rCode := connRead(connID, buf, time.Second)
+	if rCode != CodeOK || string(buf[:readN]) != "world" {
+		t.Fatalf("connRead got %q code=%d", string(buf[:readN]), rCode)
+	}
+	if err := <-errCh; err != nil {
+		t.Fatalf("peer error: %v", err)
+	}
+
+	// Peer closes -> CodeEOF.
+	_ = peerSide.Close()
+	if _, eofCode := connRead(connID, buf, time.Second); eofCode != CodeEOF {
+		t.Fatalf("expected CodeEOF after peer close, got %d", eofCode)
+	}
+
+	// Node close cascades and removes the connection handle.
+	if cCode := closeNode(h); cCode != CodeOK {
+		t.Fatalf("closeNode failed: %d", cCode)
+	}
+	if cCode := connClose(connID); cCode != CodeInvalidHandle {
+		t.Fatalf("expected conn already removed on node close, got %d", cCode)
+	}
+}
+
+func TestInitHostinfoDisablesNetns(t *testing.T) {
+	initHostinfo()
+	if lc := netns.Listener(logger.Discard, netmon.NewStatic()); lc.Control != nil {
+		t.Fatalf("expected netns to be disabled in userspace mode, got non-nil Control hook")
+	}
+}
+
+func TestConnCloseWriteHalfClose(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	peerErrCh := make(chan error, 1)
+	go func() {
+		srvConn, err := ln.Accept()
+		if err != nil {
+			peerErrCh <- err
+			return
+		}
+		defer srvConn.Close()
+		req, err := io.ReadAll(srvConn)
+		if err != nil {
+			peerErrCh <- err
+			return
+		}
+		if string(req) != "hello" {
+			peerErrCh <- net.InvalidAddrError("unexpected payload: " + string(req))
+			return
+		}
+		_, err = srvConn.Write([]byte("reply"))
+		peerErrCh <- err
+	}()
+
+	h, code, _ := openNode(NodeConfig{
+		AccountID: "acct-halfclose-1",
+		StateDir:  t.TempDir(),
+	})
+	if code != CodeOK {
+		t.Fatalf("openNode failed: %d", code)
+	}
+	defer closeNode(h)
+
+	clientConn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	connID := registerConn(getNode(h), clientConn)
+	if connID <= 0 {
+		t.Fatal("registerConn returned 0")
+	}
+
+	if written, wCode := connWrite(connID, []byte("hello"), time.Second); wCode != CodeOK || written != 5 {
+		t.Fatalf("connWrite got n=%d code=%d", written, wCode)
+	}
+	if cwCode := connCloseWrite(connID); cwCode != CodeOK {
+		t.Fatalf("connCloseWrite failed: %d", cwCode)
+	}
+
+	buf := make([]byte, 32)
+	readN, rCode := connRead(connID, buf, time.Second)
+	if rCode != CodeOK || string(buf[:readN]) != "reply" {
+		t.Fatalf("expected reply after half-close, got %q code=%d", string(buf[:readN]), rCode)
+	}
+	if err := <-peerErrCh; err != nil {
+		t.Fatalf("peer error: %v", err)
+	}
+	if cCode := connClose(connID); cCode != CodeOK {
+		t.Fatalf("connClose failed: %d", cCode)
+	}
+}
+
+func TestConcurrentRegisterConnAndCloseNode(t *testing.T) {
+	for iter := range 50 {
+		h, code, _ := openNode(NodeConfig{
+			AccountID: "acct-race-" + string(rune('a'+iter%26)),
+			StateDir:  t.TempDir(),
+		})
+		if code != CodeOK {
+			t.Fatalf("openNode failed: %d", code)
+		}
+		node := getNode(h)
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for range 20 {
+				a, b := net.Pipe()
+				if id := registerConn(node, a); id == 0 {
+					_ = a.Close()
+				}
+				_ = b.Close()
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			closeNode(h)
+		}()
+		wg.Wait()
+	}
+
+	connMu.Lock()
+	remaining := len(connsByID)
+	connMu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("expected 0 leaked conns in connsByID, got %d", remaining)
+	}
+}
+
+func TestCloseAllNodes(t *testing.T) {
+	h1, code1, _ := openNode(NodeConfig{AccountID: "acct-all-1", StateDir: t.TempDir()})
+	h2, code2, _ := openNode(NodeConfig{AccountID: "acct-all-2", StateDir: t.TempDir()})
+	if code1 != CodeOK || code2 != CodeOK {
+		t.Fatalf("openNode failed: %d %d", code1, code2)
+	}
+	if code := closeAllNodes(); code != CodeOK {
+		t.Fatalf("closeAllNodes failed: %d", code)
+	}
+	if getNode(h1) != nil || getNode(h2) != nil {
+		t.Fatalf("expected all nodes closed, got h1=%v h2=%v", getNode(h1), getNode(h2))
+	}
+	if lookupNode("acct-all-1") != 0 || lookupNode("acct-all-2") != 0 {
+		t.Fatal("expected all account lookups cleared after closeAllNodes")
+	}
+}

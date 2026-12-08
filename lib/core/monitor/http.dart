@@ -9,6 +9,8 @@ import 'package:fl_pi_llm/fl_pi_llm.dart' show LlmPermissionMode, LlmPermissions
 import 'package:meta/meta.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
+import 'package:server_box/core/tailscale/errors.dart';
+import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/core/utils/cert_fingerprint.dart';
 import 'package:server_box/core/utils/secure_endpoint.dart';
 import 'package:server_box/data/model/app/error.dart';
@@ -24,6 +26,8 @@ import 'package:server_box/data/model/server/monitor/monitor_overview.dart';
 import 'package:server_box/data/model/server/monitor/monitor_push.dart';
 import 'package:server_box/data/model/server/monitor/monitor_settings.dart';
 import 'package:server_box/data/model/server/monitor/monitor_stack.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/bmc.dart' show certPinAccepts;
 import 'package:server_box/src/rust/api/protocol.dart';
 
@@ -32,7 +36,15 @@ import 'package:server_box/src/rust/api/protocol.dart';
 /// tab, settings, web apps, terminals and file browsers each hold one; the
 /// client goes with the last [release].
 final class MonitorClientLease {
-  MonitorClientLease(MonitorHttpCredential monitor) : _shared = _SharedClient.acquire(monitor);
+  MonitorClientLease(
+    MonitorHttpCredential monitor, {
+    TailscaleAccount? tailscaleAccount,
+    String? tailscaleStateRoot,
+  }) : _shared = _SharedClient.acquire(
+         monitor,
+         tailscaleAccount: tailscaleAccount,
+         tailscaleStateRoot: tailscaleStateRoot,
+       );
 
   final _SharedClient _shared;
   var _released = false;
@@ -47,17 +59,38 @@ final class MonitorClientLease {
   }
 }
 
+typedef _SharedClientKey = (
+  MonitorHttpCredential monitor,
+  TailscaleAccount? tailscaleAccount,
+  String? tailscaleStateRoot,
+);
+
 final class _SharedClient {
-  _SharedClient(this.monitor) : client = MonitorHttpClient(monitor);
+  _SharedClient(this.key, {required this.client});
 
-  static final _clients = <MonitorHttpCredential, _SharedClient>{};
+  static final _clients = <_SharedClientKey, _SharedClient>{};
 
-  final MonitorHttpCredential monitor;
+  final _SharedClientKey key;
   final MonitorHttpClient client;
   int _references = 0;
 
-  static _SharedClient acquire(MonitorHttpCredential monitor) {
-    final shared = _clients.putIfAbsent(monitor, () => _SharedClient(monitor));
+  static _SharedClient acquire(
+    MonitorHttpCredential monitor, {
+    TailscaleAccount? tailscaleAccount,
+    String? tailscaleStateRoot,
+  }) {
+    final key = (monitor, tailscaleAccount, tailscaleStateRoot);
+    final shared = _clients.putIfAbsent(
+      key,
+      () => _SharedClient(
+        key,
+        client: MonitorHttpClient(
+          monitor,
+          tailscaleAccount: tailscaleAccount,
+          tailscaleStateRoot: tailscaleStateRoot,
+        ),
+      ),
+    );
     shared._references++;
     return shared;
   }
@@ -66,7 +99,7 @@ final class _SharedClient {
     if (_references == 0) return;
     _references--;
     if (_references != 0) return;
-    if (identical(_clients[monitor], this)) _clients.remove(monitor);
+    if (identical(_clients[key], this)) _clients.remove(key);
     client.dispose();
   }
 }
@@ -80,19 +113,29 @@ final class _SharedClient {
 /// `ServerConnectCredentialMonitorHttp`: nothing here needs the `Spi`, and a
 /// bare credential is all a caller has to carry to reach one agent.
 class MonitorHttpClient {
-  MonitorHttpClient(this.monitor);
+  MonitorHttpClient(
+    this.monitor, {
+    this.tailscaleAccount,
+    this.tailscaleStateRoot,
+  });
 
   /// For updating an agent too old for this app, which refuses it otherwise:
   /// signs in without asking its protocol. Ask it only what updating needs.
   ///
   /// TODO: remove with `MonitorHttpCredential.legacyUser`.
-  MonitorHttpClient.toUpdate(this.monitor) : _protocolChecked = true;
+  MonitorHttpClient.toUpdate(
+    this.monitor, {
+    this.tailscaleAccount,
+    this.tailscaleStateRoot,
+  }) : _protocolChecked = true;
 
   static const _connectTimeout = Duration(seconds: 10);
   static const _sendTimeout = Duration(seconds: 30);
   static const _receiveTimeout = Duration(seconds: 30);
 
   final MonitorHttpCredential monitor;
+  final TailscaleAccount? tailscaleAccount;
+  final String? tailscaleStateRoot;
 
   Dio? _dio;
   String? _token;
@@ -118,6 +161,7 @@ class MonitorHttpClient {
   bool _probing = false;
   static const _probeEvery = Duration(minutes: 1);
   static const _probeTimeout = Duration(seconds: 3);
+  static const _tailscaleProbeTimeout = Duration(seconds: 12);
 
   String get _addr => _addrAt(_route);
 
@@ -189,7 +233,8 @@ class MonitorHttpClient {
     final neverOpened =
         e.type == DioExceptionType.connectionTimeout ||
         (e.type == DioExceptionType.connectionError &&
-            e.error is SocketException);
+            e.error is SocketException) ||
+        (e.error is TailscaleErr && (e.error as TailscaleErr).isRetryable);
     if (!neverOpened) return null;
     // Every address tried once for this request: let the failure through.
     final hops = e.requestOptions.extra[_failoverHops] as int? ?? 0;
@@ -243,24 +288,58 @@ class MonitorHttpClient {
     if (uri == null || uri.host.isEmpty) return;
     _probing = true;
     try {
-      // Held as the raw socket, so a handshake that never completes can be
-      // ended here rather than left open: the secure layer is put on this
-      // same object, and closing it is what aborts the handshake.
-      final raw = await RawSocket.connect(uri.host, uri.port, timeout: _probeTimeout);
-      _probeSocket = raw;
-      try {
-        if (uri.isScheme('https')) {
-          final secure = await RawSecureSocket.secure(
-            raw,
-            host: uri.host,
-            onBadCertificate: (cert) =>
-                certPinAccepts(pin: monitor.certSha256, der: cert.der),
-          ).timeout(_probeTimeout);
-          await secure.close();
+      final tsAccount = _resolveTailscaleAccount();
+      if (tsAccount != null) {
+        final useTls = uri.isScheme('https') || uri.isScheme('wss');
+        final port = uri.hasPort ? uri.port : (useTls ? 443 : 80);
+        final sock = await TailscaleManager.shared.connectSocket(
+          tsAccount,
+          uri.host,
+          port,
+          timeout: _tailscaleProbeTimeout,
+          stateRoot: tailscaleStateRoot,
+        );
+        if (_disposed) {
+          sock.destroy();
+          return;
         }
-      } finally {
-        _probeSocket = null;
-        await raw.close();
+        _probeTailscaleSocket = sock;
+        try {
+          if (useTls) {
+            final secure = await SecureSocket.secure(
+              sock,
+              host: uri.host,
+              onBadCertificate: (cert) =>
+                  certPinAccepts(pin: monitor.certSha256, der: cert.der),
+            ).timeout(_tailscaleProbeTimeout);
+            await secure.close();
+          }
+        } finally {
+          if (identical(_probeTailscaleSocket, sock)) {
+            _probeTailscaleSocket = null;
+          }
+          sock.destroy();
+        }
+      } else {
+        // Held as the raw socket, so a handshake that never completes can be
+        // ended here rather than left open: the secure layer is put on this
+        // same object, and closing it is what aborts the handshake.
+        final raw = await RawSocket.connect(uri.host, uri.port, timeout: _probeTimeout);
+        _probeSocket = raw;
+        try {
+          if (uri.isScheme('https')) {
+            final secure = await RawSecureSocket.secure(
+              raw,
+              host: uri.host,
+              onBadCertificate: (cert) =>
+                  certPinAccepts(pin: monitor.certSha256, der: cert.der),
+            ).timeout(_probeTimeout);
+            await secure.close();
+          }
+        } finally {
+          _probeSocket = null;
+          await raw.close();
+        }
       }
       if (_disposed || _route == 0) return;
       Loggers.app.info('Monitor reachable again at ${_addrAt(0)}');
@@ -275,6 +354,7 @@ class MonitorHttpClient {
 
   /// The connection [probePrimary] has open, closed by [dispose].
   RawSocket? _probeSocket;
+  Socket? _probeTailscaleSocket;
 
   /// The certificate a handshake refused, for [_certErr]. Kept, not taken:
   /// the pin is fixed for this client's life (a changed credential is a new
@@ -282,16 +362,89 @@ class MonitorHttpClient {
   /// and requests failing together all read it.
   X509Certificate? _refusedCert;
 
+  String? get _tailscaleAccountId {
+    final id = monitor.tailscaleAccountId?.trim();
+    return id == null || id.isEmpty ? null : id;
+  }
+
+  TailscaleAccount? _resolveTailscaleAccount() {
+    final id = _tailscaleAccountId;
+    if (id == null) return null;
+    if (tailscaleAccount case final supplied?) {
+      if (supplied.id == id) return supplied;
+      throw TailscaleErr(
+        type: TailscaleErrType.accountNotFound,
+        message: 'Tailscale account mismatch: expected $id, got ${supplied.id}',
+      );
+    }
+    final account = Stores.tailscaleAccount.fetchOne(id);
+    if (account == null) {
+      throw TailscaleErr(
+        type: TailscaleErrType.accountNotFound,
+        message: 'Tailscale account not found: $id',
+      );
+    }
+    return account;
+  }
+
   /// Trusts what the system trusts, and otherwise only the certificate
   /// [MonitorHttpCredential.certSha256] names — an agent's own self-signed
   /// one, accepted by the user once (`sbm_redfish`'s `cert_pin_accepts`).
   HttpClient _httpClient() {
-    return HttpClient()
+    final client = HttpClient()
       ..badCertificateCallback = (cert, _, _) {
         if (certPinAccepts(pin: monitor.certSha256, der: cert.der)) return true;
         _refusedCert = cert;
         return false;
       };
+    if (_tailscaleAccountId != null) {
+      client.findProxy = (_) => 'DIRECT';
+      client.connectionFactory = (uri, proxyHost, proxyPort) async {
+        final account = _resolveTailscaleAccount()!;
+        final useTls = uri.isScheme('https') || uri.isScheme('wss');
+        final port = uri.hasPort ? uri.port : (useTls ? 443 : 80);
+        final inner = TailscaleManager.shared.startConnect(
+          account,
+          uri.host,
+          port,
+          timeout: _connectTimeout,
+          stateRoot: tailscaleStateRoot,
+        );
+        if (!useTls) return inner;
+        var cancelled = false;
+        final secureFuture = inner.socket.then((raw) async {
+          if (cancelled) {
+            raw.destroy();
+            throw const SocketException('Connection attempt cancelled');
+          }
+          try {
+            return await SecureSocket.secure(
+              raw,
+              host: uri.host,
+              onBadCertificate: (cert) {
+                if (certPinAccepts(pin: monitor.certSha256, der: cert.der)) {
+                  return true;
+                }
+                _refusedCert = cert;
+                return false;
+              },
+            ).timeout(_connectTimeout);
+          } catch (_) {
+            raw.destroy();
+            rethrow;
+          }
+        });
+        secureFuture.ignore();
+        return ConnectionTask.fromSocket(
+          secureFuture,
+          () {
+            cancelled = true;
+            inner.cancel();
+          },
+        );
+      };
+    }
+    return client;
   }
 
   /// [cause] as the certificate refusal it is, when the handshake refused one.
@@ -1448,6 +1601,8 @@ class MonitorHttpClient {
       } on HandshakeException catch (e) {
         throw _certErr(e) ??
             MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e');
+      } on TailscaleErr catch (e) {
+        throw MonitorHttpErr(type: MonitorHttpErrType.net, message: e.message);
       } on SocketException catch (e) {
         throw MonitorHttpErr(type: MonitorHttpErrType.net, message: '$e');
       } on WebSocketException catch (e) {
@@ -1466,6 +1621,8 @@ class MonitorHttpClient {
     _dio = null;
     unawaited(_probeSocket?.close());
     _probeSocket = null;
+    _probeTailscaleSocket?.destroy();
+    _probeTailscaleSocket = null;
     _token = null;
     _loginFuture = null;
   }
@@ -1473,10 +1630,20 @@ class MonitorHttpClient {
   /// Whether this client was built from the same monitor connection config
   /// as [other] — used to decide whether a cached client can be reused
   /// across refreshes or must be rebuilt (and re-logged-in) instead.
-  bool matches(MonitorHttpCredential other) => monitor == other;
+  bool matches(
+    MonitorHttpCredential other, {
+    TailscaleAccount? tailscaleAccount,
+    String? tailscaleStateRoot,
+  }) =>
+      monitor == other &&
+      this.tailscaleAccount == tailscaleAccount &&
+      this.tailscaleStateRoot == tailscaleStateRoot;
 
   MonitorHttpErr _toMonitorHttpErr(DioException e) {
     if (_certErr(e.error) case final err?) return err;
+    if (e.error case final TailscaleErr tsErr) {
+      return MonitorHttpErr(type: MonitorHttpErrType.net, message: tsErr.message);
+    }
     if (e.type == DioExceptionType.cancel) {
       return const MonitorHttpErr(type: MonitorHttpErrType.cancelled);
     }

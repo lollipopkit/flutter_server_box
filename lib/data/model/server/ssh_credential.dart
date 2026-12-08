@@ -102,8 +102,12 @@ final class SshCredential {
   final List<String>? jumpIds;
 
   /// Reusable SOCKS5 / HTTP CONNECT proxy (`SshProxy.id`), mutually exclusive
-  /// with [jumpIds] and [proxyCommand].
+  /// with [jumpIds], [tailscaleAccountId], and [proxyCommand].
   final String? proxyId;
+
+  /// Reusable userspace Tailscale account (`TailscaleAccount.id`), mutually
+  /// exclusive with [jumpIds], [proxyId], and [proxyCommand].
+  final String? tailscaleAccountId;
 
   final String? proxyCommand;
 
@@ -163,6 +167,7 @@ final class SshCredential {
     this.alterUrl,
     this.jumpIds,
     this.proxyId,
+    this.tailscaleAccountId,
     this.proxyCommand,
     this.fileTransport = SshFileTransport.sftp,
     this.allowLegacyAlgorithms = false,
@@ -337,6 +342,7 @@ final class SshCredential {
       moshEnabled &&
       resolvedJumpIds.isEmpty &&
       (proxyId == null || proxyId!.trim().isEmpty) &&
+      (tailscaleAccountId == null || tailscaleAccountId!.trim().isEmpty) &&
       (proxyCommand == null || proxyCommand!.trim().isEmpty);
 
   SshCredential copyWith({
@@ -353,6 +359,7 @@ final class SshCredential {
     String? Function()? alterUrl,
     List<String>? Function()? jumpIds,
     String? Function()? proxyId,
+    String? Function()? tailscaleAccountId,
     String? Function()? proxyCommand,
     SshFileTransport? fileTransport,
     bool? allowLegacyAlgorithms,
@@ -387,6 +394,9 @@ final class SshCredential {
       alterUrl: alterUrl != null ? alterUrl() : this.alterUrl,
       jumpIds: jumpIds != null ? jumpIds() : this.jumpIds,
       proxyId: proxyId != null ? proxyId() : this.proxyId,
+      tailscaleAccountId: tailscaleAccountId != null
+          ? tailscaleAccountId()
+          : this.tailscaleAccountId,
       proxyCommand: proxyCommand != null ? proxyCommand() : this.proxyCommand,
       fileTransport: fileTransport ?? this.fileTransport,
       allowLegacyAlgorithms:
@@ -414,6 +424,7 @@ final class SshCredential {
         // made with.
         forwardAgent == other.forwardAgent &&
         proxyId == other.proxyId &&
+        tailscaleAccountId == other.tailscaleAccountId &&
         proxyCommand == other.proxyCommand &&
         // Changing how the socket is obtained needs a reconnect just as much
         // as changing the address does
@@ -463,6 +474,7 @@ final class SshCredential {
     // this.
     Object.hashAll(resolvedJumpIds),
     proxyId,
+    tailscaleAccountId,
     proxyCommand,
     fileTransport,
     allowLegacyAlgorithms,

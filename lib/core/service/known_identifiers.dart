@@ -1,5 +1,6 @@
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 
 /// Every string this install knows to be the user's, and what replaces it.
 ///
@@ -17,10 +18,12 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 /// Numbered rather than hashed. A reader following one server through a log
 /// needs to see the same token twice; they do not need it to mean anything.
 abstract final class KnownIdentifiers {
-  /// The identifiers of [servers] and [bmcTargets], in the order they are stored.
+  /// The identifiers of [servers], [bmcTargets], and [tailscaleAccounts], in
+  /// the order they are stored.
   static Map<String, String> of(
     List<Spi> servers, {
     List<BmcTarget> bmcTargets = const [],
+    List<TailscaleAccount> tailscaleAccounts = const [],
   }) {
     final out = <String, String>{};
     final serverNumbers = <String, int>{};
@@ -45,6 +48,15 @@ abstract final class KnownIdentifiers {
       _add(out, bmc.name, '<bmc-name-$n>');
       _add(out, bmc.addr, '<bmc-$n>');
       _add(out, _hostOf(bmc.addr), '<bmc-$n>');
+    }
+    for (var i = 0; i < tailscaleAccounts.length; i++) {
+      final account = tailscaleAccounts[i];
+      final n = i + 1;
+      _add(out, account.name, '<tailscale-$n>');
+      _add(out, account.hostname, '<tailscale-host-$n>');
+      _add(out, account.controlUrl, '<tailscale-ctrl-$n>');
+      _add(out, _hostOf(account.controlUrl), '<tailscale-ctrl-$n>');
+      _add(out, account.authKey, '<tailscale-key-$n>');
     }
     return out;
   }
