@@ -229,10 +229,139 @@ bool _matchesSeed(Spi spi, _MonitorSeed seed) {
   return lowerName == seed.name.toLowerCase() || lowerName == seed.key;
 }
 
+/// Internal key in `Stores.history` (excluded from sync and `keys()`) that
+/// records run-owned entries written by `screenshot_test.dart` so post-crash
+/// cleanup removes only this run's entries and preserves pre-existing user data.
+const _kShotJournalKey = '${StoreDefaults.prefixKey}sb_shot_journal';
+
+/// Write a [SqliteProp] without advancing `Stores.lastModTime` or recording a
+/// sync-log edit, used for temporary screenshot state and its restoration.
+void _putNoTs<T extends Object>(SqliteProp<T> prop, T value) {
+  prop.store.set(
+    prop.key,
+    value,
+    toObj: prop.toObj,
+    updateLastUpdateTsOnSet: false,
+  );
+}
+
+final class _ShotJournal {
+  final serverIds = <String>[];
+  final pveServerIds = <String>[];
+  final snippetIds = <String>[];
+  final portForwardIds = <String>[];
+  final remoteDesktopIds = <String>[];
+  bool replacedWorkspaces = false;
+  String prevWorkspaces = '';
+  int prevWorkspaceIndex = 0;
+
+  static _ShotJournal? load() {
+    final raw = Stores.history.get<Map<Object?, Object?>>(_kShotJournalKey);
+    if (raw == null) return null;
+    final journal = _ShotJournal();
+    List<String> strList(String key) => [
+      for (final item in (raw[key] as List<Object?>? ?? const []))
+        if (item is String && item.isNotEmpty) item,
+    ];
+    journal.serverIds.addAll(strList('serverIds'));
+    journal.pveServerIds.addAll(strList('pveServerIds'));
+    journal.snippetIds.addAll(strList('snippetIds'));
+    journal.portForwardIds.addAll(strList('portForwardIds'));
+    journal.remoteDesktopIds.addAll(strList('remoteDesktopIds'));
+    journal.replacedWorkspaces = raw['replacedWorkspaces'] == true;
+    journal.prevWorkspaces = raw['prevWorkspaces'] as String? ?? '';
+    journal.prevWorkspaceIndex = (raw['prevWorkspaceIndex'] as num?)?.toInt() ?? 0;
+    return journal;
+  }
+
+  void persist() {
+    Stores.history.set(
+      _kShotJournalKey,
+      <String, Object?>{
+        'serverIds': serverIds,
+        'pveServerIds': pveServerIds,
+        'snippetIds': snippetIds,
+        'portForwardIds': portForwardIds,
+        'remoteDesktopIds': remoteDesktopIds,
+        'replacedWorkspaces': replacedWorkspaces,
+        'prevWorkspaces': prevWorkspaces,
+        'prevWorkspaceIndex': prevWorkspaceIndex,
+      },
+      updateLastUpdateTsOnSet: false,
+    );
+  }
+
+  void recordServer(String id) {
+    if (!serverIds.contains(id)) serverIds.add(id);
+    persist();
+  }
+
+  void recordPve(String serverId) {
+    if (!pveServerIds.contains(serverId)) pveServerIds.add(serverId);
+    persist();
+  }
+
+  void recordSnippet(String id) {
+    if (!snippetIds.contains(id)) snippetIds.add(id);
+    persist();
+  }
+
+  void recordPortForward(String id) {
+    if (!portForwardIds.contains(id)) portForwardIds.add(id);
+    persist();
+  }
+
+  void recordRemoteDesktop(String id) {
+    if (!remoteDesktopIds.contains(id)) remoteDesktopIds.add(id);
+    persist();
+  }
+
+  void recordWorkspacesReplacement(String previousJson, int previousIndex) {
+    prevWorkspaces = previousJson;
+    prevWorkspaceIndex = previousIndex;
+    replacedWorkspaces = true;
+    persist();
+  }
+
+  void restoreNonServerEntries() {
+    for (final id in pveServerIds) {
+      Stores.pve.remove(id);
+    }
+    for (final id in snippetIds) {
+      Stores.snippet.deleteById(id);
+    }
+    for (final id in portForwardIds) {
+      Stores.portForward.deleteById(id);
+    }
+    for (final id in remoteDesktopIds) {
+      Stores.remoteDesktop.deleteById(id);
+    }
+    if (replacedWorkspaces) {
+      _putNoTs(Stores.history.workspaces, prevWorkspaces);
+      _putNoTs(Stores.history.workspaceIndex, prevWorkspaceIndex);
+    }
+  }
+
+  static void clearPersisted() {
+    Stores.history.remove(
+      _kShotJournalKey,
+      updateLastUpdateTsOnRemove: false,
+    );
+  }
+}
+
 Future<void> _cleanupLeftoverScreenshotCredentials(
   ProviderContainer container,
 ) async {
   final notifier = container.read(serversProvider.notifier);
+  final journal = _ShotJournal.load();
+  if (journal != null) {
+    journal.restoreNonServerEntries();
+    for (final id in journal.serverIds) {
+      await notifier.delServer(id);
+    }
+    _ShotJournal.clearPersisted();
+  }
   for (final spi in Stores.server.fetch()) {
     if (spi.id.startsWith('shot-')) {
       await notifier.delServer(spi.id);
@@ -249,7 +378,7 @@ Future<void> _cleanupLeftoverScreenshotCredentials(
 Future<Map<String, Spi>> _ensureScreenshotMonitors(
   ProviderContainer container,
   List<_MonitorSeed> seeds, {
-  required List<String> addedIds,
+  required _ShotJournal journal,
 }) async {
   final resolved = <String, Spi>{};
   final notifier = container.read(serversProvider.notifier);
@@ -287,8 +416,8 @@ Future<Map<String, Spi>> _ensureScreenshotMonitors(
         allowInsecure: seed.allowInsecure,
       ),
     );
+    journal.recordServer(spi.id);
     await notifier.addServer(spi);
-    addedIds.add(spi.id);
     debugPrint('[screenshot] auto-configured monitor "${spi.name}" (${spi.id})');
     resolved[seed.key] = spi;
   }
@@ -320,35 +449,10 @@ Future<Map<String, Spi>> _ensureScreenshotMonitors(
   return resolved;
 }
 
-final class _ExternalSeedChanges {
-  final addedSnippetIds = <String>[];
-  final addedPortForwardIds = <String>[];
-  final addedRemoteDesktopIds = <String>[];
-  String? prevWorkspaces;
-  int? prevWorkspaceIndex;
-  bool replacedWorkspaces = false;
-
-  void restore() {
-    for (final id in addedSnippetIds) {
-      Stores.snippet.deleteById(id);
-    }
-    for (final id in addedPortForwardIds) {
-      Stores.portForward.deleteById(id);
-    }
-    for (final id in addedRemoteDesktopIds) {
-      Stores.remoteDesktop.deleteById(id);
-    }
-    if (replacedWorkspaces) {
-      Stores.history.workspaces.put(prevWorkspaces ?? '');
-      Stores.history.workspaceIndex.put(prevWorkspaceIndex ?? 0);
-    }
-  }
-}
-
 void _applyExternalSeed(
   Map<String, Spi> monitors,
   Object? decoded,
-  _ExternalSeedChanges changes,
+  _ShotJournal journal,
 ) {
   if (decoded is! Map) return;
 
@@ -376,8 +480,8 @@ void _applyExternalSeed(
     for (final item in rawSnippets) {
       if (item is Map) {
         final snippet = Snippet.fromJson(Map<String, dynamic>.from(item));
+        journal.recordSnippet(snippet.id);
         Stores.snippet.put(snippet);
-        changes.addedSnippetIds.add(snippet.id);
       }
     }
   }
@@ -386,11 +490,15 @@ void _applyExternalSeed(
     final existing = Stores.history.workspaces.fetch();
     final hasPanes = existing.contains('"panes"') && existing.contains('"tabs"');
     if (!hasPanes && rawWorkspaces.isNotEmpty) {
-      changes.prevWorkspaces = existing;
-      changes.prevWorkspaceIndex = Stores.history.workspaceIndex.fetch();
-      changes.replacedWorkspaces = true;
-      Stores.history.workspaces.put(jsonEncode(substituteRefs(rawWorkspaces)));
-      Stores.history.workspaceIndex.put(0);
+      journal.recordWorkspacesReplacement(
+        existing,
+        Stores.history.workspaceIndex.fetch(),
+      );
+      _putNoTs(
+        Stores.history.workspaces,
+        jsonEncode(substituteRefs(rawWorkspaces)),
+      );
+      _putNoTs(Stores.history.workspaceIndex, 0);
     }
   }
 
@@ -403,8 +511,8 @@ void _applyExternalSeed(
         if (serverId == null) continue;
         mapped['serverId'] = serverId;
         final cfg = PortForwardConfig.fromJson(mapped);
+        journal.recordPortForward(cfg.id);
         Stores.portForward.put(cfg);
-        changes.addedPortForwardIds.add(cfg.id);
       }
     }
   }
@@ -418,8 +526,8 @@ void _applyExternalSeed(
           mapped['serverId'] = resolveServerRef(mapped['serverId']);
         }
         final profile = RemoteDesktopProfile.fromJson(mapped);
+        journal.recordRemoteDesktop(profile.id);
         Stores.remoteDesktop.put(profile);
-        changes.addedRemoteDesktopIds.add(profile.id);
       }
     }
   }
@@ -504,6 +612,86 @@ Future<List<int>> _captureBoundaryPng(
   }
 }
 
+HttpClient _createBridgeHttpClient() {
+  final client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 15)
+    // Bridge traffic is loopback or direct LAN; never route through host HTTP(S)_PROXY.
+    ..findProxy = (_) => 'DIRECT';
+  final expectedPin = _kCallbackCertSha256.trim().toLowerCase();
+  if (expectedPin.isNotEmpty) {
+    final callbackUri = Uri.tryParse(_kCallbackUrl);
+    if (callbackUri == null || !callbackUri.isScheme('https')) {
+      throw StateError(
+        'SB_SHOT_CALLBACK_CERT_SHA256 requires an HTTPS SB_SHOT_CALLBACK_URL',
+      );
+    }
+    final callbackHost = callbackUri.host.toLowerCase();
+    final callbackPort = callbackUri.hasPort ? callbackUri.port : 443;
+    // Enforce the pinned SHA-256 fingerprint on every TLS connection before
+    // any HTTP request bytes (including `X-Shot-Token` or `/seed`) are sent,
+    // even if the peer presents a certificate that passes system CA validation.
+    client.connectionFactory = (url, proxyHost, proxyPort) async {
+      final urlPort = url.hasPort ? url.port : (url.isScheme('https') ? 443 : 80);
+      if (!url.isScheme('https') ||
+          url.host.toLowerCase() != callbackHost ||
+          urlPort != callbackPort) {
+        throw HandshakeException(
+          'Refused pinned bridge request to unexpected endpoint $url',
+        );
+      }
+      final task = await Socket.startConnect(url.host, urlPort);
+      Socket? rawSocket;
+      var cancelled = false;
+      final secure = task.socket.then((socket) async {
+        rawSocket = socket;
+        if (cancelled) {
+          socket.destroy();
+          throw const SocketException('Bridge connection cancelled');
+        }
+        SecureSocket? tls;
+        try {
+          tls = await SecureSocket.secure(
+            socket,
+            host: url.host,
+            onBadCertificate: (cert) {
+              final actual = sha256.convert(cert.der).toString().toLowerCase();
+              return actual == expectedPin;
+            },
+          );
+          if (cancelled) {
+            tls.destroy();
+            throw const SocketException('Bridge connection cancelled');
+          }
+          final peer = tls.peerCertificate;
+          if (peer == null) {
+            throw const HandshakeException(
+              'Bridge TLS peer certificate missing',
+            );
+          }
+          final actual = sha256.convert(peer.der).toString().toLowerCase();
+          if (actual != expectedPin) {
+            throw HandshakeException(
+              'Bridge TLS certificate fingerprint mismatch',
+            );
+          }
+          return tls;
+        } catch (_) {
+          tls?.destroy();
+          socket.destroy();
+          rethrow;
+        }
+      });
+      secure.ignore();
+      return ConnectionTask.fromSocket(secure, () {
+        cancelled = true;
+        task.cancel();
+        rawSocket?.destroy();
+      });
+    };
+  }
+  return client;
+}
+
 Future<Map<String, Object?>> _fetchBridgeSeed(HttpClient client) async {
   if (_kCallbackUrl.isEmpty) return const {};
   final uri = Uri.parse('$_kCallbackUrl/seed');
@@ -517,6 +705,30 @@ Future<Map<String, Object?>> _fetchBridgeSeed(HttpClient client) async {
   final decoded = jsonDecode(body);
   if (decoded is! Map) return const {};
   return Map<String, Object?>.from(decoded);
+}
+
+Future<void> _postDone(
+  HttpClient client, {
+  required List<String> captured,
+  required List<String> skipped,
+  required List<String> failed,
+}) async {
+  if (_kCallbackUrl.isEmpty) return;
+  final uri = Uri.parse('$_kCallbackUrl/done');
+  final payload = utf8.encode(
+    jsonEncode({
+      'captured': captured,
+      'skipped': skipped,
+      'failed': failed,
+    }),
+  );
+  final req = await client.postUrl(uri);
+  req.headers.set('X-Shot-Token', _kCallbackToken);
+  req.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+  req.headers.contentLength = payload.length;
+  req.add(payload);
+  final resp = await req.close();
+  await resp.drain<void>();
 }
 
 Future<void> _postSnap(
@@ -571,105 +783,119 @@ void main() {
 
     // Temporarily suppress first-run wizards, coach-mark overlays, and iOS
     // notification prompts; every changed setting is restored in `finally`.
+    // Capture the first previous value before entering `try` so every
+    // subsequent setting write, desktop window init, and `HttpClient` setup is
+    // covered by `finally` restoration.
     final prevIntroVer = Stores.setting.introVer.fetch();
-    if (prevIntroVer == 0) {
-      Stores.setting.introVer.put(BuildData.build);
-    }
-    final prevDiagnosticsConsentVer =
-        Stores.setting.diagnosticsConsentVer.fetch();
-    if (prevDiagnosticsConsentVer < kDiagnosticsConsentVer) {
-      Stores.setting.diagnosticsConsentVer.put(kDiagnosticsConsentVer);
-    }
-    final prevNavTabMenuGuided = Stores.setting.navTabMenuGuided.fetch();
-    if (!prevNavTabMenuGuided) {
-      Stores.setting.navTabMenuGuided.put(true);
-    }
-    final prevGlobeGuided = Stores.setting.globeGuided.fetch();
-    if (!prevGlobeGuided) {
-      Stores.setting.globeGuided.put(true);
-    }
-    final prevRemoteDesktopGuided = Stores.setting.remoteDesktopGuided.fetch();
-    if (!prevRemoteDesktopGuided) {
-      Stores.setting.remoteDesktopGuided.put(true);
-    }
-    final prevVirtualKeyIntroShown =
-        Stores.setting.virtualKeyIntroShown.fetch();
-    if (!prevVirtualKeyIntroShown) {
-      Stores.setting.virtualKeyIntroShown.put(true);
-    }
-    final prevSshTermHelpShown = Stores.setting.sshTermHelpShown.fetch();
-    if (!prevSshTermHelpShown) {
-      Stores.setting.sshTermHelpShown.put(true);
-    }
-    final prevPortForwardBetaWarned =
-        Stores.setting.portForwardBetaWarned.fetch();
-    if (!prevPortForwardBetaWarned) {
-      Stores.setting.portForwardBetaWarned.put(true);
-    }
-    final prevLinuxBetaWarned = Stores.setting.linuxBetaWarned.fetch();
-    if (!prevLinuxBetaWarned) {
-      Stores.setting.linuxBetaWarned.put(true);
-    }
-    final prevShowSuspendTip = Stores.setting.showSuspendTip.fetch();
-    if (prevShowSuspendTip) {
-      Stores.setting.showSuspendTip.put(false);
-    }
-    final prevProgramStatusAlerts = Stores.setting.programStatusAlerts.fetch();
-    if (prevProgramStatusAlerts) {
-      Stores.setting.programStatusAlerts.put(false);
-    }
-    final prevGlobeEnabled = Stores.setting.globeEnabled.fetch();
-    if (!prevGlobeEnabled) {
-      Stores.setting.globeEnabled.put(true);
-    }
-    final prevServerPageGlobe = Stores.setting.serverPageGlobe.fetch();
-    if (prevServerPageGlobe) {
-      Stores.setting.serverPageGlobe.put(false);
-    }
+    int? prevDiagnosticsConsentVer;
+    bool? prevNavTabMenuGuided;
+    bool? prevGlobeGuided;
+    bool? prevRemoteDesktopGuided;
+    bool? prevVirtualKeyIntroShown;
+    bool? prevSshTermHelpShown;
+    bool? prevPortForwardBetaWarned;
+    bool? prevLinuxBetaWarned;
+    bool? prevShowSuspendTip;
+    bool? prevProgramStatusAlerts;
+    bool? prevGlobeEnabled;
+    bool? prevServerPageGlobe;
+    bool? prevRememberPwd;
 
-    if (Platform.isMacOS && _kMacSize.isNotEmpty) {
-      final parts = _kMacSize.toLowerCase().split('x');
-      final width = parts.length == 2 ? double.tryParse(parts[0]) : null;
-      final height = parts.length == 2 ? double.tryParse(parts[1]) : null;
-      if (width != null && height != null) {
-        await SystemUIs.initDesktopWindow(
-          hideTitleBar: Stores.setting.hideTitleBar.fetch(),
-          size: Size(width, height),
-          show: true,
-        );
-      }
-    }
-
-    final httpClient = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 15);
-    if (_kCallbackCertSha256.isNotEmpty) {
-      final expectedPin = _kCallbackCertSha256.trim().toLowerCase();
-      final callbackHost = Uri.tryParse(_kCallbackUrl)?.host;
-      httpClient.badCertificateCallback = (cert, host, port) {
-        if (callbackHost != null && host != callbackHost) return false;
-        final actual = sha256.convert(cert.der).toString().toLowerCase();
-        return actual == expectedPin;
-      };
-    }
-    final prevRememberPwd = Stores.setting.rememberPwdInMem.fetch();
-    if (!prevRememberPwd) {
-      Stores.setting.rememberPwdInMem.put(true);
-    }
-    final addedServerIds = <String>[];
-    final addedEphemeralPveIds = <String>[];
-    final externalSeedChanges = _ExternalSeedChanges();
+    HttpClient? httpClient;
+    final journal = _ShotJournal();
     final captured = <String>[];
     final skipped = <String>[];
+    final failed = <String>[];
+
+    void recordFailure(String name, Object reason) {
+      final entry = '$name ($reason)';
+      skipped.add(entry);
+      failed.add(entry);
+    }
 
     try {
+      if (prevIntroVer == 0) {
+        Stores.setting.introVer.put(BuildData.build);
+      }
+      prevDiagnosticsConsentVer =
+          Stores.setting.diagnosticsConsentVer.fetch();
+      if (prevDiagnosticsConsentVer < kDiagnosticsConsentVer) {
+        Stores.setting.diagnosticsConsentVer.put(kDiagnosticsConsentVer);
+      }
+      prevNavTabMenuGuided = Stores.setting.navTabMenuGuided.fetch();
+      if (!prevNavTabMenuGuided) {
+        _putNoTs(Stores.setting.navTabMenuGuided, true);
+      }
+      prevGlobeGuided = Stores.setting.globeGuided.fetch();
+      if (!prevGlobeGuided) {
+        _putNoTs(Stores.setting.globeGuided, true);
+      }
+      prevRemoteDesktopGuided = Stores.setting.remoteDesktopGuided.fetch();
+      if (!prevRemoteDesktopGuided) {
+        _putNoTs(Stores.setting.remoteDesktopGuided, true);
+      }
+      prevVirtualKeyIntroShown =
+          Stores.setting.virtualKeyIntroShown.fetch();
+      if (!prevVirtualKeyIntroShown) {
+        _putNoTs(Stores.setting.virtualKeyIntroShown, true);
+      }
+      prevSshTermHelpShown = Stores.setting.sshTermHelpShown.fetch();
+      if (!prevSshTermHelpShown) {
+        _putNoTs(Stores.setting.sshTermHelpShown, true);
+      }
+      prevPortForwardBetaWarned =
+          Stores.setting.portForwardBetaWarned.fetch();
+      if (!prevPortForwardBetaWarned) {
+        _putNoTs(Stores.setting.portForwardBetaWarned, true);
+      }
+      prevLinuxBetaWarned = Stores.setting.linuxBetaWarned.fetch();
+      if (!prevLinuxBetaWarned) {
+        _putNoTs(Stores.setting.linuxBetaWarned, true);
+      }
+      prevShowSuspendTip = Stores.setting.showSuspendTip.fetch();
+      if (prevShowSuspendTip) {
+        _putNoTs(Stores.setting.showSuspendTip, false);
+      }
+      prevProgramStatusAlerts = Stores.setting.programStatusAlerts.fetch();
+      if (prevProgramStatusAlerts) {
+        _putNoTs(Stores.setting.programStatusAlerts, false);
+      }
+      prevGlobeEnabled = Stores.setting.globeEnabled.fetch();
+      if (!prevGlobeEnabled) {
+        _putNoTs(Stores.setting.globeEnabled, true);
+      }
+      prevServerPageGlobe = Stores.setting.serverPageGlobe.fetch();
+      if (prevServerPageGlobe) {
+        _putNoTs(Stores.setting.serverPageGlobe, false);
+      }
+
+      if (Platform.isMacOS && _kMacSize.isNotEmpty) {
+        final parts = _kMacSize.toLowerCase().split('x');
+        final width = parts.length == 2 ? double.tryParse(parts[0]) : null;
+        final height = parts.length == 2 ? double.tryParse(parts[1]) : null;
+        if (width != null && height != null) {
+          await SystemUIs.initDesktopWindow(
+            hideTitleBar: Stores.setting.hideTitleBar.fetch(),
+            size: Size(width, height),
+            show: true,
+          );
+        }
+      }
+
+      httpClient = _createBridgeHttpClient();
+      prevRememberPwd = Stores.setting.rememberPwdInMem.fetch();
+      if (!prevRememberPwd) {
+        _putNoTs(Stores.setting.rememberPwdInMem, true);
+      }
+
       final bridgeSeed = await _fetchBridgeSeed(httpClient);
       final seeds = _MonitorSeed.parseList(bridgeSeed['monitors']);
       final monitors = await _ensureScreenshotMonitors(
         container,
         seeds,
-        addedIds: addedServerIds,
+        journal: journal,
       );
-      _applyExternalSeed(monitors, bridgeSeed['seed'], externalSeedChanges);
+      _applyExternalSeed(monitors, bridgeSeed['seed'], journal);
       for (final seed in seeds) {
         final spi = monitors[seed.key];
         if (spi == null) continue;
@@ -679,6 +905,7 @@ void main() {
         }
         final pveCfg = seed.pveConfig;
         if (pveCfg != null && Stores.pve.fetch(spi.id) == null) {
+          journal.recordPve(spi.id);
           Stores.pve.put(
             spi.id,
             PveConfig(
@@ -692,7 +919,6 @@ void main() {
                   : pveCfg.certSha256,
             ),
           );
-          addedEphemeralPveIds.add(spi.id);
           debugPrint(
             '[screenshot] attached ephemeral PVE config to "${spi.name}" (${spi.id})',
           );
@@ -740,13 +966,18 @@ void main() {
                 .toSet();
 
       Future<void> snap(String name) async {
-        await _pumpFor(tester, const Duration(milliseconds: 500));
-        final pngBytes = _kSendBytes
-            ? await _captureBoundaryPng(tester, shotKey)
-            : const <int>[];
-        await _postSnap(httpClient, name, pngBytes: pngBytes);
-        captured.add(name);
-        debugPrint('[screenshot] captured $_kTarget/$name');
+        try {
+          await _pumpFor(tester, const Duration(milliseconds: 500));
+          final pngBytes = _kSendBytes
+              ? await _captureBoundaryPng(tester, shotKey)
+              : const <int>[];
+          await _postSnap(httpClient!, name, pngBytes: pngBytes);
+          captured.add(name);
+          debugPrint('[screenshot] captured $_kTarget/$name');
+        } catch (e, s) {
+          debugPrint('[screenshot] failed $name: $e\n$s');
+          recordFailure(name, e);
+        }
       }
 
       bool isWide() {
@@ -770,13 +1001,13 @@ void main() {
       }) async {
         if (!wanted.contains(name)) return;
         if (spi == null) {
-          skipped.add('$name (no server)');
+          recordFailure(name, 'no server');
           return;
         }
         await _popIfPossible(tester);
         final ctx = AppNavigator.context;
         if (ctx == null || !ctx.mounted) {
-          skipped.add('$name (no navigator context)');
+          recordFailure(name, 'no navigator context');
           return;
         }
         try {
@@ -785,14 +1016,14 @@ void main() {
           final ready = await _waitForSpinnersGone(tester);
           if (!ready) {
             debugPrint('[screenshot] timed out waiting for $name');
-            skipped.add('$name (timed out)');
+            recordFailure(name, 'timed out');
             return;
           }
           await _pumpFor(tester, extraWait);
           await snap(name);
         } catch (e, s) {
           debugPrint('[screenshot] failed $name: $e\n$s');
-          skipped.add('$name ($e)');
+          recordFailure(name, e);
         } finally {
           await _popIfPossible(tester);
         }
@@ -833,7 +1064,7 @@ void main() {
             await _pumpFor(tester, const Duration(milliseconds: 500));
           }
           if (primary != null) {
-            Stores.setting.serverCardExpandedOverride.put(prevExpanded);
+            _putNoTs(Stores.setting.serverCardExpandedOverride, prevExpanded);
           }
         }
       }
@@ -851,11 +1082,11 @@ void main() {
           if (ready) {
             await snap('server-details');
           } else {
-            skipped.add('server-details (timed out)');
+            recordFailure('server-details', 'timed out');
           }
           await _closeServerDetail(tester, container);
         } else {
-          skipped.add('server-details (no server)');
+          recordFailure('server-details', 'no server');
         }
       }
 
@@ -886,10 +1117,10 @@ void main() {
             await _hideKeyboard(tester);
             await snap('terminal');
           } else {
-            skipped.add('terminal (timed out)');
+            recordFailure('terminal', 'timed out');
           }
         } else {
-          skipped.add('terminal (no server)');
+          recordFailure('terminal', 'no server');
         }
       }
 
@@ -900,8 +1131,12 @@ void main() {
           await _popIfPossible(tester);
           final prevOpenLast = Stores.setting.sftpOpenLastPath.fetch();
           final prevLastPath = Stores.history.sftpLastPath.fetch(targetSpi.id);
-          Stores.setting.sftpOpenLastPath.put(true);
-          Stores.history.sftpLastPath.put(targetSpi.id, '/etc');
+          _putNoTs(Stores.setting.sftpOpenLastPath, true);
+          Stores.history.sftpLastPath.put(
+            targetSpi.id,
+            '/etc',
+            updateLastUpdateTsOnSet: false,
+          );
           try {
             container.read(fileBrowserRequestsProvider.notifier).add(targetSpi);
             container.read(homeTabRequestProvider.notifier).go(AppTab.file);
@@ -910,18 +1145,22 @@ void main() {
             if (ready) {
               await snap('files');
             } else {
-              skipped.add('files (timed out)');
+              recordFailure('files', 'timed out');
             }
           } finally {
-            Stores.setting.sftpOpenLastPath.put(prevOpenLast);
+            _putNoTs(Stores.setting.sftpOpenLastPath, prevOpenLast);
             if (prevLastPath != null) {
-              Stores.history.sftpLastPath.put(targetSpi.id, prevLastPath);
+              Stores.history.sftpLastPath.put(
+                targetSpi.id,
+                prevLastPath,
+                updateLastUpdateTsOnSet: false,
+              );
             } else {
               Stores.history.sftpLastPath.remove(targetSpi.id);
             }
           }
         } else {
-          skipped.add('files (no server)');
+          recordFailure('files', 'no server');
         }
       }
 
@@ -1110,23 +1349,23 @@ void main() {
             await snap('themes');
           } catch (e, s) {
             debugPrint('[screenshot] failed themes: $e\n$s');
-            skipped.add('themes ($e)');
+            recordFailure('themes', e);
           } finally {
-            ts.themeMode.put(prevThemeMode);
-            ts.colorSeed.put(prevColorSeed);
-            ts.useSystemPrimaryColor.put(prevSystemColor);
-            ts.appIconStyle.put(prevIconStyle);
-            ts.appThemePackage.put(prevThemePackage);
-            ts.appThemePaletteEnabled.put(prevPaletteEnabled);
-            ts.appBackgroundStyle.put(prevBgStyle);
-            ts.appBackgroundPath.put(prevBgPath);
-            ts.appBackgroundOpacity.put(prevBgOpacity);
-            ts.appBackgroundBlur.put(prevBgBlur);
-            ts.appBackgroundTile.put(prevBgTile);
-            ts.appCardRadius.put(prevCardRadius);
-            ts.appTileRadius.put(prevTileRadius);
-            ts.appButtonRadius.put(prevButtonRadius);
-            ts.appThemePreset.put(prevThemePreset);
+            _putNoTs(ts.themeMode, prevThemeMode);
+            _putNoTs(ts.colorSeed, prevColorSeed);
+            _putNoTs(ts.useSystemPrimaryColor, prevSystemColor);
+            _putNoTs(ts.appIconStyle, prevIconStyle);
+            _putNoTs(ts.appThemePackage, prevThemePackage);
+            _putNoTs(ts.appThemePaletteEnabled, prevPaletteEnabled);
+            _putNoTs(ts.appBackgroundStyle, prevBgStyle);
+            _putNoTs(ts.appBackgroundPath, prevBgPath);
+            _putNoTs(ts.appBackgroundOpacity, prevBgOpacity);
+            _putNoTs(ts.appBackgroundBlur, prevBgBlur);
+            _putNoTs(ts.appBackgroundTile, prevBgTile);
+            _putNoTs(ts.appCardRadius, prevCardRadius);
+            _putNoTs(ts.appTileRadius, prevTileRadius);
+            _putNoTs(ts.appButtonRadius, prevButtonRadius);
+            _putNoTs(ts.appThemePreset, prevThemePreset);
             for (final pkg in ThemePackages.listInstalled()) {
               if (!installedBefore.contains(pkg.installationId)) {
                 await ThemePackages.remove(pkg.installationId);
@@ -1136,6 +1375,8 @@ void main() {
             await _pumpFor(tester, const Duration(milliseconds: 800));
             await _popIfPossible(tester);
           }
+        } else {
+          recordFailure('themes', 'no navigator context');
         }
       }
 
@@ -1154,8 +1395,12 @@ void main() {
             ? Stores.history.sftpLastPath.fetch(primary.id)
             : null;
         if (primary != null) {
-          Stores.setting.sftpOpenLastPath.put(true);
-          Stores.history.sftpLastPath.put(primary.id, '/etc');
+          _putNoTs(Stores.setting.sftpOpenLastPath, true);
+          Stores.history.sftpLastPath.put(
+            primary.id,
+            '/etc',
+            updateLastUpdateTsOnSet: false,
+          );
         }
         try {
           await goTab(AppTab.workspace);
@@ -1197,10 +1442,14 @@ void main() {
             await _pumpFor(tester, const Duration(milliseconds: 400));
           }
         } finally {
-          Stores.setting.sftpOpenLastPath.put(prevOpenLast);
+          _putNoTs(Stores.setting.sftpOpenLastPath, prevOpenLast);
           if (primary != null) {
             if (prevPrimaryPath != null) {
-              Stores.history.sftpLastPath.put(primary.id, prevPrimaryPath);
+              Stores.history.sftpLastPath.put(
+                primary.id,
+                prevPrimaryPath,
+                updateLastUpdateTsOnSet: false,
+              );
             } else {
               Stores.history.sftpLastPath.remove(primary.id);
             }
@@ -1288,7 +1537,7 @@ void main() {
             await _pumpFor(tester, const Duration(milliseconds: 800));
           }
         } else {
-          skipped.add('globe (button not visible)');
+          recordFailure('globe', 'button not visible');
         }
       }
 
@@ -1310,49 +1559,73 @@ void main() {
           skipped.add('more (all tabs fit in bar)');
         }
       }
-    } finally {
-      httpClient.close(force: true);
-      SudoPassword.forgetAll();
-      for (final id in addedEphemeralPveIds) {
-        Stores.pve.remove(id);
+
+      try {
+        await _postDone(
+          httpClient,
+          captured: captured,
+          skipped: skipped,
+          failed: failed,
+        );
+      } catch (e) {
+        debugPrint('[screenshot] failed to post /done summary: $e');
       }
-      externalSeedChanges.restore();
+    } finally {
+      httpClient?.close(force: true);
+      SudoPassword.forgetAll();
+      journal.restoreNonServerEntries();
       if (Stores.setting.introVer.fetch() != prevIntroVer) {
         Stores.setting.introVer.put(prevIntroVer);
       }
-      if (Stores.setting.diagnosticsConsentVer.fetch() !=
-          prevDiagnosticsConsentVer) {
+      if (prevDiagnosticsConsentVer != null &&
+          Stores.setting.diagnosticsConsentVer.fetch() !=
+              prevDiagnosticsConsentVer) {
         Stores.setting.diagnosticsConsentVer.put(prevDiagnosticsConsentVer);
       }
-      if (Stores.setting.navTabMenuGuided.fetch() != prevNavTabMenuGuided) {
-        Stores.setting.navTabMenuGuided.put(prevNavTabMenuGuided);
+      if (prevNavTabMenuGuided != null &&
+          Stores.setting.navTabMenuGuided.fetch() != prevNavTabMenuGuided) {
+        _putNoTs(Stores.setting.navTabMenuGuided, prevNavTabMenuGuided);
       }
-      if (Stores.setting.globeGuided.fetch() != prevGlobeGuided) {
-        Stores.setting.globeGuided.put(prevGlobeGuided);
+      if (prevGlobeGuided != null &&
+          Stores.setting.globeGuided.fetch() != prevGlobeGuided) {
+        _putNoTs(Stores.setting.globeGuided, prevGlobeGuided);
       }
-      if (Stores.setting.remoteDesktopGuided.fetch() !=
-          prevRemoteDesktopGuided) {
-        Stores.setting.remoteDesktopGuided.put(prevRemoteDesktopGuided);
+      if (prevRemoteDesktopGuided != null &&
+          Stores.setting.remoteDesktopGuided.fetch() !=
+              prevRemoteDesktopGuided) {
+        _putNoTs(Stores.setting.remoteDesktopGuided, prevRemoteDesktopGuided);
       }
-      if (Stores.setting.virtualKeyIntroShown.fetch() !=
-          prevVirtualKeyIntroShown) {
-        Stores.setting.virtualKeyIntroShown.put(prevVirtualKeyIntroShown);
+      if (prevVirtualKeyIntroShown != null &&
+          Stores.setting.virtualKeyIntroShown.fetch() !=
+              prevVirtualKeyIntroShown) {
+        _putNoTs(
+          Stores.setting.virtualKeyIntroShown,
+          prevVirtualKeyIntroShown,
+        );
       }
-      if (Stores.setting.sshTermHelpShown.fetch() != prevSshTermHelpShown) {
-        Stores.setting.sshTermHelpShown.put(prevSshTermHelpShown);
+      if (prevSshTermHelpShown != null &&
+          Stores.setting.sshTermHelpShown.fetch() != prevSshTermHelpShown) {
+        _putNoTs(Stores.setting.sshTermHelpShown, prevSshTermHelpShown);
       }
-      if (Stores.setting.portForwardBetaWarned.fetch() !=
-          prevPortForwardBetaWarned) {
-        Stores.setting.portForwardBetaWarned.put(prevPortForwardBetaWarned);
+      if (prevPortForwardBetaWarned != null &&
+          Stores.setting.portForwardBetaWarned.fetch() !=
+              prevPortForwardBetaWarned) {
+        _putNoTs(
+          Stores.setting.portForwardBetaWarned,
+          prevPortForwardBetaWarned,
+        );
       }
-      if (Stores.setting.linuxBetaWarned.fetch() != prevLinuxBetaWarned) {
-        Stores.setting.linuxBetaWarned.put(prevLinuxBetaWarned);
+      if (prevLinuxBetaWarned != null &&
+          Stores.setting.linuxBetaWarned.fetch() != prevLinuxBetaWarned) {
+        _putNoTs(Stores.setting.linuxBetaWarned, prevLinuxBetaWarned);
       }
-      if (!prevRememberPwd) {
-        Stores.setting.rememberPwdInMem.put(false);
+      if (prevRememberPwd != null &&
+          Stores.setting.rememberPwdInMem.fetch() != prevRememberPwd) {
+        _putNoTs(Stores.setting.rememberPwdInMem, prevRememberPwd);
       }
-      if (prevShowSuspendTip) {
-        Stores.setting.showSuspendTip.put(true);
+      if (prevShowSuspendTip != null &&
+          Stores.setting.showSuspendTip.fetch() != prevShowSuspendTip) {
+        _putNoTs(Stores.setting.showSuspendTip, prevShowSuspendTip);
       }
       // Close terminals and unmount the widget tree before deleting temporary
       // servers or restoring `programStatusAlerts`, so no mounted SSHPage
@@ -1362,17 +1635,22 @@ void main() {
       await _pumpFor(tester, const Duration(milliseconds: 300));
       await tester.pumpWidget(const SizedBox.shrink());
       await _pumpFor(tester, const Duration(milliseconds: 300));
-      for (final id in addedServerIds) {
+      for (final id in journal.serverIds) {
         await container.read(serversProvider.notifier).delServer(id);
       }
-      if (prevProgramStatusAlerts) {
-        Stores.setting.programStatusAlerts.put(true);
+      _ShotJournal.clearPersisted();
+      if (prevProgramStatusAlerts != null &&
+          Stores.setting.programStatusAlerts.fetch() !=
+              prevProgramStatusAlerts) {
+        _putNoTs(Stores.setting.programStatusAlerts, prevProgramStatusAlerts);
       }
-      if (!prevGlobeEnabled) {
-        Stores.setting.globeEnabled.put(false);
+      if (prevGlobeEnabled != null &&
+          Stores.setting.globeEnabled.fetch() != prevGlobeEnabled) {
+        _putNoTs(Stores.setting.globeEnabled, prevGlobeEnabled);
       }
-      if (prevServerPageGlobe != Stores.setting.serverPageGlobe.fetch()) {
-        Stores.setting.serverPageGlobe.put(prevServerPageGlobe);
+      if (prevServerPageGlobe != null &&
+          Stores.setting.serverPageGlobe.fetch() != prevServerPageGlobe) {
+        _putNoTs(Stores.setting.serverPageGlobe, prevServerPageGlobe);
       }
     }
 

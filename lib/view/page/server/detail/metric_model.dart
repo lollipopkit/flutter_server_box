@@ -716,16 +716,17 @@ List<DetailMetric> serverDetailMetrics(
 
   if (base[ServerMetricKind.temp] case final m?) {
     final (sensor, _) = hottestSensor(ss)!;
+    final tempSamples = _hottestTempSamples(w);
     views.add(
       DetailMetric.fromMetric(
         m,
-        sparkSamples: w.temp,
+        sparkSamples: tempSamples,
         note: ss.temps.devices.length > 1
             ? l10n.sensorsHottestFmt(ss.temps.devices.length, sensor)
             : sensor,
         series:
             deviceSeries(ServerMetricKind.temp) ??
-            [HistorySeries(m.label, ChartPalette.accent, w.temp)],
+            [HistorySeries(m.label, ChartPalette.accent, tempSamples)],
       ),
     );
   }
@@ -772,6 +773,28 @@ String? _busiest(Iterable<String> devices, double Function(String) of) {
 /// The newest finite value of a series that has one.
 double? _last(List<double?> values) =>
     values.lastWhereOrNull((v) => v != null && v.isFinite);
+
+/// Hottest sensor temperature at each sample in [w], falling back to the
+/// aggregate [MetricWindow.temp] series where per-sensor readings are absent.
+List<double?> _hottestTempSamples(MetricWindow w) {
+  if (w.tempsByDevice.isEmpty) return w.temp;
+  var len = w.temp.length;
+  for (final series in w.tempsByDevice.values) {
+    if (series.length > len) len = series.length;
+  }
+  final out = List<double?>.filled(len, null);
+  for (var i = 0; i < len; i++) {
+    double? hottest;
+    for (final series in w.tempsByDevice.values) {
+      if (i >= series.length) continue;
+      final v = series[i];
+      if (v == null || !v.isFinite) continue;
+      if (hottest == null || v > hottest) hottest = v;
+    }
+    out[i] = hottest ?? (i < w.temp.length ? w.temp[i] : null);
+  }
+  return out;
+}
 
 /// How many devices a rate is the sum of, and which of them is carrying it.
 String _busiestNote(int count, String? busiest) {

@@ -94,26 +94,54 @@ def run(
     )
 
 
-def _parse_https_host_port(addr: str) -> tuple[str, int] | None:
+def _parse_host_port(addr: str) -> tuple[str, str, int] | None:
     parsed = urllib.parse.urlsplit(addr.strip())
-    if parsed.scheme.lower() != "https" or not parsed.hostname:
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https") or not parsed.hostname:
         return None
     try:
-        port = parsed.port or 443
+        port = parsed.port or (443 if scheme == "https" else 80)
     except ValueError:
         return None
-    return parsed.hostname, port
+    return scheme, parsed.hostname, port
 
 
-def _verify_tls_system_ca(host: str, port: int, timeout: float = 5.0) -> bool:
-    """Return True if the HTTPS endpoint validates against the system trust store."""
+def _parse_https_host_port(addr: str) -> tuple[str, int] | None:
+    parsed = _parse_host_port(addr)
+    if not parsed or parsed[0] != "https":
+        return None
+    return parsed[1], parsed[2]
+
+
+def _probe_tcp_reachable(host: str, port: int, timeout: float = 5.0) -> tuple[bool, str]:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True, ""
+    except OSError as exc:
+        return False, str(exc)
+
+
+def _probe_tls_system_ca(host: str, port: int, timeout: float = 5.0) -> tuple[str, str]:
+    """Probe an HTTPS endpoint against the system CA trust store.
+
+    Returns `(status, detail)` where `status` is one of:
+    - `"verified"`: connected and validated against system CA.
+    - `"cert_error"`: connected, but TLS/certificate verification failed.
+    - `"unreachable"`: TCP/DNS/timeout connection failure before TLS validation.
+    """
     ctx = ssl.create_default_context()
     try:
-        with socket.create_connection((host, port), timeout=timeout) as sock:
+        sock = socket.create_connection((host, port), timeout=timeout)
+    except OSError as exc:
+        return "unreachable", str(exc)
+    with sock:
+        try:
             with ctx.wrap_socket(sock, server_hostname=host):
-                return True
-    except (OSError, ssl.SSLError):
-        return False
+                return "verified", ""
+        except ssl.SSLError as exc:
+            return "cert_error", str(exc)
+        except OSError as exc:
+            return "unreachable", str(exc)
 
 
 def probe_tls_sha256(addr: str, timeout: float = 5.0) -> str | None:
@@ -137,9 +165,46 @@ def probe_tls_sha256(addr: str, timeout: float = 5.0) -> str | None:
         return None
 
 
+def _resolve_single_https_endpoint(
+    addr: str,
+    *,
+    allow_tofu: bool,
+) -> tuple[str, str | None, str]:
+    """Return `(outcome, pin, detail)` for one HTTPS endpoint.
+
+    `outcome` is `"ok"` (CA verified or TOFU-pinned) or `"unreachable"`.
+    Raises `ValueError` immediately on certificate rejection when `allow_tofu`
+    is False (never treated as unreachable).
+    """
+    parsed = _parse_https_host_port(addr)
+    if not parsed:
+        return "ok", None, ""
+    host, port = parsed
+    status, detail = _probe_tls_system_ca(host, port)
+    if status == "verified":
+        return "ok", None, ""
+    if status == "unreachable":
+        return "unreachable", None, detail
+    if allow_tofu:
+        pin = probe_tls_sha256(addr)
+        if not pin:
+            raise ValueError(
+                f"HTTPS endpoint {host}:{port} rejected by system CA ({detail}) and TOFU "
+                f"fingerprint probe could not retrieve its certificate."
+            )
+        log(f"Warning: using TOFU TLS pin for {host}:{port} (--trust-tofu-certs): {pin[:16]}...")
+        return "ok", pin, ""
+    raise ValueError(
+        f"HTTPS endpoint {host}:{port} failed TLS certificate verification ({detail}) and has no "
+        f"configured 'certSha256' pin. Add 'certSha256' in your --config JSON, or pass "
+        f"--trust-tofu-certs on a trusted LAN."
+    )
+
+
 def resolve_tls_cert_sha256(
     addr: str,
     *,
+    fallback_addr: str | None = None,
     configured_pin: str | None = None,
     allow_insecure: bool = False,
     allow_tofu: bool = False,
@@ -148,29 +213,78 @@ def resolve_tls_cert_sha256(
 
     Precedence:
     1. Operator-supplied `certSha256` pin from local config.
-    2. System CA verification (returns None -> standard CA validation).
-    3. Explicit `allow_insecure` or `--trust-tofu-certs` opt-in.
+    2. Explicit `allow_insecure` opt-in.
+    3. System CA verification (returns None -> standard CA validation) on `addr`,
+       falling back to `fallback_addr` only when `addr` is unreachable (matching
+       MonitorHttpClient failover, while keeping certificate rejection distinct
+       from connection failure).
+    4. Explicit `--trust-tofu-certs` opt-in when a reachable endpoint fails CA
+       verification.
     """
     if configured_pin and configured_pin.strip():
         return configured_pin.strip().lower()
-    parsed = _parse_https_host_port(addr)
-    if not parsed:
-        return None
-    host, port = parsed
-    if _verify_tls_system_ca(host, port):
-        return None
     if allow_insecure:
         return None
-    if allow_tofu:
-        pin = probe_tls_sha256(addr)
-        if pin:
-            log(f"Warning: using TOFU TLS pin for {host}:{port} (--trust-tofu-certs): {pin[:16]}...")
-        return pin
-    raise ValueError(
-        f"HTTPS endpoint {host}:{port} did not verify against the system CA trust store and has no "
-        f"configured 'certSha256' pin. Add 'certSha256' in your --config JSON, or pass "
-        f"--trust-tofu-certs on a trusted LAN."
-    )
+
+    primary_parsed = _parse_host_port(addr)
+    fallback_str = (fallback_addr or "").strip()
+    fallback_parsed = _parse_host_port(fallback_str) if fallback_str else None
+
+    if primary_parsed and primary_parsed[0] == "https":
+        outcome, pin, primary_err = _resolve_single_https_endpoint(
+            addr, allow_tofu=allow_tofu
+        )
+        if outcome == "ok":
+            return pin
+        # Primary was unreachable (not a cert rejection); try fallbackAddr if configured.
+        if fallback_parsed:
+            log(
+                f"Primary endpoint {primary_parsed[1]}:{primary_parsed[2]} unreachable "
+                f"({primary_err}); probing fallback {fallback_parsed[1]}:{fallback_parsed[2]}..."
+            )
+            if fallback_parsed[0] == "https":
+                fb_outcome, fb_pin, fb_err = _resolve_single_https_endpoint(
+                    fallback_str, allow_tofu=allow_tofu
+                )
+                if fb_outcome == "ok":
+                    return fb_pin
+                raise ValueError(
+                    f"Could not reach HTTPS endpoint {primary_parsed[1]}:{primary_parsed[2]} "
+                    f"({primary_err}) or fallback {fallback_parsed[1]}:{fallback_parsed[2]} "
+                    f"({fb_err}) during TLS preflight."
+                )
+            reachable, fb_err = _probe_tcp_reachable(fallback_parsed[1], fallback_parsed[2])
+            if reachable:
+                return None
+            raise ValueError(
+                f"Could not reach HTTPS endpoint {primary_parsed[1]}:{primary_parsed[2]} "
+                f"({primary_err}) or fallback {fallback_parsed[1]}:{fallback_parsed[2]} "
+                f"({fb_err}) during TLS preflight."
+            )
+        raise ValueError(
+            f"Could not reach HTTPS endpoint {primary_parsed[1]}:{primary_parsed[2]} "
+            f"during TLS preflight: {primary_err}"
+        )
+
+    # Non-HTTPS primary: only inspect an HTTPS fallback when the primary is unreachable.
+    if primary_parsed and fallback_parsed and fallback_parsed[0] == "https":
+        reachable, primary_err = _probe_tcp_reachable(primary_parsed[1], primary_parsed[2])
+        if not reachable:
+            log(
+                f"Primary endpoint {primary_parsed[1]}:{primary_parsed[2]} unreachable "
+                f"({primary_err}); probing HTTPS fallback {fallback_parsed[1]}:{fallback_parsed[2]}..."
+            )
+            fb_outcome, fb_pin, fb_err = _resolve_single_https_endpoint(
+                fallback_str, allow_tofu=allow_tofu
+            )
+            if fb_outcome == "ok":
+                return fb_pin
+            raise ValueError(
+                f"Could not reach endpoint {primary_parsed[1]}:{primary_parsed[2]} "
+                f"({primary_err}) or HTTPS fallback {fallback_parsed[1]}:{fallback_parsed[2]} "
+                f"({fb_err}) during TLS preflight."
+            )
+    return None
 
 
 def fetch_pve_cert_sha256_over_ssh(ssh_host: str) -> str | None:
@@ -240,10 +354,22 @@ def fetch_monitor_seeds(
     seeds: list[dict[str, Any]] = []
     for spec in monitor_specs:
         addr = str(spec.get("addr") or "")
-        allow_insecure = bool(spec.get("allowInsecure", False))
+        fallback_addr = spec.get("fallbackAddr")
+        if "allowInsecure" not in spec:
+            allow_insecure = False
+        else:
+            raw_allow_insecure = spec["allowInsecure"]
+            if isinstance(raw_allow_insecure, bool):
+                allow_insecure = raw_allow_insecure
+            else:
+                raise ValueError(
+                    f"Monitor {spec.get('key') or addr!r} has non-boolean 'allowInsecure': "
+                    f"{raw_allow_insecure!r} (expected JSON true or false)"
+                )
         configured_pin = spec.get("certSha256")
         cert_sha = resolve_tls_cert_sha256(
             addr,
+            fallback_addr=str(fallback_addr) if fallback_addr else None,
             configured_pin=str(configured_pin) if configured_pin else None,
             allow_insecure=allow_insecure,
             allow_tofu=allow_tofu,
@@ -255,7 +381,7 @@ def fetch_monitor_seeds(
                 "key": str(spec.get("key") or ""),
                 "name": str(spec.get("name") or ""),
                 "addr": addr,
-                "fallbackAddr": spec.get("fallbackAddr"),
+                "fallbackAddr": fallback_addr,
                 "pwd": values.get(str(op_ref), "") if op_ref else "",
                 "sudoPwd": values.get(str(sudo_ref), "") if sudo_ref else "",
                 "certSha256": cert_sha,
@@ -265,21 +391,84 @@ def fetch_monitor_seeds(
     return seeds
 
 
+def resolve_pve_virt_endpoint(
+    *,
+    ssh_host: str,
+    pve_https_addr: str,
+    virt_addr: str | None = None,
+    configured_cert_sha256: str | None = None,
+    allow_tofu: bool = False,
+) -> tuple[str, str | None]:
+    """Validate and resolve the Virt PVE address and TLS pin before issuing a token.
+
+    Uses a PVE hostname covered by the validated certificate (`virt_addr` or
+    `pve_https_addr`). When the selected address is loopback (`127.0.0.1`,
+    `::1`, or `localhost`), requires an explicitly configured `certSha256` pin
+    so Virt never fails TLS hostname verification after a token is issued.
+    """
+    target_addr = (virt_addr or pve_https_addr).strip()
+    parsed = _parse_https_host_port(target_addr)
+    if not parsed:
+        raise ValueError(
+            f"PVE Virt address must be a valid https:// URL, got: {target_addr!r}"
+        )
+    host, _ = parsed
+    explicit_pin = (configured_cert_sha256 or "").strip().lower() or None
+
+    if host.lower() in ("127.0.0.1", "::1", "localhost"):
+        if not explicit_pin:
+            raise ValueError(
+                f"PVE Virt address {target_addr!r} uses a loopback host and requires a "
+                f"configured 'certSha256' pin in pveToken config; otherwise configure "
+                f"'httpsAddr' with a PVE hostname covered by its validated certificate."
+            )
+        return target_addr, explicit_pin
+
+    if explicit_pin:
+        return target_addr, explicit_pin
+
+    cert_sha = fetch_pve_cert_sha256_over_ssh(ssh_host)
+    if cert_sha:
+        return target_addr, cert_sha
+
+    # No SSH-fetched cert: require target_addr itself to pass system CA validation
+    # (or explicit --trust-tofu-certs), ensuring target_addr matches the cert.
+    cert_sha = resolve_tls_cert_sha256(
+        target_addr,
+        configured_pin=None,
+        allow_tofu=allow_tofu,
+    )
+    return target_addr, cert_sha
+
+
 @contextlib.contextmanager
 def ephemeral_pve_token(
     *,
     ssh_host: str,
     pve_https_addr: str,
+    virt_addr: str | None = None,
     configured_cert_sha256: str | None = None,
     allow_tofu: bool = False,
+    ttl_s: int = 3600,
 ) -> Any:
     """Create a temporary read-only PVEAuditor API token for simulator Virt shots.
 
-    Removed (ACL first, then token) unconditionally on exit, reporting any
-    revocation failure unless token absence is confirmed.
+    Validates the Virt address and TLS pin before issuing any token, sets a
+    server-side `--expire` covering the capture window, and removes (ACL first,
+    then token) unconditionally on exit while reporting any revocation failure
+    unless token absence is confirmed.
     """
+    target_virt_addr, cert_sha = resolve_pve_virt_endpoint(
+        ssh_host=ssh_host,
+        pve_https_addr=pve_https_addr,
+        virt_addr=virt_addr,
+        configured_cert_sha256=configured_cert_sha256,
+        allow_tofu=allow_tofu,
+    )
+
     token_name = f"sbshot{secrets.token_hex(4)}"
     token_id = f"root@pam!{token_name}"
+    ttl_clamped = max(600, int(ttl_s))
     attempted_create = False
     try:
         # Mark before invoking SSH so a SIGINT/SIGTERM mid-command still runs
@@ -290,7 +479,8 @@ def ephemeral_pve_token(
                 "ssh",
                 "--",
                 ssh_host,
-                f"pveum user token add root@pam {shlex.quote(token_name)} --privsep 1 --output-format json",
+                f"pveum user token add root@pam {shlex.quote(token_name)} "
+                f"--privsep 1 --expire $(( $(date +%s) + {ttl_clamped} )) --output-format json",
             ],
             capture=True,
             check=False,
@@ -319,18 +509,12 @@ def ephemeral_pve_token(
             log(f"Warning: failed to grant PVEAuditor ACL to {token_id}: {acl_proc.stderr.strip()}")
             yield None
             return
-        cert_sha = (
-            (configured_cert_sha256 or "").strip().lower()
-            or fetch_pve_cert_sha256_over_ssh(ssh_host)
-            or resolve_tls_cert_sha256(
-                pve_https_addr,
-                configured_pin=configured_cert_sha256,
-                allow_tofu=allow_tofu,
-            )
+        log(
+            f"Created temporary read-only PVE token {token_id} "
+            f"(ttl={ttl_clamped}s, addr={target_virt_addr}; will revoke on exit)"
         )
-        log(f"Created temporary read-only PVE token {token_id} (will revoke on exit)")
         yield {
-            "addr": "https://127.0.0.1:8006",
+            "addr": target_virt_addr,
             "tokenId": token_id,
             "tokenSecret": secret,
             "certSha256": cert_sha,
@@ -799,12 +983,78 @@ def read_ios_bundle_id() -> str | None:
     return None
 
 
+def is_simulator_app_installed(udid: str) -> bool | None:
+    """Return True if installed, False if confirmed absent, or None if indeterminate."""
+    bundle_id = read_ios_bundle_id()
+    if not bundle_id:
+        return None
+    # Query the `app` bundle container (exists even if the app was never launched)
+    # rather than `data`, and only return False when simctl explicitly reports the
+    # bundle is not installed so transient simctl errors never trigger uninstall.
+    proc = run(
+        ["xcrun", "simctl", "get_app_container", udid, bundle_id, "app"],
+        capture=True,
+        check=False,
+    )
+    if proc.returncode == 0:
+        return True
+    err = (proc.stderr or "").lower()
+    if "no such file or directory" in err or "not installed" in err:
+        return False
+    log(
+        f"Warning: could not determine whether {bundle_id} is installed on simulator "
+        f"{udid} (exit={proc.returncode}: {(proc.stderr or '').strip()}); leaving app untouched."
+    )
+    return None
+
+
 def uninstall_simulator_app(udid: str) -> None:
     """Remove the installed app from a simulator so seeded credentials cannot persist."""
     bundle_id = read_ios_bundle_id()
     if not bundle_id:
         return
     run(["xcrun", "simctl", "uninstall", udid, bundle_id], capture=True, check=False)
+
+
+class _BridgeHTTPServer(http.server.ThreadingHTTPServer):
+    """ThreadingHTTPServer that runs TLS handshake inside per-connection workers with timeout."""
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        handler_cls: type[http.server.BaseHTTPRequestHandler],
+        *,
+        tls_ctx: ssl.SSLContext | None = None,
+        conn_timeout: float = 15.0,
+    ) -> None:
+        self._tls_ctx = tls_ctx
+        self._conn_timeout = conn_timeout
+        super().__init__(server_address, handler_cls)
+
+    def process_request_thread(
+        self,
+        request: socket.socket,
+        client_address: Any,
+    ) -> None:
+        try:
+            request.settimeout(self._conn_timeout)
+            if self._tls_ctx is not None:
+                request = self._tls_ctx.wrap_socket(request, server_side=True)
+            self.finish_request(request, client_address)
+        except Exception:
+            self.handle_error(request, client_address)
+        finally:
+            self.shutdown_request(request)
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (OSError, ssl.SSLError)):
+            log(f"Bridge connection error from {client_address}: {exc}")
+            return
+        super().handle_error(request, client_address)
 
 
 class ShotBridgeServer:
@@ -821,6 +1071,7 @@ class ShotBridgeServer:
         physical_device_id: str = "",
         tls_cert_path: Path | None = None,
         tls_key_path: Path | None = None,
+        conn_timeout: float = 15.0,
     ) -> None:
         self.out_dir = out_dir
         self._seed_payload = seed_payload
@@ -831,8 +1082,13 @@ class ShotBridgeServer:
         self.physical_device_id = physical_device_id
         self._tls_cert_path = tls_cert_path
         self._tls_key_path = tls_key_path
+        self._conn_timeout = conn_timeout
         self.token = secrets.token_urlsafe(24)
         self.captured: list[str] = []
+        self.failed_shots: list[str] = []
+        self._done_received = False
+        self._reported_failed: list[str] = []
+        self._reported_skipped: list[str] = []
         self._lock = threading.Lock()
         self._httpd: http.server.ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -841,6 +1097,26 @@ class ShotBridgeServer:
     def seed_consumed(self) -> bool:
         with self._lock:
             return self._seed_consumed
+
+    @property
+    def all_shots_succeeded(self) -> bool:
+        with self._lock:
+            return (
+                self._done_received
+                and not self.failed_shots
+                and not self._reported_failed
+            )
+
+    @property
+    def failure_details(self) -> list[str]:
+        with self._lock:
+            items = list(self._reported_failed)
+            for name in self.failed_shots:
+                if not any(item == name or item.startswith(f"{name} (") for item in items):
+                    items.append(f"{name} (bridge capture failed)")
+            if not self._done_received:
+                items.append("test run did not report completion")
+            return items
 
     @property
     def url(self) -> str:
@@ -950,6 +1226,35 @@ class ShotBridgeServer:
                     return
 
                 parsed = urllib.parse.urlsplit(self.path)
+                if parsed.path == "/done":
+                    try:
+                        length = int(self.headers.get("Content-Length") or "0")
+                    except ValueError:
+                        self._send_json(400, {"ok": False, "error": "bad Content-Length"})
+                        return
+                    if length < 0 or length > 1024 * 1024:
+                        self._send_json(413, {"ok": False, "error": "payload too large"})
+                        return
+                    raw = self.rfile.read(length) if length > 0 else b"{}"
+                    try:
+                        payload = json.loads(raw.decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        self._send_json(400, {"ok": False, "error": "invalid JSON"})
+                        return
+                    if not isinstance(payload, dict):
+                        self._send_json(400, {"ok": False, "error": "expected JSON object"})
+                        return
+                    with bridge._lock:
+                        bridge._done_received = True
+                        bridge._reported_failed = [
+                            str(x) for x in (payload.get("failed") or []) if str(x).strip()
+                        ]
+                        bridge._reported_skipped = [
+                            str(x) for x in (payload.get("skipped") or []) if str(x).strip()
+                        ]
+                    self._send_json(200, {"ok": True})
+                    return
+
                 if parsed.path != "/snap":
                     self._send_json(404, {"ok": False, "error": "not found"})
                     return
@@ -975,6 +1280,8 @@ class ShotBridgeServer:
                     ok, detail = bridge._capture_to_file(out_file, body)
                     if ok:
                         bridge.captured.append(name)
+                    else:
+                        bridge.failed_shots.append(name)
 
                 if ok:
                     log(f"  saved {out_file.name} [{detail}]")
@@ -983,7 +1290,7 @@ class ShotBridgeServer:
                     log(f"  FAILED {name}: {detail}")
                     self._send_json(500, {"ok": False, "error": detail})
 
-        self._httpd = http.server.ThreadingHTTPServer((self.bind_host, 0), Handler)
+        tls_ctx: ssl.SSLContext | None = None
         if self._tls_cert_path and self._tls_key_path:
             tls_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             tls_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -991,7 +1298,12 @@ class ShotBridgeServer:
                 certfile=str(self._tls_cert_path),
                 keyfile=str(self._tls_key_path),
             )
-            self._httpd.socket = tls_ctx.wrap_socket(self._httpd.socket, server_side=True)
+        self._httpd = _BridgeHTTPServer(
+            (self.bind_host, 0),
+            Handler,
+            tls_ctx=tls_ctx,
+            conn_timeout=self._conn_timeout,
+        )
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
         self._thread.start()
         return self
@@ -1046,24 +1358,71 @@ def publish_staged_images(
     *,
     replace_all: bool,
 ) -> None:
-    """Atomically publish converted PNG + JPG files from staging into out_dir."""
+    """Transactionally publish converted PNG + JPG pairs from staging into out_dir.
+
+    Copies every staged file into temporary paths inside `out_dir` first, then
+    swaps them in with `.bak` rollback on error so a failure while publishing
+    either format preserves the previous PNG/JPG pair intact.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
+    unique_names = list(dict.fromkeys(names))
+    txn_id = secrets.token_hex(6)
+    staged_pairs: list[tuple[Path, Path]] = []
     staged_filenames: set[str] = set()
-    for name in names:
-        for ext in (".png", ".jpg"):
-            src = stage_dir / f"{name}{ext}"
-            if src.is_file():
+
+    # Phase 1: Require both PNG and JPG for every shot and copy all staged files
+    # into temp paths inside out_dir before modifying any live file.
+    try:
+        for name in unique_names:
+            for ext in (".png", ".jpg"):
+                src = stage_dir / f"{name}{ext}"
+                if not src.is_file():
+                    raise FileNotFoundError(
+                        f"Missing staged {ext} for {name!r} in {stage_dir}; aborting publication"
+                    )
                 dst = out_dir / src.name
-                tmp_dst = out_dir / f".{src.name}.tmp"
-                try:
-                    shutil.copy2(src, tmp_dst)
-                    os.replace(tmp_dst, dst)
-                finally:
-                    tmp_dst.unlink(missing_ok=True)
+                tmp_new = out_dir / f".{src.name}.{txn_id}.new"
+                shutil.copy2(src, tmp_new)
+                staged_pairs.append((tmp_new, dst))
                 staged_filenames.add(src.name)
+    except Exception:
+        for tmp_new, _ in staged_pairs:
+            tmp_new.unlink(missing_ok=True)
+        for leftover in out_dir.glob(f".*.{txn_id}.new"):
+            leftover.unlink(missing_ok=True)
+        raise
+
+    # Phase 2: Back up existing targets and rename staged files into place, rolling back on failure.
+    moved_to_backup: list[tuple[Path, Path]] = []
+    created_without_backup: list[Path] = []
+    try:
+        for tmp_new, dst in staged_pairs:
+            had_existing = dst.exists()
+            if had_existing:
+                backup_path = out_dir / f".{dst.name}.{txn_id}.bak"
+                os.replace(dst, backup_path)
+                moved_to_backup.append((dst, backup_path))
+            os.replace(tmp_new, dst)
+            if not had_existing:
+                created_without_backup.append(dst)
+    except Exception:
+        for dst in reversed(created_without_backup):
+            dst.unlink(missing_ok=True)
+        for dst, backup_path in reversed(moved_to_backup):
+            if backup_path.exists():
+                os.replace(backup_path, dst)
+        for tmp_new, _ in staged_pairs:
+            tmp_new.unlink(missing_ok=True)
+        raise
+
+    # Phase 3: Commit — discard backups and prune stale images only when requested.
+    for _, backup_path in moved_to_backup:
+        backup_path.unlink(missing_ok=True)
     if replace_all:
         for ext in ("*.png", "*.jpg"):
             for existing in out_dir.glob(ext):
+                if existing.name.startswith("."):
+                    continue
                 if existing.name not in staged_filenames:
                     existing.unlink(missing_ok=True)
 
@@ -1124,8 +1483,8 @@ def _run_cleanup_sweep(
     tmp_dir: Path,
     target: str,
     use_drive_publish_port: bool = False,
-) -> None:
-    """Remove leftover temporary `shot-*` servers / `!sbshot` PVE tokens after an interrupted run."""
+) -> bool:
+    """Remove leftover run-owned entries after an interrupted run and report unconfirmed cleanup."""
     defines_path = tmp_dir / f"defines-cleanup-{target}.json"
     fd = os.open(defines_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -1153,7 +1512,30 @@ def _run_cleanup_sweep(
             f"--dart-define-from-file={defines_path}",
         ]
     log(f"Running post-failure credential cleanup sweep on {target} ({device_id})...")
-    run(cmd, capture=True, check=False)
+    proc = run(cmd, capture=True, check=False)
+    if proc.returncode != 0:
+        err_lines = [line.strip() for line in (proc.stderr or "").splitlines() if line.strip()]
+        out_lines = [line.strip() for line in (proc.stdout or "").splitlines() if line.strip()]
+        detail = err_lines[-1] if err_lines else (out_lines[-1] if out_lines else f"exit code {proc.returncode}")
+        recovery_cmd = (
+            f"flutter drive --no-pub -d {shlex.quote(device_id)} "
+            f"--driver=integration_test/driver.dart "
+            f"--target=integration_test/screenshot_test.dart --publish-port "
+            f"--dart-define=SB_SHOT_TARGET={shlex.quote(target)} "
+            f"--dart-define=SB_SHOT_CLEANUP_ONLY=1"
+            if use_drive_publish_port
+            else f"flutter test --no-pub -d {shlex.quote(device_id)} "
+            f"integration_test/screenshot_test.dart "
+            f"--dart-define=SB_SHOT_TARGET={shlex.quote(target)} "
+            f"--dart-define=SB_SHOT_CLEANUP_ONLY=1"
+        )
+        log(
+            f"WARNING: post-failure cleanup sweep on {target} ({device_id}) was NOT confirmed "
+            f"(exit={proc.returncode}: {detail}). Temporary run-owned entries may remain in app "
+            f"storage; re-run cleanup manually with:\n  {recovery_cmd}"
+        )
+        return False
+    return True
 
 
 def run_capture(
@@ -1170,7 +1552,7 @@ def run_capture(
     sim_display: str | None = None,
     physical_device_id: str = "",
     use_drive_publish_port: bool = False,
-) -> tuple[bool, list[str]]:
+) -> tuple[bool, list[str], bool, list[str]]:
     stage_dir.mkdir(parents=True, exist_ok=True)
 
     bind_host = get_lan_ip() if physical_device_id else "127.0.0.1"
@@ -1181,6 +1563,11 @@ def run_capture(
         tls_cert_path, tls_key_path, tls_cert_sha256 = generate_ephemeral_bridge_cert(
             tmp_dir, bind_host
         )
+
+    # Check simulator app ownership BEFORE running Flutter so we never
+    # destructively uninstall a pre-existing user app/sandbox.
+    sim_app_preinstalled = is_simulator_app_installed(sim_udid) if sim_udid else None
+    has_run_seed_writes = bool(seeds or seed_data)
 
     send_bytes = not sim_udid
     seed_payload: dict[str, Any] = {
@@ -1248,14 +1635,15 @@ def run_capture(
                     f"Error: capture command exited with code {proc.returncode} for {target} "
                     f"(captured {len(bridge.captured)} shots)"
                 )
-                return False, []
+                return False, [], False, bridge.failure_details
             succeeded_cmd = True
         finally:
-            if sim_udid:
-                # Always wipe simulator app sandbox after capture so seeded
-                # Monitor/PVE credentials cannot remain even after a crash/kill.
-                uninstall_simulator_app(sim_udid)
-            elif not succeeded_cmd and seeds and bridge.seed_consumed:
+            if sim_udid and sim_app_preinstalled is False:
+                # Only uninstall when this run owns the simulator app (not
+                # pre-installed before the run) and Flutter actually installed it.
+                if is_simulator_app_installed(sim_udid) is True:
+                    uninstall_simulator_app(sim_udid)
+            elif not succeeded_cmd and has_run_seed_writes and bridge.seed_consumed:
                 _run_cleanup_sweep(
                     device_id=device_id,
                     tmp_dir=tmp_dir,
@@ -1266,8 +1654,8 @@ def run_capture(
         captured_unique = list(dict.fromkeys(bridge.captured))
         if not captured_unique:
             log(f"Error: 0 screenshots received by bridge for {target}")
-            return False, []
-        return True, captured_unique
+            return False, [], False, bridge.failure_details
+        return True, captured_unique, bridge.all_shots_succeeded, bridge.failure_details
 
 
 def _install_termination_handlers() -> None:
@@ -1365,6 +1753,10 @@ def main() -> int:
     parser.add_argument("--jpg-quality", type=int, default=85)
     args = parser.parse_args()
 
+    if args.upload_only and args.no_upload:
+        log("Error: --upload-only and --no-upload cannot be used together.")
+        return 2
+
     targets = [t.strip() for t in args.targets.split(",") if t.strip()]
     valid_targets = {"mac", "iphone", "iphone-duo"}
     unknown = [t for t in targets if t not in valid_targets]
@@ -1451,12 +1843,15 @@ def main() -> int:
     succeeded = []
     skipped: list[str] = []
     failed = []
-    is_filtered = bool(args.features.strip())
+    requested_features = {f.strip() for f in args.features.split(",") if f.strip()}
+    is_filtered = bool(requested_features)
+    wants_virt = (not is_filtered) or ("virt" in requested_features)
 
     pve_token_cfg = local_cfg.get("pveToken")
     has_pve_seed = any(s.get("key") == "pve" for s in seeds)
     need_pve_token = (
-        isinstance(pve_token_cfg, dict)
+        wants_virt
+        and isinstance(pve_token_cfg, dict)
         and bool(pve_token_cfg.get("sshHost"))
         and bool(pve_token_cfg.get("httpsAddr"))
         and has_pve_seed
@@ -1469,163 +1864,195 @@ def main() -> int:
         ephemeral_pve_token(
             ssh_host=str(pve_token_cfg["sshHost"]),
             pve_https_addr=str(pve_token_cfg["httpsAddr"]),
+            virt_addr=(
+                str(pve_token_cfg["virtAddr"]) if pve_token_cfg.get("virtAddr") else None
+            ),
             configured_cert_sha256=(
                 str(pve_token_cfg["certSha256"]) if pve_token_cfg.get("certSha256") else None
             ),
             allow_tofu=args.trust_tofu_certs,
+            ttl_s=max(3600, args.unfold_timeout + 1800),
         )
         if need_pve_token
         else contextlib.nullcontext(None)
     )
 
-    with pve_ctx as pve_cfg, tempfile.TemporaryDirectory(prefix="sb-shots-") as tmp:
-        os.chmod(tmp, 0o700)
-        tmp_path = Path(tmp)
-        sim_seeds = copy.deepcopy(seeds)
-        if pve_cfg:
-            for s in sim_seeds:
-                if s.get("key") == "pve":
-                    s["pveConfig"] = pve_cfg
+    try:
+        with pve_ctx as pve_cfg, tempfile.TemporaryDirectory(prefix="sb-shots-") as tmp:
+            os.chmod(tmp, 0o700)
+            tmp_path = Path(tmp)
+            sim_seeds = copy.deepcopy(seeds)
+            if pve_cfg:
+                for s in sim_seeds:
+                    if s.get("key") == "pve":
+                        s["pveConfig"] = pve_cfg
 
-        try:
-            for target in targets:
-                target_out = out_root / target
-                stage_dir = tmp_path / f"stage-{target}"
-                captured_names: list[str] = []
-                if target == "mac":
-                    quit_debug_macos_app()
-                    try:
-                        ok, captured_names = run_capture(
+            try:
+                for target in targets:
+                    target_out = out_root / target
+                    stage_dir = tmp_path / f"stage-{target}"
+                    captured_names: list[str] = []
+                    all_shots_ok = False
+                    shot_failures: list[str] = []
+                    if target == "mac":
+                        quit_debug_macos_app()
+                        try:
+                            ok, captured_names, all_shots_ok, shot_failures = run_capture(
+                                target=target,
+                                device_id="macos",
+                                stage_dir=stage_dir,
+                                tmp_dir=tmp_path,
+                                features=args.features,
+                                seeds=seeds,
+                                seed_data=seed_data,
+                                mac_size=args.mac_size,
+                            )
+                        finally:
+                            quit_debug_macos_app()
+                    elif target == "iphone" and args.iphone_device:
+                        ok, captured_names, all_shots_ok, shot_failures = run_capture(
                             target=target,
-                            device_id="macos",
+                            device_id=args.iphone_device,
                             stage_dir=stage_dir,
                             tmp_dir=tmp_path,
                             features=args.features,
                             seeds=seeds,
                             seed_data=seed_data,
-                            mac_size=args.mac_size,
+                            physical_device_id=args.iphone_device,
+                            use_drive_publish_port=True,
                         )
-                    finally:
-                        quit_debug_macos_app()
-                elif target == "iphone" and args.iphone_device:
-                    ok, captured_names = run_capture(
-                        target=target,
-                        device_id=args.iphone_device,
-                        stage_dir=stage_dir,
-                        tmp_dir=tmp_path,
-                        features=args.features,
-                        seeds=seeds,
-                        seed_data=seed_data,
-                        physical_device_id=args.iphone_device,
-                        use_drive_publish_port=True,
-                    )
-                elif target == "iphone":
-                    dev, reason = find_simulator(
-                        sim_devices,
-                        preferred_names=[r"^iPhone 18 Pro$", r"^iPhone 18", r"^iPhone "],
-                        explicit_udid=args.iphone_udid or None,
-                        exclude_pattern=r"\bduo\b",
-                    )
-                    if dev is None:
-                        log(f"Skipping {target}: {reason}")
-                        skipped.append(f"{target} ({reason})")
+                    elif target == "iphone":
+                        dev, reason = find_simulator(
+                            sim_devices,
+                            preferred_names=[r"^iPhone 18 Pro$", r"^iPhone 18", r"^iPhone "],
+                            explicit_udid=args.iphone_udid or None,
+                            exclude_pattern=r"\bduo\b",
+                        )
+                        if dev is None:
+                            log(f"Skipping {target}: {reason}")
+                            skipped.append(f"{target} ({reason})")
+                            continue
+                        udid = dev["udid"]
+                        log(f"Selected simulator for {target}: {dev['name']} ({udid})")
+                        boot_simulator(
+                            udid,
+                            booted_sims=booted_sims,
+                            status_bar_sims=status_bar_sims,
+                        )
+                        ok, captured_names, all_shots_ok, shot_failures = run_capture(
+                            target=target,
+                            device_id=udid,
+                            stage_dir=stage_dir,
+                            tmp_dir=tmp_path,
+                            features=args.features,
+                            seeds=sim_seeds,
+                            seed_data=seed_data,
+                            sim_udid=udid,
+                            sim_display=detect_simulator_display(udid),
+                        )
+                    elif target == "iphone-duo":
+                        dev, reason = find_simulator(
+                            sim_devices,
+                            preferred_names=[r"^iPhone Duo$", r"Duo"],
+                            explicit_udid=args.duo_udid or None,
+                        )
+                        if dev is None:
+                            log(f"Skipping {target}: {reason}")
+                            skipped.append(f"{target} ({reason})")
+                            continue
+                        udid = dev["udid"]
+                        log(f"Selected simulator for {target}: {dev['name']} ({udid})")
+                        boot_simulator(
+                            udid,
+                            booted_sims=booted_sims,
+                            status_bar_sims=status_bar_sims,
+                        )
+                        duo_display = args.duo_display.strip() or detect_simulator_display(udid)
+                        if not duo_display:
+                            log(
+                                f"Error: could not determine inner display ID for {target} ({udid}); "
+                                f"pass --duo-display explicitly. Preserving previous images."
+                            )
+                            failed.append(f"{target} (missing inner display ID)")
+                            continue
+                        if not ensure_duo_inner_display_active(
+                            udid,
+                            duo_display,
+                            tmp_dir=tmp_path,
+                            timeout_s=args.unfold_timeout,
+                        ):
+                            log(
+                                f"Skipping {target}: inner screen (display={duo_display}) remained folded/off"
+                            )
+                            skipped.append(f"{target} (inner screen folded)")
+                            continue
+                        ok, captured_names, all_shots_ok, shot_failures = run_capture(
+                            target=target,
+                            device_id=udid,
+                            stage_dir=stage_dir,
+                            tmp_dir=tmp_path,
+                            features=args.features,
+                            seeds=sim_seeds,
+                            seed_data=seed_data,
+                            sim_udid=udid,
+                            sim_display=duo_display,
+                        )
+                    else:
                         continue
-                    udid = dev["udid"]
-                    log(f"Selected simulator for {target}: {dev['name']} ({udid})")
-                    boot_simulator(
-                        udid,
-                        booted_sims=booted_sims,
-                        status_bar_sims=status_bar_sims,
-                    )
-                    ok, captured_names = run_capture(
-                        target=target,
-                        device_id=udid,
-                        stage_dir=stage_dir,
-                        tmp_dir=tmp_path,
-                        features=args.features,
-                        seeds=sim_seeds,
-                        seed_data=seed_data,
-                        sim_udid=udid,
-                        sim_display=detect_simulator_display(udid),
-                    )
-                elif target == "iphone-duo":
-                    dev, reason = find_simulator(
-                        sim_devices,
-                        preferred_names=[r"^iPhone Duo$", r"Duo"],
-                        explicit_udid=args.duo_udid or None,
-                    )
-                    if dev is None:
-                        log(f"Skipping {target}: {reason}")
-                        skipped.append(f"{target} ({reason})")
+
+                    if not ok or not captured_names:
+                        failed.append(target)
                         continue
-                    udid = dev["udid"]
-                    log(f"Selected simulator for {target}: {dev['name']} ({udid})")
-                    boot_simulator(
-                        udid,
-                        booted_sims=booted_sims,
-                        status_bar_sims=status_bar_sims,
+
+                    count = convert_pngs_to_jpg(
+                        stage_dir,
+                        max_edge=args.jpg_max_edge,
+                        quality=args.jpg_quality,
+                        names=captured_names,
                     )
-                    duo_display = args.duo_display.strip() or detect_simulator_display(udid)
-                    if duo_display and not ensure_duo_inner_display_active(
-                        udid,
-                        duo_display,
-                        tmp_dir=tmp_path,
-                        timeout_s=args.unfold_timeout,
-                    ):
-                        log(f"Skipping {target}: inner screen (display={duo_display}) remained folded/off")
-                        skipped.append(f"{target} (inner screen folded)")
+                    if count == 0:
+                        failed.append(f"{target} (0 images)")
                         continue
-                    ok, captured_names = run_capture(
-                        target=target,
-                        device_id=udid,
-                        stage_dir=stage_dir,
-                        tmp_dir=tmp_path,
-                        features=args.features,
-                        seeds=sim_seeds,
-                        seed_data=seed_data,
-                        sim_udid=udid,
-                        sim_display=duo_display,
-                    )
-                else:
-                    continue
 
-                if not ok or not captured_names:
-                    failed.append(target)
-                    continue
-
-                count = convert_pngs_to_jpg(
-                    stage_dir,
-                    max_edge=args.jpg_max_edge,
-                    quality=args.jpg_quality,
-                    names=captured_names,
-                )
-                if count == 0:
-                    failed.append(f"{target} (0 images)")
-                    continue
-                publish_staged_images(
-                    stage_dir,
-                    target_out,
-                    captured_names,
-                    replace_all=not is_filtered,
-                )
-                log(f"Published {count} PNG + {args.jpg_max_edge}px JPG shot(s) to {target_out}")
-
-                if not args.no_upload:
-                    upload_target(
-                        target,
+                    # Prune old images ONLY on an unfiltered run where EVERY shot
+                    # succeeded; if any shot failed, publish successful shots
+                    # without deleting previous images for failed shots.
+                    can_prune = (not is_filtered) and all_shots_ok
+                    publish_staged_images(
+                        stage_dir,
                         target_out,
-                        remote=remote,
-                        backup=not args.no_backup,
-                        names=captured_names if is_filtered else None,
+                        captured_names,
+                        replace_all=can_prune,
                     )
-                succeeded.append(f"{target} ({count} shots)")
-        finally:
-            for udid in status_bar_sims:
-                clear_simulator_status_bar(udid)
-            if not args.keep_simulators:
-                for udid in booted_sims:
-                    log(f"Shutting down simulator {udid}...")
-                    shutdown_simulator(udid)
+                    log(
+                        f"Published {count} PNG + {args.jpg_max_edge}px JPG shot(s) to {target_out}"
+                        + ("" if all_shots_ok else " (preserving previous images for failed shots)")
+                    )
+
+                    if not args.no_upload:
+                        upload_target(
+                            target,
+                            target_out,
+                            remote=remote,
+                            backup=not args.no_backup,
+                            names=captured_names if (is_filtered or not all_shots_ok) else None,
+                        )
+                    if all_shots_ok:
+                        succeeded.append(f"{target} ({count} shots)")
+                    else:
+                        detail = ", ".join(shot_failures[:5])
+                        log(f"Warning: {target} had failed shot(s): {detail}")
+                        failed.append(f"{target} ({count} captured; failed: {detail})")
+            finally:
+                for udid in status_bar_sims:
+                    clear_simulator_status_bar(udid)
+                if not args.keep_simulators:
+                    for udid in booted_sims:
+                        log(f"Shutting down simulator {udid}...")
+                        shutdown_simulator(udid)
+    except ValueError as exc:
+        log(f"Error: {exc}")
+        return 2
 
     log(f"Summary: succeeded={succeeded}, skipped={skipped}, failed={failed}")
     return 1 if failed or not succeeded else 0

@@ -37,8 +37,12 @@ class _MapHistory {
       _store.get<Map<Object?, Object?>>(_name)?.cast<String, String>() ??
       <String, String>{};
 
-  void put(String id, String val) {
-    _store.set(_name, {..._all, id: val});
+  void put(String id, String val, {bool? updateLastUpdateTsOnSet}) {
+    _store.set(
+      _name,
+      {..._all, id: val},
+      updateLastUpdateTsOnSet: updateLastUpdateTsOnSet,
+    );
   }
 
   void remove(String id) {
