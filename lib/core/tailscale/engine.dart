@@ -151,8 +151,6 @@ abstract interface class TailscaleEngine {
   Future<void> logoutNode(int handle, Duration timeout);
 
   Future<void> closeNode(int handle);
-
-  Future<void> closeAllNodes();
 }
 
 /// Default [TailscaleEngine] backed by `native/tailscale` (`serverbox_tsnet`).
@@ -369,14 +367,6 @@ final class NativeTailscaleEngine implements TailscaleEngine {
     await Isolate.run(() {
       final b = TailscaleNativeBindings.tryLoad();
       b?.close(handle);
-    });
-  }
-
-  @override
-  Future<void> closeAllNodes() async {
-    await Isolate.run(() {
-      final b = TailscaleNativeBindings.tryLoad();
-      b?.closeAll();
     });
   }
 }

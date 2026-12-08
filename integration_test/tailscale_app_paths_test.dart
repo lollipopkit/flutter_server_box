@@ -46,6 +46,8 @@ void main() {
   );
 }
 
+const _accountId = 'tailscale-e2e';
+
 Future<void> _verifyAppPaths() async {
   expect(_key, isNotEmpty);
   expect(_peer, isNotEmpty);
@@ -58,7 +60,7 @@ Future<void> _verifyAppPaths() async {
   final manager = TailscaleManager(stateRootResolver: () async => temp.path);
   TailscaleManager.shared = manager;
   addTearDown(() async {
-    await manager.closeAll();
+    await manager.disconnect(_accountId);
     TailscaleManager.shared = oldManager;
   });
 
@@ -66,7 +68,7 @@ Future<void> _verifyAppPaths() async {
   addTearDown(closeTestDb);
   await RustLib.init();
   final account = TailscaleAccount(
-    id: 'tailscale-e2e',
+    id: _accountId,
     name: 'Tailnet test account',
     controlUrl: _controlUrl,
     hostname: 'serverbox-paths-${Platform.operatingSystem}',
@@ -140,7 +142,7 @@ Future<void> _verifyAppPaths() async {
   expect(await monitor.fsRoots().timeout(_timeout), ['/$_marker']);
 
   expect(await _vpnInterfaces(), unorderedEquals(vpnInterfaces));
-  await manager.closeAll();
+  await manager.disconnect(account.id);
   expect(await _vpnInterfaces(), unorderedEquals(vpnInterfaces));
 }
 

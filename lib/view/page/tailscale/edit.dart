@@ -248,9 +248,9 @@ class _TailscaleAccountEditPageState
   }
 
   Future<void> _refreshLocalState() async {
-    final id = _account?.id;
-    if (id == null) return;
-    final has = await TailscaleManager.shared.hasLocalState(id);
+    final account = _account;
+    if (account == null) return;
+    final has = await TailscaleManager.shared.hasLocalState(account);
     if (!mounted || has == _hasLocalState) return;
     setState(() => _hasLocalState = has);
   }

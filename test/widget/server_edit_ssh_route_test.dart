@@ -1184,9 +1184,4 @@ final class _FakeTailscaleEngine implements TailscaleEngine {
   Future<void> closeNode(int handle) async {
     _handles.removeWhere((_, v) => v == handle);
   }
-
-  @override
-  Future<void> closeAllNodes() async {
-    _handles.clear();
-  }
 }

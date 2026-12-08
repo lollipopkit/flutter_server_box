@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/provider/app_container.dart';
 import 'package:server_box/data/provider/bmc/bmc_credential.dart';
@@ -27,17 +28,14 @@ void _reload(Set<ReloadedStore> rewritten) {
   // `tailscaleAccountProvider` has never been instantiated yet.
   Future<void>? tailscaleReconcile;
   if (rewritten.contains(ReloadedStore.tailscaleAccounts)) {
-    final previousAccounts = providers
-        ?.read(tailscaleAccountProvider.notifier)
-        .reload(reconcile: false);
+    providers?.read(tailscaleAccountProvider.notifier).reload();
     if (getIt.isRegistered<TailscaleAccountStore>()) {
       Stores.tailscaleAccount.dropCache();
       tailscaleReconcile = TailscaleManager.shared
-          .reconcileAccounts(
-            Stores.tailscaleAccount.fetch(),
-            previous: previousAccounts,
-          )
-          .catchError((Object _) {});
+          .reconcileAccounts(Stores.tailscaleAccount.fetch())
+          .catchError((Object e, StackTrace s) {
+            Loggers.app.warning('tailscale reconcile', e, s);
+          });
     }
   }
 

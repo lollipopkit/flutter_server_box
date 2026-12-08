@@ -27,31 +27,11 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
   @override
   TailscaleAccountState build() => _load();
 
-  List<TailscaleAccount> reload({bool reconcile = true}) {
-    final prev = state.accounts;
+  /// Reads the store again; [TailscaleManager.reconcileAccounts] brings the
+  /// running nodes in line.
+  void reload() {
     Stores.tailscaleAccount.dropCache();
-    final fresh = _load();
-    if (fresh == state) return prev;
-    state = fresh;
-    if (!reconcile) return prev;
-    final freshById = {for (final a in fresh.accounts) a.id: a};
-    for (final old in prev) {
-      final updated = freshById[old.id];
-      if (updated == null) {
-        unawaited(
-          TailscaleManager.shared.onAccountDeleted(old).catchError((Object e, StackTrace s) {
-            Loggers.app.warning('tailscale delete reconcile (${old.id})', e, s);
-          }),
-        );
-      } else if (!old.sameConnectionConfigAs(updated)) {
-        unawaited(
-          _reconcileAndRefresh(old, updated).catchError((Object e, StackTrace s) {
-            Loggers.app.warning('tailscale update reconcile (${old.id})', e, s);
-          }),
-        );
-      }
-    }
-    return prev;
+    state = _load();
   }
 
   TailscaleAccountState _load() {

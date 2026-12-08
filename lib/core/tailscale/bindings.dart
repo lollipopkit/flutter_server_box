@@ -132,9 +132,6 @@ final class TailscaleNativeBindings {
       _close = lib.lookupFunction<_HandleOpNative, _HandleOpDart>(
         'sbm_ts_close',
       ),
-      _closeAll = lib.lookupFunction<ffi.Int32 Function(), int Function()>(
-        'sbm_ts_close_all',
-      ),
       _lastError = lib.lookupFunction<_GetStrNative, _GetStrDart>(
         'sbm_ts_last_error',
       ),
@@ -237,7 +234,6 @@ final class TailscaleNativeBindings {
   final _HandleOpDart _connClose;
   final _HandleTimeoutDart _logout;
   final _HandleOpDart _close;
-  final int Function() _closeAll;
   final _GetStrDart _lastError;
   final _FreeStrDart _freeString;
 
@@ -407,8 +403,6 @@ final class TailscaleNativeBindings {
   int logout(int handle, int timeoutMs) => _logout(handle, timeoutMs);
 
   int close(int handle) => _close(handle);
-
-  int closeAll() => _closeAll();
 
   String? lastError(int handle) {
     final outPtr = calloc<ffi.Pointer<Utf8>>();

@@ -9,6 +9,8 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -404,23 +406,6 @@ func TestConcurrentRegisterConnAndCloseNode(t *testing.T) {
 	}
 }
 
-func TestCloseAllNodes(t *testing.T) {
-	h1, code1, _ := openNode(NodeConfig{AccountID: "acct-all-1", StateDir: t.TempDir()})
-	h2, code2, _ := openNode(NodeConfig{AccountID: "acct-all-2", StateDir: t.TempDir()})
-	if code1 != CodeOK || code2 != CodeOK {
-		t.Fatalf("openNode failed: %d %d", code1, code2)
-	}
-	if code := closeAllNodes(); code != CodeOK {
-		t.Fatalf("closeAllNodes failed: %d", code)
-	}
-	if getNode(h1) != nil || getNode(h2) != nil {
-		t.Fatalf("expected all nodes closed, got h1=%v h2=%v", getNode(h1), getNode(h2))
-	}
-	if lookupNode("acct-all-1") != 0 || lookupNode("acct-all-2") != 0 {
-		t.Fatal("expected all account lookups cleared after closeAllNodes")
-	}
-}
-
 func TestCloseNodeCancelsNodeContext(t *testing.T) {
 	h, code, _ := openNode(NodeConfig{
 		AccountID: "acct-ctx-cancel",
@@ -605,5 +590,28 @@ func TestWatchLoopStopsImmediatelyOnContextCancel(t *testing.T) {
 	node.mu.Unlock()
 	if failed {
 		t.Fatal("expected watchFailed=false when stopped by context cancellation")
+	}
+}
+
+func TestStartWritesControlMarkerBeforeStart(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	h, code, _ := openNode(NodeConfig{
+		AccountID:  "acct-marker",
+		StateDir:   dir,
+		ControlURL: "https://headscale.example.com",
+	})
+	if code != CodeOK {
+		t.Fatalf("openNode failed: %d", code)
+	}
+	defer closeNode(h)
+	// Unwritable marker: start must fail before tsnet persists any state.
+	if err := os.MkdirAll(filepath.Join(dir, controlMarker), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if code := getNode(h).start(); code != CodeIO {
+		t.Fatalf("start with unwritable marker = %d, want CodeIO", code)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "tailscaled.state")); !os.IsNotExist(err) {
+		t.Fatalf("state persisted without a control marker: %v", err)
 	}
 }

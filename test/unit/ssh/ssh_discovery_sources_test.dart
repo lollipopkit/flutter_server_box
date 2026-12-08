@@ -284,7 +284,4 @@ final class _FakeStatusEngine implements TailscaleEngine {
 
   @override
   Future<void> closeNode(int handle) async {}
-
-  @override
-  Future<void> closeAllNodes() async {}
 }

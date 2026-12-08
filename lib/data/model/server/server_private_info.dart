@@ -226,6 +226,14 @@ extension Spix on Spi {
   MonitorHttpCredential? get monitorOn =>
       monitorEnabled && !local ? monitor : null;
 
+  /// [monitorOn] when a process other than this app (a home-screen widget, a
+  /// paired watch) can reach it: an agent behind the app's userspace tailnet
+  /// answers only here.
+  MonitorHttpCredential? get monitorDirect => switch (monitorOn) {
+    final m? when m.tailscaleAccountId == null => m,
+    _ => null,
+  };
+
   SpiValidationError? validate() {
     // Nothing is dialled, so nothing about the parked configuration can be in
     // conflict.

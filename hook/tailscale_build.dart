@@ -289,16 +289,17 @@ Future<void> buildTailscaleAsset(BuildInput input, BuildOutputBuilder output) as
     ),
   );
 
-  for (final dep in const [
-    'go.mod',
-    'go.sum',
-    'bridge.go',
-    'cabi.go',
-    'interfaces_android.go',
-    'build_tags.txt',
-  ]) {
+  for (final dep in const ['go.mod', 'go.sum', 'build_tags.txt']) {
     final f = File.fromUri(goDir.resolve(dep));
     if (f.existsSync()) output.dependencies.add(f.uri);
+  }
+  // The directory itself, so an added or removed source file rebuilds too.
+  output.dependencies.add(goDir);
+  for (final f in Directory.fromUri(goDir).listSync().whereType<File>()) {
+    final name = f.uri.pathSegments.last;
+    if (name.endsWith('.go') && !name.endsWith('_test.go')) {
+      output.dependencies.add(f.uri);
+    }
   }
 }
 

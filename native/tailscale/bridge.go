@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,6 +47,10 @@ const (
 	CodeIO             int32 = -10
 	CodeInternal       int32 = -11
 )
+
+// controlMarker names the file in a state directory recording the control
+// server URL (empty for tailscale.com) whose node key the directory holds.
+const controlMarker = "serverbox-control"
 
 // NodeConfig holds the immutable configuration for one userspace Tailscale node.
 type NodeConfig struct {
@@ -283,6 +288,15 @@ func (n *managedNode) start() int32 {
 	n.mu.Unlock()
 
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		n.setError(err)
+		return CodeIO
+	}
+	// A volume without the backup attribute (a network home) is not backed up
+	// to iCloud or Time Machine either, so the node still starts.
+	_ = excludeFromBackup(stateDir)
+	// Written before the node can persist a key, so state on disk always names
+	// the control server that issued it (TailscaleManager reads it).
+	if err := os.WriteFile(filepath.Join(stateDir, controlMarker), []byte(n.cfg.ControlURL), 0o600); err != nil {
 		n.setError(err)
 		return CodeIO
 	}
@@ -877,20 +891,6 @@ func closeNode(handle int32) int32 {
 		case <-watchEnd:
 		case <-time.After(2 * time.Second):
 		}
-	}
-	return CodeOK
-}
-
-func closeAllNodes() int32 {
-	regMu.Lock()
-	handles := make([]int32, 0, len(nodesByID))
-	for h := range nodesByID {
-		handles = append(handles, h)
-	}
-	regMu.Unlock()
-
-	for _, h := range handles {
-		closeNode(h)
 	}
 	return CodeOK
 }

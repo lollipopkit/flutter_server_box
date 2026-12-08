@@ -243,12 +243,6 @@ func sbm_ts_close(handle C.int32_t) (ret C.int32_t) {
 	return C.int32_t(closeNode(int32(handle)))
 }
 
-//export sbm_ts_close_all
-func sbm_ts_close_all() (ret C.int32_t) {
-	defer recoverCode(&ret)
-	return C.int32_t(closeAllNodes())
-}
-
 //export sbm_ts_last_error
 func sbm_ts_last_error(handle C.int32_t, outMsg **C.char) (ret C.int32_t) {
 	defer recoverCode(&ret)

@@ -75,11 +75,13 @@ final class _FakeTailscaleEngine implements TailscaleEngine {
   final openedByAccount = <String, int>{};
   final openedAccounts = <TailscaleAccount>[];
   final stateDirsByHandle = <int, String>{};
+  final controlByHandle = <int, String>{};
+  /// Held open by a test to stretch a start.
+  Completer<void>? startGate;
   final stateByHandle = <int, TailscaleNodeState>{};
   final dialedTargets = <(int handle, String host, int port)>[];
   final closedHandles = <int>[];
   final loggedOutHandles = <int>[];
-  bool closeAllCalled = false;
   bool failLogout = false;
   _FakeConn Function(int handle, String host, int port)? onDial;
 
@@ -98,6 +100,7 @@ final class _FakeTailscaleEngine implements TailscaleEngine {
     final h = _nextHandle++;
     openedByAccount[account.id] = h;
     stateDirsByHandle[h] = stateDir;
+    controlByHandle[h] = account.controlUrl?.trim() ?? '';
     stateByHandle[h] = TailscaleNodeState(
       state: account.authMode == TailscaleAuthMode.authKey
           ? TailscaleBackendState.running
@@ -112,8 +115,14 @@ final class _FakeTailscaleEngine implements TailscaleEngine {
   @override
   int lookupNode(String accountId) => openedByAccount[accountId] ?? 0;
 
+  /// Creates the state directory and its control marker, as the native node
+  /// does.
   @override
-  Future<void> startNode(int handle) async {}
+  Future<void> startNode(int handle) async {
+    final dir = Directory(stateDirsByHandle[handle]!)..createSync(recursive: true);
+    File('${dir.path}/serverbox-control').writeAsStringSync(controlByHandle[handle]!);
+    await startGate?.future;
+  }
 
   @override
   Future<void> startLoginInteractive(int handle) async {
@@ -174,14 +183,6 @@ final class _FakeTailscaleEngine implements TailscaleEngine {
     closedHandles.add(handle);
     openedByAccount.removeWhere((_, v) => v == handle);
     stateByHandle.remove(handle);
-  }
-
-  @override
-  Future<void> closeAllNodes() async {
-    closeAllCalled = true;
-    closedHandles.addAll(openedByAccount.values);
-    openedByAccount.clear();
-    stateByHandle.clear();
   }
 }
 
@@ -354,9 +355,6 @@ void main() {
     expect(engine.closedHandles, contains(hA));
     expect(engine.lookupNode('acc-a'), 0);
     expect(engine.lookupNode('acc-b'), hB);
-    await mgr.closeAll();
-    expect(engine.closeAllCalled, isTrue);
-    expect(engine.lookupNode('acc-b'), 0);
   });
 
   test('TailscaleManager.hasLocalState detects state dir contents and clears on logout', () async {
@@ -370,18 +368,18 @@ void main() {
       defaultHostnameResolver: () => 'test-device',
     );
     const acc = TailscaleAccount(id: 'acc-state', name: 'StateCheck');
-    expect(await mgr.hasLocalState(acc.id), isFalse);
+    expect(await mgr.hasLocalState(acc), isFalse);
 
     final stateDir = Directory(await mgr.stateDirFor(acc.id))
       ..createSync(recursive: true);
-    expect(await mgr.hasLocalState(acc.id), isFalse);
+    expect(await mgr.hasLocalState(acc), isFalse);
 
     File('${stateDir.path}${Platform.pathSeparator}tailscaled.state')
         .writeAsStringSync('{}');
-    expect(await mgr.hasLocalState(acc.id), isTrue);
+    expect(await mgr.hasLocalState(acc), isTrue);
 
     await mgr.logout(acc.id);
-    expect(await mgr.hasLocalState(acc.id), isFalse);
+    expect(await mgr.hasLocalState(acc), isFalse);
   });
 
   test('bridgeTailscaleConnToSocket half-closes outbound write on socket close while reading', () async {
@@ -550,6 +548,7 @@ void main() {
     await mgr.reconcileAccounts(const [
       TailscaleAccount(id: 'acc-keep', name: 'Keep'),
     ]);
+    await mgr.settled();
     expect(keepDir.existsSync(), isTrue);
     expect(orphanDir.existsSync(), isFalse);
   });
@@ -609,12 +608,171 @@ void main() {
       ),
     );
     // Local state stays on disk so the user can retry sign-out.
-    expect(await mgr.hasLocalState(acc.id), isTrue);
+    expect(await mgr.hasLocalState(acc), isTrue);
 
     // Retry once revocation succeeds: local state is now wiped.
     engine.failLogout = false;
     await mgr.logout(acc.id, account: acc);
-    expect(await mgr.hasLocalState(acc.id), isFalse);
+    expect(await mgr.hasLocalState(acc), isFalse);
+  });
+
+  Future<(TailscaleManager, _FakeTailscaleEngine, Directory)> tempManager(
+    String prefix,
+  ) async {
+    final tmp = await Directory.systemTemp.createTemp(prefix);
+    addTearDown(() => tmp.delete(recursive: true));
+    final engine = _FakeTailscaleEngine();
+    final mgr = TailscaleManager(
+      engine: engine,
+      stateRootResolver: () async => tmp.path,
+      defaultHostnameResolver: () => 'test-device',
+    );
+    return (mgr, engine, tmp);
+  }
+
+  const keyed = TailscaleAccount(
+    id: 'acc-keyed',
+    name: 'Keyed',
+    authMode: TailscaleAuthMode.authKey,
+    authKey: 'tskey-auth-1',
+  );
+  final headscale = keyed.copyWith(controlUrl: () => 'https://hs.example.com');
+
+  Future<void> seedState(TailscaleManager mgr, String id, {String? control}) async {
+    final dir = Directory(await mgr.stateDirFor(id))..createSync(recursive: true);
+    File('${dir.path}/tailscaled.state').writeAsStringSync('{}');
+    if (control != null) File('${dir.path}/serverbox-control').writeAsStringSync(control);
+  }
+
+  test('TailscaleManager.reconcileAccounts restarts a node whose settings changed over sync', () async {
+    final (mgr, engine, _) = await tempManager('ts-reconcile-');
+    final handle = await mgr.ensureStarted(keyed);
+
+    // No provider involved: the manager alone knows the running settings.
+    await mgr.reconcileAccounts([headscale]);
+    expect(engine.closedHandles, contains(handle));
+    expect(engine.lookupNode(keyed.id), 0);
+  });
+
+  test('TailscaleManager.ensureStarted restarts a node started with other settings', () async {
+    final (mgr, engine, _) = await tempManager('ts-restart-');
+    final first = await mgr.ensureStarted(keyed);
+    final second = await mgr.ensureStarted(keyed.copyWith(hostname: () => 'renamed'));
+    expect(second, isNot(first));
+    expect(engine.closedHandles, contains(first));
+    expect(engine.openedAccounts.last.hostname, 'renamed');
+
+    // A name-only edit keeps the running node.
+    expect(await mgr.ensureStarted(keyed.copyWith(hostname: () => 'renamed', name: 'X')), second);
+  });
+
+  test('TailscaleManager revokes and wipes state issued by a previous control server', () async {
+    final (mgr, engine, _) = await tempManager('ts-control-switch-');
+    await mgr.ensureStarted(keyed);
+    final dir = await mgr.stateDirFor(keyed.id);
+    expect(File('$dir/serverbox-control').readAsStringSync(), '');
+    await mgr.disconnect(keyed.id);
+    File('$dir/tailscaled.state').writeAsStringSync('{}');
+
+    await mgr.ensureStarted(headscale);
+    // The old node key was logged out of tailscale.com, not of Headscale.
+    expect(engine.loggedOutHandles, hasLength(1));
+    expect(engine.openedAccounts[engine.openedAccounts.length - 2].controlUrl, isNull);
+    expect(File('$dir/tailscaled.state').existsSync(), isFalse);
+    expect(File('$dir/serverbox-control').readAsStringSync(), 'https://hs.example.com');
+  });
+
+  test('TailscaleManager: a caller joining a start never gets the node opened to revoke the old key', () async {
+    final (mgr, engine, _) = await tempManager('ts-revoke-race-');
+    await seedState(mgr, keyed.id, control: '');
+    final gate = engine.startGate = Completer<void>();
+
+    final first = mgr.ensureStarted(headscale);
+    // Let the first caller reach the revocation node's start.
+    await Future<void>.delayed(Duration.zero);
+    expect(engine.openedAccounts.single.controlUrl, isNull);
+    final second = mgr.ensureStarted(headscale);
+    gate.complete();
+    engine.startGate = null;
+
+    final handle = await first;
+    expect(await second, handle);
+    expect(engine.loggedOutHandles, isNot(contains(handle)));
+    expect(engine.openedAccounts.last.controlUrl, 'https://hs.example.com');
+  });
+
+  test('TailscaleManager: a start with the new settings is joined, not restarted', () async {
+    final (mgr, engine, _) = await tempManager('ts-join-new-');
+    await mgr.ensureStarted(keyed);
+    final renamed = keyed.copyWith(hostname: () => 'renamed');
+    final gate = engine.startGate = Completer<void>();
+    final first = mgr.ensureStarted(renamed);
+    await Future<void>.delayed(Duration.zero);
+    final second = mgr.ensureStarted(renamed);
+    final reconcile = mgr.reconcileAccounts([renamed]);
+    gate.complete();
+    engine.startGate = null;
+    final handle = await first;
+    expect(await second, handle);
+    await reconcile;
+    expect(engine.lookupNode(keyed.id), handle);
+  });
+
+  test('TailscaleManager.onAccountDeleted revokes a stopped node, and deletes when revocation fails', () async {
+    final (mgr, engine, _) = await tempManager('ts-delete-revoke-');
+    await seedState(mgr, keyed.id, control: '');
+    await mgr.onAccountDeleted(keyed);
+    expect(engine.loggedOutHandles, hasLength(1));
+    expect(await mgr.hasLocalState(keyed), isFalse);
+
+    engine.failLogout = true;
+    await seedState(mgr, keyed.id, control: '');
+    await mgr.onAccountDeleted(keyed);
+    expect(engine.loggedOutHandles, hasLength(2));
+    expect(Directory(await mgr.stateDirFor(keyed.id)).existsSync(), isFalse);
+  });
+
+  test('TailscaleManager: a start waiting on a failed deletion opens only after the state is gone', () async {
+    final (mgr, engine, _) = await tempManager('ts-delete-barrier-');
+    engine.failLogout = true;
+    await seedState(mgr, keyed.id, control: '');
+    final deleted = mgr.onAccountDeleted(keyed);
+    final started = mgr.ensureStarted(keyed);
+    await deleted;
+    await started;
+    final dir = await mgr.stateDirFor(keyed.id);
+    expect(File('$dir/tailscaled.state').existsSync(), isFalse);
+  });
+
+  test('TailscaleManager.hasLocalState ignores a key issued by another control server', () async {
+    final (mgr, _, _) = await tempManager('ts-local-state-control-');
+    await seedState(mgr, keyed.id, control: '');
+    expect(await mgr.hasLocalState(keyed), isTrue);
+    expect(await mgr.hasLocalState(headscale), isFalse);
+  });
+
+  test('TailscaleManager.reconcileAccounts revokes an account deleted elsewhere with its recorded control server', () async {
+    final (mgr, engine, _) = await tempManager('ts-orphan-revoke-');
+    await seedState(mgr, 'acc-gone', control: 'https://hs.example.com');
+    final gate = engine.startGate = Completer<void>();
+    // Returns without waiting on the revocation.
+    await mgr.reconcileAccounts(const []).timeout(const Duration(seconds: 2));
+    expect(engine.loggedOutHandles, isEmpty);
+    gate.complete();
+    await mgr.settled();
+    expect(engine.loggedOutHandles, hasLength(1));
+    expect(engine.openedAccounts.single.controlUrl, 'https://hs.example.com');
+    expect(Directory(await mgr.stateDirFor('acc-gone')).existsSync(), isFalse);
+  });
+
+  test('TailscaleManager.dialTcp brings the node up before dialing', () async {
+    final (mgr, engine, _) = await tempManager('ts-dial-up-');
+    const interactive = TailscaleAccount(id: 'acc-login', name: 'Login');
+    await expectLater(
+      () => mgr.dialTcp(interactive, '100.64.0.10', 22),
+      throwsA(isA<TailscaleErr>().having((e) => e.type, 'type', TailscaleErrType.authRequired)),
+    );
+    expect(engine.dialedTargets, isEmpty);
   });
 
   test('UserspaceTailscaleDiscovery resolves current TailscaleAccount by ID from store', () async {

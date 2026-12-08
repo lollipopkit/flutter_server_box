@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:server_box/core/tailscale/engine.dart';
@@ -45,6 +46,11 @@ final class TailscaleManager {
       StreamController<(String accountId, TailscaleNodeState state)>.broadcast();
 
   String? _cachedStateRoot;
+
+  /// File in a node's state directory naming the control server its node key
+  /// belongs to (empty for tailscale.com); the native node writes it before it
+  /// can persist a key.
+  static const _controlMarker = 'serverbox-control';
 
   bool get isAvailable => _engine.isAvailable;
 
@@ -137,6 +143,14 @@ final class TailscaleManager {
         message: 'Userspace Tailscale is unavailable in this build',
       );
     }
+    // A node started with other connection settings (edited here, or synced)
+    // restarts with the current ones.
+    final running = _knownAccounts[account.id];
+    if (running != null &&
+        !running.sameConnectionConfigAs(account) &&
+        (_handles.containsKey(account.id) || _opening.containsKey(account.id))) {
+      await disconnect(account.id);
+    }
     // Wait for any in-flight disconnect/logout on this account so we never
     // pick up a transient handle being closed or logged out.
     while (true) {
@@ -145,18 +159,30 @@ final class TailscaleManager {
       if (closing == null) break;
       await closing.catchError((Object _) {});
     }
+    // Before the native registry: an open in flight may hold a node it only
+    // starts to revoke a previous control server's key.
+    final inFlight = _opening[account.id];
+    if (inFlight != null) return inFlight;
     final existing = _handles[account.id] ?? _engine.lookupNode(account.id);
     if (existing > 0) {
       _handles[account.id] = existing;
       _knownAccounts[account.id] = account;
       return existing;
     }
-    final inFlight = _opening[account.id];
-    if (inFlight != null) return inFlight;
 
     final epoch = _epochs[account.id] ?? 0;
+    // The settings this open runs with, so a concurrent caller with the same
+    // ones joins it instead of restarting it.
+    _knownAccounts[account.id] = account;
     final future = () async {
       final dir = await stateDirFor(account.id, stateRoot: stateRoot);
+      await _releaseForeignState(account, dir);
+      if ((_epochs[account.id] ?? 0) != epoch) {
+        throw const TailscaleErr(
+          type: TailscaleErrType.invalidHandle,
+          message: 'Tailscale account was closed while starting.',
+        );
+      }
       final handle = await _engine.openNode(
         account: account,
         stateDir: dir,
@@ -177,7 +203,6 @@ final class TailscaleManager {
           );
         }
         _handles[account.id] = handle;
-        _knownAccounts[account.id] = account;
         await refreshState(account.id, handle: handle);
         return handle;
       } catch (_) {
@@ -346,6 +371,8 @@ final class TailscaleManager {
       ts_ffi.tailscaleParseStatus(raw: raw);
 
   /// Dials a TCP connection to [host]:[port] through [account]'s tailnet.
+  /// [timeout] covers the connection only: bringing the node up (first start,
+  /// control plane sign-in, netmap) has its own [ensureRunning] budget.
   Future<TailscaleConn> dialTcp(
     TailscaleAccount account,
     String host,
@@ -353,7 +380,7 @@ final class TailscaleManager {
     Duration timeout = const Duration(seconds: 15),
     String? stateRoot,
   }) async {
-    final handle = await ensureStarted(account, stateRoot: stateRoot);
+    final handle = await ensureRunning(account, stateRoot: stateRoot);
     try {
       return await _engine.dialTcp(handle, host, port, timeout);
     } finally {
@@ -486,10 +513,25 @@ final class TailscaleManager {
     String accountId, {
     TailscaleAccount? account,
     Duration timeout = const Duration(seconds: 10),
+  }) => _signOut(accountId, account: account, timeout: timeout);
+
+  /// [logout]; with [force] the state is deleted even when revocation fails,
+  /// inside the same close barrier. With [orphan] nothing happens if the
+  /// directory has become an account's by the time the barrier is reached.
+  Future<void> _signOut(
+    String accountId, {
+    TailscaleAccount? account,
+    required Duration timeout,
+    bool force = false,
+    bool orphan = false,
   }) {
-    _bumpEpoch(accountId);
-    final pending = _opening.remove(accountId);
+    // An orphan has no account to stop: touching the epoch or an open would
+    // cut short one that has just taken the directory.
+    if (orphan && _ownsDir(accountId)) return Future.value();
+    if (!orphan) _bumpEpoch(accountId);
+    final pending = orphan ? null : _opening.remove(accountId);
     return _runTrackedClose(accountId, () async {
+      if (orphan && _ownsDir(accountId)) return;
       Object? logoutError;
       StackTrace? logoutStack;
       final handle = _handles.remove(accountId) ?? _engine.lookupNode(accountId);
@@ -512,87 +554,109 @@ final class TailscaleManager {
           logoutError ??= e;
           logoutStack ??= s;
         }
-      } else if (handle <= 0 &&
-          account != null &&
-          isAvailable &&
-          await hasLocalState(accountId)) {
+      } else if (handle <= 0 && isAvailable && await _hasState(accountId)) {
         // Node is currently stopped, but persisted tailnet credentials exist:
-        // briefly start and revoke the node key with the control plane before
-        // wiping disk state so the node does not linger orphaned in the tailnet.
-        int? tmpHandle;
-        try {
-          final dir = await stateDirFor(accountId);
-          tmpHandle = await _engine.openNode(
-            account: account,
-            stateDir: dir,
-            defaultHostname: _defaultHostname(),
-          );
-          await _engine.startNode(tmpHandle).timeout(timeout);
-          await _engine.logoutNode(tmpHandle, timeout);
-          tmpHandle = null;
-        } catch (e, s) {
-          logoutError = e;
-          logoutStack = s;
-          if (tmpHandle != null) {
-            await _engine.closeNode(tmpHandle);
+        // revoke the node key before wiping disk state so the node does not
+        // linger orphaned in the tailnet.
+        final dir = await stateDirFor(accountId);
+        if (_stateOwner(accountId, dir, account) case final owner?) {
+          try {
+            await _revokeStoredNode(owner, dir, timeout);
+          } catch (e, s) {
+            logoutError = e;
+            logoutStack = s;
           }
         }
       }
       _setState(accountId, const TailscaleNodeState());
       if (logoutError != null) {
-        Error.throwWithStackTrace(
+        if (!force) {
+          Error.throwWithStackTrace(
+            logoutError,
+            logoutStack ?? StackTrace.current,
+          );
+        }
+        Loggers.app.warning(
+          'tailscale revoke on delete ($accountId)',
           logoutError,
-          logoutStack ?? StackTrace.current,
+          logoutStack,
         );
       }
       await _deleteStateDir(accountId);
     });
   }
 
-  /// Stops and resets [old]'s runtime state when its connection parameters
-  /// change; wipes local state when switching control servers.
+  /// Stops [old]'s node when its connection parameters change. State left by
+  /// a previous control server is revoked and wiped on the next start.
   Future<void> onAccountUpdated(
     TailscaleAccount old,
     TailscaleAccount fresh,
   ) async {
     _knownAccounts[fresh.id] = fresh;
     if (old.sameConnectionConfigAs(fresh)) return;
-    await disconnect(
-      fresh.id,
-      deleteState: !old.sameControlServerAs(fresh),
+    await disconnect(fresh.id);
+  }
+
+  /// Revokes [account]'s node key and deletes its device-local state.
+  Future<void> onAccountDeleted(TailscaleAccount account) =>
+      _forget(account.id, account);
+
+  /// Signs [accountId]'s node out of its tailnet and deletes its state; the
+  /// state is deleted even when the control server cannot be reached.
+  Future<void> _forget(
+    String accountId,
+    TailscaleAccount? account, {
+    bool orphan = false,
+  }) {
+    if (!orphan) _knownAccounts.remove(accountId);
+    return _signOut(
+      accountId,
+      account: account,
+      timeout: _forgetTimeout,
+      force: true,
+      orphan: orphan,
     );
   }
 
-  /// Stops [account]'s node and deletes its device-local state directory.
-  Future<void> onAccountDeleted(TailscaleAccount account) async {
-    _knownAccounts.remove(account.id);
-    await disconnect(account.id, deleteState: true);
+  static void _warnForget(Object e, StackTrace s) =>
+      Loggers.app.warning('tailscale forget', e, s);
+
+  bool _ownsDir(String dirName) => {
+    ..._knownAccounts.keys,
+    ..._handles.keys,
+    ..._opening.keys,
+  }.any((id) => _sanitizeAccountDirName(id) == dirName);
+
+  /// Waits for every stop, sign-out and state deletion in flight, including
+  /// the revocations [reconcileAccounts] leaves running.
+  @visibleForTesting
+  Future<void> settled() async {
+    while (_closing.isNotEmpty) {
+      await Future.wait(
+        _closing.values.map((f) => f.catchError((Object _) {})),
+      );
+    }
   }
+
+  static const _forgetTimeout = Duration(seconds: 5);
 
   /// Reconciles live nodes and on-disk state directories against [accounts]
   /// after backup restore or sync reload, even if no Tailscale UI provider has
-  /// been instantiated yet.
-  Future<void> reconcileAccounts(
-    List<TailscaleAccount> accounts, {
-    List<TailscaleAccount>? previous,
-  }) async {
+  /// been instantiated yet. Returns once changed nodes are stopped; deleted
+  /// accounts' revocations go on behind their close barriers.
+  Future<void> reconcileAccounts(List<TailscaleAccount> accounts) async {
     final byId = {for (final a in accounts) a.id: a};
-    final prevById = <String, TailscaleAccount>{
-      ..._knownAccounts,
-      if (previous != null)
-        for (final a in previous) a.id: a,
-    };
+    final known = Map.of(_knownAccounts);
     final trackedIds = <String>{
       ..._handles.keys,
       ..._opening.keys,
-      ...prevById.keys,
+      ...known.keys,
     };
     for (final id in trackedIds) {
       final fresh = byId[id];
-      final old = prevById[id];
+      final old = known[id];
       if (fresh == null) {
-        _knownAccounts.remove(id);
-        await disconnect(id, deleteState: true);
+        unawaited(_forget(id, old).catchError(_warnForget));
       } else if (old != null && !old.sameConnectionConfigAs(fresh)) {
         await onAccountUpdated(old, fresh);
       }
@@ -601,64 +665,123 @@ final class TailscaleManager {
       ..clear()
       ..addAll(byId);
 
-    // Clean up any orphaned state subdirectories left by synced deletions.
+    // State directories of accounts deleted on another device: a directory
+    // name is the sanitized id, which maps back onto the same directory.
+    for (final name in await _orphanStateDirs(accounts)) {
+      unawaited(_forget(name, null, orphan: true).catchError(_warnForget));
+    }
+  }
+
+  Future<List<String>> _orphanStateDirs(List<TailscaleAccount> accounts) async {
+    final orphans = <String>[];
     try {
       final root = Directory(await stateRootDir());
-      if (!await root.exists()) return;
+      if (!await root.exists()) return orphans;
       final normRoot = p.normalize(p.absolute(root.path));
+      final activeDirs = <String>{
+        for (final a in accounts) _sanitizeAccountDirName(a.id),
+        for (final id in _knownAccounts.keys) _sanitizeAccountDirName(id),
+        for (final id in _handles.keys) _sanitizeAccountDirName(id),
+        for (final id in _opening.keys) _sanitizeAccountDirName(id),
+        for (final id in _closing.keys) _sanitizeAccountDirName(id),
+      };
       await for (final entity in root.list(followLinks: false)) {
         if (entity is! Directory) continue;
         final name = p.basename(entity.path);
-        final activeDirs = <String>{
-          for (final a in accounts) _sanitizeAccountDirName(a.id),
-          for (final id in _knownAccounts.keys) _sanitizeAccountDirName(id),
-          for (final id in _handles.keys) _sanitizeAccountDirName(id),
-          for (final id in _opening.keys) _sanitizeAccountDirName(id),
-          for (final id in _closing.keys) _sanitizeAccountDirName(id),
-        };
         if (name == '_logs' || activeDirs.contains(name)) continue;
-        final normTarget = p.normalize(p.absolute(entity.path));
-        if (!p.isWithin(normRoot, normTarget)) continue;
-        await _runTrackedClose(name, () async {
-          final stillActive =
-              _knownAccounts.keys.any(
-                (id) => _sanitizeAccountDirName(id) == name,
-              ) ||
-              _handles.keys.any((id) => _sanitizeAccountDirName(id) == name) ||
-              _opening.keys.any((id) => _sanitizeAccountDirName(id) == name);
-          if (!stillActive && await entity.exists()) {
-            await entity.delete(recursive: true);
-          }
-        });
+        if (!p.isWithin(normRoot, p.normalize(p.absolute(entity.path)))) {
+          continue;
+        }
+        orphans.add(name);
       }
     } catch (e, s) {
       Loggers.app.warning('tailscale reconcile state cleanup', e, s);
     }
+    return orphans;
   }
 
-  /// Whether [accountId] has non-empty persisted `tsnet` state on disk.
-  Future<bool> hasLocalState(String accountId) async {
+  /// Whether [account] has a node key on disk from its current control
+  /// server: state another one issued is revoked and wiped on the next start.
+  Future<bool> hasLocalState(TailscaleAccount account) async {
+    if (!await _hasState(account.id)) return false;
+    final dir = await stateDirFor(account.id);
+    return _stateOwner(account.id, dir, account)!.sameControlServerAs(account);
+  }
+
+  Future<bool> _hasState(String accountId) async {
     try {
       final dir = Directory(await stateDirFor(accountId));
       if (!await dir.exists()) return false;
-      return !(await dir.list(followLinks: false).isEmpty);
+      return await dir
+          .list(followLinks: false)
+          .any((e) => p.basename(e.path) != _controlMarker);
     } catch (_) {
       return false;
     }
   }
 
-  /// Closes every active userspace node (used on shutdown or tests).
-  Future<void> closeAll() async {
-    final ids = {..._handles.keys, ..._states.keys, ..._opening.keys}.toList();
-    for (final id in ids) {
-      _bumpEpoch(id);
+  /// The account whose control server issued the node key stored in [dir]:
+  /// [account] pointed at the control server recorded there.
+  TailscaleAccount? _stateOwner(
+    String accountId,
+    String dir,
+    TailscaleAccount? account,
+  ) {
+    final String control;
+    try {
+      final marker = File(p.join(dir, _controlMarker));
+      if (!marker.existsSync()) return account;
+      control = marker.readAsStringSync().trim();
+    } on FileSystemException catch (e, s) {
+      Loggers.app.warning('tailscale control marker ($accountId)', e, s);
+      return account;
     }
-    _handles.clear();
-    _knownAccounts.clear();
-    for (final id in ids) {
-      _setState(id, const TailscaleNodeState());
+    return (account ?? TailscaleAccount(id: accountId, name: accountId))
+        .copyWith(controlUrl: () => control.isEmpty ? null : control);
+  }
+
+  /// Revokes, then wipes, state in [dir] that a different control server than
+  /// [account]'s issued; the wipe proceeds when the old server is unreachable.
+  Future<void> _releaseForeignState(TailscaleAccount account, String dir) async {
+    final owner = _stateOwner(account.id, dir, null);
+    if (owner == null || owner.sameControlServerAs(account)) return;
+    try {
+      await _revokeStoredNode(owner, dir, _forgetTimeout);
+    } catch (e, s) {
+      Loggers.app.warning('tailscale revoke previous control (${account.id})', e, s);
     }
-    await _engine.closeAllNodes();
+    try {
+      final stale = Directory(dir);
+      if (await stale.exists()) await stale.delete(recursive: true);
+    } on FileSystemException catch (e) {
+      throw TailscaleErr(
+        type: TailscaleErrType.io,
+        message: 'Failed to clear previous control server state: ${e.message}',
+      );
+    }
+  }
+
+  /// Starts a stopped node from [dir] only to log it out of [owner]'s control
+  /// server.
+  Future<void> _revokeStoredNode(
+    TailscaleAccount owner,
+    String dir,
+    Duration timeout,
+  ) async {
+    int? handle;
+    try {
+      handle = await _engine.openNode(
+        account: owner,
+        stateDir: dir,
+        defaultHostname: _defaultHostname(),
+      );
+      await _engine.startNode(handle).timeout(timeout);
+      final h = handle;
+      handle = null;
+      await _engine.logoutNode(h, timeout);
+    } finally {
+      if (handle != null) await _engine.closeNode(handle);
+    }
   }
 
   Future<void> _deleteStateDir(String accountId) async {
