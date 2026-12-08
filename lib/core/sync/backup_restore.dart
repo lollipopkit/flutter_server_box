@@ -319,8 +319,13 @@ extension BackupV2Restore on BackupV2 {
     final changed = asChanged(() => SqliteStore.transact(() {
       final keysChanged = Stores.key.merge(keys, force: force, notify: false);
       final proxyTsBefore = Stores.sshProxy.timestamps;
-      final parkedProxies = _releaseRenamedProxyNames(
+      final parkedProxies = _releaseRenamedUniqueNames<SshProxy>(
         restored.proxies,
+        store: Stores.sshProxy,
+        idOf: (p) => p.id,
+        nameOf: (p) => p.name,
+        isValid: (p) => p.port >= 1 && p.port <= 65535,
+        tmpPrefix: '__sb_restore_tmp_',
         force: force,
       );
       final proxiesChanged = Stores.sshProxy.merge(
@@ -356,8 +361,12 @@ extension BackupV2Restore on BackupV2 {
         notify: false,
       );
       final tailscaleTsBefore = Stores.tailscaleAccount.timestamps;
-      final parkedTailscales = _releaseRenamedTailscaleNames(
+      final parkedTailscales = _releaseRenamedUniqueNames<TailscaleAccount>(
         restored.tailscaleAccounts,
+        store: Stores.tailscaleAccount,
+        idOf: (a) => a.id,
+        nameOf: (a) => a.name,
+        tmpPrefix: '__sb_ts_restore_tmp_',
         force: force,
       );
       final tailscaleChanged = Stores.tailscaleAccount.merge(
@@ -774,21 +783,71 @@ extension BackupV2Restore on BackupV2 {
   /// and server `ssh.proxyId` remapping.
   ({Map<String, Object?> proxies, Map<String, String> proxyIds})
   _restoredProxies({required bool force}) {
-    final rawTimestamps = sshProxies[StoreDefaults.defaultLastUpdateTsKey];
+    final res = _restoredUniqueNamedEntities<SshProxy>(
+      rawRecords: sshProxies,
+      store: Stores.sshProxy,
+      label: 'proxy',
+      pluralLabel: 'proxies',
+      fromJson: SshProxy.fromJson,
+      idOf: (p) => p.id,
+      nameOf: (p) => p.name,
+      fetchByName: Stores.sshProxy.fetchByName,
+      isValid: (p) => p.port >= 1 && p.port <= 65535,
+      force: force,
+    );
+    return (proxies: res.records, proxyIds: res.idMap);
+  }
+
+  /// Resolves every backup Tailscale account to one distinct destination id
+  /// before the restore transaction starts, avoiding UNIQUE(name) collisions
+  /// without requiring secrets (`authKey` may be stripped in unencrypted backups).
+  ({
+    Map<String, Object?> tailscaleAccounts,
+    Map<String, String> tailscaleIds,
+  })
+  _restoredTailscaleAccounts({required bool force}) {
+    final res = _restoredUniqueNamedEntities<TailscaleAccount>(
+      rawRecords: tailscaleAccounts,
+      store: Stores.tailscaleAccount,
+      label: 'Tailscale account',
+      pluralLabel: 'Tailscale accounts',
+      fromJson: TailscaleAccount.fromJson,
+      idOf: (a) => a.id,
+      nameOf: (a) => a.name,
+      fetchByName: Stores.tailscaleAccount.fetchByName,
+      force: force,
+    );
+    return (tailscaleAccounts: res.records, tailscaleIds: res.idMap);
+  }
+
+  static ({Map<String, Object?> records, Map<String, String> idMap})
+  _restoredUniqueNamedEntities<T extends Object>({
+    required Map<String, Object?> rawRecords,
+    required EntityStore<T> store,
+    required String label,
+    required String pluralLabel,
+    required T Function(Map<String, dynamic>) fromJson,
+    required String Function(T) idOf,
+    required String Function(T) nameOf,
+    required T? Function(String name) fetchByName,
+    bool Function(T)? isValid,
+    required bool force,
+  }) {
+    final rawTimestamps = rawRecords[StoreDefaults.defaultLastUpdateTsKey];
     final parsedTimestamps = EntityStore.parseTimestamps(rawTimestamps);
     final backupIds = <String>{
-      for (final entry in sshProxies.entries)
+      for (final entry in rawRecords.entries)
         if (!_isInternalStoreKey(entry.key) && entry.value is Map) ...[
           entry.key,
           if ((entry.value as Map)['id'] case final String id when id.isNotEmpty)
             id,
         ],
-      // Include tombstoned proxy ids so another backup proxy reusing a deleted
-      // proxy's name does not reconcile onto the row being deleted.
+      // Include tombstoned ids so another backup record reusing a deleted
+      // record's name does not reconcile onto the row being deleted.
       ...parsedTimestamps.keys,
     };
 
-    final proxyIds = <String, String>{};
+    final idMap = <String, String>{};
     final existingUpdates = <String, Map<String, Object?>>{};
     final newInserts = <String, Map<String, Object?>>{};
     final passthroughMalformed = <String, Object?>{};
@@ -799,25 +858,22 @@ extension BackupV2Restore on BackupV2 {
       final owner = sourceOwners[id];
       if (owner != null && owner != sourceKey) {
         throw FormatException(
-          'Backup proxy id $id is shared by $owner and $sourceKey',
+          'Backup $label id $id is shared by $owner and $sourceKey',
         );
       }
       sourceOwners[id] = sourceKey;
     }
 
-    for (final entry in sshProxies.entries) {
+    for (final entry in rawRecords.entries) {
       if (_isInternalStoreKey(entry.key) || entry.value is! Map) continue;
-      final proxyMap = Map<String, Object?>.from(entry.value as Map);
-      final embedded = proxyMap['id'];
+      final itemMap = Map<String, Object?>.from(entry.value as Map);
+      final embedded = itemMap['id'];
       final idLess = embedded is! String || embedded.isEmpty;
       final backupId = idLess ? entry.key : embedded;
-      final SshProxy decoded;
+      final T decoded;
       try {
-        decoded = SshProxy.fromJson(<String, dynamic>{
-          ...proxyMap,
-          'id': backupId,
-        });
-        if (decoded.port < 1 || decoded.port > 65535) {
+        decoded = fromJson(<String, dynamic>{...itemMap, 'id': backupId});
+        if (isValid != null && !isValid(decoded)) {
           passthroughMalformed[entry.key] = entry.value;
           continue;
         }
@@ -827,14 +883,12 @@ extension BackupV2Restore on BackupV2 {
         continue;
       }
 
-      final hasLocalById = Stores.sshProxy.fetchOneRaw(backupId) != null;
-      final localByName = (force || idLess)
-          ? Stores.sshProxy.fetchByName(decoded.name)
-          : null;
+      final hasLocalById = store.fetchOneRaw(backupId) != null;
+      final localByName = (force || idLess) ? fetchByName(nameOf(decoded)) : null;
       final restoredId = hasLocalById
           ? backupId
-          : (localByName != null && !backupIds.contains(localByName.id)
-                ? localByName.id
+          : (localByName != null && !backupIds.contains(idOf(localByName))
+                ? idOf(localByName)
                 : backupId);
 
       claimSourceId(entry.key, entry.key);
@@ -842,18 +896,18 @@ extension BackupV2Restore on BackupV2 {
       final destinationOwner = destinationOwners[restoredId];
       if (destinationOwner != null && destinationOwner != entry.key) {
         throw FormatException(
-          'Backup proxies $destinationOwner and ${entry.key} restore to the same id $restoredId',
+          'Backup $pluralLabel $destinationOwner and ${entry.key} restore to the same id $restoredId',
         );
       }
       destinationOwners[restoredId] = entry.key;
 
-      proxyIds[entry.key] = restoredId;
-      proxyIds[backupId] = restoredId;
-      proxyMap['id'] = restoredId;
+      idMap[entry.key] = restoredId;
+      idMap[backupId] = restoredId;
+      itemMap['id'] = restoredId;
       if (hasLocalById || restoredId != backupId) {
-        existingUpdates[restoredId] = proxyMap;
+        existingUpdates[restoredId] = itemMap;
       } else {
-        newInserts[restoredId] = proxyMap;
+        newInserts[restoredId] = itemMap;
       }
     }
 
@@ -861,20 +915,19 @@ extension BackupV2Restore on BackupV2 {
     if (rawTimestamps != null) {
       remappedTimestamps = <String, int>{};
       for (final entry in parsedTimestamps.entries) {
-        final targetKey = proxyIds[entry.key] ?? entry.key;
+        final targetKey = idMap[entry.key] ?? entry.key;
         final prev = remappedTimestamps[targetKey];
         if (prev != null && prev > entry.value) continue;
         remappedTimestamps[targetKey] = entry.value;
       }
     }
 
-    // In a non-forced restore, a backup proxy whose name collides with a
-    // distinct local proxy would fail the UNIQUE(name) constraint and be
-    // skipped, leaving dependent servers without their proxy. Resolve such
-    // collisions explicitly before insertion while keeping no-collision
-    // restores untouched.
+    // In a non-forced restore, a backup record whose name collides with a
+    // distinct local row would fail the UNIQUE(name) constraint and be skipped,
+    // leaving dependent servers without their link. Resolve such collisions
+    // explicitly before insertion while keeping no-collision restores untouched.
     if (!force) {
-      final currentTs = Stores.sshProxy.timestamps;
+      final currentTs = store.timestamps;
       bool wins(String id) {
         final bakTs = remappedTimestamps?[id];
         if (!currentTs.containsKey(id)) return true;
@@ -882,27 +935,28 @@ extension BackupV2Restore on BackupV2 {
       }
 
       final occupiedNames = <String>{};
-      for (final local in Stores.sshProxy.fetch()) {
-        final isUpdated = existingUpdates.containsKey(local.id) && wins(local.id);
+      for (final local in store.fetch()) {
+        final localId = idOf(local);
+        final isUpdated = existingUpdates.containsKey(localId) && wins(localId);
         final isDeleted =
-            !existingUpdates.containsKey(local.id) &&
-            !newInserts.containsKey(local.id) &&
-            !passthroughMalformed.containsKey(local.id) &&
+            !existingUpdates.containsKey(localId) &&
+            !newInserts.containsKey(localId) &&
+            !passthroughMalformed.containsKey(localId) &&
             remappedTimestamps != null &&
-            remappedTimestamps.containsKey(local.id) &&
-            wins(local.id);
+            remappedTimestamps.containsKey(localId) &&
+            wins(localId);
         if (!isUpdated && !isDeleted) {
-          occupiedNames.add(local.name);
+          occupiedNames.add(nameOf(local));
         }
       }
 
-      void resolveNameCollision(String id, Map<String, Object?> proxyMap) {
+      void resolveNameCollision(String id, Map<String, Object?> itemMap) {
         if (!wins(id)) return;
-        final name = proxyMap['name'];
+        final name = itemMap['name'];
         if (name is! String) return;
         if (occupiedNames.contains(name)) {
           final unique = _freeUniqueName(name, id, occupiedNames);
-          proxyMap['name'] = unique;
+          itemMap['name'] = unique;
           occupiedNames.add(unique);
         } else {
           occupiedNames.add(name);
@@ -917,20 +971,20 @@ extension BackupV2Restore on BackupV2 {
       }
     }
 
-    // Apply updates to existing local proxy rows before inserts so a rename
-    // frees its old unique name before another backup proxy claims it. Keep
-    // malformed entries first so they can never overwrite a resolved proxy.
-    final proxies = <String, Object?>{
-      for (final entry in sshProxies.entries)
+    // Apply updates to existing local rows before inserts so a rename frees
+    // its old unique name before another backup record claims it. Keep
+    // malformed entries first so they can never overwrite a resolved record.
+    final records = <String, Object?>{
+      for (final entry in rawRecords.entries)
         if (_isInternalStoreKey(entry.key)) entry.key: entry.value,
       ...passthroughMalformed,
       ...existingUpdates,
       ...newInserts,
     };
     if (remappedTimestamps != null) {
-      proxies[StoreDefaults.defaultLastUpdateTsKey] = remappedTimestamps;
+      records[StoreDefaults.defaultLastUpdateTsKey] = remappedTimestamps;
     }
-    return (proxies: proxies, proxyIds: proxyIds);
+    return (records: records, idMap: idMap);
   }
 
   static String _freeUniqueName(
@@ -948,292 +1002,29 @@ extension BackupV2Restore on BackupV2 {
     }
   }
 
-  /// Resolves every backup Tailscale account to one distinct destination id
-  /// before the restore transaction starts, avoiding UNIQUE(name) collisions
-  /// without requiring secrets (`authKey` may be stripped in unencrypted backups).
-  ({
-    Map<String, Object?> tailscaleAccounts,
-    Map<String, String> tailscaleIds,
-  })
-  _restoredTailscaleAccounts({required bool force}) {
-    final rawTimestamps =
-        tailscaleAccounts[StoreDefaults.defaultLastUpdateTsKey];
-    final parsedTimestamps = EntityStore.parseTimestamps(rawTimestamps);
-    final backupIds = <String>{
-      for (final entry in tailscaleAccounts.entries)
-        if (!_isInternalStoreKey(entry.key) && entry.value is Map) ...[
-          entry.key,
-          if ((entry.value as Map)['id'] case final String id when id.isNotEmpty)
-            id,
-        ],
-      ...parsedTimestamps.keys,
-    };
-
-    final tailscaleIds = <String, String>{};
-    final existingUpdates = <String, Map<String, Object?>>{};
-    final newInserts = <String, Map<String, Object?>>{};
-    final passthroughMalformed = <String, Object?>{};
-    final sourceOwners = <String, String>{};
-    final destinationOwners = <String, String>{};
-
-    void claimSourceId(String id, String sourceKey) {
-      final owner = sourceOwners[id];
-      if (owner != null && owner != sourceKey) {
-        throw FormatException(
-          'Backup Tailscale account id $id is shared by $owner and $sourceKey',
-        );
-      }
-      sourceOwners[id] = sourceKey;
-    }
-
-    for (final entry in tailscaleAccounts.entries) {
-      if (_isInternalStoreKey(entry.key) || entry.value is! Map) continue;
-      final accountMap = Map<String, Object?>.from(entry.value as Map);
-      final embedded = accountMap['id'];
-      final idLess = embedded is! String || embedded.isEmpty;
-      final backupId = idLess ? entry.key : embedded;
-      final TailscaleAccount decoded;
-      try {
-        decoded = TailscaleAccount.fromJson(<String, dynamic>{
-          ...accountMap,
-          'id': backupId,
-        });
-      } catch (_) {
-        passthroughMalformed[entry.key] = entry.value;
-        continue;
-      }
-
-      final hasLocalById = Stores.tailscaleAccount.fetchOneRaw(backupId) != null;
-      final localByName = (force || idLess)
-          ? Stores.tailscaleAccount.fetchByName(decoded.name)
-          : null;
-      final restoredId = hasLocalById
-          ? backupId
-          : (localByName != null && !backupIds.contains(localByName.id)
-                ? localByName.id
-                : backupId);
-
-      claimSourceId(entry.key, entry.key);
-      claimSourceId(backupId, entry.key);
-      final destinationOwner = destinationOwners[restoredId];
-      if (destinationOwner != null && destinationOwner != entry.key) {
-        throw FormatException(
-          'Backup Tailscale accounts $destinationOwner and ${entry.key} '
-          'restore to the same id $restoredId',
-        );
-      }
-      destinationOwners[restoredId] = entry.key;
-
-      tailscaleIds[entry.key] = restoredId;
-      tailscaleIds[backupId] = restoredId;
-      accountMap['id'] = restoredId;
-      if (hasLocalById || restoredId != backupId) {
-        existingUpdates[restoredId] = accountMap;
-      } else {
-        newInserts[restoredId] = accountMap;
-      }
-    }
-
-    Map<String, int>? remappedTimestamps;
-    if (rawTimestamps != null) {
-      remappedTimestamps = <String, int>{};
-      for (final entry in parsedTimestamps.entries) {
-        final targetKey = tailscaleIds[entry.key] ?? entry.key;
-        final prev = remappedTimestamps[targetKey];
-        if (prev != null && prev > entry.value) continue;
-        remappedTimestamps[targetKey] = entry.value;
-      }
-    }
-
-    if (!force) {
-      final currentTs = Stores.tailscaleAccount.timestamps;
-      bool wins(String id) {
-        final bakTs = remappedTimestamps?[id];
-        if (!currentTs.containsKey(id)) return true;
-        return (bakTs ?? 0) > (currentTs[id] ?? 0);
-      }
-
-      final occupiedNames = <String>{};
-      for (final local in Stores.tailscaleAccount.fetch()) {
-        final isUpdated = existingUpdates.containsKey(local.id) && wins(local.id);
-        final isDeleted =
-            !existingUpdates.containsKey(local.id) &&
-            !newInserts.containsKey(local.id) &&
-            !passthroughMalformed.containsKey(local.id) &&
-            remappedTimestamps != null &&
-            remappedTimestamps.containsKey(local.id) &&
-            wins(local.id);
-        if (!isUpdated && !isDeleted) {
-          occupiedNames.add(local.name);
-        }
-      }
-
-      void resolveNameCollision(String id, Map<String, Object?> accountMap) {
-        if (!wins(id)) return;
-        final name = accountMap['name'];
-        if (name is! String) return;
-        if (occupiedNames.contains(name)) {
-          final unique = _freeUniqueName(name, id, occupiedNames);
-          accountMap['name'] = unique;
-          occupiedNames.add(unique);
-        } else {
-          occupiedNames.add(name);
-        }
-      }
-
-      for (final entry in existingUpdates.entries) {
-        resolveNameCollision(entry.key, entry.value);
-      }
-      for (final entry in newInserts.entries) {
-        resolveNameCollision(entry.key, entry.value);
-      }
-    }
-
-    final restoredMap = <String, Object?>{
-      for (final entry in tailscaleAccounts.entries)
-        if (_isInternalStoreKey(entry.key)) entry.key: entry.value,
-      ...passthroughMalformed,
-      ...existingUpdates,
-      ...newInserts,
-    };
-    if (remappedTimestamps != null) {
-      restoredMap[StoreDefaults.defaultLastUpdateTsKey] = remappedTimestamps;
-    }
-    return (tailscaleAccounts: restoredMap, tailscaleIds: tailscaleIds);
-  }
-
-  /// Temporarily parks names of `tailscale_account` rows whose current name is
-  /// claimed by another movable winning entry in this restore.
-  static Map<String, String> _releaseRenamedTailscaleNames(
-    Map<String, Object?> accounts, {
-    required bool force,
-  }) {
-    final localById = {
-      for (final a in Stores.tailscaleAccount.fetch()) a.id: a,
-    };
-    if (localById.isEmpty) return const {};
-    final currentTs = Stores.tailscaleAccount.timestamps;
-    final incomingTs = EntityStore.parseTimestamps(
-      accounts[StoreDefaults.defaultLastUpdateTsKey],
-    );
-
-    bool wins(String id) {
-      if (force) return true;
-      final bakTs = incomingTs[id];
-      if (!currentTs.containsKey(id)) return true;
-      return (bakTs ?? 0) > (currentTs[id] ?? 0);
-    }
-
-    final winningDecoded = <String, TailscaleAccount>{};
-    for (final entry in accounts.entries) {
-      if (_isInternalStoreKey(entry.key) || entry.value is! Map) continue;
-      if (!wins(entry.key)) continue;
-      final json = Map<String, dynamic>.from(entry.value as Map);
-      json['id'] ??= entry.key;
-      final decoded = Stores.tailscaleAccount.fromJson(json);
-      if (decoded == null) continue;
-      winningDecoded[entry.key] = decoded;
-    }
-    if (winningDecoded.isEmpty) return const {};
-
-    final deletingIds = <String>{};
-    final blockedNames = <String>{};
-    for (final local in localById.values) {
-      if (winningDecoded.containsKey(local.id)) continue;
-      final deleted =
-          !accounts.containsKey(local.id) &&
-          incomingTs[local.id] is int &&
-          wins(local.id);
-      if (deleted) {
-        deletingIds.add(local.id);
-      } else {
-        blockedNames.add(local.name);
-      }
-    }
-
-    final movable = <String, TailscaleAccount>{};
-    final claimedTargetNames = <String>{};
-    for (final entry in winningDecoded.entries) {
-      if (claimedTargetNames.add(entry.value.name)) {
-        movable[entry.key] = entry.value;
-      } else {
-        final local = localById[entry.key];
-        if (local != null) blockedNames.add(local.name);
-      }
-    }
-
-    var changed = true;
-    while (changed) {
-      changed = false;
-      final toRemove = <String>[];
-      for (final entry in movable.entries) {
-        if (blockedNames.contains(entry.value.name)) {
-          toRemove.add(entry.key);
-        }
-      }
-      for (final id in toRemove) {
-        movable.remove(id);
-        final local = localById[id];
-        if (local != null && blockedNames.add(local.name)) {
-          changed = true;
-        }
-      }
-    }
-    if (movable.isEmpty) return const {};
-
-    final reservedNames = <String>{
-      for (final a in localById.values) a.name,
-      for (final a in winningDecoded.values) a.name,
-    };
-    final parked = <String, String>{};
-    var seq = 0;
-    void park(String id) {
-      String tmpName;
-      do {
-        tmpName = '__sb_ts_restore_tmp_${id}_${seq++}';
-      } while (reservedNames.contains(tmpName));
-      reservedNames.add(tmpName);
-      parked[id] = tmpName;
-      Stores.tailscaleAccount.db.execute(
-        'UPDATE tailscale_account SET name = ? WHERE id = ?;',
-        [tmpName, id],
-      );
-    }
-
-    for (final entry in movable.entries) {
-      final local = localById[entry.key];
-      if (local == null || entry.value.name == local.name) continue;
-      final claimedByOther = movable.entries.any(
-        (other) => other.key != entry.key && other.value.name == local.name,
-      );
-      if (claimedByOther) park(entry.key);
-    }
-    for (final id in deletingIds) {
-      final local = localById[id]!;
-      final claimedByMovable = movable.values.any((a) => a.name == local.name);
-      if (claimedByMovable) park(id);
-    }
-    return parked;
-  }
-
-  /// Temporarily parks the names of existing `ssh_proxy` rows whose current
-  /// name is claimed by another safely-movable winning entry in this restore
+  /// Temporarily parks the names of existing rows in [store] whose current name
+  /// is claimed by another safely-movable winning entry in this restore
   /// (including local rows that `merge` is about to delete via tombstone,
   /// since `EntityStore.merge` writes records before deleting tombstones).
   ///
-  /// Uses a fixed-point pass to exclude rows rejected by `ssh_proxy` table
-  /// constraints, transitively blocked by an untouched local row, or shadowed
-  /// by an earlier duplicate target name in the same backup. Returns the map
-  /// of `id -> tmpName` parked so the caller can verify none remain stuck.
-  static Map<String, String> _releaseRenamedProxyNames(
-    Map<String, Object?> proxies, {
+  /// Uses a fixed-point pass to exclude rows rejected by table constraints,
+  /// transitively blocked by an untouched local row, or shadowed by an earlier
+  /// duplicate target name in the same backup. Returns `id -> tmpName` parked
+  /// so the caller can verify none remain stuck.
+  static Map<String, String> _releaseRenamedUniqueNames<T extends Object>(
+    Map<String, Object?> incoming, {
+    required EntityStore<T> store,
+    required String Function(T) idOf,
+    required String Function(T) nameOf,
+    bool Function(T)? isValid,
+    required String tmpPrefix,
     required bool force,
   }) {
-    final localById = {for (final p in Stores.sshProxy.fetch()) p.id: p};
+    final localById = {for (final item in store.fetch()) idOf(item): item};
     if (localById.isEmpty) return const {};
-    final currentTs = Stores.sshProxy.timestamps;
+    final currentTs = store.timestamps;
     final incomingTs = EntityStore.parseTimestamps(
-      proxies[StoreDefaults.defaultLastUpdateTsKey],
+      incoming[StoreDefaults.defaultLastUpdateTsKey],
     );
 
     bool wins(String id) {
@@ -1243,15 +1034,14 @@ extension BackupV2Restore on BackupV2 {
       return (bakTs ?? 0) > (currentTs[id] ?? 0);
     }
 
-    // Decode all winning incoming proxies accepted by `ssh_proxy` table checks.
-    final winningDecoded = <String, SshProxy>{};
-    for (final entry in proxies.entries) {
+    final winningDecoded = <String, T>{};
+    for (final entry in incoming.entries) {
       if (_isInternalStoreKey(entry.key) || entry.value is! Map) continue;
       if (!wins(entry.key)) continue;
       final json = Map<String, dynamic>.from(entry.value as Map);
       json['id'] ??= entry.key;
-      final decoded = Stores.sshProxy.fromJson(json);
-      if (decoded == null || decoded.port < 1 || decoded.port > 65535) continue;
+      final decoded = store.fromJson(json);
+      if (decoded == null || (isValid != null && !isValid(decoded))) continue;
       winningDecoded[entry.key] = decoded;
     }
     if (winningDecoded.isEmpty) return const {};
@@ -1259,85 +1049,82 @@ extension BackupV2Restore on BackupV2 {
     final deletingIds = <String>{};
     final blockedNames = <String>{};
     for (final local in localById.values) {
-      if (winningDecoded.containsKey(local.id)) continue;
+      final localId = idOf(local);
+      if (winningDecoded.containsKey(localId)) continue;
       final deleted =
-          !proxies.containsKey(local.id) &&
-          incomingTs[local.id] is int &&
-          wins(local.id);
+          !incoming.containsKey(localId) &&
+          incomingTs[localId] is int &&
+          wins(localId);
       if (deleted) {
-        deletingIds.add(local.id);
+        deletingIds.add(localId);
       } else {
-        blockedNames.add(local.name);
+        blockedNames.add(nameOf(local));
       }
     }
 
-    // If two winning entries in the backup claim the same target name, only
-    // the first can succeed in merge; later duplicates stay blocked at their
-    // current local names.
-    final movable = <String, SshProxy>{};
+    final movable = <String, T>{};
     final claimedTargetNames = <String>{};
     for (final entry in winningDecoded.entries) {
-      if (claimedTargetNames.add(entry.value.name)) {
+      if (claimedTargetNames.add(nameOf(entry.value))) {
         movable[entry.key] = entry.value;
       } else {
         final local = localById[entry.key];
-        if (local != null) blockedNames.add(local.name);
+        if (local != null) blockedNames.add(nameOf(local));
       }
     }
 
-    // Fixed-point pruning: a row targeting a blocked name cannot move, so its
-    // own current local name remains blocked for anything upstream of it.
     var changed = true;
     while (changed) {
       changed = false;
       final toRemove = <String>[];
       for (final entry in movable.entries) {
-        if (blockedNames.contains(entry.value.name)) {
+        if (blockedNames.contains(nameOf(entry.value))) {
           toRemove.add(entry.key);
         }
       }
       for (final id in toRemove) {
         movable.remove(id);
         final local = localById[id];
-        if (local != null && blockedNames.add(local.name)) {
+        if (local != null && blockedNames.add(nameOf(local))) {
           changed = true;
         }
       }
     }
     if (movable.isEmpty) return const {};
 
-    // Reserve both current local names and winning target names so a generated
-    // temp name can never collide with any restored proxy name.
     final reservedNames = <String>{
-      for (final p in localById.values) p.name,
-      for (final p in winningDecoded.values) p.name,
+      for (final item in localById.values) nameOf(item),
+      for (final item in winningDecoded.values) nameOf(item),
     };
     final parked = <String, String>{};
     var seq = 0;
     void park(String id) {
       String tmpName;
       do {
-        tmpName = '__sb_restore_tmp_${id}_${seq++}';
+        tmpName = '$tmpPrefix${id}_${seq++}';
       } while (reservedNames.contains(tmpName));
       reservedNames.add(tmpName);
       parked[id] = tmpName;
-      Stores.sshProxy.db.execute(
-        'UPDATE ssh_proxy SET name = ? WHERE id = ?;',
+      store.db.execute(
+        'UPDATE ${store.table} SET name = ? WHERE id = ?;',
         [tmpName, id],
       );
     }
 
     for (final entry in movable.entries) {
       final local = localById[entry.key];
-      if (local == null || entry.value.name == local.name) continue;
+      if (local == null || nameOf(entry.value) == nameOf(local)) continue;
       final claimedByOther = movable.entries.any(
-        (other) => other.key != entry.key && other.value.name == local.name,
+        (other) =>
+            other.key != entry.key && nameOf(other.value) == nameOf(local),
       );
       if (claimedByOther) park(entry.key);
     }
     for (final id in deletingIds) {
       final local = localById[id]!;
-      final claimedByMovable = movable.values.any((p) => p.name == local.name);
+      final claimedByMovable = movable.values.any(
+        (item) => nameOf(item) == nameOf(local),
+      );
       if (claimedByMovable) park(id);
     }
     return parked;
@@ -1882,7 +1669,7 @@ Map<String, Object?> _stripTailscaleSecrets(Map<String, Object?> accounts) => {
     if (_isInternalStoreKey(e.key))
       e.key: e.value
     else if (e.value is TailscaleAccount)
-      e.key: (e.value as TailscaleAccount).copyWith(authKey: null)
+      e.key: (e.value as TailscaleAccount).copyWith(authKey: () => null)
     else if (e.value is Map)
       e.key: {
         for (final field in (e.value as Map).entries)

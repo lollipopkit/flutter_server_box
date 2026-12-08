@@ -45,7 +45,7 @@ final class FileTransferNotifierProvider
 }
 
 String _$fileTransferNotifierHash() =>
-    r'7f556085edcbee273f25e00316066ba03ed755a8';
+    r'59202179e00773aaa877583254b928440e357b2d';
 
 /// Every transfer this app has been asked to run, wherever its two ends are.
 

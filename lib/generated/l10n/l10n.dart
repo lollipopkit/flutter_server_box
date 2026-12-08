@@ -13400,7 +13400,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsCredentials.
   ///
   /// In en, this message translates to:
-  /// **'Credentials & Network'**
+  /// **'Credentials'**
   String get settingsCredentials;
 
   /// No description provided for @tray.
@@ -13781,12 +13781,6 @@ abstract class AppLocalizations {
   /// **'Userspace Tailscale is not available in this build.'**
   String get tailscaleUnavailable;
 
-  /// No description provided for @tailscaleAccountSharedTip.
-  ///
-  /// In en, this message translates to:
-  /// **'Editing this account affects every server bound to it.'**
-  String get tailscaleAccountSharedTip;
-
   /// No description provided for @tailscaleAccountInUse.
   ///
   /// In en, this message translates to:
@@ -13972,6 +13966,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hide keyboard'**
   String get remoteDesktopHideKeyboard;
+
+  /// No description provided for @settingsNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Network'**
+  String get settingsNetwork;
+
+  /// No description provided for @settingsGroupConnections.
+  ///
+  /// In en, this message translates to:
+  /// **'Connections'**
+  String get settingsGroupConnections;
 }
 
 class _AppLocalizationsDelegate

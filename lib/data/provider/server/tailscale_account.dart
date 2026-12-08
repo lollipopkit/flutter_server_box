@@ -27,21 +27,31 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
   @override
   TailscaleAccountState build() => _load();
 
-  void reload() {
+  List<TailscaleAccount> reload({bool reconcile = true}) {
+    final prev = state.accounts;
     Stores.tailscaleAccount.dropCache();
     final fresh = _load();
-    if (fresh == state) return;
-    final prev = state.accounts;
+    if (fresh == state) return prev;
     state = fresh;
+    if (!reconcile) return prev;
     final freshById = {for (final a in fresh.accounts) a.id: a};
     for (final old in prev) {
       final updated = freshById[old.id];
       if (updated == null) {
-        unawaited(TailscaleManager.shared.onAccountDeleted(old));
+        unawaited(
+          TailscaleManager.shared.onAccountDeleted(old).catchError((Object e, StackTrace s) {
+            Loggers.app.warning('tailscale delete reconcile (${old.id})', e, s);
+          }),
+        );
       } else if (!old.sameConnectionConfigAs(updated)) {
-        unawaited(_reconcileAndRefresh(old, updated));
+        unawaited(
+          _reconcileAndRefresh(old, updated).catchError((Object e, StackTrace s) {
+            Loggers.app.warning('tailscale update reconcile (${old.id})', e, s);
+          }),
+        );
       }
     }
+    return prev;
   }
 
   TailscaleAccountState _load() {
@@ -71,7 +81,11 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
       ),
     );
     if (reconcile && !old.sameConnectionConfigAs(fresh)) {
-      unawaited(_reconcileAndRefresh(old, fresh));
+      unawaited(
+        _reconcileAndRefresh(old, fresh).catchError((Object e, StackTrace s) {
+          Loggers.app.warning('tailscale update reconcile (${fresh.id})', e, s);
+        }),
+      );
     }
   }
 
@@ -95,7 +109,11 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
         .toList();
     for (final server in affected) {
       TryLimiter.reset(server.id);
-      unawaited(ref.read(serverProvider(server.id).notifier).refresh());
+      unawaited(
+        ref.read(serverProvider(server.id).notifier).refresh().catchError((Object e, StackTrace s) {
+          Loggers.app.warning('tailscale refresh server (${server.id})', e, s);
+        }),
+      );
     }
   }
 
@@ -133,7 +151,11 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
     state = state.copyWith(
       accounts: state.accounts.where((e) => e.id != account.id).toList(),
     );
-    unawaited(TailscaleManager.shared.onAccountDeleted(account));
+    unawaited(
+      TailscaleManager.shared.onAccountDeleted(account).catchError((Object e, StackTrace s) {
+        Loggers.app.warning('tailscale delete cleanup (${account.id})', e, s);
+      }),
+    );
 
     if (affected.isNotEmpty) {
       Stores.server.invalidate();
@@ -141,7 +163,12 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
         TryLimiter.reset(server.id);
       }
       unawaited(
-        ref.read(serversProvider.notifier).reload(refreshConnections: false),
+        ref
+            .read(serversProvider.notifier)
+            .reload(refreshConnections: false)
+            .catchError((Object e, StackTrace s) {
+              Loggers.app.warning('tailscale reload servers after delete', e, s);
+            }),
       );
     }
   }

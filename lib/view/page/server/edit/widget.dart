@@ -1900,149 +1900,128 @@ extension _Widgets on _ServerEditPageState {
 
   Widget _buildSshRouteSegments(BuildContext context, _SshRouteMode current) {
     final scheme = Theme.of(context).colorScheme;
-    final items = [
-      (_SshRouteMode.direct, l10n.sshRouteDirect),
-      (_SshRouteMode.jump, l10n.sshRouteJump),
-      (_SshRouteMode.proxy, l10n.sshProxy),
-      (_SshRouteMode.tailscale, l10n.tailscaleAccounts),
-      (_SshRouteMode.command, l10n.sshRouteCommand),
-    ];
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(12),
+    final segments = [
+      SegmentedTab(value: _SshRouteMode.direct, label: l10n.sshRouteDirect),
+      SegmentedTab(value: _SshRouteMode.jump, label: l10n.sshRouteJump),
+      SegmentedTab(value: _SshRouteMode.proxy, label: l10n.sshProxy),
+      SegmentedTab(
+        value: _SshRouteMode.tailscale,
+        label: l10n.tailscaleAccounts,
       ),
-      child: Row(
-        children: [
-          for (final (mode, label) in items)
-            Expanded(
-              child: Material(
-                color: current == mode
-                    ? scheme.primaryContainer
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(9),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(9),
-                  onTap: () => _routeMode.value = mode,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 8,
-                      horizontal: 4,
-                    ),
-                    child: Text(
-                      label,
-                      textAlign: TextAlign.center,
+      SegmentedTab(value: _SshRouteMode.command, label: l10n.sshRouteCommand),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 420;
+        final tabs = SegmentedTabs<_SshRouteMode>(
+          trackColor: scheme.surfaceContainerHigh,
+          selected: current,
+          expand: wide,
+          segments: segments,
+          onSelected: (mode) => _routeMode.value = mode,
+        );
+        if (wide) return tabs;
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: tabs,
+        );
+      },
+    );
+  }
+
+  Widget _buildRouteChoiceTile(
+    BuildContext context, {
+    required bool selected,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+    String? badge,
+    VoidCallback? onEdit,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: selected ? scheme.primaryContainer : scheme.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(11),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(11),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+          child: Row(
+            children: [
+              Icon(
+                selected ? Icons.radio_button_checked : Icons.radio_button_off,
+                size: 18,
+                color: selected ? scheme.primary : scheme.onSurfaceVariant,
+              ),
+              UIs.width7,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: current == mode
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                        color: current == mode
-                            ? scheme.onPrimaryContainer
-                            : scheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w500,
+                        color: selected ? scheme.onPrimaryContainer : null,
                       ),
                     ),
-                  ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: UIs.text13Grey.copyWith(
+                        color: selected
+                            ? scheme.onPrimaryContainer.withValues(alpha: 0.78)
+                            : null,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
-        ],
+              if (badge != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(badge, style: const TextStyle(fontSize: 10.5)),
+                ),
+              if (onEdit != null)
+                Btn.icon(
+                  text: libL10n.edit,
+                  icon: const Icon(Icons.edit, size: 18),
+                  onTap: onEdit,
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
   Widget _buildProxyChoices(BuildContext context, List<SshProxy> proxies) {
-    final scheme = Theme.of(context).colorScheme;
     final selectedId = _proxyId.value;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final proxy in proxies) ...[
-          Material(
-            color: selectedId == proxy.id
-                ? scheme.primaryContainer
-                : scheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(11),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(11),
-              onTap: () {
-                _proxyId.value = selectedId == proxy.id ? null : proxy.id;
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
-                  vertical: 8,
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      selectedId == proxy.id
-                          ? Icons.radio_button_checked
-                          : Icons.radio_button_off,
-                      size: 18,
-                      color: selectedId == proxy.id
-                          ? scheme.primary
-                          : scheme.onSurfaceVariant,
-                    ),
-                    UIs.width7,
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            proxy.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w500,
-                              color: selectedId == proxy.id
-                                  ? scheme.onPrimaryContainer
-                                  : null,
-                            ),
-                          ),
-                          Text(
-                            proxy.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: UIs.text13Grey.copyWith(
-                              color: selectedId == proxy.id
-                                  ? scheme.onPrimaryContainer.withValues(
-                                      alpha: 0.78,
-                                    )
-                                  : null,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: scheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        proxy.type.label,
-                        style: const TextStyle(fontSize: 10.5),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: libL10n.edit,
-                      icon: const Icon(Icons.edit, size: 18),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => _onEditSshProxy(proxy),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          _buildRouteChoiceTile(
+            context,
+            selected: selectedId == proxy.id,
+            title: proxy.name,
+            subtitle: proxy.label,
+            badge: proxy.type.label,
+            onTap: () =>
+                _proxyId.value = selectedId == proxy.id ? null : proxy.id,
+            onEdit: () => _onEditSshProxy(proxy),
           ),
           const SizedBox(height: 6),
         ],
@@ -2059,7 +2038,6 @@ extension _Widgets on _ServerEditPageState {
     BuildContext context,
     List<TailscaleAccount> accounts,
   ) {
-    final scheme = Theme.of(context).colorScheme;
     final selectedId = _sshTailscaleAccountId.value;
     final selectedAccount = accounts.firstWhereOrNull((e) => e.id == selectedId);
     final missingSelected =
@@ -2071,127 +2049,26 @@ extension _Widgets on _ServerEditPageState {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (missingSelected) ...[
-          Material(
-            color: scheme.primaryContainer,
-            borderRadius: BorderRadius.circular(11),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(11),
-              onTap: () => _sshTailscaleAccountId.value = null,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
-                  vertical: 8,
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.radio_button_checked,
-                      size: 18,
-                      color: scheme.primary,
-                    ),
-                    UIs.width7,
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${l10n.tailscaleAccount} ($selectedId)',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w500,
-                              color: scheme.onPrimaryContainer,
-                            ),
-                          ),
-                          Text(
-                            libL10n.empty,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: UIs.text13Grey.copyWith(
-                              color: scheme.onPrimaryContainer.withValues(
-                                alpha: 0.78,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          _buildRouteChoiceTile(
+            context,
+            selected: true,
+            title: '${l10n.tailscaleAccount} ($selectedId)',
+            subtitle: libL10n.empty,
+            onTap: () => _sshTailscaleAccountId.value = null,
           ),
           const SizedBox(height: 6),
         ],
         for (final account in accounts) ...[
-          Material(
-            color: selectedId == account.id
-                ? scheme.primaryContainer
-                : scheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(11),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(11),
-              onTap: () {
-                _sshTailscaleAccountId.value =
-                    selectedId == account.id ? null : account.id;
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
-                  vertical: 8,
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      selectedId == account.id
-                          ? Icons.radio_button_checked
-                          : Icons.radio_button_off,
-                      size: 18,
-                      color: selectedId == account.id
-                          ? scheme.primary
-                          : scheme.onSurfaceVariant,
-                    ),
-                    UIs.width7,
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            account.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w500,
-                              color: selectedId == account.id
-                                  ? scheme.onPrimaryContainer
-                                  : null,
-                            ),
-                          ),
-                          Text(
-                            account.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: UIs.text13Grey.copyWith(
-                              color: selectedId == account.id
-                                  ? scheme.onPrimaryContainer.withValues(
-                                      alpha: 0.78,
-                                    )
-                                  : null,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: libL10n.edit,
-                      icon: const Icon(Icons.edit, size: 18),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => _onEditTailscaleAccount(account),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          _buildRouteChoiceTile(
+            context,
+            selected: selectedId == account.id,
+            title: account.name,
+            subtitle: account.label,
+            onTap: () {
+              _sshTailscaleAccountId.value =
+                  selectedId == account.id ? null : account.id;
+            },
+            onEdit: () => _onEditTailscaleAccount(account),
           ),
           const SizedBox(height: 6),
         ],

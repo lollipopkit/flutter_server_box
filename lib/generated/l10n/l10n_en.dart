@@ -7823,7 +7823,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shareOmittedTailscale => 'The Tailscale network binding.';
 
   @override
-  String get settingsCredentials => 'Credentials & Network';
+  String get settingsCredentials => 'Credentials';
 
   @override
   String get tray => 'Tray';
@@ -8040,10 +8040,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Userspace Tailscale is not available in this build.';
 
   @override
-  String get tailscaleAccountSharedTip =>
-      'Editing this account affects every server bound to it.';
-
-  @override
   String tailscaleAccountInUse(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -8156,4 +8152,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get remoteDesktopHideKeyboard => 'Hide keyboard';
+
+  @override
+  String get settingsNetwork => 'Network';
+
+  @override
+  String get settingsGroupConnections => 'Connections';
 }

@@ -911,6 +911,17 @@ jobs:
         if: needs.reproducibilityCheck.outputs.isRelease != 'true'
         shell: bash
         run: dart run fl_build -p windows
+      - name: Verify Tailscale DLL runtime imports
+        shell: bash
+        run: |
+          set -euo pipefail
+          dll='build/windows/x64/runner/Release/serverbox_tsnet.dll'
+          [ -f "$dll" ] || { echo "::error::$dll missing from Windows release output"; exit 1; }
+          imports="$(objdump -p "$dll")"
+          if grep -iE 'DLL Name:.*(libgcc|libwinpthread|libstdc\+\+)' <<< "$imports"; then
+            echo "::error::serverbox_tsnet.dll dynamically links a MinGW runtime DLL"
+            exit 1
+          fi
       - name: Rename
         shell: bash
         run: |

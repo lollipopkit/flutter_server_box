@@ -226,10 +226,14 @@ extension _Actions on _ServerEditPageState {
   }
 
   Future<void> _onAddTailscaleAccount() async {
-    final created = await TailscaleAccountEditPage.route.go(context);
+    TailscaleAccount? created;
+    await TailscaleAccountEditPage.route.go(
+      context,
+      args: TailscaleAccountEditPageArgs(onSaved: (acc) => created = acc),
+    );
     if (!mounted) return;
-    if (created is TailscaleAccount) {
-      _sshTailscaleAccountId.value = created.id;
+    if (created case final acc?) {
+      _sshTailscaleAccountId.value = acc.id;
       _routeMode.value = _SshRouteMode.tailscale;
     }
   }
@@ -289,10 +293,14 @@ extension _Actions on _ServerEditPageState {
       _monitorTailscaleAccountId.value = choice;
       return;
     }
-    final created = await TailscaleAccountEditPage.route.go(context);
+    TailscaleAccount? created;
+    await TailscaleAccountEditPage.route.go(
+      context,
+      args: TailscaleAccountEditPageArgs(onSaved: (acc) => created = acc),
+    );
     if (!mounted) return;
-    if (created is TailscaleAccount) {
-      _monitorTailscaleAccountId.value = created.id;
+    if (created case final acc?) {
+      _monitorTailscaleAccountId.value = acc.id;
     }
   }
 

@@ -44,7 +44,7 @@ final class SshProxyNotifierProvider
   }
 }
 
-String _$sshProxyNotifierHash() => r'3db031bf503955047b5c6803b7e3a79921656c92';
+String _$sshProxyNotifierHash() => r'fa3757aa87d8e8cf88ee2ae1c7c7e0aa7db38f4e';
 
 /// Reusable SSH proxies (SOCKS5 / HTTP CONNECT).
 

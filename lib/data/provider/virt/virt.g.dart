@@ -318,7 +318,7 @@ final class VirtHostNotifierProvider
   }
 }
 
-String _$virtHostNotifierHash() => r'c3e0d762c934d5799e8b88f07f10e234a3377ac8';
+String _$virtHostNotifierHash() => r'621f897fc7102c8bb3a598aa0d4868b8a7073076';
 
 /// One virtualization host: its backend, periodic refresh, actions in flight
 /// and the answers the user gives (TOTP, certificate, sudo password).

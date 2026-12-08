@@ -102,13 +102,14 @@ if [ "${FDROID_OFFLINE:-false}" = true ]; then
     echo "Could not determine expected ($expected_go_version) or actual ($actual_go_version) Go version" >&2
     exit 1
   }
-  if [ "$(printf '%s\n%s\n' "$expected_go_version" "$actual_go_version" | sort -V | head -n1)" != "$expected_go_version" ]; then
-    echo "Go $actual_go_version is older than required $expected_go_version (native/tailscale/go.mod)" >&2
+  if [ "$actual_go_version" != "$expected_go_version" ]; then
+    echo "Go $actual_go_version does not match pinned $expected_go_version (native/tailscale/go.mod)" >&2
     exit 1
   fi
   export GOPROXY=off
   export GOTOOLCHAIN=local
-  (cd "$REPO_ROOT/native/tailscale" && go list -deps . >/dev/null) || {
+  ts_tags="$(grep -v '^#' "$REPO_ROOT/native/tailscale/build_tags.txt" | grep -v '^$' | paste -sd, -)"
+  (cd "$REPO_ROOT/native/tailscale" && GOOS=android GOARCH=arm64 CGO_ENABLED=0 go list -mod=readonly -tags="$ts_tags" -deps . >/dev/null) || {
     echo "Go modules for native/tailscale are not cached for offline build; run prepare-fdroid.sh" >&2
     exit 1
   }

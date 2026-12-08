@@ -484,81 +484,12 @@ final class EntityRecords implements SyncTableRecords {
   static bool resolvePendingServerProxies({
     Map<String, String> extraAliases = const {},
     Set<String> deletedProxyIds = const {},
-  }) {
-    final pending = SqliteDb.instance.select(
-      'SELECT k, v FROM sync_state WHERE substr(k, 1, ?) = ?;',
-      [_pendingServerProxyPrefix.length, _pendingServerProxyPrefix],
-    );
-    if (pending.isEmpty) return false;
-    var changed = false;
-    for (final row in pending) {
-      final key = row['k'] as String;
-      final serverId = key.substring(_pendingServerProxyPrefix.length);
-      final String? pendingProxyId;
-      try {
-        final decoded = jsonDecode(row['v'] as String);
-        if (decoded is! Map) {
-          _clearPendingServerProxy(serverId);
-          continue;
-        }
-        pendingProxyId = decoded['proxyId'] as String?;
-      } catch (_) {
-        _clearPendingServerProxy(serverId);
-        continue;
-      }
-      if (pendingProxyId == null || pendingProxyId.isEmpty) {
-        _clearPendingServerProxy(serverId);
-        continue;
-      }
-
-      final serverRows = Stores.server.db.select(
-        'SELECT ssh_proxy_id FROM server WHERE id = ?;',
-        [serverId],
-      );
-      if (serverRows.isEmpty) {
-        _clearPendingServerProxy(serverId);
-        continue;
-      }
-      if (serverRows.single['ssh_proxy_id'] != null) {
-        _clearPendingServerProxy(serverId);
-        continue;
-      }
-
-      final extraAlias = extraAliases[pendingProxyId];
-      final syncAlias = _aliasOf(Stores.sshProxy.table, pendingProxyId);
-      String? resolvedId;
-      for (final candidate in <String?>[extraAlias, syncAlias, pendingProxyId]) {
-        if (candidate == null || candidate.isEmpty) continue;
-        final proxyExists = Stores.sshProxy.db.select(
-          'SELECT 1 FROM ssh_proxy WHERE id = ?;',
-          [candidate],
-        ).isNotEmpty;
-        if (proxyExists) {
-          resolvedId = candidate;
-          break;
-        }
-      }
-
-      if (resolvedId != null) {
-        Stores.server.db.execute(
-          'UPDATE server SET ssh_proxy_id = ? WHERE id = ?;',
-          [resolvedId, serverId],
-        );
-        _clearPendingServerProxy(serverId);
-        changed = true;
-        continue;
-      }
-
-      if (deletedProxyIds.isNotEmpty &&
-          (deletedProxyIds.contains(pendingProxyId) ||
-              (extraAlias != null && deletedProxyIds.contains(extraAlias)) ||
-              (syncAlias != null && deletedProxyIds.contains(syncAlias)))) {
-        _clearPendingServerProxy(serverId);
-        changed = true;
-      }
-    }
-    return changed;
-  }
+  }) => _resolvePendingServerLinks(
+    entries: const [(_pendingServerProxyPrefix, 'ssh_proxy_id', 'proxyId')],
+    targetTable: Stores.sshProxy.table,
+    extraAliases: extraAliases,
+    deletedTargetIds: deletedProxyIds,
+  );
 
   static Spi _resolveServerTailscaleLinks(Spi spi, String serverStamp) {
     var next = spi;
@@ -664,18 +595,36 @@ final class EntityRecords implements SyncTableRecords {
   static bool resolvePendingServerTailscales({
     Map<String, String> extraAliases = const {},
     Set<String> deletedAccountIds = const {},
-  }) {
-    var changed = false;
-    for (final (prefix, column) in const [
-      (ServerStore.pendingSshTailscaleSyncPrefix, 'ssh_tailscale_account_id'),
+  }) => _resolvePendingServerLinks(
+    entries: const [
+      (
+        ServerStore.pendingSshTailscaleSyncPrefix,
+        'ssh_tailscale_account_id',
+        'accountId',
+      ),
       (
         ServerStore.pendingMonitorTailscaleSyncPrefix,
         'monitor_tailscale_account_id',
+        'accountId',
       ),
-    ]) {
+    ],
+    targetTable: Stores.tailscaleAccount.table,
+    extraAliases: extraAliases,
+    deletedTargetIds: deletedAccountIds,
+  );
+
+  static bool _resolvePendingServerLinks({
+    required List<(String prefix, String column, String jsonKey)> entries,
+    required String targetTable,
+    Map<String, String> extraAliases = const {},
+    Set<String> deletedTargetIds = const {},
+  }) {
+    var changed = false;
+    final db = Stores.server.db;
+    for (final (prefix, column, jsonKey) in entries) {
       final ResultSet rows;
       try {
-        rows = Stores.server.db.select(
+        rows = db.select(
           'SELECT k, v FROM sync_state WHERE substr(k, 1, ?) = ?;',
           [prefix.length, prefix],
         );
@@ -686,21 +635,21 @@ final class EntityRecords implements SyncTableRecords {
         final key = row['k'] as String;
         final serverId = key.substring(prefix.length);
         void clearKey() {
-          Stores.server.db.execute('DELETE FROM sync_state WHERE k = ?;', [key]);
+          db.execute('DELETE FROM sync_state WHERE k = ?;', [key]);
         }
 
         String? pendingId;
         try {
           final decoded = jsonDecode(row['v'] as String);
           if (decoded is Map) {
-            pendingId = decoded['accountId'] as String?;
+            pendingId = decoded[jsonKey] as String?;
           }
         } catch (_) {}
         if (pendingId == null || pendingId.isEmpty) {
           clearKey();
           continue;
         }
-        final serverRows = Stores.server.db.select(
+        final serverRows = db.select(
           'SELECT $column FROM server WHERE id = ?;',
           [serverId],
         );
@@ -709,12 +658,12 @@ final class EntityRecords implements SyncTableRecords {
           continue;
         }
         final extraAlias = extraAliases[pendingId];
-        final syncAlias = _aliasOf(Stores.tailscaleAccount.table, pendingId);
+        final syncAlias = _aliasOf(targetTable, pendingId);
         String? resolvedId;
         for (final candidate in <String?>[extraAlias, syncAlias, pendingId]) {
           if (candidate == null || candidate.isEmpty) continue;
-          final exists = Stores.tailscaleAccount.db.select(
-            'SELECT 1 FROM tailscale_account WHERE id = ?;',
+          final exists = db.select(
+            'SELECT 1 FROM $targetTable WHERE id = ?;',
             [candidate],
           ).isNotEmpty;
           if (exists) {
@@ -723,7 +672,7 @@ final class EntityRecords implements SyncTableRecords {
           }
         }
         if (resolvedId != null) {
-          Stores.server.db.execute(
+          db.execute(
             'UPDATE server SET $column = ? WHERE id = ?;',
             [resolvedId, serverId],
           );
@@ -731,11 +680,10 @@ final class EntityRecords implements SyncTableRecords {
           changed = true;
           continue;
         }
-        if (deletedAccountIds.isNotEmpty &&
-            (deletedAccountIds.contains(pendingId) ||
-                (extraAlias != null &&
-                    deletedAccountIds.contains(extraAlias)) ||
-                (syncAlias != null && deletedAccountIds.contains(syncAlias)))) {
+        if (deletedTargetIds.isNotEmpty &&
+            (deletedTargetIds.contains(pendingId) ||
+                (extraAlias != null && deletedTargetIds.contains(extraAlias)) ||
+                (syncAlias != null && deletedTargetIds.contains(syncAlias)))) {
           clearKey();
           changed = true;
         }

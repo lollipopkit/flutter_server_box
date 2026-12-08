@@ -7404,7 +7404,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get shareOmittedTailscale => 'Tailscale 网络绑定。';
 
   @override
-  String get settingsCredentials => '连接与凭据';
+  String get settingsCredentials => '凭据';
 
   @override
   String get tray => '托盘';
@@ -7617,9 +7617,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tailscaleUnavailable => '当前构建未包含用户态 Tailscale 支持。';
 
   @override
-  String get tailscaleAccountSharedTip => '修改此账号将影响所有绑定的服务器。';
-
-  @override
   String tailscaleAccountInUse(int count) {
     return '有 $count 台服务器正在使用此账号，删除后将清除其 Tailscale 绑定。';
   }
@@ -7726,6 +7723,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get remoteDesktopHideKeyboard => '收起键盘';
+
+  @override
+  String get settingsNetwork => '网络';
+
+  @override
+  String get settingsGroupConnections => '连接';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -15132,7 +15135,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get shareOmittedTailscale => 'Tailscale 網路綁定。';
 
   @override
-  String get settingsCredentials => '連線與憑證';
+  String get settingsCredentials => '憑證';
 
   @override
   String get tray => '托盤';
@@ -15285,6 +15288,71 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get tagAllHidden => '所有標籤均已隱藏';
 
   @override
+  String get tailscaleAccount => 'Tailscale 帳號';
+
+  @override
+  String get tailscaleAccounts => 'Tailscale';
+
+  @override
+  String get tailscaleAuthMode => '驗證方式';
+
+  @override
+  String get tailscaleAuthInteractive => '互動式登入';
+
+  @override
+  String get tailscaleAuthKey => 'Auth Key';
+
+  @override
+  String get tailscaleControlUrl => '控制伺服器網址';
+
+  @override
+  String get tailscaleHostname => '節點主機名稱';
+
+  @override
+  String get tailscaleEphemeral => '臨時節點';
+
+  @override
+  String get tailscaleSession => '連線狀態';
+
+  @override
+  String get tailscaleSignIn => '登入';
+
+  @override
+  String get tailscaleConnect => '連線';
+
+  @override
+  String get tailscaleDisconnect => '中斷連線';
+
+  @override
+  String get tailscaleLogout => '登出';
+
+  @override
+  String get tailscaleLogoutConfirm => '從此 tailnet 登出本裝置並清除本機 Tailscale 節點狀態？';
+
+  @override
+  String get tailscaleStateConnected => '已連線';
+
+  @override
+  String get tailscaleStateConnecting => '連線中';
+
+  @override
+  String get tailscaleStateNeedsLogin => '需要登入';
+
+  @override
+  String get tailscaleStateNeedsApproval => '等待核准';
+
+  @override
+  String get tailscaleStateDisconnected => '未連線';
+
+  @override
+  String get tailscaleUnavailable => '目前建置未包含使用者態 Tailscale 支援。';
+
+  @override
+  String tailscaleAccountInUse(int count) {
+    return '有 $count 台伺服器正在使用此帳號，刪除後將清除其 Tailscale 綁定。';
+  }
+
+  @override
   String get tailscalePeers => '節點';
 
   @override
@@ -15310,6 +15378,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get tailscaleBatchImport => '批次匯入';
+
+  @override
+  String get sshTailscaleConflict =>
+      'Tailscale 無法與跳板伺服器、代理或 ProxyCommand 同時使用。';
 
   @override
   String termLiveSessions(int count) {
@@ -15382,4 +15454,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get remoteDesktopHideKeyboard => '收起鍵盤';
+
+  @override
+  String get settingsNetwork => '網路';
+
+  @override
+  String get settingsGroupConnections => '連線';
 }

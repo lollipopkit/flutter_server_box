@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS tailscale_account (
   "hostname" TEXT NULL,
   "auth_mode" TEXT NOT NULL DEFAULT 'interactive',
   "auth_key" TEXT NULL,
-  "ephemeral" INTEGER NOT NULL DEFAULT 0,
+  "ephemeral" INTEGER NOT NULL DEFAULT 0 CHECK ("ephemeral" IN (0, 1)),
   PRIMARY KEY ("id")
 ) WITHOUT ROWID;
 ''');

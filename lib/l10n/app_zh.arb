@@ -2210,7 +2210,7 @@
   "sshProxyInUse": "有 {count} 台服务器正在使用该代理，删除后将转为直连。",
   "shareOmittedMissingProxy": "SSH 代理，因为当前设备的代理列表中不存在该记录。",
   "shareOmittedTailscale": "Tailscale 网络绑定。",
-  "settingsCredentials": "连接与凭据",
+  "settingsCredentials": "凭据",
   "tray": "托盘",
   "mosh": "Mosh",
   "moshTip": "基于 UDP 的终端连接，支持本地回显预测与网络漫游。需要服务端安装 mosh-server 且允许 UDP 直连。",
@@ -2274,7 +2274,6 @@
   "tailscaleStateNeedsApproval": "等待审批",
   "tailscaleStateDisconnected": "未连接",
   "tailscaleUnavailable": "当前构建未包含用户态 Tailscale 支持。",
-  "tailscaleAccountSharedTip": "修改此账号将影响所有绑定的服务器。",
   "tailscaleAccountInUse": "有 {count} 台服务器正在使用此账号，删除后将清除其 Tailscale 绑定。",
   "tailscalePeers": "节点",
   "tailscalePickPeer": "选择节点",
@@ -2305,5 +2304,7 @@
   "remoteDesktopViaServer": "经由服务器",
   "remoteDesktopRightClick": "右键",
   "remoteDesktopMiddleClick": "中键",
-  "remoteDesktopHideKeyboard": "收起键盘"
+  "remoteDesktopHideKeyboard": "收起键盘",
+  "settingsNetwork": "网络",
+  "settingsGroupConnections": "连接"
 }

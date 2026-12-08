@@ -48,10 +48,10 @@ ARCH_GUARD_PREFIX = "test/unit/arch/"
 DART_ALL = re.compile(
     r"^(\.github/|pubspec\.(yaml|lock)$|analysis_options\.yaml$|l10n\.yaml$|build\.yaml$|scripts/ci/)"
 )
-NATIVE = re.compile(r"^(crates/|third_party/|Cargo\.(toml|lock)$)")
-# What a test does to call into sbm_ffi: one that only names its types runs
-# none of it.
-LOADS_NATIVE = re.compile(r"RustLib\.init|ExternalLibrary\.open")
+NATIVE = re.compile(r"^(crates/|third_party/|native/tailscale/|hook/|Cargo\.(toml|lock)$)")
+# What a test does to call into sbm_ffi or serverbox_tsnet: one that only names
+# its types runs none of it.
+LOADS_NATIVE = re.compile(r"RustLib\.init|ExternalLibrary\.open|TailscaleNativeBindings")
 SUBMODULE = re.compile(r"^packages/[^/]+")
 # Tests read UI text from the localization, so new or reworded text breaks
 # none of them, and a key removed or retyped fails `flutter analyze`: only a

@@ -21,6 +21,12 @@ func goStr(s *C.char) string {
 	return C.GoString(s)
 }
 
+func recoverCode(ret *C.int32_t) {
+	if recover() != nil {
+		*ret = C.int32_t(CodeInternal)
+	}
+}
+
 //export sbm_ts_open
 func sbm_ts_open(
 	accountID *C.char,
@@ -30,7 +36,8 @@ func sbm_ts_open(
 	authKey *C.char,
 	ephemeral C.int32_t,
 	outHandle *C.int32_t,
-) C.int32_t {
+) (ret C.int32_t) {
+	defer recoverCode(&ret)
 	if outHandle == nil {
 		return C.int32_t(CodeInvalidArg)
 	}
@@ -51,12 +58,18 @@ func sbm_ts_open(
 }
 
 //export sbm_ts_lookup
-func sbm_ts_lookup(accountID *C.char) C.int32_t {
+func sbm_ts_lookup(accountID *C.char) (ret C.int32_t) {
+	defer func() {
+		if recover() != nil {
+			ret = 0
+		}
+	}()
 	return C.int32_t(lookupNode(goStr(accountID)))
 }
 
 //export sbm_ts_start
-func sbm_ts_start(handle C.int32_t) C.int32_t {
+func sbm_ts_start(handle C.int32_t) (ret C.int32_t) {
+	defer recoverCode(&ret)
 	n := getNode(int32(handle))
 	if n == nil {
 		return C.int32_t(CodeInvalidHandle)
@@ -65,7 +78,8 @@ func sbm_ts_start(handle C.int32_t) C.int32_t {
 }
 
 //export sbm_ts_start_login_interactive
-func sbm_ts_start_login_interactive(handle C.int32_t) C.int32_t {
+func sbm_ts_start_login_interactive(handle C.int32_t) (ret C.int32_t) {
+	defer recoverCode(&ret)
 	n := getNode(int32(handle))
 	if n == nil {
 		return C.int32_t(CodeInvalidHandle)
@@ -74,7 +88,8 @@ func sbm_ts_start_login_interactive(handle C.int32_t) C.int32_t {
 }
 
 //export sbm_ts_wait_up
-func sbm_ts_wait_up(handle C.int32_t, timeoutMs C.int32_t) C.int32_t {
+func sbm_ts_wait_up(handle C.int32_t, timeoutMs C.int32_t) (ret C.int32_t) {
+	defer recoverCode(&ret)
 	n := getNode(int32(handle))
 	if n == nil {
 		return C.int32_t(CodeInvalidHandle)
@@ -83,7 +98,8 @@ func sbm_ts_wait_up(handle C.int32_t, timeoutMs C.int32_t) C.int32_t {
 }
 
 //export sbm_ts_get_state_json
-func sbm_ts_get_state_json(handle C.int32_t, outJSON **C.char) C.int32_t {
+func sbm_ts_get_state_json(handle C.int32_t, outJSON **C.char) (ret C.int32_t) {
+	defer recoverCode(&ret)
 	if outJSON == nil {
 		return C.int32_t(CodeInvalidArg)
 	}
@@ -101,7 +117,8 @@ func sbm_ts_get_state_json(handle C.int32_t, outJSON **C.char) C.int32_t {
 }
 
 //export sbm_ts_status_json
-func sbm_ts_status_json(handle C.int32_t, timeoutMs C.int32_t, outJSON **C.char) C.int32_t {
+func sbm_ts_status_json(handle C.int32_t, timeoutMs C.int32_t, outJSON **C.char) (ret C.int32_t) {
+	defer recoverCode(&ret)
 	if outJSON == nil {
 		return C.int32_t(CodeInvalidArg)
 	}
@@ -126,7 +143,8 @@ func sbm_ts_dial_tcp(
 	timeoutMs C.int32_t,
 	outConnID *C.int32_t,
 	outErr **C.char,
-) C.int32_t {
+) (ret C.int32_t) {
+	defer recoverCode(&ret)
 	if outErr != nil {
 		*outErr = nil
 	}
@@ -160,7 +178,8 @@ func sbm_ts_conn_read(
 	bufLen C.int32_t,
 	timeoutMs C.int32_t,
 	outRead *C.int32_t,
-) C.int32_t {
+) (ret C.int32_t) {
+	defer recoverCode(&ret)
 	if outRead == nil || (buf == nil && bufLen > 0) || bufLen < 0 {
 		return C.int32_t(CodeInvalidArg)
 	}
@@ -181,7 +200,8 @@ func sbm_ts_conn_write(
 	bufLen C.int32_t,
 	timeoutMs C.int32_t,
 	outWritten *C.int32_t,
-) C.int32_t {
+) (ret C.int32_t) {
+	defer recoverCode(&ret)
 	if outWritten == nil || (buf == nil && bufLen > 0) || bufLen < 0 {
 		return C.int32_t(CodeInvalidArg)
 	}
@@ -196,17 +216,20 @@ func sbm_ts_conn_write(
 }
 
 //export sbm_ts_conn_close_write
-func sbm_ts_conn_close_write(connID C.int32_t) C.int32_t {
+func sbm_ts_conn_close_write(connID C.int32_t) (ret C.int32_t) {
+	defer recoverCode(&ret)
 	return C.int32_t(connCloseWrite(int32(connID)))
 }
 
 //export sbm_ts_conn_close
-func sbm_ts_conn_close(connID C.int32_t) C.int32_t {
+func sbm_ts_conn_close(connID C.int32_t) (ret C.int32_t) {
+	defer recoverCode(&ret)
 	return C.int32_t(connClose(int32(connID)))
 }
 
 //export sbm_ts_logout
-func sbm_ts_logout(handle C.int32_t, timeoutMs C.int32_t) C.int32_t {
+func sbm_ts_logout(handle C.int32_t, timeoutMs C.int32_t) (ret C.int32_t) {
+	defer recoverCode(&ret)
 	n := getNode(int32(handle))
 	if n == nil {
 		return C.int32_t(CodeInvalidHandle)
@@ -215,17 +238,20 @@ func sbm_ts_logout(handle C.int32_t, timeoutMs C.int32_t) C.int32_t {
 }
 
 //export sbm_ts_close
-func sbm_ts_close(handle C.int32_t) C.int32_t {
+func sbm_ts_close(handle C.int32_t) (ret C.int32_t) {
+	defer recoverCode(&ret)
 	return C.int32_t(closeNode(int32(handle)))
 }
 
 //export sbm_ts_close_all
-func sbm_ts_close_all() C.int32_t {
+func sbm_ts_close_all() (ret C.int32_t) {
+	defer recoverCode(&ret)
 	return C.int32_t(closeAllNodes())
 }
 
 //export sbm_ts_last_error
-func sbm_ts_last_error(handle C.int32_t, outMsg **C.char) C.int32_t {
+func sbm_ts_last_error(handle C.int32_t, outMsg **C.char) (ret C.int32_t) {
+	defer recoverCode(&ret)
 	if outMsg == nil {
 		return C.int32_t(CodeInvalidArg)
 	}
@@ -240,6 +266,7 @@ func sbm_ts_last_error(handle C.int32_t, outMsg **C.char) C.int32_t {
 
 //export sbm_ts_free_string
 func sbm_ts_free_string(ptr *C.char) {
+	defer func() { _ = recover() }()
 	if ptr != nil {
 		C.free(unsafe.Pointer(ptr))
 	}

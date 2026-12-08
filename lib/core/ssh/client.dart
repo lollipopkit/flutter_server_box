@@ -25,7 +25,9 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:server_box/src/rust/api/control_master.dart' show MuxError;
 
 enum GenSSHClientStatus { socket, key, pwd }
@@ -363,7 +365,9 @@ Future<SSHClient> _genClient(
         if (proxyId != null && proxyId.isNotEmpty) {
           final proxy = proxiesById != null
               ? proxiesById[proxyId]
-              : Stores.sshProxy.fetchOne(proxyId);
+              : (getIt.isRegistered<SshProxyStore>()
+                    ? Stores.sshProxy.fetchOne(proxyId)
+                    : null);
           if (proxy == null) {
             final message = 'SSH proxy not found for ${spi.name}: $proxyId';
             Loggers.app.warning(message);
@@ -406,7 +410,9 @@ Future<SSHClient> _genClient(
         if (tailscaleAccountId != null && tailscaleAccountId.isNotEmpty) {
           final account = tailscaleAccountsById != null
               ? tailscaleAccountsById[tailscaleAccountId]
-              : Stores.tailscaleAccount.fetchOne(tailscaleAccountId);
+              : (getIt.isRegistered<TailscaleAccountStore>()
+                    ? Stores.tailscaleAccount.fetchOne(tailscaleAccountId)
+                    : null);
           if (account == null) {
             final message =
                 'Tailscale account not found for ${spi.name}: $tailscaleAccountId';

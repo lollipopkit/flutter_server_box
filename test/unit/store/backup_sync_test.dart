@@ -259,6 +259,31 @@ void main() {
     expect(plainTs['name'], 'corp-tailnet');
     expect(plainTs['controlUrl'], 'https://headscale.example.com');
     expect(plainTs['authKey'], isNull);
+
+    // Also verify `withoutSecrets()` strips `authKey` when `tailscaleAccounts`
+    // holds typed `TailscaleAccount` instances rather than decoded JSON maps.
+    final typedStripped = BackupV2(
+      version: BackupV2.formatVer,
+      date: 1,
+      spis: const {},
+      snippets: const {},
+      keys: const {},
+      container: const {},
+      history: const {},
+      settings: const {},
+      tailscaleAccounts: {
+        'ts-obj': const TailscaleAccount(
+          id: 'ts-obj',
+          name: 'typed-net',
+          authMode: TailscaleAuthMode.authKey,
+          authKey: 'tskey-auth-typed-secret',
+        ),
+      },
+    ).withoutSecrets();
+    expect(
+      (typedStripped.tailscaleAccounts['ts-obj'] as TailscaleAccount).authKey,
+      isNull,
+    );
     expect(
       ((unencrypted.spis['s-bak-proxy'] as Map)['ssh'] as Map)['proxyId'],
       'p-bak-auth',

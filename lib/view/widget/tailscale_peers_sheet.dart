@@ -344,14 +344,15 @@ class _TailscalePeersSheetState extends State<_TailscalePeersSheet> {
                             visualDensity: VisualDensity.compact,
                           ),
                         if (!widget._picking && nonMobileCount > 0)
-                          TextButton.icon(
-                            onPressed: () {
+                          Btn.row(
+                            onTap: () {
                               const TailscalePeerSheetAction action =
                                   BatchImportTailscalePeersAction();
                               context.popSheet(action);
                             },
                             icon: const Icon(Icons.playlist_add, size: 18),
-                            label: Text(l10n.tailscaleBatchImport),
+                            mainAxisSize: MainAxisSize.min,
+                            text: l10n.tailscaleBatchImport,
                           ),
                       ],
                     ),
@@ -407,9 +408,21 @@ class _TailscalePeersSheetState extends State<_TailscalePeersSheet> {
                 style: TextStyle(color: scheme.error),
               ),
               UIs.height13,
-              FilledButton.tonal(
-                onPressed: () => unawaited(_load()),
-                child: Text(libL10n.retry),
+              Btn.row(
+                onTap: () => unawaited(_load()),
+                icon: Icon(Icons.refresh, size: 17, color: scheme.primary),
+                gap: 6,
+                mainAxisSize: MainAxisSize.min,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                text: libL10n.retry,
+                textStyle: TextStyle(
+                  color: scheme.primary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ],
           ),
@@ -481,11 +494,10 @@ class _TailscalePeersSheetState extends State<_TailscalePeersSheet> {
           addressKind: effectiveKind,
           trailing: peer.isMobile
               ? null
-              : IconButton(
-                  tooltip: libL10n.add,
+              : Btn.icon(
+                  text: libL10n.add,
                   icon: const Icon(Icons.add, size: 20),
-                  visualDensity: VisualDensity.compact,
-                  onPressed: addr.isEmpty
+                  onTap: addr.isEmpty
                       ? null
                       : () {
                           final TailscalePeerSheetAction action =

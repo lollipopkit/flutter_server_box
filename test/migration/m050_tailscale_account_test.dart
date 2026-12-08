@@ -1,4 +1,10 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -8,8 +14,10 @@ import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tables.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 String _tailscaleSchemaShape() => '${(
   [
@@ -130,4 +138,89 @@ void main() {
     expect(afterDelete.ssh?.tailscaleAccountId, isNull);
     expect(afterDelete.monitorHttp?.tailscaleAccountId, isNull);
   });
+
+  test(
+    'upgrades a real frozen v50 database written before Tailscale accounts existed',
+    () async {
+      await closeTables();
+      await SqliteDb.close();
+
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final rng = Random(50);
+      FlutterSecureStorage.setMockInitialValues({
+        'hivePwd': base64UrlEncode(
+          Uint8List.fromList(List<int>.generate(32, (_) => rng.nextInt(256))),
+        ),
+      });
+      SharedPreferences.setMockInitialValues({});
+      await PrefStore.shared.init();
+
+      final tmp = await Directory.systemTemp.createTemp('sb-m050-real-');
+      addTearDown(() async {
+        await getIt.reset();
+        await closeTables();
+        await SqliteDb.close();
+        if (tmp.existsSync()) await tmp.delete(recursive: true);
+      });
+      Paths.doc = tmp.path;
+      final dbDir = Directory('${tmp.path}/store')..createSync();
+      await File(
+        'test/fixtures/schema/v50_store.db',
+      ).copy('${dbDir.path}/${SqliteDb.fileName}');
+
+      await SqliteDb.open(dbDir.path);
+      expect(SchemaVersion.stored, 50);
+
+      await Stores.init();
+      await SchemaVersion.migrate(kSchemaMigrations);
+      expect(SchemaVersion.stored, SchemaVersion.current);
+
+      // Every pre-existing v50 record survives the upgrade intact.
+      expect(Stores.key.fetchOneRaw('k-v50')?.name, 'prod-ed25519');
+      expect(Stores.sshProxy.fetchOneRaw('proxy-v50')?.name, 'corp-socks');
+      final jump = Stores.server.fetchOneRaw('jump-v50');
+      expect(jump?.name, 'bastion');
+      expect(jump?.ssh?.tailscaleAccountId, isNull);
+
+      final app = Stores.server.fetchOneRaw('srv-v50');
+      expect(app, isNotNull);
+      expect(app!.name, 'app-01');
+      expect(app.ssh!.ip, '10.0.1.10');
+      expect(app.ssh!.proxyId, 'proxy-v50');
+      expect(app.ssh!.resolvedJumpIds, ['jump-v50']);
+      expect(app.ssh!.tailscaleAccountId, isNull);
+      expect(app.monitorHttp?.addr, 'https://10.0.1.10:3770');
+      expect(app.monitorHttp?.fallbackAddr, 'https://10.0.1.11:3770');
+      expect(app.monitorHttp?.tailscaleAccountId, isNull);
+      expect(app.tags, unorderedEquals(['prod', 'web']));
+      expect(app.envs, {'ENV': 'prod'});
+      expect(Stores.snippet.fetchOneRaw('snip-v50')?.script, 'uptime');
+      expect(Stores.setting.timeout.fetch(), 15);
+
+      // Migrated database enforces ephemeral CHECK constraint and links accounts.
+      expect(
+        () => SqliteDb.instance.execute(
+          "INSERT INTO tailscale_account (id, name, ephemeral) VALUES ('bad', 'bad', 2);",
+        ),
+        throwsA(isA<Exception>()),
+      );
+      const account = TailscaleAccount(
+        id: 'ts-new',
+        name: 'corp-tailnet',
+        hostname: 'workstation',
+        ephemeral: true,
+      );
+      Stores.tailscaleAccount.put(account);
+      Stores.server.put(
+        app.copyWith(
+          ssh: app.ssh!.copyWith(tailscaleAccountId: () => account.id),
+          monitorHttp: app.monitorHttp!.withTailscaleAccountId(account.id),
+        ),
+      );
+      final linked = Stores.server.fetchOneRaw('srv-v50')!;
+      expect(linked.ssh!.tailscaleAccountId, 'ts-new');
+      expect(linked.monitorHttp!.tailscaleAccountId, 'ts-new');
+      expect(Stores.tailscaleAccount.serversUsing('ts-new'), 1);
+    },
+  );
 }

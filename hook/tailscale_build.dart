@@ -11,13 +11,12 @@ import 'package:hooks/hooks.dart';
 /// so release binaries stay reproducible and compact across all five platforms.
 ///
 /// Set `hooks: user_defines: server_box: tailscale: false` in `pubspec.yaml`
-/// (or `SBM_SKIP_TAILSCALE_NATIVE=1` in the environment) to skip compiling the
-/// Go native library in environments without a Go toolchain; the Dart runtime
-/// degrades cleanly (`TailscaleManager.shared.isAvailable == false`).
+/// to skip compiling the Go native library in environments without a Go
+/// toolchain; the Dart runtime degrades cleanly
+/// (`TailscaleManager.shared.isAvailable == false`).
 Future<void> buildTailscaleAsset(BuildInput input, BuildOutputBuilder output) async {
   if (!input.config.buildCodeAssets) return;
-  if (input.userDefines['tailscale'] == false ||
-      Platform.environment['SBM_SKIP_TAILSCALE_NATIVE'] == '1') {
+  if (input.userDefines['tailscale'] == false) {
     return;
   }
 
@@ -28,13 +27,10 @@ Future<void> buildTailscaleAsset(BuildInput input, BuildOutputBuilder output) as
 
   final goBin = _findGoBinary();
   if (goBin == null) {
-    // Allow developer machines without Go to run pure-Dart unit/widget tests
-    // when explicitly opted in; fail loudly otherwise so release builds never
-    // silently ship without userspace Tailscale.
-    if (Platform.environment['SBM_ALLOW_NO_TAILSCALE'] == '1') return;
     throw StateError(
       'Go toolchain not found on PATH while building native/tailscale. '
-      'Install Go or set SBM_SKIP_TAILSCALE_NATIVE=1 to build without it.',
+      'Install Go or set hooks.user_defines.server_box.tailscale: false in '
+      'pubspec.yaml to build without it.',
     );
   }
 
@@ -84,9 +80,9 @@ Future<void> buildTailscaleAsset(BuildInput input, BuildOutputBuilder output) as
     'GOOS': goos,
     'GOARCH': goarch,
   };
+  // `hooks_runner` strips non-allowlisted environment variables, so offline
+  // F-Droid builds signal via `.dart_tool/fdroid-offline`.
   final offline =
-      Platform.environment['FDROID_OFFLINE'] == 'true' ||
-      Platform.environment['GOPROXY'] == 'off' ||
       File.fromUri(root.resolve('.dart_tool/fdroid-offline')).existsSync();
   if (offline) {
     env['GOPROXY'] = 'off';
@@ -178,6 +174,16 @@ Future<void> buildTailscaleAsset(BuildInput input, BuildOutputBuilder output) as
   } else if (targetOS == OS.linux) {
     cgoCFlags.add(_quoteCgoFlag('-ffile-prefix-map=${root.toFilePath()}=.'));
     cgoLdFlags.add('-Wl,--build-id=none');
+  } else if (targetOS == OS.windows) {
+    // Statically link MinGW runtime libraries so `serverbox_tsnet.dll` does
+    // not depend on external `libgcc_s_seh-1.dll` / `libwinpthread-1.dll`.
+    cgoCFlags.add(_quoteCgoFlag('-ffile-prefix-map=${root.toFilePath()}=.'));
+    cgoLdFlags.addAll([
+      '-static-libgcc',
+      '-Wl,-Bstatic',
+      '-lpthread',
+      '-Wl,-Bdynamic',
+    ]);
   }
 
   if (cgoCFlags.isNotEmpty) {
@@ -188,7 +194,19 @@ Future<void> buildTailscaleAsset(BuildInput input, BuildOutputBuilder output) as
   }
 
   // Keep Android symbol table so AGP can extract native debug symbols before stripping.
-  final ldFlags = targetOS == OS.android ? '-w -buildid=' : '-s -w -buildid=';
+  final tsVersion = _readTailscaleVersion(goMod);
+  final ldFlagsParts = <String>[
+    if (targetOS != OS.android) '-s',
+    '-w',
+    '-buildid=',
+    if (tsVersion != null) ...[
+      '-X',
+      'tailscale.com/version.shortStamp=$tsVersion',
+      '-X',
+      'tailscale.com/version.longStamp=$tsVersion',
+    ],
+  ];
+  final ldFlags = ldFlagsParts.join(' ');
   final args = <String>[
     'build',
     '-mod=readonly',
@@ -284,6 +302,14 @@ Future<void> buildTailscaleAsset(BuildInput input, BuildOutputBuilder output) as
   }
 }
 
+String? _readTailscaleVersion(File goMod) {
+  final match = RegExp(
+    r'^\s*(?:require\s+)?tailscale\.com\s+v([0-9]+\.[0-9]+\.[0-9]+[^\s]*)',
+    multiLine: true,
+  ).firstMatch(goMod.readAsStringSync());
+  return match?.group(1);
+}
+
 String? _goosOf(OS os) => switch (os) {
   OS.android => 'android',
   OS.iOS => 'ios',
@@ -321,10 +347,16 @@ bool _isMsvcCompiler(String path) {
   return lower.endsWith(r'\cl.exe') || lower.endsWith('/cl.exe') || lower == 'cl.exe';
 }
 
+/// Quotes a single flag for Go's `CGO_CFLAGS`/`CGO_LDFLAGS` (`quoted.Split`),
+/// which splits on ASCII whitespace and supports `'...'` / `"..."` without
+/// backslash unescaping inside quotes.
 String _quoteCgoFlag(String flag) {
-  if (!flag.contains(RegExp(r'''[\s"'\\]'''))) return flag;
-  final escaped = flag.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
-  return '"$escaped"';
+  if (!flag.contains(RegExp(r'''[\s'"]'''))) return flag;
+  if (!flag.contains("'")) return "'$flag'";
+  if (!flag.contains('"')) return '"$flag"';
+  throw ArgumentError(
+    'CGO flag cannot contain both single and double quotes: $flag',
+  );
 }
 
 String? _xcrun(List<String> args) {

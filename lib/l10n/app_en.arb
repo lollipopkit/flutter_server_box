@@ -9809,7 +9809,7 @@
   },
   "shareOmittedMissingProxy": "The SSH proxy, because it is not in this device’s proxy store.",
   "shareOmittedTailscale": "The Tailscale network binding.",
-  "settingsCredentials": "Credentials & Network",
+  "settingsCredentials": "Credentials",
   "tray": "Tray",
   "mosh": "Mosh",
   "moshTip": "UDP terminal with local echo prediction and roaming. Requires mosh-server and direct UDP access.",
@@ -9946,7 +9946,6 @@
   "tailscaleStateNeedsApproval": "Approval required",
   "tailscaleStateDisconnected": "Disconnected",
   "tailscaleUnavailable": "Userspace Tailscale is not available in this build.",
-  "tailscaleAccountSharedTip": "Editing this account affects every server bound to it.",
   "tailscaleAccountInUse": "{count, plural, =1{1 server uses it. Its Tailscale binding will be cleared.} other{{count} servers use it. Their Tailscale bindings will be cleared.}}",
   "@tailscaleAccountInUse": {
     "placeholders": {
@@ -10068,5 +10067,7 @@
   "remoteDesktopViaServer": "Via server",
   "remoteDesktopRightClick": "Right click",
   "remoteDesktopMiddleClick": "Middle click",
-  "remoteDesktopHideKeyboard": "Hide keyboard"
+  "remoteDesktopHideKeyboard": "Hide keyboard",
+  "settingsNetwork": "Network",
+  "settingsGroupConnections": "Connections"
 }

@@ -7527,10 +7527,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get shareOmittedMissingProxy => 'SSH 프록시. 이 기기의 프록시 목록에 없기 때문입니다.';
 
   @override
-  String get shareOmittedTailscale => 'The Tailscale network binding.';
+  String get shareOmittedTailscale => 'Tailscale 네트워크 연결.';
 
   @override
-  String get settingsCredentials => '인증 정보 및 네트워크';
+  String get settingsCredentials => '인증 정보';
 
   @override
   String get tray => '트레이';
@@ -7685,112 +7685,101 @@ class AppLocalizationsKo extends AppLocalizations {
   String get tagAllHidden => '모든 태그가 숨겨져 있습니다';
 
   @override
-  String get tailscaleAccount => 'Tailscale Account';
+  String get tailscaleAccount => 'Tailscale 계정';
 
   @override
   String get tailscaleAccounts => 'Tailscale';
 
   @override
-  String get tailscaleAuthMode => 'Authentication';
+  String get tailscaleAuthMode => '인증 방식';
 
   @override
-  String get tailscaleAuthInteractive => 'Interactive sign-in';
+  String get tailscaleAuthInteractive => '대화형 로그인';
 
   @override
-  String get tailscaleAuthKey => 'Auth key';
+  String get tailscaleAuthKey => 'Auth 키';
 
   @override
-  String get tailscaleControlUrl => 'Control server URL';
+  String get tailscaleControlUrl => '제어 서버 URL';
 
   @override
-  String get tailscaleHostname => 'Node hostname';
+  String get tailscaleHostname => '노드 호스트명';
 
   @override
-  String get tailscaleEphemeral => 'Ephemeral node';
+  String get tailscaleEphemeral => '임시 노드';
 
   @override
-  String get tailscaleSession => 'Session';
+  String get tailscaleSession => '세션';
 
   @override
-  String get tailscaleSignIn => 'Sign in';
+  String get tailscaleSignIn => '로그인';
 
   @override
-  String get tailscaleConnect => 'Connect';
+  String get tailscaleConnect => '연결';
 
   @override
-  String get tailscaleDisconnect => 'Disconnect';
+  String get tailscaleDisconnect => '연결 해제';
 
   @override
-  String get tailscaleLogout => 'Log out';
+  String get tailscaleLogout => '로그아웃';
 
   @override
   String get tailscaleLogoutConfirm =>
-      'Log out this device from the tailnet and clear its local Tailscale node state?';
+      '이 기기를 tailnet에서 로그아웃하고 로컬 Tailscale 노드 상태를 삭제할까요?';
 
   @override
-  String get tailscaleStateConnected => 'Connected';
+  String get tailscaleStateConnected => '연결됨';
 
   @override
-  String get tailscaleStateConnecting => 'Connecting';
+  String get tailscaleStateConnecting => '연결 중';
 
   @override
-  String get tailscaleStateNeedsLogin => 'Sign-in required';
+  String get tailscaleStateNeedsLogin => '로그인 필요';
 
   @override
-  String get tailscaleStateNeedsApproval => 'Approval required';
+  String get tailscaleStateNeedsApproval => '승인 필요';
 
   @override
-  String get tailscaleStateDisconnected => 'Disconnected';
+  String get tailscaleStateDisconnected => '연결 안 됨';
 
   @override
-  String get tailscaleUnavailable =>
-      'Userspace Tailscale is not available in this build.';
-
-  @override
-  String get tailscaleAccountSharedTip =>
-      'Editing this account affects every server bound to it.';
+  String get tailscaleUnavailable => '이 빌드에서는 사용자 공간 Tailscale을 사용할 수 없습니다.';
 
   @override
   String tailscaleAccountInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count servers use it. Their Tailscale bindings will be cleared.',
-      one: '1 server uses it. Its Tailscale binding will be cleared.',
-    );
-    return '$_temp0';
+    return '$count개의 서버가 이 계정을 사용 중입니다. 삭제하면 Tailscale 연결이 해제됩니다.';
   }
 
   @override
-  String get tailscalePeers => 'Peers';
+  String get tailscalePeers => '피어';
 
   @override
-  String get tailscalePickPeer => 'Pick peer';
+  String get tailscalePickPeer => '피어 선택';
 
   @override
-  String get tailscaleNoPeers => 'No peers in this tailnet.';
+  String get tailscaleNoPeers => '이 tailnet에 피어가 없습니다.';
 
   @override
   String tailscalePeersOnline(int online, int total) {
-    return '$online/$total online';
+    return '$online/$total 온라인';
   }
 
   @override
   String tailscaleViewAllPeers(int count) {
-    return 'View all ($count)';
+    return '전체 보기 ($count)';
   }
 
   @override
   String tailscaleShowMobileDevices(int count) {
-    return 'Show mobile ($count)';
+    return '모바일 표시 ($count)';
   }
 
   @override
-  String get tailscaleBatchImport => 'Batch import';
+  String get tailscaleBatchImport => '일괄 가져오기';
 
   @override
   String get sshTailscaleConflict =>
-      'Tailscale cannot be combined with jump server, proxy, or ProxyCommand.';
+      'Tailscale은 점프 서버, 프록시 또는 ProxyCommand와 함께 사용할 수 없습니다.';
 
   @override
   String termLiveSessions(int count) {
@@ -7863,4 +7852,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get remoteDesktopHideKeyboard => '키보드 숨기기';
+
+  @override
+  String get settingsNetwork => '네트워크';
+
+  @override
+  String get settingsGroupConnections => '연결';
 }

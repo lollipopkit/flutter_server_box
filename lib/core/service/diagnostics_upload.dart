@@ -7,6 +7,7 @@ import 'package:server_box/core/service/diagnostics_platform.dart';
 import 'package:server_box/core/service/known_identifiers.dart';
 import 'package:server_box/core/service/native_exit.dart';
 import 'package:server_box/core/service/report_filter.dart';
+import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/model/app/diagnostics_level.dart';
 import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -239,6 +240,7 @@ abstract final class DiagnosticsUpload {
         tailscaleAccounts: getIt.isRegistered<TailscaleAccountStore>()
             ? Stores.tailscaleAccount.fetch()
             : const [],
+        tailscaleStates: TailscaleManager.shared.currentStates,
       );
     } catch (e, s) {
       Loggers.app.warning('Could not read what to scrub from a report', e, s);

@@ -86,14 +86,24 @@ Future<Socket> bridgeTailscaleConnToSocket(
   StreamIterator<Socket>? accepted;
   Socket? near;
   try {
+    final deadline = DateTime.now().add(timeout);
+    Duration remaining() {
+      final left = deadline.difference(DateTime.now());
+      return left.isNegative ? Duration.zero : left;
+    }
+
     listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     accepted = StreamIterator(listener);
-    final firstAccept = accepted.moveNext();
-    near = await Socket.connect(listener.address, listener.port);
+    final firstAccept = accepted.moveNext()..ignore();
+    near = await Socket.connect(
+      listener.address,
+      listener.port,
+      timeout: remaining(),
+    );
     Socket? far;
     var next = firstAccept;
     while (far == null) {
-      if (!await next.timeout(timeout)) {
+      if (!await next.timeout(remaining())) {
         throw const SocketException('Loopback listener closed');
       }
       final candidate = accepted.current;
@@ -102,7 +112,7 @@ Future<Socket> bridgeTailscaleConnToSocket(
         far = candidate;
       } else {
         candidate.destroy();
-        next = accepted.moveNext();
+        next = accepted.moveNext()..ignore();
       }
     }
 
@@ -132,6 +142,12 @@ Future<Socket> bridgeTailscaleConnToSocket(
       (chunk) {
         try {
           bridged.add(chunk);
+          fromTs.pause(
+            bridged.flush().then<void>(
+              (_) {},
+              onError: (Object _) => teardown(),
+            ),
+          );
         } catch (_) {
           teardown();
         }

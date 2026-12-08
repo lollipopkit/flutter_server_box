@@ -131,6 +131,8 @@ jobs:
               exit 1
             }
 
+          go_mod_cache="$(go env GOMODCACHE)"
+          go_root="$(go env GOROOT)"
           # Every library a build hook compiles from Rust or Go (and the C its
           # crates bring along).
           for name in libsbm_ffi libfl_pi_llm libserverbox_tsnet; do
@@ -138,7 +140,11 @@ jobs:
             unzip -p "$apk" "lib/${{ matrix.jni_abi }}/$name.so" > "$library"
             for forbidden in \
               "$RUNNER_TEMP/${{ matrix.source_directory }}" \
-              "$HOME/.cargo"; do
+              "$HOME/.cargo" \
+              "$HOME/go" \
+              "$go_mod_cache" \
+              "$go_root"; do
+              [ -n "$forbidden" ] || continue
               if grep -aFq -- "$forbidden" "$library"; then
                 echo "::error::$name.so contains host path: $forbidden"
                 exit 1

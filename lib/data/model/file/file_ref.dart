@@ -13,6 +13,7 @@ import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 
 /// One end of a transfer: somewhere files live, and a path in it.
 ///
@@ -193,7 +194,9 @@ final class MonitorFileRef extends FileRef {
       throw StateError('${spi.name} has no Monitor to browse');
     }
     final tsId = monitor.tailscaleAccountId?.trim();
-    final tsAccount = (tsId != null && tsId.isNotEmpty)
+    final tsAccount = (tsId != null &&
+            tsId.isNotEmpty &&
+            getIt.isRegistered<TailscaleAccountStore>())
         ? Stores.tailscaleAccount.fetchOne(tsId)
         : null;
     return MonitorFileRef(
@@ -282,7 +285,10 @@ class SshTransferCreds {
     final collectedTailscales = <String, TailscaleAccount>{};
     void collectTailscale(String? accountId) {
       final id = accountId?.trim();
-      if (id == null || id.isEmpty || collectedTailscales.containsKey(id)) {
+      if (id == null ||
+          id.isEmpty ||
+          collectedTailscales.containsKey(id) ||
+          !getIt.isRegistered<TailscaleAccountStore>()) {
         return;
       }
       final account = Stores.tailscaleAccount.fetchOne(id);

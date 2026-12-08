@@ -15,8 +15,6 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -76,15 +74,16 @@ type managedNode struct {
 	cfg       NodeConfig
 	srv       *tsnet.Server
 
-	startMu  sync.Mutex
-	mu       sync.Mutex
-	started  bool
-	closed   bool
-	cancel   context.CancelFunc
-	watchEnd chan struct{}
-	state    NodeStateSnapshot
-	notify   chan struct{}
-	conns    map[int32]*managedConn
+	startMu    sync.Mutex
+	mu         sync.Mutex
+	started    bool
+	closed     bool
+	nodeCtx    context.Context
+	nodeCancel context.CancelFunc
+	watchEnd   chan struct{}
+	state      NodeStateSnapshot
+	notify     chan struct{}
+	conns      map[int32]*managedConn
 }
 
 type managedConn struct {
@@ -95,7 +94,6 @@ type managedConn struct {
 
 var (
 	hostinfoOnce sync.Once
-	logsDirOnce  sync.Once
 
 	regMu      sync.Mutex
 	nextHandle atomic.Int32
@@ -131,11 +129,35 @@ func validateNodeConfig(cfg NodeConfig) error {
 	}
 	if raw := strings.TrimSpace(cfg.ControlURL); raw != "" {
 		u, err := url.Parse(raw)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
 			return fmt.Errorf("invalid control url: %q", raw)
 		}
 	}
 	return nil
+}
+
+func isSafeAuthURL(raw, controlURL string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Host == "" || u.User != nil {
+		return false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return true
+	case "http":
+		ctrl := strings.TrimSpace(controlURL)
+		if ctrl == "" {
+			return false
+		}
+		cu, err := url.Parse(ctrl)
+		return err == nil && strings.EqualFold(cu.Scheme, "http")
+	default:
+		return false
+	}
 }
 
 func openNode(cfg NodeConfig) (int32, int32, string) {
@@ -144,6 +166,12 @@ func openNode(cfg NodeConfig) (int32, int32, string) {
 	}
 	initHostinfo()
 
+	cfg.AccountID = strings.TrimSpace(cfg.AccountID)
+	cfg.StateDir = strings.TrimSpace(cfg.StateDir)
+	cfg.Hostname = strings.TrimSpace(cfg.Hostname)
+	cfg.ControlURL = strings.TrimSpace(cfg.ControlURL)
+	cfg.AuthKey = strings.TrimSpace(cfg.AuthKey)
+
 	regMu.Lock()
 	defer regMu.Unlock()
 
@@ -151,16 +179,16 @@ func openNode(cfg NodeConfig) (int32, int32, string) {
 		return existingHandle, CodeOK, ""
 	}
 
-	hostname := strings.TrimSpace(cfg.Hostname)
+	hostname := cfg.Hostname
 	if hostname == "" {
 		hostname = "serverbox"
 	}
 
 	srv := &tsnet.Server{
-		Dir:        strings.TrimSpace(cfg.StateDir),
+		Dir:        cfg.StateDir,
 		Hostname:   hostname,
-		ControlURL: strings.TrimSpace(cfg.ControlURL),
-		AuthKey:    strings.TrimSpace(cfg.AuthKey),
+		ControlURL: cfg.ControlURL,
+		AuthKey:    cfg.AuthKey,
 		Ephemeral:  cfg.Ephemeral,
 		Logf:       logger.Discard,
 		UserLogf:   logger.Discard,
@@ -172,11 +200,14 @@ func openNode(cfg NodeConfig) (int32, int32, string) {
 		nextHandle.Store(1)
 	}
 
+	nodeCtx, nodeCancel := context.WithCancel(context.Background())
 	node := &managedNode{
-		handle:    handle,
-		accountID: cfg.AccountID,
-		cfg:       cfg,
-		srv:       srv,
+		handle:     handle,
+		accountID:  cfg.AccountID,
+		cfg:        cfg,
+		srv:        srv,
+		nodeCtx:    nodeCtx,
+		nodeCancel: nodeCancel,
 		state: NodeStateSnapshot{
 			State: "NoState",
 		},
@@ -239,47 +270,27 @@ func (n *managedNode) start() int32 {
 		n.setError(err)
 		return CodeIO
 	}
-	if err := n.startServer(); err != nil {
+	if err := n.srv.Start(); err != nil {
+		_ = n.srv.Close()
 		n.setError(err)
 		return CodeInternal
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
 	n.mu.Lock()
 	if n.closed {
 		n.mu.Unlock()
-		cancel()
 		_ = n.srv.Close()
 		return CodeInvalidHandle
 	}
 	n.started = true
-	n.cancel = cancel
 	n.watchEnd = make(chan struct{})
 	n.state.State = "Starting"
 	n.state.LastError = ""
 	n.broadcastLocked()
 	n.mu.Unlock()
 
-	go n.watchBus(ctx)
+	go n.watchBus(n.nodeCtx)
 	return CodeOK
-}
-
-func (n *managedNode) startServer() error {
-	if runtime.GOOS == "android" || runtime.GOOS == "ios" {
-		// Tailscale resolves its socket-statistics directory during startup,
-		// even in builds that disable log uploads. Mobile app processes may
-		// have no writable default, so initialize one shared writable logs
-		// directory once instead of mutating process-wide environ on each start.
-		logsDirOnce.Do(func() {
-			if os.Getenv("TS_LOGS_DIR") == "" {
-				logsDir := filepath.Join(filepath.Dir(filepath.Clean(n.cfg.StateDir)), "_logs")
-				if err := os.MkdirAll(logsDir, 0o700); err == nil {
-					_ = os.Setenv("TS_LOGS_DIR", logsDir)
-				}
-			}
-		})
-	}
-	return n.srv.Start()
 }
 
 func (n *managedNode) watchBus(ctx context.Context) {
@@ -378,7 +389,7 @@ func (n *managedNode) applyNotify(notif ipn.Notify) {
 		}
 	}
 	if notif.BrowseToURL != nil && *notif.BrowseToURL != "" {
-		if n.state.AuthURL != *notif.BrowseToURL {
+		if isSafeAuthURL(*notif.BrowseToURL, n.cfg.ControlURL) && n.state.AuthURL != *notif.BrowseToURL {
 			n.state.AuthURL = *notif.BrowseToURL
 			changed = true
 		}
@@ -415,9 +426,12 @@ func (n *managedNode) startLoginInteractive() int32 {
 		n.setError(err)
 		return CodeInternal
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(n.nodeCtx, 15*time.Second)
 	defer cancel()
 	if err := lc.StartLoginInteractive(ctx); err != nil {
+		if n.nodeCtx.Err() != nil {
+			return CodeInvalidHandle
+		}
 		n.setError(err)
 		return CodeAuthFailed
 	}
@@ -501,10 +515,13 @@ func (n *managedNode) statusJSON(timeout time.Duration) (string, int32) {
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(n.nodeCtx, timeout)
 	defer cancel()
 	st, err := lc.Status(ctx)
 	if err != nil {
+		if n.nodeCtx.Err() != nil {
+			return "", CodeInvalidHandle
+		}
 		n.setError(err)
 		if errors.Is(err, context.DeadlineExceeded) {
 			return "", CodeTimeout
@@ -537,12 +554,15 @@ func (n *managedNode) dialTCP(host string, port int32, timeout time.Duration) (i
 	if remaining <= 0 {
 		return 0, CodeTimeout, "dial timed out"
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), remaining)
+	ctx, cancel := context.WithTimeout(n.nodeCtx, remaining)
 	defer cancel()
 
 	addr := net.JoinHostPort(host, strconv.Itoa(int(port)))
 	c, err := n.srv.Dial(ctx, "tcp", addr)
 	if err != nil {
+		if n.nodeCtx.Err() != nil {
+			return 0, CodeInvalidHandle, "node closed"
+		}
 		if errors.Is(err, context.DeadlineExceeded) {
 			return 0, CodeTimeout, err.Error()
 		}
@@ -685,7 +705,7 @@ func (n *managedNode) logout(timeout time.Duration) int32 {
 		if timeout <= 0 {
 			timeout = 10 * time.Second
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		ctx, cancel := context.WithTimeout(n.nodeCtx, timeout)
 		_ = lc.Logout(ctx)
 		cancel()
 	}
@@ -709,9 +729,6 @@ func closeNode(handle int32) int32 {
 
 	n.mu.Lock()
 	n.closed = true
-	cancel := n.cancel
-	watchEnd := n.watchEnd
-	started := n.started
 	activeConns := make([]*managedConn, 0, len(n.conns))
 	for id, mc := range n.conns {
 		activeConns = append(activeConns, mc)
@@ -732,12 +749,24 @@ func closeNode(handle int32) int32 {
 		_ = mc.conn.Close()
 	}
 
-	if cancel != nil {
-		cancel()
+	if n.nodeCancel != nil {
+		n.nodeCancel()
 	}
+
+	// Wait for any in-flight start() to complete so srv.Start() and srv.Close()
+	// never overlap. If start() was running, it observes n.closed and closes
+	// srv itself before releasing startMu.
+	n.startMu.Lock()
+	n.mu.Lock()
+	started := n.started
+	watchEnd := n.watchEnd
+	n.started = false
+	n.mu.Unlock()
 	if started {
 		_ = n.srv.Close()
 	}
+	n.startMu.Unlock()
+
 	if watchEnd != nil {
 		select {
 		case <-watchEnd:

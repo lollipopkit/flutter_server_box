@@ -167,7 +167,7 @@ final class RemoteDesktopSessionsProvider
 }
 
 String _$remoteDesktopSessionsHash() =>
-    r'c67c2c77e73f09831fde1501426f4b48ac20ed70';
+    r'7055d86f133ae9d1351f48ee8d6b6a493f46423a';
 
 /// Every remote desktop session there is — the remote desktop tab's and the
 /// consoles other pages show — and their connections.

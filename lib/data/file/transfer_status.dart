@@ -17,6 +17,8 @@ import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 
 /// One transfer, and everything a list has to say about it.
 class FileTransferStatus {
@@ -390,11 +392,17 @@ class FileTransferStatus {
     if (backendFactory case final factory?) return factory(ref);
     return switch (ref) {
       LocalFileRef() => const LocalFileBackend(),
-      MonitorFileRef(:final monitor, :final tailscale) => MonitorFileBackend(
-        monitor,
-        tailscaleAccount: tailscale?.account,
-        tailscaleStateRoot: tailscale?.stateRoot,
-      ),
+      // On the main isolate, omit explicit Tailscale overrides when the store
+      // is registered so this backend shares the server's `MonitorClientLease`
+      // with status polling and the Monitor tab.
+      MonitorFileRef(:final monitor, :final tailscale) =>
+        getIt.isRegistered<TailscaleAccountStore>()
+            ? MonitorFileBackend(monitor)
+            : MonitorFileBackend(
+                monitor,
+                tailscaleAccount: tailscale?.account,
+                tailscaleStateRoot: tailscale?.stateRoot,
+              ),
       SshFileRef() => throw StateError('SFTP transfers run in an isolate'),
     };
   }

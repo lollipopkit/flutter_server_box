@@ -91,7 +91,7 @@ final class BenchmarkNotifierProvider
   }
 }
 
-String _$benchmarkNotifierHash() => r'01e38bce49f4d09ec99f36e096b1fa7d7afeac56';
+String _$benchmarkNotifierHash() => r'197ee96037df10201359a15d3badb3c9abca7448';
 
 /// Drives one server's benchmark: install, start, poll, finish.
 ///

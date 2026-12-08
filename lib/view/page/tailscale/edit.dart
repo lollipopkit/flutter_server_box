@@ -10,22 +10,87 @@ import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/core/tailscale/peers.dart';
 import 'package:server_box/core/utils/app_auth.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/tailscale_account.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
+import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/ssh_discovery/view.dart';
+import 'package:server_box/view/widget/status/server_side_tile.dart';
 import 'package:server_box/view/widget/tailscale_peers_sheet.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+/// Shared status label + badge tint for a [TailscaleNodeState].
+(String label, Color? bg, Color? fg) tailscaleStatusBadgeStyle(
+  BuildContext context,
+  TailscaleNodeState runtime,
+) {
+  final isDark = context.isDark;
+  final scheme = Theme.of(context).colorScheme;
+  return switch (runtime.state) {
+    TailscaleBackendState.running => (
+      l10n.tailscaleStateConnected,
+      (isDark ? const Color(0xFF4ADE80) : const Color(0xFF15803D)).withValues(
+        alpha: 0.15,
+      ),
+      isDark ? const Color(0xFF4ADE80) : const Color(0xFF15803D),
+    ),
+    TailscaleBackendState.starting => (
+      l10n.tailscaleStateConnecting,
+      (isDark ? const Color(0xFF60A5FA) : const Color(0xFF1D4ED8)).withValues(
+        alpha: 0.15,
+      ),
+      isDark ? const Color(0xFF60A5FA) : const Color(0xFF1D4ED8),
+    ),
+    TailscaleBackendState.needsLogin => (
+      l10n.tailscaleStateNeedsLogin,
+      (isDark ? const Color(0xFFFBBF24) : const Color(0xFFB86200)).withValues(
+        alpha: 0.16,
+      ),
+      isDark ? const Color(0xFFFBBF24) : const Color(0xFFB86200),
+    ),
+    TailscaleBackendState.needsMachineAuth => (
+      l10n.tailscaleStateNeedsApproval,
+      (isDark ? const Color(0xFFFBBF24) : const Color(0xFFB86200)).withValues(
+        alpha: 0.16,
+      ),
+      isDark ? const Color(0xFFFBBF24) : const Color(0xFFB86200),
+    ),
+    TailscaleBackendState.stopped || TailscaleBackendState.noState => (
+      l10n.tailscaleStateDisconnected,
+      scheme.surfaceContainerHigh,
+      scheme.onSurfaceVariant,
+    ),
+  };
+}
 
 final class TailscaleAccountEditPageArgs {
   /// The account being edited, or null to create one.
   final TailscaleAccount? account;
+  final bool embedded;
+  final ValueChanged<TailscaleAccount>? onSaved;
+  final VoidCallback? onDeleted;
+  final ValueChanged<bool>? onDirtyChanged;
+  final void Function(BuildContext context, Spi spi)? onOpenServer;
 
-  const TailscaleAccountEditPageArgs({this.account});
+  const TailscaleAccountEditPageArgs({
+    this.account,
+    this.embedded = false,
+    this.onSaved,
+    this.onDeleted,
+    this.onDirtyChanged,
+    this.onOpenServer,
+  });
 }
 
 /// Creates or edits one reusable userspace Tailscale / Headscale account.
+///
+/// Mirrors `SshProxyEditPage`'s header, embedded/standalone layout, and linked
+/// servers section, with a top Session & Login Status card that stays visible
+/// immediately after saving so the user can manually sign in and monitor live
+/// connection state.
 class TailscaleAccountEditPage extends ConsumerStatefulWidget {
   final TailscaleAccountEditPageArgs? args;
 
@@ -35,7 +100,7 @@ class TailscaleAccountEditPage extends ConsumerStatefulWidget {
   ConsumerState<TailscaleAccountEditPage> createState() =>
       _TailscaleAccountEditPageState();
 
-  static const route = AppRoute(
+  static const route = AppRoute<TailscaleAccount?, TailscaleAccountEditPageArgs>(
     page: TailscaleAccountEditPage.new,
     path: '/tailscale/edit',
   );
@@ -58,7 +123,17 @@ class _TailscaleAccountEditPageState
   late final _notifier = ref.read(tailscaleAccountProvider.notifier);
 
   TailscaleAccount? _account;
+  String _baselineName = '';
+  String _baselineControlUrl = '';
+  String _baselineHostname = '';
+  TailscaleAuthMode _baselineAuthMode = TailscaleAuthMode.interactive;
+  String _baselineAuthKey = '';
+  bool _baselineEphemeral = false;
+  bool _lastReportedDirty = false;
+  bool _syncing = false;
+
   bool _hasLocalState = false;
+  int _authKeyRevision = 0;
   StreamSubscription<(String, TailscaleNodeState)>? _stateSub;
   bool _wasRunning = false;
   TailscaleTailnetStatus? _peersStatus;
@@ -67,17 +142,62 @@ class _TailscaleAccountEditPageState
   int _peersGen = 0;
   TailscalePeerAddressKind _peerAddrKind = TailscalePeerAddressKind.ip;
 
-  @override
-  void initState() {
-    super.initState();
-    final existing = _account = widget.args?.account;
-    if (existing == null) return;
-    _nameCtrl.text = existing.name;
-    _controlUrlCtrl.text = existing.controlUrl ?? '';
-    _hostnameCtrl.text = existing.hostname ?? '';
-    _authMode.value = existing.authMode;
-    _authKeyCtrl.text = existing.authKey ?? '';
-    _ephemeral.value = existing.ephemeral;
+  bool get _embedded => widget.args?.embedded ?? false;
+
+  bool get _hasUnsavedEdits =>
+      _nameCtrl.text != _baselineName ||
+      _controlUrlCtrl.text != _baselineControlUrl ||
+      _hostnameCtrl.text != _baselineHostname ||
+      _authMode.value != _baselineAuthMode ||
+      _authKeyCtrl.text != _baselineAuthKey ||
+      _ephemeral.value != _baselineEphemeral;
+
+  void _notifyDirty() {
+    if (_syncing) return;
+    final dirty = _hasUnsavedEdits;
+    if (dirty == _lastReportedDirty) return;
+    _lastReportedDirty = dirty;
+    widget.args?.onDirtyChanged?.call(dirty);
+    if (mounted) setState(() {});
+  }
+
+  void _syncFromAccount(TailscaleAccount? existing) {
+    _syncing = true;
+    try {
+      _account = existing;
+      _baselineName = existing?.name ?? '';
+      _baselineControlUrl = existing?.controlUrl ?? '';
+      _baselineHostname = existing?.hostname ?? '';
+      _baselineAuthMode = existing?.authMode ?? TailscaleAuthMode.interactive;
+      _baselineAuthKey = existing?.authKey ?? '';
+      _baselineEphemeral = existing?.ephemeral ?? false;
+
+      _nameCtrl.text = _baselineName;
+      _controlUrlCtrl.text = _baselineControlUrl;
+      _hostnameCtrl.text = _baselineHostname;
+      _authMode.value = _baselineAuthMode;
+      _authKeyCtrl.text = _baselineAuthKey;
+      _ephemeral.value = _baselineEphemeral;
+      _authKeyRevision++;
+    } finally {
+      _syncing = false;
+    }
+    _notifyDirty();
+    _attachStateWatch(existing);
+  }
+
+  void _attachStateWatch(TailscaleAccount? existing) {
+    unawaited(_stateSub?.cancel());
+    _stateSub = null;
+    _peersGen++;
+    _peersStatus = null;
+    _peersLoading = false;
+    _peersError = null;
+    _hasLocalState = false;
+    if (existing == null) {
+      _wasRunning = false;
+      return;
+    }
     _wasRunning = TailscaleManager.shared.stateOf(existing.id).isRunning;
     if (_wasRunning) {
       unawaited(_loadPeers(existing, notify: false));
@@ -103,6 +223,30 @@ class _TailscaleAccountEditPageState
     unawaited(_refreshLocalState());
   }
 
+  @override
+  void initState() {
+    super.initState();
+    _syncFromAccount(widget.args?.account);
+    _nameCtrl.addListener(_notifyDirty);
+    _controlUrlCtrl.addListener(_notifyDirty);
+    _hostnameCtrl.addListener(_notifyDirty);
+    _authKeyCtrl.addListener(_notifyDirty);
+    _authMode.addListener(_notifyDirty);
+    _ephemeral.addListener(_notifyDirty);
+  }
+
+  @override
+  void didUpdateWidget(covariant TailscaleAccountEditPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.args?.account;
+    final prev = oldWidget.args?.account;
+    if (next?.id != prev?.id) {
+      _syncFromAccount(next);
+    } else if (next != null && next != prev && !_hasUnsavedEdits) {
+      _syncFromAccount(next);
+    }
+  }
+
   Future<void> _refreshLocalState() async {
     final id = _account?.id;
     if (id == null) return;
@@ -115,6 +259,12 @@ class _TailscaleAccountEditPageState
 
   @override
   void dispose() {
+    _nameCtrl.removeListener(_notifyDirty);
+    _controlUrlCtrl.removeListener(_notifyDirty);
+    _hostnameCtrl.removeListener(_notifyDirty);
+    _authKeyCtrl.removeListener(_notifyDirty);
+    _authMode.removeListener(_notifyDirty);
+    _ephemeral.removeListener(_notifyDirty);
     unawaited(_stateSub?.cancel());
     _nameCtrl.dispose();
     _controlUrlCtrl.dispose();
@@ -129,197 +279,621 @@ class _TailscaleAccountEditPageState
   @override
   Widget build(BuildContext context) {
     final existing = _account;
-    final shared = existing == null ? 0 : _notifier.serversUsing(existing.id);
+    final serversState = ref.watch(serversProvider);
+    final orderedServers = serversState.serverOrder.isEmpty
+        ? serversState.servers.values
+        : [
+            for (final id in serversState.serverOrder) ?serversState.servers[id],
+            for (final entry in serversState.servers.entries)
+              if (!serversState.serverOrder.contains(entry.key)) entry.value,
+          ];
+    final linkedServers = existing == null
+        ? const <Spi>[]
+        : [
+            for (final spi in orderedServers)
+              if (spi.ssh?.tailscaleAccountId == existing.id ||
+                  spi.monitorHttp?.tailscaleAccountId == existing.id)
+                spi,
+          ];
+    final shared = linkedServers.length;
 
-    return Scaffold(
-      appBar: CustomAppBar(
-        title: Text(existing == null ? libL10n.add : l10n.tailscaleAccount),
-        actions: [
-          if (existing != null)
-            IconButton(
-              tooltip: libL10n.delete,
-              onPressed: () => _onDelete(existing, shared),
-              icon: const Icon(Icons.delete),
-            ),
-        ],
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 17),
-          children: [
-            if (shared > 1)
-              ListTile(
-                leading: const Icon(Icons.groups_outlined),
-                title: Text(l10n.bmcAccountShared(shared)),
-                subtitle: Text(
-                  l10n.tailscaleAccountSharedTip,
-                  style: UIs.textGrey,
-                ),
-              ).cardx,
-            Input(
-              controller: _nameCtrl,
-              label: libL10n.name,
-              icon: Icons.label_outline,
-              hint: 'personal',
-              suggestion: false,
-              autoFocus: existing == null,
-            ),
-            _authMode.listenVal(
-              (mode) => Column(
-                mainAxisSize: MainAxisSize.min,
+    final body = GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: SafeArea(
+        top: !_embedded,
+        child: SingleChildScrollView(
+          padding: _embedded
+              ? const EdgeInsets.fromLTRB(20, 14, 20, 32)
+              : const EdgeInsets.fromLTRB(17, 10, 17, 32),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ListTile(
-                    leading: const Icon(Icons.login_outlined),
-                    title: Text(l10n.tailscaleAuthMode),
-                    trailing: ContextMenuButton(
-                      actions: () => [
-                        for (final item in TailscaleAuthMode.values)
-                          ContextMenuAction(
-                            text: _authModeLabel(item),
-                            checked: item == mode,
-                            onTap: () => _authMode.value = item,
+                  if (existing != null) ...[
+                    _buildRuntimeSection(context, existing),
+                    const SizedBox(height: 6),
+                  ],
+                  if (shared > 1) ...[
+                    ListTile(
+                      leading: const Icon(Icons.groups_outlined),
+                      title: Text(l10n.bmcAccountShared(shared)),
+                    ).cardx,
+                    const SizedBox(height: 6),
+                  ],
+                  Input(
+                    controller: _nameCtrl,
+                    label: libL10n.name,
+                    icon: Icons.label_outline,
+                    hint: 'personal',
+                    suggestion: false,
+                    autoFocus: existing == null && !_embedded,
+                  ),
+                  _authMode.listenVal(
+                    (mode) => Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ListTile(
+                          leading: const Icon(Icons.login_outlined),
+                          title: Text(l10n.tailscaleAuthMode),
+                          trailing: ContextMenuButton(
+                            actions: () => [
+                              for (final item in TailscaleAuthMode.values)
+                                ContextMenuAction(
+                                  text: _authModeLabel(item),
+                                  checked: item == mode,
+                                  onTap: () => _authMode.value = item,
+                                ),
+                            ],
+                            child: ContextMenuButton.value(
+                              Text(_authModeLabel(mode)),
+                            ),
+                          ),
+                        ).cardx,
+                        if (mode == TailscaleAuthMode.authKey)
+                          Input(
+                            key: ValueKey('ts-auth-key-$_authKeyRevision'),
+                            controller: _authKeyCtrl,
+                            label: l10n.tailscaleAuthKey,
+                            icon: Icons.vpn_key_outlined,
+                            hint: 'tskey-auth-...',
+                            obscureText: true,
+                            onReveal: (_account?.hasAuthKey ?? false)
+                                ? AppAuth.confirm
+                                : null,
+                            suggestion: false,
                           ),
                       ],
-                      child: ContextMenuButton.value(
-                        Text(_authModeLabel(mode)),
+                    ),
+                  ),
+                  Input(
+                    controller: _controlUrlCtrl,
+                    label: l10n.tailscaleControlUrl,
+                    icon: Icons.dns_outlined,
+                    hint: 'https://controlplane.tailscale.com',
+                    type: TextInputType.url,
+                    suggestion: false,
+                  ),
+                  Input(
+                    controller: _hostnameCtrl,
+                    label: l10n.tailscaleHostname,
+                    icon: Icons.badge_outlined,
+                    hint: 'serverbox',
+                    suggestion: false,
+                  ),
+                  _ephemeral.listenVal(
+                    (val) => ListTile(
+                      leading: const Icon(Icons.schedule_outlined),
+                      title: Text(l10n.tailscaleEphemeral),
+                      trailing: SwitchX(
+                        value: val,
+                        onChanged: (next) => _ephemeral.value = next,
                       ),
-                    ),
-                  ).cardx,
-                  if (mode == TailscaleAuthMode.authKey)
-                    Input(
-                      controller: _authKeyCtrl,
-                      label: l10n.tailscaleAuthKey,
-                      icon: Icons.vpn_key_outlined,
-                      hint: 'tskey-auth-...',
-                      obscureText: true,
-                      onReveal: (_account?.hasAuthKey ?? false)
-                          ? AppAuth.confirm
-                          : null,
-                      suggestion: false,
-                    ),
+                      onTap: () => _ephemeral.value = !val,
+                    ).cardx,
+                  ),
+                  if (existing != null) ...[
+                    const SizedBox(height: 8),
+                    GroupTitle('${libL10n.server} (${linkedServers.length})'),
+                    _buildLinkedServers(context, linkedServers),
+                  ],
                 ],
               ),
             ),
-            Input(
-              controller: _controlUrlCtrl,
-              label: l10n.tailscaleControlUrl,
-              icon: Icons.dns_outlined,
-              hint: 'https://controlplane.tailscale.com',
-              type: TextInputType.url,
-              suggestion: false,
-            ),
-            Input(
-              controller: _hostnameCtrl,
-              label: l10n.tailscaleHostname,
-              icon: Icons.badge_outlined,
-              hint: 'serverbox',
-              suggestion: false,
-            ),
-            _ephemeral.listenVal(
-              (val) => ListTile(
-                leading: const Icon(Icons.schedule_outlined),
-                title: Text(l10n.tailscaleEphemeral),
-                trailing: Switch(
-                  value: val,
-                  onChanged: (next) => _ephemeral.value = next,
-                ),
-                onTap: () => _ephemeral.value = !val,
-              ).cardx,
-            ),
-            if (existing != null) _buildRuntimeSection(context, existing),
-            const SizedBox(height: 17),
-            Btn.tile(
-              text: libL10n.save,
-              icon: const Icon(Icons.save),
-              onTap: _onSave,
-            ),
-          ],
+          ),
         ),
       ),
     );
+
+    if (_embedded) {
+      return Scaffold(
+        body: Column(
+          children: [
+            _buildEmbeddedHeader(context, existing, shared),
+            Expanded(child: body),
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      appBar: CustomAppBar(
+        title: Text(existing == null ? libL10n.add : existing.name),
+        actions: _buildHeaderActions(existing, shared),
+      ),
+      body: body,
+    );
+  }
+
+  Widget _buildEmbeddedHeader(
+    BuildContext context,
+    TailscaleAccount? existing,
+    int shared,
+  ) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: CustomAppBar.appBarHeight,
+          ),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(18, 4, 8, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: existing == null
+                      ? Text(
+                          '${libL10n.add} ${l10n.tailscaleAccounts}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        )
+                      : StreamBuilder<(String, TailscaleNodeState)>(
+                          stream: TailscaleManager.shared.stateChanges.where(
+                            (e) => e.$1 == existing.id,
+                          ),
+                          builder: (context, _) {
+                            final runtime = TailscaleManager.shared.stateOf(
+                              existing.id,
+                            );
+                            final (label, bg, fg) = tailscaleStatusBadgeStyle(
+                              context,
+                              runtime,
+                            );
+                            return Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    existing.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                SidePillBadge(
+                                  label: label,
+                                  backgroundColor: bg,
+                                  foregroundColor: fg,
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                ),
+                ..._buildHeaderActions(existing, shared),
+              ],
+            ),
+          ),
+        ),
+        Divider(
+          height: Hairline.thickness,
+          thickness: Hairline.thickness,
+          color: Hairline.color(context),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _buildHeaderActions(TailscaleAccount? existing, int shared) {
+    return [
+      if (existing != null)
+        Btn.icon(
+          text: libL10n.delete,
+          onTap: () => _onDelete(existing, shared),
+          icon: const Icon(Icons.delete_outline, size: 18),
+        ),
+      Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(4, 0, 8, 0),
+        child: FilledButton(
+          onPressed: _onSave,
+          style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 17),
+            visualDensity: VisualDensity.compact,
+          ),
+          child: Text(libL10n.save),
+        ),
+      ),
+    ];
   }
 
   Widget _buildRuntimeSection(BuildContext context, TailscaleAccount existing) {
+    final scheme = Theme.of(context).colorScheme;
     return StreamBuilder<(String, TailscaleNodeState)>(
       stream: TailscaleManager.shared.stateChanges.where(
         (e) => e.$1 == existing.id,
       ),
       builder: (context, _) {
         final runtime = TailscaleManager.shared.stateOf(existing.id);
-        final subtitleParts = <String>[
-          _runtimeStatusLabel(runtime),
-          ?runtime.primaryIp,
-          ?runtime.tailnet,
-        ];
+        final (statusLabel, badgeBg, badgeFg) = tailscaleStatusBadgeStyle(
+          context,
+          runtime,
+        );
         final lastError = !runtime.isRunning ? runtime.lastError : null;
+        final authUrl =
+            runtime.state == TailscaleBackendState.needsLogin &&
+                TailscaleAccount.isSafeAuthUrl(
+                  runtime.authUrl,
+                  controlUrl: existing.controlUrl,
+                )
+            ? runtime.authUrl
+            : null;
+        final canLogout =
+            _hasLocalState ||
+            runtime.isRunning ||
+            runtime.state != TailscaleBackendState.stopped;
+
         return _busy.listenVal((busy) {
           return Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ListTile(
-                leading: Icon(
-                  Icons.hub_outlined,
-                  color: runtime.isRunning
-                      ? Theme.of(context).colorScheme.primary
-                      : null,
-                ),
-                title: Text(l10n.tailscaleSession),
-                subtitle: lastError == null
-                    ? Text(subtitleParts.join(' · '), style: UIs.textGrey)
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
+              CardX(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          Text(subtitleParts.join(' · '), style: UIs.textGrey),
-                          Text(
-                            lastError,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                              fontSize: 12,
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: badgeBg ?? scheme.surfaceContainerHigh,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              Icons.hub_outlined,
+                              size: 19,
+                              color: badgeFg ?? scheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(width: 11),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 7,
+                                      height: 7,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: badgeFg ?? scheme.outline,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 7),
+                                    Flexible(
+                                      child: Text(
+                                        statusLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                _buildRuntimeSubtitle(
+                                  context,
+                                  existing,
+                                  runtime,
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
-                trailing: busy
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Row(
-                        mainAxisSize: MainAxisSize.min,
+                      if (lastError != null) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: scheme.errorContainer.withValues(
+                              alpha: 0.45,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            lastError,
+                            style: TextStyle(
+                              color: scheme.error,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (authUrl != null) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                          decoration: BoxDecoration(
+                            color: scheme.surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(color: Hairline.color(context)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                authUrl,
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 11.5,
+                                  color: scheme.primary,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Btn.row(
+                                    onTap: () => unawaited(
+                                      _openOrCopyAuthUrl(
+                                        authUrl,
+                                        existing.controlUrl,
+                                      ),
+                                    ),
+                                    icon: Icon(
+                                      Icons.open_in_new,
+                                      size: 15,
+                                      color: scheme.primary,
+                                    ),
+                                    gap: 6,
+                                    mainAxisSize: MainAxisSize.min,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 6,
+                                    ),
+                                    text: l10n.tailscaleSignIn,
+                                    textStyle: UIs.text13.copyWith(
+                                      color: scheme.primary,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                  Btn.row(
+                                    onTap: () => _onCopyPeerAddress(authUrl),
+                                    icon: Icon(
+                                      Icons.copy,
+                                      size: 15,
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                    gap: 6,
+                                    mainAxisSize: MainAxisSize.min,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 6,
+                                    ),
+                                    text: libL10n.copy,
+                                    textStyle: UIs.text13.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          if (runtime.isRunning)
-                            TextButton(
-                              onPressed: () => _onDisconnect(existing),
-                              child: Text(l10n.tailscaleDisconnect),
+                          if (busy)
+                            SizedLoading.small
+                          else if (runtime.isRunning ||
+                              runtime.state == TailscaleBackendState.starting)
+                            Btn.row(
+                              onTap: () => _onDisconnect(existing),
+                              icon: Icon(
+                                Icons.link_off,
+                                size: 16,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                              gap: 6,
+                              mainAxisSize: MainAxisSize.min,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 6,
+                              ),
+                              text: l10n.tailscaleDisconnect,
+                              textStyle: UIs.text13.copyWith(
+                                color: scheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w500,
+                              ),
                             )
                           else
-                            TextButton(
-                              onPressed: () => _onConnect(existing),
-                              child: Text(
-                                existing.authMode ==
-                                        TailscaleAuthMode.interactive
-                                    ? l10n.tailscaleSignIn
-                                    : l10n.tailscaleConnect,
+                            Btn.row(
+                              onTap: () => _onConnect(existing),
+                              icon: Icon(
+                                Icons.login_outlined,
+                                size: 16,
+                                color: scheme.primary,
+                              ),
+                              gap: 6,
+                              mainAxisSize: MainAxisSize.min,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 6,
+                              ),
+                              text:
+                                  existing.authMode ==
+                                          TailscaleAuthMode.interactive &&
+                                      !_hasLocalState
+                                  ? l10n.tailscaleSignIn
+                                  : l10n.tailscaleConnect,
+                              textStyle: UIs.text13.copyWith(
+                                color: scheme.primary,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
-                          if (_hasLocalState ||
-                              runtime.isRunning ||
-                              runtime.state != TailscaleBackendState.stopped)
-                            IconButton(
-                              tooltip: l10n.tailscaleLogout,
-                              onPressed: () => _onLogout(existing),
-                              icon: const Icon(Icons.logout),
+                          if (!busy && canLogout)
+                            Btn.row(
+                              onTap: () => _onLogout(existing),
+                              icon: Icon(
+                                Icons.logout,
+                                size: 16,
+                                color: scheme.error,
+                              ),
+                              gap: 6,
+                              mainAxisSize: MainAxisSize.min,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 6,
+                              ),
+                              text: l10n.tailscaleLogout,
+                              textStyle: UIs.text13.copyWith(
+                                color: scheme.error,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
                         ],
                       ),
-              ).cardx,
-              if (runtime.isRunning) _buildPeersSection(context, existing),
+                    ],
+                  ),
+                ),
+              ),
+              if (runtime.isRunning) ...[
+                const SizedBox(height: 6),
+                _buildPeersSection(context, existing),
+              ],
             ],
           );
         });
       },
+    );
+  }
+
+  Widget _buildRuntimeSubtitle(
+    BuildContext context,
+    TailscaleAccount existing,
+    TailscaleNodeState runtime,
+  ) {
+    if (runtime.isRunning) {
+      final chips = <Widget>[
+        if (runtime.primaryIp case final ip?)
+          InkWell(
+            borderRadius: BorderRadius.circular(5),
+            onTap: () => _onCopyPeerAddress(ip),
+            child: SidePillBadge(label: ip, mono: true, maxWidth: 160),
+          ),
+        if (runtime.tailnet case final tn?) Text(tn, style: UIs.text12Grey),
+        if (runtime.selfDnsName case final dns?)
+          InkWell(
+            borderRadius: BorderRadius.circular(5),
+            onTap: () => _onCopyPeerAddress(dns),
+            child: Text(
+              dns,
+              style: UIs.text12Grey.copyWith(fontFamily: 'monospace'),
+            ),
+          ),
+      ];
+      if (chips.isNotEmpty) {
+        return Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: chips,
+        );
+      }
+    }
+    return Text(
+      existing.label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: UIs.text12Grey.copyWith(fontFamily: 'monospace'),
+    );
+  }
+
+  Widget _buildLinkedServers(BuildContext context, List<Spi> servers) {
+    if (servers.isEmpty) {
+      return CardX(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Text(libL10n.none, style: UIs.text12Grey),
+        ),
+      );
+    }
+    final onOpenServer = widget.args?.onOpenServer;
+    return CardX(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final spi in servers)
+              if (onOpenServer != null)
+                ActionChip(
+                  avatar: const Icon(Icons.dns_outlined, size: 15),
+                  label: Text(
+                    spi.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => onOpenServer(context, spi),
+                )
+              else
+                Chip(
+                  avatar: const Icon(Icons.dns_outlined, size: 15),
+                  label: Text(
+                    spi.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -330,14 +904,27 @@ extension on _TailscaleAccountEditPageState {
     TailscaleAuthMode.authKey => l10n.tailscaleAuthKey,
   };
 
-  String _runtimeStatusLabel(TailscaleNodeState state) => switch (state.state) {
-    TailscaleBackendState.running => l10n.tailscaleStateConnected,
-    TailscaleBackendState.needsLogin => l10n.tailscaleStateNeedsLogin,
-    TailscaleBackendState.needsMachineAuth => l10n.tailscaleStateNeedsApproval,
-    TailscaleBackendState.starting => l10n.tailscaleStateConnecting,
-    TailscaleBackendState.stopped ||
-    TailscaleBackendState.noState => l10n.tailscaleStateDisconnected,
-  };
+  Future<void> _openOrCopyAuthUrl(String url, String? controlUrl) async {
+    if (!TailscaleAccount.isSafeAuthUrl(url, controlUrl: controlUrl)) {
+      if (mounted) {
+        Toast.error(libL10n.fail, body: '${libL10n.invalid}: $url');
+      }
+      return;
+    }
+    final uri = Uri.tryParse(url);
+    var launched = false;
+    if (uri != null) {
+      try {
+        launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      } catch (_) {
+        launched = false;
+      }
+    }
+    if (!launched && mounted) {
+      Pfs.copy(url);
+      Toast.show('$url (${libL10n.copy})');
+    }
+  }
 
   Future<void> _onConnect(TailscaleAccount existing) async {
     if (!TailscaleManager.shared.isAvailable) {
@@ -359,35 +946,18 @@ extension on _TailscaleAccountEditPageState {
         }
         configChanged = !existing.sameConnectionConfigAs(candidate);
         target = candidate;
-        if (mounted) {
-          _setState(() => _account = candidate);
-        } else {
-          _account = candidate;
-        }
+        _syncFromAccount(candidate);
+        widget.args?.onSaved?.call(candidate);
         await TailscaleManager.shared.onAccountUpdated(existing, candidate);
       }
       if (target.authMode == TailscaleAuthMode.interactive) {
         final state = await TailscaleManager.shared.startInteractiveLogin(
           target,
         );
+        if (!mounted) return;
         final url = state.authUrl;
         if (url != null) {
-          final uri = Uri.tryParse(url);
-          var launched = false;
-          if (uri != null) {
-            try {
-              launched = await launchUrl(
-                uri,
-                mode: LaunchMode.externalApplication,
-              );
-            } catch (_) {
-              launched = false;
-            }
-          }
-          if (!launched && mounted) {
-            Pfs.copy(url);
-            Toast.show('$url (${libL10n.copy})');
-          }
+          await _openOrCopyAuthUrl(url, target.controlUrl);
         } else if (!state.isRunning && mounted) {
           Toast.show(state.lastError ?? l10n.tailscaleStateNeedsLogin);
         }
@@ -396,6 +966,9 @@ extension on _TailscaleAccountEditPageState {
       }
     } on TailscaleErr catch (e) {
       Toast.error(libL10n.fail, body: e.message);
+    } catch (e, s) {
+      Loggers.app.warning('tailscale connect (${existing.id})', e, s);
+      Toast.error(libL10n.fail, body: '$e');
     } finally {
       if (configChanged && mounted) {
         _notifier.refreshAffectedServers(target.id);
@@ -409,6 +982,11 @@ extension on _TailscaleAccountEditPageState {
     _busy.value = true;
     try {
       await TailscaleManager.shared.disconnect(existing.id);
+    } on TailscaleErr catch (e) {
+      Toast.error(libL10n.fail, body: e.message);
+    } catch (e, s) {
+      Loggers.app.warning('tailscale disconnect (${existing.id})', e, s);
+      Toast.error(libL10n.fail, body: '$e');
     } finally {
       await _refreshLocalState();
       if (mounted) _busy.value = false;
@@ -419,12 +997,17 @@ extension on _TailscaleAccountEditPageState {
     final confirmed = await context.showSheet<bool>(
       title: l10n.tailscaleLogout,
       child: Text(l10n.tailscaleLogoutConfirm),
-      actions: Btnx.cancelOk,
+      actions: Btnx.cancelRedOk,
     );
     if (confirmed != true || !mounted) return;
     _busy.value = true;
     try {
-      await TailscaleManager.shared.logout(existing.id);
+      await TailscaleManager.shared.logout(existing.id, account: existing);
+    } on TailscaleErr catch (e) {
+      Toast.error(libL10n.fail, body: e.message);
+    } catch (e, s) {
+      Loggers.app.warning('tailscale logout (${existing.id})', e, s);
+      Toast.error(libL10n.fail, body: '$e');
     } finally {
       await _refreshLocalState();
       if (mounted) _busy.value = false;
@@ -439,11 +1022,15 @@ extension on _TailscaleAccountEditPageState {
             ? l10n.tailscaleAccountInUse(shared)
             : libL10n.askContinue('${libL10n.delete} ${existing.name}'),
       ),
-      actions: Btnx.cancelOk,
+      actions: Btnx.cancelRedOk,
     );
     if (confirmed != true || !mounted) return;
     _notifier.delete(existing);
-    context.pop();
+    if (_embedded) {
+      widget.args?.onDeleted?.call();
+    } else {
+      context.pop();
+    }
   }
 
   TailscaleAccount? _validateAndBuild() {
@@ -495,8 +1082,12 @@ extension on _TailscaleAccountEditPageState {
       Toast.error(l10n.nameAlreadyExistsFmt(e.name));
       return;
     }
-    _account = saved;
-    context.pop(saved);
+    // Keep the saved account open in place so the Session & Login Status card
+    // is immediately available for manual sign-in / connection checks.
+    _syncFromAccount(saved);
+    if (mounted) _setState(() {});
+    Toast.success(libL10n.saved);
+    widget.args?.onSaved?.call(saved);
   }
 
   Widget _buildPeersSection(BuildContext context, TailscaleAccount existing) {
@@ -543,17 +1134,15 @@ extension on _TailscaleAccountEditPageState {
                   ),
                 ),
                 if (status != null && hasNonMobile)
-                  IconButton(
-                    tooltip: l10n.tailscaleBatchImport,
+                  Btn.icon(
+                    text: l10n.tailscaleBatchImport,
                     icon: const Icon(Icons.playlist_add, size: 20),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => unawaited(_onBatchImportPeers(existing)),
+                    onTap: () => unawaited(_onBatchImportPeers(existing)),
                   ),
-                IconButton(
-                  tooltip: libL10n.refresh,
+                Btn.icon(
+                  text: libL10n.refresh,
                   icon: const Icon(Icons.refresh, size: 20),
-                  visualDensity: VisualDensity.compact,
-                  onPressed: _peersLoading
+                  onTap: _peersLoading
                       ? null
                       : () => unawaited(_loadPeers(existing)),
                 ),
@@ -601,9 +1190,9 @@ extension on _TailscaleAccountEditPageState {
                     style: TextStyle(color: scheme.error, fontSize: 12.5),
                   ),
                   UIs.height7,
-                  TextButton(
-                    onPressed: () => unawaited(_loadPeers(existing)),
-                    child: Text(libL10n.retry),
+                  Btn.text(
+                    onTap: () => unawaited(_loadPeers(existing)),
+                    text: libL10n.retry,
                   ),
                 ],
               ),
@@ -633,11 +1222,10 @@ extension on _TailscaleAccountEditPageState {
                     onTap: () => _onCopyPeerAddress(addr),
                     trailing: peer.isMobile
                         ? null
-                        : IconButton(
-                            tooltip: libL10n.add,
+                        : Btn.icon(
+                            text: libL10n.add,
                             icon: const Icon(Icons.add, size: 20),
-                            visualDensity: VisualDensity.compact,
-                            onPressed: addr.isEmpty
+                            onTap: addr.isEmpty
                                 ? null
                                 : () => unawaited(
                                     _onAddServerFromPeer(existing, peer, addr),
@@ -647,7 +1235,8 @@ extension on _TailscaleAccountEditPageState {
                 },
               ),
             ],
-            if (peers.length > _TailscaleAccountEditPageState._kInlinePeerLimit) ...[
+            if (peers.length >
+                _TailscaleAccountEditPageState._kInlinePeerLimit) ...[
               Divider(
                 height: Hairline.thickness,
                 thickness: Hairline.thickness,

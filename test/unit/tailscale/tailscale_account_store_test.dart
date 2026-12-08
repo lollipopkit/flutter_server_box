@@ -486,4 +486,79 @@ void main() {
     await engine.closeNode(handle);
     expect(engine.lookupNode(acc.id), 0);
   });
+
+  test('TailscaleAccount URL validators reject userInfo and unsafe auth schemes', () {
+    expect(TailscaleAccount.isValidControlUrl('https://headscale.example.com'), isTrue);
+    expect(TailscaleAccount.isValidControlUrl('https://user:pass@headscale.example.com'), isFalse);
+    expect(TailscaleAccount.isSafeAuthUrl('https://login.tailscale.com/a/123'), isTrue);
+    expect(TailscaleAccount.isSafeAuthUrl('http://login.tailscale.com/a/123'), isFalse);
+    expect(
+      TailscaleAccount.isSafeAuthUrl(
+        'http://headscale.local:8080/register',
+        controlUrl: 'http://headscale.local:8080',
+      ),
+      isTrue,
+    );
+    expect(TailscaleAccount.isSafeAuthUrl('file:///etc/passwd'), isFalse);
+    expect(TailscaleAccount.isSafeAuthUrl('smb://evil.local/share'), isFalse);
+    expect(TailscaleAccount.isSafeAuthUrl('https://u:p@login.tailscale.com/a/1'), isFalse);
+  });
+
+  test('TailscaleManager rejects path traversal account IDs and cleans orphaned dirs', () async {
+    final tmp = await Directory.systemTemp.createTemp('ts-security-');
+    addTearDown(() => tmp.delete(recursive: true));
+
+    final engine = _FakeTailscaleEngine();
+    final mgr = TailscaleManager(
+      engine: engine,
+      stateRootResolver: () async => tmp.path,
+      defaultHostnameResolver: () => 'test-device',
+    );
+
+    for (final bad in ['', '   ', '.', '..']) {
+      await expectLater(
+        () => mgr.stateDirFor(bad),
+        throwsA(
+          isA<TailscaleErr>().having(
+            (e) => e.type,
+            'type',
+            TailscaleErrType.invalidArg,
+          ),
+        ),
+      );
+    }
+
+    // Create an orphaned state dir and a valid account dir.
+    final keepDir = Directory(await mgr.stateDirFor('acc-keep'))
+      ..createSync(recursive: true);
+    final orphanDir = Directory('${tmp.path}${Platform.pathSeparator}acc-orphan')
+      ..createSync(recursive: true);
+    await mgr.reconcileAccounts(const [
+      TailscaleAccount(id: 'acc-keep', name: 'Keep'),
+    ]);
+    expect(keepDir.existsSync(), isTrue);
+    expect(orphanDir.existsSync(), isFalse);
+  });
+
+  test('TailscaleManager.logout revokes stopped account with persisted state', () async {
+    final tmp = await Directory.systemTemp.createTemp('ts-offline-logout-');
+    addTearDown(() => tmp.delete(recursive: true));
+
+    final engine = _FakeTailscaleEngine();
+    final mgr = TailscaleManager(
+      engine: engine,
+      stateRootResolver: () async => tmp.path,
+      defaultHostnameResolver: () => 'test-device',
+    );
+    const acc = TailscaleAccount(id: 'acc-offline', name: 'OfflineLogout');
+    final dir = Directory(await mgr.stateDirFor(acc.id))
+      ..createSync(recursive: true);
+    File('${dir.path}${Platform.pathSeparator}tailscaled.state')
+        .writeAsStringSync('{}');
+
+    await mgr.logout(acc.id, account: acc);
+    expect(engine.stateDirsByHandle, isNotEmpty);
+    expect(engine.loggedOutHandles, isNotEmpty);
+    expect(dir.existsSync(), isFalse);
+  });
 }

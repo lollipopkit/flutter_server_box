@@ -7876,10 +7876,10 @@ class AppLocalizationsFa extends AppLocalizations {
       'پراکسی SSH، زیرا در فهرست پراکسی‌های این دستگاه موجود نیست.';
 
   @override
-  String get shareOmittedTailscale => 'The Tailscale network binding.';
+  String get shareOmittedTailscale => 'اتصال شبکه Tailscale.';
 
   @override
-  String get settingsCredentials => 'اعتبارنامه‌ها و شبکه';
+  String get settingsCredentials => 'اعتبارنامه‌ها';
 
   @override
   String get tray => 'سینی سیستم';
@@ -8034,112 +8034,102 @@ class AppLocalizationsFa extends AppLocalizations {
   String get tagAllHidden => 'همه برچسب‌ها پنهان هستند';
 
   @override
-  String get tailscaleAccount => 'Tailscale Account';
+  String get tailscaleAccount => 'حساب Tailscale';
 
   @override
   String get tailscaleAccounts => 'Tailscale';
 
   @override
-  String get tailscaleAuthMode => 'Authentication';
+  String get tailscaleAuthMode => 'احراز هویت';
 
   @override
-  String get tailscaleAuthInteractive => 'Interactive sign-in';
+  String get tailscaleAuthInteractive => 'ورود تعاملی';
 
   @override
-  String get tailscaleAuthKey => 'Auth key';
+  String get tailscaleAuthKey => 'کلید احراز هویت';
 
   @override
-  String get tailscaleControlUrl => 'Control server URL';
+  String get tailscaleControlUrl => 'نشانی سرور کنترل';
 
   @override
-  String get tailscaleHostname => 'Node hostname';
+  String get tailscaleHostname => 'نام میزبان گره';
 
   @override
-  String get tailscaleEphemeral => 'Ephemeral node';
+  String get tailscaleEphemeral => 'گره موقت';
 
   @override
-  String get tailscaleSession => 'Session';
+  String get tailscaleSession => 'نشست';
 
   @override
-  String get tailscaleSignIn => 'Sign in';
+  String get tailscaleSignIn => 'ورود';
 
   @override
-  String get tailscaleConnect => 'Connect';
+  String get tailscaleConnect => 'اتصال';
 
   @override
-  String get tailscaleDisconnect => 'Disconnect';
+  String get tailscaleDisconnect => 'قطع اتصال';
 
   @override
-  String get tailscaleLogout => 'Log out';
+  String get tailscaleLogout => 'خروج';
 
   @override
   String get tailscaleLogoutConfirm =>
-      'Log out this device from the tailnet and clear its local Tailscale node state?';
+      'این دستگاه از tailnet خارج شود و وضعیت محلی گره Tailscale پاک شود؟';
 
   @override
-  String get tailscaleStateConnected => 'Connected';
+  String get tailscaleStateConnected => 'متصل';
 
   @override
-  String get tailscaleStateConnecting => 'Connecting';
+  String get tailscaleStateConnecting => 'در حال اتصال';
 
   @override
-  String get tailscaleStateNeedsLogin => 'Sign-in required';
+  String get tailscaleStateNeedsLogin => 'نیاز به ورود';
 
   @override
-  String get tailscaleStateNeedsApproval => 'Approval required';
+  String get tailscaleStateNeedsApproval => 'نیاز به تأیید';
 
   @override
-  String get tailscaleStateDisconnected => 'Disconnected';
+  String get tailscaleStateDisconnected => 'قطع شده';
 
   @override
   String get tailscaleUnavailable =>
-      'Userspace Tailscale is not available in this build.';
-
-  @override
-  String get tailscaleAccountSharedTip =>
-      'Editing this account affects every server bound to it.';
+      'Tailscale فضای کاربر در این ساخت در دسترس نیست.';
 
   @override
   String tailscaleAccountInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count servers use it. Their Tailscale bindings will be cleared.',
-      one: '1 server uses it. Its Tailscale binding will be cleared.',
-    );
-    return '$_temp0';
+    return '$count سرور از این حساب استفاده می‌کنند. اتصال Tailscale آن‌ها پاک خواهد شد.';
   }
 
   @override
-  String get tailscalePeers => 'Peers';
+  String get tailscalePeers => 'همتایان';
 
   @override
-  String get tailscalePickPeer => 'Pick peer';
+  String get tailscalePickPeer => 'انتخاب همتا';
 
   @override
-  String get tailscaleNoPeers => 'No peers in this tailnet.';
+  String get tailscaleNoPeers => 'هیچ همتایی در این tailnet وجود ندارد.';
 
   @override
   String tailscalePeersOnline(int online, int total) {
-    return '$online/$total online';
+    return '$online/$total آنلاین';
   }
 
   @override
   String tailscaleViewAllPeers(int count) {
-    return 'View all ($count)';
+    return 'مشاهده همه ($count)';
   }
 
   @override
   String tailscaleShowMobileDevices(int count) {
-    return 'Show mobile ($count)';
+    return 'نمایش موبایل ($count)';
   }
 
   @override
-  String get tailscaleBatchImport => 'Batch import';
+  String get tailscaleBatchImport => 'ورود دسته‌ای';
 
   @override
   String get sshTailscaleConflict =>
-      'Tailscale cannot be combined with jump server, proxy, or ProxyCommand.';
+      'Tailscale را نمی‌توان هم‌زمان با سرور پرش، پروکسی یا ProxyCommand استفاده کرد.';
 
   @override
   String termLiveSessions(int count) {
@@ -8212,4 +8202,10 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get remoteDesktopHideKeyboard => 'پنهان کردن صفحه‌کلید';
+
+  @override
+  String get settingsNetwork => 'شبکه';
+
+  @override
+  String get settingsGroupConnections => 'اتصال‌ها';
 }

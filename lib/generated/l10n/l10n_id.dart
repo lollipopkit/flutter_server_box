@@ -7823,10 +7823,10 @@ class AppLocalizationsId extends AppLocalizations {
       'Proksi SSH, karena tidak ada di penyimpanan proksi perangkat ini.';
 
   @override
-  String get shareOmittedTailscale => 'The Tailscale network binding.';
+  String get shareOmittedTailscale => 'Ikatan jaringan Tailscale.';
 
   @override
-  String get settingsCredentials => 'Kredensial & Jaringan';
+  String get settingsCredentials => 'Kredensial';
 
   @override
   String get tray => 'Baki sistem';
@@ -7982,90 +7982,80 @@ class AppLocalizationsId extends AppLocalizations {
   String get tagAllHidden => 'Semua tag disembunyikan';
 
   @override
-  String get tailscaleAccount => 'Tailscale Account';
+  String get tailscaleAccount => 'Akun Tailscale';
 
   @override
   String get tailscaleAccounts => 'Tailscale';
 
   @override
-  String get tailscaleAuthMode => 'Authentication';
+  String get tailscaleAuthMode => 'Autentikasi';
 
   @override
-  String get tailscaleAuthInteractive => 'Interactive sign-in';
+  String get tailscaleAuthInteractive => 'Masuk interaktif';
 
   @override
-  String get tailscaleAuthKey => 'Auth key';
+  String get tailscaleAuthKey => 'Kunci auth';
 
   @override
-  String get tailscaleControlUrl => 'Control server URL';
+  String get tailscaleControlUrl => 'URL server kontrol';
 
   @override
-  String get tailscaleHostname => 'Node hostname';
+  String get tailscaleHostname => 'Nama host node';
 
   @override
-  String get tailscaleEphemeral => 'Ephemeral node';
+  String get tailscaleEphemeral => 'Node sementara';
 
   @override
-  String get tailscaleSession => 'Session';
+  String get tailscaleSession => 'Sesi';
 
   @override
-  String get tailscaleSignIn => 'Sign in';
+  String get tailscaleSignIn => 'Masuk';
 
   @override
-  String get tailscaleConnect => 'Connect';
+  String get tailscaleConnect => 'Hubungkan';
 
   @override
-  String get tailscaleDisconnect => 'Disconnect';
+  String get tailscaleDisconnect => 'Putuskan';
 
   @override
-  String get tailscaleLogout => 'Log out';
+  String get tailscaleLogout => 'Keluar';
 
   @override
   String get tailscaleLogoutConfirm =>
-      'Log out this device from the tailnet and clear its local Tailscale node state?';
+      'Keluarkan perangkat ini dari tailnet dan hapus status node Tailscale lokalnya?';
 
   @override
-  String get tailscaleStateConnected => 'Connected';
+  String get tailscaleStateConnected => 'Terhubung';
 
   @override
-  String get tailscaleStateConnecting => 'Connecting';
+  String get tailscaleStateConnecting => 'Menghubungkan';
 
   @override
-  String get tailscaleStateNeedsLogin => 'Sign-in required';
+  String get tailscaleStateNeedsLogin => 'Perlu masuk';
 
   @override
-  String get tailscaleStateNeedsApproval => 'Approval required';
+  String get tailscaleStateNeedsApproval => 'Perlu persetujuan';
 
   @override
-  String get tailscaleStateDisconnected => 'Disconnected';
+  String get tailscaleStateDisconnected => 'Terputus';
 
   @override
   String get tailscaleUnavailable =>
-      'Userspace Tailscale is not available in this build.';
-
-  @override
-  String get tailscaleAccountSharedTip =>
-      'Editing this account affects every server bound to it.';
+      'Tailscale userspace tidak tersedia pada build ini.';
 
   @override
   String tailscaleAccountInUse(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count servers use it. Their Tailscale bindings will be cleared.',
-      one: '1 server uses it. Its Tailscale binding will be cleared.',
-    );
-    return '$_temp0';
+    return '$count server menggunakan akun ini. Ikatan Tailscale akan dihapus.';
   }
 
   @override
-  String get tailscalePeers => 'Peers';
+  String get tailscalePeers => 'Peer';
 
   @override
-  String get tailscalePickPeer => 'Pick peer';
+  String get tailscalePickPeer => 'Pilih peer';
 
   @override
-  String get tailscaleNoPeers => 'No peers in this tailnet.';
+  String get tailscaleNoPeers => 'Tidak ada peer di tailnet ini.';
 
   @override
   String tailscalePeersOnline(int online, int total) {
@@ -8074,20 +8064,20 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String tailscaleViewAllPeers(int count) {
-    return 'View all ($count)';
+    return 'Lihat semua ($count)';
   }
 
   @override
   String tailscaleShowMobileDevices(int count) {
-    return 'Show mobile ($count)';
+    return 'Tampilkan seluler ($count)';
   }
 
   @override
-  String get tailscaleBatchImport => 'Batch import';
+  String get tailscaleBatchImport => 'Impor massal';
 
   @override
   String get sshTailscaleConflict =>
-      'Tailscale cannot be combined with jump server, proxy, or ProxyCommand.';
+      'Tailscale tidak dapat digabungkan dengan server jump, proksi, atau ProxyCommand.';
 
   @override
   String termLiveSessions(int count) {
@@ -8160,4 +8150,10 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get remoteDesktopHideKeyboard => 'Sembunyikan papan ketik';
+
+  @override
+  String get settingsNetwork => 'Jaringan';
+
+  @override
+  String get settingsGroupConnections => 'Koneksi';
 }

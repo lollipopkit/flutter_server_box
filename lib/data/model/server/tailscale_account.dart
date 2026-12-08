@@ -74,9 +74,32 @@ class TailscaleAccount {
     final trimmed = raw?.trim() ?? '';
     if (trimmed.isEmpty) return true;
     final uri = Uri.tryParse(trimmed);
-    if (uri == null || uri.host.isEmpty) return false;
+    if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+      return false;
+    }
     final scheme = uri.scheme.toLowerCase();
     return scheme == 'https' || scheme == 'http';
+  }
+
+  /// Whether [raw] is a safe interactive sign-in URL for launching in a browser
+  /// or copying to the clipboard. Allows `https://`, and `http://` only when
+  /// [controlUrl] is explicitly configured as `http://`.
+  static bool isSafeAuthUrl(String? raw, {String? controlUrl}) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) return false;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+      return false;
+    }
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme == 'https') return true;
+    if (scheme == 'http') {
+      final ctrl = controlUrl?.trim() ?? '';
+      if (ctrl.isEmpty) return false;
+      final ctrlUri = Uri.tryParse(ctrl);
+      return ctrlUri != null && ctrlUri.scheme.toLowerCase() == 'http';
+    }
+    return false;
   }
 
   /// Whether [raw] is empty (default hostname) or a valid RFC 1123 DNS label.

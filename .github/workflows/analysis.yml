@@ -298,7 +298,8 @@ jobs:
         run: |
           set -euo pipefail
           tags="$(grep -v '^#' build_tags.txt | grep -v '^$' | paste -sd, -)"
-          go test -v -tags="$tags" ./...
+          go vet -tags="$tags" ./...
+          go test -race -v -tags="$tags" ./...
 
   # Four runners side by side: the workspace's tests, the two Rust workspaces
   # of the submodules (fl_lib's `fl_theme`, which the agent depends on by
@@ -940,14 +941,19 @@ jobs:
         run: flutter build windows --debug --no-pub
 
       # `windows/CMakeLists.txt` installs these app-local.
-      - name: Check the VC++ runtime is bundled
+      - name: Check the VC++ runtime and Tailscale DLL
         shell: bash
         run: |
           set -euo pipefail
           dir='build/windows/x64/runner/Debug'
-          for dll in msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do
+          for dll in msvcp140.dll vcruntime140.dll vcruntime140_1.dll serverbox_tsnet.dll; do
             [ -f "$dir/$dll" ] || { echo "::error::$dll is not next to the exe"; exit 1; }
           done
+          imports="$(objdump -p "$dir/serverbox_tsnet.dll")"
+          if grep -iE 'DLL Name:.*(libgcc|libwinpthread|libstdc\+\+)' <<< "$imports"; then
+            echo "::error::serverbox_tsnet.dll dynamically links a MinGW runtime DLL"
+            exit 1
+          fi
 
       # The same script a release compiles (`fl_build`), against this build.
       - name: Compile the installer

@@ -28,6 +28,7 @@ import 'package:server_box/data/model/server/monitor/monitor_settings.dart';
 import 'package:server_box/data/model/server/monitor/monitor_stack.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:server_box/src/rust/api/bmc.dart' show certPinAccepts;
 import 'package:server_box/src/rust/api/protocol.dart';
 
@@ -377,6 +378,12 @@ class MonitorHttpClient {
         message: 'Tailscale account mismatch: expected $id, got ${supplied.id}',
       );
     }
+    if (!getIt.isRegistered<TailscaleAccountStore>()) {
+      throw TailscaleErr(
+        type: TailscaleErrType.accountNotFound,
+        message: 'Tailscale account not found: $id',
+      );
+    }
     final account = Stores.tailscaleAccount.fetchOne(id);
     if (account == null) {
       throw TailscaleErr(
@@ -412,13 +419,16 @@ class MonitorHttpClient {
         );
         if (!useTls) return inner;
         var cancelled = false;
+        Socket? rawSock;
+        SecureSocket? secureSock;
         final secureFuture = inner.socket.then((raw) async {
+          rawSock = raw;
           if (cancelled) {
             raw.destroy();
             throw const SocketException('Connection attempt cancelled');
           }
           try {
-            return await SecureSocket.secure(
+            final secure = await SecureSocket.secure(
               raw,
               host: uri.host,
               onBadCertificate: (cert) {
@@ -429,6 +439,12 @@ class MonitorHttpClient {
                 return false;
               },
             ).timeout(_connectTimeout);
+            secureSock = secure;
+            if (cancelled) {
+              secure.destroy();
+              throw const SocketException('Connection attempt cancelled');
+            }
+            return secure;
           } catch (_) {
             raw.destroy();
             rethrow;
@@ -440,6 +456,8 @@ class MonitorHttpClient {
           () {
             cancelled = true;
             inner.cancel();
+            rawSock?.destroy();
+            secureSock?.destroy();
           },
         );
       };

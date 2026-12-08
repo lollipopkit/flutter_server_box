@@ -7,6 +7,29 @@ package main
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+static int sbm_if_mtu(const char *name) {
+	if (name == NULL || name[0] == '\0') {
+		return 0;
+	}
+	int fd = socket(AF_INET, SOCK_DGRAM, 0);
+	if (fd < 0) {
+		return 0;
+	}
+	struct ifreq ifr;
+	memset(&ifr, 0, sizeof(ifr));
+	strncpy(ifr.ifr_name, name, IFNAMSIZ - 1);
+	int mtu = 0;
+	if (ioctl(fd, SIOCGIFMTU, &ifr) == 0 && ifr.ifr_mtu > 0) {
+		mtu = ifr.ifr_mtu;
+	}
+	close(fd);
+	return mtu;
+}
 */
 import "C"
 
@@ -34,27 +57,47 @@ func androidInterfaces() ([]netmon.Interface, error) {
 	var interfaces []netmon.Interface
 	byName := make(map[string]int)
 	for item := head; item != nil; item = item.ifa_next {
+		if item.ifa_name == nil {
+			continue
+		}
 		ip := androidSockaddrIP(item.ifa_addr)
+		if ip == nil {
+			continue
+		}
 		mask := androidSockaddrIP(item.ifa_netmask)
-		if ip == nil || len(ip) != len(mask) {
+		var ipMask net.IPMask
+		if len(mask) == len(ip) {
+			ipMask = net.IPMask(mask)
+		} else if item.ifa_flags&C.IFF_POINTOPOINT != 0 {
+			bits := len(ip) * 8
+			ipMask = net.CIDRMask(bits, bits)
+		} else {
 			continue
 		}
 
 		name := C.GoString(item.ifa_name)
+		if name == "" {
+			continue
+		}
 		index, found := byName[name]
 		if !found {
+			mtu := int(C.sbm_if_mtu(item.ifa_name))
+			if mtu <= 0 {
+				mtu = 1280
+			}
 			index = len(interfaces)
 			byName[name] = index
 			interfaces = append(interfaces, netmon.Interface{
 				Interface: &net.Interface{
 					Index: int(C.if_nametoindex(item.ifa_name)),
+					MTU:   mtu,
 					Name:  name,
 					Flags: androidInterfaceFlags(item.ifa_flags),
 				},
 			})
 		}
 		iface := &interfaces[index]
-		iface.AltAddrs = append(iface.AltAddrs, &net.IPNet{IP: ip, Mask: net.IPMask(mask)})
+		iface.AltAddrs = append(iface.AltAddrs, &net.IPNet{IP: ip, Mask: ipMask})
 	}
 	return interfaces, nil
 }

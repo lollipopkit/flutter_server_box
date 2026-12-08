@@ -73,7 +73,7 @@ void main() {
   ) async {
     await tester.pumpWidget(wrap(const TailscaleAccountsListPage()));
     await tester.pumpAndSettle();
-    expect(find.text(libL10n.empty), findsOneWidget);
+    expect(find.text(libL10n.empty), findsAtLeastNWidgets(1));
 
     const acc = TailscaleAccount(
       id: 'ts-list-1',
@@ -94,21 +94,35 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('personal'), findsOneWidget);
-    expect(find.textContaining('hs.example.com'), findsOneWidget);
-    expect(find.textContaining(app_locale.l10n.bmcAccountShared(1)), findsOneWidget);
+    expect(find.text('personal'), findsAtLeastNWidgets(1));
+    expect(find.textContaining('hs.example.com'), findsAtLeastNWidgets(1));
+    // Usage count pill in sidebar and linked server chip in detail pane.
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('box'), findsOneWidget);
+    // Live login status and manual sign-in button are visible in detail pane.
+    expect(
+      find.text(app_locale.l10n.tailscaleStateDisconnected),
+      findsAtLeastNWidgets(1),
+    );
+    expect(find.text(app_locale.l10n.tailscaleSignIn), findsOneWidget);
   });
 
-  testWidgets('TailscaleAccountEditPage validates fields and saves new account', (
+  testWidgets('TailscaleAccountEditPage validates fields, saves in place, and reveals manual login', (
     tester,
   ) async {
+    TailscaleAccount? savedCallback;
     await tester.pumpWidget(
       wrap(
         Scaffold(
           body: Builder(
             builder: (context) => TextButton(
               key: const ValueKey('open-new-ts'),
-              onPressed: () => TailscaleAccountEditPage.route.go(context),
+              onPressed: () => TailscaleAccountEditPage.route.go(
+                context,
+                args: TailscaleAccountEditPageArgs(
+                  onSaved: (acc) => savedCallback = acc,
+                ),
+              ),
               child: const Text('New account'),
             ),
           ),
@@ -116,7 +130,8 @@ void main() {
       ),
     );
     await tester.tap(find.byKey(const ValueKey('open-new-ts')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     // Invalid control URL is rejected and keeps the editor open.
     await tester.enterText(textFieldFor(libL10n.name), 'homelab');
@@ -126,11 +141,12 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.text(libL10n.save));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.byKey(const ValueKey('open-new-ts')), findsNothing);
     expect(Stores.tailscaleAccount.fetch(), isEmpty);
 
-    // Valid Headscale URL + hostname saves cleanly and pops back.
+    // Valid Headscale URL + hostname saves in place and reveals status + login.
     await tester.enterText(
       textFieldFor(app_locale.l10n.tailscaleControlUrl),
       'https://hs.homelab.test',
@@ -141,14 +157,20 @@ void main() {
     );
     await tester.pump();
     await tester.tap(find.text(libL10n.save));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('open-new-ts')), findsOneWidget);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     final created = Stores.tailscaleAccount.fetchByName('homelab');
     expect(created, isNotNull);
-    expect(created!.controlUrl, 'https://hs.homelab.test');
+    expect(savedCallback?.id, created!.id);
+    expect(created.controlUrl, 'https://hs.homelab.test');
     expect(created.hostname, 'serverbox-lab');
     expect(created.authMode, TailscaleAuthMode.interactive);
+
+    // Stays on the saved account so user sees current status and can sign in.
+    expect(find.byKey(const ValueKey('open-new-ts')), findsNothing);
+    expect(find.text(app_locale.l10n.tailscaleStateDisconnected), findsOneWidget);
+    expect(find.text(app_locale.l10n.tailscaleSignIn), findsOneWidget);
 
     // Drain BakSyncer.syncSoon debounce timer.
     await tester.pump(const Duration(seconds: 6));
@@ -288,12 +310,29 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
 
     expect(find.byType(ServerEditPage), findsOneWidget);
+    final serverEdit = find.byType(ServerEditPage);
     expect(
-      tester.widget<TextField>(textFieldFor(libL10n.name)).controller!.text,
+      tester
+          .widget<TextField>(
+            find.descendant(
+              of: serverEdit,
+              matching: textFieldFor(libL10n.name),
+            ),
+          )
+          .controller!
+          .text,
       'nas',
     );
     expect(
-      tester.widget<TextField>(textFieldFor(libL10n.host)).controller!.text,
+      tester
+          .widget<TextField>(
+            find.descendant(
+              of: serverEdit,
+              matching: textFieldFor(libL10n.host),
+            ),
+          )
+          .controller!
+          .text,
       '100.64.0.10',
     );
 

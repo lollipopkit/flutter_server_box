@@ -34,9 +34,72 @@ func TestValidateNodeConfig(t *testing.T) {
 	if err := validateNodeConfig(NodeConfig{
 		AccountID:  "acc1",
 		StateDir:   t.TempDir(),
+		ControlURL: "https://user:pass@headscale.example.com",
+	}); err == nil {
+		t.Fatal("expected control url with userInfo to fail validation")
+	}
+	if err := validateNodeConfig(NodeConfig{
+		AccountID:  "acc1",
+		StateDir:   t.TempDir(),
 		ControlURL: "https://headscale.example.com",
 	}); err != nil {
 		t.Fatalf("expected valid headscale config, got %v", err)
+	}
+}
+
+func TestIsSafeAuthURL(t *testing.T) {
+	if !isSafeAuthURL("https://login.tailscale.com/a/abc", "") {
+		t.Fatal("expected https auth url to be accepted")
+	}
+	if isSafeAuthURL("http://login.tailscale.com/a/abc", "") {
+		t.Fatal("expected http auth url to be rejected when control url is default")
+	}
+	if isSafeAuthURL("http://headscale.local/register", "https://headscale.local") {
+		t.Fatal("expected http auth url to be rejected when control url is https")
+	}
+	if !isSafeAuthURL("http://headscale.local:8080/register", "http://headscale.local:8080") {
+		t.Fatal("expected http auth url to be accepted when control url is http")
+	}
+	for _, bad := range []string{
+		"",
+		"file:///etc/passwd",
+		"smb://evil.example/share",
+		"ssh://evil.example",
+		"javascript:alert(1)",
+		"https://user:pass@login.tailscale.com/a/abc",
+		"https:///no-host",
+	} {
+		if isSafeAuthURL(bad, "http://headscale.local:8080") {
+			t.Fatalf("expected %q to be rejected", bad)
+		}
+	}
+}
+
+func TestApplyNotifyIgnoresUnsafeAuthURL(t *testing.T) {
+	h, code, _ := openNode(NodeConfig{
+		AccountID: "  acct-unsafe-url  ",
+		StateDir:  t.TempDir(),
+	})
+	if code != CodeOK {
+		t.Fatalf("openNode failed: %d", code)
+	}
+	defer closeNode(h)
+
+	// Trimmed lookup matches openNode.
+	if got := lookupNode("acct-unsafe-url"); got != h {
+		t.Fatalf("expected trimmed lookupNode %d, got %d", h, got)
+	}
+
+	n := getNode(h)
+	badURL := "file:///etc/passwd"
+	n.applyNotify(ipn.Notify{BrowseToURL: &badURL})
+	raw, _ := n.stateJSON()
+	var snap NodeStateSnapshot
+	if err := json.Unmarshal([]byte(raw), &snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.AuthURL != "" {
+		t.Fatalf("expected unsafe authUrl to be ignored, got %q", snap.AuthURL)
 	}
 }
 
@@ -352,5 +415,25 @@ func TestCloseAllNodes(t *testing.T) {
 	}
 	if lookupNode("acct-all-1") != 0 || lookupNode("acct-all-2") != 0 {
 		t.Fatal("expected all account lookups cleared after closeAllNodes")
+	}
+}
+
+func TestCloseNodeCancelsNodeContext(t *testing.T) {
+	h, code, _ := openNode(NodeConfig{
+		AccountID: "acct-ctx-cancel",
+		StateDir:  t.TempDir(),
+	})
+	if code != CodeOK {
+		t.Fatalf("openNode failed: %d", code)
+	}
+	node := getNode(h)
+	if node.nodeCtx.Err() != nil {
+		t.Fatalf("expected active nodeCtx before close, got %v", node.nodeCtx.Err())
+	}
+	if c := closeNode(h); c != CodeOK {
+		t.Fatalf("closeNode failed: %d", c)
+	}
+	if node.nodeCtx.Err() == nil {
+		t.Fatal("expected nodeCtx to be cancelled after closeNode")
 	}
 }
