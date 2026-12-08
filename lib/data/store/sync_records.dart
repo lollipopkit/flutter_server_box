@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/benchmark.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/picked_files.dart';
@@ -50,6 +51,9 @@ abstract final class ServerSyncRecords {
   static void _announce(List<SyncOp> won, Set<String> written) {
     final keysBefore = EntityRecords.instance._keysBefore;
     EntityRecords.instance._keysBefore = null;
+    final tailscaleAccountsBefore =
+        EntityRecords.instance._tailscaleAccountsBefore;
+    EntityRecords.instance._tailscaleAccountsBefore = null;
     // The preset may have come before or after its theme.
     if (won.any((op) => op.c == SyncThemes.c) || written.contains('kv:${Stores.setting.name}')) SyncThemes.reselect();
     final servers = written.contains(Stores.server.table);
@@ -65,6 +69,7 @@ abstract final class ServerSyncRecords {
       remoteDesktops: written.contains(Stores.remoteDesktop.table),
       containers: servers,
       keysBefore: keysBefore,
+      tailscaleAccountsBefore: tailscaleAccountsBefore,
       fromSync: true,
     );
   }
@@ -81,6 +86,10 @@ final class EntityRecords implements SyncTableRecords {
   /// The private keys before a write that touched them: whose passphrases go
   /// with them ([ServerSyncRecords._announce]).
   List<String>? _keysBefore;
+
+  /// The Tailscale accounts before a write that touched them, so sync reload
+  /// can mark removed accounts deleted even without an active UI handle.
+  List<TailscaleAccount>? _tailscaleAccountsBefore;
 
   @override
   bool claims(String c) => Stores.syncedEntities.containsKey(c);
@@ -116,6 +125,10 @@ final class EntityRecords implements SyncTableRecords {
     final entities = Stores.syncedEntities;
     // This write's own: one that failed before left nothing for this one.
     _keysBefore = ops.any((op) => op.c == Stores.key.table) ? [for (final k in Stores.key.fetch()) k.key] : null;
+    _tailscaleAccountsBefore =
+        ops.any((op) => op.c == Stores.tailscaleAccount.table)
+        ? Stores.tailscaleAccount.fetch()
+        : null;
     final touched = <EntityStore>{};
     final linked = <(EntityStore, Object, String)>[];
     var proxiesChanged = false;

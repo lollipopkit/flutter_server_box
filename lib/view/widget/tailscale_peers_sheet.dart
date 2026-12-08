@@ -44,11 +44,15 @@ Future<PickedTailscalePeer?> pickTailscalePeer(
   BuildContext context, {
   required TailscaleAccount account,
   TailscaleTailnetStatus? initialStatus,
+  bool allowUnsaved = false,
 }) {
   return showResizableSheet<PickedTailscalePeer>(
     context,
-    builder: (_) =>
-        _TailscalePeersSheet.pick(account: account, initialStatus: initialStatus),
+    builder: (_) => _TailscalePeersSheet.pick(
+      account: account,
+      initialStatus: initialStatus,
+      allowUnsaved: allowUnsaved,
+    ),
   );
 }
 
@@ -58,12 +62,14 @@ Future<TailscalePeerSheetAction?> showTailscalePeersSheet(
   BuildContext context, {
   required TailscaleAccount account,
   TailscaleTailnetStatus? initialStatus,
+  bool allowUnsaved = false,
 }) {
   return showResizableSheet<TailscalePeerSheetAction>(
     context,
     builder: (_) => _TailscalePeersSheet.browse(
       account: account,
       initialStatus: initialStatus,
+      allowUnsaved: allowUnsaved,
     ),
   );
 }
@@ -148,15 +154,18 @@ class _TailscalePeersSheet extends ConsumerStatefulWidget {
   const _TailscalePeersSheet.pick({
     required this.account,
     this.initialStatus,
+    this.allowUnsaved = false,
   }) : _picking = true;
 
   const _TailscalePeersSheet.browse({
     required this.account,
     this.initialStatus,
+    this.allowUnsaved = false,
   }) : _picking = false;
 
   final TailscaleAccount account;
   final TailscaleTailnetStatus? initialStatus;
+  final bool allowUnsaved;
   final bool _picking;
 
   @override
@@ -170,7 +179,6 @@ class _TailscalePeersSheetState extends ConsumerState<_TailscalePeersSheet> {
   final _searchCtrl = TextEditingController();
 
   late TailscaleAccount _account;
-  bool _trackedInStore = false;
   bool _accountDeleted = false;
   TailscaleTailnetStatus? _status;
   bool _loading = false;
@@ -189,10 +197,17 @@ class _TailscalePeersSheetState extends ConsumerState<_TailscalePeersSheet> {
   void initState() {
     super.initState();
     final saved = _readSavedAccount();
-    _trackedInStore = saved != null;
+    if (saved == null && !widget.allowUnsaved) {
+      _account = widget.account;
+      _accountDeleted = true;
+      _status = null;
+      _error = TailscaleErr.defaultMessage(TailscaleErrType.accountNotFound);
+      return;
+    }
     _account = saved ?? widget.account;
-    final configMatchesInitial =
-        saved == null || saved.sameConnectionConfigAs(widget.account);
+    final configMatchesInitial = saved != null
+        ? saved.sameConnectionConfigAs(widget.account)
+        : widget.allowUnsaved;
     _status = configMatchesInitial ? widget.initialStatus : null;
     if (_status == null) {
       unawaited(_load(notify: false));
@@ -210,7 +225,7 @@ class _TailscalePeersSheetState extends ConsumerState<_TailscalePeersSheet> {
       (a) => a.id == widget.account.id,
     );
     if (live == null) {
-      if (!_trackedInStore) return;
+      if (widget.allowUnsaved) return;
       _loadGen++;
       setState(() {
         _accountDeleted = true;
@@ -220,7 +235,6 @@ class _TailscalePeersSheetState extends ConsumerState<_TailscalePeersSheet> {
       });
       return;
     }
-    _trackedInStore = true;
     if (_accountDeleted || !live.sameConnectionConfigAs(_account)) {
       final gen = ++_loadGen;
       setState(() {
@@ -248,7 +262,7 @@ class _TailscalePeersSheetState extends ConsumerState<_TailscalePeersSheet> {
 
   Future<void> _load({bool notify = true}) async {
     final live = _readSavedAccount();
-    if (live == null && _trackedInStore) {
+    if (live == null && !widget.allowUnsaved) {
       _loadGen++;
       if (!mounted) return;
       setState(() {
@@ -262,7 +276,6 @@ class _TailscalePeersSheetState extends ConsumerState<_TailscalePeersSheet> {
     final target = live ?? _account;
     final configChanged = !target.sameConnectionConfigAs(_account);
     if (live != null) {
-      _trackedInStore = true;
       _account = live;
     }
     final gen = ++_loadGen;

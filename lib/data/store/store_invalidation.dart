@@ -1,6 +1,7 @@
 import 'package:server_box/core/ssh/identities.dart';
 import 'package:server_box/core/ssh/key_passphrase.dart';
 import 'package:server_box/core/ssh/key_unlock.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/store_reload.dart';
 import 'package:server_box/data/store/stores.dart';
 
@@ -19,6 +20,7 @@ abstract final class StoreInvalidation {
     bool remoteDesktops = false,
     bool containers = false,
     Iterable<String>? keysBefore,
+    List<TailscaleAccount>? tailscaleAccountsBefore,
     bool fromSync = false,
   }) {
     if (keys) {
@@ -59,14 +61,17 @@ abstract final class StoreInvalidation {
       Stores.remoteDesktop.invalidate(fromSync: fromSync);
     }
 
-    StoreReload.after({
-      if (servers || keys || proxies || tailscale) ReloadedStore.servers,
-      if (keys) ReloadedStore.keys,
-      if (proxies) ReloadedStore.sshProxies,
-      if (tailscale) ReloadedStore.tailscaleAccounts,
-      if (creds) ReloadedStore.bmcCredentials,
-      if (bmcTargets || servers || creds) ReloadedStore.bmcTargets,
-      if (containers) ReloadedStore.containers,
-    });
+    StoreReload.after(
+      {
+        if (servers || keys || proxies || tailscale) ReloadedStore.servers,
+        if (keys) ReloadedStore.keys,
+        if (proxies) ReloadedStore.sshProxies,
+        if (tailscale) ReloadedStore.tailscaleAccounts,
+        if (creds) ReloadedStore.bmcCredentials,
+        if (bmcTargets || servers || creds) ReloadedStore.bmcTargets,
+        if (containers) ReloadedStore.containers,
+      },
+      tailscaleAccountsBefore: tailscaleAccountsBefore,
+    );
   }
 }

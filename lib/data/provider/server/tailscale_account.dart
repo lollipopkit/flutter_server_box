@@ -144,7 +144,7 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
 
     final pendingCommitting = ref
         .read(fileTransferProvider.notifier)
-        .cancelUsingTailscaleAccount(account.id);
+        .cancelUsingTailscaleAccount(account.id, account: account);
 
     Stores.tailscaleAccount.invalidate();
     state = state.copyWith(

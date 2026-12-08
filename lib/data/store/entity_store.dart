@@ -594,6 +594,10 @@ abstract class EntityStore<T extends Object> {
     }
   }
 
+  /// The currently cached items, or `null` if the store has not been fetched
+  /// since the last invalidation/drop.
+  List<T>? get cached => _cache;
+
   /// Drops the cache without announcing anything.
   ///
   /// For a reader that wants to re-read — a provider reloading after a

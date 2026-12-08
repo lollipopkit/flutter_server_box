@@ -20,6 +20,7 @@ import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/test_db.dart';
@@ -80,6 +81,7 @@ final class _FakeTailscaleEngine implements TailscaleEngine {
   final controlByHandle = <int, String>{};
   /// Held open by a test to stretch a start.
   Completer<void>? startGate;
+  final startStarted = Completer<void>();
   /// Held open by a test to stretch a closeNode call.
   Completer<void>? closeGate;
   final closedStarted = Completer<void>();
@@ -126,6 +128,9 @@ final class _FakeTailscaleEngine implements TailscaleEngine {
   Future<void> startNode(int handle) async {
     final dir = Directory(stateDirsByHandle[handle]!)..createSync(recursive: true);
     File('${dir.path}/serverbox-control').writeAsStringSync(controlByHandle[handle]!);
+    if (startGate != null && !startStarted.isCompleted) {
+      startStarted.complete();
+    }
     await startGate?.future;
   }
 
@@ -840,15 +845,17 @@ void main() {
       authKey: 'tskey-auth-2',
     );
     await mgr.ensureStarted(keyed);
-    await mgr.ensureStarted(other);
-    // Queue an older snapshot containing keyed, immediately superseded by a
-    // newer snapshot that removes keyed.
-    final older = mgr.reconcileAccounts([keyed, other]);
+    final otherHandle = await mgr.ensureStarted(other);
+    // Queue an older snapshot that omits `other`, immediately superseded by a
+    // newer snapshot that keeps `other` and removes `keyed`.
+    final older = mgr.reconcileAccounts([keyed]);
     final newer = mgr.reconcileAccounts([other]);
     await Future.wait([older, newer]);
     await mgr.settled();
     expect(engine.deletedAccountIds, contains(keyed.id));
     expect(engine.deletedAccountIds, isNot(contains(other.id)));
+    expect(engine.lookupNode(other.id), otherHandle);
+    expect(engine.loggedOutHandles, isNot(contains(otherHandle)));
   });
 
   test('TailscaleManager.reconcileAccounts mid-await deletion is not restored', () async {
@@ -922,7 +929,13 @@ void main() {
 
     expect(
       () => container.read(tailscaleAccountProvider.notifier).delete(keyed),
-      throwsA(anything),
+      throwsA(
+        isA<SqliteException>().having(
+          (e) => e.message,
+          'message',
+          contains('simulated delete failure'),
+        ),
+      ),
     );
     expect(engine.deletedAccountIds, isNot(contains(keyed.id)));
     Stores.tailscaleAccount.dropCache();
@@ -979,14 +992,10 @@ void main() {
     await engine.closedStarted.future;
 
     // A stale request holding the old config and a fresh request holding the
-    // new config both queue behind the close barrier.
+    // new config both queue behind the close barrier. Attach the rejection
+    // expectation before opening the gate so no unhandled async error occurs.
     final staleReq = mgr.ensureStarted(keyed);
-    final freshReq = mgr.ensureStarted(headscale);
-    engine.closeGate!.complete();
-    engine.closeGate = null;
-
-    await update;
-    await expectLater(
+    final staleExpectation = expectLater(
       staleReq,
       throwsA(
         isA<TailscaleErr>().having(
@@ -996,9 +1005,127 @@ void main() {
         ),
       ),
     );
+    final freshReq = mgr.ensureStarted(headscale);
+    engine.closeGate!.complete();
+    engine.closeGate = null;
+
+    await update;
+    await staleExpectation;
     final newHandle = await freshReq;
     expect(newHandle, greaterThan(0));
     expect(engine.openedAccounts.last.controlUrl, 'https://hs.example.com');
+  });
+
+  test('TailscaleManager.ensureStarted aborts foreign-state cleanup when superseded mid-start', () async {
+    final (mgr, engine, _) = await tempManager('ts-foreign-abort-');
+    // Seed state issued by Headscale.
+    await seedState(mgr, keyed.id, control: 'https://hs.example.com');
+    final dir = await mgr.stateDirFor(keyed.id);
+    // Stretch startNode on the revocation node opened by `_releaseForeignState`.
+    engine.startGate = Completer<void>();
+
+    // Start with `keyed` (tailscale.com), which sees Headscale foreign state
+    // and begins revoking it.
+    final superseded = mgr.ensureStarted(keyed);
+    final supersededExpectation = expectLater(
+      superseded,
+      throwsA(
+        isA<TailscaleErr>().having(
+          (e) => e.type,
+          'type',
+          TailscaleErrType.invalidHandle,
+        ),
+      ),
+    );
+    // Wait until `_releaseForeignState` enters `_revokeStoredNode`'s `startNode`.
+    await engine.startStarted.future;
+    expect(
+      engine.openedAccounts.any((a) => a.id.startsWith('__revoke__:')),
+      isTrue,
+    );
+
+    // Concurrently update the authoritative config back to Headscale.
+    final update = mgr.onAccountUpdated(keyed, headscale);
+    engine.startGate!.complete();
+    engine.startGate = null;
+
+    await supersededExpectation;
+    await update;
+    // The Headscale state must NOT have been logged out or deleted.
+    expect(engine.loggedOutHandles, isEmpty);
+    expect(File('$dir/tailscaled.state').existsSync(), isTrue);
+    expect(File('$dir/serverbox-control').readAsStringSync(), 'https://hs.example.com');
+  });
+
+  test('TailscaleManager scoped committing route allows only the committing transfer after delete', () async {
+    final (mgr, engine, _) = await tempManager('ts-scoped-route-');
+    final handle = await mgr.ensureStarted(keyed);
+    final committing = Completer<void>();
+    final routeRef = TailscaleScopedRouteRef();
+    routeRef.tokens[keyed.id] = mgr.grantScopedRoute(keyed);
+
+    final deleteFuture = mgr.onAccountDeleted(
+      keyed,
+      waitFor: committing.future,
+    );
+
+    // Unrelated caller is rejected immediately.
+    await expectLater(
+      () => mgr.ensureStarted(keyed),
+      throwsA(
+        isA<TailscaleErr>().having(
+          (e) => e.type,
+          'type',
+          TailscaleErrType.accountNotFound,
+        ),
+      ),
+    );
+    expect(mgr.scopedRouteAccount(keyed.id, null), isNull);
+
+    // Committing transfer running inside its scoped Zone retains the live route.
+    final scopedHandle = await runZoned(
+      () async {
+        expect(
+          mgr.scopedRouteAccount(
+            keyed.id,
+            currentTailscaleScopedRouteToken(keyed.id),
+          ),
+          keyed,
+        );
+        return mgr.ensureStarted(keyed);
+      },
+      zoneValues: {tailscaleScopedRouteZoneKey: routeRef},
+    );
+    expect(scopedHandle, handle);
+
+    // Releasing the token revokes access immediately.
+    mgr.releaseScopedRoute(routeRef.tokens.remove(keyed.id)!);
+    expect(mgr.scopedRouteAccount(keyed.id, routeRef.tokenFor(keyed.id)), isNull);
+
+    committing.complete();
+    await deleteFuture;
+    expect(engine.loggedOutHandles, contains(handle));
+  });
+
+  test('TailscaleManager.reconcileAccounts marks untracked removed accounts via knownAccountIds', () async {
+    final (mgr, engine, _) = await tempManager('ts-reconcile-untracked-');
+    final removedIds = <String>[];
+    final gate = Completer<void>();
+
+    // Account `acc-worker-only` has no handle or `_knownAccounts` entry on the
+    // main isolate, yet is active on a background transfer.
+    await mgr.reconcileAccounts(
+      const [],
+      knownAccountIds: const ['acc-worker-only'],
+      onAccountRemoved: (id, _) {
+        removedIds.add(id);
+        return gate.future;
+      },
+    );
+    expect(removedIds, ['acc-worker-only']);
+    expect(engine.deletedAccountIds, contains('acc-worker-only'));
+    gate.complete();
+    await mgr.settled();
   });
 
   test('TailscaleManager.onAccountDeleted waits for committing transfers before logout', () async {

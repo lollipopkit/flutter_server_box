@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/tailscale/manager.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/provider/app_container.dart';
 import 'package:server_box/data/provider/bmc/bmc_credential.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
@@ -21,7 +22,12 @@ import 'package:server_box/data/store/tailscale_account.dart';
 /// or not the home page is mounted.
 void installStoreReload() => StoreReload.reload = _reload;
 
-void _reload(Set<ReloadedStore> rewritten) {
+var _tailscaleReloadGen = 0;
+
+void _reload(
+  Set<ReloadedStore> rewritten, {
+  List<TailscaleAccount>? tailscaleAccountsBefore,
+}) {
   final providers = AppContainer.maybeContainer;
 
   // Reconcile userspace Tailscale nodes and on-disk state directories in one
@@ -29,23 +35,79 @@ void _reload(Set<ReloadedStore> rewritten) {
   // `tailscaleAccountProvider` has never been instantiated yet.
   Future<Set<String>>? tailscaleReconcile;
   if (rewritten.contains(ReloadedStore.tailscaleAccounts)) {
+    final reloadGen = ++_tailscaleReloadGen;
     if (getIt.isRegistered<TailscaleAccountStore>()) {
+      // Combine the pre-write snapshot (passed by StoreInvalidation before
+      // invalidating caches) with any still-cached store entries and active
+      // transfer account IDs so removals are detected even when the account
+      // had no live handle on the main isolate.
+      final previousById = <String, TailscaleAccount>{
+        for (final a in tailscaleAccountsBefore ??
+            Stores.tailscaleAccount.cached ??
+            const <TailscaleAccount>[])
+          a.id: a,
+      };
+      final activeTransferIds = providers == null
+          ? const <String>{}
+          : providers
+                .read(fileTransferProvider.notifier)
+                .activeTailscaleAccountIds();
+
       Stores.tailscaleAccount.dropCache();
+      final freshAccounts = Stores.tailscaleAccount.fetch();
+      final freshIds = {for (final a in freshAccounts) a.id.trim()};
+
+      // Synchronously cancel non-committing transfers and grant scoped routes
+      // to committing transfers before yielding to the async reconcile chain,
+      // closing any gap after StoreInvalidation cleared `Stores.tailscaleAccount`.
+      final preCancelledWaits = <String, Future<void>>{};
+      if (providers != null) {
+        final transferNotifier = providers.read(fileTransferProvider.notifier);
+        for (final id in <String>{...previousById.keys, ...activeTransferIds}) {
+          if (!freshIds.contains(id.trim())) {
+            preCancelledWaits[id] = transferNotifier
+                .cancelUsingTailscaleAccount(id, account: previousById[id]);
+          }
+        }
+      }
+
       tailscaleReconcile = TailscaleManager.shared
           .reconcileAccounts(
-            Stores.tailscaleAccount.fetch(),
+            freshAccounts,
+            knownAccountIds: activeTransferIds,
+            previousAccountsById: previousById,
             onAccountRemoved: providers == null
                 ? null
-                : (id) => providers
-                      .read(fileTransferProvider.notifier)
-                      .cancelUsingTailscaleAccount(id),
+                : (id, previous) =>
+                      preCancelledWaits.remove(id) ??
+                      providers
+                          .read(fileTransferProvider.notifier)
+                          .cancelUsingTailscaleAccount(
+                            id,
+                            account: previous ?? previousById[id],
+                          ),
           )
           .catchError((Object e, StackTrace s) {
             Loggers.app.warning('tailscale reconcile', e, s);
             return const <String>{};
           });
+      if (providers != null) {
+        // Reload the Riverpod provider only after the latest reconciliation
+        // installs authoritative configs, so superseded passes cannot trigger
+        // a premature peer sheet refresh and disposed containers are skipped.
+        unawaited(
+          tailscaleReconcile.whenComplete(() {
+            if (reloadGen != _tailscaleReloadGen ||
+                !identical(AppContainer.maybeContainer, providers)) {
+              return;
+            }
+            providers.read(tailscaleAccountProvider.notifier).reload();
+          }),
+        );
+      }
+    } else {
+      providers?.read(tailscaleAccountProvider.notifier).reload();
     }
-    providers?.read(tailscaleAccountProvider.notifier).reload();
   }
 
   if (providers == null) return;
@@ -72,7 +134,9 @@ void _reload(Set<ReloadedStore> rewritten) {
     if (tailscaleReconcile != null) {
       unawaited(
         tailscaleReconcile.then((changedIds) async {
+          if (!identical(AppContainer.maybeContainer, providers)) return;
           await providers.read(serversProvider.notifier).reload();
+          if (!identical(AppContainer.maybeContainer, providers)) return;
           // Servers whose stored fields did not change are skipped by
           // `ServersNotifier.reload()`, so explicitly reset TryLimiter and
           // refresh servers bound to any changed Tailscale account.

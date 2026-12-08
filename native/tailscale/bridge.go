@@ -295,14 +295,7 @@ func (n *managedNode) setError(err error) {
 }
 
 func ambientAuthEnvVar() string {
-	for _, name := range []string{
-		"TS_AUTHKEY",
-		"TS_AUTH_KEY",
-		"TS_CLIENT_SECRET",
-		"TS_CLIENT_ID",
-		"TS_ID_TOKEN",
-		"TS_AUDIENCE",
-	} {
+	for _, name := range ambientAuthEnvVars {
 		if strings.TrimSpace(os.Getenv(name)) != "" {
 			return name
 		}

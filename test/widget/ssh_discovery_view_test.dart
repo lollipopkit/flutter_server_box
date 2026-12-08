@@ -341,6 +341,31 @@ void main() {
       );
       expect(got.known, {'lan/3'});
     });
+
+    test('a saved Tailscale server does not suppress a direct LAN endpoint', () {
+      const tsSrv = Spi(
+        name: 'ts-srv',
+        id: 'ts-srv',
+        ssh: SshCredential(
+          ip: '100.64.0.9',
+          tailscaleAccountId: 'acct-1',
+        ),
+      );
+      final got = groupByHostKey(
+        {'lan/1': (ids: [b], user: 'root')},
+        {'ts-srv::ssh-ed25519': 'SHA256:b'},
+        {'ts-srv': tsSrv},
+      );
+      expect(got.known, isEmpty);
+
+      // Direct duplicate of a saved direct server is still suppressed.
+      final directDup = groupByHostKey(
+        {'lan/2': (ids: [b], user: 'root')},
+        known,
+        {'srv': srv},
+      );
+      expect(directDup.known, {'lan/2'});
+    });
   });
 
   group('planDiscoveredServers', () {

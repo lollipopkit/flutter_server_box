@@ -402,13 +402,18 @@ class MonitorHttpClient {
         message: 'Tailscale account mismatch: expected $id, got ${supplied.id}',
       );
     }
+    final scoped = TailscaleManager.shared.scopedRouteAccount(
+      id,
+      currentTailscaleScopedRouteToken(id),
+    );
     if (!getIt.isRegistered<TailscaleAccountStore>()) {
+      if (scoped != null) return scoped;
       throw TailscaleErr(
         type: TailscaleErrType.accountNotFound,
         message: 'Tailscale account not found: $id',
       );
     }
-    final account = Stores.tailscaleAccount.fetchOne(id);
+    final account = Stores.tailscaleAccount.fetchOne(id) ?? scoped;
     if (account == null) {
       throw TailscaleErr(
         type: TailscaleErrType.accountNotFound,

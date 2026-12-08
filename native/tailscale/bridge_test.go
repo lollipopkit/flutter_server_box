@@ -862,8 +862,26 @@ func TestWatchLoopZeroEventDelayedErrStillFails(t *testing.T) {
 }
 
 func TestStartInteractiveRejectsAmbientAuthKeyEnv(t *testing.T) {
-	for _, envName := range []string{"TS_AUTHKEY", "TS_AUTH_KEY", "TS_CLIENT_SECRET", "TS_ID_TOKEN"} {
-		t.Run(envName, func(t *testing.T) {
+	allAuthEnvVars := []string{
+		"TS_AUTHKEY",
+		"TS_AUTH_KEY",
+		"TS_CLIENT_SECRET",
+		"TS_CLIENT_ID",
+		"TS_ID_TOKEN",
+		"TS_AUDIENCE",
+	}
+	clearAll := func(t *testing.T) {
+		t.Helper()
+		for _, k := range allAuthEnvVars {
+			t.Setenv(k, "")
+		}
+	}
+
+	activeSet := make(map[string]bool, len(ambientAuthEnvVars))
+	for _, envName := range ambientAuthEnvVars {
+		activeSet[envName] = true
+		t.Run("rejects/"+envName, func(t *testing.T) {
+			clearAll(t)
 			t.Setenv(envName, "ambient-secret")
 			dir := t.TempDir()
 			// Even with an existing tailscaled.state file (e.g. incomplete
@@ -888,6 +906,19 @@ func TestStartInteractiveRejectsAmbientAuthKeyEnv(t *testing.T) {
 			}
 			if !strings.Contains(node.lastError(), envName) {
 				t.Fatalf("expected error mentioning %s, got %q", envName, node.lastError())
+			}
+		})
+	}
+
+	for _, envName := range allAuthEnvVars {
+		if activeSet[envName] {
+			continue
+		}
+		t.Run("ignores/"+envName, func(t *testing.T) {
+			clearAll(t)
+			t.Setenv(envName, "unrelated-federation-value")
+			if got := ambientAuthEnvVar(); got != "" {
+				t.Fatalf("expected %s to be ignored in this build, got %q", envName, got)
 			}
 		})
 	}

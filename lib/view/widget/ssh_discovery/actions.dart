@@ -298,12 +298,25 @@ extension _Actions on _SshDiscoveryViewState {
 ) {
   final known = <String>{};
   final byMachine = <String, List<String>>{};
+  bool isDirectServer(Spi? server) {
+    final ssh = server?.ssh;
+    if (ssh == null) return false;
+    return ssh.tailscaleAccountId == null &&
+        ssh.proxyId == null &&
+        ssh.proxyCommand == null &&
+        ssh.resolvedJumpIds.isEmpty;
+  }
+
   for (final MapEntry(:key, value: (:ids, :user)) in keys.entries) {
     final matches = {
       for (final id in ids)
         ...serversWithHostKey(id, knownHosts, servers.keys.toSet()),
     };
-    if (matches.any((id) => user == null || servers[id]?.ssh?.user == user)) {
+    if (matches.any(
+      (id) =>
+          isDirectServer(servers[id]) &&
+          (user == null || servers[id]?.ssh?.user == user),
+    )) {
       known.add(key);
       continue;
     }

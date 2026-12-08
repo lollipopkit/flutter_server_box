@@ -6,6 +6,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/file/transfer_status.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 
 part 'file_transfer.freezed.dart';
 part 'file_transfer.g.dart';
@@ -69,21 +70,74 @@ class FileTransferNotifier extends _$FileTransferNotifier {
     _setTransfers(next);
   }
 
+  /// Returns all Tailscale account IDs referenced by currently active transfers.
+  Set<String> activeTailscaleAccountIds() {
+    final ids = <String>{};
+    void collect(FileRef ref) {
+      switch (ref) {
+        case LocalFileRef():
+          break;
+        case MonitorFileRef(:final monitor, :final tailscale):
+          final mId = monitor.tailscaleAccountId?.trim();
+          if (mId != null && mId.isNotEmpty) ids.add(mId);
+          final tId = tailscale?.account.id.trim();
+          if (tId != null && tId.isNotEmpty) ids.add(tId);
+        case SshFileRef(:final creds):
+          final sId = creds.spi.ssh?.tailscaleAccountId?.trim();
+          if (sId != null && sId.isNotEmpty) ids.add(sId);
+          if (creds.tailscaleAccountsById case final map?) {
+            for (final id in map.keys) {
+              final trimmed = id.trim();
+              if (trimmed.isNotEmpty) ids.add(trimmed);
+            }
+          }
+      }
+    }
+
+    for (final item in state.transfers) {
+      collect(item.job.from);
+      collect(item.job.to);
+      collect(item.activeJob.from);
+      collect(item.activeJob.to);
+    }
+    return ids;
+  }
+
   /// Cancels any active transfer whose SSH or Monitor endpoint references
   /// [accountId] so background workers stop using a deleted Tailscale account.
   ///
   /// Returns a [Future] that completes once any committing transfer (currently
   /// swapping in a replaced tree) has finished or failed, so node teardown does
-  /// not cut off an in-progress tree swap.
-  Future<void> cancelUsingTailscaleAccount(String accountId) {
+  /// not cut off an in-progress tree swap. When [account] (or an embedded
+  /// transfer snapshot) is available, committing transfers receive a route
+  /// token scoped exclusively to that transfer until it settles.
+  Future<void> cancelUsingTailscaleAccount(
+    String accountId, {
+    TailscaleAccount? account,
+  }) {
+    final targetId = accountId.trim();
+    if (targetId.isEmpty) return Future<void>.value();
+    TailscaleAccount? embeddedAccount(FileRef ref) => switch (ref) {
+      LocalFileRef() => null,
+      MonitorFileRef(:final tailscale) =>
+        tailscale?.account.id.trim() == targetId ? tailscale!.account : null,
+      SshFileRef(:final creds) =>
+        creds.tailscaleAccountsById?[accountId] ??
+            creds.tailscaleAccountsById?.values
+                .where((a) => a.id.trim() == targetId)
+                .firstOrNull,
+    };
     bool usesAccount(FileRef ref) => switch (ref) {
       LocalFileRef() => false,
       MonitorFileRef(:final monitor, :final tailscale) =>
-        monitor.tailscaleAccountId == accountId ||
-            tailscale?.account.id == accountId,
+        monitor.tailscaleAccountId?.trim() == targetId ||
+            tailscale?.account.id.trim() == targetId,
       SshFileRef(:final creds) =>
-        creds.spi.ssh?.tailscaleAccountId == accountId ||
-            (creds.tailscaleAccountsById?.containsKey(accountId) ?? false),
+        creds.spi.ssh?.tailscaleAccountId?.trim() == targetId ||
+            (creds.tailscaleAccountsById?.keys.any(
+                  (k) => k.trim() == targetId,
+                ) ??
+                false),
     };
     final matching = [
       for (final item in state.transfers)
@@ -99,6 +153,15 @@ class FileTransferNotifier extends _$FileTransferNotifier {
       if (item.cancel()) {
         cancelledIds.add(item.id);
       } else {
+        final routeAccount =
+            account ??
+            embeddedAccount(item.activeJob.from) ??
+            embeddedAccount(item.activeJob.to) ??
+            embeddedAccount(item.job.from) ??
+            embeddedAccount(item.job.to);
+        if (routeAccount != null) {
+          item.retainTailscaleRoute(routeAccount);
+        }
         pendingCommitting.add(item.settled);
       }
     }
