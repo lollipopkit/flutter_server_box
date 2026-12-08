@@ -726,29 +726,309 @@ void main() {
 
     await pump(tester, size: const Size(400, 900), status: withThreads);
 
-    // Threads are rendered persistently in the Bento CPU Cores heatmap card.
-    final bars = find.descendant(
+    final gridFinder = find.descendant(
       of: find.byType(ServerCpuCoreBars),
-      matching: find.byType(Tooltip),
+      matching: find.byType(CompositedTransformTarget),
     );
-    expect(bars, findsNWidgets(12));
-    // As many columns as the width holds at the narrowest a cell may be, so
-    // twelve take more than one line here and none is narrower than that.
-    final rects = [
-      for (final e in bars.evaluate()) tester.getRect(find.byWidget(e.widget)),
-    ];
-    for (final r in rects) {
-      expect(r.width, greaterThanOrEqualTo(ServerCpuCoreBars.minWidth));
-    }
-    final perLine = rects.where((r) => r.top == rects.first.top).length;
-    expect(perLine, inInclusiveRange(2, 11));
-    expect(rects.last.top, greaterThan(rects.first.top));
+    expect(gridFinder, findsOneWidget);
+    // Chunked canvas rendering avoids spawning one Tooltip per thread.
+    expect(
+      find.descendant(
+        of: find.byType(ServerCpuCoreBars),
+        matching: find.byType(Tooltip),
+      ),
+      findsNothing,
+    );
+
+    final ctx = tester.element(gridFinder);
+    final gridRect = tester.getRect(gridFinder);
+    final layout = ServerCpuCoreBars.computeLayout(
+      maxWidth: gridRect.width,
+      coreCount: 12,
+      style: StatusLayoutStyle.bento,
+      expanded: false,
+      textScaler: MediaQuery.textScalerOf(ctx),
+      textDirection: Directionality.of(ctx),
+      baseTextStyle: DefaultTextStyle.of(ctx).style,
+    );
+    expect(layout.canCollapse, isFalse);
+    expect(layout.visibleCount, 12);
+    expect(layout.cellWidth, greaterThanOrEqualTo(ServerCpuCoreBars.minWidth));
+    expect(layout.cols, inInclusiveRange(2, 11));
+    expect(layout.cellRect(11).top, greaterThan(layout.cellRect(0).top));
 
     // The figure is a tap away.
-    await tester.ensureVisible(bars.last);
+    await tester.ensureVisible(gridFinder);
     await tester.pump();
-    await tester.tap(bars.last);
-    await tester.pump(const Duration(milliseconds: 300));
+    final updatedRect = tester.getRect(gridFinder);
+    final lastCellCenter = updatedRect.topLeft + layout.cellRect(11).center;
+    await tester.tapAt(lastCellCenter);
+    await tester.pump();
     expect(find.text('cpu11 · ${ReadingFmt.pct(88)}'), findsOneWidget);
+
+    // Tapping the same cell toggles the tooltip off.
+    await tester.tapAt(lastCellCenter);
+    await tester.pump();
+    expect(find.text('cpu11 · ${ReadingFmt.pct(88)}'), findsNothing);
+
+    // Re-opening auto-dismisses after the tooltip timeout with no leaked timer.
+    await tester.tapAt(lastCellCenter);
+    await tester.pump();
+    expect(find.text('cpu11 · ${ReadingFmt.pct(88)}'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1600));
+    expect(find.text('cpu11 · ${ReadingFmt.pct(88)}'), findsNothing);
+  });
+
+  testWidgets(
+    'high-core hosts (384 threads) fold by default, expand in chunked strips, '
+    'dismiss tooltip on scroll, and keep expand state across polls in Bento and Crisp',
+    (tester) async {
+      addTearDown(() => StatusLayoutPref.put(StatusLayoutStyle.bento));
+
+      ServerStatus with384Cores({int offset = 0}) {
+        final status = statusOf();
+        SingleCpuCore core(String id, int used, int idle) =>
+            SingleCpuCore(id, used, 0, 0, idle, 0, 0, 0);
+        status.cpu
+          ..update([
+            core('cpu', 0, 0),
+            for (var i = 0; i < 384; i++) core('cpu$i', 0, 0),
+          ])
+          ..update([
+            core('cpu', 384 * 25, 384 * 75),
+            for (var i = 0; i < 384; i++)
+              core('cpu$i', (i + offset) % 100, 100 - ((i + offset) % 100)),
+          ]);
+        return status;
+      }
+
+      for (final style in StatusLayoutStyle.values) {
+        StatusLayoutPref.put(style);
+        final notifier = await pump(
+          tester,
+          size: const Size(400, 900),
+          status: () => with384Cores(),
+        );
+
+        final gridFinder = find.descendant(
+          of: find.byType(ServerCpuCoreBars),
+          matching: find.byType(CompositedTransformTarget),
+        );
+        final canvasFinder = find.descendant(
+          of: gridFinder,
+          matching: find.byType(CustomPaint),
+        );
+        expect(gridFinder, findsOneWidget);
+        expect(canvasFinder, findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(ServerCpuCoreBars),
+            matching: find.byType(Tooltip),
+          ),
+          findsNothing,
+        );
+
+        final collapsedHeight = tester.getSize(gridFinder).height;
+        final showAll = find.text(app_locale.l10n.showAllFmt(384));
+        expect(showAll, findsOneWidget);
+
+        // Expanding reveals all 384 cores in bounded row chunks rather than 384 widgets.
+        await tester.ensureVisible(showAll);
+        await tester.pump();
+        await tester.tap(showAll);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(canvasFinder.evaluate().length, inInclusiveRange(2, 16));
+        final expandedHeight = tester.getSize(gridFinder).height;
+        expect(expandedHeight, greaterThan(collapsedHeight * 6));
+        // Long expanded grids expose both top and bottom fold controls.
+        expect(find.text(libL10n.fold), findsNWidgets(2));
+
+        // Status poll keeps the expanded state rather than collapsing back.
+        notifier.updateStatus(with384Cores(offset: 3));
+        await tester.pump();
+        expect(find.text(libL10n.fold), findsNWidgets(2));
+        expect(tester.getSize(gridFinder).height, expandedHeight);
+
+        // Tapping a core after poll displays the updated live value.
+        final ctx = tester.element(gridFinder);
+        final gridRect = tester.getRect(gridFinder);
+        final layout = ServerCpuCoreBars.computeLayout(
+          maxWidth: gridRect.width,
+          coreCount: 384,
+          style: style,
+          expanded: true,
+          textScaler: MediaQuery.textScalerOf(ctx),
+          textDirection: Directionality.of(ctx),
+          baseTextStyle: DefaultTextStyle.of(ctx).style,
+        );
+        expect(layout.visibleCount, 384);
+        await tester.tapAt(gridRect.topLeft + layout.cellRect(0).center);
+        await tester.pump();
+        expect(find.text('cpu0 · ${ReadingFmt.pct(3)}'), findsOneWidget);
+
+        // Scrolling dismisses the active tooltip so it never floats over the bar.
+        await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -120));
+        await tester.pump();
+        expect(find.text('cpu0 · ${ReadingFmt.pct(3)}'), findsNothing);
+
+        // Folding back from the top fold button restores compact height.
+        final foldBtn = find.text(libL10n.fold).first;
+        await tester.ensureVisible(foldBtn);
+        await tester.pump();
+        await tester.tap(foldBtn);
+        await tester.pump();
+        expect(tester.getSize(gridFinder).height, collapsedHeight);
+        expect(find.text(app_locale.l10n.showAllFmt(384)), findsOneWidget);
+      }
+    },
+  );
+
+  testWidgets(
+    'ServerCpuCoreBars handles extreme core values, narrow width + 2x text scale, '
+    'and external collapse without overflow or stale tooltips',
+    (tester) async {
+      final cores = <({String id, double? used})>[
+        (id: 'cpu0', used: null),
+        (id: 'cpu1', used: double.nan),
+        (id: 'cpu2', used: double.infinity),
+        (id: 'cpu3', used: -5),
+        (id: 'cpu4', used: 150),
+        for (var i = 5; i < 64; i++) (id: 'cpu$i', used: (i % 100).toDouble()),
+      ];
+      var expanded = true;
+      late StateSetter setHostState;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [
+            ...app_locale.appLocalizationsDelegates,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(240, 800),
+              textScaler: TextScaler.linear(2.0),
+            ),
+            child: Builder(
+              builder: (context) {
+                app_locale.l10n = AppLocalizations.of(context)!;
+                context.setLibL10n();
+                return Scaffold(
+                  body: SingleChildScrollView(
+                    child: StatefulBuilder(
+                      builder: (_, setState) {
+                        setHostState = setState;
+                        return SizedBox(
+                          width: 180,
+                          child: ServerCpuCoreBars(
+                            cores: cores,
+                            style: StatusLayoutStyle.bento,
+                            expanded: expanded,
+                            onToggleExpand: () =>
+                                setState(() => expanded = !expanded),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+
+      final gridFinder = find.descendant(
+        of: find.byType(ServerCpuCoreBars),
+        matching: find.byType(CompositedTransformTarget),
+      );
+      final ctx = tester.element(gridFinder);
+      final rect = tester.getRect(gridFinder);
+      final layout = ServerCpuCoreBars.computeLayout(
+        maxWidth: rect.width,
+        coreCount: cores.length,
+        style: StatusLayoutStyle.bento,
+        expanded: true,
+        textScaler: MediaQuery.textScalerOf(ctx),
+        textDirection: Directionality.of(ctx),
+        baseTextStyle: DefaultTextStyle.of(ctx).style,
+      );
+
+      // Tap the NaN cell and verify "--" formatting without error.
+      await tester.tapAt(rect.topLeft + layout.cellRect(1).center);
+      await tester.pump();
+      expect(find.text('cpu1 · ${ReadingFmt.pct(null)}'), findsOneWidget);
+
+      // External collapse must clear the active tooltip cleanly.
+      setHostState(() => expanded = false);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('cpu1 · ${ReadingFmt.pct(null)}'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('CpuCoreGridLayout hitTest handles LTR, RTL, gaps, zero-width, and NaN', () {
+    const baseStyle = TextStyle(fontSize: 14);
+    final zeroWidth = ServerCpuCoreBars.computeLayout(
+      maxWidth: 0,
+      coreCount: 16,
+      style: StatusLayoutStyle.bento,
+      expanded: false,
+      textScaler: TextScaler.noScaling,
+      textDirection: TextDirection.ltr,
+      baseTextStyle: baseStyle,
+    );
+    expect(zeroWidth.rows, 0);
+    expect(zeroWidth.visibleCount, 0);
+    expect(zeroWidth.hitTest(Offset.zero), isNull);
+
+    final ltr = ServerCpuCoreBars.computeLayout(
+      maxWidth: 360,
+      coreCount: 384,
+      style: StatusLayoutStyle.bento,
+      expanded: false,
+      textScaler: TextScaler.noScaling,
+      textDirection: TextDirection.ltr,
+      baseTextStyle: baseStyle,
+    );
+    expect(ltr.canCollapse, isTrue);
+    expect(ltr.rows, ServerCpuCoreBars.defaultVisibleRows);
+    expect(ltr.visibleCount, ltr.cols * ServerCpuCoreBars.defaultVisibleRows);
+
+    for (var i = 0; i < ltr.visibleCount; i++) {
+      expect(ltr.hitTest(ltr.cellRect(i).center), i);
+    }
+    // Gap between col 0 and col 1 returns null, as do non-finite coordinates.
+    final gapX = ltr.cellRect(0).right + ltr.gap / 2;
+    expect(ltr.hitTest(Offset(gapX, ltr.cellRect(0).center.dy)), isNull);
+    expect(ltr.hitTest(const Offset(-1, 10)), isNull);
+    expect(ltr.hitTest(Offset(10, ltr.totalHeight + 1)), isNull);
+    expect(ltr.hitTest(const Offset(double.nan, 10)), isNull);
+    expect(ltr.hitTest(const Offset(10, double.infinity)), isNull);
+
+    final rtl = ServerCpuCoreBars.computeLayout(
+      maxWidth: 360,
+      coreCount: 10,
+      style: StatusLayoutStyle.crisp,
+      expanded: false,
+      textScaler: TextScaler.noScaling,
+      textDirection: TextDirection.rtl,
+      baseTextStyle: baseStyle,
+    );
+    expect(rtl.canCollapse, isFalse);
+    expect(rtl.visibleCount, 10);
+    expect(rtl.cols, 6);
+    expect(10 % rtl.cols, isNot(0));
+    expect(rtl.cellRect(0).left, greaterThan(rtl.cellRect(1).left));
+    for (var i = 0; i < 10; i++) {
+      expect(rtl.hitTest(rtl.cellRect(i).center), i);
+    }
+    // Trailing empty slot on the left side of the last row hits nothing.
+    final lastRowY = rtl.cellRect(9).center.dy;
+    final emptySlotX = rtl.cellRect(rtl.cols - 1).center.dx;
+    expect(rtl.hitTest(Offset(emptySlotX, lastRowY)), isNull);
   });
 }

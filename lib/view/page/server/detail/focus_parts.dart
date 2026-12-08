@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:fl_lib/fl_lib.dart';
@@ -292,16 +293,138 @@ class ServerDetailDeviceButton extends StatelessWidget {
   }
 }
 
-/// How busy each thread is, as a bar each, laid out in as many columns as
-/// the width has room for.
+/// Computed grid geometry for [ServerCpuCoreBars], shared by painting,
+/// pointer hit-testing, and tests.
+final class CpuCoreGridLayout {
+  const CpuCoreGridLayout({
+    required this.style,
+    required this.maxWidth,
+    required this.cols,
+    required this.rows,
+    required this.totalRows,
+    required this.visibleCount,
+    required this.totalCount,
+    required this.cellWidth,
+    required this.cellHeight,
+    required this.gap,
+    required this.leftOffset,
+    required this.topOffset,
+    required this.totalHeight,
+    required this.textDirection,
+  });
+
+  final StatusLayoutStyle style;
+  final double maxWidth;
+  final int cols;
+  final int rows;
+  final int totalRows;
+  final int visibleCount;
+  final int totalCount;
+  final double cellWidth;
+  final double cellHeight;
+  final double gap;
+  final double leftOffset;
+  final double topOffset;
+  final double totalHeight;
+  final TextDirection textDirection;
+
+  bool get canCollapse => totalRows > ServerCpuCoreBars.defaultVisibleRows;
+
+  Rect cellRect(int index) {
+    final row = index ~/ cols;
+    final logicalCol = index % cols;
+    final visualCol =
+        textDirection == TextDirection.rtl ? cols - 1 - logicalCol : logicalCol;
+    return Rect.fromLTWH(
+      leftOffset + visualCol * (cellWidth + gap),
+      topOffset + row * (cellHeight + gap),
+      cellWidth,
+      cellHeight,
+    );
+  }
+
+  /// Vertical offset of [row] within the full grid.
+  double rowTop(int row) => topOffset + row * (cellHeight + gap);
+
+  int? hitTest(Offset position) {
+    if (visibleCount <= 0 || cols <= 0 || rows <= 0) return null;
+    if (!position.dx.isFinite || !position.dy.isFinite) return null;
+    if (position.dx < leftOffset ||
+        position.dx >= maxWidth ||
+        position.dy < topOffset ||
+        position.dy >= totalHeight) {
+      return null;
+    }
+    final strideX = cellWidth + gap;
+    final strideY = cellHeight + gap;
+    if (strideX <= 0 || strideY <= 0) return null;
+    final visualCol = ((position.dx - leftOffset) / strideX).floor();
+    final row = ((position.dy - topOffset) / strideY).floor();
+    if (visualCol < 0 || visualCol >= cols || row < 0 || row >= rows) {
+      return null;
+    }
+    final inCellX = (position.dx - leftOffset) - visualCol * strideX;
+    final inCellY = (position.dy - topOffset) - row * strideY;
+    if (inCellX > cellWidth || inCellY > cellHeight) return null;
+    final logicalCol =
+        textDirection == TextDirection.rtl ? cols - 1 - visualCol : visualCol;
+    final index = row * cols + logicalCol;
+    return index >= 0 && index < visibleCount ? index : null;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is CpuCoreGridLayout &&
+      other.style == style &&
+      other.maxWidth == maxWidth &&
+      other.cols == cols &&
+      other.rows == rows &&
+      other.totalRows == totalRows &&
+      other.visibleCount == visibleCount &&
+      other.totalCount == totalCount &&
+      other.cellWidth == cellWidth &&
+      other.cellHeight == cellHeight &&
+      other.gap == gap &&
+      other.leftOffset == leftOffset &&
+      other.topOffset == topOffset &&
+      other.totalHeight == totalHeight &&
+      other.textDirection == textDirection;
+
+  @override
+  int get hashCode => Object.hash(
+    style,
+    maxWidth,
+    cols,
+    rows,
+    totalRows,
+    visibleCount,
+    totalCount,
+    cellWidth,
+    cellHeight,
+    gap,
+    leftOffset,
+    topOffset,
+    totalHeight,
+    textDirection,
+  );
+}
+
+/// How busy each thread is, as a compact cell grid laid out in as many columns
+/// as the width has room for.
 ///
-/// No figures: a hundred of them is a table nobody reads, and what the bars
-/// are for is the one that is full. The figure is a hover or a tap away.
-class ServerCpuCoreBars extends StatelessWidget {
+/// Rendered with chunked [CustomPaint] strips (each bounded by a
+/// [RepaintBoundary] of at most [_rowsPerChunk] rows) and a single shared
+/// pointer/overlay controller so high-core hosts (e.g. 128–384+ threads) stay
+/// responsive during initial mount, polling refreshes, and scrolling without
+/// oversized offscreen textures. Grids taller than [defaultVisibleRows] fold by
+/// default behind a toggle control.
+class ServerCpuCoreBars extends StatefulWidget {
   const ServerCpuCoreBars({
     super.key,
     required this.cores,
     this.style = StatusLayoutStyle.bento,
+    this.expanded,
+    this.onToggleExpand,
   });
 
   /// Each thread's name and its busy share, 0-100, in the machine's order:
@@ -310,72 +433,166 @@ class ServerCpuCoreBars extends StatelessWidget {
 
   final StatusLayoutStyle style;
 
+  /// Whether every thread is shown when the grid exceeds [defaultVisibleRows].
+  /// When null, collapse state is kept locally on this widget.
+  final bool? expanded;
+
+  /// Called when the user toggles between collapsed and full core grids.
+  final VoidCallback? onToggleExpand;
+
   /// How narrow a cell may be before a column is dropped.
   static const minWidth = 40.0;
-  static const _gap = 5.0;
 
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final track = scheme.onSurface.withValues(alpha: 0.08);
-    final hairline = scheme.outlineVariant.withValues(alpha: 0.45);
-    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    return LayoutBuilder(
-      builder: (_, box) {
-        final gap = style == StatusLayoutStyle.crisp ? 0.0 : _gap;
-        final cellMin = style == StatusLayoutStyle.crisp
-            ? math.max(56.0, 56.0 * scale)
-            : math.max(minWidth, minWidth * math.min(scale, 1.35));
-        final cols = math.max(
-          1,
-          ((box.maxWidth + gap) / (cellMin + gap)).floor(),
-        );
-        if (style == StatusLayoutStyle.crisp) {
-          return Container(
-            decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(color: hairline, width: 0.8),
-                left: BorderSide(color: hairline, width: 0.8),
-              ),
-            ),
-            child: Column(
-              children: [
-                for (var start = 0; start < cores.length; start += cols)
-                  Row(
-                    children: [
-                      for (var i = start; i < start + cols; i++)
-                        Expanded(
-                          child: i < cores.length
-                              ? _crispCell(cores[i], scheme, track, hairline)
-                              : const SizedBox.shrink(),
-                        ),
-                    ],
-                  ),
-              ],
-            ),
-          );
-        }
-        return Column(
-          children: [
-            for (var start = 0; start < cores.length; start += cols) ...[
-              if (start > 0) const SizedBox(height: _gap),
-              Row(
-                children: [
-                  for (var i = start; i < start + cols; i++) ...[
-                    if (i > start) const SizedBox(width: _gap),
-                    Expanded(
-                      child: i < cores.length
-                          ? _bentoCell(cores[i], scheme, track)
-                          : const SizedBox.shrink(),
-                    ),
-                  ],
-                ],
-              ),
-            ],
-          ],
-        );
-      },
+  /// How many rows stay visible before folding behind a "Show all" control.
+  static const defaultVisibleRows = 4;
+
+  static const _rowsPerChunk = 8;
+  static const _gap = 5.0;
+  static const _hairlineWidth = 0.8;
+
+  static Object? _cachedHeightKey;
+  static double? _cachedCellHeight;
+
+  /// Computes grid dimensions for [maxWidth] and [coreCount].
+  static CpuCoreGridLayout computeLayout({
+    required double maxWidth,
+    required int coreCount,
+    required StatusLayoutStyle style,
+    required bool expanded,
+    required TextScaler textScaler,
+    required TextDirection textDirection,
+    required TextStyle baseTextStyle,
+  }) {
+    if (maxWidth.isFinite && maxWidth <= 0) {
+      return CpuCoreGridLayout(
+        style: style,
+        maxWidth: 0,
+        cols: 0,
+        rows: 0,
+        totalRows: 0,
+        visibleCount: 0,
+        totalCount: math.max(0, coreCount),
+        cellWidth: 0,
+        cellHeight: 0,
+        gap: style == StatusLayoutStyle.crisp ? 0.0 : _gap,
+        leftOffset: 0,
+        topOffset: 0,
+        totalHeight: 0,
+        textDirection: textDirection,
+      );
+    }
+
+    final safeWidth = maxWidth.isFinite ? maxWidth : minWidth;
+    final safeCount = coreCount <= 0 ? 0 : coreCount;
+    final scale = textScaler.scale(14) / 14;
+    final isCrisp = style == StatusLayoutStyle.crisp;
+    final gap = isCrisp ? 0.0 : _gap;
+    final leftOffset = isCrisp ? _hairlineWidth : 0.0;
+    final topOffset = isCrisp ? _hairlineWidth : 0.0;
+    final contentWidth = math.max(0.0, safeWidth - leftOffset);
+    final cellMin = isCrisp
+        ? math.max(56.0, 56.0 * scale)
+        : math.max(minWidth, minWidth * math.min(scale, 1.35));
+    final cols = math.max(1, ((contentWidth + gap) / (cellMin + gap)).floor());
+    final totalRows = safeCount == 0 ? 0 : (safeCount + cols - 1) ~/ cols;
+    final collapsed = !expanded && totalRows > defaultVisibleRows;
+    final rows = collapsed ? defaultVisibleRows : totalRows;
+    final visibleCount = collapsed
+        ? math.min(safeCount, cols * defaultVisibleRows)
+        : safeCount;
+    final cellWidth = math.max(0.0, (contentWidth - gap * (cols - 1)) / cols);
+    final cellHeight = _cellHeightFor(
+      style: style,
+      textScaler: textScaler,
+      textDirection: textDirection,
+      baseTextStyle: baseTextStyle,
     );
+    final totalHeight = rows == 0
+        ? 0.0
+        : topOffset + rows * cellHeight + math.max(0, rows - 1) * gap;
+
+    return CpuCoreGridLayout(
+      style: style,
+      maxWidth: safeWidth,
+      cols: cols,
+      rows: rows,
+      totalRows: totalRows,
+      visibleCount: visibleCount,
+      totalCount: safeCount,
+      cellWidth: cellWidth,
+      cellHeight: cellHeight,
+      gap: gap,
+      leftOffset: leftOffset,
+      topOffset: topOffset,
+      totalHeight: totalHeight,
+      textDirection: textDirection,
+    );
+  }
+
+  static double _cellHeightFor({
+    required StatusLayoutStyle style,
+    required TextScaler textScaler,
+    required TextDirection textDirection,
+    required TextStyle baseTextStyle,
+  }) {
+    final key = (style, textScaler, textDirection, baseTextStyle);
+    if (_cachedHeightKey == key && _cachedCellHeight != null) {
+      return _cachedCellHeight!;
+    }
+    final double height;
+    if (style == StatusLayoutStyle.crisp) {
+      final idH = _measureLineHeight(
+        baseTextStyle.copyWith(fontSize: 9, height: 1.1),
+        textScaler,
+        textDirection,
+      );
+      final valH = _measureLineHeight(
+        baseTextStyle.copyWith(
+          fontSize: 10,
+          height: 1.1,
+          fontWeight: FontWeight.w600,
+        ),
+        textScaler,
+        textDirection,
+      );
+      height = (5.0 + math.max(idH, valH) + 4.0 + 2.0 + 5.0 + _hairlineWidth)
+          .ceilToDouble();
+    } else {
+      final idH = _measureLineHeight(
+        baseTextStyle.copyWith(fontSize: 9.5, height: 1.15),
+        textScaler,
+        textDirection,
+      );
+      final valH = _measureLineHeight(
+        baseTextStyle.copyWith(
+          fontSize: 11,
+          height: 1.15,
+          fontWeight: FontWeight.w700,
+        ),
+        textScaler,
+        textDirection,
+      );
+      height = (6.0 + idH + 2.0 + valH + 6.0).ceilToDouble();
+    }
+    _cachedHeightKey = key;
+    _cachedCellHeight = height;
+    return height;
+  }
+
+  static double _measureLineHeight(
+    TextStyle style,
+    TextScaler textScaler,
+    TextDirection textDirection,
+  ) {
+    final tp = TextPainter(
+      text: TextSpan(text: '88%', style: style),
+      maxLines: 1,
+      textDirection: textDirection,
+      textScaler: textScaler,
+    )..layout();
+    final h = tp.height;
+    tp.dispose();
+    return h;
   }
 
   static String _shortCoreId(String id) {
@@ -389,66 +606,282 @@ class ServerCpuCoreBars extends StatelessWidget {
   static double? _finitePct(double? used) =>
       used != null && used.isFinite ? used.clamp(0.0, 100.0) : null;
 
-  static Color _toneOf(double? used, ColorScheme scheme) {
+  static Color _toneOf(double? used, ColorScheme scheme, Color accent) {
     final v = _finitePct(used) ?? 0;
     if (v >= 85) return const Color(0xFFF87171);
     if (v >= 60) return const Color(0xFFFBBF24);
-    if (v >= 30) return ChartPalette.accent;
+    if (v >= 30) return accent;
     return scheme.onSurface.withValues(alpha: 0.85);
   }
 
-  Widget _bentoCell(
-    ({String id, double? used}) core,
-    ColorScheme scheme,
-    Color track,
-  ) {
-    final valid = _finitePct(core.used);
-    final v = valid ?? 0.0;
-    final bg = v >= 85
-        ? const Color(0xFFEF4444).withValues(alpha: 0.16)
-        : v >= 60
-        ? const Color(0xFFF59E0B).withValues(alpha: 0.15)
-        : v >= 30
-        ? ChartPalette.accent.withValues(alpha: 0.14)
-        : scheme.onSurface.withValues(alpha: 0.045);
-    final fg = _toneOf(valid, scheme);
+  @override
+  State<ServerCpuCoreBars> createState() => _ServerCpuCoreBarsState();
+}
 
-    return Tooltip(
-      message: '${core.id} · ${ReadingFmt.pct(valid)}',
-      triggerMode: TooltipTriggerMode.tap,
-      waitDuration: Duration.zero,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              _shortCoreId(core.id),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 9.5,
-                height: 1.15,
-                color: scheme.outline,
-                fontFeatures: kTabularFigures,
+class _ServerCpuCoreBarsState extends State<ServerCpuCoreBars> {
+  final _gridKey = GlobalKey();
+  final _layerLink = LayerLink();
+  final _overlayCtrl = OverlayPortalController();
+  final _textCache = _CpuCoreTextCache();
+
+  ScrollPosition? _scrollPosition;
+  bool _localExpanded = false;
+  int? _activeIndex;
+  bool _fromHover = false;
+  Timer? _hideTimer;
+  CpuCoreGridLayout? _lastLayout;
+  bool _hideScheduled = false;
+
+  bool get _isExpanded => widget.expanded ?? _localExpanded;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextPos = Scrollable.maybeOf(context)?.position;
+    if (nextPos != _scrollPosition) {
+      _scrollPosition?.removeListener(_onScroll);
+      _scrollPosition = nextPos;
+      _scrollPosition?.addListener(_onScroll);
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollPosition?.removeListener(_onScroll);
+    _scrollPosition = null;
+    _hideTimer?.cancel();
+    _hideTimer = null;
+    _textCache.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(ServerCpuCoreBars oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final active = _activeIndex;
+    final invalidated =
+        widget.expanded != oldWidget.expanded ||
+        widget.style != oldWidget.style ||
+        (active != null && active >= widget.cores.length);
+    if (invalidated && (active != null || _overlayCtrl.isShowing)) {
+      _activeIndex = null;
+      _fromHover = false;
+      _hideTimer?.cancel();
+      _hideTimer = null;
+      _scheduleOverlayHide();
+    }
+  }
+
+  void _scheduleOverlayHide() {
+    if (!_overlayCtrl.isShowing || _hideScheduled) return;
+    _hideScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _hideScheduled = false;
+      if (!mounted) return;
+      if (_activeIndex == null && _overlayCtrl.isShowing) {
+        _overlayCtrl.hide();
+      }
+    });
+  }
+
+  void _onScroll() {
+    if (_activeIndex != null || _overlayCtrl.isShowing) {
+      _hideTip();
+    }
+  }
+
+  void _toggleExpand() {
+    _hideTip();
+    final cb = widget.onToggleExpand;
+    if (cb != null) {
+      cb();
+    } else {
+      setState(() => _localExpanded = !_localExpanded);
+    }
+  }
+
+  void _showTip(int index, {required bool hover}) {
+    _hideTimer?.cancel();
+    _hideTimer = null;
+    if (!hover) {
+      _hideTimer = Timer(const Duration(milliseconds: 1500), _hideTip);
+    }
+    if (_activeIndex != index || _fromHover != hover) {
+      setState(() {
+        _activeIndex = index;
+        _fromHover = hover;
+      });
+    }
+    if (!_overlayCtrl.isShowing) {
+      _overlayCtrl.show();
+    }
+  }
+
+  void _hideTip() {
+    _hideTimer?.cancel();
+    _hideTimer = null;
+    if (!mounted) return;
+    if (_activeIndex != null || _fromHover) {
+      setState(() {
+        _activeIndex = null;
+        _fromHover = false;
+      });
+    }
+    if (_overlayCtrl.isShowing) {
+      _overlayCtrl.hide();
+    }
+  }
+
+  void _onTapUp(TapUpDetails details) {
+    final layout = _lastLayout;
+    if (layout == null) return;
+    final hit = layout.hitTest(details.localPosition);
+    if (hit == null) {
+      _hideTip();
+      return;
+    }
+    if (!_fromHover && _activeIndex == hit) {
+      _hideTip();
+      return;
+    }
+    _showTip(hit, hover: false);
+  }
+
+  void _onHover(PointerEvent event) {
+    final layout = _lastLayout;
+    if (layout == null) return;
+    final hit = layout.hitTest(event.localPosition);
+    if (hit == null) {
+      if (_fromHover) _hideTip();
+      return;
+    }
+    _showTip(hit, hover: true);
+  }
+
+  void _onExit(PointerEvent _) {
+    if (_fromHover) _hideTip();
+  }
+
+  Widget _buildTooltipOverlay(BuildContext context) {
+    final idx = _activeIndex;
+    final layout = _lastLayout;
+    if (idx == null ||
+        layout == null ||
+        idx < 0 ||
+        idx >= layout.visibleCount ||
+        idx >= widget.cores.length) {
+      return const SizedBox.shrink();
+    }
+    final core = widget.cores[idx];
+    final valid = ServerCpuCoreBars._finitePct(core.used);
+    final label = '${core.id} · ${ReadingFmt.pct(valid)}';
+    final cell = layout.cellRect(idx);
+    final media = MediaQuery.of(context);
+    final scheme = Theme.of(context).colorScheme;
+
+    // Determine viewport clearance using global coordinates when attached so
+    // scrolled grids still flip below near the AppBar.
+    var placeBelow = cell.top < 44;
+    final gridBox = _gridKey.currentContext?.findRenderObject() as RenderBox?;
+    if (gridBox != null && gridBox.hasSize) {
+      final globalTop = gridBox.localToGlobal(cell.topLeft).dy;
+      final safeTop = media.padding.top + kToolbarHeight;
+      placeBelow = globalTop - safeTop < 44;
+    }
+
+    // Snap anchor to left/center/right edge based on column zone so long labels
+    // under high text scaling never clip past the grid edges.
+    final Alignment followerAnchor;
+    final double dx;
+    if (layout.maxWidth <= 0 || cell.center.dx < layout.maxWidth * 0.25) {
+      followerAnchor = placeBelow ? Alignment.topLeft : Alignment.bottomLeft;
+      dx = cell.left.clamp(0.0, layout.maxWidth).toDouble();
+    } else if (cell.center.dx > layout.maxWidth * 0.75) {
+      followerAnchor = placeBelow ? Alignment.topRight : Alignment.bottomRight;
+      dx = cell.right.clamp(0.0, layout.maxWidth).toDouble();
+    } else {
+      followerAnchor = placeBelow
+          ? Alignment.topCenter
+          : Alignment.bottomCenter;
+      dx = cell.center.dx;
+    }
+    final dy = placeBelow ? cell.bottom + 6 : cell.top - 6;
+
+    return Align(
+      alignment: Alignment.topLeft,
+      child: CompositedTransformFollower(
+        link: _layerLink,
+        showWhenUnlinked: false,
+        targetAnchor: Alignment.topLeft,
+        followerAnchor: followerAnchor,
+        offset: Offset(dx, dy),
+        child: IgnorePointer(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: math.max(120.0, media.size.width - 24),
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: scheme.inverseSurface,
+                borderRadius: BorderRadius.circular(6),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x33000000),
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.2,
+                    color: scheme.onInverseSurface,
+                    fontFeatures: kTabularFigures,
+                    decoration: TextDecoration.none,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
               ),
             ),
-            const SizedBox(height: 2),
-            Text(
-              valid == null ? '--' : '${v.round()}%',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                height: 1.15,
-                fontWeight: FontWeight.w700,
-                color: fg,
-                fontFeatures: kTabularFigures,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildToggleButton(ColorScheme scheme, {required bool expanded}) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(6),
+      onTap: _toggleExpand,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 7),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                expanded
+                    ? libL10n.fold
+                    : l10n.showAllFmt(widget.cores.length),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: scheme.primary),
               ),
+            ),
+            const SizedBox(width: 2),
+            Icon(
+              expanded ? Icons.expand_less : Icons.expand_more,
+              size: 16,
+              color: scheme.primary,
             ),
           ],
         ),
@@ -456,87 +889,554 @@ class ServerCpuCoreBars extends StatelessWidget {
     );
   }
 
-  Widget _crispCell(
-    ({String id, double? used}) core,
-    ColorScheme scheme,
-    Color track,
-    Color hairline,
-  ) {
-    final valid = _finitePct(core.used);
-    final v = valid ?? 0.0;
-    final fillColor = v >= kServerAlertPercent
-        ? StatePalette.warn
-        : ChartPalette.accent;
-    final fg = _toneOf(valid, scheme);
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final accent = ChartPalette.accent;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final textDirection = Directionality.of(context);
+    final baseTextStyle = DefaultTextStyle.of(context).style;
+    final expanded = _isExpanded;
 
-    return Tooltip(
-      message: '${core.id} · ${ReadingFmt.pct(valid)}',
-      triggerMode: TooltipTriggerMode.tap,
-      waitDuration: Duration.zero,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
-        decoration: BoxDecoration(
-          border: Border(
-            right: BorderSide(color: hairline, width: 0.8),
-            bottom: BorderSide(color: hairline, width: 0.8),
-          ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Flexible(
-                  child: Text(
-                    _shortCoreId(core.id),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 9,
-                      height: 1.1,
-                      color: scheme.outline,
-                      fontFeatures: kTabularFigures,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 2),
-                Flexible(
-                  child: Text(
-                    valid == null ? '--' : '${v.round()}%',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10,
-                      height: 1.1,
-                      fontWeight: FontWeight.w600,
-                      color: fg,
-                      fontFeatures: kTabularFigures,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            SizedBox(
-              height: 2,
-              child: ColoredBox(
-                color: track,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: FractionallySizedBox(
-                    widthFactor: v / 100,
-                    heightFactor: 1,
-                    child: ColoredBox(color: fillColor),
-                  ),
+    return LayoutBuilder(
+      builder: (_, box) {
+        final layout = ServerCpuCoreBars.computeLayout(
+          maxWidth: box.maxWidth,
+          coreCount: widget.cores.length,
+          style: widget.style,
+          expanded: expanded,
+          textScaler: textScaler,
+          textDirection: textDirection,
+          baseTextStyle: baseTextStyle,
+        );
+        _lastLayout = layout;
+        final active = _activeIndex;
+        final int? effectiveActive;
+        if (active != null && active < layout.visibleCount) {
+          effectiveActive = active;
+        } else {
+          effectiveActive = null;
+          if (active != null) {
+            _activeIndex = null;
+            _fromHover = false;
+            _hideTimer?.cancel();
+            _hideTimer = null;
+            _scheduleOverlayHide();
+          }
+        }
+
+        if (layout.rows == 0 || layout.maxWidth <= 0) {
+          return const SizedBox.shrink();
+        }
+
+        final chunks = <Widget>[];
+        for (
+          var startRow = 0;
+          startRow < layout.rows;
+          startRow += ServerCpuCoreBars._rowsPerChunk
+        ) {
+          if (startRow > 0 && layout.gap > 0) {
+            chunks.add(SizedBox(height: layout.gap));
+          }
+          final endRow = math.min(
+            layout.rows,
+            startRow + ServerCpuCoreBars._rowsPerChunk,
+          );
+          final chunkRows = endRow - startRow;
+          final chunkTopOffset = startRow == 0 ? layout.topOffset : 0.0;
+          final chunkHeight =
+              chunkTopOffset +
+              chunkRows * layout.cellHeight +
+              math.max(0, chunkRows - 1) * layout.gap;
+          chunks.add(
+            RepaintBoundary(
+              child: CustomPaint(
+                size: Size(layout.maxWidth, chunkHeight),
+                painter: _ServerCpuCoreBarsPainter(
+                  cores: widget.cores,
+                  layout: layout,
+                  startRow: startRow,
+                  endRow: endRow,
+                  scheme: scheme,
+                  accent: accent,
+                  baseTextStyle: baseTextStyle,
+                  textScaler: textScaler,
+                  activeIndex: effectiveActive,
+                  textCache: _textCache,
                 ),
               ),
             ),
+          );
+        }
+
+        final grid = OverlayPortal(
+          controller: _overlayCtrl,
+          overlayChildBuilder: _buildTooltipOverlay,
+          child: CompositedTransformTarget(
+            key: _gridKey,
+            link: _layerLink,
+            child: MouseRegion(
+              onHover: _onHover,
+              onExit: _onExit,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: _onTapUp,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: chunks,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        if (!layout.canCollapse) return grid;
+
+        final showTopFold =
+            expanded && layout.rows > ServerCpuCoreBars.defaultVisibleRows * 2;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (showTopFold) ...[
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: _buildToggleButton(scheme, expanded: true),
+              ),
+              const SizedBox(height: 2),
+            ],
+            grid,
+            const SizedBox(height: 4),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: _buildToggleButton(scheme, expanded: expanded),
+            ),
           ],
-        ),
-      ),
+        );
+      },
     );
+  }
+}
+
+final class _CpuCoreTextCache {
+  static const _minIdEntries = 1024;
+  static const _maxValEntries = 256;
+
+  Object? _signature;
+  int _idLimit = _minIdEntries;
+  final _idPainters = <Object, TextPainter>{};
+  final _valPainters = <Object, TextPainter>{};
+
+  void syncSignature(Object signature, {int coreCount = 0}) {
+    _idLimit = math.max(_minIdEntries, coreCount * 4);
+    if (_signature == signature) return;
+    dispose();
+    _signature = signature;
+  }
+
+  TextPainter obtainId({
+    required String shortId,
+    required TextStyle style,
+    required double maxWidth,
+    required TextScaler textScaler,
+    required TextDirection textDirection,
+  }) {
+    final widthBucket = (maxWidth * 2).round();
+    final key = (shortId, widthBucket);
+    final existing = _idPainters.remove(key);
+    if (existing != null) {
+      _idPainters[key] = existing;
+      return existing;
+    }
+    if (_idPainters.length >= _idLimit) {
+      final oldestKey = _idPainters.keys.first;
+      _idPainters.remove(oldestKey)?.dispose();
+    }
+    final tp = TextPainter(
+      text: TextSpan(text: shortId, style: style),
+      maxLines: 1,
+      ellipsis: '…',
+      textDirection: textDirection,
+      textScaler: textScaler,
+    )..layout(maxWidth: maxWidth);
+    _idPainters[key] = tp;
+    return tp;
+  }
+
+  TextPainter obtainVal({
+    required String valText,
+    required Color color,
+    required TextStyle style,
+    required double maxWidth,
+    required TextScaler textScaler,
+    required TextDirection textDirection,
+  }) {
+    final key = (valText, color.toARGB32(), (maxWidth * 2).round());
+    final existing = _valPainters.remove(key);
+    if (existing != null) {
+      _valPainters[key] = existing;
+      return existing;
+    }
+    if (_valPainters.length >= _maxValEntries) {
+      final oldestKey = _valPainters.keys.first;
+      _valPainters.remove(oldestKey)?.dispose();
+    }
+    final tp = TextPainter(
+      text: TextSpan(text: valText, style: style.copyWith(color: color)),
+      maxLines: 1,
+      ellipsis: '…',
+      textDirection: textDirection,
+      textScaler: textScaler,
+    )..layout(maxWidth: maxWidth);
+    _valPainters[key] = tp;
+    return tp;
+  }
+
+  void dispose() {
+    for (final tp in _idPainters.values) {
+      tp.dispose();
+    }
+    _idPainters.clear();
+    for (final tp in _valPainters.values) {
+      tp.dispose();
+    }
+    _valPainters.clear();
+  }
+}
+
+final class _ServerCpuCoreBarsPainter extends CustomPainter {
+  _ServerCpuCoreBarsPainter({
+    required this.cores,
+    required this.layout,
+    required this.startRow,
+    required this.endRow,
+    required this.scheme,
+    required this.accent,
+    required this.baseTextStyle,
+    required this.textScaler,
+    required this.activeIndex,
+    required this.textCache,
+  });
+
+  final List<({String id, double? used})> cores;
+  final CpuCoreGridLayout layout;
+  final int startRow;
+  final int endRow;
+  final ColorScheme scheme;
+  final Color accent;
+  final TextStyle baseTextStyle;
+  final TextScaler textScaler;
+  final int? activeIndex;
+  final _CpuCoreTextCache textCache;
+
+  int get _startIndex => startRow * layout.cols;
+  int get _endIndex => math.min(endRow * layout.cols, layout.visibleCount);
+
+  double get _chunkOriginY => startRow == 0 ? 0.0 : layout.rowTop(startRow);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (layout.visibleCount <= 0 ||
+        layout.rows <= 0 ||
+        startRow >= endRow ||
+        size.width <= 0 ||
+        size.height <= 0) {
+      return;
+    }
+
+    final track = scheme.onSurface.withValues(alpha: 0.08);
+    final hairline = scheme.outlineVariant.withValues(alpha: 0.45);
+    final isCrisp = layout.style == StatusLayoutStyle.crisp;
+
+    textCache.syncSignature((
+      layout.style,
+      textScaler,
+      layout.textDirection,
+      baseTextStyle,
+      scheme.outline.toARGB32(),
+      scheme.onSurface.toARGB32(),
+      accent.toARGB32(),
+      (layout.cellWidth * 2).round(),
+    ), coreCount: layout.visibleCount);
+
+    if (isCrisp) {
+      _paintCrisp(canvas, track, hairline);
+    } else {
+      _paintBento(canvas);
+    }
+  }
+
+  void _paintBento(Canvas canvas) {
+    final originY = _chunkOriginY;
+    final bgPaint = Paint()..style = PaintingStyle.fill;
+    final activeBorderPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..color = scheme.primary;
+    final idStyle = baseTextStyle.copyWith(
+      fontSize: 9.5,
+      height: 1.15,
+      color: scheme.outline,
+      fontFeatures: kTabularFigures,
+    );
+    final valBaseStyle = baseTextStyle.copyWith(
+      fontSize: 11,
+      height: 1.15,
+      fontWeight: FontWeight.w700,
+      fontFeatures: kTabularFigures,
+    );
+    final maxTextWidth = math.max(0.0, layout.cellWidth - 8.0);
+    const radius = Radius.circular(6);
+
+    for (var row = startRow; row < endRow; row++) {
+      final rowStart = row * layout.cols;
+      final rowEnd = math.min(rowStart + layout.cols, layout.visibleCount);
+      for (var i = rowStart; i < rowEnd; i++) {
+        final core = cores[i];
+        final rect = layout.cellRect(i).shift(Offset(0, -originY));
+        final valid = ServerCpuCoreBars._finitePct(core.used);
+        final v = valid ?? 0.0;
+        bgPaint.color = v >= 85
+            ? const Color(0xFFEF4444).withValues(alpha: 0.16)
+            : v >= 60
+            ? const Color(0xFFF59E0B).withValues(alpha: 0.15)
+            : v >= 30
+            ? accent.withValues(alpha: 0.14)
+            : scheme.onSurface.withValues(alpha: 0.045);
+
+        final rrect = RRect.fromRectAndRadius(rect, radius);
+        canvas.drawRRect(rrect, bgPaint);
+
+        if (activeIndex == i) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(rect.deflate(0.6), radius),
+            activeBorderPaint,
+          );
+        }
+
+        if (maxTextWidth <= 0) continue;
+
+        final idTp = textCache.obtainId(
+          shortId: ServerCpuCoreBars._shortCoreId(core.id),
+          style: idStyle,
+          maxWidth: maxTextWidth,
+          textScaler: textScaler,
+          textDirection: layout.textDirection,
+        );
+        final valText = valid == null ? '--' : '${v.round()}%';
+        final valTp = textCache.obtainVal(
+          valText: valText,
+          color: ServerCpuCoreBars._toneOf(valid, scheme, accent),
+          style: valBaseStyle,
+          maxWidth: maxTextWidth,
+          textScaler: textScaler,
+          textDirection: layout.textDirection,
+        );
+
+        final contentHeight = idTp.height + 2.0 + valTp.height;
+        final startY = rect.top + (rect.height - contentHeight) / 2;
+        idTp.paint(
+          canvas,
+          Offset(rect.left + (rect.width - idTp.width) / 2, startY),
+        );
+        valTp.paint(
+          canvas,
+          Offset(
+            rect.left + (rect.width - valTp.width) / 2,
+            startY + idTp.height + 2.0,
+          ),
+        );
+      }
+    }
+  }
+
+  void _paintCrisp(Canvas canvas, Color track, Color hairline) {
+    final originY = _chunkOriginY;
+    const hw = ServerCpuCoreBars._hairlineWidth;
+    final linePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = hw
+      ..color = hairline;
+    final trackPaint = Paint()
+      ..style = PaintingStyle.fill
+      ..color = track;
+    final fillPaint = Paint()..style = PaintingStyle.fill;
+    final activeBorderPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..color = scheme.primary;
+
+    final idStyle = baseTextStyle.copyWith(
+      fontSize: 9,
+      height: 1.1,
+      color: scheme.outline,
+      fontFeatures: kTabularFigures,
+    );
+    final valBaseStyle = baseTextStyle.copyWith(
+      fontSize: 10,
+      height: 1.1,
+      fontWeight: FontWeight.w600,
+      fontFeatures: kTabularFigures,
+    );
+    final isRtl = layout.textDirection == TextDirection.rtl;
+    final innerW = math.max(0.0, layout.cellWidth - 10.0 - hw);
+
+    for (var row = startRow; row < endRow; row++) {
+      final rowStart = row * layout.cols;
+      final rowEnd = math.min(rowStart + layout.cols, layout.visibleCount);
+      for (var i = rowStart; i < rowEnd; i++) {
+        final core = cores[i];
+        final logicalCol = i % layout.cols;
+        final visualCol = isRtl ? layout.cols - 1 - logicalCol : logicalCol;
+        final rect = layout.cellRect(i).shift(Offset(0, -originY));
+        final valid = ServerCpuCoreBars._finitePct(core.used);
+        final v = valid ?? 0.0;
+
+        // Top hairline on the first row; left hairline on the leftmost cell of
+        // each row (including a partial last row in RTL).
+        if (row == 0) {
+          final topLeft = visualCol == 0 ? rect.left - hw : rect.left;
+          canvas.drawLine(
+            Offset(topLeft, hw / 2),
+            Offset(rect.right, hw / 2),
+            linePaint,
+          );
+        }
+        final isLeftmostCell =
+            visualCol == 0 || (isRtl && i == rowEnd - 1);
+        if (isLeftmostCell) {
+          final leftX = rect.left - hw / 2;
+          canvas.drawLine(
+            Offset(leftX, row == 0 ? 0.0 : rect.top),
+            Offset(leftX, rect.bottom),
+            linePaint,
+          );
+        }
+
+        // Right and bottom hairlines per cell.
+        final rightX = rect.right - hw / 2;
+        final bottomY = rect.bottom - hw / 2;
+        canvas.drawLine(
+          Offset(rightX, rect.top),
+          Offset(rightX, rect.bottom),
+          linePaint,
+        );
+        canvas.drawLine(
+          Offset(rect.left, bottomY),
+          Offset(rect.right, bottomY),
+          linePaint,
+        );
+
+        if (activeIndex == i) {
+          canvas.drawRect(rect.deflate(1.0), activeBorderPaint);
+        }
+
+        if (innerW <= 0) continue;
+
+        final valText = valid == null ? '--' : '${v.round()}%';
+        final valTp = textCache.obtainVal(
+          valText: valText,
+          color: ServerCpuCoreBars._toneOf(valid, scheme, accent),
+          style: valBaseStyle,
+          maxWidth: innerW,
+          textScaler: textScaler,
+          textDirection: layout.textDirection,
+        );
+        final idMaxW = math.max(0.0, innerW - valTp.width - 2.0);
+        final idTp = idMaxW > 0
+            ? textCache.obtainId(
+                shortId: ServerCpuCoreBars._shortCoreId(core.id),
+                style: idStyle,
+                maxWidth: idMaxW,
+                textScaler: textScaler,
+                textDirection: layout.textDirection,
+              )
+            : null;
+
+        final topRowH = math.max(idTp?.height ?? 0.0, valTp.height);
+        final textTop = rect.top + 5.0;
+        final innerLeft = rect.left + 5.0;
+        final innerRight = rect.right - 5.0 - hw;
+        if (isRtl) {
+          valTp.paint(
+            canvas,
+            Offset(innerLeft, textTop + (topRowH - valTp.height) / 2),
+          );
+          if (idTp != null) {
+            idTp.paint(
+              canvas,
+              Offset(
+                innerRight - idTp.width,
+                textTop + (topRowH - idTp.height) / 2,
+              ),
+            );
+          }
+        } else {
+          if (idTp != null) {
+            idTp.paint(
+              canvas,
+              Offset(innerLeft, textTop + (topRowH - idTp.height) / 2),
+            );
+          }
+          valTp.paint(
+            canvas,
+            Offset(
+              innerRight - valTp.width,
+              textTop + (topRowH - valTp.height) / 2,
+            ),
+          );
+        }
+
+        final barTop = textTop + topRowH + 4.0;
+        final barWidth = math.max(0.0, innerRight - innerLeft);
+        final trackRect = Rect.fromLTWH(innerLeft, barTop, barWidth, 2.0);
+        canvas.drawRect(trackRect, trackPaint);
+
+        final fillW = barWidth * (v / 100.0);
+        if (fillW > 0) {
+          fillPaint.color = v >= kServerAlertPercent
+              ? StatePalette.warn
+              : accent;
+          final fillLeft = isRtl ? innerRight - fillW : innerLeft;
+          canvas.drawRect(
+            Rect.fromLTWH(fillLeft, barTop, fillW, 2.0),
+            fillPaint,
+          );
+        }
+      }
+    }
+  }
+
+  int? _localActive(int? index) =>
+      index != null && index >= _startIndex && index < _endIndex ? index : null;
+
+  @override
+  bool shouldRepaint(_ServerCpuCoreBarsPainter oldDelegate) {
+    if (oldDelegate.layout != layout ||
+        oldDelegate.startRow != startRow ||
+        oldDelegate.endRow != endRow ||
+        oldDelegate._localActive(oldDelegate.activeIndex) !=
+            _localActive(activeIndex) ||
+        oldDelegate.scheme != scheme ||
+        oldDelegate.accent != accent ||
+        oldDelegate.baseTextStyle != baseTextStyle ||
+        oldDelegate.textScaler != textScaler) {
+      return true;
+    }
+    if (identical(oldDelegate.cores, cores)) return false;
+    final start = _startIndex;
+    final end = _endIndex;
+    if (oldDelegate.cores.length < end || cores.length < end) return true;
+    for (var i = start; i < end; i++) {
+      final a = oldDelegate.cores[i];
+      final b = cores[i];
+      if (a.id != b.id ||
+          ServerCpuCoreBars._finitePct(a.used) !=
+              ServerCpuCoreBars._finitePct(b.used)) {
+        return true;
+      }
+    }
+    return false;
   }
 }
 

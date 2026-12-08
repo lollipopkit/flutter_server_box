@@ -41,6 +41,8 @@ extension on _ServerDetailPageState {
 
 // --- The CPU's threads ---
 
+const _kCpuCoresFullKey = 'cpu_cores';
+
 extension on _ServerDetailPageState {
   /// Each thread's share, or null where there is nothing to tell apart: one
   /// thread, or Windows, whose WMI reports one load per processor and hands
@@ -214,8 +216,12 @@ extension on _ServerDetailPageState {
                   ),
                   const SizedBox(height: 11),
                   ServerCpuCoreBars(
+                    key: ValueKey(srv.spi.id),
                     cores: cores,
                     style: StatusLayoutStyle.bento,
+                    expanded: _cardsFull.contains(_kCpuCoresFullKey),
+                    onToggleExpand: () =>
+                        _rebuild(() => _toggleFull(_kCpuCoresFullKey)),
                   ),
                   if (topProcs.isEmpty && views.length > 1) ...[
                     const SizedBox(height: 12),
@@ -429,8 +435,12 @@ extension on _ServerDetailPageState {
         final coreWidget = cores == null
             ? null
             : ServerCpuCoreBars(
+                key: ValueKey(srv.spi.id),
                 cores: cores,
                 style: StatusLayoutStyle.crisp,
+                expanded: _cardsFull.contains(_kCpuCoresFullKey),
+                onToggleExpand: () =>
+                    _rebuild(() => _toggleFull(_kCpuCoresFullKey)),
               );
 
         return Column(
