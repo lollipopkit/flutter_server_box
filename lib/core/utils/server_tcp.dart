@@ -72,8 +72,10 @@ class ServerTcpDialer {
     required this.spi,
     required this._ssh,
     MonitorAccess? Function()? relayGrant,
+    ServerTransport? Function()? activeTransport,
     this.transports = const {...ServerTransport.values},
-  }) : _relayGrant = relayGrant ?? _notRead;
+  }) : _relayGrant = relayGrant ?? _notRead,
+       _activeTransport = activeTransport ?? _noActiveTransport;
 
   static const openTimeout = Duration(seconds: 15);
 
@@ -85,18 +87,20 @@ class ServerTcpDialer {
 
   final Future<ServerTcpSsh> Function() _ssh;
   final MonitorAccess? Function() _relayGrant;
+  final ServerTransport? Function() _activeTransport;
 
   /// The server's shared client ([MonitorClientLease]), held until [close].
   MonitorClientLease? _monitor;
   bool _closed = false;
 
   static MonitorAccess? _notRead() => null;
+  static ServerTransport? _noActiveTransport() => null;
 
   /// A byte stream to [host]:[port].
   Future<ServerTcpChannel> open(String host, int port) =>
       _either((credential) async {
         final channel = await _channelOver(credential, host, port);
-        return ServerTcpChannel._(_transportOf(credential), channel);
+        return ServerTcpChannel._(credential.transport, channel);
       });
 
   /// A `dart:io` [Socket] to [host]:[port], for what needs one — an
@@ -158,15 +162,25 @@ class ServerTcpDialer {
     _monitor = null;
   }
 
-  /// Tries the leading transport, then the other.
+  /// Tries the leading transport, then the other — preferring the fallback
+  /// first when the status poller has already failed over to it.
   Future<T> _either<T>(
     Future<T> Function(ServerConnectCredential credential) over,
   ) async {
     if (_closed) throw StateError('ServerTcpDialer used after close');
+    final candidates = ServerConnectCredential.orderedOf(
+      spi,
+      prefer: _activeTransport(),
+    );
+    final firstCred = candidates.isEmpty
+        ? ServerConnectCredential.fromSpi(spi)
+        : candidates.first;
+    final secondCred = candidates.length > 1 ? candidates[1] : null;
+
     final ServerTcpErr first;
     final StackTrace firstTrace;
     try {
-      return await _attempt(ServerConnectCredential.fromSpi(spi), over);
+      return await _attempt(firstCred, over);
     } on ServerTcpErr catch (e, s) {
       first = e;
       firstTrace = s;
@@ -174,22 +188,21 @@ class ServerTcpDialer {
 
     // Reached for a transport that will not carry this as well as for one
     // that failed: both mean "not this way".
-    final fallback = ServerConnectCredential.fallbackOf(spi);
     // Closed while the first attempt was pending: [close] has run, and
     // nothing would release what a second attempt opens.
-    if (fallback == null || _closed) {
+    if (secondCred == null || _closed) {
       Error.throwWithStackTrace(first, firstTrace);
     }
     if (first.type == ServerTcpErrType.dial) {
       Loggers.app.info(
         'TCP over ${first.transport.name} for ${spi.name} failed, '
-        'falling back to ${_transportOf(fallback).name}',
+        'falling back to ${secondCred.transport.name}',
         first.cause,
         firstTrace,
       );
     }
     try {
-      return await _attempt(fallback, over);
+      return await _attempt(secondCred, over);
     } on ServerTcpErr catch (second, s) {
       // What was actually tried is the better answer; a transport skipped
       // before anything was dialled is the context.
@@ -205,7 +218,7 @@ class ServerTcpDialer {
     ServerConnectCredential credential,
     Future<T> Function(ServerConnectCredential credential) over,
   ) async {
-    final transport = _transportOf(credential);
+    final transport = credential.transport;
     final refusal = _refusal(credential, transport);
     if (refusal != null) throw refusal;
     try {
@@ -441,13 +454,6 @@ class ServerTcpDialer {
         cause: err.cause,
         other: other,
       );
-
-  static ServerTransport _transportOf(ServerConnectCredential credential) =>
-      switch (credential) {
-        ServerConnectCredentialSsh() => ServerTransport.ssh,
-        ServerConnectCredentialMonitorHttp() => ServerTransport.monitorHttp,
-        ServerConnectCredentialLocal() => ServerTransport.local,
-      };
 }
 
 /// A plain socket as a tunnel channel: the local case, where this device is

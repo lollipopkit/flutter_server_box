@@ -50,7 +50,24 @@ export 'package:server_box/view/page/file/args.dart' show ServerFilePageArgs;
 class SftpPage extends ConsumerStatefulWidget {
   final ServerFilePageArgs args;
 
-  const SftpPage({super.key, required this.args});
+  /// Called when opening the SSH file backend fails. Returning true hands
+  /// off to another transport so this page stays quiet while it is swapped out.
+  final Future<bool> Function(Object error)? onOpenFailed;
+
+  /// Called once the SSH file backend opens successfully.
+  final VoidCallback? onOpened;
+
+  /// Overrides Retry on the error view so a dual-transport wrapper can restart
+  /// resolution from the configured primary transport.
+  final VoidCallback? onRetry;
+
+  const SftpPage({
+    super.key,
+    required this.args,
+    this.onOpenFailed,
+    this.onOpened,
+    this.onRetry,
+  });
 
   @override
   ConsumerState<SftpPage> createState() => _SftpPageState();
@@ -85,9 +102,9 @@ class _SftpPageState extends ConsumerState<SftpPage> {
   ///
   /// Replaceable, so that a connection that failed can be tried again without
   /// closing the page and opening it.
-  Future<_SftpStart>? _activeStart;
+  Future<_SftpStart?>? _activeStart;
 
-  Future<_SftpStart> _ensureStart() => _activeStart ??= _opening();
+  Future<_SftpStart?> _ensureStart() => _activeStart ??= _opening();
 
   /// The server this page was opened on, as the route named it.
   ///
@@ -133,11 +150,15 @@ class _SftpPageState extends ConsumerState<SftpPage> {
 
   /// Closes the channel this page opened, not the connection, which the server
   /// provider owns. Ignores a start that never got one.
-  void _release(Future<_SftpStart> start) =>
-      start.then((start) => start.backend.close()).ignore();
+  void _release(Future<_SftpStart?> start) =>
+      start.then((start) => start?.backend.close()).ignore();
 
   void _retry() {
     if (!mounted) return;
+    if (widget.onRetry case final onRetry?) {
+      onRetry();
+      return;
+    }
     final previous = _activeStart;
     if (previous != null) _release(previous);
     final started = _opening();
@@ -265,19 +286,19 @@ class _SftpStart {
 }
 
 final _sftpStartProvider = NotifierProvider.autoDispose
-    .family<_SftpStartNotifier, Future<_SftpStart>?, Object>(
+    .family<_SftpStartNotifier, Future<_SftpStart?>?, Object>(
       _SftpStartNotifier.new,
     );
 
-final class _SftpStartNotifier extends Notifier<Future<_SftpStart>?> {
+final class _SftpStartNotifier extends Notifier<Future<_SftpStart?>?> {
   _SftpStartNotifier(this.key);
 
   final Object key;
 
   @override
-  Future<_SftpStart>? build() => null;
+  Future<_SftpStart?>? build() => null;
 
-  void set(Future<_SftpStart> start) => state = start;
+  void set(Future<_SftpStart?> start) => state = start;
 }
 
 extension _Open on _SftpPageState {
@@ -292,9 +313,23 @@ extension _Open on _SftpPageState {
   /// reported as uncaught (SERVERBOX-9S), though the error view would have
   /// shown it a frame later. `ignore` adds a listener and changes nothing for
   /// the ones that come after it.
-  Future<_SftpStart> _opening() => _open()..ignore();
+  Future<_SftpStart?> _opening() => _open()..ignore();
 
-  Future<_SftpStart> _open() async {
+  Future<_SftpStart?> _open() async {
+    try {
+      final start = await _openSsh();
+      if (mounted) widget.onOpened?.call();
+      return start;
+    } catch (e) {
+      final fallback = widget.onOpenFailed;
+      if (fallback != null && mounted && await fallback(e)) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  Future<_SftpStart> _openSsh() async {
     // [_current], not `_spi`, and read once for everything below. The page
     // holds the server as it was when the route was pushed, and a tab outlives
     // an edit — so opening has to use the settings the editor just wrote, on
@@ -347,19 +382,36 @@ extension _Open on _SftpPageState {
       escalation: _escalation,
       timeout: _opTimeout,
     );
-    return _SftpStart(
-      backend: backend,
-      home: home,
-      // Checked like the other three: an `initPath` that has since been
-      // deleted or become unreadable opened the browser straight onto a
-      // listing error with nothing to press.
-      path:
-          await _openable(backend, widget.args.initPath) ??
-          await _lastPath(backend) ??
-          await _openable(backend, home) ??
-          '/',
-    );
+    try {
+      return _SftpStart(
+        backend: backend,
+        home: home,
+        // Checked like the other three: an `initPath` that has since been
+        // deleted or become unreadable opened the browser straight onto a
+        // listing error with nothing to press.
+        path:
+            await _openable(backend, widget.args.initPath) ??
+            await _lastPath(backend) ??
+            await _openable(backend, home) ??
+            '/',
+      );
+    } catch (_) {
+      unawaited(backend.close().catchError((_) {}));
+      rethrow;
+    }
   }
+
+  /// Whether [error] from a startup directory probe indicates the SSH link or
+  /// SFTP subsystem itself failed (rather than a missing or unreadable path),
+  /// so `_open()` can report it to `onOpenFailed` for transport failover.
+  bool _isStartupTransportError(Object error) =>
+      _client.isClosed ||
+      error is SocketException ||
+      error is TimeoutException ||
+      error is SSHError ||
+      error is SSHErr ||
+      error is SftpError ||
+      error is ProcessException;
 
   /// [path] if it can be listed, else null.
   ///
@@ -377,7 +429,8 @@ extension _Open on _SftpPageState {
     try {
       await backend.list(path);
       return path;
-    } catch (_) {
+    } catch (e) {
+      if (_isStartupTransportError(e)) rethrow;
       return null;
     }
   }

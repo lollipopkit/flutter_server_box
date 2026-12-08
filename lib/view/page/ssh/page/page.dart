@@ -11,14 +11,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/monitor/terminal.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/core/wake_lock.dart';
 import 'package:server_box/data/model/ai/agent_command.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/keybinding.dart';
+import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
@@ -259,6 +262,10 @@ class SSHPageState extends ConsumerState<SSHPage>
         session: _sess,
         isAdopted: _adopted,
         connectBackend: _connectBackend,
+        connectBackendExcluding: (excluded) => _connectBackend(
+          excludeTransports: excluded,
+          allowAdoptMonitor: false,
+        ),
         reattachTmux: (name, {required isCurrent}) =>
             _tmuxPageController.reattach(sessionName: name, isCurrent: isCurrent),
         canReconnect: () => widget.args.canReconnect,
@@ -635,7 +642,11 @@ class SSHPageState extends ConsumerState<SSHPage>
     final serverState = serverId == null
         ? null
         : ref.readPresentServer(serverId);
-    _sess.adopt(serverState?.client, granted: serverState?.agentAccess);
+    _sess.adopt(
+      serverState?.client,
+      granted: serverState?.agentAccess,
+      activeTransport: serverState?.activeTransport,
+    );
     _sess.onForegroundDone = _foregroundDoneHandler;
     _sess.onSwitched = _followBottom;
     _sess.onMoshWriteError = _onMoshWriteError;

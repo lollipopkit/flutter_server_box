@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/service/self_addr.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/view/page/server/card/style.dart';
@@ -43,10 +42,7 @@ class ServerDetailInfoCard extends StatelessWidget {
     // One row, not two: how the app reaches this machine and how long that
     // took are the same fact — a delay means nothing without knowing whether
     // it timed an HTTP request or a shell script on a loaded box.
-    final connection = [
-      _transportName(srv),
-      if (srv.agentVersion case final version?) 'v$version',
-    ].join(' ');
+    final connection = srv.transportBadge;
     return <ServerInfoRow>[
       (
         k: libL10n.conn,
@@ -107,10 +103,7 @@ class ServerDetailInfoCard extends StatelessWidget {
       }
     }
 
-    final connection = [
-      _transportName(srv),
-      if (srv.agentVersion case final version?) 'v$version',
-    ].join(' ');
+    final connection = srv.transportBadge;
     final transportRow = (
       k: libL10n.conn,
       v: srv.latencyMs == null
@@ -327,16 +320,6 @@ class ServerDetailInfoCard extends StatelessWidget {
       ),
     );
   }
-}
-
-/// How the app reaches this machine — the transport that leads, which is
-/// the one a poll uses unless it fails over.
-String _transportName(ServerState srv) {
-  return switch (srv.spi.transport) {
-    ServerTransport.monitorHttp => 'monitor',
-    ServerTransport.ssh => 'SSH',
-    ServerTransport.local => 'localhost',
-  };
 }
 
 /// The models in a set of cards, counted rather than repeated: two of the

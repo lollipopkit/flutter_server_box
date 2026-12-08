@@ -6,18 +6,62 @@ extension _Init on SSHPageState {
   ///
   /// The status poller's connection first, when it is on its way — see
   /// [_awaitServerClient] — and a connection of the terminal's own otherwise.
-  Future<ShellBackend> _connectBackend() async {
-    final granted = switch (widget.args.spi) {
-      final spi? => ref.readPresentServer(spi.id)?.agentAccess,
-      null => null,
-    };
-    final shared = await _awaitServerClient();
+  Future<ShellBackend> _connectBackend({
+    Set<ServerTransport> excludeTransports = const {},
+    bool allowAdoptMonitor = true,
+  }) async {
+    final spi = widget.args.spi;
+    final shared = excludeTransports.contains(ServerTransport.ssh)
+        ? null
+        : await _awaitServerClient();
     if (!mounted) throw const TerminalSessionClosed();
+    // Read after awaiting the poller so any failover it completed while we
+    // waited is reflected here instead of re-dialling a dead primary.
+    final serverState = spi == null ? null : ref.readPresentServer(spi.id);
+    final granted = serverState?.agentAccess;
+    final activeTransport = serverState?.activeTransport;
     if (shared != null) {
-      _sess.adopt(shared, granted: granted);
+      // Only reuse the live SSH client when monitor adoption is suppressed (e.g.
+      // after a monitor backend already failed to open a PTY) so we do not
+      // re-adopt the same failing monitor grant instead of probing/failing over.
+      _sess.adopt(
+        shared,
+        granted: allowAdoptMonitor ? granted : null,
+        activeTransport: allowAdoptMonitor ? activeTransport : ServerTransport.ssh,
+      );
       if (_sess.backend case final backend?) return backend;
     }
-    return _sess.connect(granted: granted, context: mounted ? context : null);
+    return _sess.connect(
+      granted: granted,
+      activeTransport: activeTransport,
+      excludeTransports: excludeTransports,
+      context: mounted ? context : null,
+      onAgentCapabilities: spi == null
+          ? null
+          : (caps) {
+              if (!mounted) return;
+              if (ref.readPresentServer(spi.id) == null) return;
+              ref
+                  .read(serverProvider(spi.id).notifier)
+                  .recordAgentCapabilities(spi, caps);
+            },
+      onTransportConnected: spi == null
+          ? null
+          : (transport) {
+              if (!mounted) return;
+              if (ref.readPresentServer(spi.id) == null) return;
+              ref
+                  .read(serverProvider(spi.id).notifier)
+                  .recordActiveTransport(
+                    spi,
+                    transport,
+                    primaryFailed:
+                        transport == spi.fallbackTransport &&
+                        (excludeTransports.isNotEmpty ||
+                            activeTransport != spi.fallbackTransport),
+                  );
+            },
+    );
   }
 
   /// The status poller's connection, when it has one or is making one — see
@@ -115,20 +159,40 @@ extension _Init on SSHPageState {
         Duration(seconds: 2),
         Duration(seconds: 5),
       ];
-      for (final delay in retryDelays) {
-        if (delay != Duration.zero) {
+      var usedAdoptedBackend = _backend != null;
+      var allowAdoptMonitor = true;
+      final failedTransports = <ServerTransport>{};
+      var attempt = 0;
+      var skipNextDelay = false;
+      while (attempt < retryDelays.length) {
+        final delay = retryDelays[attempt];
+        if (skipNextDelay) {
+          skipNextDelay = false;
+        } else if (delay != Duration.zero) {
           await Future.delayed(delay);
           if (!mounted) return;
           _setConnectionStep(TerminalConnectionStep.connecting);
         }
 
         try {
-          if (_backend?.isClosed == true) _sess.dropBackend(alive: false);
-          if (_backend == null) await _connectBackend();
+          if (_backend?.isClosed == true) {
+            _sess.dropBackend(alive: false);
+            usedAdoptedBackend = false;
+          }
+          if (_backend == null) {
+            usedAdoptedBackend = false;
+            await _connectBackend(
+              excludeTransports: failedTransports,
+              allowAdoptMonitor: allowAdoptMonitor,
+            );
+          }
           if (!mounted) {
             _sess.close();
             return;
           }
+          // Runtime failover can change whether this terminal is backed by
+          // SSH or the agent PTY; refresh virtual-key availability to match.
+          _handleVirtKeySettingsChanged();
 
           _setConnectionStep(TerminalConnectionStep.openingShell);
           final session = await _tmuxPageController.openForegroundSession(
@@ -161,11 +225,45 @@ extension _Init on SSHPageState {
           break;
         } catch (error, stackTrace) {
           Loggers.app.warning('Failed to open terminal', error, stackTrace);
+          final failedTransport = _sess.backendTransport;
           final alive = await _reconnectCoordinator.answers(_backend);
           if (!mounted) return;
           _sess.dropBackend(alive: alive);
+          final spi = widget.args.spi;
+          // If the selected transport failed (including a Monitor PTY request
+          // failing after capabilities passed, or a stale adopted backend),
+          // exclude it and immediately try the remaining enabled transport.
+          if (spi != null &&
+              spi.fallbackTransport != null &&
+              !isTransportFailoverBlocked(error)) {
+            if (failedTransport != null &&
+                failedTransports.add(failedTransport)) {
+              final remaining = ServerConnectCredential.orderedOf(
+                spi,
+                allowed: const {
+                  ServerTransport.ssh,
+                  ServerTransport.monitorHttp,
+                }.difference(failedTransports),
+              );
+              if (remaining.isNotEmpty) {
+                usedAdoptedBackend = false;
+                allowAdoptMonitor = false;
+                skipNextDelay = true;
+                continue;
+              }
+            } else if (usedAdoptedBackend) {
+              usedAdoptedBackend = false;
+              allowAdoptMonitor = false;
+              skipNextDelay = true;
+              continue;
+            }
+          }
+          usedAdoptedBackend = false;
+          failedTransports.clear();
+          allowAdoptMonitor = true;
           final retryable = isRetryableTerminalConnectionError(error);
-          if (delay != retryDelays.last && retryable) {
+          if (attempt + 1 < retryDelays.length && retryable) {
+            attempt++;
             continue;
           }
           _retryInitialConnectionOnResume = retryable;
@@ -317,6 +415,7 @@ extension _Init on SSHPageState {
         }
       case ReconnectRestored(:final rawShell):
         if (rawShell != null) _bindForegroundSession(rawShell);
+        _handleVirtKeySettingsChanged();
         _setConnectionStep(TerminalConnectionStep.ready);
         if (rawShell != null) {
           if (_sess.reenter case final cmd?) {

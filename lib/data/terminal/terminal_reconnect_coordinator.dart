@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/ssh/mosh.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/terminal/session_manager.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
@@ -83,6 +85,7 @@ final class TerminalReconnectCoordinator {
     required this.session,
     required this.isAdopted,
     required this.connectBackend,
+    this.connectBackendExcluding,
     required this.reattachTmux,
     required this.canReconnect,
     required this.isOpeningTerminal,
@@ -102,6 +105,8 @@ final class TerminalReconnectCoordinator {
   final TerminalSession session;
   final bool isAdopted;
   final Future<ShellBackend> Function() connectBackend;
+  final Future<ShellBackend> Function(Set<ServerTransport> excludeTransports)?
+  connectBackendExcluding;
   /// Reattaches [sessionName], binding the new shell only while [isCurrent]
   /// says the attempt still stands.
   final Future<TmuxReattachResult> Function(
@@ -459,38 +464,70 @@ final class TerminalReconnectCoordinator {
       }
 
       if (tmuxSession != null && tmuxSession.isNotEmpty) {
-        final outcome = await reattachTmux(
-          tmuxSession,
-          isCurrent: () => !_reconnectAborted,
-        );
-        // A shell bound before the abort is the foreground, which
-        // [_failReconnect] closes, detaching its client only if the session
-        // still holds that one.
-        if (_reconnectAborted) return false;
-        switch (outcome) {
-          case TmuxReattachResult.attached:
-            restored = true;
-            startHealthTimer();
-            _emit(const ReconnectRestored());
-            return true;
-          case TmuxReattachResult.failed:
-            // Keep saved tmux target intact so a later attempt can reattach.
-            return false;
-          case TmuxReattachResult.missing:
-            Loggers.app.info(
-              '[TMUX] Previous tmux session "$tmuxSession" no longer available, '
-              'falling back to a raw shell',
-            );
-            session.tmux.clear();
+        if (!(session.backend?.supportsTmux ?? false)) {
+          Loggers.app.info(
+            '[TMUX] Reconnected backend does not support tmux, '
+            'falling back to a raw shell',
+          );
+          session.tmux.clear();
+        } else {
+          final outcome = await reattachTmux(
+            tmuxSession,
+            isCurrent: () => !_reconnectAborted,
+          );
+          // A shell bound before the abort is the foreground, which
+          // [_failReconnect] closes, detaching its client only if the session
+          // still holds that one.
+          if (_reconnectAborted) return false;
+          switch (outcome) {
+            case TmuxReattachResult.attached:
+              restored = true;
+              startHealthTimer();
+              _emit(const ReconnectRestored());
+              return true;
+            case TmuxReattachResult.failed:
+              // Keep saved tmux target intact so a later attempt can reattach.
+              return false;
+            case TmuxReattachResult.missing:
+              Loggers.app.info(
+                '[TMUX] Previous tmux session "$tmuxSession" no longer available, '
+                'falling back to a raw shell',
+              );
+              session.tmux.clear();
+          }
         }
       }
 
-      final ShellSession? shell;
+      ShellSession? shell;
       try {
         shell = await session.openShell();
       } on MoshException catch (e) {
         _emit(ReconnectMoshFailed(e));
         return false;
+      } catch (e, s) {
+        final failedTransport = session.backendTransport;
+        final fallbackConnector = connectBackendExcluding;
+        if (failedTransport == null ||
+            fallbackConnector == null ||
+            isTransportFailoverBlocked(e) ||
+            _reconnectAborted) {
+          rethrow;
+        }
+        Loggers.app.info(
+          'Reconnected shell over ${failedTransport.name} failed, '
+          'trying remaining transports',
+          e,
+          s,
+        );
+        session.dropBackend(alive: false);
+        try {
+          await fallbackConnector({failedTransport});
+          if (_reconnectAborted) return false;
+          shell = await session.openShell();
+        } on MoshException catch (moshErr) {
+          _emit(ReconnectMoshFailed(moshErr));
+          return false;
+        }
       }
 
       if (shell == null || _reconnectAborted) {

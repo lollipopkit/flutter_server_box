@@ -113,7 +113,10 @@ mixin _LocalStatus on _ScriptStatus {
     }
 
     if (!_isRefreshCurrent(operation, spi)) return;
-    updateConnection(ServerConn.finished);
+    state = state.copyWith(
+      conn: ServerConn.finished,
+      activeTransport: ServerTransport.local,
+    );
     TryLimiter.reset(spi.id);
   }
 

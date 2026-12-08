@@ -20,6 +20,7 @@ import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/src/rust/api/remote_desktop.dart' as ffi;
 import 'package:server_box/view/page/remote_desktop/viewer.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
+import 'package:server_box/view/page/ssh/present_server.dart';
 import 'package:server_box/view/page/virt/common.dart';
 import 'package:server_box/view/page/virt/console_connect.dart';
 import 'package:server_box/view/page/virt/serial_wake.dart';
@@ -545,12 +546,14 @@ class _VirtConsolesState extends ConsumerState<_VirtConsoles> {
       ServerSource() => 'virsh console',
       _ => 'termproxy',
     };
-    final via = switch (spi?.transport) {
-      ServerTransport.ssh => 'SSH',
-      ServerTransport.monitorHttp => 'monitor',
-      ServerTransport.local => 'localhost',
-      null => null,
-    };
+    final via =
+        ref.watchPresentTransportLabel(widget.serverId) ??
+        switch (spi?.transport) {
+          ServerTransport.ssh => 'SSH',
+          ServerTransport.monitorHttp => 'monitor',
+          ServerTransport.local => 'localhost',
+          null => null,
+        };
     return Column(
       children: [
         Expanded(

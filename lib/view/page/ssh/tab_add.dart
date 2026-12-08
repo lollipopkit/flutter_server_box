@@ -25,9 +25,10 @@ Color? _protocolColor(String label, ColorScheme scheme) {
   };
 }
 
-String _spiProtocol(Spi spi) {
+String _spiProtocol(Spi spi, {ServerTransport? effectiveTransport}) {
   if (spi.local) return 'Local';
-  if (spi.transport == ServerTransport.monitorHttp) return 'Agent';
+  final transport = effectiveTransport ?? spi.transport;
+  if (transport == ServerTransport.monitorHttp) return 'Agent';
   if (spi.sshOn?.moshEnabled == true) return 'Mosh';
   return 'SSH';
 }
@@ -454,13 +455,18 @@ class _Launchpad extends StatelessWidget {
                   if (idx != null) onSelectSession(idx);
                 },
               ),
-              _ => () {
-                final proto = _spiProtocol(spi);
-                return _ProtoPill(
-                  label: proto,
-                  color: _protocolColor(proto, scheme),
-                );
-              }(),
+              _ => Consumer(
+                builder: (_, ref, _) {
+                  final proto = _spiProtocol(
+                    spi,
+                    effectiveTransport: ref.watchPresentEffectiveTransport(spi.id),
+                  );
+                  return _ProtoPill(
+                    label: proto,
+                    color: _protocolColor(proto, scheme),
+                  );
+                },
+              ),
             },
             onTap: () => onOpen(spi),
             onLongPress: () => onEdit(spi),
@@ -1064,7 +1070,10 @@ final class _ServerLaunchTile extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final muted = scheme.onSurfaceVariant;
     final revealAddress = ref.watch(_serverTileRevealProvider(spi.id));
-    final proto = _spiProtocol(spi);
+    final proto = _spiProtocol(
+      spi,
+      effectiveTransport: ref.watchPresentEffectiveTransport(spi.id),
+    );
     final addr = _shortServerAddr(spi);
 
     return Hover(

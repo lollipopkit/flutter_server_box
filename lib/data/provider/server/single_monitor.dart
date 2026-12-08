@@ -20,18 +20,17 @@ mixin _MonitorStatus on _ScriptStatus {
     return _monitorSource = MonitorHttpDataSource(credential);
   }
 
-  /// Status polling via a `monitor` instance's HTTP API instead of SSH+shell
-  /// (see `Spi.monitorHttp`). Deliberately does NOT fall back to SSH on
-  /// failure — a misconfigured/unreachable monitor should surface as an
-  /// error, not silently switch data sources.
-  Future<void> _refreshStatusMonitorHttp(
+  /// Status polling via a `monitor` instance's HTTP API (see `Spi.monitorHttp`).
+  ///
+  /// Returns [_RefreshFailed] on error so [_refreshStatus] can fall back to the
+  /// server's other configured transport before counting a retry failure.
+  Future<_RefreshOutcome> _refreshStatusMonitorHttp(
     MonitorHttpCredential monitor,
     int operation,
   ) async {
     final spi = state.spi;
     final sid = spi.id;
 
-    if (!_beginRefresh(spi)) return;
     if (state.conn != ServerConn.finished) {
       updateConnection(ServerConn.loading);
     }
@@ -42,7 +41,7 @@ mixin _MonitorStatus on _ScriptStatus {
 
     try {
       final status = await source.fetchStatus(_copyStatus(state.status));
-      if (!_isRefreshCurrent(operation, spi)) return;
+      if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
       // Timed by the source, which is the only place that can tell the request
       // apart from the mapping it does on the answer. Timed from here it would
       // be the sum of the two, plus — had the stopwatch run past this line —
@@ -58,7 +57,7 @@ mixin _MonitorStatus on _ScriptStatus {
         // The server may have been edited while this was in flight, in which
         // case this answer describes the agent it used to point at — and the
         // platform it reports decides which script gets installed.
-        if (!_isRefreshCurrent(operation, spi)) return;
+        if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
         state = state.copyWith(
           agentAccess: caps.access,
           agentVersion: caps.version,
@@ -79,28 +78,36 @@ mixin _MonitorStatus on _ScriptStatus {
         Loggers.app.warning('Ask ${spi.name} what it allows', e, s);
       }
 
-      if (!_isRefreshCurrent(operation, spi)) return;
-      updateConnection(ServerConn.finished);
+      if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
+      state = state.copyWith(
+        conn: ServerConn.finished,
+        activeTransport: ServerTransport.monitorHttp,
+      );
       TryLimiter.reset(sid);
       _registerMonitorSession(spi);
+      return const _RefreshSucceeded();
     } catch (e, s) {
-      Loggers.app.warning('Get status via monitor for ${spi.name} failed', e, s);
       // A failure belongs to the server it was fetched for. Edit a server's
       // address and the poll still running against the old one eventually
       // times out; without this it counted that timeout against the retry
       // limiter and marked the server failed — overwriting the answer the
       // corrected address had already produced, so a fixed server went back
       // to looking broken a few seconds later.
-      if (!_isRefreshCurrent(operation, spi)) return;
-      TryLimiter.inc(sid);
+      if (!ref.mounted || !_isRefreshCurrent(operation, spi)) {
+        return const _RefreshStopped();
+      }
       final err = e is MonitorHttpErr
           ? e
           : MonitorHttpErr(
               type: MonitorHttpErrType.unknown,
               message: e.toString(),
             );
-      _setFailedState(_copyStatus(state.status, err: err, setErr: true));
-      TermSessionManager.updateStatus(_statusSessionId, TermSessionStatus.disconnected);
+      return _RefreshFailed(
+        err: err,
+        cause: e,
+        stack: s,
+        logMessage: 'Get status via monitor for ${spi.name} failed',
+      );
     }
   }
 

@@ -338,6 +338,8 @@ extension Spix on Spi {
     return !isSameAs(old) ||
         ssh?.alterUrl != old.ssh?.alterUrl ||
         monitorHttp != old.monitorHttp ||
+        sshEnabled != old.sshEnabled ||
+        monitorEnabled != old.monitorEnabled ||
         // Which transport leads decides where the status poll goes and which
         // connection `ensureExec` opens, so changing it has to tear down what
         // the old answer built.

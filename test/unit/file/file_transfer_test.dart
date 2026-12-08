@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/file/transfer_status.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
@@ -9,6 +11,7 @@ import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart';
 
 import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/spi_fixture.dart';
@@ -418,6 +421,113 @@ void main() {
       }
       expect(status.error, isNotNull);
       expect(File('${tempDir.path}/out').existsSync(), isFalse);
+    });
+
+    test('falls back from SSH to Monitor on main isolate when prepare fails', () async {
+      final srcFile = File('${tempDir.path}/remote-src.txt')
+        ..writeAsStringSync('hello via monitor fallback');
+      final dstPath = '${tempDir.path}/local-dst.txt';
+      final dualSpi = Spi(
+        name: 'dual-transfer',
+        id: 'dual-transfer',
+        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
+        preferredTransport: ServerTransport.ssh,
+      );
+      final done = Completer<bool>();
+      var probed = 0;
+
+      final status = FileTransferStatus(
+        job: FileTransfer(
+          from: SshFileRef.forServer(dualSpi, srcFile.path),
+          to: LocalFileRef(dstPath),
+        ),
+        completer: done,
+        notifyListeners: () {},
+        startWorker: false,
+        probeMonitorAccess: (monitor) async {
+          probed++;
+          return true;
+        },
+        backendFactory: (ref) => const LocalFileBackend(),
+      );
+
+      status.onNotify(FileTransferStage.preparing);
+      status.onNotify(const SocketException('ssh unreachable'));
+
+      expect(await done.future.timeout(const Duration(seconds: 5)), isTrue);
+      expect(probed, 1);
+      expect(status.activeJob.from, isA<MonitorFileRef>());
+      expect(File(dstPath).readAsStringSync(), 'hello via monitor fallback');
+    });
+
+    test('does not fall back from SSH to Monitor on hostkey rejection', () async {
+      final dualSpi = Spi(
+        name: 'dual-hostkey',
+        id: 'dual-hostkey',
+        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
+        preferredTransport: ServerTransport.ssh,
+      );
+      final done = Completer<bool>();
+      var probed = 0;
+
+      final status = FileTransferStatus(
+        job: FileTransfer(
+          from: SshFileRef.forServer(dualSpi, '/tmp/a'),
+          to: LocalFileRef('${tempDir.path}/out-hk'),
+        ),
+        completer: done,
+        notifyListeners: () {},
+        startWorker: false,
+        probeMonitorAccess: (monitor) async {
+          probed++;
+          return true;
+        },
+      );
+
+      status.onNotify(FileTransferStage.preparing);
+      status.onNotify(
+        SSHAuthAbortError('hostkey', SSHHostkeyError('mismatch')),
+      );
+
+      expect(await done.future.timeout(const Duration(seconds: 5)), isFalse);
+      expect(probed, 0);
+      expect(status.error, isNotNull);
+    });
+
+    test('does not fall back once transfer has entered loading stage', () async {
+      final dualSpi = Spi(
+        name: 'dual-loading',
+        id: 'dual-loading',
+        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
+        preferredTransport: ServerTransport.ssh,
+      );
+      final done = Completer<bool>();
+      var probed = 0;
+
+      final status = FileTransferStatus(
+        job: FileTransfer(
+          from: SshFileRef.forServer(dualSpi, '/tmp/b'),
+          to: LocalFileRef('${tempDir.path}/out-load'),
+        ),
+        completer: done,
+        notifyListeners: () {},
+        startWorker: false,
+        probeMonitorAccess: (monitor) async {
+          probed++;
+          return true;
+        },
+      );
+
+      status.onNotify(FileTransferStage.preparing);
+      status.onNotify(FileTransferStage.loading);
+      status.onNotify(const SocketException('dropped mid-stream'));
+
+      expect(await done.future.timeout(const Duration(seconds: 5)), isFalse);
+      expect(probed, 0);
+      expect(status.error, isNotNull);
     });
   });
 

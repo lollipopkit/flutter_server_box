@@ -1,4 +1,11 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/ssh/noninteractive.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
+import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
@@ -6,6 +13,7 @@ import 'package:server_box/data/model/server/monitor/monitor_http_credential.dar
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/terminal/virtual_key.dart';
+import 'package:server_box/data/store/server.dart' show ServerChangedConcurrently;
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/data/terminal/virtual_key_support.dart';
@@ -60,6 +68,26 @@ void main() {
       final spi = server(prefer: ServerTransport.monitorHttp);
       expect(serverShellUsesAgent(spi, MonitorAccess.none), isFalse);
       expect(serverShellUsesAgent(spi, null), isFalse);
+    });
+
+    test('uses the agent when SSH leads but activeTransport has failed over to Monitor', () {
+      final spi = server(prefer: ServerTransport.ssh);
+      expect(
+        serverShellUsesAgent(
+          spi,
+          full,
+          activeTransport: ServerTransport.monitorHttp,
+        ),
+        isTrue,
+      );
+      expect(
+        serverShellUsesAgent(
+          spi,
+          MonitorAccess.none,
+          activeTransport: ServerTransport.monitorHttp,
+        ),
+        isFalse,
+      );
     });
 
     test('is the agent for a server that has no SSH at all', () {
@@ -134,6 +162,36 @@ void main() {
       expect(serverFilesUseAgent(spi, full), isTrue);
     });
 
+    test('uses the agent when SSH leads but activeTransport has failed over to Monitor', () {
+      final spi = server(prefer: ServerTransport.ssh);
+      expect(
+        serverFilesUseAgent(
+          spi,
+          full,
+          activeTransport: ServerTransport.monitorHttp,
+        ),
+        isTrue,
+      );
+      expect(
+        serverFilesUseAgent(
+          spi,
+          MonitorAccess.none,
+          activeTransport: ServerTransport.monitorHttp,
+        ),
+        isFalse,
+      );
+      // Monitor-preferred server currently active on SSH uses SSH for Send To.
+      final monitorFirst = server(prefer: ServerTransport.monitorHttp);
+      expect(
+        serverFilesUseAgent(
+          monitorFirst,
+          full,
+          activeTransport: ServerTransport.ssh,
+        ),
+        isFalse,
+      );
+    });
+
     test('never uses the agent on a server that has none', () {
       final spi = server(withMonitor: false);
       expect(serverFilesUseAgent(spi, full), isFalse);
@@ -161,6 +219,102 @@ void main() {
         expect(serverShellUsesAgent(spi, full), agentLeads);
         expect(serverFilesUseAgent(spi, full), agentLeads);
       }
+    });
+  });
+
+  group('isTransportFailoverBlocked', () {
+    test('blocks security rejections, cancellations, interaction gates, and concurrent edits', () {
+      expect(
+        isTransportFailoverBlocked(const ServerChangedConcurrently()),
+        isTrue,
+      );
+      expect(isTransportFailoverBlocked(SSHHostkeyError('mismatch')), isTrue);
+      expect(isTransportFailoverBlocked(SshInteractionRequired()), isTrue);
+      expect(
+        isTransportFailoverBlocked(
+          SSHAuthAbortError('hostkey', SSHHostkeyError('mismatch')),
+        ),
+        isTrue,
+      );
+      expect(
+        isTransportFailoverBlocked(
+          SSHSocketError(SSHHostkeyError('mismatch')),
+        ),
+        isTrue,
+      );
+      expect(
+        isTransportFailoverBlocked(
+          const SSHErr(type: SSHErrType.passwordChangeRequired),
+        ),
+        isTrue,
+      );
+      expect(
+        isTransportFailoverBlocked(
+          SSHErr(
+            type: SSHErrType.connect,
+            cause: SSHHostkeyError('mismatch'),
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isTransportFailoverBlocked(
+          const MonitorHttpErr(type: MonitorHttpErrType.certChanged),
+        ),
+        isTrue,
+      );
+      expect(
+        isTransportFailoverBlocked(
+          const MonitorHttpErr(type: MonitorHttpErrType.certUnconfirmed),
+        ),
+        isTrue,
+      );
+      expect(
+        isTransportFailoverBlocked(
+          const MonitorHttpErr(type: MonitorHttpErrType.cancelled),
+        ),
+        isTrue,
+      );
+    });
+
+    test('allows failover on network drops, timeouts, and ordinary transport errors', () {
+      expect(
+        isTransportFailoverBlocked(const SocketException('unreachable')),
+        isFalse,
+      );
+      expect(isTransportFailoverBlocked(TimeoutException('timed out')), isFalse);
+      expect(
+        isTransportFailoverBlocked(SSHAuthAbortError('Authentication timed out')),
+        isFalse,
+      );
+      expect(
+        isTransportFailoverBlocked(
+          SSHAuthAbortError(
+            'Connection closed',
+            SSHSocketError(const SocketException('rst')),
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        isTransportFailoverBlocked(
+          SSHAuthAbortError('Handshake failed', SSHHandshakeError('eof')),
+        ),
+        isFalse,
+      );
+      expect(isTransportFailoverBlocked(SSHAuthFailError('denied')), isFalse);
+      expect(
+        isTransportFailoverBlocked(
+          const MonitorHttpErr(type: MonitorHttpErrType.net),
+        ),
+        isFalse,
+      );
+      expect(
+        isTransportFailoverBlocked(
+          const MonitorHttpErr(type: MonitorHttpErrType.notGranted),
+        ),
+        isFalse,
+      );
     });
   });
 }

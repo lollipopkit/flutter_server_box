@@ -15,6 +15,13 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 sealed class ServerConnectCredential {
   const ServerConnectCredential();
 
+  /// The [ServerTransport] represented by this credential.
+  ServerTransport get transport => switch (this) {
+    ServerConnectCredentialSsh() => ServerTransport.ssh,
+    ServerConnectCredentialMonitorHttp() => ServerTransport.monitorHttp,
+    ServerConnectCredentialLocal() => ServerTransport.local,
+  };
+
   /// The way this server is reached first.
   factory ServerConnectCredential.fromSpi(Spi spi) =>
       _of(spi, spi.transport) ??
@@ -29,6 +36,37 @@ sealed class ServerConnectCredential {
   static ServerConnectCredential? fallbackOf(Spi spi) {
     final fallback = spi.fallbackTransport;
     return fallback == null ? null : _of(spi, fallback);
+  }
+
+  /// All enabled credentials for [spi] in the order they should be attempted.
+  ///
+  /// When [prefer] matches an enabled transport (for example an active
+  /// failover transport during primary cooldown), it is placed first while
+  /// keeping any other enabled transport as fallback. [allowed] filters the
+  /// returned transports when a caller only supports a subset.
+  static List<ServerConnectCredential> orderedOf(
+    Spi spi, {
+    ServerTransport? prefer,
+    Set<ServerTransport>? allowed,
+  }) {
+    final primary = _of(spi, spi.transport);
+    final fallback = fallbackOf(spi);
+    final ordered = <ServerConnectCredential>[
+      ?primary,
+      if (fallback != null && fallback.transport != primary?.transport)
+        fallback,
+    ];
+    if (prefer != null) {
+      final idx = ordered.indexWhere((c) => c.transport == prefer);
+      if (idx > 0) {
+        final chosen = ordered.removeAt(idx);
+        ordered.insert(0, chosen);
+      }
+    }
+    if (allowed != null) {
+      ordered.retainWhere((c) => allowed.contains(c.transport));
+    }
+    return ordered;
   }
 
   static ServerConnectCredential? _of(Spi spi, ServerTransport transport) {

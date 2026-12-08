@@ -340,6 +340,7 @@ final class TmuxPageController {
     required String sessionName,
     required bool Function() isCurrent,
   }) async {
+    if (!canTmux) return TmuxReattachResult.missing;
     final TmuxSession control;
     try {
       control = await _createDiscoverySession();

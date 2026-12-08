@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 
@@ -14,4 +15,20 @@ extension PresentServerX on WidgetRef {
       read(serversProvider).servers[id] == null
       ? null
       : read(serverProvider(id));
+
+  /// Watches [ServerState.effectiveTransport] for [id] when the server is
+  /// still registered, or returns null otherwise without throwing.
+  ServerTransport? watchPresentEffectiveTransport(String id) {
+    final present = watch(serversProvider.select((s) => s.servers.containsKey(id)));
+    if (!present) return null;
+    return watch(serverProvider(id).select((s) => s.effectiveTransport));
+  }
+
+  /// Watches [ServerState.transportLabel] for [id] when the server is still
+  /// registered, or returns null otherwise without throwing.
+  String? watchPresentTransportLabel(String id) {
+    final present = watch(serversProvider.select((s) => s.servers.containsKey(id)));
+    if (!present) return null;
+    return watch(serverProvider(id).select((s) => s.transportLabel));
+  }
 }

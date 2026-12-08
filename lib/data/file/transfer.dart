@@ -47,8 +47,32 @@ class FileTransfer {
         Defaults.updateInterval;
   }
 
+  FileTransfer._({
+    required this.from,
+    required this.to,
+    required this.isDir,
+    required this.move,
+    required this.replace,
+    required this.approved,
+    required this.timeoutSeconds,
+    required this.progressUpdateIntervalSeconds,
+  });
+
   final FileRef from;
   final FileRef to;
+
+  /// Returns a copy targeting [from]/[to] while keeping the already-sampled
+  /// timeouts and transfer options intact (for main-isolate transport failover).
+  FileTransfer copyWithEndpoints({FileRef? from, FileRef? to}) => FileTransfer._(
+    from: from ?? this.from,
+    to: to ?? this.to,
+    isDir: isDir,
+    move: move,
+    replace: replace,
+    approved: approved,
+    timeoutSeconds: timeoutSeconds,
+    progressUpdateIntervalSeconds: progressUpdateIntervalSeconds,
+  );
 
   /// Whether [from] names a directory, and so a whole tree.
   ///

@@ -18,7 +18,6 @@ import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
-import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/file/backend/monitor.dart';
 import 'package:server_box/data/file/backend/ssh.dart';
 import 'package:server_box/data/model/ai/agent_command.dart';
@@ -394,35 +393,12 @@ class GlobalAgentToolService {
   Future<AgentShellHandle> _connectedServer(String serverId) async {
     final state = _server(serverId);
     final spi = state.spi;
-    final existing = state.client;
-    if (existing != null && !existing.isClosed) {
-      final transport = spi.ssh?.fileTransport ?? SshFileTransport.sftp;
-      return (
-        exec: SshExec(
-          existing,
-          sudoPassword: () => SudoPassword.known(spi.id),
-        ),
-        openFileBackend: () => openSshFileBackend(
-          existing,
-          transport: transport,
-          timeout: _sftpTimeout,
-        ),
-        serverId: spi.id,
-        expectedSpi: spi,
-      );
-    }
-
     final notifier = _ref.read(serverProvider(spi.id).notifier);
     final CommandExec exec;
     try {
-      // Connecting is what raises the host key and keyboard-interactive
-      // prompts, and this may be running while the Agent is nowhere on
-      // screen. Asked of the connection rather than predicted from
-      // `Spi.transport`: a server with a client already open asks nothing,
-      // a server whose commands go to its agent opens no shell at all — and
-      // one carrying both falls through to sshd when the agent does not
-      // reply, which the transport that leads does not say. Predicted, that
-      // last case raised the prompts with the shell still hidden.
+      // Delegate transport ordering, half-open SSH probing, and bidirectional
+      // failover to [ServerNotifier.ensureExec] so the AI agent follows the
+      // same transport order as the rest of the app.
       exec = await notifier.ensureExec(
         onSshDial: () => _ref.read(agentShellProvider.notifier).show(),
       );

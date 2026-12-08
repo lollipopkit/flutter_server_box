@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
@@ -6,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/files.dart';
+import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/file/backend/monitor.dart';
 import 'package:server_box/data/file/file_preview.dart';
@@ -15,6 +18,8 @@ import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
+import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/file_transfer.dart';
@@ -30,24 +35,86 @@ export 'package:server_box/view/page/file/args.dart' show ServerFilePageArgs;
 
 /// Whether a server's files come from its agent rather than over SFTP.
 ///
-/// [ServerFilePage] builds the browser and the function bar opens the SSH
-/// connection the other branch needs, so the question is asked here once: two
-/// call sites answering it differently means a bar that connects sshd for a
-/// page that is not going to use it, or a page that opens with no connection.
+/// [ServerFilePage] builds the browser and `send_to` chooses the transfer ref
+/// with the same rule, so browsing and queueing a transfer agree on which
+/// filesystem is addressed.
 ///
-/// The transport the user put first decides, the same as it does for a command
-/// and for the terminal. When only one of the two can serve files at all there
-/// is nothing to order: the agent alone answers with its file API, and SSH
-/// alone with SFTP — which is also the tie-break for a server that names no
-/// preference, since SFTP is end to end and carries permissions and sudo.
+/// The transport the user put first decides, unless [activeTransport] reports
+/// that the status poller has already failed over to the agent. When only one
+/// of the two can serve files at all there is nothing to order: the agent alone
+/// answers with its file API, and SSH alone with SFTP.
 ///
 /// [granted] rather than `ServerCapabilities.files`: the capabilities of a
 /// both-transports server are the union, and SFTP is files, so that question
 /// answers true for every such server whatever the agent allows. What is being
 /// asked here is whether the *agent* can serve them.
-bool serverFilesUseAgent(Spi spi, MonitorAccess? granted) {
+bool serverFilesUseAgent(
+  Spi spi,
+  MonitorAccess? granted, {
+  ServerTransport? activeTransport,
+}) {
   if (spi.monitorOn == null || granted?.ok != true) return false;
+  if (activeTransport == ServerTransport.monitorHttp) return true;
+  if (activeTransport == ServerTransport.ssh && spi.sshOn != null) {
+    return false;
+  }
   return ServerCapabilities.filesViaAgent(spi);
+}
+
+enum _FileRoute { local, monitor, sftp, probing, unavailable }
+
+typedef _FileResolution = ({
+  _FileRoute route,
+  int gen,
+  bool allowSftpFallback,
+  bool allowMonitorFallback,
+});
+
+/// Whether [error] indicates the Monitor transport itself cannot serve files
+/// (unreachable, auth failure, access refused) rather than a path-level error
+/// such as `forbidden` (which offers reachable root chips) or `notFound`.
+bool _isMonitorTransportFailure(Object error) {
+  if (isTransportFailoverBlocked(error)) return false;
+  return switch (error) {
+    MonitorHttpErr(:final type) => switch (type) {
+      MonitorHttpErrType.net ||
+      MonitorHttpErrType.loginFailed ||
+      MonitorHttpErrType.auth ||
+      MonitorHttpErrType.invalidResponse ||
+      MonitorHttpErrType.notGranted ||
+      MonitorHttpErrType.agentTooOld ||
+      MonitorHttpErrType.clientTooOld ||
+      MonitorHttpErrType.unknown => true,
+      MonitorHttpErrType.certUnconfirmed ||
+      MonitorHttpErrType.certChanged ||
+      MonitorHttpErrType.cancelled ||
+      MonitorHttpErrType.forbidden ||
+      MonitorHttpErrType.reauth ||
+      MonitorHttpErrType.conflict ||
+      MonitorHttpErrType.modified ||
+      MonitorHttpErrType.notFound ||
+      MonitorHttpErrType.badRequest ||
+      MonitorHttpErrType.sudoRefused ||
+      MonitorHttpErrType.targetUnreachable ||
+      MonitorHttpErrType.relayForbidden => false,
+    },
+    _ => false,
+  };
+}
+
+/// Probes a monitor agent's capabilities for file browsing fallback.
+typedef MonitorFileCapabilitiesProbe =
+    Future<MonitorCapabilities> Function(MonitorHttpCredential monitor);
+
+Future<MonitorCapabilities> _defaultProbeMonitorFileCapabilities(
+  MonitorHttpCredential monitor,
+) async {
+  final lease = MonitorClientLease(monitor);
+  try {
+    return await lease.client.capabilities();
+  } finally {
+    lease.release();
+  }
 }
 
 /// A server's files, whichever way they are reached.
@@ -55,11 +122,19 @@ bool serverFilesUseAgent(Spi spi, MonitorAccess? granted) {
 /// The one place that decides. Which transport carries the bytes is not a
 /// distinction anybody browsing files should be shown — the terminal does not
 /// show whether it reached sshd directly or through the agent's tunnel — so
-/// the file tab opens *a server*, and this answers how.
-class ServerFilePage extends ConsumerWidget {
-  const ServerFilePage({super.key, required this.args});
+/// the file tab opens *a server*, and this answers how, failing over across
+/// both configured transports in the user's configured order.
+class ServerFilePage extends ConsumerStatefulWidget {
+  const ServerFilePage({
+    super.key,
+    required this.args,
+    this.probeMonitorCapabilities,
+  });
 
   final ServerFilePageArgs args;
+
+  /// Injectable probe for tests; defaults to querying [MonitorClientLease].
+  final MonitorFileCapabilitiesProbe? probeMonitorCapabilities;
 
   static const route = AppRouteArg<String, ServerFilePageArgs>(
     page: ServerFilePage.new,
@@ -67,35 +142,293 @@ class ServerFilePage extends ConsumerWidget {
   );
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // The three answers alone: the whole state is new on every status poll,
-    // and a rebuild here rebuilds the file browser under it.
-    final (:files, :agent, :byteStream) = ref.watch(
-      serverProvider(args.spi.id).select(
-        (s) => (
-          files: s.capabilities.files,
-          agent: serverFilesUseAgent(args.spi, s.agentAccess),
-          byteStream: s.capabilities.byteStream,
-        ),
-      ),
+  ConsumerState<ServerFilePage> createState() => _ServerFilePageState();
+}
+
+class _ServerFilePageState extends ConsumerState<ServerFilePage> {
+  final _resolution = ValueNotifier<_FileResolution>((
+    route: _FileRoute.probing,
+    gen: 0,
+    allowSftpFallback: false,
+    allowMonitorFallback: false,
+  ));
+  int _resolveGen = 0;
+
+  Spi get _currentSpi {
+    try {
+      return ref.read(serverProvider(widget.args.spi.id)).spi;
+    } catch (_) {
+      return widget.args.spi;
+    }
+  }
+
+  ServerState? get _currentServer {
+    try {
+      return ref.read(serverProvider(widget.args.spi.id));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  @override
+  void dispose() {
+    _resolveGen++;
+    _resolution.dispose();
+    super.dispose();
+  }
+
+  void _recordActiveTransport(
+    Spi spi,
+    ServerTransport transport, {
+    bool primaryFailed = false,
+  }) {
+    if (!mounted) return;
+    try {
+      ref
+          .read(serverProvider(spi.id).notifier)
+          .recordActiveTransport(
+            spi,
+            transport,
+            primaryFailed: primaryFailed,
+          );
+    } catch (_) {}
+  }
+
+  Future<({MonitorCapabilities? caps, Object? error})> _probeMonitor(
+    Spi spi,
+    MonitorHttpCredential monitor,
+  ) async {
+    final probe =
+        widget.probeMonitorCapabilities ?? _defaultProbeMonitorFileCapabilities;
+    try {
+      final caps = await probe(monitor);
+      if (mounted) {
+        try {
+          ref
+              .read(serverProvider(spi.id).notifier)
+              .recordAgentCapabilities(spi, caps);
+        } catch (_) {}
+      }
+      return (caps: caps, error: null);
+    } catch (e, s) {
+      Loggers.app.warning('Probe monitor files for ${spi.name} failed', e, s);
+      return (caps: null, error: e);
+    }
+  }
+
+  void _setResolution(
+    _FileRoute route, {
+    required int gen,
+    bool allowSftpFallback = false,
+    bool allowMonitorFallback = false,
+  }) {
+    _resolution.value = (
+      route: route,
+      gen: gen,
+      allowSftpFallback: allowSftpFallback,
+      allowMonitorFallback: allowMonitorFallback,
     );
+  }
 
-    if (args.spi.local && files) return _LocalServerFilePage(args: args);
-    if (agent) return _MonitorFilePage(args: args);
-    if (byteStream) return SftpPage(args: args);
+  void _resolve({bool forceLead = false}) {
+    final gen = ++_resolveGen;
+    final server = _currentServer;
+    final spi = server?.spi ?? widget.args.spi;
+    final granted = server?.agentAccess;
+    final activeTransport = server?.activeTransport;
+    final caps =
+        server?.capabilities ?? ServerCapabilities.ofSpi(spi, granted: granted);
 
+    if (spi.local) {
+      _setResolution(
+        caps.files ? _FileRoute.local : _FileRoute.unavailable,
+        gen: gen,
+      );
+      return;
+    }
+
+    final hasSsh = spi.sshOn != null;
+    final monitor = spi.monitorOn;
+
+    if (monitor == null) {
+      _setResolution(
+        hasSsh ? _FileRoute.sftp : _FileRoute.unavailable,
+        gen: gen,
+      );
+      return;
+    }
+
+    if (!hasSsh) {
+      if (!forceLead && granted?.ok == true) {
+        _setResolution(_FileRoute.monitor, gen: gen);
+        return;
+      }
+      _setResolution(_FileRoute.probing, gen: gen);
+      unawaited(() async {
+        final probed = await _probeMonitor(spi, monitor);
+        if (!mounted || gen != _resolveGen) return;
+        if (probed.error != null && isTransportFailoverBlocked(probed.error!)) {
+          _setResolution(_FileRoute.monitor, gen: gen);
+          return;
+        }
+        _setResolution(
+          probed.caps?.access.ok == true
+              ? _FileRoute.monitor
+              : _FileRoute.unavailable,
+          gen: gen,
+        );
+      }());
+      return;
+    }
+
+    // Dual-transport server: follow active failover unless retrying from the
+    // configured lead transport.
+    final preferMonitor = forceLead
+        ? spi.transport == ServerTransport.monitorHttp
+        : activeTransport == ServerTransport.monitorHttp ||
+              (activeTransport == null &&
+                  spi.transport == ServerTransport.monitorHttp);
+
+    if (preferMonitor) {
+      if (!forceLead &&
+          activeTransport == ServerTransport.monitorHttp &&
+          granted?.ok == true) {
+        _setResolution(
+          _FileRoute.monitor,
+          gen: gen,
+          allowMonitorFallback: true,
+        );
+        return;
+      }
+      _setResolution(_FileRoute.probing, gen: gen);
+      unawaited(() async {
+        final probed = await _probeMonitor(spi, monitor);
+        if (!mounted || gen != _resolveGen) return;
+        if (probed.caps?.access.ok == true) {
+          _recordActiveTransport(spi, ServerTransport.monitorHttp);
+          _setResolution(
+            _FileRoute.monitor,
+            gen: gen,
+            allowMonitorFallback: true,
+          );
+          return;
+        }
+        // Certificate errors and other failover-blocked errors must surface
+        // inside the Monitor browser rather than silently moving to SSH.
+        if (probed.error != null && isTransportFailoverBlocked(probed.error!)) {
+          _setResolution(_FileRoute.monitor, gen: gen);
+          return;
+        }
+        Loggers.app.info(
+          'Files over monitorHttp for ${spi.name} unavailable, '
+          'falling back to ssh',
+        );
+        _setResolution(_FileRoute.sftp, gen: gen);
+      }());
+      return;
+    }
+
+    _setResolution(_FileRoute.sftp, gen: gen, allowSftpFallback: true);
+  }
+
+  Future<bool> _fallbackSshToMonitor(int expectedGen, Object error) async {
+    if (_resolveGen != expectedGen) return false;
+    if (isTransportFailoverBlocked(error)) return false;
+    final spi = _currentSpi;
+    final monitor = spi.monitorOn;
+    if (monitor == null) return false;
+    Loggers.app.info(
+      'Files over ssh for ${spi.name} failed, falling back to monitorHttp',
+      error,
+    );
+    final probed = await _probeMonitor(spi, monitor);
+    if (!mounted || _resolveGen != expectedGen) return false;
+    if (probed.caps?.access.ok == true) {
+      _recordActiveTransport(
+        spi,
+        ServerTransport.monitorHttp,
+        primaryFailed: true,
+      );
+      _setResolution(_FileRoute.monitor, gen: ++_resolveGen);
+      return true;
+    }
+    return false;
+  }
+
+  void _fallbackMonitorToSsh(int expectedGen) {
+    if (!mounted || _resolveGen != expectedGen) return;
+    final spi = _currentSpi;
+    if (spi.sshOn == null) return;
+    Loggers.app.info(
+      'Initial monitor file listing for ${spi.name} failed, '
+      'falling back to ssh',
+    );
+    _setResolution(_FileRoute.sftp, gen: ++_resolveGen);
+  }
+
+  Widget _buildScaffold(Widget body) {
+    if (widget.args.actionsSink != null) return Scaffold(body: body);
     return Scaffold(
-      appBar: args.actionsSink != null
-          ? null
-          : CustomAppBar(title: Text(args.spi.name)),
-      body: PageIssueView(
-        title: l10n.serverUnreachable,
-        // Named rather than left as "no": the two ways in are a reachable
-        // sshd and an agent with its file API switched on, and neither is
-        // something the app can turn on from here.
-        explain: l10n.serverFilesUnavailableTip,
-        icon: Icons.folder_off_outlined,
-      ),
+      appBar: CustomAppBar(title: Text(_currentSpi.name)),
+      body: body,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(serverProvider(widget.args.spi.id).select((s) => s.spi), (
+      prev,
+      next,
+    ) {
+      if (prev != null && !sameFileEndpoint(prev, next)) {
+        _resolve();
+      }
+    });
+
+    return ListenBuilder(
+      listenable: _resolution,
+      builder: () {
+        final res = _resolution.value;
+        final spi = _currentSpi;
+        final dualTransport = spi.sshOn != null && spi.monitorOn != null;
+        return switch (res.route) {
+          _FileRoute.local => _LocalServerFilePage(args: widget.args),
+          _FileRoute.monitor => _MonitorFilePage(
+            key: ValueKey('monitor-${res.gen}'),
+            args: widget.args,
+            onInitialTransportFailure: res.allowMonitorFallback
+                ? () => _fallbackMonitorToSsh(res.gen)
+                : null,
+          ),
+          _FileRoute.sftp => SftpPage(
+            key: ValueKey('sftp-${res.gen}'),
+            args: widget.args,
+            onOpenFailed: res.allowSftpFallback
+                ? (err) => _fallbackSshToMonitor(res.gen, err)
+                : null,
+            onOpened: () => _recordActiveTransport(spi, ServerTransport.ssh),
+            onRetry: dualTransport ? () => _resolve(forceLead: true) : null,
+          ),
+          _FileRoute.probing => _buildScaffold(UIs.centerLoading),
+          _FileRoute.unavailable => _buildScaffold(
+            PageIssueView(
+              title: l10n.serverUnreachable,
+              // Named rather than left as "no": the two ways in are a reachable
+              // sshd and an agent with its file API switched on, and neither is
+              // something the app can turn on from here.
+              explain: l10n.serverFilesUnavailableTip,
+              icon: Icons.folder_off_outlined,
+              onRetry: () => _resolve(forceLead: true),
+            ),
+          ),
+        };
+      },
     );
   }
 }
@@ -204,10 +537,45 @@ class _LocalServerFilePage extends StatelessWidget {
 /// agent runs as one account with no way to ask for another, so there is no
 /// sudo; it has no shell to unpack an archive in; and a transfer is the same
 /// `FileTransfer` every other pair uses.
+/// [MonitorFileBackend] that hands off to another transport when its very first
+/// directory listing fails with a transport/auth/access error.
+class _InitialFallbackMonitorBackend extends MonitorFileBackend {
+  _InitialFallbackMonitorBackend(
+    super.monitor, {
+    super.permissions,
+    required this.onInitialTransportFailure,
+  });
+
+  final VoidCallback onInitialTransportFailure;
+  bool _settled = false;
+
+  @override
+  Future<List<FileEntry>> list(String path) async {
+    try {
+      final entries = await super.list(path);
+      _settled = true;
+      return entries;
+    } catch (e) {
+      if (!_settled && _isMonitorTransportFailure(e)) {
+        _settled = true;
+        onInitialTransportFailure();
+        return const [];
+      }
+      _settled = true;
+      rethrow;
+    }
+  }
+}
+
 class _MonitorFilePage extends ConsumerStatefulWidget {
-  const _MonitorFilePage({required this.args});
+  const _MonitorFilePage({
+    super.key,
+    required this.args,
+    this.onInitialTransportFailure,
+  });
 
   final ServerFilePageArgs args;
+  final VoidCallback? onInitialTransportFailure;
 
   @override
   ConsumerState<_MonitorFilePage> createState() => _MonitorFilePageState();
@@ -216,24 +584,32 @@ class _MonitorFilePage extends ConsumerStatefulWidget {
 class _MonitorFilePageState extends ConsumerState<_MonitorFilePage> {
   late final MonitorFileBackend _backend;
 
-  Spi get _spi => widget.args.spi;
+  Spi get _spi {
+    try {
+      return ref.read(serverProvider(widget.args.spi.id)).spi;
+    } catch (_) {
+      return widget.args.spi;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    // The agent itself. `serverFilesUseAgent` is what decided this page is the
-    // right one, and it only says so for a server that has one — but reading
-    // the credential from the spi rather than from a resolved transport is
-    // what keeps that true whatever that branch grows into.
-    final monitor = _spi.monitor;
+    // The agent itself, respecting whether Monitor is enabled.
+    final monitor = _spi.monitorOn;
     if (monitor == null) {
       throw StateError('${_spi.name} has no Monitor to browse');
     }
     final server = ref.read(serverProvider(_spi.id));
-    _backend = MonitorFileBackend(
-      monitor,
-      permissions: server.status.system != SystemType.windows,
-    );
+    final permissions = server.status.system != SystemType.windows;
+    final onFailure = widget.onInitialTransportFailure;
+    _backend = onFailure == null
+        ? MonitorFileBackend(monitor, permissions: permissions)
+        : _InitialFallbackMonitorBackend(
+            monitor,
+            permissions: permissions,
+            onInitialTransportFailure: onFailure,
+          );
   }
 
   @override

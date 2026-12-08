@@ -42,6 +42,9 @@ SHARD_SECONDS = 240
 MAX_SHARDS = 4
 
 TEST_CONFIG = "test/flutter_test_config.dart"
+# Architectural guardrail tests scan `lib/` as a whole rather than importing
+# every feature file, so any `lib/*.dart` change must run them.
+ARCH_GUARD_PREFIX = "test/unit/arch/"
 DART_ALL = re.compile(
     r"^(\.github/|pubspec\.(yaml|lock)$|analysis_options\.yaml$|l10n\.yaml$|build\.yaml$|scripts/ci/)"
 )
@@ -68,9 +71,13 @@ QUOTED = re.compile(r"""['"]([^'"]+\.dart)['"]""")
 
 def git_files(*pathspecs: str) -> list[str]:
     out = subprocess.run(
-        ["git", "ls-files", "--", *pathspecs], cwd=ROOT, check=True, capture_output=True, text=True
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "--", *pathspecs],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout
-    return sorted(out.split())
+    return sorted(set(out.split()))
 
 
 def changed_paths(changed: str | None) -> list[str] | None:
@@ -165,6 +172,12 @@ def select_dart(tests: list[str], changed: list[str] | None) -> tuple[list[str],
     for path in changed:
         if path.startswith("gone:"):
             path = path.removeprefix("gone:")
+            # Deleting a `lib/*.dart` file can still invalidate architectural
+            # allowlists (staleness checks), so run arch guard tests.
+            if path.startswith("lib/") and path.endswith(".dart"):
+                touched |= {
+                    t for t in tests if t.startswith(ARCH_GUARD_PREFIX)
+                }
             # Whatever imported a removed Dart file changed with it.
             if path.endswith(".dart"):
                 continue
@@ -173,8 +186,14 @@ def select_dart(tests: list[str], changed: list[str] | None) -> tuple[list[str],
                 f for f, text in sources.items()
                 if f.startswith("test/") and (path in graph[f] or names(text, path))
             }
-        elif path.endswith(".dart") and path in sources:
+        elif path.endswith(".dart"):
+            if path not in sources:
+                return tests, f"{path} not in tracked sources"
             touched.add(path)
+            if path.startswith("lib/"):
+                touched |= {
+                    t for t in tests if t.startswith(ARCH_GUARD_PREFIX)
+                }
         elif NATIVE.search(path):
             touched |= native
         elif m := SUBMODULE.search(path):

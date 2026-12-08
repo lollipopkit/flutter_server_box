@@ -378,6 +378,7 @@ ffi.AppMcpHost _host(Spi spi, ServerState state) => ffi.AppMcpHost(
   id: spi.id,
   name: spi.name,
   online:
+      state.conn == ServerConn.finished ||
       state.client?.isClosed == false ||
       (spi.monitorOn != null && !(state.conn < ServerConn.connected)),
   transports: [

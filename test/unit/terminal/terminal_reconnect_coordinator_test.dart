@@ -424,6 +424,54 @@ void _abortTests(ServerSource source) {
       coordinator.dispose();
       session.dispose();
     });
+
+    test(
+      'tmux reconnect falling back to a backend without tmux clears tmux state and opens a raw shell',
+      () async {
+        final sshBackend = _FakeBackend(supportsTmux: true);
+        final monitorBackend = _FakeBackend(supportsTmux: false);
+        final session = _TestTerminalSession(
+          source: source,
+          backend: sshBackend,
+        );
+        session.tmux.saveState(sessionName: 'work');
+        var reattachCalls = 0;
+        final events = <TerminalReconnectEvent>[];
+
+        final coordinator = TerminalReconnectCoordinator(
+          session: session,
+          isAdopted: false,
+          connectBackend: () async {
+            session.installBackend(monitorBackend);
+            return monitorBackend;
+          },
+          reattachTmux: (_, {required isCurrent}) async {
+            reattachCalls++;
+            return TmuxReattachResult.failed;
+          },
+          canReconnect: () => true,
+          isOpeningTerminal: () => false,
+          isInitialConnectionReady: () => true,
+          isMoshFallbackAvailable: () => false,
+          confirmUserReconnect: () async => true,
+          onEvent: events.add,
+          maxReconnectAttempts: 1,
+          reconnectBaseInterval: const Duration(milliseconds: 1),
+        );
+
+        await coordinator.reconnectUser();
+
+        expect(reattachCalls, 0);
+        expect(session.tmux.currentSessionName, isNull);
+        expect(
+          events.whereType<ReconnectRestored>().single.rawShell,
+          isNotNull,
+        );
+
+        coordinator.dispose();
+        session.dispose();
+      },
+    );
   });
 }
 
@@ -459,6 +507,8 @@ final class _TestTerminalSession extends TerminalSession {
 }
 
 final class _FakeBackend implements ShellBackend {
+  _FakeBackend({this.supportsTmux = true});
+
   @override
   bool isClosed = false;
 
@@ -471,7 +521,7 @@ final class _FakeBackend implements ShellBackend {
   bool get supportsExec => false;
 
   @override
-  bool get supportsTmux => false;
+  final bool supportsTmux;
 
   @override
   Future<ShellSession> openShell({

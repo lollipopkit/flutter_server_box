@@ -496,5 +496,40 @@ void main() {
       );
       expect(geo.geoHostOf(spi), '2606:4700::1');
     });
+
+    test('falls back to the second transport host when the lead host is a private LAN IP', () async {
+      final spi = Spi(
+        name: 'lan-plus-monitor',
+        id: 'lan-mon',
+        ssh: const SshCredential(ip: '192.168.1.50'),
+        monitorHttp: const MonitorHttpCredential(addr: 'https://8.8.8.8:3770'),
+        preferredTransport: ServerTransport.ssh,
+      );
+      expect(geo.geoHostsOf(spi), ['192.168.1.50', '8.8.8.8']);
+      final found = await geo.locate(spi);
+      expect(found.miss, isNull);
+      expect(found.geo?.source, GeoSource.city);
+      expect(found.geo?.coord.lon, closeTo(-122.0838, 0.01));
+    });
+
+    test('ignores disabled transports when collecting candidate geo hosts', () {
+      final sshDisabled = Spi(
+        name: 'ssh-off',
+        id: 's-off',
+        ssh: const SshCredential(ip: '1.2.3.4'),
+        sshEnabled: false,
+        monitorHttp: const MonitorHttpCredential(addr: 'https://8.8.8.8:3770'),
+      );
+      expect(geo.geoHostsOf(sshDisabled), ['8.8.8.8']);
+
+      final monitorDisabled = Spi(
+        name: 'mon-off',
+        id: 'm-off',
+        ssh: const SshCredential(ip: '192.168.1.50'),
+        monitorHttp: const MonitorHttpCredential(addr: 'https://8.8.8.8:3770'),
+        monitorEnabled: false,
+      );
+      expect(geo.geoHostsOf(monitorDisabled), ['192.168.1.50']);
+    });
   });
 }

@@ -194,6 +194,17 @@ Future<SSHClient> _genClient(
   var dialHost = ssh.ip;
   var dialPort = ssh.port;
 
+  (String, String, int)? tryParseAlterUrl() {
+    final raw = ssh.alterUrl?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return ssh.parseAlterUrl();
+    } catch (e) {
+      Loggers.app.warning('Invalid alterUrl for ${spi.name}', e);
+      return null;
+    }
+  }
+
   final socket =
       await () async {
         // Proxy
@@ -211,21 +222,75 @@ Future<SSHClient> _genClient(
           throw SSHErr(type: SSHErrType.connect, message: message);
         }
         if (jumpSpis.isNotEmpty) {
+          final parsedAlter = tryParseAlterUrl();
           Object? lastNetworkError;
           StackTrace? lastNetworkStack;
+
+          Future<SSHSocket> forwardOrAlter(
+            SSHClient jumpClient,
+            String primaryHost,
+            int primaryPort,
+          ) async {
+            try {
+              final forwarded = await jumpClient
+                  .forwardLocal(primaryHost, primaryPort)
+                  .timeout(
+                    timeout,
+                    onTimeout: () => throw TimeoutException(
+                      'forwardLocal timed out after ${timeout.inSeconds}s',
+                    ),
+                  );
+              return OwningSocket(forwarded, jumpClient.close);
+            } catch (e) {
+              if (!isJumpFailoverError(e) || parsedAlter == null) rethrow;
+              Loggers.app.warning(
+                'forwardLocal to $primaryHost:$primaryPort failed, '
+                'retrying alterUrl ${parsedAlter.$1}:${parsedAlter.$3}',
+                e,
+              );
+              final forwarded = await jumpClient
+                  .forwardLocal(parsedAlter.$1, parsedAlter.$3)
+                  .timeout(
+                    timeout,
+                    onTimeout: () => throw TimeoutException(
+                      'forwardLocal timed out after ${timeout.inSeconds}s',
+                    ),
+                  );
+              alterUser = parsedAlter.$2;
+              dialHost = parsedAlter.$1;
+              dialPort = parsedAlter.$3;
+              return OwningSocket(forwarded, jumpClient.close);
+            }
+          }
 
           for (final jumpSpi_ in jumpSpis) {
             SSHClient? jumpClient;
             try {
               // A master already connected to the jump opens the stream, as
               // `ssh -W` through it would: no session of this app's own there.
-              final viaMaster = await openThroughMaster(
-                jumpSpi_,
-                host: ssh.ip,
-                port: ssh.port,
-                timeout: timeout,
-              );
-              if (viaMaster != null) return viaMaster;
+              try {
+                final viaMaster = await openThroughMaster(
+                  jumpSpi_,
+                  host: ssh.ip,
+                  port: ssh.port,
+                  timeout: timeout,
+                );
+                if (viaMaster != null) return viaMaster;
+              } catch (e) {
+                if (!isJumpFailoverError(e) || parsedAlter == null) rethrow;
+                final viaMasterAlt = await openThroughMaster(
+                  jumpSpi_,
+                  host: parsedAlter.$1,
+                  port: parsedAlter.$3,
+                  timeout: timeout,
+                );
+                if (viaMasterAlt != null) {
+                  alterUser = parsedAlter.$2;
+                  dialHost = parsedAlter.$1;
+                  dialPort = parsedAlter.$3;
+                  return viaMasterAlt;
+                }
+              }
 
               jumpClient = await _genClient(
                 jumpSpi_,
@@ -244,17 +309,7 @@ Future<SSHClient> _genClient(
 
               await jumpClient.authenticated;
               unattended?.settle();
-              final forwarded = await jumpClient
-                  .forwardLocal(ssh.ip, ssh.port)
-                  .timeout(
-                    timeout,
-                    onTimeout: () => throw TimeoutException(
-                      'forwardLocal timed out after ${timeout.inSeconds}s',
-                    ),
-                  );
-              // The jump session is the channel's: closing the target closes it.
-              final carrier = jumpClient;
-              return OwningSocket(forwarded, carrier.close);
+              return await forwardOrAlter(jumpClient, ssh.ip, ssh.port);
             } catch (e, stack) {
               try {
                 jumpClient?.close();
@@ -308,9 +363,9 @@ Future<SSHClient> _genClient(
           } catch (e) {
             Loggers.app.warning('genClient proxy', e);
             if (isProxyDenialError(e)) rethrow;
-            if (ssh.alterUrl == null) rethrow;
+            final res = tryParseAlterUrl();
+            if (res == null) rethrow;
             try {
-              final res = ssh.parseAlterUrl();
               alterUser = res.$2;
               dialHost = res.$1;
               dialPort = res.$3;
@@ -349,9 +404,9 @@ Future<SSHClient> _genClient(
           );
         } catch (e) {
           Loggers.app.warning('genClient', e);
-          if (ssh.alterUrl == null) rethrow;
+          final res = tryParseAlterUrl();
+          if (res == null) rethrow;
           try {
-            final res = ssh.parseAlterUrl();
             alterUser = res.$2;
             dialHost = res.$1;
             dialPort = res.$3;

@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/service/in_flight_work.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/file/backend/monitor.dart';
 import 'package:server_box/data/file/copy_tree.dart';
@@ -11,6 +13,8 @@ import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/file/transfer_worker.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 
 /// One transfer, and everything a list has to say about it.
 class FileTransferStatus {
@@ -18,14 +22,20 @@ class FileTransferStatus {
     required this.job,
     required this.notifyListeners,
     this.completer,
-  }) : id = _nextId++ {
+    @visibleForTesting
+    Future<bool> Function(MonitorHttpCredential monitor)? probeMonitorAccess,
+    @visibleForTesting this.backendFactory,
+    @visibleForTesting bool startWorker = true,
+  }) : id = _nextId++,
+       _activeJob = job,
+       _probeMonitorAccess = probeMonitorAccess ?? _defaultProbeMonitorAccess {
     if (job.needsIsolate) {
       worker = FileTransferWorker(
         onNotify: onNotify,
         job: job,
         onAside: _onAside,
       );
-      unawaited(_initWorker());
+      if (startWorker) unawaited(_initWorker());
     } else {
       unawaited(_runHere());
     }
@@ -46,7 +56,16 @@ class FileTransferStatus {
   final DateTime startedAt = DateTime.now();
 
   final FileTransfer job;
+  FileTransfer _activeJob;
+  final Future<bool> Function(MonitorHttpCredential monitor) _probeMonitorAccess;
+  @visibleForTesting
+  final FileBackend Function(FileRef ref)? backendFactory;
+  bool _fellBackToMonitor = false;
   final void Function() notifyListeners;
+
+  /// The transfer currently being executed (switches from SSH to Monitor
+  /// endpoints when a prepare-phase SSH failure falls back on the main isolate).
+  FileTransfer get activeJob => _activeJob;
 
   /// Answered with whether the transfer *finished*, for a caller that has
   /// something to do next with what it moved.
@@ -181,7 +200,7 @@ class FileTransferStatus {
   /// copy; one still recorded here is one the copy failed to put back, named
   /// in its error.
   void _discardStaging() {
-    if (job.to is! LocalFileRef) return;
+    if (_activeJob.to is! LocalFileRef) return;
     final staging = stagingPath;
     final aside = this.aside;
     stagingPath = null;
@@ -258,24 +277,27 @@ class FileTransferStatus {
   /// The same events an isolate would send, so nothing downstream can tell the
   /// difference — including the list, which shows one row either way.
   Future<void> _runHere() async {
-    final source = _backendFor(job.from);
+    final active = _activeJob;
+    final source = _backendFor(active.from);
     // One session where both ends are the same place: copying within one
     // agent would otherwise log in twice to move a file it never sends over
     // the network at all.
-    final dest = _sameEnd(job.from, job.to) ? source : _backendFor(job.to);
+    final dest = _sameEnd(active.from, active.to)
+        ? source
+        : _backendFor(active.to);
     Duration? spentTime;
     Object? error;
     try {
       onNotify(FileTransferStage.preparing);
       final watch = Stopwatch()..start();
-      final moveSnapshot = job.move
-          ? await snapshotSourceTree(source, job.from.path)
+      final moveSnapshot = active.move
+          ? await snapshotSourceTree(source, active.from.path)
           : null;
       final plan = await planCopy(
         source,
-        job.from.path,
-        job.to.path,
-        isDir: job.isDir,
+        active.from.path,
+        active.to.path,
+        isDir: active.isDir,
       );
       onNotify(plan.totalBytes);
       onNotify(FileTransferStage.loading);
@@ -285,7 +307,7 @@ class FileTransferStatus {
         plan,
         source,
         dest,
-        replace: job.replace,
+        replace: active.replace,
         // As the isolate path reports it, and for the same reason: `write`
         // cleans up after its own failures, and a cancellation is not one of
         // them. Without this a local copy stopped part-way left its
@@ -293,7 +315,7 @@ class FileTransferStatus {
         // introduced to avoid.
         onStaging: (path) => onNotify(TransferStaging(path)),
         onAside: (aside, target) async => _onAside(TransferAside(aside, target)),
-        approved: job.approved,
+        approved: active.approved,
         cancelled: () => _cancelled,
         onProgress: (transferred) => onNotify(
           FileTransferProgress(
@@ -307,7 +329,7 @@ class FileTransferStatus {
       if (moveSnapshot != null) {
         await removeMovedSource(
           source,
-          job.from.path,
+          active.from.path,
           snapshot: moveSnapshot,
           // Cancelling during the copy's last await must not start deleting.
           cancelled: () => _cancelled,
@@ -319,7 +341,11 @@ class FileTransferStatus {
       // The row is already gone and `write` has removed what it staged. There
       // is nobody left to report this to.
     } catch (e, s) {
-      Loggers.app.warning('Local copy failed: ${job.from} -> ${job.to}', e, s);
+      Loggers.app.warning(
+        'Local copy failed: ${active.from} -> ${active.to}',
+        e,
+        s,
+      );
       error = e;
     } finally {
       // Each on its own: a close that throws must neither keep the other end
@@ -355,11 +381,100 @@ class FileTransferStatus {
 
   /// An `SshFileRef` never reaches here — [FileTransfer.needsIsolate] is
   /// exactly the question "is either end SSH".
-  static FileBackend _backendFor(FileRef ref) => switch (ref) {
-    LocalFileRef() => const LocalFileBackend(),
-    MonitorFileRef(:final monitor) => MonitorFileBackend(monitor),
-    SshFileRef() => throw StateError('SFTP transfers run in an isolate'),
+  FileBackend _backendFor(FileRef ref) {
+    if (backendFactory case final factory?) return factory(ref);
+    return switch (ref) {
+      LocalFileRef() => const LocalFileBackend(),
+      MonitorFileRef(:final monitor) => MonitorFileBackend(monitor),
+      SshFileRef() => throw StateError('SFTP transfers run in an isolate'),
+    };
+  }
+
+  static Future<bool> _defaultProbeMonitorAccess(
+    MonitorHttpCredential monitor,
+  ) async {
+    final lease = MonitorClientLease(monitor);
+    try {
+      final caps = await lease.client.capabilities();
+      return caps.access.ok;
+    } finally {
+      lease.release();
+    }
+  }
+
+  bool _canFallbackToMonitor(dynamic event) =>
+      worker != null &&
+      !_fellBackToMonitor &&
+      !_cancelled &&
+      (status == null || status == FileTransferStage.preparing) &&
+      event is Object &&
+      !isTransportFailoverBlocked(event);
+
+  static FileRef? _toMonitorRef(FileRef ref) => switch (ref) {
+    SshFileRef(:final spi, :final path) =>
+      spi.monitorOn != null ? MonitorFileRef.forServer(spi, path) : null,
+    _ => ref,
   };
+
+  FileTransfer? _buildMonitorFallbackJob() {
+    final nextFrom = _toMonitorRef(_activeJob.from);
+    final nextTo = _toMonitorRef(_activeJob.to);
+    if (nextFrom == null || nextTo == null) return null;
+    return _activeJob.copyWithEndpoints(from: nextFrom, to: nextTo);
+  }
+
+  Future<void> _fallbackToMonitor(
+    FileTransfer fallbackJob,
+    dynamic originalError,
+  ) async {
+    worker?.dispose();
+    worker = null;
+
+    final monitors = <MonitorHttpCredential>{};
+    for (final ref in [fallbackJob.from, fallbackJob.to]) {
+      if (ref is MonitorFileRef) monitors.add(ref.monitor);
+    }
+
+    var allOk = monitors.isNotEmpty;
+    for (final monitor in monitors) {
+      try {
+        if (!await _probeMonitorAccess(monitor)) {
+          allOk = false;
+          break;
+        }
+      } catch (e, s) {
+        Loggers.app.warning(
+          'Fallback transfer probe over monitorHttp failed',
+          e,
+          s,
+        );
+        allOk = false;
+        break;
+      }
+      if (_disposed || _cancelled) return;
+    }
+
+    if (_disposed || _cancelled) return;
+    if (allOk) {
+      Loggers.app.info(
+        'Transfer over ssh failed during prepare, falling back to monitorHttp',
+        originalError,
+      );
+      _activeJob = fallbackJob;
+      await _runHere();
+      return;
+    }
+    _failTransfer(originalError);
+  }
+
+  void _failTransfer(dynamic event) {
+    if (_disposed) return;
+    _committing = false;
+    error = event is Exception ? event : Exception('transfer event: $event');
+    Loggers.app.warning(error);
+    notifyListeners();
+    dispose();
+  }
 
   void onNotify(dynamic event) {
     // Nothing after the end. Killing a worker does not recall the messages it
@@ -388,6 +503,14 @@ class FileTransferStatus {
         // An empty path means "renamed into place, nothing left to clean up".
         stagingPath = val.path.isEmpty ? null : val.path;
       default:
+        if (_canFallbackToMonitor(event)) {
+          final fallbackJob = _buildMonitorFallbackJob();
+          if (fallbackJob != null) {
+            _fellBackToMonitor = true;
+            unawaited(_fallbackToMonitor(fallbackJob, event));
+            return;
+          }
+        }
         // Whatever it was, the copy is over: nothing is left to wait for.
         _committing = false;
         error = event is Exception ? event : Exception('transfer event: $event');

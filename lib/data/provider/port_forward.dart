@@ -12,8 +12,11 @@ import 'package:server_box/core/monitor/tunnel.dart';
 import 'package:server_box/core/ssh/local_tunnel.dart';
 import 'package:server_box/core/utils/cancel_scope.dart';
 import 'package:server_box/core/utils/server_tcp.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
+import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/menu/server_func.dart';
 import 'package:server_box/data/model/server/capabilities.dart';
+import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/port_forward.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/lifecycle.dart';
@@ -27,10 +30,11 @@ part 'port_forward.g.dart';
 /// connection dialled from the server per connection; [listen] a remote one,
 /// the server listening.
 ///
-/// Asked of [ServerCapabilities.forwardsOf], so an agent-led server answers
-/// with its agent alone. An agent that has not answered yet is given the
-/// benefit of the doubt: it refuses for itself, and a forward started before
-/// the first poll should not fail on an answer nobody has heard.
+/// Asked of [ServerCapabilities.forwardsOf], so a server carrying both
+/// transports can fail over across SSH and the agent in either direction. An
+/// agent-only server that has not answered yet is given the benefit of the
+/// doubt: it refuses for itself, and a forward started before the first poll
+/// should not fail on an answer nobody has heard.
 ({bool relay, bool listen}) portForwardKinds(ServerState server) {
   final caps = ServerCapabilities.forwardsOf(
     server.spi,
@@ -67,7 +71,7 @@ class PortForwardNotifier extends _$PortForwardNotifier {
 
   /// The SSH session a start connected through, so losing it cancels a start
   /// not yet in [_forwards].
-  final _sshOwners = Expando<SSHClient>();
+  final Map<CancelScope, SSHClient> _sshOwners = {};
   final Map<String, Future<void>> _remoteReclaims = {};
   final Map<String, Object> _stops = {};
   Future<void>? _clearFuture;
@@ -171,6 +175,7 @@ class PortForwardNotifier extends _$PortForwardNotifier {
 
   Future<void> _cancelScope(String id, CancelScope scope) {
     _forwards.remove(id);
+    _sshOwners.remove(scope);
     // Invoke `cancel` first (synchronously initializes `remoteDone`), register
     // the reclaim immediately so an overlapping `startForward` sees it, then
     // await local teardown.
@@ -194,6 +199,7 @@ class PortForwardNotifier extends _$PortForwardNotifier {
     final scopes = _scopes.values.toList();
     _scopes.clear();
     _forwards.clear();
+    _sshOwners.clear();
     _remoteReclaims.clear();
     _starts.clear();
     _stops.clear();
@@ -406,30 +412,101 @@ class PortForwardNotifier extends _$PortForwardNotifier {
     }
   }
 
-  bool _viaAgent(ServerState server) => ServerCapabilities.forwardsViaAgent(server.spi);
-
-  /// Before binding, so a forward cannot look active with nothing behind its
-  /// listener: what the leading transport can do, and an SSH session where SSH
-  /// leads.
-  Future<void> _ensureCarried(
+  /// Ensures at least one enabled transport can carry this forward before
+  /// binding a local listener, trying transports in configured/active order
+  /// and returning whether SSH carries it.
+  Future<bool> _ensureCarried(
     ServerState server,
     CancelScope scope, {
     required bool listen,
   }) async {
     final reason = portForwardUnavailable(server, listen: listen);
     if (reason != null) throw PortForwardUnavailable(reason);
-    if (server.spi.transport == ServerTransport.ssh) {
-      _sshOwners[scope] = await _connectedClient();
+    final spi = server.spi;
+    final candidates = ServerConnectCredential.orderedOf(
+      spi,
+      prefer: server.activeTransport,
+      allowed: const {ServerTransport.ssh, ServerTransport.monitorHttp},
+    );
+    if (candidates.isEmpty) {
+      throw PortForwardUnavailable(l10n.funcUnavailableFmt(libL10n.portForward));
     }
+
+    final result = await tryTransports<bool>(
+      candidates,
+      logContext: 'Port forward carrier for ${spi.name}',
+      shouldFallback: (_) => !scope.isCanceled,
+      run: (credential, {required hasNext}) async {
+        switch (credential) {
+          case ServerConnectCredentialSsh():
+            final client = await _connectedClient();
+            if (scope.isCanceled) return true;
+            _sshOwners[scope] = client;
+            return true;
+          case ServerConnectCredentialMonitorHttp(:final monitor):
+            final known = server.agentAccess;
+            final isFirstCandidate = identical(credential, candidates.first);
+            // Trust a cached poller grant only when Monitor is the first
+            // candidate (never after an SSH failure fell back to Monitor, where
+            // a live probe is required before binding a local listener).
+            if (isFirstCandidate &&
+                known?.ok == true &&
+                server.activeTransport != ServerTransport.ssh) {
+              return false;
+            }
+            if (isFirstCandidate && known != null && !known.ok && hasNext) {
+              throw const MonitorHttpErr(
+                type: MonitorHttpErrType.notGranted,
+                message: 'Monitor agent refused relay access',
+              );
+            }
+            final lease = MonitorClientLease(monitor);
+            try {
+              final caps = await lease.client.capabilities();
+              if (ref.mounted && !scope.isCanceled) {
+                ref
+                    .read(serverProvider(_serverId).notifier)
+                    .recordAgentCapabilities(spi, caps);
+              }
+              if (!caps.access.ok) {
+                throw const MonitorHttpErr(
+                  type: MonitorHttpErrType.notGranted,
+                  message: 'Monitor agent refused relay access',
+                );
+              }
+              return false;
+            } finally {
+              lease.release();
+            }
+          case ServerConnectCredentialLocal():
+            throw PortForwardUnavailable(
+              l10n.funcUnavailableFmt(libL10n.portForward),
+            );
+        }
+      },
+      onSuccess: (credential, _) {
+        if (!scope.isCanceled && candidates.length > 1 && ref.mounted) {
+          final primaryFailed =
+              credential.transport == spi.fallbackTransport &&
+              candidates.first.transport != spi.fallbackTransport;
+          ref
+              .read(serverProvider(_serverId).notifier)
+              .recordActiveTransport(
+                spi,
+                credential.transport,
+                primaryFailed: primaryFailed,
+              );
+        }
+      },
+    );
+    return result.value;
   }
 
-  /// Dials per connection, over the agent alone where it leads — see
-  /// [_viaAgent] — and otherwise over SSH, falling back to the agent.
+  /// Dials per connection across all enabled transports in configured/active
+  /// order (falling back automatically if the primary fails).
   ServerTcpDialer _dialer(ServerState server) => ref.serverTcpDialer(
     server.spi,
-    transports: _viaAgent(server)
-        ? const {ServerTransport.monitorHttp}
-        : const {...ServerTransport.values},
+    transports: const {...ServerTransport.values},
   );
 
   Future<_ForwardEntry?> _startLocalForward(
@@ -440,15 +517,19 @@ class PortForwardNotifier extends _$PortForwardNotifier {
       throw StateError('A local forward without a destination');
     }
     final server = ref.read(serverProvider(_serverId));
-    await _ensureCarried(server, scope, listen: false);
+    final viaSsh = await _ensureCarried(server, scope, listen: false);
     if (scope.isCanceled) return null;
     // Each connection is dialled as it arrives, as a remote desktop's is —
     // see [ServerTcpDialer].
     final dialer = _dialer(server);
+    // Keep Monitor-led per-connection listeners open when the shared SSH client
+    // drops so subsequent connections can dial through a recovered Monitor.
+    final boundToSsh =
+        viaSsh && server.spi.fallbackTransport != ServerTransport.ssh;
     final entry = await _bindTunnel(
       scope: scope,
       dialer: dialer,
-      viaSsh: !_viaAgent(server),
+      viaSsh: boundToSsh,
       bind: () => SshLocalTunnel.bindWithDialer(
         bindHost: config.localHost ?? 'localhost',
         bindPort: config.localPort,
@@ -475,12 +556,65 @@ class PortForwardNotifier extends _$PortForwardNotifier {
       throw StateError('A remote forward without a destination');
     }
     final server = ref.read(serverProvider(_serverId));
-    await _ensureCarried(server, scope, listen: true);
-    if (scope.isCanceled) return null;
+    final reason = portForwardUnavailable(server, listen: true);
+    if (reason != null) throw PortForwardUnavailable(reason);
+    final spi = server.spi;
     final localHost = config.localHost ?? 'localhost';
-    if (_viaAgent(server)) {
-      return _startAgentRemoteForward(server, config, localHost, scope);
+    final candidates = ServerConnectCredential.orderedOf(
+      spi,
+      prefer: server.activeTransport,
+      allowed: const {ServerTransport.ssh, ServerTransport.monitorHttp},
+    );
+    if (candidates.isEmpty) {
+      throw PortForwardUnavailable(l10n.funcUnavailableFmt(libL10n.portForward));
     }
+
+    final result = await tryTransports<_ForwardEntry?>(
+      candidates,
+      logContext: 'Remote port forward for ${spi.name}',
+      shouldFallback: (_) => !scope.isCanceled,
+      run: (credential, {required hasNext}) => switch (credential) {
+        ServerConnectCredentialSsh() => _startSshRemoteForward(
+          config,
+          localHost,
+          scope,
+        ),
+        ServerConnectCredentialMonitorHttp() => _startAgentRemoteForward(
+          server,
+          config,
+          localHost,
+          scope,
+        ),
+        ServerConnectCredentialLocal() => throw PortForwardUnavailable(
+          l10n.funcUnavailableFmt(libL10n.portForward),
+        ),
+      },
+      onSuccess: (credential, entry) {
+        if (entry != null &&
+            !scope.isCanceled &&
+            candidates.length > 1 &&
+            ref.mounted) {
+          final primaryFailed =
+              credential.transport == spi.fallbackTransport &&
+              candidates.first.transport != spi.fallbackTransport;
+          ref
+              .read(serverProvider(_serverId).notifier)
+              .recordActiveTransport(
+                spi,
+                credential.transport,
+                primaryFailed: primaryFailed,
+              );
+        }
+      },
+    );
+    return result.value;
+  }
+
+  Future<_ForwardEntry?> _startSshRemoteForward(
+    PortForwardConfig config,
+    String localHost,
+    CancelScope scope,
+  ) async {
     final client = await _connectedClient();
     if (scope.isCanceled) return null;
     _sshOwners[scope] = client;
@@ -489,6 +623,7 @@ class PortForwardNotifier extends _$PortForwardNotifier {
       port: config.remotePort!,
     ).then((forward) {
       if (forward == null) {
+        _sshOwners.remove(scope);
         throw PortForwardUnavailable(l10n.sshTcpForwardingProhibited);
       }
       final entry = _RemoteForwardEntry(
@@ -502,12 +637,22 @@ class PortForwardNotifier extends _$PortForwardNotifier {
           'Remote port forward started: ${config.remoteHost}:${config.remotePort}',
         );
         entry.start();
+      } else {
+        _sshOwners.remove(scope);
       }
       return entry;
+    }).catchError((Object e, StackTrace s) {
+      _sshOwners.remove(scope);
+      Error.throwWithStackTrace(e, s);
     });
     // Cancellation may happen before sshd replies. Reserve the reclaim now
-    // so a restart waits for both the reply and the cancellation request.
-    scope.onRemoteDispose(() async => (await setup).close());
+    // so a restart waits for both the reply and the cancellation request,
+    // without rethrowing if this attempt fails and hands off to fallback.
+    scope.onRemoteDispose(() async {
+      try {
+        await (await setup).close();
+      } catch (_) {}
+    });
     return setup;
   }
 
@@ -529,12 +674,14 @@ class PortForwardNotifier extends _$PortForwardNotifier {
       final opening = client.openListen();
       MonitorRemoteListener? listener;
       scope.onRemoteDispose(() async {
-        if (listener case final current?) {
-          await current.close();
-        } else {
-          final socket = await opening;
-          await socket.close();
-        }
+        try {
+          if (listener case final current?) {
+            await current.close();
+          } else {
+            final socket = await opening;
+            await socket.close();
+          }
+        } catch (_) {}
       });
       final socket = await opening;
       if (scope.isCanceled) {
@@ -581,13 +728,17 @@ class PortForwardNotifier extends _$PortForwardNotifier {
     CancelScope scope,
   ) async {
     final server = ref.read(serverProvider(_serverId));
-    await _ensureCarried(server, scope, listen: false);
+    final viaSsh = await _ensureCarried(server, scope, listen: false);
     if (scope.isCanceled) return null;
     final dialer = _dialer(server);
+    // Keep Monitor-led per-connection listeners open when the shared SSH client
+    // drops so subsequent connections can dial through a recovered Monitor.
+    final boundToSsh =
+        viaSsh && server.spi.fallbackTransport != ServerTransport.ssh;
     final entry = await _bindTunnel(
       scope: scope,
       dialer: dialer,
-      viaSsh: !_viaAgent(server),
+      viaSsh: boundToSsh,
       bind: () => SshLocalTunnel.bindSocks(
         bindHost: config.localHost ?? 'localhost',
         bindPort: config.localPort,

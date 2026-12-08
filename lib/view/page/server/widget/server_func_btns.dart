@@ -19,7 +19,6 @@ import 'package:server_box/data/provider/snippet.dart';
 import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/container/container.dart';
-import 'package:server_box/view/page/file/server_file.dart';
 import 'package:server_box/view/page/firewall/firewall.dart';
 import 'package:server_box/view/page/iperf.dart';
 import 'package:server_box/view/page/port_forward.dart';
@@ -604,19 +603,14 @@ void runServerFunc(
 ) async {
     switch (value) {
       case ServerFuncBtn.files:
-        // Only the SFTP backend needs a connection opened first. A server
-        // whose files come from its agent's API has none to open, and asking
-        // for one fails on a host whose sshd this app cannot reach — which is
-        // the case that API exists for. The same predicate `ServerFilePage`
-        // picks the backend with, so the connection made here is the one the
-        // page then uses.
-        // Nor does this device, whose files are read in place.
-        if (!spi.local &&
-            !serverFilesUseAgent(
-              spi,
-              ref.read(serverProvider(spi.id)).agentAccess,
-            ) &&
-            !await _ensureSshClient(context, spi.id, ref)) {
+        // Only a pure-SSH server connects up front. A server carrying Monitor
+        // (whether leading or as a fallback) resolves and fails over inside
+        // [ServerFilePage] so an unreachable SSH primary does not block opening
+        // the agent's file API. Nor does this device, whose files are read in
+        // place.
+        final hasOtherWayIn =
+            spi.local || spi.sshOn == null || spi.monitorOn != null;
+        if (!hasOtherWayIn && !await _ensureSshClient(context, spi.id, ref)) {
           return;
         }
         if (!context.mounted) return;

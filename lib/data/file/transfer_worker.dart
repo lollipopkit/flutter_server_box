@@ -1101,17 +1101,26 @@ Future<FileBackend> _openBackend(
       closing.add(backend.close);
       return backend;
     case SshFileRef(:final creds, :final transport):
-      final client = await _connectSsh(creds, mainSendPort);
-      closing.add(() async => client.close());
-      // No escalation: there is nobody on this isolate to ask for a password,
-      // and a refusal is a refusal.
-      final backend = await openSshFileBackend(
-        client,
-        transport: transport,
-        timeout: _prepareTimeout(job),
-      );
-      closing.add(backend.close);
-      return backend;
+      SSHClient? client;
+      try {
+        client = await _connectSsh(creds, mainSendPort);
+        // No escalation: there is nobody on this isolate to ask for a password,
+        // and a refusal is a refusal.
+        final backend = await openSshFileBackend(
+          client,
+          transport: transport,
+          timeout: _prepareTimeout(job),
+        );
+        final openedClient = client;
+        closing.add(() async => openedClient.close());
+        closing.add(backend.close);
+        return backend;
+      } catch (_) {
+        try {
+          client?.close();
+        } catch (_) {}
+        rethrow;
+      }
   }
 }
 

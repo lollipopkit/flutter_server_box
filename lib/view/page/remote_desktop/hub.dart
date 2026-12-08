@@ -7,6 +7,7 @@ import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/remote_desktop.dart';
 import 'package:server_box/src/rust/api/remote_desktop.dart' as ffi;
+import 'package:server_box/view/page/ssh/present_server.dart';
 
 const _directFilter = '__direct__';
 
@@ -337,7 +338,7 @@ class _CardGrid extends StatelessWidget {
   }
 }
 
-class _DesktopCard extends StatelessWidget {
+class _DesktopCard extends ConsumerWidget {
   const _DesktopCard({
     super.key,
     required this.profile,
@@ -355,10 +356,10 @@ class _DesktopCard extends StatelessWidget {
   final VoidCallback onPrimaryTap;
   final VoidCallback? onEdit;
 
-  String _routeLabel(BuildContext context) {
+  String _routeLabel(BuildContext context, ServerTransport? effectiveTransport) {
     if (profile.serverId == null) return context.l10n.remoteDesktopDirect;
     final name = server?.name ?? fallbackServerId ?? '';
-    final prefix = switch (server?.transport) {
+    final prefix = switch (effectiveTransport ?? server?.transport) {
       ServerTransport.monitorHttp => 'Monitor',
       ServerTransport.local => 'Local',
       ServerTransport.ssh || null => 'SSH',
@@ -367,7 +368,11 @@ class _DesktopCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final serverId = profile.serverId;
+    final effectiveTransport = serverId == null
+        ? null
+        : ref.watchPresentEffectiveTransport(serverId);
     final scheme = Theme.of(context).colorScheme;
     final isRdp = profile.protocol == RemoteDesktopProtocol.rdp;
     final running = connectionState != null;
@@ -488,7 +493,7 @@ class _DesktopCard extends StatelessWidget {
                   const SizedBox(width: 4),
                   Expanded(
                     child: Text(
-                      _routeLabel(context),
+                      _routeLabel(context, effectiveTransport),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: UIs.text12Grey,

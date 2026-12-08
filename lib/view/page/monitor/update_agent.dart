@@ -11,6 +11,7 @@ import 'package:server_box/data/model/server/monitor/monitor_overview.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/connections.dart';
+import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
 import 'package:server_box/data/res/url.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
@@ -154,7 +155,8 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
     required String user,
     required String? password,
   }) async {
-    final monitor = spi.monitorHttp!;
+    final monitor = spi.monitorOn;
+    if (monitor == null) return;
     state = state.copyWith(phase: _Phase.starting, error: null);
     _client?.dispose();
     final client = _client = way == _Way.legacy
@@ -264,13 +266,34 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
   final _password = TextEditingController();
   late final _stateKey = _UpdateDialogKey(initialAskPassword: _update?.needsPassword ?? false);
 
+  ServerState? _readServerState() {
+    try {
+      return ref.read(serverProvider(widget.spi.id));
+    } catch (_) {
+      return null;
+    }
+  }
+
   _Way _pickWay() {
-    final monitor = widget.spi.monitorHttp;
+    final monitor = widget.spi.monitorOn;
     if (_command == null) return _Way.shown;
-    if (_update != null && _install == MonitorInstall.script && widget.access?.ok == true && monitor != null) {
+    final server = _readServerState();
+    final access = widget.access ?? server?.agentAccess;
+    final effectiveTransport = server?.effectiveTransport ?? widget.spi.transport;
+    final monitorActive = effectiveTransport == ServerTransport.monitorHttp;
+    if (_update != null &&
+        _install == MonitorInstall.script &&
+        monitor != null &&
+        (access?.ok == true ||
+            (access == null &&
+                (widget.spi.sshOn == null || monitorActive)))) {
       return _Way.agent;
     }
-    if (widget.reason is MonitorTooOld && widget.spi.sshOn == null && monitor != null) return _Way.legacy;
+    if (widget.reason is MonitorTooOld &&
+        monitor != null &&
+        (widget.spi.sshOn == null || monitorActive)) {
+      return _Way.legacy;
+    }
     if (widget.spi.sshOn != null) return _Way.ssh;
     return _Way.shown;
   }

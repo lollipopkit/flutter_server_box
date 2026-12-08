@@ -5,7 +5,6 @@ import 'package:server_box/core/service/self_addr.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/app/server_detail_card.dart';
 import 'package:server_box/data/model/server/server.dart';
-import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
 import 'package:server_box/data/model/server/status/disk_smart.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
@@ -149,14 +148,7 @@ class StatusPoster {
         sections[PosterSection.battery] = b;
       }
     }
-    final transport = switch (srv.spi.transport) {
-      ServerTransport.monitorHttp => switch (srv.agentVersion) {
-        final v? when v.isNotEmpty => 'monitor v$v',
-        _ => 'monitor',
-      },
-      ServerTransport.ssh => 'SSH',
-      ServerTransport.local => 'localhost',
-    };
+    final transport = srv.transportBadge;
     return StatusPoster._(
       name: srv.spi.name,
       system: ss.more[StatusCmdType.sys],

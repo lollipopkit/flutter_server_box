@@ -11,6 +11,7 @@ import 'package:server_box/data/provider/remote_desktop.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/src/rust/api/desktop.dart' as ffi;
+import 'package:server_box/view/page/ssh/present_server.dart';
 import 'package:server_box/view/widget/group_title.dart';
 
 /// One profile's form: the fields, and the ways out of it.
@@ -306,12 +307,16 @@ extension _Widgets on _RemoteDesktopProfileEditPageState {
     final spi = serverId == null
         ? null
         : ref.watch(serversProvider.select((s) => s.servers[serverId]));
+    final effectiveTransport = serverId == null
+        ? null
+        : ref.watchPresentEffectiveTransport(serverId);
+    final serverName = spi?.name ?? serverId;
     final routeTitle = serverId == null
         ? l10n.remoteDesktopDirect
-        : switch (spi?.transport) {
-            ServerTransport.monitorHttp => 'Monitor · ${spi!.name}',
-            ServerTransport.local => 'Local · ${spi!.name}',
-            ServerTransport.ssh || null => 'SSH · ${spi?.name ?? serverId}',
+        : switch (effectiveTransport) {
+            ServerTransport.monitorHttp => 'Monitor · $serverName',
+            ServerTransport.local => 'Local · $serverName',
+            ServerTransport.ssh || null => 'SSH · $serverName',
           };
     final scheme = Theme.of(context).colorScheme;
     return ListenableBuilder(

@@ -23,8 +23,10 @@ import 'package:server_box/data/provider/server/connections.dart';
 import 'package:server_box/data/provider/server/lifecycle.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
+import 'package:server_box/data/res/status.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/script.dart' as ffi;
+import 'package:server_box/view/page/server/detail/info_card.dart';
 
 import '../../helpers/fake_agent_health.dart';
 import '../../helpers/rust_lib_helper.dart';
@@ -62,9 +64,11 @@ void main() {
   group('ServerNotifier _ensureExec failover', () {
     late HttpServer agent;
     late bool capabilitiesFails;
+    late bool capabilitiesGranted;
 
     setUp(() async {
       capabilitiesFails = false;
+      capabilitiesGranted = true;
       agent = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       agent.listen((req) async {
         if (await answerAgentHealth(req)) return;
@@ -78,7 +82,12 @@ void main() {
               res.statusCode = HttpStatus.serviceUnavailable;
               res.write(jsonEncode({'error': 'unavailable'}));
             } else {
-              res.write(jsonEncode({'features': <String>[]}));
+              res.write(jsonEncode({
+                'features': <String>[],
+                'access': capabilitiesGranted
+                    ? {'ok': true}
+                    : {'ok': false, 'why': 'insecure_transport'},
+              }));
             }
           default:
             res.statusCode = HttpStatus.notFound;
@@ -170,6 +179,154 @@ void main() {
 
       expect(exec, isA<MonitorExec>());
       expect(onSshDialCalls, 1);
+    });
+
+    test('falls back from Monitor HTTP lead to SSH when agent refuses remote access', () async {
+      capabilitiesGranted = false;
+      final spi = dualSpi(preferred: ServerTransport.monitorHttp);
+      Stores.server.put(spi);
+
+      final fakeClient = _FakeSshClient();
+      var dialCalls = 0;
+      final container = ProviderContainer(
+        overrides: [
+          serverProvider(spi.id).overrideWith(
+            () => ServerNotifier(
+              sshClientFactory: (
+                spi, {
+                required timeout,
+                onKeyboardInteractive,
+                unattended,
+              }) async {
+                dialCalls++;
+                return fakeClient;
+              },
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(serversProvider);
+
+      final exec = await container
+          .read(serverProvider(spi.id).notifier)
+          .ensureExec();
+
+      expect(exec, isA<SshExec>());
+      expect(dialCalls, 1);
+      expect(container.read(serverProvider(spi.id)).agentAccess?.ok, isFalse);
+    });
+
+    test('ensureExec throws ServerChangedConcurrently instead of falling back when superseded', () async {
+      final spi = dualSpi(preferred: ServerTransport.ssh);
+      Stores.server.put(spi);
+
+      final gate = Completer<void>();
+      final container = ProviderContainer(
+        overrides: [
+          serverProvider(spi.id).overrideWith(
+            () => ServerNotifier(
+              sshClientFactory: (
+                spi, {
+                required timeout,
+                onKeyboardInteractive,
+                unattended,
+              }) async {
+                await gate.future;
+                throw const SocketException('stale ssh failed');
+              },
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(serversProvider);
+
+      final notifier = container.read(serverProvider(spi.id).notifier);
+      final pending = notifier.ensureExec();
+      notifier.closeConnection();
+      gate.complete();
+
+      await expectLater(pending, throwsA(isA<ServerChangedConcurrently>()));
+    });
+
+    test('Spi.shouldReconnect detects toggling fallback transport enable flags', () {
+      final both = dualSpi(preferred: ServerTransport.ssh);
+      expect(both.shouldReconnect(both.copyWith(monitorEnabled: false)), isTrue);
+      expect(both.shouldReconnect(both.copyWith(sshEnabled: false)), isTrue);
+    });
+
+    test('ensureExec probes half-open SSH client past liveness window and falls back to Monitor', () async {
+      final spi = dualSpi(preferred: ServerTransport.ssh);
+      Stores.server.put(spi);
+
+      var now = DateTime.utc(2026, 6, 1, 12, 0, 0);
+      final staleClient = _FakeSshClient();
+      var dialCount = 0;
+      final container = ProviderContainer(
+        overrides: [
+          serverProvider(spi.id).overrideWith(
+            () => ServerNotifier(
+              clock: () => now,
+              sshClientFactory: (
+                spi, {
+                required timeout,
+                onKeyboardInteractive,
+                unattended,
+              }) async {
+                dialCount++;
+                if (dialCount == 1) return staleClient;
+                throw const SocketException('ssh unreachable after half-open');
+              },
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(serversProvider);
+
+      final notifier = container.read(serverProvider(spi.id).notifier);
+      // First call connects SSH and marks it freshly verified.
+      expect(await notifier.ensureExec(), isA<SshExec>());
+      expect(dialCount, 1);
+      expect(staleClient.pingCalls, 0);
+
+      // Within the liveness window, reusing the client skips ping.
+      now = now.add(const Duration(seconds: 1));
+      expect(await notifier.ensureExec(), isA<SshExec>());
+      expect(staleClient.pingCalls, 0);
+
+      // Past the liveness window, a half-open client failing ping is closed,
+      // reconnect fails, and ensureExec falls back to MonitorExec.
+      staleClient.pingFails = true;
+      now = now.add(ServerNotifier.sshLivenessWindow + const Duration(seconds: 1));
+      final exec = await notifier.ensureExec();
+      expect(staleClient.pingCalls, 1);
+      expect(staleClient.isClosed, isTrue);
+      expect(dialCount, 2);
+      expect(exec, isA<MonitorExec>());
+      expect(
+        container.read(serverProvider(spi.id)).activeTransport,
+        ServerTransport.monitorHttp,
+      );
+    });
+
+    test('ServerState transportLabel and transportBadge reflect effectiveTransport without SSH vX.Y', () {
+      final spi = dualSpi(preferred: ServerTransport.ssh);
+      final onMonitor = ServerState(
+        spi: spi,
+        status: InitStatus.status,
+        agentVersion: '2.0.0',
+        activeTransport: ServerTransport.monitorHttp,
+      );
+      expect(onMonitor.effectiveTransport, ServerTransport.monitorHttp);
+      expect(onMonitor.transportLabel, 'monitor');
+      expect(onMonitor.transportBadge, 'monitor v2.0.0');
+
+      final onSsh = onMonitor.copyWith(activeTransport: ServerTransport.ssh);
+      expect(onSsh.effectiveTransport, ServerTransport.ssh);
+      expect(onSsh.transportLabel, 'SSH');
+      expect(onSsh.transportBadge, 'SSH');
     });
 
     test('rethrows when single-transport SSH server fails without fallback', () async {
@@ -471,6 +628,364 @@ void main() {
     });
   });
 
+  group('ServerNotifier status failover and primary cooldown', () {
+    late HttpServer agent;
+    late bool metricsFails;
+    late int metricsCalls;
+    late int capabilitiesCalls;
+
+    setUp(() async {
+      metricsFails = false;
+      metricsCalls = 0;
+      capabilitiesCalls = 0;
+      agent = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      agent.listen((req) async {
+        if (await answerAgentHealth(req)) return;
+        await req.drain<void>();
+        final res = req.response..headers.contentType = ContentType.json;
+        switch (req.uri.path) {
+          case '/api/v1/login':
+            res.write(jsonEncode({'token': 'tok', 'device': 'd1'}));
+          case '/api/v1/metrics':
+            metricsCalls++;
+            if (metricsFails) {
+              res.statusCode = HttpStatus.serviceUnavailable;
+              res.write(jsonEncode({'error': 'unavailable'}));
+            } else {
+              res.write(jsonEncode({
+                'timestamp': '2026-06-01T12:00:00Z',
+                'server_name': 'dual-host',
+                'cpu_usage': 12.5,
+                'memory': {
+                  'total': 1024,
+                  'used': 256,
+                  'free': 768,
+                  'usage_percent': 25.0,
+                },
+                'swap': {'total': 0, 'used': 0, 'usage_percent': 0.0},
+                'disk': {
+                  'total': 1024,
+                  'used': 512,
+                  'free': 512,
+                  'usage_percent': 50.0,
+                },
+                'network': {'rx_bytes': 100, 'tx_bytes': 200},
+              }));
+            }
+          case '/api/v1/capabilities':
+            capabilitiesCalls++;
+            if (metricsFails) {
+              res.statusCode = HttpStatus.serviceUnavailable;
+              res.write(jsonEncode({'error': 'unavailable'}));
+            } else {
+              res.write(jsonEncode({
+                'platform': 'linux',
+                'version': '2.0.0',
+                'access': {'ok': true},
+                'features': ['metrics', 'exec'],
+              }));
+            }
+          case '/api/v1/metrics/history':
+            res.write('[]');
+          default:
+            res.statusCode = HttpStatus.notFound;
+            res.write(jsonEncode({'error': 'not_found'}));
+        }
+        await res.close();
+      });
+    });
+
+    tearDown(() async => agent.close(force: true));
+
+    Spi dualSpi({required ServerTransport preferred}) => Spi(
+      name: 'dual-status',
+      id: 'dual-status',
+      ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+      monitorHttp: MonitorHttpCredential(
+        addr: 'http://127.0.0.1:${agent.port}',
+        pwd: 'pw',
+      ),
+      preferredTransport: preferred,
+      customSystemType: SystemType.linux,
+    );
+
+    test(
+      'SSH lead falls back to Monitor, populates agentAccess, respects cooldown, and re-probes after cooldown or interactive retry',
+      () async {
+        Stores.setting.maxRetryCount.put(1);
+        final spi = dualSpi(preferred: ServerTransport.ssh);
+        Stores.server.put(spi);
+
+        var now = DateTime.utc(2026, 6, 1, 12, 0, 0);
+        var sshFails = true;
+        var sshDialCalls = 0;
+        final sshClient = _FakeSshClient(
+          statusOutputs: [_segment('time', '1710000000')],
+        );
+        final observedConns = <ServerConn>[];
+
+        final container = ProviderContainer(
+          overrides: [
+            serverProvider(spi.id).overrideWith(
+              () => ServerNotifier(
+                clock: () => now,
+                sshClientFactory: (
+                  spi, {
+                  required timeout,
+                  onKeyboardInteractive,
+                  unattended,
+                }) async {
+                  sshDialCalls++;
+                  if (sshFails) {
+                    throw const SocketException('jump host unreachable');
+                  }
+                  return sshClient;
+                },
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.read(serversProvider);
+        container.listen(
+          serverProvider(spi.id).select((s) => s.conn),
+          (_, next) => observedConns.add(next),
+        );
+
+        final notifier = container.read(serverProvider(spi.id).notifier);
+
+        // 1. Primary SSH fails -> falls back to Monitor without tripping TryLimiter.
+        await notifier.refresh();
+        var state = container.read(serverProvider(spi.id));
+        expect(sshDialCalls, 1);
+        expect(metricsCalls, 1);
+        expect(capabilitiesCalls, 1);
+        expect(state.conn, ServerConn.finished);
+        expect(state.canViewDetails, isTrue);
+        expect(state.activeTransport, ServerTransport.monitorHttp);
+        expect(state.agentAccess?.ok, isTrue);
+        expect(state.agentVersion, '2.0.0');
+        expect(TryLimiter.canTry(spi.id), isTrue);
+
+        // 2. Within cooldown, background polls and ensureExec stay on Monitor without dialling SSH.
+        now = now.add(const Duration(seconds: 30));
+        await notifier.refresh();
+        expect(sshDialCalls, 1, reason: 'cooldown skips dead SSH primary');
+        expect(metricsCalls, 2);
+
+        final execDuringCooldown = await notifier.ensureExec();
+        expect(execDuringCooldown, isA<MonitorExec>());
+        expect(sshDialCalls, 1, reason: 'ensureExec follows active cooldown');
+
+        // 3. After cooldown expires, SSH is re-probed without flickering finished -> connecting.
+        observedConns.clear();
+        now = now.add(ServerNotifier.primaryRetryCooldown);
+        await notifier.refresh();
+        state = container.read(serverProvider(spi.id));
+        expect(sshDialCalls, 2);
+        expect(state.conn, ServerConn.finished);
+        expect(state.activeTransport, ServerTransport.monitorHttp);
+        expect(
+          observedConns,
+          isNot(contains(ServerConn.connecting)),
+          reason: 'background primary re-probe keeps card in finished state',
+        );
+
+        // 4. Interactive Retry immediately resets cooldown and recovers SSH primary.
+        sshFails = false;
+        final retry = notifier.refresh(interactive: true);
+        SchedulerBinding.instance.handleBeginFrame(Duration.zero);
+        SchedulerBinding.instance.handleDrawFrame();
+        await retry;
+        state = container.read(serverProvider(spi.id));
+        expect(sshDialCalls, 3);
+        expect(state.conn, ServerConn.finished);
+        expect(state.activeTransport, ServerTransport.ssh);
+        expect(state.client, same(sshClient));
+      },
+    );
+
+    test('Monitor lead falls back to SSH when agent is unreachable', () async {
+      Stores.setting.maxRetryCount.put(1);
+      metricsFails = true;
+      final spi = dualSpi(preferred: ServerTransport.monitorHttp);
+      Stores.server.put(spi);
+
+      var sshDialCalls = 0;
+      final sshClient = _FakeSshClient(
+        statusOutputs: [_segment('time', '1710000000')],
+      );
+      final container = ProviderContainer(
+        overrides: [
+          serverProvider(spi.id).overrideWith(
+            () => ServerNotifier(
+              sshClientFactory: (
+                spi, {
+                required timeout,
+                onKeyboardInteractive,
+                unattended,
+              }) async {
+                sshDialCalls++;
+                return sshClient;
+              },
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(serversProvider);
+
+      final notifier = container.read(serverProvider(spi.id).notifier);
+      await notifier.refresh();
+
+      final state = container.read(serverProvider(spi.id));
+      expect(metricsCalls, greaterThanOrEqualTo(1));
+      expect(sshDialCalls, 1);
+      expect(state.conn, ServerConn.finished);
+      expect(state.activeTransport, ServerTransport.ssh);
+      expect(state.client, same(sshClient));
+      expect(TryLimiter.canTry(spi.id), isTrue);
+    });
+
+    test('falling back during cooldown switches back to primary if fallback fails', () async {
+      final spi = dualSpi(preferred: ServerTransport.ssh);
+      Stores.server.put(spi);
+
+      var now = DateTime.utc(2026, 6, 1, 12, 0, 0);
+      var sshFails = true;
+      var sshDialCalls = 0;
+      final sshClient = _FakeSshClient(
+        statusOutputs: [_segment('time', '1710000000')],
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          serverProvider(spi.id).overrideWith(
+            () => ServerNotifier(
+              clock: () => now,
+              sshClientFactory: (
+                spi, {
+                required timeout,
+                onKeyboardInteractive,
+                unattended,
+              }) async {
+                sshDialCalls++;
+                if (sshFails) throw const SocketException('ssh down');
+                return sshClient;
+              },
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(serversProvider);
+
+      final notifier = container.read(serverProvider(spi.id).notifier);
+      await notifier.refresh();
+      expect(container.read(serverProvider(spi.id)).activeTransport, ServerTransport.monitorHttp);
+      expect(sshDialCalls, 1);
+
+      // Inside cooldown, Monitor goes down and SSH is back up -> recovers immediately.
+      now = now.add(const Duration(seconds: 10));
+      metricsFails = true;
+      sshFails = false;
+      await notifier.refresh();
+
+      final state = container.read(serverProvider(spi.id));
+      expect(sshDialCalls, 2);
+      expect(state.conn, ServerConn.finished);
+      expect(state.activeTransport, ServerTransport.ssh);
+    });
+
+    test('TryLimiter counts only once when both primary and fallback fail', () async {
+      Stores.setting.maxRetryCount.put(2);
+      metricsFails = true;
+      final spi = dualSpi(preferred: ServerTransport.ssh);
+      Stores.server.put(spi);
+
+      var sshDialCalls = 0;
+      final container = ProviderContainer(
+        overrides: [
+          serverProvider(spi.id).overrideWith(
+            () => ServerNotifier(
+              sshClientFactory: (
+                spi, {
+                required timeout,
+                onKeyboardInteractive,
+                unattended,
+              }) async {
+                sshDialCalls++;
+                throw const SocketException('ssh down');
+              },
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(serversProvider);
+
+      final notifier = container.read(serverProvider(spi.id).notifier);
+
+      // First dual failure consumes 1 attempt, leaving 1 remaining.
+      await notifier.refresh();
+      expect(sshDialCalls, 1);
+      expect(container.read(serverProvider(spi.id)).conn, ServerConn.failed);
+      expect(container.read(serverProvider(spi.id)).status.err, isA<SSHErr>());
+      expect(TryLimiter.canTry(spi.id), isTrue);
+
+      // Second dual failure consumes the 2nd attempt and trips TryLimiter.
+      await notifier.refresh();
+      expect(sshDialCalls, 2);
+      expect(TryLimiter.canTry(spi.id), isFalse);
+
+      // Third poll is blocked by TryLimiter.
+      await notifier.refresh();
+      expect(sshDialCalls, 2);
+    });
+
+    test(
+      'non-interactive SSH keyboard-interactive failure with failed Monitor preserves interactiveAuth and skips TryLimiter',
+      () async {
+        Stores.setting.maxRetryCount.put(1);
+        metricsFails = true;
+        final spi = dualSpi(preferred: ServerTransport.ssh);
+        Stores.server.put(spi);
+
+        final container = ProviderContainer(
+          overrides: [
+            serverProvider(spi.id).overrideWith(
+              () => ServerNotifier(
+                sshClientFactory: (
+                  spi, {
+                  required timeout,
+                  onKeyboardInteractive,
+                  unattended,
+                }) async {
+                  await onKeyboardInteractive?.call(
+                    spi,
+                    SSHUserInfoRequest('2FA', '', const []),
+                  );
+                  throw SSHAuthFailError('2FA required');
+                },
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.read(serversProvider);
+
+        await container.read(serverProvider(spi.id).notifier).refresh();
+        final state = container.read(serverProvider(spi.id));
+        expect(state.conn, ServerConn.failed);
+        expect(
+          state.status.err,
+          isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.interactiveAuth),
+        );
+        expect(TryLimiter.canTry(spi.id), isTrue);
+      },
+    );
+  });
+
   group('ServerConnections', () {
     test('filters manualDisconnected, interactiveAuth, passwordChangeRequired, !autoConnect, and onlyFailed', () async {
       final sAuto = spiFixture(name: 'auto', id: 's-auto', ip: '10.0.0.1');
@@ -657,6 +1172,173 @@ void main() {
       expect(seen, ['h2:true']);
     });
   });
+
+  group('failover hardening regressions', () {
+    test('recordActiveTransport does not endlessly extend primary cooldown', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        if (await answerAgentHealth(request)) return;
+        request.response
+          ..statusCode = HttpStatus.ok
+          ..headers.contentType = ContentType.json
+          ..write(
+            request.uri.path == '/api/v1/login'
+                ? '{"token":"test"}'
+                : '{"access":{"ok":true}}',
+          );
+        await request.response.close();
+      });
+
+      final spi = Spi(
+        name: 'cooldown-box',
+        id: 'cooldown-box',
+        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+        monitorHttp: MonitorHttpCredential(addr: 'http://127.0.0.1:${server.port}'),
+        preferredTransport: ServerTransport.ssh,
+      );
+      Stores.server.put(spi);
+
+      var now = DateTime(2026, 1, 1, 12, 0, 0);
+      var sshDials = 0;
+      final container = ProviderContainer(
+        overrides: [
+          serverProvider(spi.id).overrideWith(
+            () => ServerNotifier(
+              clock: () => now,
+              sshClientFactory: (
+                spi, {
+                required timeout,
+                onKeyboardInteractive,
+                unattended,
+              }) async {
+                sshDials++;
+                throw const SocketException('ssh down');
+              },
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(serversProvider);
+
+      final notifier = container.read(serverProvider(spi.id).notifier);
+      // Starts cooldown at T+0 (expires at T+60s).
+      notifier.recordActiveTransport(spi, ServerTransport.monitorHttp);
+      // Repeated fallback operations at T+30s and T+50s must not push deadline past T+60s.
+      now = now.add(const Duration(seconds: 30));
+      notifier.recordActiveTransport(spi, ServerTransport.monitorHttp);
+      now = now.add(const Duration(seconds: 20));
+      notifier.recordActiveTransport(spi, ServerTransport.monitorHttp);
+
+      // Still inside T+60s: ensureExec prefers Monitor without dialling SSH.
+      await notifier.ensureExec();
+      expect(sshDials, 0);
+
+      // Past T+60s: a fallback success without retrying primary does not renew
+      // the expired cooldown, so primary SSH is probed on the next call.
+      now = now.add(const Duration(seconds: 15));
+      notifier.recordActiveTransport(spi, ServerTransport.monitorHttp);
+      await notifier.ensureExec();
+      expect(sshDials, 1);
+    });
+
+    test('ensureExec probes final Monitor fallback and does not publish offline Monitor as active', () async {
+      final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final deadPort = probe.port;
+      await probe.close();
+
+      final spi = Spi(
+        name: 'both-dead-exec',
+        id: 'both-dead-exec',
+        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+        monitorHttp: MonitorHttpCredential(addr: 'http://127.0.0.1:$deadPort'),
+        preferredTransport: ServerTransport.ssh,
+      );
+      Stores.server.put(spi);
+
+      final container = ProviderContainer(
+        overrides: [
+          serverProvider(spi.id).overrideWith(
+            () => ServerNotifier(
+              sshClientFactory: (
+                spi, {
+                required timeout,
+                onKeyboardInteractive,
+                unattended,
+              }) async => throw const SocketException('ssh offline'),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(serversProvider);
+
+      final notifier = container.read(serverProvider(spi.id).notifier);
+      await expectLater(notifier.ensureExec(), throwsA(anything));
+      expect(container.read(serverProvider(spi.id)).activeTransport, isNull);
+    });
+
+    test('_connectSsh closes unadopted client when authenticated throws', () async {
+      final spi = spiFixture(name: 'auth-fail', id: 'auth-fail', ip: '10.0.0.44');
+      Stores.server.put(spi);
+
+      final failingClient = _FakeSshClient(
+        authError: SSHAuthFailError('bad key'),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          serverProvider(spi.id).overrideWith(
+            () => ServerNotifier(
+              sshClientFactory: (
+                spi, {
+                required timeout,
+                onKeyboardInteractive,
+                unattended,
+              }) async => failingClient,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(serversProvider);
+
+      await container.read(serverProvider(spi.id).notifier).refresh();
+      expect(failingClient.isClosed, isTrue);
+      expect(container.read(serverProvider(spi.id)).client, isNull);
+    });
+
+    test('ServerDetailInfoCard uses transportBadge and never renders SSH with agentVersion', () {
+      final spi = Spi(
+        name: 'dual-info',
+        id: 'dual-info',
+        ssh: const SshCredential(ip: '10.0.0.5', port: 22, user: 'root'),
+        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.5:3770'),
+        preferredTransport: ServerTransport.ssh,
+      );
+      final sshState = ServerState(
+        spi: spi,
+        status: InitStatus.status,
+        conn: ServerConn.finished,
+        activeTransport: ServerTransport.ssh,
+        agentVersion: '0.9.5',
+      );
+      final monitorState = sshState.copyWith(
+        activeTransport: ServerTransport.monitorHttp,
+      );
+
+      expect(ServerDetailInfoCard.aboutRows(sshState).first.v, 'SSH');
+      expect(
+        ServerDetailInfoCard.combinedRows(sshState, includeAbout: true)
+            .where((r) => r.v.contains('0.9.5')),
+        isEmpty,
+      );
+      expect(
+        ServerDetailInfoCard.aboutRows(monitorState).first.v,
+        '${monitorState.transportLabel} v0.9.5',
+      );
+    });
+  });
 }
 
 String _segment(String key, String body) =>
@@ -693,19 +1375,32 @@ final class _RecordingServerNotifier extends ServerNotifier {
 }
 
 final class _FakeSshClient implements SSHClient {
-  _FakeSshClient({List<String> statusOutputs = const []})
-      : _statusOutputs = List<String>.of(statusOutputs);
+  _FakeSshClient({
+    List<String> statusOutputs = const [],
+    this.authError,
+  }) : _statusOutputs = List<String>.of(statusOutputs);
 
   final List<String> _statusOutputs;
+  final Object? authError;
   int installCount = 0;
   int statusCount = 0;
+  int pingCalls = 0;
+  bool pingFails = false;
   bool _closed = false;
 
   @override
   bool get isClosed => _closed;
 
   @override
-  Future<void> get authenticated => Future.value();
+  Future<void> get authenticated => authError == null
+      ? Future.value()
+      : Future<void>.error(authError!);
+
+  @override
+  Future<void> ping() async {
+    pingCalls++;
+    if (pingFails) throw TimeoutException('half-open');
+  }
 
   @override
   void close() => _closed = true;
