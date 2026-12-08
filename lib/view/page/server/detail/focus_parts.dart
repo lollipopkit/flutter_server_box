@@ -12,6 +12,7 @@ import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/detail/metric_model.dart';
+import 'package:server_box/view/widget/status/detail_transition.dart';
 
 export 'package:server_box/view/widget/status/detail_transition.dart';
 
@@ -302,6 +303,7 @@ final class CpuCoreGridLayout {
     required this.cols,
     required this.rows,
     required this.totalRows,
+    required this.collapsedRows,
     required this.visibleCount,
     required this.totalCount,
     required this.cellWidth,
@@ -318,6 +320,7 @@ final class CpuCoreGridLayout {
   final int cols;
   final int rows;
   final int totalRows;
+  final int collapsedRows;
   final int visibleCount;
   final int totalCount;
   final double cellWidth;
@@ -328,7 +331,7 @@ final class CpuCoreGridLayout {
   final double totalHeight;
   final TextDirection textDirection;
 
-  bool get canCollapse => totalRows > ServerCpuCoreBars.defaultVisibleRows;
+  bool get canCollapse => totalRows > collapsedRows;
 
   Rect cellRect(int index) {
     final row = index ~/ cols;
@@ -380,6 +383,7 @@ final class CpuCoreGridLayout {
       other.cols == cols &&
       other.rows == rows &&
       other.totalRows == totalRows &&
+      other.collapsedRows == collapsedRows &&
       other.visibleCount == visibleCount &&
       other.totalCount == totalCount &&
       other.cellWidth == cellWidth &&
@@ -397,6 +401,7 @@ final class CpuCoreGridLayout {
     cols,
     rows,
     totalRows,
+    collapsedRows,
     visibleCount,
     totalCount,
     cellWidth,
@@ -425,6 +430,8 @@ class ServerCpuCoreBars extends StatefulWidget {
     this.style = StatusLayoutStyle.bento,
     this.expanded,
     this.onToggleExpand,
+    this.collapsedRows = defaultVisibleRows,
+    this.alwaysShowFoldWhenExpanded = false,
   });
 
   /// Each thread's name and its busy share, 0-100, in the machine's order:
@@ -433,12 +440,21 @@ class ServerCpuCoreBars extends StatefulWidget {
 
   final StatusLayoutStyle style;
 
-  /// Whether every thread is shown when the grid exceeds [defaultVisibleRows].
+  /// Whether every thread is shown when the grid exceeds [collapsedRows].
   /// When null, collapse state is kept locally on this widget.
   final bool? expanded;
 
   /// Called when the user toggles between collapsed and full core grids.
   final VoidCallback? onToggleExpand;
+
+  /// Maximum visible rows when collapsed.
+  final int collapsedRows;
+
+  /// Keeps the fold button visible while [expanded] is true even if a wider
+  /// container currently fits all cores within [collapsedRows] (e.g. a
+  /// promoted full-width Bento panel whose fold action returns it to the side
+  /// Hero column).
+  final bool alwaysShowFoldWhenExpanded;
 
   /// How narrow a cell may be before a column is dropped.
   static const minWidth = 40.0;
@@ -462,7 +478,9 @@ class ServerCpuCoreBars extends StatefulWidget {
     required TextScaler textScaler,
     required TextDirection textDirection,
     required TextStyle baseTextStyle,
+    int collapsedRows = defaultVisibleRows,
   }) {
+    final safeCollapsedRows = math.max(1, collapsedRows);
     if (maxWidth.isFinite && maxWidth <= 0) {
       return CpuCoreGridLayout(
         style: style,
@@ -470,6 +488,7 @@ class ServerCpuCoreBars extends StatefulWidget {
         cols: 0,
         rows: 0,
         totalRows: 0,
+        collapsedRows: safeCollapsedRows,
         visibleCount: 0,
         totalCount: math.max(0, coreCount),
         cellWidth: 0,
@@ -500,10 +519,10 @@ class ServerCpuCoreBars extends StatefulWidget {
       ((contentWidth + gap) / (metrics.minWidth + gap)).floor(),
     );
     final totalRows = safeCount == 0 ? 0 : (safeCount + cols - 1) ~/ cols;
-    final collapsed = !expanded && totalRows > defaultVisibleRows;
-    final rows = collapsed ? defaultVisibleRows : totalRows;
+    final collapsed = !expanded && totalRows > safeCollapsedRows;
+    final rows = collapsed ? safeCollapsedRows : totalRows;
     final visibleCount = collapsed
-        ? math.min(safeCount, cols * defaultVisibleRows)
+        ? math.min(safeCount, cols * safeCollapsedRows)
         : safeCount;
     final cellWidth = math.max(0.0, (contentWidth - gap * (cols - 1)) / cols);
     final cellHeight = metrics.height;
@@ -517,6 +536,7 @@ class ServerCpuCoreBars extends StatefulWidget {
       cols: cols,
       rows: rows,
       totalRows: totalRows,
+      collapsedRows: safeCollapsedRows,
       visibleCount: visibleCount,
       totalCount: safeCount,
       cellWidth: cellWidth,
@@ -902,7 +922,7 @@ class _ServerCpuCoreBarsState extends State<ServerCpuCoreBars> {
       borderRadius: BorderRadius.circular(6),
       onTap: _toggleExpand,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -913,13 +933,17 @@ class _ServerCpuCoreBarsState extends State<ServerCpuCoreBars> {
                     : l10n.showAllFmt(widget.cores.length),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: scheme.primary),
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.2,
+                  color: scheme.primary,
+                ),
               ),
             ),
             const SizedBox(width: 2),
             Icon(
               expanded ? Icons.expand_less : Icons.expand_more,
-              size: 16,
+              size: 15,
               color: scheme.primary,
             ),
           ],
@@ -947,6 +971,7 @@ class _ServerCpuCoreBarsState extends State<ServerCpuCoreBars> {
           textScaler: textScaler,
           textDirection: textDirection,
           baseTextStyle: baseTextStyle,
+          collapsedRows: widget.collapsedRows,
         );
         _lastLayout = layout;
         final active = _activeIndex;
@@ -1030,10 +1055,17 @@ class _ServerCpuCoreBarsState extends State<ServerCpuCoreBars> {
           ),
         );
 
-        if (!layout.canCollapse) return grid;
+        final animatedGrid = ServerDetailEased(
+          duration: Durations.medium1,
+          child: grid,
+        );
 
-        final showTopFold =
-            expanded && layout.rows > ServerCpuCoreBars.defaultVisibleRows * 2;
+        final showToggle =
+            layout.canCollapse ||
+            (expanded && widget.alwaysShowFoldWhenExpanded);
+        if (!showToggle) return animatedGrid;
+
+        final showTopFold = expanded && layout.rows > layout.collapsedRows * 2;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1044,7 +1076,7 @@ class _ServerCpuCoreBarsState extends State<ServerCpuCoreBars> {
               ),
               const SizedBox(height: 2),
             ],
-            grid,
+            animatedGrid,
             const SizedBox(height: 4),
             Align(
               alignment: AlignmentDirectional.centerStart,

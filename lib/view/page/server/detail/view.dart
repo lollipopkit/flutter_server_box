@@ -373,6 +373,11 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
   /// The card the rows promote a metric into, so that tapping one can bring it
   /// back on screen — see `_revealFocus`.
   final _focusCardKey = GlobalKey();
+
+  /// The expanded CPU cores card, scrolled to the top of the viewport when
+  /// unfolded — see `_toggleCpuCores`.
+  final _coresCardKey = GlobalKey();
+  Timer? _coreScrollTimer;
   late final _collapse = _settings.collapseUIDefault.fetch();
 
   /// Which cards are open, by their `cardKey`.
@@ -409,6 +414,8 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
 
   @override
   void dispose() {
+    _coreScrollTimer?.cancel();
+    _coreScrollTimer = null;
     _scrollCtrl.dispose();
     super.dispose();
   }
@@ -428,6 +435,8 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
   void didUpdateWidget(ServerDetailPage old) {
     super.didUpdateWidget(old);
     if (widget.args.spi.id == old.args.spi.id) return;
+    _coreScrollTimer?.cancel();
+    _coreScrollTimer = null;
     _historyGeneration++;
     final nextRange =
         ref.read(detailRangeProvider(widget.args.spi.id)) ?? HistoryRange.live;
@@ -532,8 +541,8 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
     final logo = _buildLogo(srv);
 
     // Pair cards in balanced 2-column order matching the Bento/Crisp layout:
-    // GPU + Storage & S.M.A.R.T., Network & TCP + Sensors (+ Detected Services),
-    // Linked BMC + Proxmox Guests (PVE) + System & Hardware.
+    // Top Processes (Bento standalone card) + GPU, Storage & S.M.A.R.T. +
+    // Network & TCP, Sensors (+ Detected Services) + Linked BMC / PVE / System.
     final sensorsResult = !_cardsOff.contains(ServerDetailCards.sensor.name)
         ? _buildSensorsWithServices(
             srv,
@@ -542,6 +551,9 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
         : null;
     final inlinedWebApps = sensorsResult?.inlinedWebApps ?? false;
     final taggedCards = <({CrispSubsystemTab tab, Widget card})>[
+      if (style == StatusLayoutStyle.bento)
+        if (_buildBentoTopProcsCard(srv) case final card?)
+          (tab: CrispSubsystemTab.compute, card: RepaintBoundary(child: card)),
       if (!_cardsOff.contains(ServerDetailCards.gpu.name))
         if (_buildGpuView(srv) case final card?)
           (tab: CrispSubsystemTab.compute, card: RepaintBoundary(child: card)),

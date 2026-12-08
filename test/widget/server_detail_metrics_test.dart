@@ -836,7 +836,9 @@ void main() {
         await tester.ensureVisible(showAll);
         await tester.pump();
         await tester.tap(showAll);
-        await tester.pump();
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(Durations.medium2);
+        }
         expect(tester.takeException(), isNull);
         expect(canvasFinder.evaluate().length, inInclusiveRange(2, 16));
         final expandedHeight = tester.getSize(gridFinder).height;
@@ -877,10 +879,158 @@ void main() {
         await tester.ensureVisible(foldBtn);
         await tester.pump();
         await tester.tap(foldBtn);
-        await tester.pump();
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(Durations.medium2);
+        }
         expect(tester.getSize(gridFinder).height, collapsedHeight);
         expect(find.text(app_locale.l10n.showAllFmt(384)), findsOneWidget);
       }
+    },
+  );
+
+  testWidgets(
+    'wide Bento promotes expanded CPU cores with smooth crossfade, '
+    'scrolls to align cores/chart, resizes without lag, and omits no-op Fold in Matrix',
+    (tester) async {
+      addTearDown(() => StatusLayoutPref.put(StatusLayoutStyle.bento));
+      StatusLayoutPref.put(StatusLayoutStyle.bento);
+
+      ServerStatus with36Cores() {
+        final status = statusOf();
+        SingleCpuCore core(String id, int used, int idle) =>
+            SingleCpuCore(id, used, 0, 0, idle, 0, 0, 0);
+        status.cpu
+          ..update([
+            core('cpu', 0, 0),
+            for (var i = 0; i < 36; i++) core('cpu$i', 0, 0),
+          ])
+          ..update([
+            core('cpu', 36 * 20, 36 * 80),
+            for (var i = 0; i < 36; i++) core('cpu$i', i % 100, 100 - (i % 100)),
+          ]);
+        return status;
+      }
+
+      await pump(
+        tester,
+        size: const Size(1200, 560),
+        status: with36Cores,
+      );
+
+      final sideWidth1200 = tester.getSize(find.byType(ServerCpuCoreBars)).width;
+
+      // Resizing the desktop window updates side column width immediately (no lag).
+      tester.view.physicalSize = const Size(860, 560);
+      await tester.pump();
+      final sideWidth860 = tester.getSize(find.byType(ServerCpuCoreBars)).width;
+      expect(sideWidth860, lessThan(sideWidth1200 - 40));
+
+      tester.view.physicalSize = const Size(1200, 560);
+      await tester.pump();
+      expect(
+        tester.getSize(find.byType(ServerCpuCoreBars)).width,
+        closeTo(sideWidth1200, 1.0),
+      );
+
+      final showAll = find.text(app_locale.l10n.showAllFmt(36));
+      expect(showAll, findsOneWidget);
+
+      // Mid-transition keeps both retiring side card and entering full-width card
+      // mounted so opacity/size transition smoothly instead of popping out.
+      await tester.ensureVisible(showAll);
+      await tester.pump();
+      await tester.tap(showAll);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(ServerCpuCoreBars), findsNWidgets(2));
+
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(Durations.medium2);
+      }
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ServerCpuCoreBars), findsOneWidget);
+      final promotedWidth = tester.getSize(find.byType(ServerCpuCoreBars)).width;
+      expect(promotedWidth, greaterThan(sideWidth1200 * 1.8));
+      expect(find.text(libL10n.fold), findsOneWidget);
+
+      // Expanding scrolls down so the cores card moves toward the viewport top.
+      final scrollView = tester.widget<SingleChildScrollView>(
+        find.byType(SingleChildScrollView).first,
+      );
+      final scrolledWhenExpanded = scrollView.controller!.offset;
+      expect(scrolledWhenExpanded, greaterThan(0));
+
+      // Folding returns cores to the hero side column and scrolls back up.
+      await tester.tap(find.text(libL10n.fold).first);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(Durations.medium2);
+      }
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getSize(find.byType(ServerCpuCoreBars)).width,
+        closeTo(sideWidth1200, 1.0),
+      );
+      expect(scrollView.controller!.offset, lessThan(scrolledWhenExpanded));
+
+      // Switching to 2x2 matrix while expanded hides no-op Fold when all 36
+      // cores already fit within defaultVisibleRows at full width.
+      await tester.ensureVisible(find.text(app_locale.l10n.showAllFmt(36)));
+      await tester.pump();
+      await tester.tap(find.text(app_locale.l10n.showAllFmt(36)));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(Durations.medium2);
+      }
+      final matrixBtn = find.byIcon(Icons.grid_view_rounded);
+      await tester.ensureVisible(matrixBtn);
+      await tester.pump();
+      await tester.tap(matrixBtn);
+      await tester.pump(Durations.medium2);
+      expect(find.text(libL10n.fold), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'DetailTopProcsTable renders standalone header and 7-digit PIDs at 1.5x scale without overflow',
+    (tester) async {
+      const procs = [
+        TopProcessEntry(
+          pid: 1859842,
+          command: 'python3 -m sglang.launch_server --tp 8',
+          cpuPercent: 1250.4,
+          memPercent: 99.8,
+        ),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [
+            ...app_locale.appLocalizationsDelegates,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 640),
+              textScaler: TextScaler.linear(1.5),
+            ),
+            child: Builder(
+              builder: (context) {
+                app_locale.l10n = AppLocalizations.of(context)!;
+                context.setLibL10n();
+                return const Scaffold(
+                  body: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: DetailTopProcsTable(procs: procs, standalone: true),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text(libL10n.process), findsOneWidget);
+      expect(find.text('1859842'), findsOneWidget);
+      expect(find.text('1250%'), findsOneWidget);
+      expect(find.text('99.8%'), findsOneWidget);
     },
   );
 

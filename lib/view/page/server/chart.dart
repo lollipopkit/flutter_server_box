@@ -403,15 +403,23 @@ class HistorySeries {
   var lo = minData;
   var hi = maxData;
 
-  // A flat line has no span to derive a step from, and taking one from the
-  // value's own magnitude pinned it to an edge — a disk sitting at 65.4%
-  // produced a 60..80 axis. Give it a span proportional to the value and
+  // A flat or nearly-flat line (e.g. 9.14%..9.19%) has too little span to form
+  // readable ticks and magnifies tiny noise into full-height spikes while
+  // leaving zero interior grid lines. Give it a proportional minimum span and
   // centre it instead.
-  if (rawSpan <= 0) {
-    final pad = math.max(hi.abs() * 0.05, minInterval * targetTicks / 2);
+  final minSpan = math.max(
+    math.max(minData.abs(), maxData.abs()) * 0.1,
+    minInterval * targetTicks,
+  );
+  if (rawSpan < minSpan) {
+    final pad = (minSpan - rawSpan) / 2;
     lo -= pad;
     hi += pad;
-    // A line flat at the top has all of its room below it.
+    if (minData >= 0 && lo < 0) {
+      hi -= lo;
+      lo = 0;
+    }
+    // A line flat at or near the top has all of its room below it.
     if (ceiling != null && maxData <= ceiling && hi > ceiling) {
       lo -= hi - ceiling;
       hi = ceiling;
@@ -597,7 +605,9 @@ Widget buildHistoryLineChart(
         drawVerticalLine: false,
         horizontalInterval: interval,
         getDrawingHorizontalLine: (value) => FlLine(
-          color: const Color.fromARGB(43, 88, 91, 94).withValues(alpha: axis),
+          color: const Color(
+            0xFF585B5E,
+          ).withValues(alpha: 0.12 * axis.clamp(0.0, 1.0)),
           strokeWidth: 1,
         ),
       ),

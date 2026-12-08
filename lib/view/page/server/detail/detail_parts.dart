@@ -3167,10 +3167,18 @@ class DetailFocusBreakdownBar extends StatelessWidget {
 /// Compact 4-column top CPU processes table (`PID | COMMAND | CPU | MEM`)
 /// shown whenever live process telemetry is present.
 class DetailTopProcsTable extends StatelessWidget {
-  const DetailTopProcsTable({super.key, required this.procs, this.onOpen});
+  const DetailTopProcsTable({
+    super.key,
+    required this.procs,
+    this.onOpen,
+    this.standalone = false,
+  });
 
   final List<TopProcessEntry> procs;
   final VoidCallback? onOpen;
+
+  /// When true, renders a card-level title row even if [onOpen] is null.
+  final bool standalone;
 
   @override
   Widget build(BuildContext context) {
@@ -3179,6 +3187,10 @@ class DetailTopProcsTable extends StatelessWidget {
 
     final scheme = Theme.of(context).colorScheme;
     final hairline = scheme.outlineVariant.withValues(alpha: 0.22);
+    final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+    final pidWidth = (56.0 * scale).clamp(52.0, 92.0);
+    final cpuWidth = (46.0 * scale).clamp(42.0, 78.0);
+    final memWidth = (42.0 * scale).clamp(38.0, 72.0);
     final headStyle = TextStyle(
       fontSize: 10,
       fontWeight: FontWeight.w600,
@@ -3186,58 +3198,57 @@ class DetailTopProcsTable extends StatelessWidget {
       color: scheme.outline,
     );
 
+    final titleStyle = standalone
+        ? const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)
+        : TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: scheme.onSurfaceVariant,
+          );
+
+    Widget buildHeaderRow() {
+      final content = Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                libL10n.process,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: titleStyle,
+              ),
+            ),
+            if (onOpen != null)
+              Icon(Icons.chevron_right, size: 16, color: scheme.outline),
+          ],
+        ),
+      );
+      if (onOpen case final tap?) {
+        return Semantics(
+          button: true,
+          label: libL10n.process,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              hoverColor: scheme.onSurface.withValues(alpha: 0.06),
+              onTap: tap,
+              child: content,
+            ),
+          ),
+        );
+      }
+      return content;
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (onOpen case final tap?)
+        if (standalone || onOpen != null)
           Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: tap,
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.click,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Text(
-                          libL10n.process,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Semantics(
-                  button: true,
-                  label: libL10n.process,
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(6),
-                      hoverColor: scheme.onSurface.withValues(alpha: 0.06),
-                      onTap: tap,
-                      child: Padding(
-                        padding: const EdgeInsets.all(3),
-                        child: Icon(
-                          Icons.chevron_right,
-                          size: 16,
-                          color: scheme.outline,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            padding: EdgeInsets.only(bottom: standalone ? 8 : 4),
+            child: buildHeaderRow(),
           ),
         Container(
           padding: const EdgeInsets.only(bottom: 5),
@@ -3246,8 +3257,8 @@ class DetailTopProcsTable extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Expanded(
-                flex: 2,
+              SizedBox(
+                width: pidWidth,
                 child: Text(
                   'PID',
                   maxLines: 1,
@@ -3257,7 +3268,6 @@ class DetailTopProcsTable extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Expanded(
-                flex: 6,
                 child: Text(
                   'COMMAND',
                   maxLines: 1,
@@ -3266,8 +3276,8 @@ class DetailTopProcsTable extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              Expanded(
-                flex: 2,
+              SizedBox(
+                width: cpuWidth,
                 child: Text(
                   'CPU',
                   maxLines: 1,
@@ -3277,8 +3287,8 @@ class DetailTopProcsTable extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              Expanded(
-                flex: 2,
+              SizedBox(
+                width: memWidth,
                 child: Text(
                   'MEM',
                   maxLines: 1,
@@ -3295,8 +3305,8 @@ class DetailTopProcsTable extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 5),
             child: Row(
               children: [
-                Expanded(
-                  flex: 2,
+                SizedBox(
+                  width: pidWidth,
                   child: Text(
                     '${p.pid}',
                     maxLines: 1,
@@ -3308,7 +3318,6 @@ class DetailTopProcsTable extends StatelessWidget {
                 ),
                 const SizedBox(width: 6),
                 Expanded(
-                  flex: 6,
                   child: Text(
                     p.command,
                     maxLines: 1,
@@ -3321,8 +3330,8 @@ class DetailTopProcsTable extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 6),
-                Expanded(
-                  flex: 2,
+                SizedBox(
+                  width: cpuWidth,
                   child: Text(
                     p.cpuPercent.isFinite
                         ? '${p.cpuPercent >= 100 ? p.cpuPercent.toStringAsFixed(0) : p.cpuPercent.toStringAsFixed(1)}%'
@@ -3339,8 +3348,8 @@ class DetailTopProcsTable extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 6),
-                Expanded(
-                  flex: 2,
+                SizedBox(
+                  width: memWidth,
                   child: Text(
                     p.memPercent.isFinite
                         ? '${p.memPercent.toStringAsFixed(1)}%'
