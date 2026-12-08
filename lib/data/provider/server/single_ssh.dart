@@ -154,6 +154,7 @@ mixin _SshStatus on _ScriptStatus {
     // a device does on waking, and it lands in `durationMs` as a negative.
     final startedAt = DateTime.now();
     final elapsed = Stopwatch()..start();
+    final preDialClient = state.client;
     SSHClient? client;
     try {
       client = await _sshClientFactory(
@@ -215,16 +216,23 @@ mixin _SshStatus on _ScriptStatus {
           : e is SSHAuthError
           ? SSHErrType.auth
           : SSHErrType.connect;
+      // Clear either the client adopted by this dial or a closed pre-dial
+      // client that is still current, while never closing a live replacement
+      // installed concurrently by ensureShellClient.
+      final failedClient = client != null && identical(state.client, client)
+          ? client
+          : (preDialClient != null &&
+                  preDialClient.isClosed &&
+                  identical(state.client, preDialClient)
+              ? preDialClient
+              : null);
       return _RefreshFailed(
         err: SSHErr(type: errType, message: e.toString(), cause: e),
         cause: e,
         stack: s,
         countAttempt: !needsPrompt,
-        // Any unadopted client opened by this dial was already closed above.
-        // Only close state.client if this attempt actually adopted it; never
-        // kill a replacement client installed concurrently by ensureShellClient.
-        closeClient: client != null && identical(state.client, client),
-        failedClient: client,
+        closeClient: failedClient != null,
+        failedClient: failedClient,
         // Removed, not just marked dead: there is no session to reconnect to
         removeSession: true,
         logMessage: 'Connect to ${spi.name} failed',

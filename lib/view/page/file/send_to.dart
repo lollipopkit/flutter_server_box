@@ -512,6 +512,21 @@ Future<({SettledNames settled, FileRef resolvedRef})?> _settleTakenAt(
   }
 }
 
+/// Reads the live [Spi] for [id], or null if the server has been deleted.
+///
+/// Checks [ServerNotifier.isDeleted] so a provider kept alive by watchers after
+/// deletion does not masquerade as an existing server, while also catching
+/// [StateError] when the provider was already disposed after deletion.
+Spi? _currentServerSpi(WidgetRef ref, String id) {
+  try {
+    final notifier = ref.read(serverProvider(id).notifier);
+    if (notifier.isDeleted) return null;
+    return ref.read(serverProvider(id)).spi;
+  } on StateError {
+    return null;
+  }
+}
+
 /// Alternate server [FileRef] for stat-time failover, or null when the server
 /// has no other enabled transport or was edited away from [ref]'s endpoint.
 FileRef? _alternateTransportRef(WidgetRef ref, FileRef currentRef) {
@@ -519,7 +534,7 @@ FileRef? _alternateTransportRef(WidgetRef ref, FileRef currentRef) {
     case LocalFileRef():
       return null;
     case MonitorFileRef(:final spi, :final path):
-      final current = ref.read(serversProvider).servers[spi.id];
+      final current = _currentServerSpi(ref, spi.id);
       if (current == null ||
           !sameFileEndpoint(current, spi) ||
           current.sshOn == null) {
@@ -527,7 +542,7 @@ FileRef? _alternateTransportRef(WidgetRef ref, FileRef currentRef) {
       }
       return SshFileRef.forServer(current, path);
     case SshFileRef(:final spi, :final path):
-      final current = ref.read(serversProvider).servers[spi.id];
+      final current = _currentServerSpi(ref, spi.id);
       if (current == null ||
           !sameFileEndpoint(current, spi) ||
           current.monitorOn == null) {
@@ -575,7 +590,7 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
     case LocalFileRef():
       return (backend: const LocalFileBackend(), resolvedRef: file);
     case MonitorFileRef(:final spi, :final monitor):
-      final current = ref.read(serversProvider).servers[spi.id];
+      final current = _currentServerSpi(ref, spi.id);
       if (current == null ||
           current.monitorOn != monitor ||
           !sameFileEndpoint(current, spi)) {
@@ -590,7 +605,7 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
         } finally {
           lease.release();
         }
-        final afterProbe = ref.read(serversProvider).servers[spi.id];
+        final afterProbe = _currentServerSpi(ref, spi.id);
         if (afterProbe == null ||
             afterProbe.monitorOn != monitor ||
             !sameFileEndpoint(afterProbe, spi)) {
@@ -616,7 +631,7 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
         // Re-read after the probe await: if the server was edited to another
         // host or deleted while the probe ran, reject instead of dialling the
         // new host with a ref built for the old one.
-        final latest = ref.read(serversProvider).servers[spi.id];
+        final latest = _currentServerSpi(ref, spi.id);
         if (latest == null || !sameFileEndpoint(latest, spi)) {
           throw _StaleDestination(spi.name);
         }
@@ -632,7 +647,7 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
           transport: latest.ssh?.fileTransport ?? SshFileTransport.sftp,
           timeout: sftpOperationTimeout(Stores.setting.timeout.fetch()),
         );
-        final afterDial = ref.read(serversProvider).servers[spi.id];
+        final afterDial = _currentServerSpi(ref, spi.id);
         if (afterDial == null || !sameFileEndpoint(afterDial, spi)) {
           unawaited(backend.close().catchError((_) {}));
           throw _StaleDestination(spi.name);
@@ -648,7 +663,7 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
         );
       }
     case SshFileRef(:final spi, :final transport):
-      final current = ref.read(serversProvider).servers[spi.id];
+      final current = _currentServerSpi(ref, spi.id);
       if (current == null || !sameFileEndpoint(current, spi)) {
         throw _StaleDestination(spi.name);
       }
@@ -659,7 +674,7 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
           transport: transport,
           timeout: sftpOperationTimeout(Stores.setting.timeout.fetch()),
         );
-        final afterDial = ref.read(serversProvider).servers[spi.id];
+        final afterDial = _currentServerSpi(ref, spi.id);
         if (afterDial == null || !sameFileEndpoint(afterDial, spi)) {
           unawaited(backend.close().catchError((_) {}));
           throw _StaleDestination(spi.name);
@@ -674,7 +689,7 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
         return (backend: backend, resolvedRef: file);
       } catch (e, s) {
         if (!allowFallback || isTransportFailoverBlocked(e)) rethrow;
-        final latest = ref.read(serversProvider).servers[spi.id];
+        final latest = _currentServerSpi(ref, spi.id);
         if (latest == null || !sameFileEndpoint(latest, spi)) {
           throw _StaleDestination(spi.name);
         }
@@ -689,7 +704,7 @@ Future<({FileBackend backend, FileRef resolvedRef})> _openBackend(
         final lease = MonitorClientLease(monitor);
         try {
           final caps = await lease.client.capabilities();
-          final afterProbe = ref.read(serversProvider).servers[spi.id];
+          final afterProbe = _currentServerSpi(ref, spi.id);
           if (afterProbe == null ||
               afterProbe.monitorOn != monitor ||
               !sameFileEndpoint(afterProbe, spi)) {

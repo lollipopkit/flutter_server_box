@@ -286,6 +286,11 @@ class ServerNotifier extends _$ServerNotifier
   final DateTime Function() _clock;
   DateTime? _primaryCooldownUntil;
   DateTime? _sshVerifiedAt;
+  bool _deleted = false;
+
+  /// Whether this server has been removed from [serversProvider] while its
+  /// provider remained alive for active watchers.
+  bool get isDeleted => _deleted;
 
   @override
   void _markSshVerified() => _sshVerifiedAt = _clock();
@@ -363,6 +368,7 @@ class ServerNotifier extends _$ServerNotifier
       if (last == null) {
         throw StateError('Server $serverId not found');
       }
+      _deleted = true;
       _watchServerInventory(serverId);
       return last.copyWith(
         conn: ServerConn.disconnected,
@@ -372,6 +378,7 @@ class ServerNotifier extends _$ServerNotifier
       );
     }
 
+    _deleted = false;
     _watchServerInventory(serverId);
     return ServerState(spi: spi, status: InitStatus.status);
   }
@@ -382,6 +389,7 @@ class ServerNotifier extends _$ServerNotifier
       final nextSpi = next.servers[serverId];
       if (nextSpi == null) {
         if (prevSpi != null) {
+          _deleted = true;
           closeConnection();
           ref.invalidateSelf();
         }
@@ -537,6 +545,7 @@ class ServerNotifier extends _$ServerNotifier
   /// [ServersNotifier.updateServer] then declined to reconnect, because by its
   /// own reckoning nothing had happened that called for one.
   void updateSpi(Spi spi) {
+    _deleted = false;
     final old = state.spi;
     final reconnect = spi.shouldReconnect(old);
     // What was written to the machine and what was read back from it. Both are

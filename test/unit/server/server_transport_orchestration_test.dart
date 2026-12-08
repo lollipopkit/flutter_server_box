@@ -990,6 +990,60 @@ void main() {
       },
     );
 
+    test(
+      'failed reconnect in _refreshStatus clears a closed pre-dial client from state',
+      () async {
+        final spi = spiFixture(
+          name: 'closed-pre-dial',
+          id: 'closed-pre-dial',
+          ip: '10.0.0.16',
+        );
+        Stores.server.put(spi);
+
+        final oldClient = _FakeSshClient();
+        var dialCall = 0;
+
+        final container = ProviderContainer(
+          overrides: [
+            serverProvider(spi.id).overrideWith(
+              () => ServerNotifier(
+                sshClientFactory: (
+                  spi, {
+                  required timeout,
+                  onKeyboardInteractive,
+                  unattended,
+                }) async {
+                  dialCall++;
+                  if (dialCall == 1) return oldClient;
+                  throw const SocketException('reconnect failed');
+                },
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.read(serversProvider);
+
+        final notifier = container.read(serverProvider(spi.id).notifier);
+        expect(await notifier.ensureShellClient(), same(oldClient));
+        expect(container.read(serverProvider(spi.id)).client, same(oldClient));
+
+        // Simulate the connection dropping underneath without clearing state.client.
+        oldClient.close();
+        expect(container.read(serverProvider(spi.id)).client?.isClosed, isTrue);
+
+        await notifier.refresh();
+
+        expect(dialCall, 2);
+        expect(container.read(serverProvider(spi.id)).conn, ServerConn.failed);
+        expect(
+          container.read(serverProvider(spi.id)).client,
+          isNull,
+          reason: 'a closed pre-dial client must be cleared so listeners such as port forwards tear down',
+        );
+      },
+    );
+
     test('TryLimiter counts only once when both primary and fallback fail', () async {
       Stores.setting.maxRetryCount.put(2);
       metricsFails = true;

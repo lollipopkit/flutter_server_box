@@ -19,10 +19,10 @@ import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/port_forward.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/lifecycle.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/tcp_dialer.dart';
+import 'package:server_box/data/store/server.dart' show ServerChangedConcurrently;
 import 'package:server_box/data/store/stores.dart';
 
 part 'port_forward.g.dart';
@@ -434,7 +434,7 @@ class PortForwardNotifier extends _$PortForwardNotifier {
     }
 
     void checkServerCurrent() {
-      if (!ref.mounted || ref.read(serversProvider).servers[_serverId] != spi) {
+      if (!_isServerCurrent(spi)) {
         throw const ServerChangedConcurrently();
       }
     }
@@ -498,10 +498,7 @@ class PortForwardNotifier extends _$PortForwardNotifier {
         }
       },
       onSuccess: (credential, _) {
-        if (!scope.isCanceled &&
-            candidates.length > 1 &&
-            ref.mounted &&
-            ref.read(serversProvider).servers[_serverId] == spi) {
+        if (!scope.isCanceled && candidates.length > 1 && _isServerCurrent(spi)) {
           final primaryFailed =
               credential.transport == spi.fallbackTransport &&
               candidates.first.transport != spi.fallbackTransport;
@@ -516,6 +513,12 @@ class PortForwardNotifier extends _$PortForwardNotifier {
       },
     );
     return result.value;
+  }
+
+  bool _isServerCurrent(Spi spi) {
+    if (!ref.mounted) return false;
+    final notifier = ref.read(serverProvider(_serverId).notifier);
+    return !notifier.isDeleted && ref.read(serverProvider(_serverId)).spi == spi;
   }
 
   /// Dials per connection across all enabled transports in configured/active
@@ -586,7 +589,7 @@ class PortForwardNotifier extends _$PortForwardNotifier {
     }
 
     void checkServerCurrent() {
-      if (!ref.mounted || ref.read(serversProvider).servers[_serverId] != spi) {
+      if (!_isServerCurrent(spi)) {
         throw const ServerChangedConcurrently();
       }
     }
@@ -616,9 +619,7 @@ class PortForwardNotifier extends _$PortForwardNotifier {
             l10n.funcUnavailableFmt(libL10n.portForward),
           ),
         };
-        if (entry != null &&
-            (!ref.mounted ||
-                ref.read(serversProvider).servers[_serverId] != spi)) {
+        if (entry != null && !_isServerCurrent(spi)) {
           await entry.close(waitRemote: false).catchError((_) {});
           throw const ServerChangedConcurrently();
         }
@@ -628,8 +629,7 @@ class PortForwardNotifier extends _$PortForwardNotifier {
         if (entry != null &&
             !scope.isCanceled &&
             candidates.length > 1 &&
-            ref.mounted &&
-            ref.read(serversProvider).servers[_serverId] == spi) {
+            _isServerCurrent(spi)) {
           final primaryFailed =
               credential.transport == spi.fallbackTransport &&
               candidates.first.transport != spi.fallbackTransport;
