@@ -136,7 +136,7 @@ dependency_overrides:
   freezed:
     git:
       url: https://github.com/uveshm003/freezed
-      ref: 0133556f71242fb57602d7a0e5e877e26b7a9d97
+      ref: 5966201b3a41c1bbdab4b6efd87de3417adb2103
       path: packages/freezed
 
 dev_dependencies:
