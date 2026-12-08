@@ -53,15 +53,16 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
     TailscaleAccount fresh, {
     bool reconcile = true,
   }) {
-    state = state.copyWith(
-      accounts: entityUpdate(
-        Stores.tailscaleAccount,
-        state.accounts,
-        old,
-        fresh,
-        (e) => e.id,
-      ),
+    final updatedAccounts = entityUpdate(
+      Stores.tailscaleAccount,
+      state.accounts,
+      old,
+      fresh,
+      (e) => e.id,
     );
+    // Start node reconciliation before notifying Riverpod listeners so
+    // `onAccountUpdated` establishes `_authoritativeAccounts` and the close
+    // barrier before any open peer sheet refreshes for [fresh].
     if (reconcile && !old.sameConnectionConfigAs(fresh)) {
       unawaited(
         _reconcileAndRefresh(old, fresh).catchError((Object e, StackTrace s) {
@@ -69,6 +70,7 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
         }),
       );
     }
+    state = state.copyWith(accounts: updatedAccounts);
   }
 
   Future<void> _reconcileAndRefresh(
@@ -140,7 +142,7 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
       rethrow;
     }
 
-    ref
+    final pendingCommitting = ref
         .read(fileTransferProvider.notifier)
         .cancelUsingTailscaleAccount(account.id);
 
@@ -149,9 +151,11 @@ class TailscaleAccountNotifier extends _$TailscaleAccountNotifier {
       accounts: state.accounts.where((e) => e.id != account.id).toList(),
     );
     unawaited(
-      TailscaleManager.shared.onAccountDeleted(account).catchError((Object e, StackTrace s) {
-        Loggers.app.warning('tailscale delete cleanup (${account.id})', e, s);
-      }),
+      TailscaleManager.shared
+          .onAccountDeleted(account, waitFor: pendingCommitting)
+          .catchError((Object e, StackTrace s) {
+            Loggers.app.warning('tailscale delete cleanup (${account.id})', e, s);
+          }),
     );
 
     if (affectedIds.isNotEmpty) {

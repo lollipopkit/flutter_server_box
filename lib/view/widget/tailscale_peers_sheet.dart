@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/core/tailscale/peers.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/provider/server/tailscale_account.dart';
 import 'package:server_box/view/widget/search_pill.dart';
 
 typedef PickedTailscalePeer = ({
@@ -142,7 +144,7 @@ class TailscalePeerTile extends StatelessWidget {
   }
 }
 
-class _TailscalePeersSheet extends StatefulWidget {
+class _TailscalePeersSheet extends ConsumerStatefulWidget {
   const _TailscalePeersSheet.pick({
     required this.account,
     this.initialStatus,
@@ -158,14 +160,18 @@ class _TailscalePeersSheet extends StatefulWidget {
   final bool _picking;
 
   @override
-  State<_TailscalePeersSheet> createState() => _TailscalePeersSheetState();
+  ConsumerState<_TailscalePeersSheet> createState() =>
+      _TailscalePeersSheetState();
 }
 
-class _TailscalePeersSheetState extends State<_TailscalePeersSheet> {
+class _TailscalePeersSheetState extends ConsumerState<_TailscalePeersSheet> {
   static const _kSearchThreshold = 6;
 
   final _searchCtrl = TextEditingController();
 
+  late TailscaleAccount _account;
+  bool _trackedInStore = false;
+  bool _accountDeleted = false;
   TailscaleTailnetStatus? _status;
   bool _loading = false;
   String? _error;
@@ -174,10 +180,20 @@ class _TailscalePeersSheetState extends State<_TailscalePeersSheet> {
   TailscalePeerAddressKind _addressKind = TailscalePeerAddressKind.ip;
   late bool _showMobile = !widget._picking;
 
+  TailscaleAccount? _readSavedAccount() => ref
+      .read(tailscaleAccountProvider)
+      .accounts
+      .firstWhereOrNull((a) => a.id == widget.account.id);
+
   @override
   void initState() {
     super.initState();
-    _status = widget.initialStatus;
+    final saved = _readSavedAccount();
+    _trackedInStore = saved != null;
+    _account = saved ?? widget.account;
+    final configMatchesInitial =
+        saved == null || saved.sameConnectionConfigAs(widget.account);
+    _status = configMatchesInitial ? widget.initialStatus : null;
     if (_status == null) {
       unawaited(_load(notify: false));
     }
@@ -189,29 +205,107 @@ class _TailscalePeersSheetState extends State<_TailscalePeersSheet> {
     super.dispose();
   }
 
+  void _onAccountsChanged(TailscaleAccountState next) {
+    final live = next.accounts.firstWhereOrNull(
+      (a) => a.id == widget.account.id,
+    );
+    if (live == null) {
+      if (!_trackedInStore) return;
+      _loadGen++;
+      setState(() {
+        _accountDeleted = true;
+        _status = null;
+        _loading = false;
+        _error = TailscaleErr.defaultMessage(TailscaleErrType.accountNotFound);
+      });
+      return;
+    }
+    _trackedInStore = true;
+    if (_accountDeleted || !live.sameConnectionConfigAs(_account)) {
+      final gen = ++_loadGen;
+      setState(() {
+        _accountDeleted = false;
+        _account = live;
+        _status = null;
+        _loading = true;
+        _error = null;
+      });
+      // Defer refresh to a microtask so any concurrent `onAccountUpdated` or
+      // `reconcileAccounts` call on the same turn establishes its close barrier
+      // before `fetchStatus` runs.
+      unawaited(
+        Future<void>.microtask(() {
+          if (!mounted || gen != _loadGen || _accountDeleted) return;
+          unawaited(_load());
+        }),
+      );
+      return;
+    }
+    if (live != _account) {
+      setState(() => _account = live);
+    }
+  }
+
   Future<void> _load({bool notify = true}) async {
+    final live = _readSavedAccount();
+    if (live == null && _trackedInStore) {
+      _loadGen++;
+      if (!mounted) return;
+      setState(() {
+        _accountDeleted = true;
+        _status = null;
+        _loading = false;
+        _error = TailscaleErr.defaultMessage(TailscaleErrType.accountNotFound);
+      });
+      return;
+    }
+    final target = live ?? _account;
+    final configChanged = !target.sameConnectionConfigAs(_account);
+    if (live != null) {
+      _trackedInStore = true;
+      _account = live;
+    }
     final gen = ++_loadGen;
     if (notify) {
       setState(() {
+        if (configChanged) _status = null;
+        _accountDeleted = false;
         _loading = true;
         _error = null;
       });
     } else {
+      if (configChanged) _status = null;
+      _accountDeleted = false;
       _loading = true;
       _error = null;
     }
     try {
-      final status = await TailscaleManager.shared.fetchStatus(widget.account);
-      if (!mounted || gen != _loadGen) return;
+      final status = await TailscaleManager.shared.fetchStatus(target);
+      if (!mounted ||
+          gen != _loadGen ||
+          _accountDeleted ||
+          !target.sameConnectionConfigAs(_account)) {
+        return;
+      }
       setState(() {
         _status = status;
         _loading = false;
       });
     } on TailscaleErr catch (e) {
-      if (!mounted || gen != _loadGen) return;
+      if (!mounted ||
+          gen != _loadGen ||
+          _accountDeleted ||
+          !target.sameConnectionConfigAs(_account)) {
+        return;
+      }
       _handleLoadError(e.message);
     } catch (e) {
-      if (!mounted || gen != _loadGen) return;
+      if (!mounted ||
+          gen != _loadGen ||
+          _accountDeleted ||
+          !target.sameConnectionConfigAs(_account)) {
+        return;
+      }
       _handleLoadError('$e');
     }
   }
@@ -235,6 +329,10 @@ class _TailscalePeersSheetState extends State<_TailscalePeersSheet> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<TailscaleAccountState>(
+      tailscaleAccountProvider,
+      (_, next) => _onAccountsChanged(next),
+    );
     final status = _status;
     final effectiveKind = (status?.canToggleMagicDns ?? false)
         ? _addressKind
@@ -250,7 +348,7 @@ class _TailscalePeersSheetState extends State<_TailscalePeersSheet> {
         : basePeers.where((p) => p.matchesQuery(_query)).toList();
 
     final subtitleParts = <String>[
-      widget.account.name,
+      _account.name,
       if (status != null)
         l10n.tailscalePeersOnline(status.onlineCount, peers.length),
     ];
@@ -286,7 +384,7 @@ class _TailscalePeersSheetState extends State<_TailscalePeersSheet> {
           Btn.icon(
             icon: const Icon(Icons.refresh, size: 19),
             text: libL10n.refresh,
-            onTap: _loading ? null : () => unawaited(_load()),
+            onTap: (_loading || _accountDeleted) ? null : () => unawaited(_load()),
           ),
         ],
       ),
@@ -407,23 +505,25 @@ class _TailscalePeersSheetState extends State<_TailscalePeersSheet> {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: scheme.error),
               ),
-              UIs.height13,
-              Btn.row(
-                onTap: () => unawaited(_load()),
-                icon: Icon(Icons.refresh, size: 17, color: scheme.primary),
-                gap: 6,
-                mainAxisSize: MainAxisSize.min,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
+              if (!_accountDeleted) ...[
+                UIs.height13,
+                Btn.row(
+                  onTap: () => unawaited(_load()),
+                  icon: Icon(Icons.refresh, size: 17, color: scheme.primary),
+                  gap: 6,
+                  mainAxisSize: MainAxisSize.min,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  text: libL10n.retry,
+                  textStyle: TextStyle(
+                    color: scheme.primary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-                text: libL10n.retry,
-                textStyle: TextStyle(
-                  color: scheme.primary,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
+              ],
             ],
           ),
         ),

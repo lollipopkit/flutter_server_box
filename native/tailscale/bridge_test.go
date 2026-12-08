@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -857,5 +858,37 @@ func TestWatchLoopZeroEventDelayedErrStillFails(t *testing.T) {
 	node.mu.Unlock()
 	if !failed {
 		t.Fatal("expected watchFailed=true when stream fails without delivering any notification")
+	}
+}
+
+func TestStartInteractiveRejectsAmbientAuthKeyEnv(t *testing.T) {
+	for _, envName := range []string{"TS_AUTHKEY", "TS_AUTH_KEY", "TS_CLIENT_SECRET", "TS_ID_TOKEN"} {
+		t.Run(envName, func(t *testing.T) {
+			t.Setenv(envName, "ambient-secret")
+			dir := t.TempDir()
+			// Even with an existing tailscaled.state file (e.g. incomplete
+			// login or expired key), interactive nodes must not inherit env
+			// credentials.
+			if err := os.WriteFile(filepath.Join(dir, "tailscaled.state"), []byte(`{}`), 0o600); err != nil {
+				t.Fatalf("seed state: %v", err)
+			}
+			h, code, _ := openNode(NodeConfig{
+				AccountID:  "acct-interactive-ambient-" + envName,
+				StateDir:   dir,
+				ControlURL: "https://hs.example.com",
+			})
+			if code != CodeOK {
+				t.Fatalf("openNode failed: %d", code)
+			}
+			defer closeNode(h)
+
+			node := getNode(h)
+			if startCode := node.start(); startCode != CodeInvalidArg {
+				t.Fatalf("expected CodeInvalidArg (%d) when %s is set, got %d", CodeInvalidArg, envName, startCode)
+			}
+			if !strings.Contains(node.lastError(), envName) {
+				t.Fatalf("expected error mentioning %s, got %q", envName, node.lastError())
+			}
+		})
 	}
 }

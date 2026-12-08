@@ -178,10 +178,13 @@ final class TailscaleNativeBindings {
     return loaded;
   }
 
+  static const _isRelease = bool.fromEnvironment('dart.vm.product');
+
   static ffi.DynamicLibrary? _openLibrary() {
+    final exeDir = File(Platform.resolvedExecutable).parent.uri;
     if (Platform.isIOS) {
       final iosPaths = <String>[
-        File(Platform.resolvedExecutable).parent.uri
+        exeDir
             .resolve('Frameworks/serverbox_tsnet.framework/serverbox_tsnet')
             .toFilePath(),
         'serverbox_tsnet.framework/serverbox_tsnet',
@@ -200,20 +203,31 @@ final class TailscaleNativeBindings {
     final names = <String>[
       if (Platform.isMacOS) ...[
         // Flutter packages macOS native assets as frameworks in app builds.
-        File(Platform.resolvedExecutable).parent.parent.uri
-            .resolve('Frameworks/serverbox_tsnet.framework/serverbox_tsnet')
+        exeDir
+            .resolve('../Frameworks/serverbox_tsnet.framework/serverbox_tsnet')
             .toFilePath(),
-        'libserverbox_tsnet.dylib',
-        'build/native_assets/macos/libserverbox_tsnet.dylib',
+        exeDir
+            .resolve('../Frameworks/libserverbox_tsnet.dylib')
+            .toFilePath(),
+        if (!_isRelease) ...[
+          'libserverbox_tsnet.dylib',
+          'build/native_assets/macos/libserverbox_tsnet.dylib',
+        ],
       ],
       if (Platform.isLinux) ...[
+        // Flutter bundles Linux native assets under `<bundle>/lib/` beside the
+        // executable; never search the working directory in release builds.
+        exeDir.resolve('lib/libserverbox_tsnet.so').toFilePath(),
         'libserverbox_tsnet.so',
-        'build/native_assets/linux/libserverbox_tsnet.so',
+        if (!_isRelease) 'build/native_assets/linux/libserverbox_tsnet.so',
       ],
       if (Platform.isAndroid) 'libserverbox_tsnet.so',
       if (Platform.isWindows) ...[
-        'serverbox_tsnet.dll',
-        r'build\native_assets\windows\serverbox_tsnet.dll',
+        exeDir.resolve('serverbox_tsnet.dll').toFilePath(),
+        if (!_isRelease) ...[
+          'serverbox_tsnet.dll',
+          r'build\native_assets\windows\serverbox_tsnet.dll',
+        ],
       ],
     ];
     for (final name in names) {

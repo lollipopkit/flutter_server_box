@@ -149,9 +149,13 @@ final class _FakeTailscaleEngine implements TailscaleEngine {
     }
   }
 
+  /// Optional override to control getState timing/results per call.
+  Future<TailscaleNodeState> Function(int handle)? onGetState;
   @override
   Future<TailscaleNodeState> getState(int handle) async =>
-      stateByHandle[handle] ?? const TailscaleNodeState();
+      onGetState != null
+          ? onGetState!(handle)
+          : (stateByHandle[handle] ?? const TailscaleNodeState());
 
   @override
   Future<String> statusJson(int handle, Duration timeout) async =>
@@ -933,6 +937,89 @@ void main() {
     );
     // Account remains usable after rollback.
     expect(await mgr.ensureStarted(keyed), greaterThan(0));
+  });
+
+  test('TailscaleManager.refreshState serializes observations so older state never replaces newer', () async {
+    final (mgr, engine, _) = await tempManager('ts-refresh-order-');
+    final handle = await mgr.ensureStarted(keyed);
+    final firstGate = Completer<void>();
+    var calls = 0;
+    engine.onGetState = (h) async {
+      calls++;
+      if (calls == 1) {
+        await firstGate.future;
+        return const TailscaleNodeState(state: TailscaleBackendState.starting);
+      }
+      return const TailscaleNodeState(
+        state: TailscaleBackendState.running,
+        ips: ['100.64.0.2'],
+      );
+    };
+
+    final emitted = <TailscaleBackendState>[];
+    final sub = mgr.stateChanges.listen((e) => emitted.add(e.$2.state));
+    addTearDown(sub.cancel);
+
+    final first = mgr.refreshState(keyed.id, handle: handle);
+    final second = mgr.refreshState(keyed.id, handle: handle);
+    firstGate.complete();
+    await Future.wait([first, second]);
+
+    expect(mgr.stateOf(keyed.id).state, TailscaleBackendState.running);
+    expect(emitted.last, TailscaleBackendState.running);
+  });
+
+  test('TailscaleManager.ensureStarted rejects stale account config after close barrier', () async {
+    final (mgr, engine, _) = await tempManager('ts-stale-barrier-');
+    await mgr.ensureStarted(keyed);
+    engine.closeGate = Completer<void>();
+
+    // Edit moves keyed -> headscale; disconnect enters the close barrier.
+    final update = mgr.onAccountUpdated(keyed, headscale);
+    await engine.closedStarted.future;
+
+    // A stale request holding the old config and a fresh request holding the
+    // new config both queue behind the close barrier.
+    final staleReq = mgr.ensureStarted(keyed);
+    final freshReq = mgr.ensureStarted(headscale);
+    engine.closeGate!.complete();
+    engine.closeGate = null;
+
+    await update;
+    await expectLater(
+      staleReq,
+      throwsA(
+        isA<TailscaleErr>().having(
+          (e) => e.type,
+          'type',
+          TailscaleErrType.invalidArg,
+        ),
+      ),
+    );
+    final newHandle = await freshReq;
+    expect(newHandle, greaterThan(0));
+    expect(engine.openedAccounts.last.controlUrl, 'https://hs.example.com');
+  });
+
+  test('TailscaleManager.onAccountDeleted waits for committing transfers before logout', () async {
+    final (mgr, engine, _) = await tempManager('ts-delete-wait-');
+    final handle = await mgr.ensureStarted(keyed);
+    final committing = Completer<void>();
+
+    final deleteFuture = mgr.onAccountDeleted(
+      keyed,
+      waitFor: committing.future,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    // Live node must remain open while the committing transfer finishes.
+    expect(engine.loggedOutHandles, isEmpty);
+    expect(engine.closedHandles, isEmpty);
+    expect(engine.lookupNode(keyed.id), handle);
+
+    committing.complete();
+    await deleteFuture;
+    expect(engine.loggedOutHandles, contains(handle));
+    expect(engine.lookupNode(keyed.id), 0);
   });
 
   test('TailscaleManager.hasLocalState ignores a key issued by another control server', () async {

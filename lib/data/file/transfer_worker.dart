@@ -10,6 +10,8 @@ import 'package:server_box/core/ssh/auth.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/native_crypto.dart';
+import 'package:server_box/core/tailscale/bindings.dart';
+import 'package:server_box/core/tailscale/engine.dart';
 import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/file/backend/monitor.dart';
 import 'package:server_box/data/file/backend/sftp.dart';
@@ -295,6 +297,8 @@ class FileTransferWorker {
   ReceivePort? _exitPort;
   SendPort? _isolateSendPort;
   Completer<SendPort?>? _ready;
+  final _tailscaleConnIds = <int>{};
+  bool _spawning = false;
   bool _disposed = false;
   bool _terminalNotified = false;
 
@@ -314,10 +318,28 @@ class FileTransferWorker {
     if (ready != null && !ready.isCompleted) {
       ready.complete(null);
     }
+    _closeTailscaleConns();
     final isolate = _isolate;
     _isolate = null;
-    isolate?.kill(priority: Isolate.immediate);
-    _closePorts();
+    if (isolate != null) {
+      isolate.kill(priority: Isolate.immediate);
+      // Keep receive/exit ports open until the killed isolate exits so any
+      // in-flight `tailscaleConnOpened` handle reported right before kill is
+      // drained and closed on exitPort.
+    } else if (!_spawning) {
+      _closePorts();
+    }
+  }
+
+  void _closeTailscaleConns() {
+    if (_tailscaleConnIds.isEmpty) return;
+    final ids = _tailscaleConnIds.toList();
+    _tailscaleConnIds.clear();
+    final bindings = TailscaleNativeBindings.tryLoad();
+    if (bindings == null) return;
+    for (final id in ids) {
+      bindings.connClose(id);
+    }
   }
 
   void _closePorts() {
@@ -344,6 +366,18 @@ class FileTransferWorker {
     _ready = ready;
 
     receivePort.listen((dynamic data) {
+      if (data case ('tailscaleConnOpened', final int connId)) {
+        if (_disposed) {
+          TailscaleNativeBindings.tryLoad()?.connClose(connId);
+        } else {
+          _tailscaleConnIds.add(connId);
+        }
+        return;
+      }
+      if (data case ('tailscaleConnClosed', final int connId)) {
+        _tailscaleConnIds.remove(connId);
+        return;
+      }
       if (_disposed) return;
       if (!ready.isCompleted && data is SendPort) {
         _isolateSendPort = data;
@@ -375,8 +409,20 @@ class FileTransferWorker {
 
     exitPort.listen((dynamic _) {
       final wasDisposed = _disposed;
+      _isolate = null;
+      if (wasDisposed) {
+        // Yield one turn so any `tailscaleConnOpened` sent right before
+        // `isolate.kill` is processed and closed before ports close.
+        unawaited(
+          Future<void>.delayed(Duration.zero, () {
+            _closeTailscaleConns();
+            _closePorts();
+          }),
+        );
+        return;
+      }
+      _closeTailscaleConns();
       _closePorts();
-      if (wasDisposed) return;
       if (!ready.isCompleted) ready.complete(null);
       if (!_terminalNotified) {
         _terminalNotified = true;
@@ -385,6 +431,7 @@ class FileTransferWorker {
     });
 
     final Isolate isolate;
+    _spawning = true;
     try {
       isolate = await _spawn(
         _entryPoint,
@@ -393,14 +440,17 @@ class FileTransferWorker {
         onExit: exitPort.sendPort,
       );
     } catch (_) {
+      _spawning = false;
       if (!ready.isCompleted) ready.complete(null);
+      _closeTailscaleConns();
       _closePorts();
       rethrow;
     }
+    _spawning = false;
 
     if (_disposed) {
       isolate.kill(priority: Isolate.immediate);
-      _closePorts();
+      // Let `exitPort` drain any late conn handles and close the ports.
       return;
     }
     _isolate = isolate;
@@ -482,6 +532,7 @@ class FileTransferWorker {
 }
 
 void _transferIsolateMain(SendPort mainSendPort) {
+  NativeTailscaleEngine.connLifecyclePort = mainSendPort;
   final workerReceivePort = ReceivePort();
   mainSendPort.send(workerReceivePort.sendPort);
   workerReceivePort.listen((dynamic data) {

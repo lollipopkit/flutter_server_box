@@ -119,6 +119,11 @@ class FileTransferStatus {
 
   /// From queued to [dispose], which every way a transfer ends goes through.
   final _releaseInFlight = InFlightWork.hold();
+  final _settled = Completer<void>();
+
+  /// Completes once this transfer has ended (finished, failed, or cancelled)
+  /// and released its resources.
+  Future<void> get settled => _settled.future;
 
   @override
   bool operator ==(Object other) =>
@@ -152,6 +157,7 @@ class FileTransferStatus {
     }
     _disposed = true;
     _releaseInFlight();
+    if (!_settled.isCompleted) _settled.complete();
     // Read before the worker is killed: a transfer that finished has already
     // renamed its staged copy into place and has nothing to clean up.
     final unfinished = status != FileTransferStage.finished;

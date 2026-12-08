@@ -162,6 +162,11 @@ abstract interface class TailscaleEngine {
 final class NativeTailscaleEngine implements TailscaleEngine {
   const NativeTailscaleEngine();
 
+  /// Optional per-isolate port receiving `('tailscaleConnOpened', connId)` /
+  /// `('tailscaleConnClosed', connId)` tuples as soon as a native connection
+  /// handle is allocated inside `dialTcp` or closed (for worker-exit cleanup).
+  static SendPort? connLifecyclePort;
+
   @override
   bool get isAvailable => TailscaleNativeBindings.tryLoad() != null;
 
@@ -317,12 +322,38 @@ final class NativeTailscaleEngine implements TailscaleEngine {
     Duration timeout,
   ) async {
     final timeoutMs = timeout.inMilliseconds;
-    final (code, connId, err, stateRaw) = await Isolate.run(() {
-      final b = TailscaleNativeBindings.requireLoaded();
-      final (c, id, dialErr) = b.dialTcp(handle, host, port, timeoutMs);
-      if (c == 0) return (0, id, null, null);
-      final (_, s) = b.getStateJson(handle);
-      return (c, 0, dialErr ?? b.lastError(handle), s);
+    final owner = Isolate.current;
+    final lifecyclePort = connLifecyclePort;
+    final (code, connId, err, stateRaw) = await Isolate.run(() async {
+      final ownerExit = ReceivePort();
+      var ownerDead = false;
+      ownerExit.listen((_) => ownerDead = true);
+      owner.addOnExitListener(ownerExit.sendPort);
+      try {
+        final b = TailscaleNativeBindings.requireLoaded();
+        final (c, id, dialErr) = b.dialTcp(handle, host, port, timeoutMs);
+        if (c == 0) {
+          // Yield once so an exit signal already queued for a killed owner is
+          // observed before handing off the native handle.
+          await Future<void>.delayed(Duration.zero);
+          if (ownerDead && id > 0) {
+            b.connClose(id);
+            return (-10, 0, 'Owning isolate exited while dialing', null);
+          }
+          // Report handle ownership immediately before leaving this helper
+          // isolate so even a kill between `Isolate.run` return and
+          // `_NativeTailscaleConn` construction still closes `id`.
+          if (id > 0) {
+            lifecyclePort?.send(('tailscaleConnOpened', id));
+          }
+          return (0, id, null, null);
+        }
+        final (_, s) = b.getStateJson(handle);
+        return (c, 0, dialErr ?? b.lastError(handle), s);
+      } finally {
+        owner.removeOnExitListener(ownerExit.sendPort);
+        ownerExit.close();
+      }
     });
     if (code != 0 || connId <= 0) {
       String? authUrl;
@@ -389,6 +420,10 @@ final class NativeTailscaleEngine implements TailscaleEngine {
 /// from any isolate immediately unblocks any blocked native read or write.
 final class _NativeTailscaleConn implements TailscaleConn {
   _NativeTailscaleConn(this._connId) {
+    NativeTailscaleEngine.connLifecyclePort?.send((
+      'tailscaleConnOpened',
+      _connId,
+    ));
     _controller = StreamController<Uint8List>(
       onListen: _onStreamResume,
       onResume: _onStreamResume,
@@ -409,6 +444,7 @@ final class _NativeTailscaleConn implements TailscaleConn {
   static const _readChunkSize = 32 * 1024;
   static const _maxInFlightChunks = 16;
   static const _writeTimeoutMs = 30 * 1000;
+  static const _ownerExitedSentinel = 'ownerExited';
 
   final int _connId;
   late final StreamController<Uint8List> _controller;
@@ -417,6 +453,8 @@ final class _NativeTailscaleConn implements TailscaleConn {
   var _writerHasExited = false;
   Completer<int>? _activeWriteReply;
   ReceivePort? _receivePort;
+  ReceivePort? _readerErrorPort;
+  ReceivePort? _readerExitPort;
   ReceivePort? _writerExitPort;
   SendPort? _readerCtrlPort;
   var _heldCredits = 0;
@@ -449,7 +487,21 @@ final class _NativeTailscaleConn implements TailscaleConn {
 
   void _startReader() {
     final port = ReceivePort();
+    final errorPort = ReceivePort();
+    final exitPort = ReceivePort();
     _receivePort = port;
+    _readerErrorPort = errorPort;
+    _readerExitPort = exitPort;
+
+    void failReader(Object err, [StackTrace? st]) {
+      if (!_readDone && !_closed && !_controller.isClosed) {
+        _controller.addError(err, st);
+      }
+      _readDone = true;
+      destroy();
+      _finish();
+    }
+
     port.listen((message) {
       if (message is SendPort) {
         _readerCtrlPort = message;
@@ -475,41 +527,92 @@ final class _NativeTailscaleConn implements TailscaleConn {
         }
         return;
       }
+      if (message case ('err', final String errMsg, final String stackStr)) {
+        failReader(
+          TailscaleErr(type: TailscaleErrType.io, message: errMsg),
+          stackStr.isEmpty ? null : StackTrace.fromString(stackStr),
+        );
+        return;
+      }
       if (message is int) {
         // 0 or -9 (EOF) = clean peer half-close; negative error = fatal error.
         if (message == 0 || message == -9) {
           _onReadDone();
         } else {
-          if (!_closed && !_controller.isClosed) {
-            final type = TailscaleErr.typeFromCode(message);
-            _controller.addError(
-              TailscaleErr(
-                type: type,
-                message: TailscaleErr.defaultMessage(type),
+          final type = TailscaleErr.typeFromCode(message);
+          failReader(
+            TailscaleErr(
+              type: type,
+              message: TailscaleErr.defaultMessage(type),
+            ),
+          );
+        }
+      }
+    });
+
+    errorPort.listen((dynamic message) {
+      final errMsg = message is List && message.isNotEmpty
+          ? '${message[0]}'
+          : '$message';
+      final st = message is List && message.length > 1 && message[1] != null
+          ? StackTrace.fromString('${message[1]}')
+          : null;
+      failReader(
+        TailscaleErr(
+          type: TailscaleErrType.io,
+          message: 'Tailscale reader isolate failed: $errMsg',
+        ),
+        st,
+      );
+    });
+
+    exitPort.listen((_) {
+      // Yield one turn so any terminal EOF message already enqueued on `port`
+      // is processed first, preserving half-close on clean EOF.
+      unawaited(
+        Future<void>.delayed(Duration.zero, () {
+          if (!_readDone) {
+            failReader(
+              const TailscaleErr(
+                type: TailscaleErrType.io,
+                message: 'Tailscale reader isolate exited unexpectedly.',
               ),
             );
           }
-          destroy();
-          _finish();
-        }
-      }
+          _closeReaderLifecyclePorts();
+        }),
+      );
     });
 
     unawaited(
       Isolate.spawn(
         _nativeReadLoop,
-        (_connId, port.sendPort, _readChunkSize, _maxInFlightChunks),
+        (
+          _connId,
+          port.sendPort,
+          _readChunkSize,
+          _maxInFlightChunks,
+          Isolate.current,
+        ),
+        onError: errorPort.sendPort,
+        onExit: exitPort.sendPort,
         debugName: 'tailscale-reader-$_connId',
       ).then<void>((_) {
         if (_closed) {
           _closeNative();
         }
       }, onError: (Object e, StackTrace s) {
-        if (!_controller.isClosed) _controller.addError(e, s);
-        destroy();
-        _finish();
+        _closeReaderLifecyclePorts();
+        failReader(e, s);
       }),
     );
+  }
+
+  void _closeReaderLifecyclePorts() {
+    _readerErrorPort?.close();
+    _readerErrorPort = null;
+    _readerExitPort?.close();
+    _readerExitPort = null;
   }
 
   void _startWriter() {
@@ -520,12 +623,12 @@ final class _NativeTailscaleConn implements TailscaleConn {
     exitSub = exitPort.listen((_) {
       _markWriterExited();
       if (!_writerPortCompleter.isCompleted) {
-        _writerPortCompleter.completeError(
-          const TailscaleErr(
-            type: TailscaleErrType.io,
-            message: 'Tailscale writer isolate exited unexpectedly.',
-          ),
+        const err = TailscaleErr(
+          type: TailscaleErrType.io,
+          message: 'Tailscale writer isolate exited unexpectedly.',
         );
+        _recordWriteFailure(err, StackTrace.current);
+        _writerPortCompleter.completeError(err);
       }
       unawaited(exitSub.cancel());
       exitPort.close();
@@ -546,6 +649,7 @@ final class _NativeTailscaleConn implements TailscaleConn {
           type: TailscaleErrType.internal,
           message: 'Tailscale writer isolate failed to initialize.',
         );
+        _recordWriteFailure(err, StackTrace.current);
         if (!_writerPortCompleter.isCompleted) {
           _writerPortCompleter.completeError(err);
         }
@@ -561,7 +665,7 @@ final class _NativeTailscaleConn implements TailscaleConn {
     unawaited(
       Isolate.spawn(
         _nativeWriteLoop,
-        (_connId, handshakePort.sendPort, _writeTimeoutMs),
+        (_connId, handshakePort.sendPort, _writeTimeoutMs, Isolate.current),
         onExit: exitPort.sendPort,
         debugName: 'tailscale-writer-$_connId',
       ).then<void>((_) {}, onError: (Object e, StackTrace s) {
@@ -571,6 +675,7 @@ final class _NativeTailscaleConn implements TailscaleConn {
         exitPort.close();
         _writerExitPort = null;
         _markWriterExited();
+        _recordWriteFailure(e, s);
         if (!_writerPortCompleter.isCompleted) {
           _writerPortCompleter.completeError(e, s);
         }
@@ -582,31 +687,43 @@ final class _NativeTailscaleConn implements TailscaleConn {
     );
   }
 
-  static Future<void> _nativeReadLoop((int, SendPort, int, int) args) async {
-    final (connId, sendPort, chunkSize, initialCredits) = args;
-    final bindings = TailscaleNativeBindings.tryLoad();
-    if (bindings == null) {
-      sendPort.send(-11);
-      return;
-    }
+  static Future<void> _nativeReadLoop(
+    (int, SendPort, int, int, Isolate) args,
+  ) async {
+    final (connId, sendPort, chunkSize, initialCredits, owner) = args;
     final ctrlPort = ReceivePort();
-    sendPort.send(ctrlPort.sendPort);
+    owner.addOnExitListener(ctrlPort.sendPort, response: -2);
     final ctrlIter = StreamIterator<Object?>(ctrlPort);
-    var credits = initialCredits;
-
-    Future<bool> waitForCredits() async {
-      while (credits <= 0) {
-        if (!await ctrlIter.moveNext()) return false;
-        final msg = ctrlIter.current;
-        if (msg is! int || msg <= 0) return false;
-        credits += msg;
-      }
-      return true;
-    }
-
+    var ownerExited = false;
     try {
+      final bindings = TailscaleNativeBindings.tryLoad();
+      if (bindings == null) {
+        sendPort.send(-11);
+        return;
+      }
+      sendPort.send(ctrlPort.sendPort);
+      var credits = initialCredits;
+
+      Future<bool> waitForCredits() async {
+        while (credits <= 0) {
+          if (!await ctrlIter.moveNext()) return false;
+          final msg = ctrlIter.current;
+          if (msg == -2) {
+            ownerExited = true;
+            return false;
+          }
+          if (msg is! int || msg <= 0) return false;
+          credits += msg;
+        }
+        return true;
+      }
+
       while (true) {
         if (!await waitForCredits()) {
+          if (ownerExited) {
+            bindings.connClose(connId);
+            return;
+          }
           sendPort.send(0);
           return;
         }
@@ -620,52 +737,66 @@ final class _NativeTailscaleConn implements TailscaleConn {
           return;
         }
       }
+    } catch (e, s) {
+      sendPort.send(('err', '$e', '$s'));
     } finally {
+      owner.removeOnExitListener(ctrlPort.sendPort);
       await ctrlIter.cancel();
       ctrlPort.close();
     }
   }
 
-  static Future<void> _nativeWriteLoop((int, SendPort, int) args) async {
-    final (connId, initPort, writeTimeoutMs) = args;
-    final bindings = TailscaleNativeBindings.tryLoad();
-    if (bindings == null) {
-      initPort.send(-11);
-      return;
-    }
+  static Future<void> _nativeWriteLoop(
+    (int, SendPort, int, Isolate) args,
+  ) async {
+    final (connId, initPort, writeTimeoutMs, owner) = args;
     final cmdPort = ReceivePort();
-    initPort.send(cmdPort.sendPort);
-    await for (final msg in cmdPort) {
-      if (msg == null) break;
-      if (msg case ('closeWrite', final SendPort reply)) {
-        reply.send(bindings.connCloseWrite(connId));
-        continue;
+    owner.addOnExitListener(cmdPort.sendPort, response: _ownerExitedSentinel);
+    try {
+      final bindings = TailscaleNativeBindings.tryLoad();
+      if (bindings == null) {
+        initPort.send(-11);
+        return;
       }
-      if (msg case (final TransferableTypedData payload, final SendPort reply)) {
-        final bytes = payload.materialize().asUint8List();
-        var offset = 0;
-        var resultCode = 0;
-        while (offset < bytes.length) {
-          final chunk = Uint8List.sublistView(bytes, offset);
-          final (code, written) = bindings.connWrite(
-            connId,
-            chunk,
-            writeTimeoutMs,
-          );
-          if (code != 0) {
-            resultCode = code;
-            break;
-          }
-          if (written <= 0) {
-            resultCode = -10;
-            break;
-          }
-          offset += written;
+      initPort.send(cmdPort.sendPort);
+      await for (final msg in cmdPort) {
+        if (msg == null) break;
+        if (msg == _ownerExitedSentinel) {
+          bindings.connClose(connId);
+          break;
         }
-        reply.send(resultCode);
+        if (msg case ('closeWrite', final SendPort reply)) {
+          reply.send(bindings.connCloseWrite(connId));
+          continue;
+        }
+        if (msg case (final TransferableTypedData payload, final SendPort reply)) {
+          final bytes = payload.materialize().asUint8List();
+          var offset = 0;
+          var resultCode = 0;
+          while (offset < bytes.length) {
+            final chunk = Uint8List.sublistView(bytes, offset);
+            final (code, written) = bindings.connWrite(
+              connId,
+              chunk,
+              writeTimeoutMs,
+            );
+            if (code != 0) {
+              resultCode = code;
+              break;
+            }
+            if (written <= 0) {
+              resultCode = -10;
+              break;
+            }
+            offset += written;
+          }
+          reply.send(resultCode);
+        }
       }
+    } finally {
+      owner.removeOnExitListener(cmdPort.sendPort);
+      cmdPort.close();
     }
-    cmdPort.close();
   }
 
   void _markWriterExited() {
@@ -779,19 +910,57 @@ final class _NativeTailscaleConn implements TailscaleConn {
 
   @override
   Future<void> closeWrite() {
-    if (_closed || _writeClosed) return _writeChain;
+    if (_closed || _writeClosed) {
+      return _writeChain.then((_) {
+        final err = _writeFailure;
+        if (err != null) {
+          Error.throwWithStackTrace(
+            err,
+            _writeFailureStack ?? StackTrace.current,
+          );
+        }
+      });
+    }
     _writeClosed = true;
     final next = _writeChain.then((_) async {
-      if (_closed) return;
-      final code = await _sendWriteCmd((reply) => ('closeWrite', reply));
-      _writeDrained = true;
+      if (_closed) {
+        final err = _writeFailure;
+        if (err != null) {
+          Error.throwWithStackTrace(
+            err,
+            _writeFailureStack ?? StackTrace.current,
+          );
+        }
+        return;
+      }
+      final int code;
+      try {
+        code = await _sendWriteCmd((reply) => ('closeWrite', reply));
+      } catch (err, st) {
+        _recordWriteFailure(err, st);
+        if (!_closed) {
+          if (!_controller.isClosed) {
+            _controller.addError(err, st);
+          }
+          destroy();
+        }
+        rethrow;
+      }
       if (code != 0 && !_closed) {
         final type = TailscaleErr.typeFromCode(code);
-        throw TailscaleErr(
+        final err = TailscaleErr(
           type: type,
           message: TailscaleErr.defaultMessage(type),
         );
+        _recordWriteFailure(err, StackTrace.current);
+        if (!_controller.isClosed) {
+          _controller.addError(err);
+        }
+        destroy();
+        throw err;
       }
+      if (_closed) return;
+      _writeDrained = true;
       if (_readDone) {
         _finish();
       }
@@ -828,6 +997,10 @@ final class _NativeTailscaleConn implements TailscaleConn {
     if (_nativeClosed) return;
     _nativeClosed = true;
     TailscaleNativeBindings.tryLoad()?.connClose(_connId);
+    NativeTailscaleEngine.connLifecyclePort?.send((
+      'tailscaleConnClosed',
+      _connId,
+    ));
   }
 
   void _shutdownWriter() {
@@ -864,6 +1037,7 @@ final class _NativeTailscaleConn implements TailscaleConn {
     _shutdownWriter();
     _receivePort?.close();
     _receivePort = null;
+    _closeReaderLifecyclePorts();
     _writerExitPort?.close();
     _writerExitPort = null;
     if (!_controller.isClosed) {

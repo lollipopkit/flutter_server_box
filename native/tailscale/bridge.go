@@ -294,6 +294,22 @@ func (n *managedNode) setError(err error) {
 	n.mu.Unlock()
 }
 
+func ambientAuthEnvVar() string {
+	for _, name := range []string{
+		"TS_AUTHKEY",
+		"TS_AUTH_KEY",
+		"TS_CLIENT_SECRET",
+		"TS_CLIENT_ID",
+		"TS_ID_TOKEN",
+		"TS_AUDIENCE",
+	} {
+		if strings.TrimSpace(os.Getenv(name)) != "" {
+			return name
+		}
+	}
+	return ""
+}
+
 func (n *managedNode) start() int32 {
 	n.startMu.Lock()
 	defer n.startMu.Unlock()
@@ -327,6 +343,20 @@ func (n *managedNode) start() int32 {
 	if err := writeControlMarker(stateDir, n.cfg.ControlURL); err != nil {
 		n.setError(err)
 		return CodeIO
+	}
+	// tsnet v1.106.4 has no Server field to disable ambient auth env var
+	// fallback when Server.AuthKey is empty (and resolveAuthKey runs before
+	// checking existing login state), while os.Unsetenv in a multithreaded cgo
+	// library is unsafe. Refuse starting interactive nodes while any ambient
+	// auth env var is set so credentials are never leaked or minted implicitly.
+	if n.cfg.AuthKey == "" {
+		if envName := ambientAuthEnvVar(); envName != "" {
+			n.setError(fmt.Errorf(
+				"ambient %s environment variable is set; unset it before starting interactive Tailscale login",
+				envName,
+			))
+			return CodeInvalidArg
+		}
 	}
 	if err := n.srv.Start(); err != nil {
 		_ = n.srv.Close()

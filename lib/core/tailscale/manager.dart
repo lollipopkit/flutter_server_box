@@ -43,8 +43,10 @@ final class TailscaleManager {
   final _closing = <String, Future<void>>{};
   final _epochs = <String, int>{};
   final _knownAccounts = <String, TailscaleAccount>{};
+  final _authoritativeAccounts = <String, TailscaleAccount>{};
   final _deletedAccountIds = <String>{};
   final _loginWatches = <int>{};
+  final _refreshChains = <String, Future<void>>{};
   var _reconcileSeq = 0;
   var _opSeq = 0;
   final _accountMutationSeq = <String, int>{};
@@ -173,6 +175,14 @@ final class TailscaleManager {
     }
     final dirName = _accountDirName(account.id);
     while (true) {
+      // Reject deleted accounts immediately before waiting on any close
+      // barrier (which may be waiting for a committing transfer to finish).
+      if (_deletedAccountIds.contains(account.id.trim())) {
+        throw TailscaleErr(
+          type: TailscaleErrType.accountNotFound,
+          message: 'Tailscale account was deleted: ${account.id}',
+        );
+      }
       // Wait for any in-flight disconnect/logout on this account so we never
       // pick up a transient handle being closed or logged out.
       final closing = _closing[account.id] ?? _closing[dirName];
@@ -180,12 +190,7 @@ final class TailscaleManager {
         await closing.catchError((Object _) {});
         continue;
       }
-      if (_deletedAccountIds.contains(account.id.trim())) {
-        throw TailscaleErr(
-          type: TailscaleErrType.accountNotFound,
-          message: 'Tailscale account was deleted: ${account.id}',
-        );
-      }
+      _checkAuthoritativeConfig(account);
       final running = _knownAccounts[account.id];
       final inFlight = _opening[account.id];
       if (inFlight != null) {
@@ -216,7 +221,8 @@ final class TailscaleManager {
       final dir = await stateDirFor(account.id, stateRoot: stateRoot);
       await _releaseForeignState(account, dir);
       if ((_epochs[account.id] ?? 0) != epoch ||
-          _deletedAccountIds.contains(account.id.trim())) {
+          _deletedAccountIds.contains(account.id.trim()) ||
+          _isStaleConfig(account)) {
         throw const TailscaleErr(
           type: TailscaleErrType.invalidHandle,
           message: 'Tailscale account was closed while starting.',
@@ -229,7 +235,8 @@ final class TailscaleManager {
       );
       try {
         if ((_epochs[account.id] ?? 0) != epoch ||
-            _deletedAccountIds.contains(account.id.trim())) {
+            _deletedAccountIds.contains(account.id.trim()) ||
+            _isStaleConfig(account)) {
           throw const TailscaleErr(
             type: TailscaleErrType.invalidHandle,
             message: 'Tailscale account was closed while starting.',
@@ -237,7 +244,8 @@ final class TailscaleManager {
         }
         await _engine.startNode(handle);
         if ((_epochs[account.id] ?? 0) != epoch ||
-            _deletedAccountIds.contains(account.id.trim())) {
+            _deletedAccountIds.contains(account.id.trim()) ||
+            _isStaleConfig(account)) {
           throw const TailscaleErr(
             type: TailscaleErrType.invalidHandle,
             message: 'Tailscale account was closed while starting.',
@@ -365,13 +373,61 @@ final class TailscaleManager {
     }
   }
 
+  bool _isStaleConfig(TailscaleAccount account) {
+    final authoritative = _authoritativeAccounts[account.id];
+    return authoritative != null &&
+        !authoritative.sameConnectionConfigAs(account);
+  }
+
+  void _checkAuthoritativeConfig(TailscaleAccount account) {
+    if (_isStaleConfig(account)) {
+      throw TailscaleErr(
+        type: TailscaleErrType.invalidArg,
+        message: 'Tailscale account configuration changed: ${account.id}',
+      );
+    }
+  }
+
   /// Polls the native node for its current state and emits updates.
+  /// Serialized per [accountId] so an older observation cannot overwrite a
+  /// newer one for the same handle.
   Future<TailscaleNodeState> refreshState(
     String accountId, {
     int? handle,
     int? expectedEpoch,
-  }) async {
+  }) {
     final epoch = expectedEpoch ?? (_epochs[accountId] ?? 0);
+    final prev = _refreshChains[accountId] ?? Future<void>.value();
+    final completer = Completer<TailscaleNodeState>();
+    late final Future<void> tail;
+    tail = prev.catchError((Object _) {}).then((_) async {
+      try {
+        final state = await _refreshStateSerialized(
+          accountId,
+          handle: handle,
+          epoch: epoch,
+        );
+        completer.complete(state);
+      } catch (e, s) {
+        completer.completeError(e, s);
+      } finally {
+        if (identical(_refreshChains[accountId], tail)) {
+          unawaited(_refreshChains.remove(accountId));
+        }
+      }
+    });
+    _refreshChains[accountId] = tail;
+    return completer.future;
+  }
+
+  Future<TailscaleNodeState> _refreshStateSerialized(
+    String accountId, {
+    int? handle,
+    required int epoch,
+  }) async {
+    if ((_epochs[accountId] ?? 0) != epoch) {
+      return stateOf(accountId);
+    }
     final h = handle ?? _handles[accountId] ?? _engine.lookupNode(accountId);
     if (h <= 0) {
       if ((_epochs[accountId] ?? 0) != epoch) {
@@ -624,18 +680,39 @@ final class TailscaleManager {
     required Duration timeout,
     bool force = false,
     bool orphan = false,
+    Future<void>? waitFor,
   }) {
     // An orphan has no account to stop: touching the epoch or an open would
     // cut short one that has just taken the directory.
     if (orphan && _ownsDir(accountId)) return Future.value();
-    if (!orphan) _bumpEpoch(accountId);
-    final pending = orphan ? null : _opening.remove(accountId);
+    if (!orphan && waitFor == null) {
+      _bumpEpoch(accountId);
+      if (force) _knownAccounts.remove(accountId);
+    }
+    final pending = (orphan || waitFor != null)
+        ? null
+        : _opening.remove(accountId);
     return _runTrackedClose(accountId, () async {
+      Future<int>? deferredPending = pending;
+      if (waitFor != null) {
+        await waitFor.catchError((Object _) {});
+        // Abort teardown if the account was restored while waiting for
+        // committing transfers to settle, preserving `_knownAccounts` so a
+        // later start with different settings still detects the config diff.
+        if (force && !orphan && !_deletedAccountIds.contains(accountId.trim())) {
+          return;
+        }
+        if (!orphan) {
+          _bumpEpoch(accountId);
+          if (force) _knownAccounts.remove(accountId);
+          deferredPending = _opening.remove(accountId);
+        }
+      }
       if (orphan && _ownsDir(accountId)) return;
       // Wait for any pending open to settle first so we see whether startup
       // produced a live started handle or failed before starting.
-      if (pending != null) {
-        await pending.catchError((Object _) => 0);
+      if (deferredPending != null) {
+        await deferredPending.catchError((Object _) => 0);
       }
       Object? logoutError;
       StackTrace? logoutStack;
@@ -714,15 +791,23 @@ final class TailscaleManager {
     TailscaleAccount fresh,
   ) async {
     if (_deletedAccountIds.contains(fresh.id.trim())) return;
+    _authoritativeAccounts[fresh.id] = fresh;
     _knownAccounts[fresh.id] = fresh;
     if (old.sameConnectionConfigAs(fresh)) return;
     await disconnect(fresh.id);
   }
 
   /// Revokes [account]'s node key and deletes its device-local state.
-  Future<void> onAccountDeleted(TailscaleAccount account) {
+  /// When [waitFor] is provided (e.g. committing file transfers swapping in a
+  /// replaced tree), teardown waits for it before logging out or closing the
+  /// live node.
+  Future<void> onAccountDeleted(
+    TailscaleAccount account, {
+    Future<void>? waitFor,
+  }) {
     markAccountDeleted(account.id);
-    return _forget(account.id, account);
+    _authoritativeAccounts.remove(account.id);
+    return _forget(account.id, account, waitFor: waitFor);
   }
 
   /// Signs [accountId]'s node out of its tailnet and deletes its state; the
@@ -731,14 +816,15 @@ final class TailscaleManager {
     String accountId,
     TailscaleAccount? account, {
     bool orphan = false,
+    Future<void>? waitFor,
   }) {
-    if (!orphan) _knownAccounts.remove(accountId);
     return _signOut(
       accountId,
       account: account,
       timeout: _forgetTimeout,
       force: true,
       orphan: orphan,
+      waitFor: waitFor,
     );
   }
 
@@ -770,14 +856,22 @@ final class TailscaleManager {
   /// snapshots cannot clear deletion marks or restore deleted accounts.
   /// Returns the IDs of accounts whose connection config changed or that were
   /// deleted so callers can refresh affected servers.
-  Future<Set<String>> reconcileAccounts(List<TailscaleAccount> accounts) {
+  Future<Set<String>> reconcileAccounts(
+    List<TailscaleAccount> accounts, {
+    Future<void> Function(String accountId)? onAccountRemoved,
+  }) {
     final seq = ++_reconcileSeq;
     final opSeq = ++_opSeq;
     final prev = _reconcileChain;
     final completer = Completer<Set<String>>();
     _reconcileChain = prev.catchError((Object _) {}).then((_) async {
       try {
-        final changed = await _reconcileAccountsSerialized(accounts, seq, opSeq);
+        final changed = await _reconcileAccountsSerialized(
+          accounts,
+          seq,
+          opSeq,
+          onAccountRemoved: onAccountRemoved,
+        );
         completer.complete(changed);
       } catch (e, s) {
         completer.completeError(e, s);
@@ -789,8 +883,9 @@ final class TailscaleManager {
   Future<Set<String>> _reconcileAccountsSerialized(
     List<TailscaleAccount> accounts,
     int seq,
-    int opSeq,
-  ) async {
+    int opSeq, {
+    Future<void> Function(String accountId)? onAccountRemoved,
+  }) async {
     if (seq != _reconcileSeq) return const <String>{};
     bool isSupersededAccount(String id) =>
         (_accountMutationSeq[id.trim()] ?? 0) > opSeq;
@@ -818,13 +913,15 @@ final class TailscaleManager {
       final old = known[id];
       if (fresh == null) {
         changedIds.add(id);
+        _authoritativeAccounts.remove(id);
         final trimmed = id.trim();
         if (trimmed.isNotEmpty) {
           _accountMutationSeq[trimmed] = opSeq;
           _deletedAccountIds.add(trimmed);
           _engine.setAccountDeleted(trimmed, deleted: true);
         }
-        unawaited(_forget(id, old).catchError(_warnForget));
+        final waitFor = onAccountRemoved?.call(id);
+        unawaited(_forget(id, old, waitFor: waitFor).catchError(_warnForget));
       } else if (old != null && !old.sameConnectionConfigAs(fresh)) {
         changedIds.add(id);
         await _applyAccountUpdate(old, fresh);
@@ -832,11 +929,18 @@ final class TailscaleManager {
     }
     if (seq != _reconcileSeq) return changedIds;
     _knownAccounts.removeWhere(
+      (id, _) =>
+          !byId.containsKey(id) &&
+          !isSupersededAccount(id) &&
+          !_closing.containsKey(id),
+    );
+    _authoritativeAccounts.removeWhere(
       (id, _) => !byId.containsKey(id) && !isSupersededAccount(id),
     );
     for (final entry in byId.entries) {
       if (!isSupersededAccount(entry.key)) {
         _knownAccounts[entry.key] = entry.value;
+        _authoritativeAccounts[entry.key] = entry.value;
       }
     }
 

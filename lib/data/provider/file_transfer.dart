@@ -71,7 +71,11 @@ class FileTransferNotifier extends _$FileTransferNotifier {
 
   /// Cancels any active transfer whose SSH or Monitor endpoint references
   /// [accountId] so background workers stop using a deleted Tailscale account.
-  void cancelUsingTailscaleAccount(String accountId) {
+  ///
+  /// Returns a [Future] that completes once any committing transfer (currently
+  /// swapping in a replaced tree) has finished or failed, so node teardown does
+  /// not cut off an in-progress tree swap.
+  Future<void> cancelUsingTailscaleAccount(String accountId) {
     bool usesAccount(FileRef ref) => switch (ref) {
       LocalFileRef() => false,
       MonitorFileRef(:final monitor, :final tailscale) =>
@@ -81,17 +85,32 @@ class FileTransferNotifier extends _$FileTransferNotifier {
         creds.spi.ssh?.tailscaleAccountId == accountId ||
             (creds.tailscaleAccountsById?.containsKey(accountId) ?? false),
     };
-    final matchingIds = [
+    final matching = [
       for (final item in state.transfers)
         if (usesAccount(item.job.from) ||
             usesAccount(item.job.to) ||
             usesAccount(item.activeJob.from) ||
             usesAccount(item.activeJob.to))
-          item.id,
+          item,
     ];
-    for (final id in matchingIds) {
-      cancel(id);
+    final pendingCommitting = <Future<void>>[];
+    final cancelledIds = <int>{};
+    for (final item in matching) {
+      if (item.cancel()) {
+        cancelledIds.add(item.id);
+      } else {
+        pendingCommitting.add(item.settled);
+      }
     }
+    if (cancelledIds.isNotEmpty) {
+      final remaining = state.transfers
+          .where((item) => !cancelledIds.contains(item.id))
+          .toList();
+      _setTransfers(remaining);
+    }
+    return pendingCommitting.isEmpty
+        ? Future<void>.value()
+        : Future.wait(pendingCommitting).then((_) {});
   }
 
   /// Removes all transfers that are no longer running (finished or failed).

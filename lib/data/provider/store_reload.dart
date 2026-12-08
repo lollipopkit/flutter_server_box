@@ -29,16 +29,23 @@ void _reload(Set<ReloadedStore> rewritten) {
   // `tailscaleAccountProvider` has never been instantiated yet.
   Future<Set<String>>? tailscaleReconcile;
   if (rewritten.contains(ReloadedStore.tailscaleAccounts)) {
-    providers?.read(tailscaleAccountProvider.notifier).reload();
     if (getIt.isRegistered<TailscaleAccountStore>()) {
       Stores.tailscaleAccount.dropCache();
       tailscaleReconcile = TailscaleManager.shared
-          .reconcileAccounts(Stores.tailscaleAccount.fetch())
+          .reconcileAccounts(
+            Stores.tailscaleAccount.fetch(),
+            onAccountRemoved: providers == null
+                ? null
+                : (id) => providers
+                      .read(fileTransferProvider.notifier)
+                      .cancelUsingTailscaleAccount(id),
+          )
           .catchError((Object e, StackTrace s) {
             Loggers.app.warning('tailscale reconcile', e, s);
             return const <String>{};
           });
     }
+    providers?.read(tailscaleAccountProvider.notifier).reload();
   }
 
   if (providers == null) return;
@@ -65,16 +72,6 @@ void _reload(Set<ReloadedStore> rewritten) {
     if (tailscaleReconcile != null) {
       unawaited(
         tailscaleReconcile.then((changedIds) async {
-          final liveIds = getIt.isRegistered<TailscaleAccountStore>()
-              ? Stores.tailscaleAccount.fetch().map((a) => a.id).toSet()
-              : const <String>{};
-          for (final id in changedIds) {
-            if (!liveIds.contains(id)) {
-              providers
-                  .read(fileTransferProvider.notifier)
-                  .cancelUsingTailscaleAccount(id);
-            }
-          }
           await providers.read(serversProvider.notifier).reload();
           // Servers whose stored fields did not change are skipped by
           // `ServersNotifier.reload()`, so explicitly reset TryLimiter and
