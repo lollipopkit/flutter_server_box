@@ -79,7 +79,10 @@ extension ServerStatusHistoryX on ServerStatus {
         null,
         (top, e) => top == null || e > top ? e : top,
       ),
-      temp: temps.first,
+      temp: temps.devices
+          .map(temps.get)
+          .nonNulls
+          .fold<double?>(null, (top, e) => top == null || e > top ? e : top),
       temps: {for (final d in temps.devices) d: ?temps.get(d)},
       swaps: {
         for (final a in swapAreas)

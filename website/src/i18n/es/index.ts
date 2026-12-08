@@ -86,7 +86,7 @@ const es: Translation = {
     bench: {
       title: 'Benchmark en un toque',
       description:
-        'Ejecuta YABS para medir disco, red y CPU, archiva los resultados y accede rápido a snippets y escritorio remoto.',
+        'Ejecuta YABS para medir disco, red y CPU y archiva los resultados para comparar tus servidores.',
     },
     virt: {
       title: 'Virtualización',
@@ -97,6 +97,61 @@ const es: Translation = {
       title: 'Tienda de temas',
       description:
         'Personaliza colores, iconos, fondos y pantalla de inicio desde la tienda integrada o diseña tu propio tema.',
+    },
+    workspace: {
+      title: 'Espacio multipanel',
+      description:
+        'Organiza terminales, exploradores de archivos y estado en vivo lado a lado en diseños divididos guardados.',
+    },
+    remoteDesktop: {
+      title: 'Escritorio remoto',
+      description:
+        'Conéctate a escritorios gráficos por RDP y VNC con perfiles guardados, túnel SSH y escalado adaptable.',
+    },
+    storage: {
+      title: 'Almacenamiento y S.M.A.R.T.',
+      description:
+        'Inspecciona discos, particiones, puntos de montaje, arreglos RAID mdadm, pools ZFS y estado de salud.',
+    },
+    shares: {
+      title: 'Recursos compartidos',
+      description:
+        'Administra carpetas SMB y NFS, reglas de acceso y contraseñas sin editar archivos de configuración a mano.',
+    },
+    firewall: {
+      title: 'Control de firewall',
+      description:
+        'Consulta y gestiona reglas en UFW y firewalld con filtros claros de puerto, protocolo y origen.',
+    },
+    scheduledTasks: {
+      title: 'Tareas programadas',
+      description:
+        'Consulta, crea, edita y activa trabajos crontab del usuario con horarios legibles y vista previa de la próxima ejecución.',
+    },
+    monitor: {
+      title: 'Integración con Monitor',
+      description:
+        'Conéctate a ServerBox Monitor por HTTPS sin mantener SSH abierto para recibir alertas push, métricas históricas y gestión web.',
+    },
+    snippets: {
+      title: 'Snippets de comandos',
+      description:
+        'Guarda scripts reutilizables con variables, organízalos por etiquetas y ejecútalos en uno o varios nodos.',
+    },
+    portForward: {
+      title: 'Reenvío de puertos',
+      description:
+        'Configura túneles SSH locales, remotos y SOCKS5 con estado en vivo y reconexión rápida.',
+    },
+    globe: {
+      title: 'Globo 3D de servidores',
+      description:
+        'Visualiza todos tus nodos en un globo 3D interactivo con disponibilidad y carga en tiempo real.',
+    },
+    settings: {
+      title: 'Ajustes y sincronización',
+      description:
+        'Configura apariencia, terminal, claves SSH y sincronización cifrada de extremo a extremo entre dispositivos.',
     },
   },
   capabilities: {

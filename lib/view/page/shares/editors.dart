@@ -228,11 +228,28 @@ Future<SmbShare?> showSmbShareEditorSheet(
                 if (folders.isNotEmpty)
                   Wrap(
                     spacing: 5,
+                    runSpacing: 5,
                     children: [
                       for (final folder in folders)
-                        ActionChip(
-                          label: Text(folder),
-                          onPressed: () => path.text = folder,
+                        Semantics(
+                          button: true,
+                          label: folder,
+                          child: Material(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(30),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () => path.text = folder,
+                              child: TagChip(
+                                text: folder,
+                                textColor: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
+                            ),
+                          ),
                         ),
                     ],
                   ),
@@ -347,47 +364,68 @@ Future<NfsExport?> showNfsExportEditorSheet(
                           label: l10n.sharingClient,
                         ),
                       ),
-                      DropdownButton<String>(
-                        value: client.squash,
-                        items: [
-                          DropdownMenuItem(
-                            value: 'root',
-                            child: Text(l10n.sharingSquashRoot),
+                      ContextMenuButton(
+                        actions: () => [
+                          ContextMenuAction(
+                            text: l10n.sharingSquashRoot,
+                            checked: client.squash == 'root',
+                            onTap: () => notifier.setSquash(client, 'root'),
                           ),
-                          DropdownMenuItem(
-                            value: 'all',
-                            child: Text(l10n.sharingSquashAll),
+                          ContextMenuAction(
+                            text: l10n.sharingSquashAll,
+                            checked: client.squash == 'all',
+                            onTap: () => notifier.setSquash(client, 'all'),
                           ),
-                          DropdownMenuItem(
-                            value: 'none',
-                            child: Text(l10n.sharingSquashNone),
+                          ContextMenuAction(
+                            text: l10n.sharingSquashNone,
+                            checked: client.squash == 'none',
+                            onTap: () => notifier.setSquash(client, 'none'),
                           ),
                         ],
-                        onChanged: (value) =>
-                            notifier.setSquash(client, value ?? 'root'),
+                        child: ContextMenuButton.value(
+                          Text(switch (client.squash) {
+                            'all' => l10n.sharingSquashAll,
+                            'none' => l10n.sharingSquashNone,
+                            _ => l10n.sharingSquashRoot,
+                          }),
+                        ),
                       ),
                       Checkbox(
                         value: client.readOnly,
                         onChanged: (value) =>
                             notifier.setReadOnly(client, value ?? false),
                       ),
-                      IconButton(
-                        tooltip: l10n.sharingRemove,
-                        icon: const Icon(Icons.remove_circle_outline),
-                        onPressed: clients.length == 1
+                      Btn.icon(
+                        text: l10n.sharingRemove,
+                        icon: Icon(
+                          Icons.remove_circle_outline,
+                          size: 20,
+                          color: clients.length == 1
+                              ? Theme.of(context).disabledColor
+                              : null,
+                        ),
+                        onTap: clients.length == 1
                             ? null
                             : () => notifier.removeClient(client),
                       ),
                     ],
                   ),
-                TextButton.icon(
-                  onPressed: () {
+                Btn.row(
+                  mainAxisSize: MainAxisSize.min,
+                  onTap: () {
                     final added = _NfsClientDraft.empty();
                     controllers.add(added.host);
                     notifier.addClient(added);
                   },
-                  icon: const Icon(Icons.add),
-                  label: Text(l10n.sharingAddClient),
+                  icon: Icon(
+                    Icons.add,
+                    size: 18,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  text: l10n.sharingAddClient,
+                  textStyle: TextStyle(
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
                 ),
               ],
             ),

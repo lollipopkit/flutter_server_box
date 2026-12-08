@@ -85,7 +85,7 @@ const zhCN: Translation = {
     bench: {
       title: '一键性能跑分',
       description:
-        '内置 YABS 脚本测试磁盘、网络与算力表现并留存归档；同时集成代码片段、远程桌面与虚拟化入口。',
+        '内置 YABS 脚本测试磁盘、网络与算力表现并留存归档，方便随时对比不同主机的性能表现。',
     },
     virt: {
       title: '虚拟化管控',
@@ -96,6 +96,61 @@ const zhCN: Translation = {
       title: '个性化主题商店',
       description:
         '在应用内一键换装官方精调配色、图标、背景与启动画面，亦可通过 TOML 规范自由创作专属主题。',
+    },
+    workspace: {
+      title: '多分屏工作区',
+      description:
+        '将终端、文件浏览器与主机实时状态并排组合进自定义分屏布局，随时切换不同运维场景。',
+    },
+    remoteDesktop: {
+      title: '远程桌面中心',
+      description:
+        '原生支持 RDP 与 VNC 图形桌面连接，内置配置保存、SSH 隧道转发与自适应缩放。',
+    },
+    storage: {
+      title: '存储与磁盘健康',
+      description:
+        '统一查看物理磁盘、分区挂载、mdadm RAID 阵列、ZFS 存储池与 S.M.A.R.T. 健康状态。',
+    },
+    shares: {
+      title: 'SMB / NFS 网络共享',
+      description:
+        '可视化管理 SMB 与 NFS 共享目录、客户端权限规则与访问口令，无需手改配置文件。',
+    },
+    firewall: {
+      title: '防火墙规则管理',
+      description:
+        '统一查看并增删 UFW 与 firewalld 规则，端口、协议与来源一目了然。',
+    },
+    scheduledTasks: {
+      title: '定时任务调度',
+      description:
+        '可视化查看、创建、编辑与启停当前用户的 crontab 任务，直观呈现执行周期与下次运行时间。',
+    },
+    monitor: {
+      title: 'ServerBox Monitor 联动',
+      description:
+        '通过 HTTPS 接入服务端 Monitor，免持久 SSH 即可获得告警推送、历史趋势与浏览器管理能力。',
+    },
+    snippets: {
+      title: '常用命令片段',
+      description:
+        '收藏带参数占位符的运维脚本，按标签归类并一键下发到单台或多台服务器执行。',
+    },
+    portForward: {
+      title: 'SSH 端口转发',
+      description:
+        '轻松创建本地转发、远程转发与 SOCKS5 代理隧道，实时显示连接状态并支持快速重连。',
+    },
+    globe: {
+      title: '3D 全球节点视图',
+      description:
+        '在可交互 3D 地球上直观定位所有服务器节点，一眼掌握全球分布、连通性与负载。',
+    },
+    settings: {
+      title: '设置与加密同步',
+      description:
+        '细致定制外观、终端行为与安全选项，并支持基于端到端加密的跨设备配置同步。',
     },
   },
   capabilities: {

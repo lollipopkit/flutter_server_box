@@ -690,14 +690,29 @@ void main() {
     expect(ThemePackages.installed(theme.installationId, rootDirectory: SyncThemes.root)?.name, 'Amethyst');
 
     // Chosen elsewhere: this device points its own keys at its copy, and a
-    // preset whose theme is not here yet is left as it is, not undone.
+    // preset whose theme is not here yet is left as it is, not undone, while
+    // clearing any stale local package pointer.
     Stores.setting.appThemePreset.put(theme.preset);
+    Stores.setting.appBackgroundPath.put('/tmp/old-theme-bg.svg');
     SyncThemes.reselect();
     expect(Stores.setting.appThemePackage.fetch(), theme.installationId);
+    Stores.setting.appBackgroundPath.put('/tmp/old-theme-bg.svg');
     Stores.setting.appThemePreset.put(ThemePackages.presetOf('0' * 64));
     final preset = Stores.setting.appThemePreset.fetch();
     SyncThemes.reselect();
     expect(Stores.setting.appThemePreset.fetch(), preset);
+    expect(Stores.setting.appThemePackage.fetch(), isEmpty);
+    expect(Stores.setting.appBackgroundPath.fetch(), isEmpty);
+
+    // Switching back to a built-in preset clears local package and background pointers too.
+    Stores.setting.appThemePreset.put(theme.preset);
+    SyncThemes.reselect();
+    expect(Stores.setting.appThemePackage.fetch(), theme.installationId);
+    Stores.setting.appBackgroundPath.put('/tmp/old-theme-bg.svg');
+    Stores.setting.appThemePreset.put('default');
+    SyncThemes.reselect();
+    expect(Stores.setting.appThemePackage.fetch(), isEmpty);
+    expect(Stores.setting.appBackgroundPath.fetch(), isEmpty);
 
     // Left alone where the settings do not sync.
     await device('c');

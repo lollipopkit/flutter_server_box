@@ -25,8 +25,8 @@
   const showPlugins = false
 
   // One per screenshot, in the order of the README's table. `tag` is what the
-  // screen talks to on the server, so it stays untranslated. Device-specific
-  // overrides fall back to `iphone/${shot}` when a screen is mobile-only.
+  // screen talks to on the server, so it stays untranslated. Every feature has
+  // matching screenshots across Desktop, iPhone, and iPhone Duo.
   const deviceViews = [
     { key: 'mac', label: 'Desktop' },
     { key: 'iphone', label: 'iPhone' },
@@ -34,18 +34,29 @@
   ]
 
   const features = [
-    { key: 'list', shot: 'home', tag: 'ssh · monitor', shots: { mac: 'home', 'iphone-duo': 'home' } },
-    { key: 'charts', shot: 'server-details', tag: '/proc · /sys', shots: { mac: 'server-details', 'iphone-duo': 'server-details' } },
-    { key: 'terminal', shot: 'terminal', tag: 'ssh', shots: { mac: 'terminal', 'iphone-duo': 'terminal' } },
-    { key: 'files', shot: 'files', tag: 'sftp', shots: { mac: 'files', 'iphone-duo': 'files' } },
-    { key: 'containers', shot: 'container', tag: 'docker · podman', shots: { mac: 'container' } },
-    { key: 'processes', shot: 'process', tag: 'ps', shots: { mac: 'process' } },
-    { key: 'services', shot: 'services', tag: 'systemctl', shots: { mac: 'services' } },
-    { key: 'users', shot: 'users', tag: '/etc/passwd', shots: { mac: 'users' } },
-    { key: 'agent', shot: 'agent', tag: 'llm · mcp', shots: { mac: 'agent', 'iphone-duo': 'agent' } },
-    { key: 'bench', shot: 'bench', tag: 'yabs' },
+    { key: 'list', shot: 'home', tag: 'ssh · monitor' },
+    { key: 'charts', shot: 'server-details', tag: '/proc · /sys' },
+    { key: 'terminal', shot: 'terminal', tag: 'ssh · mosh' },
+    { key: 'files', shot: 'files', tag: 'sftp · scp' },
+    { key: 'workspace', shot: 'workspace', tag: 'split panes' },
+    { key: 'remoteDesktop', shot: 'remote-desktop', tag: 'rdp · vnc' },
+    { key: 'containers', shot: 'container', tag: 'docker · podman' },
+    { key: 'processes', shot: 'process', tag: 'ps' },
+    { key: 'services', shot: 'services', tag: 'systemctl' },
+    { key: 'users', shot: 'users', tag: '/etc/passwd' },
+    { key: 'storage', shot: 'storage', tag: 'disks · raid · zfs' },
+    { key: 'shares', shot: 'shares', tag: 'smb · nfs' },
+    { key: 'firewall', shot: 'firewall', tag: 'ufw · firewalld' },
+    { key: 'scheduledTasks', shot: 'scheduled-tasks', tag: 'crontab' },
     { key: 'virt', shot: 'virt', tag: 'libvirt · pve' },
-    { key: 'themes', shot: 'themes', tag: '.fsbt', shots: { mac: 'settings', 'iphone-duo': 'settings' } },
+    { key: 'bench', shot: 'bench', tag: 'yabs' },
+    { key: 'agent', shot: 'agent', tag: 'llm · mcp' },
+    { key: 'monitor', shot: 'monitor', tag: 'https · alerts' },
+    { key: 'snippets', shot: 'snippets', tag: 'scripts' },
+    { key: 'portForward', shot: 'port-forward', tag: 'ssh tunnels' },
+    { key: 'globe', shot: 'globe', tag: '3d geo' },
+    { key: 'themes', shot: 'themes', tag: '.fsbt' },
+    { key: 'settings', shot: 'settings', tag: 'sync · security' },
   ]
 
   // The CDN stores original PNGs and 1440px JPEGs for the web under matching
@@ -54,17 +65,10 @@
 
   // Bump `shotVersion` when overwriting existing CDN files in-place so edge
   // caches (Cloudflare) and browser caches pick up the new crops immediately.
-  const shotVersion = '20261125'
+  const shotVersion = '20261208'
 
   function shotUrl(device, name) {
     return `${shotBase}/${device}/${name}.jpg?v=${shotVersion}`
-  }
-
-  function featureShot(feature, device) {
-    if (device !== 'iphone' && feature.shots?.[device]) {
-      return { device, src: shotUrl(device, feature.shots[device]) }
-    }
-    return { device: 'iphone', src: shotUrl('iphone', feature.shot) }
   }
 
   // Which feature the preview shows: the one scrolled to the middle of the
@@ -196,9 +200,6 @@
   let animateHeroHeight = $state(false)
   let heroAnimTimer = 0
   let deviceSwitchSeq = 0
-  const activeFeatureShot = $derived(featureShot(features[activeFeature], activeDevice))
-  // Keep column proportions anchored to the user's selected device so scrolling
-  // past mobile-only fallback features never reflows the list.
   const isWideDevice = $derived(activeDevice !== 'iphone')
 
   async function selectDevice(device) {
@@ -630,8 +631,7 @@
       <div class="tour" class:tour--wide={isWideDevice} bind:this={tourEl}>
         <ol class="tour-list">
           {#each features as feature, index}
-            {@const itemShot = featureShot(feature, activeDevice)}
-            <li bind:this={featureItems[index]} class={`tour-card--${itemShot.device}`}>
+            <li bind:this={featureItems[index]} class={`tour-card--${activeDevice}`}>
               <button
                 type="button"
                 class="tour-item"
@@ -649,8 +649,8 @@
               <!-- Phones get the picture beside its text; wider screens, the
                    one device frame. -->
               <img
-                class={`tour-shot-inline tour-shot-inline--${itemShot.device}`}
-                src={itemShot.src}
+                class={`tour-shot-inline tour-shot-inline--${activeDevice}`}
+                src={shotUrl(activeDevice, feature.shot)}
                 alt=""
                 loading="lazy"
                 decoding="async"
@@ -659,26 +659,23 @@
             </li>
           {/each}
         </ol>
-        <div class="tour-device" class:tour-device--wide={activeFeatureShot.device !== 'iphone'}>
-          <div class={`device-frame device-frame--${activeFeatureShot.device}`}>
-            {#key activeFeatureShot.device}
+        <div class="tour-device" class:tour-device--wide={isWideDevice}>
+          <div class={`device-frame device-frame--${activeDevice}`}>
+            {#key activeDevice}
               <div
                 class="device-frame-layer"
                 in:scale={{ start: 0.96, duration: transitionMs(340), easing: cubicOut }}
                 out:fade={{ duration: transitionMs(180) }}
               >
                 {#each features as feature, index}
-                  {@const itemShot = featureShot(feature, activeDevice)}
-                  {#if itemShot.device === activeFeatureShot.device}
-                    <img
-                      class:shown={index === activeFeature}
-                      src={itemShot.src}
-                      alt={index === activeFeature ? $LL.features[feature.key].title() : ''}
-                      loading="lazy"
-                      decoding="async"
-                      referrerpolicy="no-referrer"
-                    />
-                  {/if}
+                  <img
+                    class:shown={index === activeFeature}
+                    src={shotUrl(activeDevice, feature.shot)}
+                    alt={index === activeFeature ? $LL.features[feature.key].title() : ''}
+                    loading="lazy"
+                    decoding="async"
+                    referrerpolicy="no-referrer"
+                  />
                 {/each}
               </div>
             {/key}

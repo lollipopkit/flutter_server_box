@@ -86,7 +86,7 @@ const fr: Translation = {
     bench: {
       title: 'Benchmark en un clic',
       description:
-        'Exécutez YABS pour mesurer disque, réseau et CPU, archivez les scores et accédez aux snippets et au bureau à distance.',
+        'Exécutez YABS pour mesurer disque, réseau et CPU et archivez les scores pour comparer vos serveurs.',
     },
     virt: {
       title: 'Virtualisation',
@@ -97,6 +97,61 @@ const fr: Translation = {
       title: 'Boutique de thèmes',
       description:
         'Appliquez des thèmes officiels (couleurs, icônes, fond et écran d’accueil) depuis l’app ou créez les vôtres.',
+    },
+    workspace: {
+      title: 'Espace multi-volets',
+      description:
+        'Disposez terminaux, navigateurs de fichiers et état des hôtes côte à côte dans des agencements sauvegardés.',
+    },
+    remoteDesktop: {
+      title: 'Bureau à distance',
+      description:
+        'Accédez à vos bureaux graphiques en RDP et VNC avec profils enregistrés, tunnel SSH et mise à l’échelle adaptative.',
+    },
+    storage: {
+      title: 'Stockage & S.M.A.R.T.',
+      description:
+        'Inspectez disques, partitions, montages, grappes RAID mdadm, pools ZFS et santé matérielle en un seul endroit.',
+    },
+    shares: {
+      title: 'Partages réseau',
+      description:
+        'Gérez vos partages SMB et NFS, règles clients et mots de passe sans éditer les fichiers de configuration à la main.',
+    },
+    firewall: {
+      title: 'Pare-feu',
+      description:
+        'Consultez et gérez les règles UFW et firewalld avec une vue claire des ports, protocoles et sources.',
+    },
+    scheduledTasks: {
+      title: 'Tâches planifiées',
+      description:
+        'Consultez, créez, modifiez et activez vos tâches crontab avec planifications lisibles et aperçu de la prochaine exécution.',
+    },
+    monitor: {
+      title: 'Compagnon Monitor',
+      description:
+        'Connectez ServerBox Monitor en HTTPS sans garder SSH ouvert pour les alertes push, les métriques historiques et la gestion web.',
+    },
+    snippets: {
+      title: 'Snippets de commandes',
+      description:
+        'Enregistrez des scripts réutilisables avec variables, classez-les par tags et lancez-les sur plusieurs serveurs.',
+    },
+    portForward: {
+      title: 'Redirection de ports',
+      description:
+        'Configurez des tunnels SSH locaux, distants et SOCKS5 avec indicateurs en direct et reconnexion rapide.',
+    },
+    globe: {
+      title: 'Globe 3D des serveurs',
+      description:
+        'Localisez tous vos serveurs sur un globe 3D interactif avec disponibilité et charge en temps réel.',
+    },
+    settings: {
+      title: 'Réglages & synchronisation',
+      description:
+        'Personnalisez l’apparence, le terminal, les clés SSH et la synchronisation chiffrée de bout en bout.',
     },
   },
   capabilities: {

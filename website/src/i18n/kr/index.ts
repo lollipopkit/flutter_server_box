@@ -86,7 +86,7 @@ const kr: Translation = {
     bench: {
       title: '원탭 벤치마크',
       description:
-        'YABS로 디스크·네트워크·CPU 성능을 측정해 기록을 보관하고, 스니펫·원격 데스크톱·가상화 도구로 바로 이동합니다.',
+        'YABS로 디스크·네트워크·CPU 성능을 측정해 기록을 보관하고 서버 간 성능을 비교합니다.',
     },
     virt: {
       title: '가상화 제어',
@@ -97,6 +97,61 @@ const kr: Translation = {
       title: '테마 스토어',
       description:
         '공식 테마의 색상, 배경, 아이콘, 스플래시 화면을 앱 안에서 바로 적용하거나 나만의 테마를 직접 제작하세요.',
+    },
+    workspace: {
+      title: '멀티 페인 워크스페이스',
+      description:
+        '터미널, 파일 탐색기, 실시간 호스트 상태를 분할 레이아웃으로 나란히 배치하고 저장해 전환할 수 있습니다.',
+    },
+    remoteDesktop: {
+      title: '원격 데스크톱 허브',
+      description:
+        '저장된 프로필, SSH 터널링, 반응형 스케일링으로 RDP 및 VNC 그래픽 데스크톱에 바로 연결합니다.',
+    },
+    storage: {
+      title: '스토리지 및 S.M.A.R.T.',
+      description:
+        '디스크, 파티션, 마운트, mdadm RAID 배열, ZFS 풀과 드라이브 상태를 한 화면에서 점검합니다.',
+    },
+    shares: {
+      title: '네트워크 공유',
+      description:
+        '설정 파일을 직접 편집하지 않고도 SMB와 NFS 공유 폴더, 클라이언트 접근 규칙, 비밀번호를 관리합니다.',
+    },
+    firewall: {
+      title: '방화벽 제어',
+      description:
+        'UFW와 firewalld 규칙을 포트·프로토콜·출발지 기준으로 확인하고 간편하게 관리합니다.',
+    },
+    scheduledTasks: {
+      title: '예약 작업',
+      description:
+        '사용자 crontab 작업을 읽기 쉬운 주기와 다음 실행 예정 시간과 함께 조회·생성·편집·활성화합니다.',
+    },
+    monitor: {
+      title: 'ServerBox Monitor 연동',
+      description:
+        '상시 SSH 연결 없이 HTTPS로 Monitor에 연결해 푸시 알림, 이력 지표, 웹 기반 관리를 사용하세요.',
+    },
+    snippets: {
+      title: '명령어 스니펫',
+      description:
+        '변수를 포함한 스크립트를 태그별로 정리해 두고 하나 또는 여러 서버에서 즉시 실행합니다.',
+    },
+    portForward: {
+      title: '포트 포워딩',
+      description:
+        '로컬, 원격, SOCKS5 SSH 터널을 구성하고 실시간 상태 확인과 빠른 재연결을 지원합니다.',
+    },
+    globe: {
+      title: '3D 서버 지구본',
+      description:
+        '인터랙티브 3D 지구본에서 모든 서버의 위치와 실시간 연결 상태, 부하를 한눈에 확인합니다.',
+    },
+    settings: {
+      title: '설정 및 암호화 동기화',
+      description:
+        '테마, 터미널 동작, SSH 키와 모든 기기 간 종단간 암호화 동기화를 세밀하게 구성합니다.',
     },
   },
   capabilities: {

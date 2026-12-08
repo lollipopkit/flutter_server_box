@@ -54,13 +54,24 @@ class MonitorHttpDataSource implements ServerDataSource {
     request.stop();
     _lastRequestMs = request.elapsedMilliseconds;
     final status = applyMonitorMetrics(into, metrics);
-    status.recordSample(
-      // The agent's own sampling instant, not now(): it refreshes its metrics
-      // once per collection cycle and the app polls faster than that, so
-      // stamping receipt time would turn repeats into distinct points
-      timeMs:
-          _epochMs(metrics.timestamp) ?? DateTime.now().millisecondsSinceEpoch,
-    );
+    // Cumulative-counter rates (`netSpeed`, `diskIO`) have no delta on the
+    // first poll of a fresh status; recording that baseline-only poll into
+    // `history` leaves an artificial 1-sample null break right after seeded
+    // agent history.
+    final awaitingCounterBaseline =
+        (metrics.diskio.isNotEmpty &&
+            status.diskIO.now.isNotEmpty &&
+            !status.diskIO.hasWindow) ||
+        (status.netSpeed.now.isNotEmpty && !status.netSpeed.hasWindow);
+    if (!awaitingCounterBaseline) {
+      status.recordSample(
+        // The agent's own sampling instant, not now(): it refreshes its metrics
+        // once per collection cycle and the app polls faster than that, so
+        // stamping receipt time would turn repeats into distinct points
+        timeMs:
+            _epochMs(metrics.timestamp) ?? DateTime.now().millisecondsSinceEpoch,
+      );
+    }
     return status;
   }
 

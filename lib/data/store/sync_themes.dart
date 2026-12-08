@@ -2,7 +2,13 @@ import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_lib/theme.dart'
-    show ThemeBackup, ThemeBlobStore, ThemeHost, ThemeIconPacks, ThemePackages;
+    show
+        ThemeBackup,
+        ThemeBlobStore,
+        ThemeHost,
+        ThemeIconPacks,
+        ThemePackages,
+        ThemeRust;
 import 'package:flutter/foundation.dart';
 
 /// Installed theme packages and icon packs as sync records (#1842):
@@ -206,12 +212,25 @@ abstract final class SyncThemes {
     final settings = ThemeHost.settings;
     final preset = settings.appThemePreset.fetch();
     if (ThemePackages.installationIdOf(preset) case final named?) {
-      final id = _aliasOf(named) ?? named;
-      final theme = ThemePackages.installed(id, variant: ThemePackages.variantOf(preset), rootDirectory: root);
-      if (theme != null) {
-        if (settings.appThemePackage.fetch() != id) settings.appThemePackage.put(id);
-        final background = theme.backgroundPath ?? '';
-        if (settings.appBackgroundPath.fetch() != background) settings.appBackgroundPath.put(background);
+      if (ThemeRust.ready) {
+        final id = _aliasOf(named) ?? named;
+        final theme = ThemePackages.installed(id, variant: ThemePackages.variantOf(preset), rootDirectory: root);
+        if (theme != null) {
+          if (settings.appThemePackage.fetch() != id) settings.appThemePackage.put(id);
+          final background = theme.backgroundPath ?? '';
+          if (settings.appBackgroundPath.fetch() != background) settings.appBackgroundPath.put(background);
+        } else {
+          // The synced preset names a package not installed here yet: clear any
+          // stale local package/background pointers so an older package is neither
+          // drawn nor marked active while keeping `appThemePreset` intact for retry.
+          if (settings.appThemePackage.fetch().isNotEmpty) settings.appThemePackage.put('');
+          if (settings.appBackgroundPath.fetch().isNotEmpty) settings.appBackgroundPath.put('');
+        }
+      }
+    } else {
+      if (settings.appThemePackage.fetch().isNotEmpty) settings.appThemePackage.put('');
+      if (preset != ThemePackages.customPreset && settings.appBackgroundPath.fetch().isNotEmpty) {
+        settings.appBackgroundPath.put('');
       }
     }
     // The icon pack is chosen by the synced key itself: one held here under

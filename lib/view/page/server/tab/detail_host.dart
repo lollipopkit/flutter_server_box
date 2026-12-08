@@ -8,6 +8,7 @@ extension _DetailHost on _ServerPageState {
         args: SpiRequiredArgs(spi),
         bare: true,
         barHostsControls: _detailBarHostsControls,
+        hostTopFuncStrip: true,
         chartAnchor: _elementFlight.detailBinding(item.cardKey),
         hideChart: _elementFlight.isFlying(item.cardKey),
       ),

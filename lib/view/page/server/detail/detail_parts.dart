@@ -458,7 +458,8 @@ class BentoKpiStrip extends StatelessWidget {
     Widget tile(DetailMetric m) {
       final active = m.kind == selected;
       final primarySeries = m.series.firstOrNull;
-      final samples = primarySeries?.values ?? const <double?>[];
+      final samples =
+          m.sparkSamples ?? primarySeries?.values ?? const <double?>[];
       final hasSpark = MiniSparkline.hasDrawableSamples(samples, 24);
       final lineColor = _sparkColor(m, scheme, staleAt, primarySeries?.color);
       final sub = _kpiSubtitle(m, staleClock);
@@ -1474,7 +1475,8 @@ class CrispHeroTelemetryStrip extends StatelessWidget {
     }) {
       final isSelected = m.kind == selected;
       final primarySeries = m.series.firstOrNull;
-      final samples = primarySeries?.values ?? const <double?>[];
+      final samples =
+          m.sparkSamples ?? primarySeries?.values ?? const <double?>[];
       final hasSpark = MiniSparkline.hasDrawableSamples(samples, 20);
       final lineColor = m.error != null
           ? scheme.error

@@ -131,7 +131,7 @@ class _SshSession {
     if (s?.tmux.client != null) return 'tmux';
     final backend = s?.backend;
     if (backend is MoshShellBackend) return 'Mosh';
-    if (backend is MonitorShellBackend) return 'Agent';
+    if (backend is MonitorShellBackend) return 'Monitor';
     if (backend is LocalShellBackend ||
         source is LocalSource ||
         (spi?.local ?? false)) {
@@ -141,15 +141,8 @@ class _SshSession {
   }
 
   /// Accent color for [protocolLabel], or null for neutral chip styling.
-  Color? protocolColor(ColorScheme scheme) {
-    final dark = scheme.brightness == Brightness.dark;
-    return switch (protocolLabel) {
-      'tmux' => dark ? const Color(0xFF7DD3FC) : const Color(0xFF0369A1),
-      'Mosh' => dark ? const Color(0xFF34D399) : const Color(0xFF15803D),
-      'Agent' => scheme.primary,
-      _ => null,
-    };
-  }
+  Color? protocolColor(ColorScheme scheme) =>
+      _protocolColor(protocolLabel, scheme);
 
   /// Address or local shell path shown when no program status headline is set.
   String? get addressLabel => switch (source) {
