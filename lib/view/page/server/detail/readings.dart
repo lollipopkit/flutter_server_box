@@ -227,7 +227,9 @@ extension on _ServerDetailPageState {
                     ),
                     cores: cores,
                     style: StatusLayoutStyle.bento,
-                    expanded: coresExpanded,
+                    // The hero side slot always stays folded so retiring it
+                    // during promotion never expands the Hero Row vertically.
+                    expanded: inHeroSide ? false : coresExpanded,
                     collapsedRows: inHeroSide
                         ? 5
                         : ServerCpuCoreBars.defaultVisibleRows,
@@ -1453,7 +1455,7 @@ extension on _ServerDetailPageState {
       if (!mounted) return;
       _scrollKeyToTop(targetKey);
       if (context.reduceMotion) return;
-      _coreScrollTimer = Timer(Durations.medium2, () {
+      _coreScrollTimer = Timer(Durations.medium2 + const Duration(milliseconds: 20), () {
         _coreScrollTimer = null;
         if (!mounted) return;
         if (_cardsFull.contains(_kCpuCoresFullKey) == expanding) {

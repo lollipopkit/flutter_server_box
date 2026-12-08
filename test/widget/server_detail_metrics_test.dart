@@ -836,9 +836,9 @@ void main() {
         await tester.ensureVisible(showAll);
         await tester.pump();
         await tester.tap(showAll);
-        for (var i = 0; i < 4; i++) {
-          await tester.pump(Durations.medium2);
-        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 400));
         expect(tester.takeException(), isNull);
         expect(canvasFinder.evaluate().length, inInclusiveRange(2, 16));
         final expandedHeight = tester.getSize(gridFinder).height;
@@ -879,9 +879,9 @@ void main() {
         await tester.ensureVisible(foldBtn);
         await tester.pump();
         await tester.tap(foldBtn);
-        for (var i = 0; i < 4; i++) {
-          await tester.pump(Durations.medium2);
-        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 400));
         expect(tester.getSize(gridFinder).height, collapsedHeight);
         expect(find.text(app_locale.l10n.showAllFmt(384)), findsOneWidget);
       }
@@ -936,17 +936,23 @@ void main() {
       expect(showAll, findsOneWidget);
 
       // Mid-transition keeps both retiring side card and entering full-width card
-      // mounted so opacity/size transition smoothly instead of popping out.
+      // mounted without expanding the retiring side card vertically.
+      final sideHeightBefore = tester
+          .getSize(find.byType(ServerCpuCoreBars))
+          .height;
       await tester.ensureVisible(showAll);
       await tester.pump();
       await tester.tap(showAll);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.byType(ServerCpuCoreBars), findsNWidgets(2));
+      expect(
+        tester.getSize(find.byType(ServerCpuCoreBars).first).height,
+        closeTo(sideHeightBefore, 1.0),
+      );
 
-      for (var i = 0; i < 4; i++) {
-        await tester.pump(Durations.medium2);
-      }
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
       expect(tester.takeException(), isNull);
       expect(find.byType(ServerCpuCoreBars), findsOneWidget);
       final promotedWidth = tester.getSize(find.byType(ServerCpuCoreBars)).width;
@@ -962,9 +968,9 @@ void main() {
 
       // Folding returns cores to the hero side column and scrolls back up.
       await tester.tap(find.text(libL10n.fold).first);
-      for (var i = 0; i < 4; i++) {
-        await tester.pump(Durations.medium2);
-      }
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
       expect(tester.takeException(), isNull);
       expect(
         tester.getSize(find.byType(ServerCpuCoreBars)).width,
@@ -977,9 +983,9 @@ void main() {
       await tester.ensureVisible(find.text(app_locale.l10n.showAllFmt(36)));
       await tester.pump();
       await tester.tap(find.text(app_locale.l10n.showAllFmt(36)));
-      for (var i = 0; i < 4; i++) {
-        await tester.pump(Durations.medium2);
-      }
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
       final matrixBtn = find.byIcon(Icons.grid_view_rounded);
       await tester.ensureVisible(matrixBtn);
       await tester.pump();
