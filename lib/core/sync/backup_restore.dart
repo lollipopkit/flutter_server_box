@@ -817,7 +817,55 @@ extension BackupV2Restore on BackupV2 {
       fetchByName: Stores.tailscaleAccount.fetchByName,
       force: force,
     );
-    return (tailscaleAccounts: res.records, tailscaleIds: res.idMap);
+    // Plain exports (`withoutSecrets()`) strip `authKey` while keeping
+    // `authMode == authKey`. Preserve a saved local auth key for the same
+    // account and control server rather than silently overwriting it with NULL.
+    final preserved = <String, Object?>{};
+    for (final entry in res.records.entries) {
+      if (_isInternalStoreKey(entry.key)) {
+        preserved[entry.key] = entry.value;
+        continue;
+      }
+      if (entry.value case final TailscaleAccount incoming) {
+        if (incoming.authMode == TailscaleAuthMode.authKey &&
+            !incoming.hasAuthKey) {
+          final local = Stores.tailscaleAccount.fetchOne(entry.key);
+          if (local != null &&
+              local.hasAuthKey &&
+              local.sameControlServerAs(incoming)) {
+            preserved[entry.key] = incoming.copyWith(
+              authKey: () => local.authKey,
+            );
+            continue;
+          }
+        }
+        preserved[entry.key] = incoming;
+        continue;
+      }
+      if (entry.value case final Map<Object?, Object?> raw) {
+        final map = Map<String, Object?>.from(raw);
+        try {
+          final incoming = TailscaleAccount.fromJson(
+            map.cast<String, dynamic>(),
+          );
+          if (incoming.authMode == TailscaleAuthMode.authKey &&
+              !incoming.hasAuthKey) {
+            final local = Stores.tailscaleAccount.fetchOne(entry.key);
+            if (local != null &&
+                local.hasAuthKey &&
+                local.sameControlServerAs(incoming)) {
+              map['authKey'] = local.authKey;
+            }
+          }
+        } catch (_) {
+          // Leave malformed entries untouched for downstream store validation.
+        }
+        preserved[entry.key] = map;
+        continue;
+      }
+      preserved[entry.key] = entry.value;
+    }
+    return (tailscaleAccounts: preserved, tailscaleIds: res.idMap);
   }
 
   static ({Map<String, Object?> records, Map<String, String> idMap})

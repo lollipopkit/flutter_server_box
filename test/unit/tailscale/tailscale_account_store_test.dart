@@ -4,6 +4,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
+import 'package:server_box/core/ssh_discovery/tailscale.dart';
 import 'package:server_box/core/tailscale/engine.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/core/tailscale/manager.dart';
@@ -17,6 +19,7 @@ import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
 
+import '../../helpers/rust_lib_helper.dart';
 import '../../helpers/test_db.dart';
 
 final class _FakeConn implements TailscaleConn {
@@ -70,12 +73,14 @@ final class _FakeConn implements TailscaleConn {
 final class _FakeTailscaleEngine implements TailscaleEngine {
   var _nextHandle = 1;
   final openedByAccount = <String, int>{};
+  final openedAccounts = <TailscaleAccount>[];
   final stateDirsByHandle = <int, String>{};
   final stateByHandle = <int, TailscaleNodeState>{};
   final dialedTargets = <(int handle, String host, int port)>[];
   final closedHandles = <int>[];
   final loggedOutHandles = <int>[];
   bool closeAllCalled = false;
+  bool failLogout = false;
   _FakeConn Function(int handle, String host, int port)? onDial;
 
   @override
@@ -89,6 +94,7 @@ final class _FakeTailscaleEngine implements TailscaleEngine {
   }) async {
     final existing = openedByAccount[account.id];
     if (existing != null) return existing;
+    openedAccounts.add(account);
     final h = _nextHandle++;
     openedByAccount[account.id] = h;
     stateDirsByHandle[h] = stateDir;
@@ -155,6 +161,12 @@ final class _FakeTailscaleEngine implements TailscaleEngine {
   Future<void> logoutNode(int handle, Duration timeout) async {
     loggedOutHandles.add(handle);
     await closeNode(handle);
+    if (failLogout) {
+      throw const TailscaleErr(
+        type: TailscaleErrType.timeout,
+        message: 'Logout timed out',
+      );
+    }
   }
 
   @override
@@ -174,6 +186,8 @@ final class _FakeTailscaleEngine implements TailscaleEngine {
 }
 
 void main() {
+  setUpAll(initRustLibForTest);
+
   setUp(() async {
     await openTestDb();
     if (!getIt.isRegistered<ServerStore>()) {
@@ -560,5 +574,94 @@ void main() {
     expect(engine.stateDirsByHandle, isNotEmpty);
     expect(engine.loggedOutHandles, isNotEmpty);
     expect(dir.existsSync(), isFalse);
+  });
+
+  test('TailscaleManager.logout surfaces revocation error and keeps local state for retry', () async {
+    final tmp = await Directory.systemTemp.createTemp('ts-failed-logout-');
+    addTearDown(() => tmp.delete(recursive: true));
+
+    final engine = _FakeTailscaleEngine()..failLogout = true;
+    final mgr = TailscaleManager(
+      engine: engine,
+      stateRootResolver: () async => tmp.path,
+      defaultHostnameResolver: () => 'test-device',
+    );
+    const acc = TailscaleAccount(
+      id: 'acc-fail-logout',
+      name: 'FailLogout',
+      authMode: TailscaleAuthMode.authKey,
+      authKey: 'tskey-auth-1',
+    );
+    await mgr.ensureStarted(acc);
+    final dir = Directory(await mgr.stateDirFor(acc.id))
+      ..createSync(recursive: true);
+    File('${dir.path}${Platform.pathSeparator}tailscaled.state')
+        .writeAsStringSync('{}');
+
+    await expectLater(
+      () => mgr.logout(acc.id, account: acc),
+      throwsA(
+        isA<TailscaleErr>().having(
+          (e) => e.type,
+          'type',
+          TailscaleErrType.timeout,
+        ),
+      ),
+    );
+    // Local state stays on disk so the user can retry sign-out.
+    expect(await mgr.hasLocalState(acc.id), isTrue);
+
+    // Retry once revocation succeeds: local state is now wiped.
+    engine.failLogout = false;
+    await mgr.logout(acc.id, account: acc);
+    expect(await mgr.hasLocalState(acc.id), isFalse);
+  });
+
+  test('UserspaceTailscaleDiscovery resolves current TailscaleAccount by ID from store', () async {
+    final tmp = await Directory.systemTemp.createTemp('ts-disc-live-');
+    addTearDown(() => tmp.delete(recursive: true));
+
+    final engine = _FakeTailscaleEngine();
+    final previousManager = TailscaleManager.shared;
+    TailscaleManager.shared = TailscaleManager(
+      engine: engine,
+      stateRootResolver: () async => tmp.path,
+      defaultHostnameResolver: () => 'test-device',
+    );
+    addTearDown(() => TailscaleManager.shared = previousManager);
+
+    const oldAccount = TailscaleAccount(
+      id: 'ts-disc-1',
+      name: 'Corp',
+      controlUrl: 'https://old.headscale.example',
+      authMode: TailscaleAuthMode.authKey,
+      authKey: 'tskey-old',
+    );
+    const updatedAccount = TailscaleAccount(
+      id: 'ts-disc-1',
+      name: 'Corp',
+      controlUrl: 'https://new.headscale.example',
+      authMode: TailscaleAuthMode.authKey,
+      authKey: 'tskey-new',
+    );
+    Stores.tailscaleAccount.put(oldAccount);
+    final discovery = UserspaceTailscaleDiscovery(oldAccount);
+
+    // Simulate a sync/edit updating controlUrl after discovery was constructed.
+    Stores.tailscaleAccount.put(updatedAccount);
+    expect(await discovery.scope(), 'new.headscale.example');
+    await discovery.discover();
+    expect(engine.openedAccounts, hasLength(1));
+    expect(
+      engine.openedAccounts.single.controlUrl,
+      'https://new.headscale.example',
+    );
+
+    // Deleting the account prevents discovery from reopening it.
+    Stores.tailscaleAccount.deleteById('ts-disc-1');
+    await expectLater(
+      discovery.discover,
+      throwsA(isA<SshDiscoveryException>()),
+    );
   });
 }

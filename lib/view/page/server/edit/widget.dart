@@ -1620,30 +1620,36 @@ extension _Widgets on _ServerEditPageState {
   /// reads the one it presents now; connecting asks too, so nothing has to be
   /// set here.
   Widget _buildMonitorCert() {
-    return _monitor.cert.listenVal((_) {
-      // Rebuilt with the URL field (`_buildMonitorHttpFields`): a pin taken
-      // at another address is not this one's.
-      final pinned = _monitor.pinnedCertForCurrentAddr;
-      final has = pinned != null && pinned.isNotEmpty;
-      return ListTile(
-        leading: Icon(has ? Icons.verified_user : MingCute.certificate_line),
-        title: Text('Monitor ${l10n.bmcCert}'),
-        subtitle: has
-            ? SelectableText(
-                'SHA-256: ${prettyCertFingerprint(pinned)}',
-                style: UIs.textGrey,
-              )
-            : Text(l10n.pveCertUnpinned, style: UIs.textGrey),
-        trailing: has
-            ? Btn.icon(
-                text: libL10n.delete,
-                icon: const Icon(Icons.delete_outline),
-                onTap: _monitor.clearCert,
-              )
-            : const Icon(Icons.keyboard_arrow_right),
-        onTap: _onTapMonitorCert,
-      ).cardx;
-    });
+    return ListenableBuilder(
+      listenable: Listenable.merge([_monitor.cert, _monitorTailscaleAccountId]),
+      builder: (context, _) {
+        // Rebuilt with the URL field (`_buildMonitorHttpFields`) and monitor
+        // Tailscale route: a pin taken at another address or tailnet is not
+        // this route's.
+        final pinned = _monitor.pinnedCertFor(
+          tailscaleAccountId: _monitorTailscaleAccountId.value,
+        );
+        final has = pinned != null && pinned.isNotEmpty;
+        return ListTile(
+          leading: Icon(has ? Icons.verified_user : MingCute.certificate_line),
+          title: Text('Monitor ${l10n.bmcCert}'),
+          subtitle: has
+              ? SelectableText(
+                  'SHA-256: ${prettyCertFingerprint(pinned)}',
+                  style: UIs.textGrey,
+                )
+              : Text(l10n.pveCertUnpinned, style: UIs.textGrey),
+          trailing: has
+              ? Btn.icon(
+                  text: libL10n.delete,
+                  icon: const Icon(Icons.delete_outline),
+                  onTap: _monitor.clearCert,
+                )
+              : const Icon(Icons.keyboard_arrow_right),
+          onTap: _onTapMonitorCert,
+        ).cardx;
+      },
+    );
   }
 
   /// The certificate the BMC presents, and whether it has been reviewed.

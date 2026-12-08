@@ -251,6 +251,35 @@ void main() {
               as SectionValid<MonitorHttpCredential?, MonitorValidationError>;
       expect(changed.value?.legacyUser, isNull);
       expect(changed.value?.certSha256, 'newpin');
+
+      // Pin is bound to the selected Tailscale account as well as the address.
+      state.setPinnedCert(
+        addr: 'https://agent.example.com:3770',
+        pin: 'pin-a',
+        tailscaleAccountId: 'ts-a',
+      );
+      expect(state.pinnedCertFor(tailscaleAccountId: 'ts-a'), 'pin-a');
+      expect(state.pinnedCertFor(tailscaleAccountId: 'ts-b'), isNull);
+      expect(state.pinnedCertFor(), isNull);
+
+      final sameRoute =
+          state.validate(
+                enabled: true,
+                previous: prev,
+                tailscaleAccountId: 'ts-a',
+              )
+              as SectionValid<MonitorHttpCredential?, MonitorValidationError>;
+      expect(sameRoute.value?.certSha256, 'pin-a');
+
+      final switchedRoute =
+          state.validate(
+                enabled: true,
+                previous: prev,
+                tailscaleAccountId: 'ts-b',
+              )
+              as SectionValid<MonitorHttpCredential?, MonitorValidationError>;
+      expect(switchedRoute.value?.certSha256, isNull);
+      expect(switchedRoute.value?.tailscaleAccountId, 'ts-b');
     });
   });
 

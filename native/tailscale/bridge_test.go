@@ -4,10 +4,13 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -435,5 +438,172 @@ func TestCloseNodeCancelsNodeContext(t *testing.T) {
 	}
 	if node.nodeCtx.Err() == nil {
 		t.Fatal("expected nodeCtx to be cancelled after closeNode")
+	}
+}
+
+type fakeIPNWatcher struct {
+	events []ipn.Notify
+	err    error
+	idx    int
+	closed bool
+}
+
+func (f *fakeIPNWatcher) Next() (ipn.Notify, error) {
+	if f.idx < len(f.events) {
+		ev := f.events[f.idx]
+		f.idx++
+		return ev, nil
+	}
+	return ipn.Notify{}, f.err
+}
+
+func (f *fakeIPNWatcher) Close() error {
+	f.closed = true
+	return nil
+}
+
+func TestWatchLoopRetriesAndRecovers(t *testing.T) {
+	origInit, origMax, origLimit := watchRetryInitialBackoff, watchRetryMaxBackoff, watchMaxConsecutiveFailures
+	watchRetryInitialBackoff = time.Millisecond
+	watchRetryMaxBackoff = 5 * time.Millisecond
+	watchMaxConsecutiveFailures = 4
+	t.Cleanup(func() {
+		watchRetryInitialBackoff = origInit
+		watchRetryMaxBackoff = origMax
+		watchMaxConsecutiveFailures = origLimit
+	})
+
+	h, code, _ := openNode(NodeConfig{
+		AccountID: "acct-watch-recover",
+		StateDir:  t.TempDir(),
+	})
+	if code != CodeOK {
+		t.Fatalf("openNode failed: %d", code)
+	}
+	defer closeNode(h)
+	node := getNode(h)
+	node.mu.Lock()
+	node.started = true
+	node.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	running := ipn.Running
+	var attempts atomic.Int32
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		node.watchLoop(ctx, func(ctx context.Context) (ipnBusWatcher, error) {
+			n := attempts.Add(1)
+			switch n {
+			case 1, 2:
+				return nil, errors.New("transient open failure")
+			case 3:
+				return &fakeIPNWatcher{
+					events: []ipn.Notify{{State: &running}},
+					err:    errors.New("transient next failure"),
+				}, nil
+			default:
+				cancel()
+				return &fakeIPNWatcher{
+					events: []ipn.Notify{{State: &running}},
+					err:    context.Canceled,
+				}, nil
+			}
+		}, node.applyNotify)
+	}()
+
+	if waitCode := node.waitUp(2 * time.Second); waitCode != CodeOK {
+		t.Fatalf("expected waitUp CodeOK after watcher recovery, got %d", waitCode)
+	}
+	<-done
+	if attempts.Load() < 4 {
+		t.Fatalf("expected watcher to retry after both open and Next failures, got %d attempts", attempts.Load())
+	}
+	node.mu.Lock()
+	failed := node.watchFailed
+	node.mu.Unlock()
+	if failed {
+		t.Fatal("expected watchFailed=false after recovery and clean cancel")
+	}
+}
+
+func TestWatchLoopTerminalFailureMarksWatchFailed(t *testing.T) {
+	origInit, origMax, origLimit := watchRetryInitialBackoff, watchRetryMaxBackoff, watchMaxConsecutiveFailures
+	watchRetryInitialBackoff = time.Millisecond
+	watchRetryMaxBackoff = 2 * time.Millisecond
+	watchMaxConsecutiveFailures = 3
+	t.Cleanup(func() {
+		watchRetryInitialBackoff = origInit
+		watchRetryMaxBackoff = origMax
+		watchMaxConsecutiveFailures = origLimit
+	})
+
+	h, code, _ := openNode(NodeConfig{
+		AccountID: "acct-watch-terminal",
+		StateDir:  t.TempDir(),
+	})
+	if code != CodeOK {
+		t.Fatalf("openNode failed: %d", code)
+	}
+	defer closeNode(h)
+	node := getNode(h)
+	node.mu.Lock()
+	node.started = true
+	node.state.State = "Starting"
+	node.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	waitCh := make(chan int32, 1)
+	go func() {
+		waitCh <- node.waitUp(2 * time.Second)
+	}()
+
+	node.watchLoop(ctx, func(ctx context.Context) (ipnBusWatcher, error) {
+		return nil, errors.New("broken localapi")
+	}, node.applyNotify)
+
+	if waitCode := <-waitCh; waitCode != CodeInternal {
+		t.Fatalf("expected waitUp CodeInternal after terminal watch failure, got %d", waitCode)
+	}
+	if startCode := node.start(); startCode != CodeInternal {
+		t.Fatalf("expected start() CodeInternal when watchFailed, got %d", startCode)
+	}
+	if _, stCode := node.statusJSON(time.Second); stCode != CodeInternal {
+		t.Fatalf("expected statusJSON CodeInternal when watchFailed, got %d", stCode)
+	}
+}
+
+func TestWatchLoopStopsImmediatelyOnContextCancel(t *testing.T) {
+	h, code, _ := openNode(NodeConfig{
+		AccountID: "acct-watch-cancel",
+		StateDir:  t.TempDir(),
+	})
+	if code != CodeOK {
+		t.Fatalf("openNode failed: %d", code)
+	}
+	defer closeNode(h)
+	node := getNode(h)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	var attempts atomic.Int32
+	node.watchLoop(ctx, func(ctx context.Context) (ipnBusWatcher, error) {
+		attempts.Add(1)
+		return nil, context.Canceled
+	}, node.applyNotify)
+
+	if attempts.Load() != 0 {
+		t.Fatalf("expected 0 open attempts on already-cancelled context, got %d", attempts.Load())
+	}
+	node.mu.Lock()
+	failed := node.watchFailed
+	node.mu.Unlock()
+	if failed {
+		t.Fatal("expected watchFailed=false when stopped by context cancellation")
 	}
 }

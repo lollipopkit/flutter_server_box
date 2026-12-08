@@ -221,6 +221,87 @@ void main() {
     expect(saved.ssh!.proxyCommand, isNull);
   });
 
+  testWidgets('Tailscale route with no account blocks save instead of silently saving Direct', (
+    tester,
+  ) async {
+    const account = TailscaleAccount(
+      id: 'ts-block',
+      name: 'block-tailnet',
+      authMode: TailscaleAuthMode.interactive,
+    );
+    Stores.tailscaleAccount.put(account);
+    const target = Spi(
+      id: 'srv-ts-empty',
+      name: 'prod-ts-empty',
+      ssh: SshCredential(ip: '100.64.0.55', pwd: 'pw'),
+    );
+
+    await openEditor(tester, target);
+
+    final tsSeg = find.text(app_locale.l10n.tailscaleAccounts).first;
+    await tester.scrollUntilVisible(
+      tsSeg,
+      200,
+      scrollable: verticalScrollable(),
+    );
+    await tester.tap(tsSeg);
+    await tester.pumpAndSettle();
+
+    // Tap Save without choosing a Tailscale account: editor must stay open.
+    await tester.tap(find.widgetWithText(FilledButton, libL10n.save));
+    await tester.pumpAndSettle();
+    expect(find.byType(ServerEditPage), findsOneWidget);
+    expect(find.byKey(const ValueKey('open')), findsNothing);
+  });
+
+  testWidgets('deleting active Tailscale account inline resets route to Direct and saves cleanly', (
+    tester,
+  ) async {
+    const account = TailscaleAccount(
+      id: 'ts-inline-del',
+      name: 'temp-tailnet',
+      authMode: TailscaleAuthMode.interactive,
+    );
+    Stores.tailscaleAccount.put(account);
+    const server = Spi(
+      id: 'srv-ts-del',
+      name: 'app-ts-del',
+      ssh: SshCredential(
+        ip: '100.64.0.99',
+        pwd: 'pw',
+        tailscaleAccountId: 'ts-inline-del',
+      ),
+    );
+
+    await openEditor(tester, server);
+
+    // Open TailscaleAccountEditPage via inline edit button and delete it.
+    final editIcon = find.byTooltip(libL10n.edit).first;
+    await tester.scrollUntilVisible(
+      editIcon,
+      200,
+      scrollable: verticalScrollable(),
+    );
+    await tester.tap(editIcon);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip(libL10n.delete));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, libL10n.ok));
+    await tester.pumpAndSettle();
+
+    // Route has reset to Direct so Save succeeds cleanly with no concurrency error.
+    await tester.tap(find.widgetWithText(FilledButton, libL10n.save));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('open')), findsOneWidget);
+
+    expect(Stores.tailscaleAccount.fetchOne('ts-inline-del'), isNull);
+    expect(
+      Stores.server.fetchOneRaw('srv-ts-del')!.ssh!.tailscaleAccountId,
+      isNull,
+    );
+  });
+
   testWidgets('deleting active proxy inline allows saving the server without concurrency error', (
     tester,
   ) async {

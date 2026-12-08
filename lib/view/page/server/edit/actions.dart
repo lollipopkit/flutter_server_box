@@ -248,6 +248,9 @@ extension _Actions on _ServerEditPageState {
     if (!live.any((e) => e.id == account.id)) {
       if (_sshTailscaleAccountId.value == account.id) {
         _sshTailscaleAccountId.value = null;
+        if (_routeMode.value == _SshRouteMode.tailscale) {
+          _routeMode.value = _SshRouteMode.direct;
+        }
       }
       if (_monitorTailscaleAccountId.value == account.id) {
         _monitorTailscaleAccountId.value = null;
@@ -355,14 +358,15 @@ extension _Actions on _ServerEditPageState {
       Toast.error(libL10n.fail, body: l10n.monitorHttpsRequired);
       return;
     }
+    final tsId = _monitorTailscaleAccountId.value;
     final pin = await _reviewCert(
       uri.host,
       uri.port,
-      pinned: _monitor.pinnedCertForCurrentAddr,
-      tailscaleAccountId: _monitorTailscaleAccountId.value,
+      pinned: _monitor.pinnedCertFor(tailscaleAccountId: tsId),
+      tailscaleAccountId: tsId,
     );
     if (pin == null) return;
-    _monitor.setPinnedCert(addr: addr, pin: pin);
+    _monitor.setPinnedCert(addr: addr, pin: pin, tailscaleAccountId: tsId);
   }
 
   Future<CertInfo> _fetchMonitorCertViaTailscale(
@@ -687,6 +691,11 @@ extension _Actions on _ServerEditPageState {
       final selectedTailscaleId = _routeMode.value == _SshRouteMode.tailscale
           ? _sshTailscaleAccountId.value
           : null;
+      if (_routeMode.value == _SshRouteMode.tailscale &&
+          selectedTailscaleId == null) {
+        Toast.show('${libL10n.empty}: ${l10n.tailscaleAccount}');
+        return null;
+      }
       final isRetainedPendingTailscale =
           selectedTailscaleId != null &&
           spi != null &&

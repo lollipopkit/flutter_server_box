@@ -74,17 +74,29 @@ type managedNode struct {
 	cfg       NodeConfig
 	srv       *tsnet.Server
 
-	startMu    sync.Mutex
-	mu         sync.Mutex
-	started    bool
-	closed     bool
-	nodeCtx    context.Context
-	nodeCancel context.CancelFunc
-	watchEnd   chan struct{}
-	state      NodeStateSnapshot
-	notify     chan struct{}
-	conns      map[int32]*managedConn
+	startMu     sync.Mutex
+	mu          sync.Mutex
+	started     bool
+	watchFailed bool
+	closed      bool
+	nodeCtx     context.Context
+	nodeCancel  context.CancelFunc
+	watchEnd    chan struct{}
+	state       NodeStateSnapshot
+	notify      chan struct{}
+	conns       map[int32]*managedConn
 }
+
+type ipnBusWatcher interface {
+	Next() (ipn.Notify, error)
+	Close() error
+}
+
+var (
+	watchRetryInitialBackoff    = 200 * time.Millisecond
+	watchRetryMaxBackoff        = 5 * time.Second
+	watchMaxConsecutiveFailures = 5
+)
 
 type managedConn struct {
 	id         int32
@@ -259,6 +271,10 @@ func (n *managedNode) start() int32 {
 		n.mu.Unlock()
 		return CodeInvalidHandle
 	}
+	if n.watchFailed {
+		n.mu.Unlock()
+		return CodeInternal
+	}
 	if n.started {
 		n.mu.Unlock()
 		return CodeOK
@@ -296,37 +312,100 @@ func (n *managedNode) start() int32 {
 func (n *managedNode) watchBus(ctx context.Context) {
 	defer close(n.watchEnd)
 
-	lc, err := n.srv.LocalClient()
-	if err != nil {
-		n.setError(err)
-		return
-	}
-
-	watcher, err := lc.WatchIPNBus(ctx, ipn.NotifyInitialState)
-	if err != nil {
-		if ctx.Err() == nil {
-			n.setError(err)
-		}
-		return
-	}
-	defer watcher.Close()
-
-	for {
-		notif, err := watcher.Next()
+	var lc *local.Client
+	openWatcher := func(ctx context.Context) (ipnBusWatcher, error) {
+		var err error
+		lc, err = n.srv.LocalClient()
 		if err != nil {
-			if ctx.Err() == nil {
-				n.setError(err)
-			}
-			return
+			return nil, err
 		}
-		if notif.State != nil && *notif.State == ipn.Running {
+		return lc.WatchIPNBus(ctx, ipn.NotifyInitialState)
+	}
+	n.watchLoop(ctx, openWatcher, func(notif ipn.Notify) {
+		if notif.State != nil && *notif.State == ipn.Running && lc != nil {
 			n.refreshSelfMetadata(ctx, lc)
 		}
 		n.applyNotify(notif)
-		if notif.SelfChange != nil {
+		if notif.SelfChange != nil && lc != nil {
 			n.refreshSelfMetadata(ctx, lc)
 		}
+	})
+}
+
+func (n *managedNode) watchLoop(
+	ctx context.Context,
+	openWatcher func(context.Context) (ipnBusWatcher, error),
+	onNotify func(ipn.Notify),
+) {
+	backoff := watchRetryInitialBackoff
+	if backoff <= 0 {
+		backoff = time.Millisecond
 	}
+	consecutiveFailures := 0
+
+	waitRetry := func(err error) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		consecutiveFailures++
+		if consecutiveFailures >= watchMaxConsecutiveFailures {
+			n.markWatchFailed(err)
+			return false
+		}
+		n.setError(err)
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return false
+		case <-timer.C:
+		}
+		backoff *= 2
+		if backoff > watchRetryMaxBackoff {
+			backoff = watchRetryMaxBackoff
+		}
+		return true
+	}
+
+	for ctx.Err() == nil {
+		watcher, err := openWatcher(ctx)
+		if err != nil {
+			if !waitRetry(err) {
+				return
+			}
+			continue
+		}
+
+		var nextErr error
+		for {
+			notif, err := watcher.Next()
+			if err != nil {
+				nextErr = err
+				break
+			}
+			consecutiveFailures = 0
+			backoff = watchRetryInitialBackoff
+			if backoff <= 0 {
+				backoff = time.Millisecond
+			}
+			onNotify(notif)
+		}
+		_ = watcher.Close()
+
+		if !waitRetry(nextErr) {
+			return
+		}
+	}
+}
+
+func (n *managedNode) markWatchFailed(err error) {
+	n.mu.Lock()
+	n.watchFailed = true
+	if err != nil {
+		n.state.LastError = err.Error()
+	}
+	n.broadcastLocked()
+	n.mu.Unlock()
 }
 
 func (n *managedNode) refreshSelfMetadata(ctx context.Context, lc *local.Client) {
@@ -454,6 +533,10 @@ func (n *managedNode) waitUp(timeout time.Duration) int32 {
 			n.mu.Unlock()
 			return CodeInvalidHandle
 		}
+		if n.watchFailed {
+			n.mu.Unlock()
+			return CodeInternal
+		}
 		st := n.state.State
 		authURL := n.state.AuthURL
 		lastErr := n.state.LastError
@@ -503,7 +586,11 @@ func (n *managedNode) stateJSON() (string, int32) {
 func (n *managedNode) statusJSON(timeout time.Duration) (string, int32) {
 	n.mu.Lock()
 	started := n.started && !n.closed
+	watchFailed := n.watchFailed
 	n.mu.Unlock()
+	if watchFailed {
+		return "", CodeInternal
+	}
 	if !started {
 		return "", CodeNotStarted
 	}
@@ -700,16 +787,34 @@ func (n *managedNode) logout(timeout time.Duration) int32 {
 	if !started {
 		return closeNode(n.handle)
 	}
+	logoutCode := CodeOK
 	lc, err := n.srv.LocalClient()
-	if err == nil {
+	if err != nil {
+		n.setError(err)
+		logoutCode = CodeInternal
+	} else {
 		if timeout <= 0 {
 			timeout = 10 * time.Second
 		}
 		ctx, cancel := context.WithTimeout(n.nodeCtx, timeout)
-		_ = lc.Logout(ctx)
+		err = lc.Logout(ctx)
 		cancel()
+		if err != nil {
+			n.setError(err)
+			if errors.Is(err, context.DeadlineExceeded) {
+				logoutCode = CodeTimeout
+			} else if n.nodeCtx.Err() != nil {
+				logoutCode = CodeInvalidHandle
+			} else {
+				logoutCode = CodeIO
+			}
+		}
 	}
-	return closeNode(n.handle)
+	closeCode := closeNode(n.handle)
+	if logoutCode != CodeOK {
+		return logoutCode
+	}
+	return closeCode
 }
 
 func closeNode(handle int32) int32 {

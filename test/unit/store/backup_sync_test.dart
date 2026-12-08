@@ -326,6 +326,42 @@ void main() {
         clear.tailscaleAccounts['ts-bak-auth'] as Map<String, dynamic>;
     expect(carriedTs['name'], 'corp-tailnet');
     expect(carriedTs['authKey'], isNull);
+
+    // Restoring a plain backup (`withoutSecrets()`) over an existing local
+    // account must preserve the saved local authKey for the same control server
+    // even when `force: true` or the backup has a newer timestamp.
+    await unencrypted.merge(force: true);
+    final afterForcedPlain = Stores.tailscaleAccount.fetchOne('ts-bak-auth')!;
+    expect(afterForcedPlain.authKey, 'tskey-auth-secret-123');
+
+    // A non-forced newer plain backup also preserves the saved local authKey.
+    final newerPlain = unencrypted.copyWith(
+      tailscaleAccounts: {
+        ...unencrypted.tailscaleAccounts,
+        StoreDefaults.defaultLastUpdateTsKey: {
+          'ts-bak-auth': DateTime.now().millisecondsSinceEpoch + 60000,
+        },
+      },
+    );
+    await newerPlain.merge(force: false);
+    expect(
+      Stores.tailscaleAccount.fetchOne('ts-bak-auth')!.authKey,
+      'tskey-auth-secret-123',
+    );
+
+    // Switching to a different control server in a plain backup does NOT carry
+    // over the old control server's authKey.
+    final switchedControl = unencrypted.copyWith(
+      tailscaleAccounts: {
+        ...unencrypted.tailscaleAccounts,
+        'ts-bak-auth': {
+          ...plainTs,
+          'controlUrl': 'https://other.headscale.example',
+        },
+      },
+    );
+    await switchedControl.merge(force: true);
+    expect(Stores.tailscaleAccount.fetchOne('ts-bak-auth')!.authKey, isNull);
   });
 
   test('Tailscale accounts and linked server routes sync across devices', () async {

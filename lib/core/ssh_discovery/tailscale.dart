@@ -12,6 +12,8 @@ import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:server_box/src/rust/api/tailscale.dart' as ts_ffi;
 
 /// The peers of the tailnet this device is on, read from the local
@@ -166,16 +168,26 @@ final class UserspaceTailscaleDiscovery implements SshDiscovery {
   @override
   SshDiscoveryCredential? get credential => null;
 
+  TailscaleAccount? _resolveCurrentAccount() {
+    if (!getIt.isRegistered<TailscaleAccountStore>()) return account;
+    return getIt<TailscaleAccountStore>().fetchOne(account.id);
+  }
+
   @override
-  Future<String?> scope() async => account.controlHostLabel;
+  Future<String?> scope() async =>
+      (_resolveCurrentAccount() ?? account).controlHostLabel;
 
   @override
   Future<SshDiscoveryRun> discover({String? input}) async {
+    final current = _resolveCurrentAccount();
+    if (current == null) {
+      throw const SshDiscoveryException('Tailscale account no longer exists.');
+    }
     try {
-      final raw = await TailscaleManager.shared.statusJson(account);
+      final raw = await TailscaleManager.shared.statusJson(current);
       return const TailscaleDiscovery('').parse(
         raw,
-        tailscaleAccountId: account.id,
+        tailscaleAccountId: current.id,
       );
     } on TailscaleErr catch (e) {
       throw SshDiscoveryException(e.message);

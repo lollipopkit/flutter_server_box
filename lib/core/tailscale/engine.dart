@@ -344,10 +344,24 @@ final class NativeTailscaleEngine implements TailscaleEngine {
   @override
   Future<void> logoutNode(int handle, Duration timeout) async {
     final timeoutMs = timeout.inMilliseconds;
-    await Isolate.run(() {
+    final code = await Isolate.run(() {
       final b = TailscaleNativeBindings.tryLoad();
-      b?.logout(handle, timeoutMs);
+      if (b == null) return -100;
+      return b.logout(handle, timeoutMs);
     });
+    if (code == -100) {
+      throw TailscaleErr(
+        type: TailscaleErrType.unavailable,
+        message: TailscaleErr.defaultMessage(TailscaleErrType.unavailable),
+      );
+    }
+    if (code != 0) {
+      final type = TailscaleErr.typeFromCode(code);
+      throw TailscaleErr(
+        type: type,
+        message: TailscaleErr.defaultMessage(type),
+      );
+    }
   }
 
   @override
@@ -375,7 +389,14 @@ final class _NativeTailscaleConn implements TailscaleConn {
     _controller = StreamController<Uint8List>(
       onListen: _onStreamResume,
       onResume: _onStreamResume,
-      onCancel: destroy,
+      // Dart invokes `onCancel` when delivering normal stream completion too.
+      // Keep the write side open after peer half-close EOF so callers can send
+      // a final reply until they close the write side or the connection.
+      onCancel: () {
+        if (!_readDone) {
+          destroy();
+        }
+      },
     );
     _writerPortCompleter.future.ignore();
     _startWriter();
@@ -396,6 +417,8 @@ final class _NativeTailscaleConn implements TailscaleConn {
   SendPort? _readerCtrlPort;
   var _heldCredits = 0;
   Future<void> _writeChain = Future<void>.value();
+  Object? _writeFailure;
+  StackTrace? _writeFailureStack;
   var _closed = false;
   var _nativeClosed = false;
   var _readDone = false;
@@ -670,6 +693,9 @@ final class _NativeTailscaleConn implements TailscaleConn {
   @override
   Future<void> write(Uint8List data) {
     if (_closed || _writeClosed) {
+      if (_writeFailure != null) {
+        return Future<void>.error(_writeFailure!, _writeFailureStack);
+      }
       return Future<void>.error(
         TailscaleErr(
           type: TailscaleErrType.eof,
@@ -681,6 +707,12 @@ final class _NativeTailscaleConn implements TailscaleConn {
     final payload = TransferableTypedData.fromList([Uint8List.fromList(data)]);
     final next = _writeChain.then((_) async {
       if (_closed) {
+        if (_writeFailure != null) {
+          Error.throwWithStackTrace(
+            _writeFailure!,
+            _writeFailureStack ?? StackTrace.current,
+          );
+        }
         throw TailscaleErr(
           type: TailscaleErrType.eof,
           message: TailscaleErr.defaultMessage(TailscaleErrType.eof),
@@ -689,9 +721,10 @@ final class _NativeTailscaleConn implements TailscaleConn {
       final int code;
       try {
         code = await _sendWriteCmd((reply) => (payload, reply));
-      } catch (err) {
+      } catch (err, st) {
+        _recordWriteFailure(err, st);
         if (!_closed && !_controller.isClosed) {
-          _controller.addError(err);
+          _controller.addError(err, st);
         }
         destroy();
         rethrow;
@@ -702,6 +735,7 @@ final class _NativeTailscaleConn implements TailscaleConn {
           type: type,
           message: TailscaleErr.defaultMessage(type),
         );
+        _recordWriteFailure(err, StackTrace.current);
         if (!_closed && !_controller.isClosed) {
           _controller.addError(err);
         }
@@ -713,8 +747,20 @@ final class _NativeTailscaleConn implements TailscaleConn {
     return next;
   }
 
+  void _recordWriteFailure(Object err, StackTrace st) {
+    if (_writeFailure != null) return;
+    _writeFailure = err;
+    _writeFailureStack = st;
+  }
+
   @override
-  Future<void> flush() => _writeChain;
+  Future<void> flush() async {
+    await _writeChain;
+    final err = _writeFailure;
+    if (err != null) {
+      Error.throwWithStackTrace(err, _writeFailureStack ?? StackTrace.current);
+    }
+  }
 
   @override
   Future<void> closeWrite() {
