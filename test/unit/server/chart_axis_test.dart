@@ -1,3 +1,5 @@
+import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/chart.dart';
@@ -44,6 +46,48 @@ void main() {
         binary: true,
       );
       expect(huge.bottom.isFinite && huge.top.isFinite, isTrue);
+    });
+
+    test('nearly-flat readings keep a minimum span with interior grid ticks', () {
+      final axis = niceAxis(trough: 9.14, peak: 9.19, binary: false, ceiling: 100);
+      expect(axis.top - axis.bottom, greaterThanOrEqualTo(axis.interval * 3));
+      expect(axis.bottom, lessThan(9.14));
+      expect(axis.top, greaterThan(9.19));
+
+      final nearZero = niceAxis(trough: 0.0, peak: 0.05, binary: false, ceiling: 100);
+      expect(nearZero.bottom, 0.0);
+      expect(nearZero.top - nearZero.bottom, greaterThanOrEqualTo(nearZero.interval * 3));
+    });
+  });
+
+  group('buildHistoryLineChart grid line opacity', () {
+    test('horizontal grid lines stay translucent and scale with axis', () {
+      final bars = [
+        LineChartBarData(
+          spots: const [FlSpot(0, 10), FlSpot(1, 20)],
+        ),
+      ];
+      final series = [
+        const HistorySeries('CPU', Color(0xFF880E4F), [10, 20]),
+      ];
+      final full = buildHistoryLineChart(
+        bars,
+        series: series,
+        format: (v) => '${v.toStringAsFixed(1)}%',
+        tooltipFont: const TextStyle(fontSize: 11),
+        axis: 1.0,
+      ) as LineChart;
+      final half = buildHistoryLineChart(
+        bars,
+        series: series,
+        format: (v) => '${v.toStringAsFixed(1)}%',
+        tooltipFont: const TextStyle(fontSize: 11),
+        axis: 0.5,
+      ) as LineChart;
+      final fullLine = full.data.gridData.getDrawingHorizontalLine(15);
+      final halfLine = half.data.gridData.getDrawingHorizontalLine(15);
+      expect(fullLine.color?.a, closeTo(0.12, 0.01));
+      expect(halfLine.color?.a, closeTo(0.06, 0.01));
     });
   });
 

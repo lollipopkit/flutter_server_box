@@ -488,6 +488,18 @@ async fn api_not_found() -> HttpResponse {
     crate::api::authz::error(ntex::http::StatusCode::NOT_FOUND, "not_found", "No such endpoint")
 }
 
+/// Upper bound on ntex HTTP worker threads.
+///
+/// ntex defaults to one arbiter thread (with its own runtime, epoll fd, and
+/// wake pipes) per logical CPU. On many-core hosts (e.g. 252–384 threads) that
+/// exhausts the default 1024 `RLIMIT_NOFILE` at startup (`TooManyOpenFiles`)
+/// and wastes hundreds of MiB of memory for an agent serving a few clients.
+const MAX_HTTP_WORKERS: usize = 4;
+
+fn http_worker_count(parallelism: usize) -> usize {
+    parallelism.clamp(1, MAX_HTTP_WORKERS)
+}
+
 pub async fn start_server(app_state: Arc<AppState>) -> Result<()> {
     let server_config = app_state.config.get_server();
     let bind_addr = format!("{}:{}", server_config.host, server_config.port);
@@ -500,6 +512,11 @@ pub async fn start_server(app_state: Arc<AppState>) -> Result<()> {
         (app_state.remote_access.terminal.detached_timeout / 4).max(Duration::from_secs(10)),
     );
 
+    let workers = http_worker_count(
+        std::thread::available_parallelism()
+            .map(usize::from)
+            .unwrap_or(2),
+    );
     let agent = Agent(app_state.clone());
     let server = web::server_with_config(
         async move || Ok::<_, std::io::Error>(agent.clone()),
@@ -531,6 +548,7 @@ pub async fn start_server(app_state: Arc<AppState>) -> Result<()> {
                 )
         },
     )
+    .workers(workers)
     // ntex 4 pins each worker to a core by default. The agent shares its
     // machine with whatever the machine is for, so the scheduler places it.
     .affinity(ntex::server::Affinity::Disabled);
@@ -832,6 +850,21 @@ mod tls_tests {
         };
         let error = load_rustls_config(&tls).unwrap_err().to_string();
         assert!(error.contains("key.pem"), "{error}");
+    }
+}
+
+#[cfg(test)]
+mod worker_tests {
+    use super::http_worker_count;
+
+    #[test]
+    fn http_worker_count_is_bounded_for_many_core_hosts() {
+        assert_eq!(http_worker_count(0), 1);
+        assert_eq!(http_worker_count(1), 1);
+        assert_eq!(http_worker_count(2), 2);
+        assert_eq!(http_worker_count(4), 4);
+        assert_eq!(http_worker_count(252), 4);
+        assert_eq!(http_worker_count(384), 4);
     }
 }
 
