@@ -86,7 +86,7 @@ const en: BaseTranslation = {
     bench: {
       title: 'One-Tap Benchmark',
       description:
-        'Run YABS to benchmark disk, network, and CPU performance and archive results alongside snippets and remote desktop tools.',
+        'Run YABS to benchmark disk, network, and CPU performance and archive results to compare servers over time.',
     },
     virt: {
       title: 'Virtualization',
@@ -97,6 +97,61 @@ const en: BaseTranslation = {
       title: 'Theme Store',
       description:
         'Customize palettes, component styles, icons, and splash screens from the built-in store—or craft your own.',
+    },
+    workspace: {
+      title: 'Multi-Pane Workspace',
+      description:
+        'Arrange terminals, file browsers, and live host status side by side in saved split-pane layouts.',
+    },
+    remoteDesktop: {
+      title: 'Remote Desktop Hub',
+      description:
+        'Connect to graphical desktops over RDP and VNC with saved profiles, SSH tunneling, and adaptive scaling.',
+    },
+    storage: {
+      title: 'Storage & S.M.A.R.T.',
+      description:
+        'Inspect disks, partitions, mounts, mdadm RAID arrays, ZFS pools, and drive health from a single view.',
+    },
+    shares: {
+      title: 'Network Shares',
+      description:
+        'Manage SMB and NFS exports, client access rules, and share passwords without editing config files by hand.',
+    },
+    firewall: {
+      title: 'Firewall Control',
+      description:
+        'Review and manage rules across UFW and firewalld with clear port, protocol, and source filters.',
+    },
+    scheduledTasks: {
+      title: 'Scheduled Tasks',
+      description:
+        'View, create, edit, and toggle user crontab jobs with human-readable schedules and next-run previews.',
+    },
+    monitor: {
+      title: 'Monitor Companion',
+      description:
+        'Pair with ServerBox Monitor over HTTPS without keeping SSH open for push alerts, historical metrics, and web management.',
+    },
+    snippets: {
+      title: 'Command Snippets',
+      description:
+        'Save reusable scripts with variables, organize them by tag, and run them across one or multiple hosts.',
+    },
+    portForward: {
+      title: 'Port Forwarding',
+      description:
+        'Configure local, remote, and SOCKS5 SSH tunnels with live status indicators and quick reconnect.',
+    },
+    globe: {
+      title: '3D Server Globe',
+      description:
+        'Visualize every server node on an interactive 3D globe with real-time reachability and load indicators.',
+    },
+    settings: {
+      title: 'Settings & Sync',
+      description:
+        'Configure appearance, terminal behavior, SSH keys, and end-to-end encrypted sync across all your devices.',
     },
   },
   capabilities: {

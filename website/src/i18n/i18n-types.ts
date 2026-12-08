@@ -224,7 +224,7 @@ type RootTranslation = {
 			 */
 			title: string
 			/**
-			 * R​u​n​ ​Y​A​B​S​ ​t​o​ ​b​e​n​c​h​m​a​r​k​ ​d​i​s​k​,​ ​n​e​t​w​o​r​k​,​ ​a​n​d​ ​C​P​U​ ​p​e​r​f​o​r​m​a​n​c​e​ ​a​n​d​ ​a​r​c​h​i​v​e​ ​r​e​s​u​l​t​s​ ​a​l​o​n​g​s​i​d​e​ ​s​n​i​p​p​e​t​s​ ​a​n​d​ ​r​e​m​o​t​e​ ​d​e​s​k​t​o​p​ ​t​o​o​l​s​.
+			 * R​u​n​ ​Y​A​B​S​ ​t​o​ ​b​e​n​c​h​m​a​r​k​ ​d​i​s​k​,​ ​n​e​t​w​o​r​k​,​ ​a​n​d​ ​C​P​U​ ​p​e​r​f​o​r​m​a​n​c​e​ ​a​n​d​ ​a​r​c​h​i​v​e​ ​r​e​s​u​l​t​s​ ​t​o​ ​c​o​m​p​a​r​e​ ​s​e​r​v​e​r​s​ ​o​v​e​r​ ​t​i​m​e​.
 			 */
 			description: string
 		}
@@ -245,6 +245,116 @@ type RootTranslation = {
 			title: string
 			/**
 			 * C​u​s​t​o​m​i​z​e​ ​p​a​l​e​t​t​e​s​,​ ​c​o​m​p​o​n​e​n​t​ ​s​t​y​l​e​s​,​ ​i​c​o​n​s​,​ ​a​n​d​ ​s​p​l​a​s​h​ ​s​c​r​e​e​n​s​ ​f​r​o​m​ ​t​h​e​ ​b​u​i​l​t​-​i​n​ ​s​t​o​r​e​—​o​r​ ​c​r​a​f​t​ ​y​o​u​r​ ​o​w​n​.
+			 */
+			description: string
+		}
+		workspace: {
+			/**
+			 * M​u​l​t​i​-​P​a​n​e​ ​W​o​r​k​s​p​a​c​e
+			 */
+			title: string
+			/**
+			 * A​r​r​a​n​g​e​ ​t​e​r​m​i​n​a​l​s​,​ ​f​i​l​e​ ​b​r​o​w​s​e​r​s​,​ ​a​n​d​ ​l​i​v​e​ ​h​o​s​t​ ​s​t​a​t​u​s​ ​s​i​d​e​ ​b​y​ ​s​i​d​e​ ​i​n​ ​s​a​v​e​d​ ​s​p​l​i​t​-​p​a​n​e​ ​l​a​y​o​u​t​s​.
+			 */
+			description: string
+		}
+		remoteDesktop: {
+			/**
+			 * R​e​m​o​t​e​ ​D​e​s​k​t​o​p​ ​H​u​b
+			 */
+			title: string
+			/**
+			 * C​o​n​n​e​c​t​ ​t​o​ ​g​r​a​p​h​i​c​a​l​ ​d​e​s​k​t​o​p​s​ ​o​v​e​r​ ​R​D​P​ ​a​n​d​ ​V​N​C​ ​w​i​t​h​ ​s​a​v​e​d​ ​p​r​o​f​i​l​e​s​,​ ​S​S​H​ ​t​u​n​n​e​l​i​n​g​,​ ​a​n​d​ ​a​d​a​p​t​i​v​e​ ​s​c​a​l​i​n​g​.
+			 */
+			description: string
+		}
+		storage: {
+			/**
+			 * S​t​o​r​a​g​e​ ​&​ ​S​.​M​.​A​.​R​.​T​.
+			 */
+			title: string
+			/**
+			 * I​n​s​p​e​c​t​ ​d​i​s​k​s​,​ ​p​a​r​t​i​t​i​o​n​s​,​ ​m​o​u​n​t​s​,​ ​m​d​a​d​m​ ​R​A​I​D​ ​a​r​r​a​y​s​,​ ​Z​F​S​ ​p​o​o​l​s​,​ ​a​n​d​ ​d​r​i​v​e​ ​h​e​a​l​t​h​ ​f​r​o​m​ ​a​ ​s​i​n​g​l​e​ ​v​i​e​w​.
+			 */
+			description: string
+		}
+		shares: {
+			/**
+			 * N​e​t​w​o​r​k​ ​S​h​a​r​e​s
+			 */
+			title: string
+			/**
+			 * M​a​n​a​g​e​ ​S​M​B​ ​a​n​d​ ​N​F​S​ ​e​x​p​o​r​t​s​,​ ​c​l​i​e​n​t​ ​a​c​c​e​s​s​ ​r​u​l​e​s​,​ ​a​n​d​ ​s​h​a​r​e​ ​p​a​s​s​w​o​r​d​s​ ​w​i​t​h​o​u​t​ ​e​d​i​t​i​n​g​ ​c​o​n​f​i​g​ ​f​i​l​e​s​ ​b​y​ ​h​a​n​d​.
+			 */
+			description: string
+		}
+		firewall: {
+			/**
+			 * F​i​r​e​w​a​l​l​ ​C​o​n​t​r​o​l
+			 */
+			title: string
+			/**
+			 * R​e​v​i​e​w​ ​a​n​d​ ​m​a​n​a​g​e​ ​r​u​l​e​s​ ​a​c​r​o​s​s​ ​U​F​W​ ​a​n​d​ ​f​i​r​e​w​a​l​l​d​ ​w​i​t​h​ ​c​l​e​a​r​ ​p​o​r​t​,​ ​p​r​o​t​o​c​o​l​,​ ​a​n​d​ ​s​o​u​r​c​e​ ​f​i​l​t​e​r​s​.
+			 */
+			description: string
+		}
+		scheduledTasks: {
+			/**
+			 * S​c​h​e​d​u​l​e​d​ ​T​a​s​k​s
+			 */
+			title: string
+			/**
+			 * V​i​e​w​,​ ​c​r​e​a​t​e​,​ ​e​d​i​t​,​ ​a​n​d​ ​t​o​g​g​l​e​ ​u​s​e​r​ ​c​r​o​n​t​a​b​ ​j​o​b​s​ ​w​i​t​h​ ​h​u​m​a​n​-​r​e​a​d​a​b​l​e​ ​s​c​h​e​d​u​l​e​s​ ​a​n​d​ ​n​e​x​t​-​r​u​n​ ​p​r​e​v​i​e​w​s​.
+			 */
+			description: string
+		}
+		monitor: {
+			/**
+			 * M​o​n​i​t​o​r​ ​C​o​m​p​a​n​i​o​n
+			 */
+			title: string
+			/**
+			 * P​a​i​r​ ​w​i​t​h​ ​S​e​r​v​e​r​B​o​x​ ​M​o​n​i​t​o​r​ ​o​v​e​r​ ​H​T​T​P​S​ ​w​i​t​h​o​u​t​ ​k​e​e​p​i​n​g​ ​S​S​H​ ​o​p​e​n​ ​f​o​r​ ​p​u​s​h​ ​a​l​e​r​t​s​,​ ​h​i​s​t​o​r​i​c​a​l​ ​m​e​t​r​i​c​s​,​ ​a​n​d​ ​w​e​b​ ​m​a​n​a​g​e​m​e​n​t​.
+			 */
+			description: string
+		}
+		snippets: {
+			/**
+			 * C​o​m​m​a​n​d​ ​S​n​i​p​p​e​t​s
+			 */
+			title: string
+			/**
+			 * S​a​v​e​ ​r​e​u​s​a​b​l​e​ ​s​c​r​i​p​t​s​ ​w​i​t​h​ ​v​a​r​i​a​b​l​e​s​,​ ​o​r​g​a​n​i​z​e​ ​t​h​e​m​ ​b​y​ ​t​a​g​,​ ​a​n​d​ ​r​u​n​ ​t​h​e​m​ ​a​c​r​o​s​s​ ​o​n​e​ ​o​r​ ​m​u​l​t​i​p​l​e​ ​h​o​s​t​s​.
+			 */
+			description: string
+		}
+		portForward: {
+			/**
+			 * P​o​r​t​ ​F​o​r​w​a​r​d​i​n​g
+			 */
+			title: string
+			/**
+			 * C​o​n​f​i​g​u​r​e​ ​l​o​c​a​l​,​ ​r​e​m​o​t​e​,​ ​a​n​d​ ​S​O​C​K​S​5​ ​S​S​H​ ​t​u​n​n​e​l​s​ ​w​i​t​h​ ​l​i​v​e​ ​s​t​a​t​u​s​ ​i​n​d​i​c​a​t​o​r​s​ ​a​n​d​ ​q​u​i​c​k​ ​r​e​c​o​n​n​e​c​t​.
+			 */
+			description: string
+		}
+		globe: {
+			/**
+			 * 3​D​ ​S​e​r​v​e​r​ ​G​l​o​b​e
+			 */
+			title: string
+			/**
+			 * V​i​s​u​a​l​i​z​e​ ​e​v​e​r​y​ ​s​e​r​v​e​r​ ​n​o​d​e​ ​o​n​ ​a​n​ ​i​n​t​e​r​a​c​t​i​v​e​ ​3​D​ ​g​l​o​b​e​ ​w​i​t​h​ ​r​e​a​l​-​t​i​m​e​ ​r​e​a​c​h​a​b​i​l​i​t​y​ ​a​n​d​ ​l​o​a​d​ ​i​n​d​i​c​a​t​o​r​s​.
+			 */
+			description: string
+		}
+		settings: {
+			/**
+			 * S​e​t​t​i​n​g​s​ ​&​ ​S​y​n​c
+			 */
+			title: string
+			/**
+			 * C​o​n​f​i​g​u​r​e​ ​a​p​p​e​a​r​a​n​c​e​,​ ​t​e​r​m​i​n​a​l​ ​b​e​h​a​v​i​o​r​,​ ​S​S​H​ ​k​e​y​s​,​ ​a​n​d​ ​e​n​d​-​t​o​-​e​n​d​ ​e​n​c​r​y​p​t​e​d​ ​s​y​n​c​ ​a​c​r​o​s​s​ ​a​l​l​ ​y​o​u​r​ ​d​e​v​i​c​e​s​.
 			 */
 			description: string
 		}
@@ -984,7 +1094,7 @@ export type TranslationFunctions = {
 			 */
 			title: () => LocalizedString
 			/**
-			 * Run YABS to benchmark disk, network, and CPU performance and archive results alongside snippets and remote desktop tools.
+			 * Run YABS to benchmark disk, network, and CPU performance and archive results to compare servers over time.
 			 */
 			description: () => LocalizedString
 		}
@@ -1005,6 +1115,116 @@ export type TranslationFunctions = {
 			title: () => LocalizedString
 			/**
 			 * Customize palettes, component styles, icons, and splash screens from the built-in store—or craft your own.
+			 */
+			description: () => LocalizedString
+		}
+		workspace: {
+			/**
+			 * Multi-Pane Workspace
+			 */
+			title: () => LocalizedString
+			/**
+			 * Arrange terminals, file browsers, and live host status side by side in saved split-pane layouts.
+			 */
+			description: () => LocalizedString
+		}
+		remoteDesktop: {
+			/**
+			 * Remote Desktop Hub
+			 */
+			title: () => LocalizedString
+			/**
+			 * Connect to graphical desktops over RDP and VNC with saved profiles, SSH tunneling, and adaptive scaling.
+			 */
+			description: () => LocalizedString
+		}
+		storage: {
+			/**
+			 * Storage & S.M.A.R.T.
+			 */
+			title: () => LocalizedString
+			/**
+			 * Inspect disks, partitions, mounts, mdadm RAID arrays, ZFS pools, and drive health from a single view.
+			 */
+			description: () => LocalizedString
+		}
+		shares: {
+			/**
+			 * Network Shares
+			 */
+			title: () => LocalizedString
+			/**
+			 * Manage SMB and NFS exports, client access rules, and share passwords without editing config files by hand.
+			 */
+			description: () => LocalizedString
+		}
+		firewall: {
+			/**
+			 * Firewall Control
+			 */
+			title: () => LocalizedString
+			/**
+			 * Review and manage rules across UFW and firewalld with clear port, protocol, and source filters.
+			 */
+			description: () => LocalizedString
+		}
+		scheduledTasks: {
+			/**
+			 * Scheduled Tasks
+			 */
+			title: () => LocalizedString
+			/**
+			 * View, create, edit, and toggle user crontab jobs with human-readable schedules and next-run previews.
+			 */
+			description: () => LocalizedString
+		}
+		monitor: {
+			/**
+			 * Monitor Companion
+			 */
+			title: () => LocalizedString
+			/**
+			 * Pair with ServerBox Monitor over HTTPS without keeping SSH open for push alerts, historical metrics, and web management.
+			 */
+			description: () => LocalizedString
+		}
+		snippets: {
+			/**
+			 * Command Snippets
+			 */
+			title: () => LocalizedString
+			/**
+			 * Save reusable scripts with variables, organize them by tag, and run them across one or multiple hosts.
+			 */
+			description: () => LocalizedString
+		}
+		portForward: {
+			/**
+			 * Port Forwarding
+			 */
+			title: () => LocalizedString
+			/**
+			 * Configure local, remote, and SOCKS5 SSH tunnels with live status indicators and quick reconnect.
+			 */
+			description: () => LocalizedString
+		}
+		globe: {
+			/**
+			 * 3D Server Globe
+			 */
+			title: () => LocalizedString
+			/**
+			 * Visualize every server node on an interactive 3D globe with real-time reachability and load indicators.
+			 */
+			description: () => LocalizedString
+		}
+		settings: {
+			/**
+			 * Settings & Sync
+			 */
+			title: () => LocalizedString
+			/**
+			 * Configure appearance, terminal behavior, SSH keys, and end-to-end encrypted sync across all your devices.
 			 */
 			description: () => LocalizedString
 		}

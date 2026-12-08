@@ -86,7 +86,7 @@ const ja: Translation = {
     bench: {
       title: 'ワンタップ・ベンチマーク',
       description:
-        'YABS を実行してディスク・ネットワーク・CPU 性能を測定し記録。スニペットやリモートデスクトップへも素早くアクセス。',
+        'YABS を実行してディスク・ネットワーク・CPU 性能を測定し、履歴として保存・比較できます。',
     },
     virt: {
       title: '仮想化基盤の管理',
@@ -97,6 +97,61 @@ const ja: Translation = {
       title: 'テーマストア',
       description:
         '配色・背景・アイコン・起動画面をアプリ内ストアからワンタップで着せ替え。自作テーマの作成も可能。',
+    },
+    workspace: {
+      title: 'マルチペイン・ワークスペース',
+      description:
+        'ターミナル、ファイルブラウザ、リアルタイム監視を分割ペインに並べて保存し、作業ごとに切り替えられます。',
+    },
+    remoteDesktop: {
+      title: 'リモートデスクトップ',
+      description:
+        'RDP や VNC で GUI デスクトップへ接続。プロファイル保存、SSH トンネル経由の接続、画面スケーリングに対応。',
+    },
+    storage: {
+      title: 'ストレージ & S.M.A.R.T.',
+      description:
+        'ディスク、パーティション、マウント、mdadm RAID、ZFS プール、ドライブ健康状態をひとつの画面で確認。',
+    },
+    shares: {
+      title: 'ネットワーク共有',
+      description:
+        'SMB / NFS の共有フォルダ、クライアント許可ルール、アクセスパスワードを設定ファイルを手編集せずに管理。',
+    },
+    firewall: {
+      title: 'ファイアウォール管理',
+      description:
+        'UFW と firewalld のルールをポート・プロトコル・送信元ごとにわかりやすく確認・管理できます。',
+    },
+    scheduledTasks: {
+      title: 'スケジュールタスク',
+      description:
+        'ユーザーの crontab ジョブをわかりやすいスケジュール表記と次回実行予定とともに閲覧・作成・編集・切り替えできます。',
+    },
+    monitor: {
+      title: 'ServerBox Monitor 連携',
+      description:
+        'SSH を常時接続せずに HTTPS 経由で Monitor と連携し、プッシュ通知、履歴メトリクス、Web 管理を利用できます。',
+    },
+    snippets: {
+      title: 'コマンドスニペット',
+      description:
+        '変数付きスクリプトをタグ別に保存し、単一または複数のサーバーへワンタップで実行。',
+    },
+    portForward: {
+      title: 'ポートフォワーディング',
+      description:
+        'ローカル・リモート・SOCKS5 の SSH トンネルを構成し、接続状態の確認と素早い再接続が可能。',
+    },
+    globe: {
+      title: '3D サーバー地球儀',
+      description:
+        'インタラクティブな 3D 地球儀上に全ノードを配置し、到達性と負荷をリアルタイムに俯瞰。',
+    },
+    settings: {
+      title: '設定と暗号化同期',
+      description:
+        '外観、ターミナル設定、SSH 鍵、端末間のエンドツーエンド暗号化同期をまとめて管理。',
     },
   },
   capabilities: {

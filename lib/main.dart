@@ -71,7 +71,7 @@ Future<void> main(List<String> args) async {
     // do — see [LlmHost.init].
     final container = ProviderContainer();
     try {
-      await _initApp(container, args);
+      await initApp(container, args);
     } on SchemaTooNewException catch (e) {
       // The failure with the most to say: the data is intact, and the fix is
       // to reinstall the newer build.
@@ -167,13 +167,23 @@ String? _logDir() {
   }
 }
 
-Future<void> _initApp(ProviderContainer container, List<String> args) async {
+/// Initializes app bindings, storage, Rust FFI, and services before mounting
+/// [MyApp]. Pass [initBinding] as `false` when an `integration_test` harness
+/// has already initialized its own [WidgetsBinding], and [enableCloudSync] as
+/// `false` in isolated test runs to avoid cloud sync or native push-permission
+/// prompts.
+Future<void> initApp(
+  ProviderContainer container,
+  List<String> args, {
+  bool initBinding = true,
+  bool enableCloudSync = true,
+}) async {
   // Publish the app-wide container before any startup hook (such as
   // `StoreReload`) can fire.
   AppContainer.bind(container);
   // The app's own, which is what lets its motion setting reach the
   // framework's animations — see [AppBinding].
-  AppBinding();
+  if (initBinding) AppBinding();
 
   // As early as there is a binding: until the first report arrives, a bar is
   // laid out as if nothing covered it.
@@ -248,7 +258,7 @@ Future<void> _initApp(ProviderContainer container, List<String> args) async {
   // Before anything can open the licence page. Cheap: the callback only runs
   // when that page asks for it.
   registerDistMarkLicenses();
-  await _initData();
+  await _initData(enableCloudSync: enableCloudSync);
   // After the stores and their migrations, before the first frame: a chat the
   // Agent tab opens at once needs the runtime already there.
   await LlmHost.init();
@@ -267,7 +277,7 @@ Future<void> _initApp(ProviderContainer container, List<String> args) async {
   // sandbox's user-selected file entitlements refused every dialog.
   if (isMacOS) await FilePicker.skipEntitlementsChecks();
 
-  await _startBackgroundServices();
+  await _startBackgroundServices(enableCloudSync: enableCloudSync);
 
   // Initialize platform session notifications and Live Activities.
   await TermSessionManager.init();
@@ -332,7 +342,7 @@ Future<bool> _askKeyLost(StoreUnreadableException e) async {
   return choice.future;
 }
 
-Future<void> _initData() async {
+Future<void> _initData({bool enableCloudSync = true}) async {
   // `extended_image` caches under `getTemporaryDirectory()` and makes its own
   // folder there with a plain `create()`, no `recursive`. On macOS that
   // directory is `~/Library/Caches/<bundle id>`, which nothing has to have
@@ -361,7 +371,7 @@ Future<void> _initData() async {
   final imported = await SandboxImport.run();
   await _openStores(fromImport: imported == SandboxImportResult.imported);
 
-  await _migrateStorage();
+  await _migrateStorage(enableCloudSync: enableCloudSync);
   await SyncRemotes.adopt();
   await SyncRemotes.dropRetired();
 
@@ -379,6 +389,7 @@ Future<void> _initData() async {
   // user's, not a defect to report — the settings page says it failed.
   unawaited(TerminalFont.load(Stores.setting.fontPath.fetch()));
   await ThemePackages.prepareSelectedTheme();
+  SyncThemes.reselect();
   await AppFont.loadStored();
 }
 
@@ -430,7 +441,7 @@ void _setupDebug() {
 
 /// What runs once the stores are open: crash reporting, the Linux userland,
 /// sync and the platform integrations, mostly without holding up the launch.
-Future<void> _startBackgroundServices() async {
+Future<void> _startBackgroundServices({bool enableCloudSync = true}) async {
   if (isAndroid) {
     // try switch to highest refresh rate
     try {
@@ -508,32 +519,35 @@ Future<void> _startBackgroundServices() async {
     );
   }
 
-  // Off the launch path: it reads the keychain and asks homebase who is signed
-  // in. LK Cloud sync waits for the session; its first connection syncs.
-  if (Lkc.enabled) {
-    unawaited(
-      Lkc.init().then((_) {
-        lkcLog.init();
-        LkcSyncWatch.of(
-          lkcLog,
-          // Not held back: another device's write is the whole reason to sync,
-          // and a sync already running takes it on when it ends. Only while LK
-          // Cloud is where the backup syncs: another remote ranks above it.
-          onRemoteChange: () {
-            if (bakSync.remoteStorage is LkcRemoteStorage) {
-              bakSync.syncSoon(milliDelay: 0, throttleMilli: 0);
-            }
-          },
-          bakFileName: Miscs.bakFileName,
-          inBackground: isDesktop,
-        ).start();
-      }),
-    );
+  if (enableCloudSync) {
+    // Off the launch path: it reads the keychain and asks homebase who is
+    // signed in. LK Cloud sync waits for the session; its first connection
+    // syncs.
+    if (Lkc.enabled) {
+      unawaited(
+        Lkc.init().then((_) {
+          lkcLog.init();
+          LkcSyncWatch.of(
+            lkcLog,
+            // Not held back: another device's write is the whole reason to sync,
+            // and a sync already running takes it on when it ends. Only while LK
+            // Cloud is where the backup syncs: another remote ranks above it.
+            onRemoteChange: () {
+              if (bakSync.remoteStorage is LkcRemoteStorage) {
+                bakSync.syncSoon(milliDelay: 0, throttleMilli: 0);
+              }
+            },
+            bakFileName: Miscs.bakFileName,
+            inBackground: isDesktop,
+          ).start();
+        }),
+      );
+    }
+    BakSyncer.watchEdits(() => bakSync.syncSoon());
+    fileLog.init();
+    SyncSkills.follow();
+    SyncThemes.follow();
   }
-  BakSyncer.watchEdits(() => bakSync.syncSoon());
-  fileLog.init();
-  SyncSkills.follow();
-  SyncThemes.follow();
   unawaited(KeyPassphrases.init());
   unawaited(SudoPassword.adoptKeychain());
 
@@ -591,7 +605,7 @@ Future<void> _startBackgroundServices() async {
 }
 
 /// The storage layout brought up to this build's, before any provider loads.
-Future<void> _migrateStorage() async {
+Future<void> _migrateStorage({bool enableCloudSync = true}) async {
   // fl_lib's Rust stamps synced changes (`SyncRecorder`), and the storage step
   // below seeds those stamps (`m033`). Without it nothing is stamped and the
   // app still starts.
@@ -634,15 +648,17 @@ Future<void> _migrateStorage() async {
 
   // Pick up sync history written under the pre-v3 remote filename. Runs at
   // most once per remote and is best-effort — see `inheritLegacyRemote`.
-  unawaited(
-    (() async {
-      try {
-        await bakSync.inheritLegacyRemote();
-      } catch (e, s) {
-        Loggers.app.warning('inheritLegacyRemote failed', e, s);
-      }
-    })(),
-  );
+  if (enableCloudSync) {
+    unawaited(
+      (() async {
+        try {
+          await bakSync.inheritLegacyRemote();
+        } catch (e, s) {
+          Loggers.app.warning('inheritLegacyRemote failed', e, s);
+        }
+      })(),
+    );
+  }
 }
 
 Future<void> _initWindow({required bool startMinimized}) async {

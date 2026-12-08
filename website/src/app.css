@@ -352,7 +352,7 @@ body {
 }
 
 .hero-showcase--mac {
-  aspect-ratio: 1440 / 823;
+  aspect-ratio: 1440 / 911;
 }
 
 .hero-showcase--iphone-duo {
@@ -397,7 +397,7 @@ body {
 }
 
 .hero-thumb--mac {
-  aspect-ratio: 1440 / 823;
+  aspect-ratio: 1440 / 911;
 }
 
 .hero-thumb--iphone-duo {
@@ -730,9 +730,9 @@ body {
 }
 
 .device-frame--mac {
-  --frame-w: min(100cqi, calc(min(68vh, 520px) * 1440 / 823));
+  --frame-w: min(100cqi, calc(min(68vh, 520px) * 1440 / 911));
   width: var(--frame-w);
-  height: calc(var(--frame-w) * 823 / 1440);
+  height: calc(var(--frame-w) * 911 / 1440);
   border-radius: 14px;
   padding: 0;
   background: var(--snow);
@@ -1744,7 +1744,7 @@ body {
   }
 
   .tour-shot-inline--mac {
-    aspect-ratio: 1440 / 823;
+    aspect-ratio: 1440 / 911;
     border-radius: 12px;
     border: 0;
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--light-gray) 65%, transparent);

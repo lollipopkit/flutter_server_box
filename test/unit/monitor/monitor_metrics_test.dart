@@ -285,24 +285,20 @@ void main() {
       expect(metrics.cpuUsage, 40.0);
     });
 
-    test('and its aggregate CPU still moves the reading', () {
-      // Two samples, because a percentage is what happened *between* two —
-      // the mapper accumulates `cpu_usage` into a synthetic monotonic counter
-      // exactly as the Windows SSH path does.
+    test('and its aggregate CPU reports immediately on the first sample', () {
       var status = applyMonitorMetrics(
         InitStatus.status,
         MonitorMetrics.fromJson(legacyBody(const {})),
       );
-      status = applyMonitorMetrics(
-        status,
-        MonitorMetrics.fromJson(legacyBody(const {})),
-      );
-
-      // One synthetic core carrying `cpu_usage`. Returning early on an empty
-      // `cpu_cores` left `ss.cpu` on its previous sample, and the history
-      // buffer then recorded that as the current figure.
       expect(status.cpu.now.length, 2);
       expect(status.cpu.usedPercent(), closeTo(40.0, 0.1));
+
+      // A second sample with a different reading still advances the window.
+      status = applyMonitorMetrics(
+        status,
+        MonitorMetrics.fromJson(legacyBody(const {'cpu_usage': 65.0})),
+      );
+      expect(status.cpu.usedPercent(), closeTo(65.0, 0.1));
     });
 
     test('and its aggregate disk is shown rather than nothing', () {

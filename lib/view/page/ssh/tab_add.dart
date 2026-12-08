@@ -20,14 +20,14 @@ Color? _protocolColor(String label, ColorScheme scheme) {
   return switch (label) {
     'tmux' => dark ? const Color(0xFF7DD3FC) : const Color(0xFF0369A1),
     'Mosh' => dark ? const Color(0xFF34D399) : const Color(0xFF15803D),
-    'Agent' => scheme.primary,
+    'Monitor' => scheme.primary,
     _ => null,
   };
 }
 
 String _spiProtocol(Spi spi) {
   if (spi.local) return 'Local';
-  if (spi.transport == ServerTransport.monitorHttp) return 'Agent';
+  if (spi.transport == ServerTransport.monitorHttp) return 'Monitor';
   if (spi.sshOn?.moshEnabled == true) return 'Mosh';
   return 'SSH';
 }

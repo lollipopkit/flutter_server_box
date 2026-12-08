@@ -118,11 +118,16 @@ class ServerDetailPage extends ConsumerStatefulWidget {
   /// never both leave them out.
   final bool barHostsControls;
 
+  /// Whether the host of a [bare] page pins a top function strip over the
+  /// scroll view, so this page reserves room for it.
+  final bool hostTopFuncStrip;
+
   const ServerDetailPage({
     super.key,
     required this.args,
     this.bare = false,
     this.barHostsControls = false,
+    this.hostTopFuncStrip = false,
     this.entrance,
     this.readingsShowing = true,
     this.chartAnchor,
@@ -141,8 +146,9 @@ class ServerDetailPage extends ConsumerStatefulWidget {
 /// What the grid keeps clear below its last card, so the bar is never over
 /// something that cannot be scrolled out from under it.
 ///
-/// Kept even when this page is not the one drawing the bar: [ServerDetailPage
-/// .bare] means the tab floats it above, over the same content.
+/// Kept even when this page is not the one drawing the bar:
+/// [ServerDetailPage.hostTopFuncStrip] means the tab floats it above, over the
+/// same content.
 const _kFuncBarInset = kFuncBarInset;
 
 /// The entries the function row draws for [srv], and whether any can be used.
@@ -576,7 +582,7 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
     final byWidth = <bool, Widget>{};
 
     final showTopStrip =
-        widget.bare &&
+        widget.hostTopFuncStrip &&
         (serverDetailHasContent(srv) ? buildFuncs : funcBtns.isNotEmpty);
     final topStripH = showTopStrip ? topFuncStripHeightOf(context) : 0.0;
     final body = Stack(

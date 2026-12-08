@@ -28,21 +28,21 @@
 
 <table>
   <tr>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/home.jpg?v=20261125" alt="桌面端服务器列表"></td>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/server-details.jpg?v=20261125" alt="桌面端服务器详情"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/home.jpg?v=20261208" alt="桌面端服务器列表"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/server-details.jpg?v=20261208" alt="桌面端服务器详情"></td>
   </tr>
   <tr>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/terminal.jpg?v=20261125" alt="桌面端终端"></td>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/files.jpg?v=20261125" alt="桌面端文件"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/terminal.jpg?v=20261208" alt="桌面端终端"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/files.jpg?v=20261208" alt="桌面端文件"></td>
   </tr>
 </table>
 
 <table>
   <tr>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/home.jpg" alt="iPhone 服务器列表"></td>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/server-details.jpg" alt="iPhone 服务器详情"></td>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/terminal.jpg" alt="iPhone 终端"></td>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/files.jpg" alt="iPhone 文件"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/home.jpg?v=20261208" alt="iPhone 服务器列表"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/server-details.jpg?v=20261208" alt="iPhone 服务器详情"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/terminal.jpg?v=20261208" alt="iPhone 终端"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/files.jpg?v=20261208" alt="iPhone 文件"></td>
   </tr>
 </table>
 
@@ -53,46 +53,122 @@
 **桌面端**
 <table>
   <tr>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/container.jpg?v=20261125" alt="桌面端容器"></td>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/process.jpg?v=20261125" alt="桌面端进程"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/workspace.jpg?v=20261208" alt="桌面端工作区"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/remote-desktop.jpg?v=20261208" alt="桌面端远程桌面"></td>
   </tr>
   <tr>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/users.jpg?v=20261125" alt="桌面端用户"></td>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/agent.jpg?v=20261125" alt="桌面端 Agent"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/container.jpg?v=20261208" alt="桌面端容器"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/process.jpg?v=20261208" alt="桌面端进程"></td>
   </tr>
   <tr>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/settings.jpg?v=20261125" alt="桌面端主题与设置"></td>
-    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/more.jpg?v=20261125" alt="桌面端工具菜单"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/services.jpg?v=20261208" alt="桌面端服务"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/users.jpg?v=20261208" alt="桌面端用户"></td>
+  </tr>
+  <tr>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/storage.jpg?v=20261208" alt="桌面端存储"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/shares.jpg?v=20261208" alt="桌面端网络共享"></td>
+  </tr>
+  <tr>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/firewall.jpg?v=20261208" alt="桌面端防火墙"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/scheduled-tasks.jpg?v=20261208" alt="桌面端定时任务"></td>
+  </tr>
+  <tr>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/virt.jpg?v=20261208" alt="桌面端虚拟化"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/bench.jpg?v=20261208" alt="桌面端基准测试"></td>
+  </tr>
+  <tr>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/agent.jpg?v=20261208" alt="桌面端 Agent"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/monitor.jpg?v=20261208" alt="桌面端 Monitor"></td>
+  </tr>
+  <tr>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/snippets.jpg?v=20261208" alt="桌面端代码片段"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/port-forward.jpg?v=20261208" alt="桌面端端口转发"></td>
+  </tr>
+  <tr>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/globe.jpg?v=20261208" alt="桌面端 3D 地球"></td>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/themes.jpg?v=20261208" alt="桌面端主题商店"></td>
+  </tr>
+  <tr>
+    <td><img width="420" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/mac/settings.jpg?v=20261208" alt="桌面端设置"></td>
+    <td></td>
   </tr>
 </table>
 
 **iPhone Duo**
 <table>
   <tr>
-    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/home.jpg" alt="iPhone Duo 服务器列表"></td>
-    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/server-details.jpg" alt="iPhone Duo 服务器详情"></td>
-    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/terminal.jpg" alt="iPhone Duo 终端"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/home.jpg?v=20261208" alt="iPhone Duo 服务器列表"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/server-details.jpg?v=20261208" alt="iPhone Duo 服务器详情"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/terminal.jpg?v=20261208" alt="iPhone Duo 终端"></td>
   </tr>
   <tr>
-    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/files.jpg" alt="iPhone Duo 文件"></td>
-    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/agent.jpg" alt="iPhone Duo Agent"></td>
-    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/settings.jpg" alt="iPhone Duo 主题与设置"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/files.jpg?v=20261208" alt="iPhone Duo 文件"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/workspace.jpg?v=20261208" alt="iPhone Duo 工作区"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/remote-desktop.jpg?v=20261208" alt="iPhone Duo 远程桌面"></td>
+  </tr>
+  <tr>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/container.jpg?v=20261208" alt="iPhone Duo 容器"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/process.jpg?v=20261208" alt="iPhone Duo 进程"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/services.jpg?v=20261208" alt="iPhone Duo 服务"></td>
+  </tr>
+  <tr>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/users.jpg?v=20261208" alt="iPhone Duo 用户"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/storage.jpg?v=20261208" alt="iPhone Duo 存储"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/shares.jpg?v=20261208" alt="iPhone Duo 网络共享"></td>
+  </tr>
+  <tr>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/firewall.jpg?v=20261208" alt="iPhone Duo 防火墙"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/scheduled-tasks.jpg?v=20261208" alt="iPhone Duo 定时任务"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/virt.jpg?v=20261208" alt="iPhone Duo 虚拟化"></td>
+  </tr>
+  <tr>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/bench.jpg?v=20261208" alt="iPhone Duo 基准测试"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/agent.jpg?v=20261208" alt="iPhone Duo Agent"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/monitor.jpg?v=20261208" alt="iPhone Duo Monitor"></td>
+  </tr>
+  <tr>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/snippets.jpg?v=20261208" alt="iPhone Duo 代码片段"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/port-forward.jpg?v=20261208" alt="iPhone Duo 端口转发"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/globe.jpg?v=20261208" alt="iPhone Duo 3D 地球"></td>
+  </tr>
+  <tr>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/themes.jpg?v=20261208" alt="iPhone Duo 主题商店"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/settings.jpg?v=20261208" alt="iPhone Duo 设置"></td>
+    <td><img width="280" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone-duo/more.jpg?v=20261208" alt="iPhone Duo 工具菜单"></td>
   </tr>
 </table>
 
 **iPhone**
 <table>
   <tr>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/container.jpg" alt="iPhone 容器"></td>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/process.jpg" alt="iPhone 进程"></td>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/services.jpg" alt="iPhone 服务"></td>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/users.jpg" alt="iPhone 用户"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/workspace.jpg?v=20261208" alt="iPhone 工作区"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/remote-desktop.jpg?v=20261208" alt="iPhone 远程桌面"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/container.jpg?v=20261208" alt="iPhone 容器"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/process.jpg?v=20261208" alt="iPhone 进程"></td>
   </tr>
   <tr>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/agent.jpg" alt="iPhone Agent"></td>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/bench.jpg" alt="iPhone 基准测试"></td>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/virt.jpg" alt="iPhone 虚拟化"></td>
-    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/themes.jpg" alt="iPhone 主题商店"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/services.jpg?v=20261208" alt="iPhone 服务"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/users.jpg?v=20261208" alt="iPhone 用户"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/storage.jpg?v=20261208" alt="iPhone 存储"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/shares.jpg?v=20261208" alt="iPhone 网络共享"></td>
+  </tr>
+  <tr>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/firewall.jpg?v=20261208" alt="iPhone 防火墙"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/scheduled-tasks.jpg?v=20261208" alt="iPhone 定时任务"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/virt.jpg?v=20261208" alt="iPhone 虚拟化"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/bench.jpg?v=20261208" alt="iPhone 基准测试"></td>
+  </tr>
+  <tr>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/agent.jpg?v=20261208" alt="iPhone Agent"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/monitor.jpg?v=20261208" alt="iPhone Monitor"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/snippets.jpg?v=20261208" alt="iPhone 代码片段"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/port-forward.jpg?v=20261208" alt="iPhone 端口转发"></td>
+  </tr>
+  <tr>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/globe.jpg?v=20261208" alt="iPhone 3D 地球"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/themes.jpg?v=20261208" alt="iPhone 主题商店"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/settings.jpg?v=20261208" alt="iPhone 设置"></td>
+    <td><img width="180" loading="lazy" src="https://cdn.lollipopkit.com/serverbox/screenshot/iphone/more.jpg?v=20261208" alt="iPhone 工具菜单"></td>
   </tr>
 </table>
 </details>

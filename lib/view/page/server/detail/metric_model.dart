@@ -97,6 +97,7 @@ class DetailMetric {
     required this.bigNote,
     required this.series,
     required this.format,
+    this.sparkSamples,
     this.percent,
     this.stats = const [],
     this.binary = false,
@@ -127,6 +128,10 @@ class DetailMetric {
 
   final List<MetricStat> stats;
   final List<HistorySeries> series;
+
+  /// Host-aggregate samples for KPI sparklines when [series] splits into
+  /// per-device lines (whose per-device history may be live-only).
+  final List<double?>? sparkSamples;
   final String Function(double) format;
 
   /// Whether the axis should step in multiples of 1024.
@@ -145,6 +150,7 @@ class DetailMetric {
   factory DetailMetric.fromMetric(
     ServerMetric metric, {
     required List<HistorySeries> series,
+    List<double?>? sparkSamples,
     String? note,
     List<MetricStat> stats = const [],
   }) => DetailMetric(
@@ -157,6 +163,7 @@ class DetailMetric {
     percent: metric.percent,
     stats: stats,
     series: series,
+    sparkSamples: sparkSamples,
     format: metric.format,
     binary: metric.binary,
   );
@@ -599,6 +606,7 @@ List<DetailMetric> serverDetailMetrics(
           }),
         ),
         stats: _rateStats(w.diskWrite),
+        sparkSamples: w.diskWrite,
         // Per device where there is more than one, because that is the
         // question a machine with six disks raises. With one there is
         // nothing to tell apart and the two directions are worth more.
@@ -629,6 +637,7 @@ List<DetailMetric> serverDetailMetrics(
           ),
         ),
         stats: _rateStats(w.netTx, prefix: '↑ '),
+        sparkSamples: w.netTx,
         series:
             deviceSeries(ServerMetricKind.netSpeed) ??
             [
@@ -647,6 +656,7 @@ List<DetailMetric> serverDetailMetrics(
       views.add(
         DetailMetric.fromMetric(
           trafficMetric,
+          sparkSamples: txWindow,
           note: _busiestNote(
             ns.realIfaces.length,
             _busiest(
@@ -706,15 +716,17 @@ List<DetailMetric> serverDetailMetrics(
 
   if (base[ServerMetricKind.temp] case final m?) {
     final (sensor, _) = hottestSensor(ss)!;
+    final tempSamples = _hottestTempSamples(w);
     views.add(
       DetailMetric.fromMetric(
         m,
+        sparkSamples: tempSamples,
         note: ss.temps.devices.length > 1
             ? l10n.sensorsHottestFmt(ss.temps.devices.length, sensor)
             : sensor,
         series:
             deviceSeries(ServerMetricKind.temp) ??
-            [HistorySeries(m.label, ChartPalette.accent, w.temp)],
+            [HistorySeries(m.label, ChartPalette.accent, tempSamples)],
       ),
     );
   }
@@ -761,6 +773,28 @@ String? _busiest(Iterable<String> devices, double Function(String) of) {
 /// The newest finite value of a series that has one.
 double? _last(List<double?> values) =>
     values.lastWhereOrNull((v) => v != null && v.isFinite);
+
+/// Hottest sensor temperature at each sample in [w], falling back to the
+/// aggregate [MetricWindow.temp] series where per-sensor readings are absent.
+List<double?> _hottestTempSamples(MetricWindow w) {
+  if (w.tempsByDevice.isEmpty) return w.temp;
+  var len = w.temp.length;
+  for (final series in w.tempsByDevice.values) {
+    if (series.length > len) len = series.length;
+  }
+  final out = List<double?>.filled(len, null);
+  for (var i = 0; i < len; i++) {
+    double? hottest;
+    for (final series in w.tempsByDevice.values) {
+      if (i >= series.length) continue;
+      final v = series[i];
+      if (v == null || !v.isFinite) continue;
+      if (hottest == null || v > hottest) hottest = v;
+    }
+    out[i] = hottest ?? (i < w.temp.length ? w.temp[i] : null);
+  }
+  return out;
+}
 
 /// How many devices a rate is the sum of, and which of them is carrying it.
 String _busiestNote(int count, String? busiest) {
