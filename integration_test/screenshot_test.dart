@@ -533,15 +533,23 @@ void _applyExternalSeed(
   }
 }
 
+bool _hasIndeterminateProgress() {
+  for (final element in find.bySubtype<ProgressIndicator>().evaluate()) {
+    final widget = element.widget;
+    if (widget is ProgressIndicator && widget.value == null) {
+      return true;
+    }
+  }
+  return false;
+}
+
 Future<bool> _waitForSpinnersGone(
   WidgetTester tester, {
   Duration timeout = const Duration(seconds: 12),
 }) async {
   final ready = await _pumpUntil(
     tester,
-    () =>
-        find.byType(CircularProgressIndicator).evaluate().isEmpty &&
-        find.byType(LinearProgressIndicator).evaluate().isEmpty,
+    () => !_hasIndeterminateProgress(),
     timeout: timeout,
   );
   if (ready) {
