@@ -7,6 +7,7 @@ import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/tunnel.dart';
 import 'package:server_box/core/ssh/local_tunnel.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
@@ -190,7 +191,12 @@ class ServerTcpDialer {
     // that failed: both mean "not this way".
     // Closed while the first attempt was pending: [close] has run, and
     // nothing would release what a second attempt opens.
-    if (secondCred == null || _closed) {
+    // Blocked errors (e.g. certChanged/certUnconfirmed/SSHHostkeyError) must
+    // surface directly rather than silently failing over to another transport.
+    final cause = first.cause;
+    if (secondCred == null ||
+        _closed ||
+        (cause != null && isTransportFailoverBlocked(cause))) {
       Error.throwWithStackTrace(first, firstTrace);
     }
     if (first.type == ServerTcpErrType.dial) {

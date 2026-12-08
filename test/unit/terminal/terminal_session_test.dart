@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/monitor/terminal.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
@@ -87,8 +88,14 @@ Future<void> flushed() =>
     Future<void>.delayed(const Duration(milliseconds: 50));
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   // `MonitorHttpClient` names its protocol from Rust.
   setUpAll(initRustLibForTest);
+  setUp(() {
+    final prevHttp = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = prevHttp);
+  });
 
   final ssh = Spi(
     name: 'ssh',
@@ -792,6 +799,67 @@ void main() {
         expect(monitorHit, isFalse);
       },
     );
+
+    test(
+      'cancelling SSH keyboard-interactive prompt throws SshAuthCancelled without Monitor fallback',
+      () async {
+        var monitorHit = false;
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((request) async {
+          monitorHit = true;
+          request.response.statusCode = HttpStatus.ok;
+          await request.response.close();
+        });
+
+        final dual = Spi(
+          name: 'dual',
+          id: 'dual-term-ki-cancel',
+          ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+          monitorHttp: MonitorHttpCredential(
+            addr: 'http://127.0.0.1:${server.port}',
+          ),
+          preferredTransport: ServerTransport.ssh,
+        );
+        final session = TerminalSession(
+          source: ServerSource(dual),
+          sshDialer: (spi, {onKeyboardInteractive}) async {
+            await onKeyboardInteractive?.call(
+              spi,
+              SSHUserInfoRequest('2FA', '', [
+                SSHUserInfoPrompt('OTP: ', false),
+              ]),
+            );
+            throw SSHAuthFailError('All authentication methods failed');
+          },
+        );
+        addTearDown(session.close);
+
+        await expectLater(
+          session.connect(),
+          throwsA(isA<SshAuthCancelled>()),
+        );
+        expect(monitorHit, isFalse);
+      },
+    );
+
+    test('connect on an already closed session throws TerminalSessionClosed immediately', () async {
+      var dialCalled = false;
+      final session = TerminalSession(
+        source: ServerSource(ssh),
+        sshDialer: (spi, {onKeyboardInteractive}) async {
+          dialCalled = true;
+          throw StateError('should not dial');
+        },
+      );
+      session.close();
+
+      await expectLater(
+        session.connect(),
+        throwsA(isA<TerminalSessionClosed>()),
+      );
+      expect(dialCalled, isFalse);
+    });
 
     test(
       'SSH-first dual-transport server falls back to Monitor on network/timeout SSHAuthAbortError and reports active transport',

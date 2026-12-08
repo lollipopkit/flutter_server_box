@@ -275,6 +275,10 @@ void main() {
         ),
         isTrue,
       );
+      expect(
+        isTransportFailoverBlocked(const SshAuthCancelled()),
+        isTrue,
+      );
     });
 
     test('allows failover on network drops, timeouts, and ordinary transport errors', () {
@@ -317,4 +321,53 @@ void main() {
       );
     });
   });
+
+  group('isSftpTransportFailure', () {
+    test('returns true for dropped connections and aborted SFTP channels', () {
+      expect(
+        isSftpTransportFailure(
+          SftpStatusError(SftpStatusCode.noConnection, 'no connection'),
+        ),
+        isTrue,
+      );
+      expect(
+        isSftpTransportFailure(
+          SftpStatusError(SftpStatusCode.connectionLost, 'connection lost'),
+        ),
+        isTrue,
+      );
+      expect(
+        isSftpTransportFailure(SftpAbortError('channel closed')),
+        isTrue,
+      );
+    });
+
+    test('returns false for path-level SFTP errors and non-SFTP exceptions', () {
+      expect(
+        isSftpTransportFailure(
+          SftpStatusError(SftpStatusCode.noSuchFile, 'missing'),
+        ),
+        isFalse,
+      );
+      expect(
+        isSftpTransportFailure(
+          SftpStatusError(SftpStatusCode.permissionDenied, 'denied'),
+        ),
+        isFalse,
+      );
+      expect(
+        isSftpTransportFailure(_FakeSftpExtensionError()),
+        isFalse,
+      );
+      expect(
+        isSftpTransportFailure(const SocketException('raw socket')),
+        isFalse,
+      );
+    });
+  });
+}
+
+final class _FakeSftpExtensionError implements SftpExtensionError {
+  @override
+  String get message => 'unsupported';
 }

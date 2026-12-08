@@ -463,13 +463,22 @@ final class TerminalReconnectCoordinator {
         return false;
       }
 
+      final hasAlternateTransport =
+          session.spi?.fallbackTransport != null &&
+          connectBackendExcluding != null;
+      var clearTmuxOnShellReady = false;
+      ServerTransport? fallbackAfterTmuxDrop;
+
       if (tmuxSession != null && tmuxSession.isNotEmpty) {
         if (!(session.backend?.supportsTmux ?? false)) {
           Loggers.app.info(
             '[TMUX] Reconnected backend does not support tmux, '
             'falling back to a raw shell',
           );
-          session.tmux.clear();
+          // Defer clearing the saved tmux target until the replacement raw
+          // shell actually opens, so a failed Monitor PTY keeps the target
+          // intact for a later SSH recovery.
+          clearTmuxOnShellReady = true;
         } else {
           final outcome = await reattachTmux(
             tmuxSession,
@@ -486,47 +495,97 @@ final class TerminalReconnectCoordinator {
               _emit(const ReconnectRestored());
               return true;
             case TmuxReattachResult.failed:
-              // Keep saved tmux target intact so a later attempt can reattach.
-              return false;
+              // If the transport itself died during tmux discovery on a
+              // dual-transport server, fail over to the alternate transport
+              // instead of leaving the terminal disconnected; otherwise keep
+              // the saved tmux target for the next retry.
+              final failedTransport = session.backendTransport;
+              if (hasAlternateTransport &&
+                  failedTransport != null &&
+                  !(await answers(session.backend))) {
+                if (_reconnectAborted) return false;
+                fallbackAfterTmuxDrop = failedTransport;
+                clearTmuxOnShellReady = true;
+              } else {
+                return false;
+              }
             case TmuxReattachResult.missing:
               Loggers.app.info(
                 '[TMUX] Previous tmux session "$tmuxSession" no longer available, '
                 'falling back to a raw shell',
               );
-              session.tmux.clear();
+              clearTmuxOnShellReady = true;
           }
         }
       }
 
       ShellSession? shell;
-      try {
-        shell = await session.openShell();
-      } on MoshException catch (e) {
-        _emit(ReconnectMoshFailed(e));
-        return false;
-      } catch (e, s) {
-        final failedTransport = session.backendTransport;
-        final fallbackConnector = connectBackendExcluding;
-        if (failedTransport == null ||
-            fallbackConnector == null ||
-            isTransportFailoverBlocked(e) ||
-            _reconnectAborted) {
-          rethrow;
-        }
+      if (fallbackAfterTmuxDrop != null) {
+        final failedTransport = fallbackAfterTmuxDrop;
         Loggers.app.info(
-          'Reconnected shell over ${failedTransport.name} failed, '
-          'trying remaining transports',
-          e,
-          s,
+          'Reconnected transport ${failedTransport.name} dropped during tmux '
+          'discovery, trying remaining transports',
         );
         session.dropBackend(alive: false);
         try {
-          await fallbackConnector({failedTransport});
+          await connectBackendExcluding!({failedTransport});
           if (_reconnectAborted) return false;
           shell = await session.openShell();
         } on MoshException catch (moshErr) {
           _emit(ReconnectMoshFailed(moshErr));
           return false;
+        }
+      } else {
+        try {
+          shell = await session.openShell();
+        } on MoshException catch (e) {
+          _emit(ReconnectMoshFailed(e));
+          return false;
+        } catch (e, s) {
+          final failedTransport = session.backendTransport;
+          if (!hasAlternateTransport ||
+              failedTransport == null ||
+              isTransportFailoverBlocked(e) ||
+              _reconnectAborted) {
+            rethrow;
+          }
+          Loggers.app.info(
+            'Reconnected shell over ${failedTransport.name} failed, '
+            'trying remaining transports',
+            e,
+            s,
+          );
+          final linkAlive = await answers(session.backend);
+          if (_reconnectAborted) return false;
+          session.dropBackend(alive: linkAlive);
+          try {
+            await connectBackendExcluding!({failedTransport});
+            if (_reconnectAborted) return false;
+            if (tmuxSession != null &&
+                tmuxSession.isNotEmpty &&
+                (session.backend?.supportsTmux ?? false)) {
+              final outcome = await reattachTmux(
+                tmuxSession,
+                isCurrent: () => !_reconnectAborted,
+              );
+              if (_reconnectAborted) return false;
+              switch (outcome) {
+                case TmuxReattachResult.attached:
+                  restored = true;
+                  startHealthTimer();
+                  _emit(const ReconnectRestored());
+                  return true;
+                case TmuxReattachResult.failed:
+                  return false;
+                case TmuxReattachResult.missing:
+                  clearTmuxOnShellReady = true;
+              }
+            }
+            shell = await session.openShell();
+          } on MoshException catch (moshErr) {
+            _emit(ReconnectMoshFailed(moshErr));
+            return false;
+          }
         }
       }
 
@@ -535,6 +594,9 @@ final class TerminalReconnectCoordinator {
         return false;
       }
 
+      if (clearTmuxOnShellReady) {
+        session.tmux.clear();
+      }
       restored = true;
       startHealthTimer();
       _emit(ReconnectRestored(rawShell: shell));

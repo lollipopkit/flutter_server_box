@@ -330,6 +330,7 @@ class TerminalSession {
     void Function(MonitorCapabilities caps)? onAgentCapabilities,
     void Function(ServerTransport transport)? onTransportConnected,
   }) async {
+    if (isClosed) throw const TerminalSessionClosed();
     final closes = _closes;
     final session = Redact.id(source.id);
 
@@ -475,18 +476,31 @@ class TerminalSession {
     // exactly the one worth having a record of, and it is the case where the
     // next crumb never arrives.
     Diag.crumb(SbDiag.terminal, 'open ssh shell', data: {'session': session});
-    FutureOr<List<String>?> onKi(Spi s, SSHUserInfoRequest req) {
+    var userCancelledKi = false;
+    FutureOr<List<String>?> onKi(Spi s, SSHUserInfoRequest req) async {
       if (closes != _closes) return null;
-      return KeyboardInteractiveAuth.handle(
+      final res = await KeyboardInteractiveAuth.handle(
         s,
         req,
         context: context ?? AppNavigator.context,
       );
+      if (res == null && closes == _closes) {
+        userCancelledKi = true;
+      }
+      return res;
     }
 
     final SSHClient client;
     if (_sshDialer != null) {
-      client = await _sshDialer(server, onKeyboardInteractive: onKi);
+      try {
+        client = await _sshDialer(server, onKeyboardInteractive: onKi);
+      } catch (e) {
+        if (closes != _closes) throw const TerminalSessionClosed();
+        if (userCancelledKi && e is SSHAuthError) {
+          throw const SshAuthCancelled();
+        }
+        rethrow;
+      }
       if (closes != _closes) {
         try {
           client.close();
@@ -499,11 +513,19 @@ class TerminalSession {
         final configured = Stores.setting.timeout.fetch();
         if (configured > 0) timeoutSeconds = configured;
       } catch (_) {}
-      client = await genClient(
-        server,
-        timeout: Duration(seconds: timeoutSeconds),
-        onKeyboardInteractive: onKi,
-      );
+      try {
+        client = await genClient(
+          server,
+          timeout: Duration(seconds: timeoutSeconds),
+          onKeyboardInteractive: onKi,
+        );
+      } catch (e) {
+        if (closes != _closes) throw const TerminalSessionClosed();
+        if (userCancelledKi && e is SSHAuthError) {
+          throw const SshAuthCancelled();
+        }
+        rethrow;
+      }
       if (closes != _closes) {
         try {
           client.close();
@@ -513,11 +535,14 @@ class TerminalSession {
       _connectingClients.add(client);
       try {
         await client.authenticated;
-      } catch (_) {
+      } catch (e) {
         try {
           client.close();
         } catch (_) {}
         if (closes != _closes) throw const TerminalSessionClosed();
+        if (userCancelledKi && e is SSHAuthError) {
+          throw const SshAuthCancelled();
+        }
         rethrow;
       } finally {
         _connectingClients.remove(client);

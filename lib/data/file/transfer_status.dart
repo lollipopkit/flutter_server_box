@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:server_box/core/monitor/http.dart';
@@ -11,6 +12,7 @@ import 'package:server_box/data/file/backend/monitor.dart';
 import 'package:server_box/data/file/copy_tree.dart';
 import 'package:server_box/data/file/transfer.dart';
 import 'package:server_box/data/file/transfer_worker.dart';
+import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/file/file_ref.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
@@ -25,7 +27,7 @@ class FileTransferStatus {
     @visibleForTesting
     Future<bool> Function(MonitorHttpCredential monitor)? probeMonitorAccess,
     @visibleForTesting this.backendFactory,
-    @visibleForTesting bool startWorker = true,
+    @visibleForTesting this.startWorker = true,
   }) : id = _nextId++,
        _activeJob = job,
        _probeMonitorAccess = probeMonitorAccess ?? _defaultProbeMonitorAccess {
@@ -60,6 +62,8 @@ class FileTransferStatus {
   final Future<bool> Function(MonitorHttpCredential monitor) _probeMonitorAccess;
   @visibleForTesting
   final FileBackend Function(FileRef ref)? backendFactory;
+  @visibleForTesting
+  final bool startWorker;
   bool _fellBackToMonitor = false;
   final void Function() notifyListeners;
 
@@ -256,7 +260,7 @@ class FileTransferStatus {
       // Before the bundle crosses: the isolate has no screen to ask a
       // passphrase on, so a key stored encrypted has to be opened on this side
       // or it fails over there with nothing to say why.
-      for (final ref in [job.from, job.to]) {
+      for (final ref in [_activeJob.from, _activeJob.to]) {
         if (ref is SshFileRef) await ref.creds.unlockKeys();
       }
       // Unlocking asks for a passphrase, so this await lasts as long as
@@ -402,69 +406,98 @@ class FileTransferStatus {
     }
   }
 
-  bool _canFallbackToMonitor(dynamic event) =>
-      worker != null &&
-      !_fellBackToMonitor &&
-      !_cancelled &&
-      (status == null || status == FileTransferStage.preparing) &&
-      event is Object &&
-      !isTransportFailoverBlocked(event);
-
-  static FileRef? _toMonitorRef(FileRef ref) => switch (ref) {
-    SshFileRef(:final spi, :final path) =>
-      spi.monitorOn != null ? MonitorFileRef.forServer(spi, path) : null,
-    _ => ref,
-  };
-
-  FileTransfer? _buildMonitorFallbackJob() {
-    final nextFrom = _toMonitorRef(_activeJob.from);
-    final nextTo = _toMonitorRef(_activeJob.to);
-    if (nextFrom == null || nextTo == null) return null;
-    return _activeJob.copyWithEndpoints(from: nextFrom, to: nextTo);
+  bool _canFallbackToMonitor(dynamic event) {
+    if (worker == null || _fellBackToMonitor || _cancelled || event is! Object) {
+      return false;
+    }
+    if (isTransportFailoverBlocked(event)) return false;
+    if (event is FileSystemException) return false;
+    if (event is SftpError && !isSftpTransportFailure(event)) return false;
+    if (status == null || status == FileTransferStage.preparing) return true;
+    // Once `connected` has been emitted, local I/O checks and remote open/stat
+    // calls also run before `loading`. Restrict fallback here to genuine
+    // transport/connection errors so path-level SFTP rejections or local file
+    // errors do not silently switch transports.
+    if (status == FileTransferStage.connected) {
+      return event is SocketException ||
+          event is TimeoutException ||
+          event is SSHError ||
+          event is SSHErr ||
+          event is MonitorHttpErr ||
+          isSftpTransportFailure(event);
+    }
+    return false;
   }
 
-  Future<void> _fallbackToMonitor(
-    FileTransfer fallbackJob,
-    dynamic originalError,
-  ) async {
+  bool _hasMonitorFallbackCandidate() {
+    for (final ref in [_activeJob.from, _activeJob.to]) {
+      if (ref is SshFileRef && ref.spi.monitorOn != null) return true;
+    }
+    return false;
+  }
+
+  Future<void> _fallbackToMonitor(dynamic originalError) async {
     worker?.dispose();
     worker = null;
 
-    final monitors = <MonitorHttpCredential>{};
-    for (final ref in [fallbackJob.from, fallbackJob.to]) {
-      if (ref is MonitorFileRef) monitors.add(ref.monitor);
-    }
-
-    var allOk = monitors.isNotEmpty;
-    for (final monitor in monitors) {
+    // Probe each SSH endpoint's Monitor alternative independently so a
+    // dual-transport host can fail over to Monitor even when the other end is
+    // SSH-only (or its own Monitor is unavailable).
+    final probeResults = <MonitorHttpCredential, bool>{};
+    Future<FileRef> resolveEndpoint(FileRef ref) async {
+      if (ref is! SshFileRef) return ref;
+      final monitor = ref.spi.monitorOn;
+      if (monitor == null) return ref;
+      final cached = probeResults[monitor];
+      if (cached != null) {
+        return cached ? MonitorFileRef.forServer(ref.spi, ref.path) : ref;
+      }
+      var ok = false;
       try {
-        if (!await _probeMonitorAccess(monitor)) {
-          allOk = false;
-          break;
-        }
+        ok = await _probeMonitorAccess(monitor);
       } catch (e, s) {
         Loggers.app.warning(
           'Fallback transfer probe over monitorHttp failed',
           e,
           s,
         );
-        allOk = false;
-        break;
       }
-      if (_disposed || _cancelled) return;
+      probeResults[monitor] = ok;
+      return ok ? MonitorFileRef.forServer(ref.spi, ref.path) : ref;
     }
 
+    final nextFrom = await resolveEndpoint(_activeJob.from);
     if (_disposed || _cancelled) return;
-    if (allOk) {
-      Loggers.app.info(
-        'Transfer over ssh failed during prepare, falling back to monitorHttp',
-        originalError,
-      );
-      _activeJob = fallbackJob;
+    final nextTo = await resolveEndpoint(_activeJob.to);
+    if (_disposed || _cancelled) return;
+
+    final changed = nextFrom != _activeJob.from || nextTo != _activeJob.to;
+    if (!changed) {
+      _failTransfer(originalError);
+      return;
+    }
+
+    Loggers.app.info(
+      'Transfer over ssh failed before streaming, falling back to monitorHttp',
+      originalError,
+    );
+    _activeJob = _activeJob.copyWithEndpoints(from: nextFrom, to: nextTo);
+    if (!_activeJob.needsIsolate) {
       await _runHere();
       return;
     }
-    _failTransfer(originalError);
+    // Mixed Monitor + SSH transfer: restart a worker isolate, whose `_copy`
+    // supports both MonitorFileRef and SshFileRef endpoints.
+    status = FileTransferStage.preparing;
+    notifyListeners();
+    worker = FileTransferWorker(
+      onNotify: onNotify,
+      job: _activeJob,
+      onAside: _onAside,
+    );
+    if (startWorker) {
+      await _initWorker();
+    }
   }
 
   void _failTransfer(dynamic event) {
@@ -503,13 +536,10 @@ class FileTransferStatus {
         // An empty path means "renamed into place, nothing left to clean up".
         stagingPath = val.path.isEmpty ? null : val.path;
       default:
-        if (_canFallbackToMonitor(event)) {
-          final fallbackJob = _buildMonitorFallbackJob();
-          if (fallbackJob != null) {
-            _fellBackToMonitor = true;
-            unawaited(_fallbackToMonitor(fallbackJob, event));
-            return;
-          }
+        if (_canFallbackToMonitor(event) && _hasMonitorFallbackCandidate()) {
+          _fellBackToMonitor = true;
+          unawaited(_fallbackToMonitor(event));
+          return;
         }
         // Whatever it was, the copy is over: nothing is left to wait for.
         _committing = false;

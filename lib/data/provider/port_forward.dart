@@ -19,6 +19,7 @@ import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/model/server/port_forward.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/lifecycle.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/tcp_dialer.dart';
@@ -432,14 +433,25 @@ class PortForwardNotifier extends _$PortForwardNotifier {
       throw PortForwardUnavailable(l10n.funcUnavailableFmt(libL10n.portForward));
     }
 
+    void checkServerCurrent() {
+      if (!ref.mounted || ref.read(serversProvider).servers[_serverId] != spi) {
+        throw const ServerChangedConcurrently();
+      }
+    }
+
     final result = await tryTransports<bool>(
       candidates,
       logContext: 'Port forward carrier for ${spi.name}',
-      shouldFallback: (_) => !scope.isCanceled,
+      shouldFallback: (_) {
+        checkServerCurrent();
+        return !scope.isCanceled;
+      },
       run: (credential, {required hasNext}) async {
+        checkServerCurrent();
         switch (credential) {
           case ServerConnectCredentialSsh():
             final client = await _connectedClient();
+            checkServerCurrent();
             if (scope.isCanceled) return true;
             _sshOwners[scope] = client;
             return true;
@@ -463,6 +475,7 @@ class PortForwardNotifier extends _$PortForwardNotifier {
             final lease = MonitorClientLease(monitor);
             try {
               final caps = await lease.client.capabilities();
+              checkServerCurrent();
               if (ref.mounted && !scope.isCanceled) {
                 ref
                     .read(serverProvider(_serverId).notifier)
@@ -485,7 +498,10 @@ class PortForwardNotifier extends _$PortForwardNotifier {
         }
       },
       onSuccess: (credential, _) {
-        if (!scope.isCanceled && candidates.length > 1 && ref.mounted) {
+        if (!scope.isCanceled &&
+            candidates.length > 1 &&
+            ref.mounted &&
+            ref.read(serversProvider).servers[_serverId] == spi) {
           final primaryFailed =
               credential.transport == spi.fallbackTransport &&
               candidates.first.transport != spi.fallbackTransport;
@@ -569,31 +585,51 @@ class PortForwardNotifier extends _$PortForwardNotifier {
       throw PortForwardUnavailable(l10n.funcUnavailableFmt(libL10n.portForward));
     }
 
+    void checkServerCurrent() {
+      if (!ref.mounted || ref.read(serversProvider).servers[_serverId] != spi) {
+        throw const ServerChangedConcurrently();
+      }
+    }
+
     final result = await tryTransports<_ForwardEntry?>(
       candidates,
       logContext: 'Remote port forward for ${spi.name}',
-      shouldFallback: (_) => !scope.isCanceled,
-      run: (credential, {required hasNext}) => switch (credential) {
-        ServerConnectCredentialSsh() => _startSshRemoteForward(
-          config,
-          localHost,
-          scope,
-        ),
-        ServerConnectCredentialMonitorHttp() => _startAgentRemoteForward(
-          server,
-          config,
-          localHost,
-          scope,
-        ),
-        ServerConnectCredentialLocal() => throw PortForwardUnavailable(
-          l10n.funcUnavailableFmt(libL10n.portForward),
-        ),
+      shouldFallback: (_) {
+        checkServerCurrent();
+        return !scope.isCanceled;
+      },
+      run: (credential, {required hasNext}) async {
+        checkServerCurrent();
+        final entry = await switch (credential) {
+          ServerConnectCredentialSsh() => _startSshRemoteForward(
+            config,
+            localHost,
+            scope,
+          ),
+          ServerConnectCredentialMonitorHttp() => _startAgentRemoteForward(
+            server,
+            config,
+            localHost,
+            scope,
+          ),
+          ServerConnectCredentialLocal() => throw PortForwardUnavailable(
+            l10n.funcUnavailableFmt(libL10n.portForward),
+          ),
+        };
+        if (entry != null &&
+            (!ref.mounted ||
+                ref.read(serversProvider).servers[_serverId] != spi)) {
+          await entry.close(waitRemote: false).catchError((_) {});
+          throw const ServerChangedConcurrently();
+        }
+        return entry;
       },
       onSuccess: (credential, entry) {
         if (entry != null &&
             !scope.isCanceled &&
             candidates.length > 1 &&
-            ref.mounted) {
+            ref.mounted &&
+            ref.read(serversProvider).servers[_serverId] == spi) {
           final primaryFailed =
               credential.transport == spi.fallbackTransport &&
               candidates.first.transport != spi.fallbackTransport;

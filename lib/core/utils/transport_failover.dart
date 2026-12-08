@@ -5,6 +5,16 @@ import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/connect_credential.dart';
 import 'package:server_box/data/store/server.dart' show ServerChangedConcurrently;
 
+/// Thrown when the user explicitly dismisses an interactive SSH authentication
+/// prompt (e.g. keyboard-interactive / 2FA), preventing silent failover to
+/// another transport.
+final class SshAuthCancelled implements Exception {
+  const SshAuthCancelled();
+
+  @override
+  String toString() => 'SSH authentication cancelled';
+}
+
 /// Whether [error] represents a security/verification rejection, explicit
 /// cancellation, interaction gate, or superseded server change that must not
 /// trigger silent failover to another transport.
@@ -12,6 +22,7 @@ bool isTransportFailoverBlocked(Object error) => switch (error) {
   ServerChangedConcurrently() => true,
   SSHHostkeyError() => true,
   SshInteractionRequired() => true,
+  SshAuthCancelled() => true,
   SSHAuthAbortError(:final reason) =>
     reason != null && isTransportFailoverBlocked(reason),
   SSHSocketError(:final error) => isTransportFailoverBlocked(error),
@@ -24,6 +35,18 @@ bool isTransportFailoverBlocked(Object error) => switch (error) {
     MonitorHttpErrType.cancelled => true,
     _ => false,
   },
+  _ => false,
+};
+
+/// Whether an SFTP error indicates a broken transport/session (rather than a
+/// path-level refusal such as `noSuchFile` or `permissionDenied`).
+bool isSftpTransportFailure(Object error) => switch (error) {
+  SftpStatusError(:final code) =>
+    code == SftpStatusCode.noConnection ||
+        code == SftpStatusCode.connectionLost,
+  SftpAbortError() => true,
+  SftpExtensionError() => false,
+  SftpError() => true,
   _ => false,
 };
 

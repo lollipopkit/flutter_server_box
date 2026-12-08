@@ -310,6 +310,8 @@ class _SnippetRunViewState extends State<_SnippetRunView> {
       try {
         shell = await _sess.openShell();
       } catch (e) {
+        // Never start transport failover after the dialog/page was dismissed.
+        if (_sess.isClosed || !mounted) rethrow;
         // If opening a shell fails (whether on an adopted backend or a newly
         // connected Monitor backend whose PTY request failed), exclude the
         // failed transport and fall back to the remaining configured transport.
@@ -319,7 +321,21 @@ class _SnippetRunViewState extends State<_SnippetRunView> {
             failedTransport == null) {
           rethrow;
         }
-        _sess.dropBackend(alive: false);
+        // Check whether a borrowed SSH client still responds before dropping
+        // the backend so a single refused shell channel does not close the
+        // poller's live shared connection.
+        final currentBackend = _sess.backend;
+        var backendAlive = false;
+        if (currentBackend != null && !currentBackend.isClosed) {
+          try {
+            await currentBackend.ping().timeout(const Duration(seconds: 2));
+            backendAlive = true;
+          } catch (_) {
+            backendAlive = false;
+          }
+        }
+        if (_sess.isClosed || !mounted) rethrow;
+        _sess.dropBackend(alive: backendAlive);
         _sess.writeLn(l10n.waitConnection);
         await _sess.connect(
           granted: widget.granted,

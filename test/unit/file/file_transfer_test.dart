@@ -529,6 +529,127 @@ void main() {
       expect(probed, 0);
       expect(status.error, isNotNull);
     });
+
+    test('falls back from SSH to Monitor when second endpoint fails in connected stage', () async {
+      final srcFile = File('${tempDir.path}/connected-src.txt')
+        ..writeAsStringSync('hello after connected stage');
+      final dstPath = '${tempDir.path}/connected-dst.txt';
+      final dualSpi = Spi(
+        name: 'dual-connected',
+        id: 'dual-connected',
+        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
+        preferredTransport: ServerTransport.ssh,
+      );
+      final done = Completer<bool>();
+      var probed = 0;
+
+      final status = FileTransferStatus(
+        job: FileTransfer(
+          from: SshFileRef.forServer(dualSpi, srcFile.path),
+          to: LocalFileRef(dstPath),
+        ),
+        completer: done,
+        notifyListeners: () {},
+        startWorker: false,
+        probeMonitorAccess: (monitor) async {
+          probed++;
+          return true;
+        },
+        backendFactory: (ref) => const LocalFileBackend(),
+      );
+
+      status.onNotify(FileTransferStage.preparing);
+      status.onNotify(FileTransferStage.connected);
+      status.onNotify(const SocketException('second endpoint unreachable'));
+
+      expect(await done.future.timeout(const Duration(seconds: 5)), isTrue);
+      expect(probed, 1);
+      expect(status.activeJob.from, isA<MonitorFileRef>());
+      expect(File(dstPath).readAsStringSync(), 'hello after connected stage');
+    });
+
+    test('mixed dual-transport + SSH-only transfer switches only the Monitor-capable endpoint and keeps worker isolate', () async {
+      final dualSpi = Spi(
+        name: 'dual-src',
+        id: 'dual-src',
+        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
+        preferredTransport: ServerTransport.ssh,
+      );
+      final sshOnlySpi = spiFixture(
+        name: 'ssh-only-dst',
+        id: 'ssh-only-dst',
+        ip: '10.0.0.2',
+      );
+      final done = Completer<bool>();
+      var probed = 0;
+
+      final status = FileTransferStatus(
+        job: FileTransfer(
+          from: SshFileRef.forServer(dualSpi, '/tmp/src.bin'),
+          to: SshFileRef.forServer(sshOnlySpi, '/tmp/dst.bin'),
+        ),
+        completer: done,
+        notifyListeners: () {},
+        startWorker: false,
+        probeMonitorAccess: (monitor) async {
+          probed++;
+          return true;
+        },
+      );
+      addTearDown(status.dispose);
+
+      status.onNotify(FileTransferStage.connected);
+      status.onNotify(const SocketException('source ssh unreachable'));
+      await pumpEventQueue();
+
+      expect(probed, 1);
+      expect(status.activeJob.from, isA<MonitorFileRef>());
+      expect(status.activeJob.to, isA<SshFileRef>());
+      expect(status.activeJob.needsIsolate, isTrue);
+      expect(status.worker, isNotNull);
+      expect(status.status, FileTransferStage.preparing);
+      expect(status.error, isNull);
+    });
+
+    test('does not fall back in connected stage on path-level SFTP or local FileSystemException errors', () async {
+      final dualSpi = Spi(
+        name: 'dual-path-err',
+        id: 'dual-path-err',
+        ssh: const SshCredential(ip: '10.0.0.1', port: 22, user: 'root'),
+        monitorHttp: const MonitorHttpCredential(addr: 'https://10.0.0.1:3770'),
+        preferredTransport: ServerTransport.ssh,
+      );
+      for (final err in [
+        SftpStatusError(SftpStatusCode.permissionDenied, 'denied'),
+        SftpStatusError(SftpStatusCode.noSuchFile, 'missing'),
+        const FileSystemException('local missing'),
+      ]) {
+        final done = Completer<bool>();
+        var probed = 0;
+        final status = FileTransferStatus(
+          job: FileTransfer(
+            from: SshFileRef.forServer(dualSpi, '/root/secret'),
+            to: LocalFileRef('${tempDir.path}/out-denied'),
+          ),
+          completer: done,
+          notifyListeners: () {},
+          startWorker: false,
+          probeMonitorAccess: (monitor) async {
+            probed++;
+            return true;
+          },
+        );
+        status.onNotify(FileTransferStage.preparing);
+        status.onNotify(FileTransferStage.connected);
+        status.onNotify(err);
+
+        expect(await done.future.timeout(const Duration(seconds: 5)), isFalse);
+        expect(probed, 0, reason: '$err must not trigger Monitor fallback');
+        expect(status.error, isNotNull);
+      }
+    });
   });
 
   group('the files capability', () {

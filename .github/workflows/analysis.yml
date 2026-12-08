@@ -509,7 +509,7 @@ jobs:
         env:
           SBM_E2E_REQUIRED: "1"
           SBM_E2E_MONITOR_BIN: target/debug/server_box_monitor
-        run: flutter test --timeout 60s test/e2e/dual_transport_failover_e2e_test.dart
+        run: env -u RUSTUP_TOOLCHAIN flutter test --timeout 60s test/e2e/dual_transport_failover_e2e_test.dart
 
   monitorFrontend:
     name: Monitor frontend

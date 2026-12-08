@@ -19,6 +19,7 @@ mixin _SshStatus on _ScriptStatus {
     required int operation,
     required Spi spi,
     bool closeClient = false,
+    SSHClient? failedClient,
     bool countAttempt = true,
     bool removeSession = false,
     String? message,
@@ -33,6 +34,7 @@ mixin _SshStatus on _ScriptStatus {
       cause: e,
       stack: stack,
       closeClient: closeClient,
+      failedClient: closeClient ? (failedClient ?? state.client) : null,
       countAttempt: countAttempt,
       removeSession: removeSession,
       logMessage: 'SSH ${spi.name}: ${err.message}',
@@ -218,7 +220,11 @@ mixin _SshStatus on _ScriptStatus {
         cause: e,
         stack: s,
         countAttempt: !needsPrompt,
-        closeClient: true,
+        // Any unadopted client opened by this dial was already closed above.
+        // Only close state.client if this attempt actually adopted it; never
+        // kill a replacement client installed concurrently by ensureShellClient.
+        closeClient: client != null && identical(state.client, client),
+        failedClient: client,
         // Removed, not just marked dead: there is no session to reconnect to
         removeSession: true,
         logMessage: 'Connect to ${spi.name} failed',
@@ -253,8 +259,8 @@ mixin _SshStatus on _ScriptStatus {
   /// the custom commands unless they are already there for that system.
   /// Null when the refresh goes on.
   Future<_RefreshOutcome?> _prepareScriptSsh(Spi spi, {required int operation}) async {
+    final client = state.client!;
     try {
-      final client = state.client!;
       if (!_systemDetected) {
         final detected = await SystemDetector.detect(client, spi);
         if (!_isRefreshCurrent(operation, spi) || !identical(state.client, client)) {
@@ -313,6 +319,7 @@ mixin _SshStatus on _ScriptStatus {
             operation: operation,
             spi: spi,
             closeClient: true,
+            failedClient: client,
             countAttempt: false,
             message: serverMsg,
           );
@@ -330,9 +337,23 @@ mixin _SshStatus on _ScriptStatus {
       }
       return null;
     } on SSHAuthAbortError catch (e) {
-      return _sshFailure(SSHErrType.auth, e, operation: operation, spi: spi, closeClient: true);
+      return _sshFailure(
+        SSHErrType.auth,
+        e,
+        operation: operation,
+        spi: spi,
+        closeClient: true,
+        failedClient: client,
+      );
     } on SSHAuthFailError catch (e) {
-      return _sshFailure(SSHErrType.auth, e, operation: operation, spi: spi, closeClient: true);
+      return _sshFailure(
+        SSHErrType.auth,
+        e,
+        operation: operation,
+        spi: spi,
+        closeClient: true,
+        failedClient: client,
+      );
     } catch (e, s) {
       return _sshFailure(
         SSHErrType.writeScript,
@@ -341,6 +362,7 @@ mixin _SshStatus on _ScriptStatus {
         operation: operation,
         spi: spi,
         closeClient: true,
+        failedClient: client,
       );
     }
   }
@@ -350,6 +372,7 @@ mixin _SshStatus on _ScriptStatus {
     Spi spi, {
     required int operation,
   }) async {
+    final initialClient = state.client;
     // The status command and nothing after it: the extended commands take
     // seconds by design and run once every few minutes, so including them
     // would report one poll in five as an unreachable machine.
@@ -393,6 +416,7 @@ mixin _SshStatus on _ScriptStatus {
               operation: operation,
               spi: spi,
               closeClient: true,
+              failedClient: initialClient,
               countAttempt: false,
               message: serverMsg,
             ),
@@ -436,7 +460,7 @@ mixin _SshStatus on _ScriptStatus {
       // busy the command is; no answer is a connection the network dropped —
       // after a suspension, typically — which `ensureExec` and
       // `ensureShellClient` would otherwise go on handing out.
-      final client = state.client;
+      final client = initialClient ?? state.client;
       if (client != null && !await _answersPing(client)) {
         if (!_isRefreshCurrent(operation, spi)) {
           return (raw: '', latencyMs: null, stop: const _RefreshStopped());
@@ -450,6 +474,7 @@ mixin _SshStatus on _ScriptStatus {
             operation: operation,
             spi: spi,
             closeClient: true,
+            failedClient: client,
             // The server did nothing wrong: the next refresh reconnects, and
             // the limiter is for when that fails.
             countAttempt: false,

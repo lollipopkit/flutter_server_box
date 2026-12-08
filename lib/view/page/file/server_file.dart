@@ -234,6 +234,16 @@ class _ServerFilePageState extends ConsumerState<ServerFilePage> {
       allowSftpFallback: allowSftpFallback,
       allowMonitorFallback: allowMonitorFallback,
     );
+    switch (route) {
+      case _FileRoute.local:
+        widget.args.onTransportChanged?.call(ServerTransport.local);
+      case _FileRoute.monitor:
+        widget.args.onTransportChanged?.call(ServerTransport.monitorHttp);
+      case _FileRoute.sftp:
+        widget.args.onTransportChanged?.call(ServerTransport.ssh);
+      case _FileRoute.probing || _FileRoute.unavailable:
+        break;
+    }
   }
 
   void _resolve({bool forceLead = false}) {

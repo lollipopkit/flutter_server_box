@@ -9,6 +9,7 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/files.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/file/backend/local.dart';
 import 'package:server_box/data/file/backend/sftp_escalation.dart';
 import 'package:server_box/data/file/backend/sftp_sudo.dart';
@@ -410,7 +411,7 @@ extension _Open on _SftpPageState {
       error is TimeoutException ||
       error is SSHError ||
       error is SSHErr ||
-      error is SftpError ||
+      isSftpTransportFailure(error) ||
       error is ProcessException;
 
   /// [path] if it can be listed, else null.

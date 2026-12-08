@@ -235,6 +235,7 @@ final class _RefreshFailed extends _RefreshOutcome {
     this.stack,
     this.countAttempt = true,
     this.closeClient = false,
+    this.failedClient,
     this.removeSession = false,
     this.logMessage,
   });
@@ -244,6 +245,11 @@ final class _RefreshFailed extends _RefreshOutcome {
   final StackTrace? stack;
   final bool countAttempt;
   final bool closeClient;
+
+  /// The specific SSH client instance this failure observed, when any. Used so
+  /// cleanup only closes that client and never kills a replacement client that
+  /// another caller (e.g. `ensureShellClient`) connected concurrently.
+  final SSHClient? failedClient;
   final bool removeSession;
   final String? logMessage;
 }
@@ -637,7 +643,10 @@ class ServerNotifier extends _$ServerNotifier
       _primaryCooldownUntil = null;
     }
     if (state.activeTransport != transport) {
-      state = state.copyWith(activeTransport: transport);
+      // Clear latencyMs when switching transports: SSH script timing and
+      // Monitor HTTP timing are not interchangeable and must not be paired
+      // with the other transport's badge.
+      state = state.copyWith(activeTransport: transport, latencyMs: null);
     }
   }
 
@@ -646,8 +655,9 @@ class ServerNotifier extends _$ServerNotifier
     _monitorSource = null;
   }
 
-  void _closeCurrentClient() {
+  void _closeCurrentClient({SSHClient? onlyIf}) {
     final client = state.client;
+    if (onlyIf != null && !identical(client, onlyIf)) return;
     _sshVerifiedAt = null;
     unawaited(_disposePersistentShell());
     _forgetInstalledScript(extended: false);
@@ -658,20 +668,27 @@ class ServerNotifier extends _$ServerNotifier
   }
 
   @override
-  void _setFailedState(ServerStatus status, {bool closeClient = false}) {
+  void _setFailedState(
+    ServerStatus status, {
+    bool closeClient = false,
+    SSHClient? onlyCloseClient,
+  }) {
     final client = state.client;
+    final shouldClose =
+        closeClient &&
+        (onlyCloseClient == null || identical(client, onlyCloseClient));
     unawaited(_disposePersistentShell());
     // A server that went away may come back without what was on it: a reboot
     // clears `/tmp`, where the script lives by default.
     _forgetInstalledScript(extended: false);
-    if (closeClient) {
+    if (shouldClose) {
       _sshVerifiedAt = null;
       client?.close();
       _client = null;
     }
     state = state.copyWith(
       status: status,
-      client: closeClient ? null : client,
+      client: shouldClose ? null : client,
       conn: ServerConn.failed,
       latencyMs: null,
       activeTransport: null,
@@ -854,7 +871,7 @@ class ServerNotifier extends _$ServerNotifier
       return;
     }
     if (firstOutcome.closeClient) {
-      _closeCurrentClient();
+      _closeCurrentClient(onlyIf: firstOutcome.failedClient);
     } else if (first is ServerConnectCredentialSsh) {
       _forgetInstalledScript(extended: false);
     }
@@ -885,27 +902,41 @@ class ServerNotifier extends _$ServerNotifier
         if (!ref.mounted || !_isRefreshCurrent(operation, spi)) return;
         // Surface the primary transport's failure so interactiveAuth /
         // passwordChangeRequired and user-ordered diagnostics stay intact,
-        // while logging the fallback failure alongside it.
+        // unless the fallback hit an actionable security rejection (such as a
+        // Monitor certChanged/certUnconfirmed error) that the user must review.
         final primaryFailure = preferFallback ? secondOutcome : firstOutcome;
         final fallbackFailure = preferFallback ? firstOutcome : secondOutcome;
-        if (!preferFallback && secondOutcome.closeClient) {
-          _closeCurrentClient();
+        final fallbackActionable =
+            isTransportFailoverBlocked(fallbackFailure.err) ||
+            (fallbackFailure.cause != null &&
+                isTransportFailoverBlocked(fallbackFailure.cause!));
+        final surfacedFailure = fallbackActionable
+            ? fallbackFailure
+            : primaryFailure;
+        final secondaryFailure = fallbackActionable
+            ? primaryFailure
+            : fallbackFailure;
+        if (secondOutcome.closeClient &&
+            !identical(surfacedFailure, secondOutcome)) {
+          _closeCurrentClient(onlyIf: secondOutcome.failedClient);
         }
         Loggers.app.warning(
-          fallbackFailure.logMessage ??
-              'Fallback status refresh for ${spi.name} also failed: '
-                  '${fallbackFailure.err.message}',
-          fallbackFailure.cause ?? fallbackFailure.err,
-          fallbackFailure.stack,
+          secondaryFailure.logMessage ??
+              'Secondary status refresh for ${spi.name} also failed: '
+                  '${secondaryFailure.err.message}',
+          secondaryFailure.cause ?? secondaryFailure.err,
+          secondaryFailure.stack,
         );
-        // When the primary ran first and already closed its dead client before
-        // attempting the fallback, do not close a replacement SSH client that
-        // may have connected concurrently while the fallback was in flight.
+        // When the surfaced failure already closed its dead client before
+        // running the fallback, do not repeat closeClient against a replacement
+        // client that may have connected concurrently.
         _commitRefreshFailure(
-          primaryFailure,
+          surfacedFailure,
           operation: operation,
           spi: spi,
-          skipCloseClient: !preferFallback && firstOutcome.closeClient,
+          skipCloseClient:
+              identical(surfacedFailure, firstOutcome) &&
+              firstOutcome.closeClient,
         );
     }
   }
@@ -940,6 +971,7 @@ class ServerNotifier extends _$ServerNotifier
     _setFailedState(
       _copyStatus(state.status, err: failure.err, setErr: true),
       closeClient: failure.closeClient && !skipCloseClient,
+      onlyCloseClient: failure.failedClient,
     );
     if (failure.removeSession) {
       TermSessionManager.remove(_statusSessionId);

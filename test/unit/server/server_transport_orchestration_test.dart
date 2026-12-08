@@ -897,6 +897,99 @@ void main() {
       expect(state.activeTransport, ServerTransport.ssh);
     });
 
+    test('recordActiveTransport clears latencyMs only when activeTransport changes', () async {
+      final spi = dualSpi(preferred: ServerTransport.ssh);
+      Stores.server.put(spi);
+
+      final container = ProviderContainer(
+        overrides: [
+          serverProvider(spi.id).overrideWith(
+            () => ServerNotifier(
+              sshClientFactory: (
+                spi, {
+                required timeout,
+                onKeyboardInteractive,
+                unattended,
+              }) async => throw const SocketException('ssh down'),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(serversProvider);
+
+      final notifier = container.read(serverProvider(spi.id).notifier);
+      // Primary SSH fails -> Monitor fallback records activeTransport + latencyMs.
+      await notifier.refresh();
+      final onMonitor = container.read(serverProvider(spi.id));
+      expect(onMonitor.activeTransport, ServerTransport.monitorHttp);
+      expect(onMonitor.latencyMs, isNotNull);
+      final monitorLatency = onMonitor.latencyMs;
+
+      // Reporting the same active transport keeps existing latencyMs intact.
+      notifier.recordActiveTransport(spi, ServerTransport.monitorHttp);
+      expect(container.read(serverProvider(spi.id)).latencyMs, monitorLatency);
+
+      // Switching active transport clears the previous transport's latencyMs.
+      notifier.recordActiveTransport(spi, ServerTransport.ssh);
+      final switched = container.read(serverProvider(spi.id));
+      expect(switched.activeTransport, ServerTransport.ssh);
+      expect(switched.latencyMs, isNull);
+    });
+
+    test(
+      'failed _connectSsh in _refreshStatus does not close a newer client installed by ensureShellClient',
+      () async {
+        final spi = spiFixture(name: 'race-client', id: 'race-client', ip: '10.0.0.15');
+        Stores.server.put(spi);
+
+        final refreshGate = Completer<void>();
+        final healthyClient = _FakeSshClient();
+        var dialCall = 0;
+
+        final container = ProviderContainer(
+          overrides: [
+            serverProvider(spi.id).overrideWith(
+              () => ServerNotifier(
+                sshClientFactory: (
+                  spi, {
+                  required timeout,
+                  onKeyboardInteractive,
+                  unattended,
+                }) async {
+                  dialCall++;
+                  if (dialCall == 1) {
+                    await refreshGate.future;
+                    throw const SocketException('stale refresh dial failed');
+                  }
+                  return healthyClient;
+                },
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.read(serversProvider);
+
+        final notifier = container.read(serverProvider(spi.id).notifier);
+        final pendingRefresh = notifier.refresh();
+        // While refresh's SSH dial is in flight, ensureShellClient dials and adopts a healthy client.
+        final adopted = await notifier.ensureShellClient();
+        expect(adopted, same(healthyClient));
+        expect(container.read(serverProvider(spi.id)).client, same(healthyClient));
+
+        refreshGate.complete();
+        await pendingRefresh;
+
+        expect(
+          healthyClient.isClosed,
+          isFalse,
+          reason: 'a failed refresh dial that never adopted a client must not close an unrelated live client',
+        );
+        expect(container.read(serverProvider(spi.id)).client, same(healthyClient));
+      },
+    );
+
     test('TryLimiter counts only once when both primary and fallback fail', () async {
       Stores.setting.maxRetryCount.put(2);
       metricsFails = true;
