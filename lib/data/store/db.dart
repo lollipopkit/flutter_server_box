@@ -246,6 +246,10 @@ class Servers extends Table with SyncMeta {
       .nullable()
       .references(SshProxies, #id, onDelete: KeyAction.setNull)();
 
+  /// [SshCredential.tailcatAddress] and [SshCredential.tailcatDerpMapUrl].
+  TextColumn get sshTailcatAddress => text().nullable()();
+  TextColumn get sshTailcatDerpMapUrl => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 

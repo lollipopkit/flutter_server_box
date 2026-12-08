@@ -149,6 +149,7 @@ final class PveSectionState {
       ssh?.resolvedJumpIds.join(','),
       ssh?.proxyId?.trim(),
       ssh?.proxyCommand?.trim(),
+      ssh?.tailcatAddress?.trim(),
       s.monitorOn?.addr.trim(),
     ].join('\u0000');
   }

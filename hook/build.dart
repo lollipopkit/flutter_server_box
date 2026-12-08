@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_rust_bridge_hooks/flutter_rust_bridge_hooks.dart';
 
 import 'rust_build_environment.dart';
+import 'tailcat_build.dart';
 
 /// Builds `crates/sbm_ffi` and hands the result to the Dart/Flutter SDK as a
 /// code asset.
@@ -21,6 +22,7 @@ import 'rust_build_environment.dart';
 /// `Package.swift`, and the same file covers all five platforms.
 void main(List<String> args) async {
   await build(args, (input, output) async {
+    await bundleTailcat(input, output);
     await FlutterRustBridgeNativeAssetsBuilder(
       cratePath: 'crates/sbm_ffi',
       extraCargoEnvironmentVariables: reproducibleCargoEnvironment(

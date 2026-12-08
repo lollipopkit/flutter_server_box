@@ -136,6 +136,26 @@ void main() {
         );
         expect(connections, 0);
 
+        final withTailcat = Spi(
+          id: 'j-tc',
+          name: 'jump-tailcat',
+          ssh: SshCredential(
+            ip: SshCredential.tailcatPlaceholderHost,
+            controlPath: path,
+            tailcatAddress: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
+          ),
+        );
+        expect(
+          await openThroughMaster(
+            withTailcat,
+            host: '10.0.0.2',
+            port: 22,
+            timeout: const Duration(seconds: 2),
+          ),
+          isNull,
+        );
+        expect(connections, 0);
+
         // Control group: without proxyId or proxyCommand, openThroughMaster
         // dials the ControlMaster Unix socket at `path`.
         final directJump = Spi(

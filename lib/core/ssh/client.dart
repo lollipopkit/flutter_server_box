@@ -17,6 +17,7 @@ import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/ssh/owning_socket.dart';
 import 'package:server_box/core/ssh/proxy_command_socket.dart';
 import 'package:server_box/core/ssh/proxy_socket.dart';
+import 'package:server_box/core/ssh/tailcat_socket.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -97,11 +98,15 @@ Future<SSHClient> genClient(
     );
   }
   // Also detect address-level cycles for cloned servers.
-  final addrKey = 'addr:${ssh.ip}:${ssh.port}';
+  final addrKey = ssh.hasTailcat
+      ? 'tailcat:${Redact.host(ssh.tailcatAddress!.trim())}:${ssh.port}'
+      : 'addr:${ssh.ip}:${ssh.port}';
   if (!visited.add(addrKey)) {
     throw SSHErr(
       type: SSHErrType.connect,
-      message: 'Invalid jump chain: address cycle at ${ssh.ip}:${ssh.port}',
+      message: ssh.hasTailcat
+          ? 'Invalid jump chain: Tailcat cycle at ${spi.name}:${ssh.port}'
+          : 'Invalid jump chain: address cycle at ${ssh.ip}:${ssh.port}',
     );
   }
   return (ssh: ssh, visited: visited);
@@ -140,6 +145,7 @@ Future<SSHClient> _genClient(
     _ when spi.resolvedJumpIds.isNotEmpty => 'jump',
     _ when ssh.proxyId != null && ssh.proxyId!.trim().isNotEmpty => 'ssh_proxy',
     _ when ssh.proxyCommand != null => 'proxy',
+    _ when ssh.hasTailcat => 'tailcat',
     _ => 'direct',
   };
   if (Diag.enabled) {
@@ -148,7 +154,9 @@ Future<SSHClient> _genClient(
       'ssh connect',
       data: {
         'server': Redact.id(spi.id),
-        'host': Redact.host(ssh.ip),
+        'host': ssh.hasTailcat
+            ? SshCredential.tailcatPlaceholderHost
+            : Redact.host(ssh.ip),
         'via': via,
       },
     );
@@ -191,7 +199,9 @@ Future<SSHClient> _genClient(
   String? alterUser;
   // Where the socket goes: the configured host, or `alterUrl`'s when the
   // first did not answer. The authorities are scoped to the host dialled.
-  var dialHost = ssh.ip;
+  var dialHost = ssh.hasTailcat
+      ? SshCredential.tailcatPlaceholderHost
+      : ssh.ip;
   var dialPort = ssh.port;
 
   (String, String, int)? tryParseAlterUrl() {
@@ -395,6 +405,15 @@ Future<SSHClient> _genClient(
           );
         }
 
+        if (ssh.hasTailcat) {
+          return await TailcatSocket.connect(
+            address: ssh.tailcatAddress!.trim(),
+            port: ssh.port,
+            derpMapUrl: ssh.tailcatDerpMapUrl?.trim(),
+            timeout: timeout,
+          );
+        }
+
         // Direct
         try {
           return await DirectSshSocket.connect(
@@ -451,12 +470,14 @@ Future<SSHClient> _genClient(
         persistCallback: hostKeyPersist,
         prompt: hostKeyPrompt,
       ),
-      hostCertificateTrust: HostCertAuthority.trustFor(
-        authorities,
-        host: dialHost,
-        port: dialPort,
-        alsoKnownAs: [ssh.ip],
-      ),
+      hostCertificateTrust: ssh.hasTailcat
+          ? null
+          : HostCertAuthority.trustFor(
+              authorities,
+              host: dialHost,
+              port: dialPort,
+              alsoKnownAs: [ssh.ip],
+            ),
     );
     if (Diag.enabled) {
       Diag.crumb(SbDiag.server, 'ssh connect ok', data: {'via': via});

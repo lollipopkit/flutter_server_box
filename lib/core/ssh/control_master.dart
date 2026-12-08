@@ -36,11 +36,12 @@ Future<SSHSocket?> openThroughMaster(
   final ssh = jump.ssh;
   final template = ssh?.controlPath;
   if (ssh == null || template == null || !controlMasterSupported) return null;
-  // Never bypass an explicit jump route (selected proxy or ProxyCommand) with
-  // an external ControlMaster socket whose upstream route cannot be verified.
+  // Never bypass an explicit jump route (selected proxy, ProxyCommand, or
+  // Tailcat) with an external ControlMaster socket whose upstream route cannot
+  // be verified.
   final hasProxy = ssh.proxyId?.trim().isNotEmpty ?? false;
   final hasProxyCommand = ssh.proxyCommand?.trim().isNotEmpty ?? false;
-  if (hasProxy || hasProxyCommand) return null;
+  if (hasProxy || hasProxyCommand || ssh.hasTailcat) return null;
   final path = SSHConfig.expandControlPath(
     template,
     hostname: ssh.ip,

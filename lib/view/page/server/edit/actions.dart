@@ -124,6 +124,38 @@ extension _Actions on _ServerEditPageState {
   Future<bool> Function() _revealStored(TextEditingController ctrl) =>
       () async => !_storedSecrets.contains(ctrl) || await AppAuth.confirm();
 
+  Future<void> _onTapScanTailcatQr() async {
+    final raw = ServerEditPage.tailcatQrScannerOverride != null
+        ? await ServerEditPage.tailcatQrScannerOverride!(context)
+        : (await BarcodeScannerPage.route.go(
+            context,
+            args: const BarcodeScannerPageArgs(
+              formats: [BarcodeFormat.qrCode],
+            ),
+          ))?.text;
+    if (!mounted || raw == null || raw.trim().isEmpty) return;
+
+    final parsed = TailcatAddress.extractFromQr(raw);
+    if (parsed == null) {
+      Toast.show(l10n.tailcatAddressInvalid);
+      return;
+    }
+
+    if (_tailcatAvailable) {
+      try {
+        TailcatLibrary.open().parseAddress(parsed);
+      } on TailcatApiException {
+        Toast.show(l10n.tailcatAddressInvalid);
+        return;
+      } on TailcatUnavailableException {
+        // Ignore if the library became unavailable; syntax check passed.
+      }
+    }
+
+    _tailcatAddressCtrl.text = parsed;
+    _storedSecrets.remove(_tailcatAddressCtrl);
+  }
+
   void _setPendingSudoPassword(String? value) {
     _pendingSudoPassword = value;
     _sudoPasswordDirty = true;
@@ -289,7 +321,10 @@ extension _Actions on _ServerEditPageState {
 
   /// Whether saving leaves an SSH user for a PVE password login: the SSH
   /// credential is written exactly when there is a host (see `_onSave`).
-  bool get _hasPveLoginUser => _ipController.text.trim().isNotEmpty;
+  bool get _hasPveLoginUser =>
+      _ipController.text.trim().isNotEmpty ||
+      (_routeMode.value == _SshRouteMode.tailcat &&
+          _tailcatAddressCtrl.text.trim().isNotEmpty);
 
   Future<void> _onTapForgetPveCert() async {
     // The dialog answers; this page clears the field it holds — see the
@@ -404,6 +439,8 @@ extension _Actions on _ServerEditPageState {
         return l10n.jumpServerAndProxyCommandCannotBeUsedTogether;
       case SpiValidationError.sshProxyConflict:
         return l10n.sshProxyConflict;
+      case SpiValidationError.tailcatConflict:
+        return l10n.tailcatConflict;
       case SpiValidationError.noConnectionMethod:
         return l10n.noConnectionMethod;
     }
@@ -514,13 +551,26 @@ extension _Actions on _ServerEditPageState {
         Toast.show('${libL10n.invalid}: ${l10n.sshProxy}');
         return null;
       }
-      if (_ipController.text.isEmpty) {
-        Toast.show('${libL10n.empty} ${libL10n.host}');
-        return null;
-      }
-      if (!_hostReg.hasMatch(_ipController.text)) {
-        Toast.show(l10n.invalidHostFormat);
-        return null;
+      if (_routeMode.value == _SshRouteMode.tailcat) {
+        final tailcatAddr = _tailcatAddressCtrl.text.trim();
+        if (!TailcatAddress.isPlausible(tailcatAddr)) {
+          Toast.show(l10n.tailcatAddressInvalid);
+          return null;
+        }
+        final derpUrl = _tailcatDerpMapCtrl.text.trim();
+        if (!TailcatAddress.isValidDerpMapUrl(derpUrl)) {
+          Toast.show(l10n.tailcatDerpMapUrlInvalid);
+          return null;
+        }
+      } else {
+        if (_ipController.text.isEmpty) {
+          Toast.show('${libL10n.empty} ${libL10n.host}');
+          return null;
+        }
+        if (!_hostReg.hasMatch(_ipController.text)) {
+          Toast.show(l10n.invalidHostFormat);
+          return null;
+        }
       }
       // Key auth switched on with no key picked and no password to fall back
       // on: refused before asking whether no authentication is meant.
@@ -652,7 +702,21 @@ extension _Actions on _ServerEditPageState {
     _SshRouteMode.jump => _jumpServers.value.isNotEmpty,
     _SshRouteMode.proxy => _proxyId.value != null,
     _SshRouteMode.command => _proxyCommandCtrl.text.trim().isNotEmpty,
+    _SshRouteMode.tailcat => _tailcatAddressCtrl.text.trim().isNotEmpty,
   };
+
+  String _defaultTailcatName() {
+    final existingNames = {
+      for (final s in ref.read(serversProvider).servers.values)
+        if (s.id != _serverId) s.name,
+    };
+    const base = SshCredential.tailcatPlaceholderHost;
+    if (!existingNames.contains(base)) return base;
+    for (var i = 2;; i++) {
+      final candidate = '$base-$i';
+      if (!existingNames.contains(candidate)) return candidate;
+    }
+  }
 
   /// The server the form describes, defaults applied once. Pure: nothing on
   /// the form is written.
@@ -680,11 +744,17 @@ extension _Actions on _ServerEditPageState {
     );
 
     // Same rule as the agent above: kept when switched off, and absent only
-    // when there is no host to keep.
-    final ssh = _ipController.text.trim().isEmpty
+    // when there is no host (or Tailcat peer) to keep.
+    final tailcatAddrText = _tailcatAddressCtrl.text.trim();
+    final isTailcat =
+        _routeMode.value == _SshRouteMode.tailcat && tailcatAddrText.isNotEmpty;
+    final hasSshTarget = _ipController.text.trim().isNotEmpty || isTailcat;
+    final ssh = !hasSshTarget
         ? null
         : SshCredential(
-            ip: _ipController.text,
+            ip: isTailcat
+                ? SshCredential.tailcatPlaceholderHost
+                : _ipController.text,
             port: int.tryParse(_portController.text) ?? 22,
             // Defaulted here and only here, whatever the switch says: a
             // parked configuration is still one somebody will turn back on.
@@ -734,6 +804,10 @@ extension _Actions on _ServerEditPageState {
             proxyCommand: _routeMode.value == _SshRouteMode.command
                 ? proxyCommandText.selfNotEmptyOrNull
                 : null,
+            tailcatAddress: isTailcat ? tailcatAddrText : null,
+            tailcatDerpMapUrl: isTailcat
+                ? _tailcatDerpMapCtrl.text.trim().selfNotEmptyOrNull
+                : null,
             fileTransport: _fileTransport.value,
             allowLegacyAlgorithms: _allowLegacyAlgorithms.value,
             moshEnabled: _isMoshBlockedByRoute() ? false : _moshEnabled.value,
@@ -751,6 +825,8 @@ extension _Actions on _ServerEditPageState {
           ? _nameController.text
           : local
           ? Platform.localHostname
+          : isTailcat
+          ? _defaultTailcatName()
           : (ssh?.ip ?? monitorHttp?.addr ?? ''),
       ssh: ssh,
       tags: _tags.value.isEmpty ? null : _tags.value.toList(),
@@ -839,6 +915,8 @@ extension _Actions on _ServerEditPageState {
       _SshRouteMode.proxy when _proxyId.value != null => 'ssh_proxy',
       _SshRouteMode.command when _proxyCommandCtrl.text.trim().isNotEmpty =>
         'proxy',
+      _SshRouteMode.tailcat when _tailcatAddressCtrl.text.trim().isNotEmpty =>
+        'tailcat',
       _ => 'direct',
     };
 
@@ -975,7 +1053,10 @@ extension _Utils on _ServerEditPageState {
 
     final ssh = spi.ssh;
     if (ssh != null) {
-      _ipController.text = ssh.ip;
+      _ipController.text =
+          ssh.hasTailcat && ssh.ip == SshCredential.tailcatPlaceholderHost
+          ? ''
+          : ssh.ip;
       _portController.text = ssh.port.toString();
       _usernameController.text = ssh.user;
       _passwordController.text = ssh.pwd ?? '';
@@ -1006,12 +1087,16 @@ extension _Utils on _ServerEditPageState {
       _proxyId.value =
           savedProxyId != null && savedProxyId.isNotEmpty ? savedProxyId : null;
       _proxyCommandCtrl.text = ssh.proxyCommand ?? '';
+      _tailcatAddressCtrl.text = ssh.tailcatAddress ?? '';
+      _tailcatDerpMapCtrl.text = ssh.tailcatDerpMapUrl ?? '';
       if (_jumpServers.value.isNotEmpty) {
         _routeMode.value = _SshRouteMode.jump;
       } else if (_proxyId.value != null) {
         _routeMode.value = _SshRouteMode.proxy;
       } else if (_proxyCommandCtrl.text.trim().isNotEmpty) {
         _routeMode.value = _SshRouteMode.command;
+      } else if (_tailcatAddressCtrl.text.trim().isNotEmpty) {
+        _routeMode.value = _SshRouteMode.tailcat;
       } else {
         _routeMode.value = _SshRouteMode.direct;
       }
@@ -1062,6 +1147,7 @@ extension _Utils on _ServerEditPageState {
     _storedSecrets.addAll(
       [
         _passwordController,
+        _tailcatAddressCtrl,
         ..._pve.secretControllers,
         ..._monitor.secretControllers,
         ..._wol.secretControllers,

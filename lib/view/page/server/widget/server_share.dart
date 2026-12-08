@@ -5,14 +5,17 @@ import 'package:fl_lib_scan/fl_lib_scan.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/ssh/tailcat_ffi.dart';
 import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/core/utils/server_share_codec.dart';
 import 'package:server_box/data/model/app/share/server_share.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/ssh_proxy.dart';
+import 'package:server_box/view/page/server/edit/edit.dart';
 
 /// Handing one server to another device, and taking one in.
 ///
@@ -191,7 +194,7 @@ abstract final class ServerShareUi {
 
   // -------------------------------------------------------------- receiving
 
-  /// Scan a code and take in whatever it holds.
+  /// Scan a code (ServerBox server share or Tailcat peer QR) and handle it.
   static Future<void> receiveFromQr(BuildContext context, WidgetRef ref) async {
     final scanned = await BarcodeScannerPage.route.go(
       context,
@@ -200,6 +203,27 @@ abstract final class ServerShareUi {
     final text = scanned?.text;
     if (text == null || !context.mounted) return;
     await consume(context, ref, text, digitsOnly: true);
+  }
+
+  static Future<void> _openTailcatDraft(
+    BuildContext context,
+    String tailcatAddr,
+  ) async {
+    if (TailcatLibrary.isAvailable()) {
+      try {
+        TailcatLibrary.open().parseAddress(tailcatAddr);
+      } on TailcatApiException {
+        Toast.show(l10n.tailcatAddressInvalid);
+        return;
+      } on TailcatUnavailableException {
+        // Ignore if the library became unavailable; syntax check passed.
+      }
+    }
+    if (!context.mounted) return;
+    await ServerEditPage.route.go(
+      context,
+      args: ServerEditArgs.tailcat(tailcatAddr),
+    );
   }
 
   /// Pick a `.sbxsrv` file and take in whatever it holds.
@@ -234,6 +258,16 @@ abstract final class ServerShareUi {
     String text, {
     required bool digitsOnly,
   }) async {
+    final trimmed = text.trim();
+    if (TailcatAddress.extractFromQr(trimmed) case final tailcatAddr?) {
+      await _openTailcatDraft(context, tailcatAddr);
+      return;
+    }
+    if (trimmed.toLowerCase().startsWith('tailcat://')) {
+      Toast.show(l10n.tailcatAddressInvalid);
+      return;
+    }
+
     String? password;
     if (ServerShareCodec.needsPassword(text)) {
       password = await _askSecret(context, digitsOnly: digitsOnly);
@@ -312,7 +346,10 @@ abstract final class ServerShareUi {
 
   static String _addrOf(Spi spi) {
     final ssh = spi.ssh;
-    if (ssh != null) return '${ssh.user}@${ssh.ip}:${ssh.port}';
+    if (ssh != null) {
+      final host = ssh.hasTailcat ? SshCredential.tailcatPlaceholderHost : ssh.ip;
+      return '${ssh.user}@$host:${ssh.port}';
+    }
     return spi.monitorHttp?.addr ?? '';
   }
 

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:choice/choice.dart';
 import 'package:fl_lib/fl_lib.dart';
+import 'package:fl_lib_scan/fl_lib_scan.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
@@ -17,6 +18,7 @@ import 'package:server_box/core/ssh/agent.dart';
 import 'package:server_box/core/ssh/control_master.dart';
 import 'package:server_box/core/ssh/jump_chain.dart';
 import 'package:server_box/core/ssh/mosh.dart';
+import 'package:server_box/core/ssh/tailcat_ffi.dart';
 import 'package:server_box/core/ssh_discovery/sources.dart';
 import 'package:server_box/core/ssh_discovery/ssh_config.dart';
 import 'package:server_box/core/utils/app_auth.dart';
@@ -69,7 +71,7 @@ enum ServerEditSection {
   pve,
 }
 
-enum _SshRouteMode { direct, jump, proxy, command }
+enum _SshRouteMode { direct, jump, proxy, command, tailcat }
 
 /// What a new server's form starts with, from outside the app. Nothing
 /// secret: see `AddServerLink`.
@@ -82,13 +84,24 @@ final class ServerEditArgs {
   /// Filled into a new server's form. Saved only by the user.
   final ServerDraft? draft;
 
+  /// Pre-filled Tailcat peer address (`tc...`), opening the editor in Tailcat mode.
+  final String? tailcatAddress;
+
   /// Opened and scrolled to once the page is laid out.
   final ServerEditSection? section;
 
-  const ServerEditArgs(Spi this.spi, {this.section}) : draft = null;
+  const ServerEditArgs(Spi this.spi, {this.section})
+    : draft = null,
+      tailcatAddress = null;
 
   const ServerEditArgs.draft(ServerDraft this.draft)
     : spi = null,
+      tailcatAddress = null,
+      section = null;
+
+  const ServerEditArgs.tailcat(String this.tailcatAddress)
+    : spi = null,
+      draft = null,
       section = null;
 }
 
@@ -102,6 +115,13 @@ class ServerEditPage extends ConsumerStatefulWidget {
     path: '/servers/edit',
   );
 
+  @visibleForTesting
+  static Future<String?> Function(BuildContext context)?
+      tailcatQrScannerOverride;
+
+  @visibleForTesting
+  static bool? tailcatAvailableOverride;
+
   @override
   ConsumerState<ServerEditPage> createState() => _ServerEditPageState();
 }
@@ -114,6 +134,8 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
   final _ipController = TextEditingController();
   final _altUrlController = TextEditingController();
   final _proxyCommandCtrl = TextEditingController();
+  final _tailcatAddressCtrl = TextEditingController();
+  final _tailcatDerpMapCtrl = TextEditingController();
   final _controlPathCtrl = TextEditingController();
   final _portController = TextEditingController();
   final _usernameController = TextEditingController();
@@ -168,6 +190,8 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
   final _routeMode = ValueNotifier<_SshRouteMode>(_SshRouteMode.direct);
   final _jumpServers = <String>[].vn;
   final _proxyId = ValueNotifier<String?>(null);
+  late final bool _tailcatAvailable =
+      ServerEditPage.tailcatAvailableOverride ?? TailcatLibrary.isAvailable();
 
   /// Whether this device has a discovery source at all.
   late final _discoverable = availableSshDiscoveries().then(
@@ -234,6 +258,10 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
   void initState() {
     super.initState();
     _serverId = widget.args?.spi?.id ?? ShortId.generate();
+    if (widget.args?.tailcatAddress case final tailcatAddr?) {
+      _tailcatAddressCtrl.text = tailcatAddr;
+      _routeMode.value = _SshRouteMode.tailcat;
+    }
     // The open half of a funnel that `edit saved` closes. Without it, giving
     // up partway through adding a server is indistinguishable from never
     // having started -- neither leaves a record of any kind.
@@ -251,6 +279,8 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
     _ipController.dispose();
     _altUrlController.dispose();
     _proxyCommandCtrl.dispose();
+    _tailcatAddressCtrl.dispose();
+    _tailcatDerpMapCtrl.dispose();
     _controlPathCtrl.dispose();
     _portController.dispose();
     _usernameController.dispose();
@@ -472,6 +502,8 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
       // A form someone else started; the SSH config offer below would
       // replace what it brought.
       _initWithDraft(draft);
+      _nameFocus.requestFocus();
+    } else if (widget.args?.tailcatAddress != null) {
       _nameFocus.requestFocus();
     } else if (isDesktop && Stores.setting.firstTimeReadSSHCfg.fetch()) {
       _checkSSHConfigImport();

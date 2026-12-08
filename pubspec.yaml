@@ -92,6 +92,7 @@ dependencies:
   # Drives the build hook below. `sbm_ffi` is no longer a Flutter plugin — the
   # hook compiles the crate directly, so there is nothing to depend on.
   flutter_rust_bridge_hooks: 2.13.0
+  code_assets: ^2.2.0
   desktop_drop: ^0.8.4
   sentry: ^10.6.0
   # Runtime for the generated reader in `lib/src/proto`, which is how Android's

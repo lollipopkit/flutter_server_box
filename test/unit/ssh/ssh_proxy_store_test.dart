@@ -176,7 +176,7 @@ void main() {
     );
 
     final share = ServerShare.of(server);
-    expect(share.version, ServerShare.formatVer);
+    expect(share.version, 3);
     expect(share.proxy, proxy);
     expect(share.spi.ssh!.proxyId, 'p-share');
     expect(share.carriesSecret, isTrue);

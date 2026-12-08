@@ -1830,6 +1830,29 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
       'REFERENCES ssh_proxy (id) ON DELETE SET NULL',
     ),
   );
+  static const VerificationMeta _sshTailcatAddressMeta = const VerificationMeta(
+    'sshTailcatAddress',
+  );
+  @override
+  late final GeneratedColumn<String> sshTailcatAddress =
+      GeneratedColumn<String>(
+        'ssh_tailcat_address',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _sshTailcatDerpMapUrlMeta =
+      const VerificationMeta('sshTailcatDerpMapUrl');
+  @override
+  late final GeneratedColumn<String> sshTailcatDerpMapUrl =
+      GeneratedColumn<String>(
+        'ssh_tailcat_derp_map_url',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   @override
   List<GeneratedColumn> get $columns => [
     updatedAt,
@@ -1876,6 +1899,8 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
     sshMoshServerPath,
     sshMoshPrediction,
     sshProxyId,
+    sshTailcatAddress,
+    sshTailcatDerpMapUrl,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2223,6 +2248,24 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
         ),
       );
     }
+    if (data.containsKey('ssh_tailcat_address')) {
+      context.handle(
+        _sshTailcatAddressMeta,
+        sshTailcatAddress.isAcceptableOrUnknown(
+          data['ssh_tailcat_address']!,
+          _sshTailcatAddressMeta,
+        ),
+      );
+    }
+    if (data.containsKey('ssh_tailcat_derp_map_url')) {
+      context.handle(
+        _sshTailcatDerpMapUrlMeta,
+        sshTailcatDerpMapUrl.isAcceptableOrUnknown(
+          data['ssh_tailcat_derp_map_url']!,
+          _sshTailcatDerpMapUrlMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -2408,6 +2451,14 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
         DriftSqlType.string,
         data['${effectivePrefix}ssh_proxy_id'],
       ),
+      sshTailcatAddress: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ssh_tailcat_address'],
+      ),
+      sshTailcatDerpMapUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ssh_tailcat_derp_map_url'],
+      ),
     );
   }
 
@@ -2532,6 +2583,10 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
 
   /// [SshCredential.proxyId]. Last, for the reason [diskCountsNetwork] is.
   final String? sshProxyId;
+
+  /// [SshCredential.tailcatAddress] and [SshCredential.tailcatDerpMapUrl].
+  final String? sshTailcatAddress;
+  final String? sshTailcatDerpMapUrl;
   const ServerRow({
     required this.updatedAt,
     required this.rev,
@@ -2577,6 +2632,8 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     this.sshMoshServerPath,
     this.sshMoshPrediction,
     this.sshProxyId,
+    this.sshTailcatAddress,
+    this.sshTailcatDerpMapUrl,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2689,6 +2746,12 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     if (!nullToAbsent || sshProxyId != null) {
       map['ssh_proxy_id'] = Variable<String>(sshProxyId);
     }
+    if (!nullToAbsent || sshTailcatAddress != null) {
+      map['ssh_tailcat_address'] = Variable<String>(sshTailcatAddress);
+    }
+    if (!nullToAbsent || sshTailcatDerpMapUrl != null) {
+      map['ssh_tailcat_derp_map_url'] = Variable<String>(sshTailcatDerpMapUrl);
+    }
     return map;
   }
 
@@ -2800,6 +2863,12 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       sshProxyId: sshProxyId == null && nullToAbsent
           ? const Value.absent()
           : Value(sshProxyId),
+      sshTailcatAddress: sshTailcatAddress == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sshTailcatAddress),
+      sshTailcatDerpMapUrl: sshTailcatDerpMapUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sshTailcatDerpMapUrl),
     );
   }
 
@@ -2867,6 +2936,12 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
         json['sshMoshPrediction'],
       ),
       sshProxyId: serializer.fromJson<String?>(json['sshProxyId']),
+      sshTailcatAddress: serializer.fromJson<String?>(
+        json['sshTailcatAddress'],
+      ),
+      sshTailcatDerpMapUrl: serializer.fromJson<String?>(
+        json['sshTailcatDerpMapUrl'],
+      ),
     );
   }
   @override
@@ -2919,6 +2994,8 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       'sshMoshServerPath': serializer.toJson<String?>(sshMoshServerPath),
       'sshMoshPrediction': serializer.toJson<String?>(sshMoshPrediction),
       'sshProxyId': serializer.toJson<String?>(sshProxyId),
+      'sshTailcatAddress': serializer.toJson<String?>(sshTailcatAddress),
+      'sshTailcatDerpMapUrl': serializer.toJson<String?>(sshTailcatDerpMapUrl),
     };
   }
 
@@ -2967,6 +3044,8 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     Value<String?> sshMoshServerPath = const Value.absent(),
     Value<String?> sshMoshPrediction = const Value.absent(),
     Value<String?> sshProxyId = const Value.absent(),
+    Value<String?> sshTailcatAddress = const Value.absent(),
+    Value<String?> sshTailcatDerpMapUrl = const Value.absent(),
   }) => ServerRow(
     updatedAt: updatedAt ?? this.updatedAt,
     rev: rev ?? this.rev,
@@ -3035,6 +3114,12 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
         ? sshMoshPrediction.value
         : this.sshMoshPrediction,
     sshProxyId: sshProxyId.present ? sshProxyId.value : this.sshProxyId,
+    sshTailcatAddress: sshTailcatAddress.present
+        ? sshTailcatAddress.value
+        : this.sshTailcatAddress,
+    sshTailcatDerpMapUrl: sshTailcatDerpMapUrl.present
+        ? sshTailcatDerpMapUrl.value
+        : this.sshTailcatDerpMapUrl,
   );
   ServerRow copyWithCompanion(ServersCompanion data) {
     return ServerRow(
@@ -3134,6 +3219,12 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       sshProxyId: data.sshProxyId.present
           ? data.sshProxyId.value
           : this.sshProxyId,
+      sshTailcatAddress: data.sshTailcatAddress.present
+          ? data.sshTailcatAddress.value
+          : this.sshTailcatAddress,
+      sshTailcatDerpMapUrl: data.sshTailcatDerpMapUrl.present
+          ? data.sshTailcatDerpMapUrl.value
+          : this.sshTailcatDerpMapUrl,
     );
   }
 
@@ -3183,7 +3274,9 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
           ..write('sshMoshPort: $sshMoshPort, ')
           ..write('sshMoshServerPath: $sshMoshServerPath, ')
           ..write('sshMoshPrediction: $sshMoshPrediction, ')
-          ..write('sshProxyId: $sshProxyId')
+          ..write('sshProxyId: $sshProxyId, ')
+          ..write('sshTailcatAddress: $sshTailcatAddress, ')
+          ..write('sshTailcatDerpMapUrl: $sshTailcatDerpMapUrl')
           ..write(')'))
         .toString();
   }
@@ -3234,6 +3327,8 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     sshMoshServerPath,
     sshMoshPrediction,
     sshProxyId,
+    sshTailcatAddress,
+    sshTailcatDerpMapUrl,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -3282,7 +3377,9 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
           other.sshMoshPort == this.sshMoshPort &&
           other.sshMoshServerPath == this.sshMoshServerPath &&
           other.sshMoshPrediction == this.sshMoshPrediction &&
-          other.sshProxyId == this.sshProxyId);
+          other.sshProxyId == this.sshProxyId &&
+          other.sshTailcatAddress == this.sshTailcatAddress &&
+          other.sshTailcatDerpMapUrl == this.sshTailcatDerpMapUrl);
 }
 
 class ServersCompanion extends UpdateCompanion<ServerRow> {
@@ -3330,6 +3427,8 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
   final Value<String?> sshMoshServerPath;
   final Value<String?> sshMoshPrediction;
   final Value<String?> sshProxyId;
+  final Value<String?> sshTailcatAddress;
+  final Value<String?> sshTailcatDerpMapUrl;
   const ServersCompanion({
     this.updatedAt = const Value.absent(),
     this.rev = const Value.absent(),
@@ -3375,6 +3474,8 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     this.sshMoshServerPath = const Value.absent(),
     this.sshMoshPrediction = const Value.absent(),
     this.sshProxyId = const Value.absent(),
+    this.sshTailcatAddress = const Value.absent(),
+    this.sshTailcatDerpMapUrl = const Value.absent(),
   });
   ServersCompanion.insert({
     this.updatedAt = const Value.absent(),
@@ -3421,6 +3522,8 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     this.sshMoshServerPath = const Value.absent(),
     this.sshMoshPrediction = const Value.absent(),
     this.sshProxyId = const Value.absent(),
+    this.sshTailcatAddress = const Value.absent(),
+    this.sshTailcatDerpMapUrl = const Value.absent(),
   }) : id = Value(id),
        name = Value(name);
   static Insertable<ServerRow> custom({
@@ -3468,6 +3571,8 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     Expression<String>? sshMoshServerPath,
     Expression<String>? sshMoshPrediction,
     Expression<String>? sshProxyId,
+    Expression<String>? sshTailcatAddress,
+    Expression<String>? sshTailcatDerpMapUrl,
   }) {
     return RawValuesInsertable({
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -3517,6 +3622,9 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
       if (sshMoshServerPath != null) 'ssh_mosh_server_path': sshMoshServerPath,
       if (sshMoshPrediction != null) 'ssh_mosh_prediction': sshMoshPrediction,
       if (sshProxyId != null) 'ssh_proxy_id': sshProxyId,
+      if (sshTailcatAddress != null) 'ssh_tailcat_address': sshTailcatAddress,
+      if (sshTailcatDerpMapUrl != null)
+        'ssh_tailcat_derp_map_url': sshTailcatDerpMapUrl,
     });
   }
 
@@ -3565,6 +3673,8 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     Value<String?>? sshMoshServerPath,
     Value<String?>? sshMoshPrediction,
     Value<String?>? sshProxyId,
+    Value<String?>? sshTailcatAddress,
+    Value<String?>? sshTailcatDerpMapUrl,
   }) {
     return ServersCompanion(
       updatedAt: updatedAt ?? this.updatedAt,
@@ -3612,6 +3722,8 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
       sshMoshServerPath: sshMoshServerPath ?? this.sshMoshServerPath,
       sshMoshPrediction: sshMoshPrediction ?? this.sshMoshPrediction,
       sshProxyId: sshProxyId ?? this.sshProxyId,
+      sshTailcatAddress: sshTailcatAddress ?? this.sshTailcatAddress,
+      sshTailcatDerpMapUrl: sshTailcatDerpMapUrl ?? this.sshTailcatDerpMapUrl,
     );
   }
 
@@ -3756,6 +3868,14 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     if (sshProxyId.present) {
       map['ssh_proxy_id'] = Variable<String>(sshProxyId.value);
     }
+    if (sshTailcatAddress.present) {
+      map['ssh_tailcat_address'] = Variable<String>(sshTailcatAddress.value);
+    }
+    if (sshTailcatDerpMapUrl.present) {
+      map['ssh_tailcat_derp_map_url'] = Variable<String>(
+        sshTailcatDerpMapUrl.value,
+      );
+    }
     return map;
   }
 
@@ -3805,7 +3925,9 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
           ..write('sshMoshPort: $sshMoshPort, ')
           ..write('sshMoshServerPath: $sshMoshServerPath, ')
           ..write('sshMoshPrediction: $sshMoshPrediction, ')
-          ..write('sshProxyId: $sshProxyId')
+          ..write('sshProxyId: $sshProxyId, ')
+          ..write('sshTailcatAddress: $sshTailcatAddress, ')
+          ..write('sshTailcatDerpMapUrl: $sshTailcatDerpMapUrl')
           ..write(')'))
         .toString();
   }
@@ -13154,6 +13276,8 @@ typedef $$ServersTableCreateCompanionBuilder = ServersCompanion Function({
   Value<String?> sshMoshServerPath,
   Value<String?> sshMoshPrediction,
   Value<String?> sshProxyId,
+  Value<String?> sshTailcatAddress,
+  Value<String?> sshTailcatDerpMapUrl,
 });
 typedef $$ServersTableUpdateCompanionBuilder = ServersCompanion Function({
   Value<int> updatedAt,
@@ -13200,6 +13324,8 @@ typedef $$ServersTableUpdateCompanionBuilder = ServersCompanion Function({
   Value<String?> sshMoshServerPath,
   Value<String?> sshMoshPrediction,
   Value<String?> sshProxyId,
+  Value<String?> sshTailcatAddress,
+  Value<String?> sshTailcatDerpMapUrl,
 });
 
 final class $$ServersTableReferences
@@ -13764,6 +13890,16 @@ class $$ServersTableFilterComposer extends Composer<_$AppDb, $ServersTable> {
 
   ColumnFilters<String> get sshMoshPrediction => $composableBuilder(
     column: $table.sshMoshPrediction,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sshTailcatAddress => $composableBuilder(
+    column: $table.sshTailcatAddress,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sshTailcatDerpMapUrl => $composableBuilder(
+    column: $table.sshTailcatDerpMapUrl,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -14433,6 +14569,16 @@ class $$ServersTableOrderingComposer extends Composer<_$AppDb, $ServersTable> {
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get sshTailcatAddress => $composableBuilder(
+    column: $table.sshTailcatAddress,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sshTailcatDerpMapUrl => $composableBuilder(
+    column: $table.sshTailcatDerpMapUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$PrivateKeysTableOrderingComposer get sshKeyId {
     final $$PrivateKeysTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -14662,6 +14808,16 @@ class $$ServersTableAnnotationComposer
 
   GeneratedColumn<String> get sshMoshPrediction => $composableBuilder(
     column: $table.sshMoshPrediction,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get sshTailcatAddress => $composableBuilder(
+    column: $table.sshTailcatAddress,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get sshTailcatDerpMapUrl => $composableBuilder(
+    column: $table.sshTailcatDerpMapUrl,
     builder: (column) => column,
   );
 
@@ -15207,6 +15363,8 @@ class $$ServersTableTableManager
                 Value<String?> sshMoshServerPath = const Value.absent(),
                 Value<String?> sshMoshPrediction = const Value.absent(),
                 Value<String?> sshProxyId = const Value.absent(),
+                Value<String?> sshTailcatAddress = const Value.absent(),
+                Value<String?> sshTailcatDerpMapUrl = const Value.absent(),
               }) => ServersCompanion(
                 updatedAt: updatedAt,
                 rev: rev,
@@ -15252,6 +15410,8 @@ class $$ServersTableTableManager
                 sshMoshServerPath: sshMoshServerPath,
                 sshMoshPrediction: sshMoshPrediction,
                 sshProxyId: sshProxyId,
+                sshTailcatAddress: sshTailcatAddress,
+                sshTailcatDerpMapUrl: sshTailcatDerpMapUrl,
               ),
           createCompanionCallback:
               ({
@@ -15299,6 +15459,8 @@ class $$ServersTableTableManager
                 Value<String?> sshMoshServerPath = const Value.absent(),
                 Value<String?> sshMoshPrediction = const Value.absent(),
                 Value<String?> sshProxyId = const Value.absent(),
+                Value<String?> sshTailcatAddress = const Value.absent(),
+                Value<String?> sshTailcatDerpMapUrl = const Value.absent(),
               }) => ServersCompanion.insert(
                 updatedAt: updatedAt,
                 rev: rev,
@@ -15344,6 +15506,8 @@ class $$ServersTableTableManager
                 sshMoshServerPath: sshMoshServerPath,
                 sshMoshPrediction: sshMoshPrediction,
                 sshProxyId: sshProxyId,
+                sshTailcatAddress: sshTailcatAddress,
+                sshTailcatDerpMapUrl: sshTailcatDerpMapUrl,
               ),
           withReferenceMapper: (p0) => p0
               .map(

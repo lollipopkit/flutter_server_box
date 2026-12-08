@@ -5,6 +5,7 @@ import 'package:server_box/core/service/known_identifiers.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/store/stores.dart';
 
 import '../../helpers/spi_fixture.dart';
@@ -330,5 +331,39 @@ void main() {
     );
 
     expect(event.message!.formatted, 'package:server_box/main.dart 1.2.3.4');
+  });
+
+  test('Tailcat servers scrub address and DERP map without rewriting "tailcat"', () {
+    const tcAddr = 'tcAQIDBAUGBwgJCgsMDQ4PEA';
+    const derpUrl = 'https://relay.example.net/derpmap.json';
+    final tcIdentifiers = KnownIdentifiers.of([
+      const Spi(
+        id: 'tc-1',
+        name: 'my-relay-box',
+        ssh: SshCredential(
+          ip: SshCredential.tailcatPlaceholderHost,
+          user: 'tcops',
+          tailcatAddress: tcAddr,
+          tailcatDerpMapUrl: derpUrl,
+        ),
+      ),
+    ]);
+
+    final event = DiagnosticsUpload.scrub(
+      sentry.SentryEvent(
+        message: sentry.SentryMessage(
+          'libtailcat dial to $tcAddr via $derpUrl (relay.example.net) failed on tailcat socket',
+        ),
+      ),
+      tcIdentifiers,
+    );
+
+    final formatted = event.message!.formatted;
+    expect(formatted, isNot(contains(tcAddr)));
+    expect(formatted, isNot(contains('relay.example.net')));
+    expect(formatted, contains('<tailcat-1>'));
+    expect(formatted, contains('<derp-1>'));
+    expect(formatted, contains('libtailcat'));
+    expect(formatted, contains('tailcat socket'));
   });
 }

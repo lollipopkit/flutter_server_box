@@ -168,6 +168,21 @@ void main() {
         ),
       );
       expect(ServerShare.of(bare).carriesSecret, isTrue);
+
+      const tailcatBare = Spi(
+        id: 'srv-tc-bare',
+        name: 'tc-bare',
+        ssh: SshCredential(
+          ip: SshCredential.tailcatPlaceholderHost,
+          port: 22,
+          user: 'root',
+          tailcatAddress: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
+        ),
+      );
+      final tcShare = ServerShare.of(tailcatBare);
+      expect(tcShare.carriesSecret, isTrue);
+      expect(tcShare.version, ServerShare.formatVer);
+      expect(ServerShare.of(bare).version, 1);
     });
   });
 
@@ -592,6 +607,46 @@ void main() {
         Stores.server.put(a);
         expect(ServerShareInstaller.findExisting(b), isNull);
         expect(a.isSameAs(b), isFalse);
+      });
+
+      test('Tailcat servers match on tailcatAddress and ignore placeholder host', () {
+        const addr1 = 'tcAQIDBAUGBwgJCgsMDQ4PEA';
+        const addr2 = 'tcEBESExQVFhcYGRobHB0eHw';
+        const tcA = Spi(
+          id: 'tc-a',
+          name: 'tc-a',
+          ssh: SshCredential(
+            ip: SshCredential.tailcatPlaceholderHost,
+            port: 22,
+            user: 'ops',
+            tailcatAddress: addr1,
+          ),
+        );
+        Stores.server.put(tcA);
+
+        const tcSame = Spi(
+          id: 'tc-other-id',
+          name: 'tc-same',
+          ssh: SshCredential(
+            ip: SshCredential.tailcatPlaceholderHost,
+            port: 22,
+            user: 'ops',
+            tailcatAddress: '  $addr1  ',
+          ),
+        );
+        expect(ServerShareInstaller.findExisting(tcSame)?.id, 'tc-a');
+
+        const tcDiffAddr = Spi(
+          id: 'tc-b',
+          name: 'tc-b',
+          ssh: SshCredential(
+            ip: SshCredential.tailcatPlaceholderHost,
+            port: 22,
+            user: 'ops',
+            tailcatAddress: addr2,
+          ),
+        );
+        expect(ServerShareInstaller.findExisting(tcDiffAddr), isNull);
       });
     });
   });

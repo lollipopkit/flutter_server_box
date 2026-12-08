@@ -250,9 +250,10 @@ extension BackupV2Restore on BackupV2 {
   }
 
   /// This backup without the stores of [SyncCategory.secrets] and
-  /// [SyncCategory.passphrases] or proxy credentials: what a file without a
-  /// password holds.
+  /// [SyncCategory.passphrases], proxy credentials, or Tailcat secret addresses:
+  /// what a file without a password holds.
   BackupV2 withoutSecrets() => copyWith(
+    spis: _stripServerTailcatAddresses(spis),
     sshProxies: _stripProxyCredentials(sshProxies),
     stores: {
       for (final e in stores.entries)
@@ -1518,6 +1519,39 @@ bool _covers(Set<SyncCategory> categories, String name) =>
       null => true,
       final c => categories.contains(c),
     };
+
+Map<String, Object?> _stripServerTailcatAddresses(Map<String, Object?> spis) => {
+  for (final e in spis.entries)
+    if (_isInternalStoreKey(e.key))
+      e.key: e.value
+    else if (e.value is Spi)
+      e.key: switch (e.value as Spi) {
+        final spi when spi.ssh?.tailcatAddress != null => spi.copyWith(
+          ssh: spi.ssh!.copyWith(tailcatAddress: () => null),
+        ),
+        final spi => spi,
+      }
+    else if (e.value is Map)
+      e.key: _stripServerMapTailcatAddress(e.value as Map)
+    else
+      e.key: e.value,
+};
+
+Map<String, Object?> _stripServerMapTailcatAddress(
+  Map<Object?, Object?> server,
+) {
+  final out = <String, Object?>{
+    for (final field in server.entries) '${field.key}': field.value,
+  };
+  final rawSsh = out['ssh'];
+  if (rawSsh is Map) {
+    out['ssh'] = <String, Object?>{
+      for (final field in rawSsh.entries)
+        if (field.key != 'tailcatAddress') '${field.key}': field.value,
+    };
+  }
+  return out;
+}
 
 Map<String, Object?> _stripProxyCredentials(Map<String, Object?> proxies) => {
   for (final e in proxies.entries)

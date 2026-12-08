@@ -102,10 +102,25 @@ final class SshCredential {
   final List<String>? jumpIds;
 
   /// Reusable SOCKS5 / HTTP CONNECT proxy (`SshProxy.id`), mutually exclusive
-  /// with [jumpIds] and [proxyCommand].
+  /// with [jumpIds], [proxyCommand], and [tailcatAddress].
   final String? proxyId;
 
   final String? proxyCommand;
+
+  /// Tailcat peer address (`tc...`) dialed directly over Tailcat's WireGuard
+  /// data plane without a Tailscale account or system VPN. Mutually exclusive
+  /// with [jumpIds], [proxyId], and [proxyCommand].
+  ///
+  /// Treat as a secret capability token: never log or expose in display strings.
+  final String? tailcatAddress;
+
+  /// Optional custom DERP relay map URL override for [tailcatAddress].
+  /// Null uses Tailcat's default relay map (`https://tailcat.dev/derpmap.json`).
+  final String? tailcatDerpMapUrl;
+
+  /// Non-secret host placeholder stored in [ip] when a server connects only
+  /// via [tailcatAddress] and has no direct host/IP.
+  static const tailcatPlaceholderHost = 'tailcat';
 
   /// Which protocol carries file contents to and from this host.
   ///
@@ -164,6 +179,8 @@ final class SshCredential {
     this.jumpIds,
     this.proxyId,
     this.proxyCommand,
+    this.tailcatAddress,
+    this.tailcatDerpMapUrl,
     this.fileTransport = SshFileTransport.sftp,
     this.allowLegacyAlgorithms = false,
     this.moshEnabled = false,
@@ -329,15 +346,21 @@ final class SshCredential {
 
   bool get isRoot => user == 'root';
 
+  /// Whether this credential connects through a Tailcat peer address.
+  bool get hasTailcat =>
+      tailcatAddress != null && tailcatAddress!.trim().isNotEmpty;
+
   /// Whether Mosh can be used for this host's interactive terminal.
   ///
   /// Mosh requires direct UDP connectivity to the server and therefore cannot
-  /// traverse SSH jump hosts, proxies, or custom ProxyCommand streams.
+  /// traverse SSH jump hosts, proxies, Tailcat tunnels, or custom ProxyCommand
+  /// streams.
   bool get canUseMosh =>
       moshEnabled &&
       resolvedJumpIds.isEmpty &&
       (proxyId == null || proxyId!.trim().isEmpty) &&
-      (proxyCommand == null || proxyCommand!.trim().isEmpty);
+      (proxyCommand == null || proxyCommand!.trim().isEmpty) &&
+      !hasTailcat;
 
   SshCredential copyWith({
     String? ip,
@@ -354,6 +377,8 @@ final class SshCredential {
     List<String>? Function()? jumpIds,
     String? Function()? proxyId,
     String? Function()? proxyCommand,
+    String? Function()? tailcatAddress,
+    String? Function()? tailcatDerpMapUrl,
     SshFileTransport? fileTransport,
     bool? allowLegacyAlgorithms,
     bool? moshEnabled,
@@ -388,6 +413,12 @@ final class SshCredential {
       jumpIds: jumpIds != null ? jumpIds() : this.jumpIds,
       proxyId: proxyId != null ? proxyId() : this.proxyId,
       proxyCommand: proxyCommand != null ? proxyCommand() : this.proxyCommand,
+      tailcatAddress: tailcatAddress != null
+          ? tailcatAddress()
+          : this.tailcatAddress,
+      tailcatDerpMapUrl: tailcatDerpMapUrl != null
+          ? tailcatDerpMapUrl()
+          : this.tailcatDerpMapUrl,
       fileTransport: fileTransport ?? this.fileTransport,
       allowLegacyAlgorithms:
           allowLegacyAlgorithms ?? this.allowLegacyAlgorithms,
@@ -415,6 +446,8 @@ final class SshCredential {
         forwardAgent == other.forwardAgent &&
         proxyId == other.proxyId &&
         proxyCommand == other.proxyCommand &&
+        tailcatAddress == other.tailcatAddress &&
+        tailcatDerpMapUrl == other.tailcatDerpMapUrl &&
         // Changing how the socket is obtained needs a reconnect just as much
         // as changing the address does
         listEquals(resolvedJumpIds, other.resolvedJumpIds) &&
@@ -442,7 +475,7 @@ final class SshCredential {
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     ip,
     port,
     user,
@@ -464,11 +497,13 @@ final class SshCredential {
     Object.hashAll(resolvedJumpIds),
     proxyId,
     proxyCommand,
+    tailcatAddress,
+    tailcatDerpMapUrl,
     fileTransport,
     allowLegacyAlgorithms,
     moshEnabled,
     moshPort,
     moshServerPath,
     moshPrediction,
-  );
+  ]);
 }

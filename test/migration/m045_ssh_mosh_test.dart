@@ -8,6 +8,7 @@ import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m045_ssh_mosh.dart';
 import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
 import 'package:server_box/data/store/migrations/m047_drop_ssh_key_path.dart';
+import 'package:server_box/data/store/migrations/m050_ssh_tailcat.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
@@ -58,6 +59,7 @@ void main() {
     await const SshMoshMigration().apply();
     await const SshProxyMigration().apply();
     await const DropSshKeyPathMigration().apply();
+    await const SshTailcatMigration().apply();
 
     expect(_serverColumns(), fresh);
   });
@@ -79,6 +81,7 @@ void main() {
     await const SshMoshMigration().apply();
     await const SshProxyMigration().apply();
     await const DropSshKeyPathMigration().apply();
+    await const SshTailcatMigration().apply();
 
     final ssh = ServerStore().fetchOneRaw('s1')!.ssh!;
     expect(ssh.moshEnabled, isFalse);

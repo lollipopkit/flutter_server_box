@@ -1,5 +1,6 @@
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart';
 
 /// Every string this install knows to be the user's, and what replaces it.
 ///
@@ -29,8 +30,17 @@ abstract final class KnownIdentifiers {
       final n = i + 1;
       serverNumbers[spi.id] = n;
       _add(out, spi.name, '<server-$n>');
-      _add(out, spi.ssh?.ip, '<host-$n>');
-      _add(out, spi.ssh?.user, '<user-$n>');
+      final ssh = spi.ssh;
+      final isTailcatPlaceholder =
+          ssh?.hasTailcat == true &&
+          ssh!.ip.trim() == SshCredential.tailcatPlaceholderHost;
+      if (!isTailcatPlaceholder) {
+        _add(out, ssh?.ip, '<host-$n>');
+      }
+      _add(out, ssh?.tailcatAddress, '<tailcat-$n>');
+      _add(out, ssh?.tailcatDerpMapUrl, '<derp-$n>');
+      _add(out, _hostOf(ssh?.tailcatDerpMapUrl), '<derp-$n>');
+      _add(out, ssh?.user, '<user-$n>');
       // Both the address as configured and the host inside it: a message may
       // quote the whole URL, and a dio or socket error names the host alone.
       // Longest-first ordering in [substitute] keeps the two from colliding.

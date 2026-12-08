@@ -8,6 +8,7 @@ import 'package:server_box/data/model/app/tag_entry.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/server_sort.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/sort.dart';
@@ -497,8 +498,14 @@ class _ServerPickerSheetState extends ConsumerState<_ServerPickerSheet> {
 
   /// This device has no address of its own; one parked in its settings is
   /// another machine's.
-  static String _addrOf(Spi spi) =>
-      spi.local ? 'localhost' : spi.ssh?.ip ?? spi.monitor?.addr ?? '';
+  static String _addrOf(Spi spi) {
+    if (spi.local) return 'localhost';
+    final ssh = spi.ssh;
+    if (ssh != null) {
+      return ssh.hasTailcat ? SshCredential.tailcatPlaceholderHost : ssh.ip;
+    }
+    return spi.monitor?.addr ?? '';
+  }
 }
 
 extension _Actions on _ServerPickerSheetState {

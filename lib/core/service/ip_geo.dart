@@ -162,7 +162,8 @@ final class IpGeo {
     final out = <String>[];
     for (final cred in ServerConnectCredential.orderedOf(spi)) {
       final raw = switch (cred) {
-        ServerConnectCredentialSsh() => spi.sshOn?.ip,
+        ServerConnectCredentialSsh() =>
+          spi.sshOn?.hasTailcat == true ? null : spi.sshOn?.ip,
         ServerConnectCredentialMonitorHttp(:final monitor) =>
           Uri.tryParse(monitor.addr)?.host,
         ServerConnectCredentialLocal() => null,
