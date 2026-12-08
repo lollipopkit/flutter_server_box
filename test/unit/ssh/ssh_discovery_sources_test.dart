@@ -280,6 +280,19 @@ final class _FakeStatusEngine implements TailscaleEngine {
   }
 
   @override
+  bool validateTailcatAddr(String address) => true;
+
+  @override
+  Future<TailscaleConn> dialTailcatTcp(
+    String address,
+    int port, {
+    String? derpMapUrl,
+    required Duration timeout,
+  }) {
+    throw UnimplementedError();
+  }
+
+  @override
   Future<void> logoutNode(int handle, Duration timeout) async {}
 
   @override

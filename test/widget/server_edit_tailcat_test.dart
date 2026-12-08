@@ -15,6 +15,11 @@ import 'package:server_box/view/page/server/widget/server_share.dart';
 
 import '../helpers/test_db.dart';
 
+const _kSampleTailcatAddr1 =
+    'tco2FwWCDivNzXCmXJFJTNWGEyzFvTBxEhLpcNwyAppjTOLyI0S2FrWCCBYiRc1wicESP20oKnaespZ2GJ96KMYsycpXMZVEUuRGFpAQ';
+const _kSampleTailcatAddr2 =
+    'tco2FwWCADr_3Wjbryo9bizZRiEZQ3l357Y_hCzubHmBeLs47hWWFrWCD5YZB3wRIWQUKKj9dqjEGlRwNbYjz-l86xdp4X77ElB2FpAQ';
+
 void main() {
   setUp(() async {
     await openTestDb();
@@ -92,7 +97,7 @@ void main() {
   testWidgets(
     'creates and saves a Tailcat SSH server without requiring a host IP',
     (tester) async {
-      const addr = 'tcAQIDBAUGBwgJCgsMDQ4PEA';
+      const addr = _kSampleTailcatAddr1;
       const derp = 'https://derp.example.com/derpmap.json';
 
       await openEditor(tester);
@@ -164,7 +169,7 @@ void main() {
   testWidgets('scans a tailcat:// QR code into the Tailcat address field and saves', (
     tester,
   ) async {
-    const addr = 'tcAQIDBAUGBwgJCgsMDQ4PEA';
+    const addr = _kSampleTailcatAddr1;
     ServerEditPage.tailcatQrScannerOverride = (_) async => 'tailcat://$addr/';
 
     await openEditor(tester);
@@ -221,7 +226,7 @@ void main() {
   testWidgets('QR scan ignores cancelled scans and rejects invalid payloads without overwriting', (
     tester,
   ) async {
-    const existingAddr = 'tcAQIDBAUGBwgJCgsMDQ4PEA';
+    const existingAddr = _kSampleTailcatAddr1;
     const nextScanResult = 'not-a-valid-tailcat-token';
     String? scanReturn() => nextScanResult;
     var returnNull = false;
@@ -274,7 +279,7 @@ void main() {
   testWidgets('switching an existing Direct server to Tailcat clears stale ssh.ip on save', (
     tester,
   ) async {
-    const addr = 'tcAQIDBAUGBwgJCgsMDQ4PEA';
+    const addr = _kSampleTailcatAddr1;
     const existing = Spi(
       id: 'srv-direct-to-tc',
       name: 'migrating-box',
@@ -323,10 +328,10 @@ void main() {
       ssh: SshCredential(
         ip: SshCredential.tailcatPlaceholderHost,
         pwd: 'pw1',
-        tailcatAddress: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
+        tailcatAddress: _kSampleTailcatAddr1,
       ),
     );
-    const secondAddr = 'tcEBESExQVFhcYGRobHB0eHw';
+    const secondAddr = _kSampleTailcatAddr2;
 
     await openEditor(tester, extraServers: [existingTailcat]);
 
@@ -395,7 +400,7 @@ void main() {
         ssh: SshCredential(
           ip: SshCredential.tailcatPlaceholderHost,
           pwd: 'pw',
-          tailcatAddress: 'tcAQIDBAUGBwgJCgsMDQ4PEA',
+          tailcatAddress: _kSampleTailcatAddr1,
         ),
       );
       await openEditor(tester, server: syncedTailcat);
@@ -429,8 +434,8 @@ void main() {
   testWidgets(
     'top-right Scan QR flow opens ServerEditPage in Tailcat mode for tailcat:// and bare tc... codes',
     (tester) async {
-      const addr = 'tcAQIDBAUGBwgJCgsMDQ4PEA';
-      const addr2 = 'tcEBESExQVFhcYGRobHB0eHw';
+      const addr = _kSampleTailcatAddr1;
+      const addr2 = _kSampleTailcatAddr2;
 
       Future<void> pumpConsumer(String payload) async {
         await tester.pumpWidget(

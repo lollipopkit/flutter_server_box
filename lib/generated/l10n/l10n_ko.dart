@@ -7510,29 +7510,28 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sshRouteTailcat => 'Tailcat';
 
   @override
-  String get tailcatAddress => 'Tailcat address';
+  String get tailcatAddress => 'Tailcat 주소';
 
   @override
-  String get tailcatDerpMapUrl => 'Custom DERP map URL';
+  String get tailcatDerpMapUrl => '사용자 지정 DERP 맵 URL';
 
   @override
-  String get tailcatAddressInvalid =>
-      'Invalid Tailcat address (expected tc...)';
+  String get tailcatAddressInvalid => '유효하지 않은 Tailcat 주소입니다 (tc... 형식이어야 함)';
 
   @override
   String get tailcatDerpMapUrlInvalid =>
-      'Invalid DERP map URL (expected http:// or https://)';
+      '유효하지 않은 DERP 맵 URL입니다 (http:// 또는 https:// 형식이어야 함)';
 
   @override
   String get tailcatConflict =>
-      'Tailcat cannot be used together with jump server, proxy, or ProxyCommand.';
+      'Tailcat은 점프 서버, 프록시, Tailscale, ProxyCommand 또는 Mosh와 함께 사용할 수 없습니다.';
 
   @override
-  String get tailcatScanQr => 'Scan Tailcat QR';
+  String get tailcatScanQr => 'Tailcat QR 스캔';
 
   @override
   String get tailcatLibUnavailableTip =>
-      'Native Tailcat library is not bundled in this build.';
+      '이 빌드에는 네이티브 Tailcat 라이브러리가 포함되어 있지 않습니다.';
 
   @override
   String get sshProxyConflict => '프록시는 점프 서버나 ProxyCommand와 함께 사용할 수 없습니다.';

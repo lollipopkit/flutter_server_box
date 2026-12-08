@@ -20,6 +20,7 @@ import 'package:server_box/data/store/migrations/m045_ssh_mosh.dart';
 import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
 import 'package:server_box/data/store/migrations/m047_drop_ssh_key_path.dart';
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
+import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -218,6 +219,7 @@ void main() {
     await const SshProxyMigration().apply();
     await const DropSshKeyPathMigration().apply();
     await const TailscaleAccountMigration().apply();
+    await const SshTailcatMigration().apply();
 
     final store = ServerStore();
     store.put(

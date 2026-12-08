@@ -5,7 +5,9 @@ import 'package:fl_lib_scan/fl_lib_scan.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/core/ssh/tailcat_ffi.dart';
+import 'package:server_box/core/tailscale/errors.dart';
+import 'package:server_box/core/tailscale/manager.dart';
+import 'package:server_box/core/tailscale/tailcat_addr.dart';
 import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/core/utils/server_share_codec.dart';
 import 'package:server_box/data/model/app/share/server_share.dart';
@@ -209,13 +211,13 @@ abstract final class ServerShareUi {
     BuildContext context,
     String tailcatAddr,
   ) async {
-    if (TailcatLibrary.isAvailable()) {
+    if (TailscaleManager.shared.isAvailable) {
       try {
-        TailcatLibrary.open().parseAddress(tailcatAddr);
-      } on TailcatApiException {
-        Toast.show(l10n.tailcatAddressInvalid);
-        return;
-      } on TailcatUnavailableException {
+        if (!TailscaleManager.shared.validateTailcatAddress(tailcatAddr)) {
+          Toast.show(l10n.tailcatAddressInvalid);
+          return;
+        }
+      } on TailscaleErr {
         // Ignore if the library became unavailable; syntax check passed.
       }
     }

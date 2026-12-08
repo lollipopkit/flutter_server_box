@@ -5,7 +5,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:server_box/core/ssh/client.dart';
 import 'package:server_box/core/ssh/host_key_probe.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
-import 'package:server_box/core/ssh/tailcat_ffi.dart';
+import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 
@@ -36,10 +36,8 @@ void main() {
           isTrue,
           reason: 'Supply the Tailcat SSH fixture settings and a temporary SSH key.',
         );
-        expect(
-          TailcatLibrary.open().abiVersion(),
-          TailcatLibrary.supportedAbiVersion,
-        );
+        expect(TailscaleManager.shared.isAvailable, isTrue);
+        expect(TailscaleManager.shared.validateTailcatAddress(_address), isTrue);
 
         const keyId = 'tailcat-test-client';
         final credential = SshCredential(

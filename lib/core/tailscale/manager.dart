@@ -611,6 +611,43 @@ final class TailscaleManager {
     );
   }
 
+  /// Validates a Tailcat `tc...` address via the bundled native library.
+  ///
+  /// Returns `true` when verified natively, `false` when the native library is
+  /// unavailable in this build, or throws [TailscaleErr] when malformed.
+  bool validateTailcatAddress(String address) =>
+      _engine.validateTailcatAddr(address);
+
+  /// Dials a [TailscaleSocket] (implementing `SSHSocket`) to [port] on a
+  /// Tailcat peer without requiring a Tailscale account login.
+  Future<TailscaleSocket> connectTailcatSsh(
+    String address,
+    int port, {
+    String? derpMapUrl,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    if (!isAvailable) {
+      throw const TailscaleErr(
+        type: TailscaleErrType.unavailable,
+        message: 'Userspace Tailscale native library is not bundled in this build',
+      );
+    }
+    final effectiveTimeout = timeout < const Duration(seconds: 15)
+        ? const Duration(seconds: 15)
+        : timeout;
+    final conn = await _engine.dialTailcatTcp(
+      address,
+      port,
+      derpMapUrl: derpMapUrl,
+      timeout: effectiveTimeout,
+    );
+    return TailscaleSocket(
+      conn,
+      accountLabel: 'Tailcat',
+      target: 'tailcat:$port',
+    );
+  }
+
   /// Dials a `dart:io` [Socket] bridged to [account]'s tailnet together with
   /// an [abort] callback that destroys the underlying userspace transport even
   /// after `SecureSocket.secure` detaches the socket.

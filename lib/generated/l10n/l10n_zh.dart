@@ -7390,29 +7390,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sshRouteTailcat => 'Tailcat';
 
   @override
-  String get tailcatAddress => 'Tailcat address';
+  String get tailcatAddress => 'Tailcat 地址';
 
   @override
-  String get tailcatDerpMapUrl => 'Custom DERP map URL';
+  String get tailcatDerpMapUrl => '自定义 DERP 映射 URL';
 
   @override
-  String get tailcatAddressInvalid =>
-      'Invalid Tailcat address (expected tc...)';
+  String get tailcatAddressInvalid => '无效的 Tailcat 地址（应以 tc 开头）';
 
   @override
   String get tailcatDerpMapUrlInvalid =>
-      'Invalid DERP map URL (expected http:// or https://)';
+      '无效的 DERP 映射 URL（应以 http:// 或 https:// 开头）';
 
   @override
   String get tailcatConflict =>
-      'Tailcat cannot be used together with jump server, proxy, or ProxyCommand.';
+      'Tailcat 不能与跳板机、代理、Tailscale、ProxyCommand 或 Mosh 同时使用。';
 
   @override
-  String get tailcatScanQr => 'Scan Tailcat QR';
+  String get tailcatScanQr => '扫描 Tailcat 二维码';
 
   @override
-  String get tailcatLibUnavailableTip =>
-      'Native Tailcat library is not bundled in this build.';
+  String get tailcatLibUnavailableTip => '当前构建未包含原生 Tailcat 库。';
 
   @override
   String get sshProxyConflict => '代理不能与跳板服务器或 ProxyCommand 同时使用。';
@@ -15144,6 +15142,32 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get sshRouteCommand => '命令';
+
+  @override
+  String get sshRouteTailcat => 'Tailcat';
+
+  @override
+  String get tailcatAddress => 'Tailcat 位址';
+
+  @override
+  String get tailcatDerpMapUrl => '自訂 DERP 對應 URL';
+
+  @override
+  String get tailcatAddressInvalid => '無效的 Tailcat 位址（應以 tc 開頭）';
+
+  @override
+  String get tailcatDerpMapUrlInvalid =>
+      '無效的 DERP 對應 URL（應以 http:// 或 https:// 開頭）';
+
+  @override
+  String get tailcatConflict =>
+      'Tailcat 不能與跳板機、代理、Tailscale、ProxyCommand 或 Mosh 同時使用。';
+
+  @override
+  String get tailcatScanQr => '掃描 Tailcat QR 碼';
+
+  @override
+  String get tailcatLibUnavailableTip => '目前建置未包含原生 Tailcat 函式庫。';
 
   @override
   String get sshProxyConflict => '代理不能與跳板伺服器或 ProxyCommand 同時使用。';

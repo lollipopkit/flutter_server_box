@@ -148,6 +148,19 @@ abstract interface class TailscaleEngine {
     Duration timeout,
   );
 
+  /// Validates a Tailcat `tc...` address via the native bridge, throwing
+  /// [TailscaleErrType.invalidArg] if malformed or returning `false` when the
+  /// native library is unavailable.
+  bool validateTailcatAddr(String address);
+
+  /// Dials a TCP port on a remote Tailcat peer using an ephemeral client.
+  Future<TailscaleConn> dialTailcatTcp(
+    String address,
+    int port, {
+    String? derpMapUrl,
+    required Duration timeout,
+  });
+
   Future<void> logoutNode(int handle, Duration timeout);
 
   Future<void> closeNode(int handle);
@@ -370,6 +383,64 @@ final class NativeTailscaleEngine implements TailscaleEngine {
         type: type,
         message: err ?? TailscaleErr.defaultMessage(type),
         authUrl: authUrl,
+      );
+    }
+    return _NativeTailscaleConn(connId);
+  }
+
+  @override
+  bool validateTailcatAddr(String address) {
+    final b = TailscaleNativeBindings.requireLoaded();
+    final (code, _) = b.validateTailcatAddr(address);
+    return code == 0;
+  }
+
+  @override
+  Future<TailscaleConn> dialTailcatTcp(
+    String address,
+    int port, {
+    String? derpMapUrl,
+    required Duration timeout,
+  }) async {
+    final timeoutMs = timeout.inMilliseconds;
+    final normalizedDerp = derpMapUrl?.trim() ?? '';
+    final owner = Isolate.current;
+    final lifecyclePort = connLifecyclePort;
+    final (code, connId, err) = await Isolate.run(() async {
+      final ownerExit = ReceivePort();
+      var ownerDead = false;
+      ownerExit.listen((_) => ownerDead = true);
+      owner.addOnExitListener(ownerExit.sendPort);
+      try {
+        final b = TailscaleNativeBindings.requireLoaded();
+        final (c, id, dialErr) = b.dialTailcatTcp(
+          address,
+          normalizedDerp,
+          port,
+          timeoutMs,
+        );
+        if (c == 0) {
+          await Future<void>.delayed(Duration.zero);
+          if (ownerDead && id > 0) {
+            b.connClose(id);
+            return (-10, 0, 'Owning isolate exited while dialing');
+          }
+          if (id > 0) {
+            lifecyclePort?.send(('tailscaleConnOpened', id));
+          }
+          return (0, id, null);
+        }
+        return (c, 0, dialErr);
+      } finally {
+        owner.removeOnExitListener(ownerExit.sendPort);
+        ownerExit.close();
+      }
+    });
+    if (code != 0 || connId <= 0) {
+      final type = TailscaleErr.typeFromCode(code);
+      throw TailscaleErr(
+        type: type,
+        message: err ?? TailscaleErr.defaultMessage(type),
       );
     }
     return _NativeTailscaleConn(connId);

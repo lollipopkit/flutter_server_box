@@ -527,6 +527,8 @@ class ServerStore extends EntityStore<Spi> {
       'ssh_proxy_id',
       'ssh_tailscale_account_id',
       'monitor_tailscale_account_id',
+      'ssh_tailcat_address',
+      'ssh_tailcat_derp_map_url',
     ];
     upsert(columns, [
       item.id,
@@ -708,7 +710,8 @@ class ServerStore extends EntityStore<Spi> {
               item.ssh != null &&
               item.ssh!.resolvedJumpIds.isEmpty &&
               (item.ssh!.tailscaleAccountId?.trim().isEmpty ?? true) &&
-              (item.ssh!.proxyCommand?.trim().isEmpty ?? true);
+              (item.ssh!.proxyCommand?.trim().isEmpty ?? true) &&
+              !item.ssh!.hasTailcat;
           if (samePendingRoute) {
             pendingToPersist = existingPending;
             resolvedProxyId = null;
@@ -751,7 +754,8 @@ class ServerStore extends EntityStore<Spi> {
           item.ssh != null &&
           item.ssh!.resolvedJumpIds.isEmpty &&
           (item.ssh!.proxyId?.trim().isEmpty ?? true) &&
-          (item.ssh!.proxyCommand?.trim().isEmpty ?? true),
+          (item.ssh!.proxyCommand?.trim().isEmpty ?? true) &&
+          !item.ssh!.hasTailcat,
     );
     _writeTailscaleLink(
       serverId: item.id,

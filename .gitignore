@@ -28,7 +28,6 @@ node_modules/
 .pub-cache/
 .pub/
 /build/
-/tools/tailcat-lib/prebuilt/
 ios/build/
 android/build/
 windows/build/

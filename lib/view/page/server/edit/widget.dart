@@ -1986,6 +1986,10 @@ extension _Widgets on _ServerEditPageState {
 
   Widget _buildSshRouteSegments(BuildContext context, _SshRouteMode current) {
     final scheme = Theme.of(context).colorScheme;
+    final showTailcat =
+        _tailcatAvailable ||
+        current == _SshRouteMode.tailcat ||
+        spi?.ssh?.hasTailcat == true;
     final segments = [
       SegmentedTab(value: _SshRouteMode.direct, label: l10n.sshRouteDirect),
       SegmentedTab(value: _SshRouteMode.jump, label: l10n.sshRouteJump),
@@ -1995,10 +1999,12 @@ extension _Widgets on _ServerEditPageState {
         label: l10n.tailscaleAccounts,
       ),
       SegmentedTab(value: _SshRouteMode.command, label: l10n.sshRouteCommand),
+      if (showTailcat)
+        SegmentedTab(value: _SshRouteMode.tailcat, label: l10n.sshRouteTailcat),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 420;
+        final wide = constraints.maxWidth >= (segments.length > 5 ? 520 : 420);
         final tabs = SegmentedTabs<_SshRouteMode>(
           trackColor: scheme.surfaceContainerHigh,
           selected: current,

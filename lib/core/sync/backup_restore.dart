@@ -252,8 +252,8 @@ extension BackupV2Restore on BackupV2 {
   }
 
   /// This backup without the stores of [SyncCategory.secrets] and
-  /// [SyncCategory.passphrases], proxy credentials, or Tailscale auth keys:
-  /// what a file without a password holds.
+  /// [SyncCategory.passphrases], proxy credentials, Tailscale auth keys, or
+  /// Tailcat secret addresses: what a file without a password holds.
   BackupV2 withoutSecrets() => copyWith(
     spis: _stripServerTailcatAddresses(spis),
     sshProxies: _stripProxyCredentials(sshProxies),
@@ -1002,24 +1002,29 @@ extension BackupV2Restore on BackupV2 {
         }
       }
 
-      void resolveNameCollision(String id, Map<String, Object?> itemMap) {
-        if (!wins(id)) return;
-        final name = itemMap['name'];
-        if (name is! String) return;
+      for (final entry in existingUpdates.entries) {
+        if (!wins(entry.key)) continue;
+        final name = entry.value['name'];
+        if (name is! String) continue;
         if (occupiedNames.contains(name)) {
-          final unique = _freeUniqueName(name, id, occupiedNames);
-          itemMap['name'] = unique;
-          occupiedNames.add(unique);
+          final local = store.fetchOneRaw(entry.key);
+          if (local != null) occupiedNames.add(nameOf(local));
         } else {
           occupiedNames.add(name);
         }
       }
 
-      for (final entry in existingUpdates.entries) {
-        resolveNameCollision(entry.key, entry.value);
-      }
       for (final entry in newInserts.entries) {
-        resolveNameCollision(entry.key, entry.value);
+        if (!wins(entry.key)) continue;
+        final name = entry.value['name'];
+        if (name is! String) continue;
+        if (occupiedNames.contains(name)) {
+          final unique = _freeUniqueName(name, entry.key, occupiedNames);
+          entry.value['name'] = unique;
+          occupiedNames.add(unique);
+        } else {
+          occupiedNames.add(name);
+        }
       }
     }
 

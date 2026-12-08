@@ -13400,7 +13400,7 @@ abstract class AppLocalizations {
   /// No description provided for @tailcatConflict.
   ///
   /// In en, this message translates to:
-  /// **'Tailcat cannot be used together with jump server, proxy, or ProxyCommand.'**
+  /// **'Tailcat cannot be used together with jump server, proxy, Tailscale, ProxyCommand, or Mosh.'**
   String get tailcatConflict;
 
   /// No description provided for @tailcatScanQr.

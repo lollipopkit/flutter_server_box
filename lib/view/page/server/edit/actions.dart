@@ -153,13 +153,13 @@ extension _Actions on _ServerEditPageState {
       return;
     }
 
-    if (_tailcatAvailable) {
+    if (_tailcatAvailable && TailscaleManager.shared.isAvailable) {
       try {
-        TailcatLibrary.open().parseAddress(parsed);
-      } on TailcatApiException {
-        Toast.show(l10n.tailcatAddressInvalid);
-        return;
-      } on TailcatUnavailableException {
+        if (!TailscaleManager.shared.validateTailcatAddress(parsed)) {
+          Toast.show(l10n.tailcatAddressInvalid);
+          return;
+        }
+      } on TailscaleErr {
         // Ignore if the library became unavailable; syntax check passed.
       }
     }
@@ -640,6 +640,8 @@ extension _Actions on _ServerEditPageState {
         return l10n.sshProxyConflict;
       case SpiValidationError.sshTailscaleConflict:
         return l10n.sshTailscaleConflict;
+      case SpiValidationError.tailcatConflict:
+        return l10n.tailcatConflict;
       case SpiValidationError.noConnectionMethod:
         return l10n.noConnectionMethod;
     }
@@ -791,13 +793,36 @@ extension _Actions on _ServerEditPageState {
       }
 
       if (!validateSelectedTailscale()) return null;
-      if (_ipController.text.isEmpty) {
-        Toast.show('${libL10n.empty} ${libL10n.host}');
-        return null;
-      }
-      if (!_hostReg.hasMatch(_ipController.text)) {
-        Toast.show(l10n.invalidHostFormat);
-        return null;
+      if (_routeMode.value == _SshRouteMode.tailcat) {
+        final tailcatAddr = _tailcatAddressCtrl.text.trim();
+        if (!TailcatAddress.isPlausible(tailcatAddr)) {
+          Toast.show(l10n.tailcatAddressInvalid);
+          return null;
+        }
+        if (_tailcatAvailable && TailscaleManager.shared.isAvailable) {
+          try {
+            if (!TailscaleManager.shared.validateTailcatAddress(tailcatAddr)) {
+              Toast.show(l10n.tailcatAddressInvalid);
+              return null;
+            }
+          } on TailscaleErr {
+            // Ignore if the library became unavailable; syntax check passed.
+          }
+        }
+        final derpUrl = _tailcatDerpMapCtrl.text.trim();
+        if (!TailcatAddress.isValidDerpMapUrl(derpUrl)) {
+          Toast.show(l10n.tailcatDerpMapUrlInvalid);
+          return null;
+        }
+      } else {
+        if (_ipController.text.isEmpty) {
+          Toast.show('${libL10n.empty} ${libL10n.host}');
+          return null;
+        }
+        if (!_hostReg.hasMatch(_ipController.text)) {
+          Toast.show(l10n.invalidHostFormat);
+          return null;
+        }
       }
       // Key auth switched on with no key picked and no password to fall back
       // on: refused before asking whether no authentication is meant.
@@ -1166,6 +1191,8 @@ extension _Actions on _ServerEditPageState {
     String via() => switch (_routeMode.value) {
       _SshRouteMode.jump when _jumpServers.value.isNotEmpty => 'jump',
       _SshRouteMode.proxy when _proxyId.value != null => 'ssh_proxy',
+      _SshRouteMode.tailscale when _sshTailscaleAccountId.value != null =>
+        'tailscale',
       _SshRouteMode.command when _proxyCommandCtrl.text.trim().isNotEmpty =>
         'proxy',
       _SshRouteMode.tailcat when _tailcatAddressCtrl.text.trim().isNotEmpty =>

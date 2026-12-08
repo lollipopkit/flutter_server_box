@@ -113,3 +113,4 @@ Each is the `CREATE TABLE` the Drift of that schema wrote, read back from
 | `v46_store.db` | `def727a31` (full SQLite v46 database, keyed with `Random(46)`) |
 | `v47_store.db` | `034fa01e` (full SQLite v47 database with int picker sort settings, keyed with `Random(47)`) |
 | `v50_store.db` | `0fb333126` (full SQLite v50 database before userspace Tailscale accounts, keyed with `Random(50)`) |
+| `v51_store.db` | `6b195a449` (full SQLite v51 database before Tailcat SSH transport, keyed with `Random(51)`) |

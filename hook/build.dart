@@ -22,7 +22,6 @@ import 'tailscale_build.dart';
 /// `Package.swift`, and the same file covers all five platforms.
 void main(List<String> args) async {
   await build(args, (input, output) async {
-    await bundleTailcat(input, output);
     await FlutterRustBridgeNativeAssetsBuilder(
       cratePath: 'crates/sbm_ffi',
       extraCargoEnvironmentVariables: reproducibleCargoEnvironment(

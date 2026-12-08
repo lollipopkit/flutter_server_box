@@ -531,6 +531,19 @@ final class _FakeTailscaleEngine implements TailscaleEngine {
 
   @override
   void setAccountDeleted(String accountId, {required bool deleted}) {}
+
+  @override
+  bool validateTailcatAddr(String address) => true;
+
+  @override
+  Future<TailscaleConn> dialTailcatTcp(
+    String address,
+    int port, {
+    String? derpMapUrl,
+    required Duration timeout,
+  }) {
+    throw UnimplementedError();
+  }
 }
 
 final class _StaticServers extends ServersNotifier {

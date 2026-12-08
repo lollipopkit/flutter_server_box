@@ -9802,7 +9802,7 @@
   "tailcatDerpMapUrl": "Custom DERP map URL",
   "tailcatAddressInvalid": "Invalid Tailcat address (expected tc...)",
   "tailcatDerpMapUrlInvalid": "Invalid DERP map URL (expected http:// or https://)",
-  "tailcatConflict": "Tailcat cannot be used together with jump server, proxy, or ProxyCommand.",
+  "tailcatConflict": "Tailcat cannot be used together with jump server, proxy, Tailscale, ProxyCommand, or Mosh.",
   "tailcatScanQr": "Scan Tailcat QR",
   "tailcatLibUnavailableTip": "Native Tailcat library is not bundled in this build.",
   "sshProxyConflict": "Proxy cannot be used together with jump server or ProxyCommand.",

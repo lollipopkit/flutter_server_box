@@ -7815,7 +7815,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tailcatConflict =>
-      'Tailcat cannot be used together with jump server, proxy, or ProxyCommand.';
+      'Tailcat cannot be used together with jump server, proxy, Tailscale, ProxyCommand, or Mosh.';
 
   @override
   String get tailcatScanQr => 'Scan Tailcat QR';

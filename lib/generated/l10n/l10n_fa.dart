@@ -7855,29 +7855,29 @@ class AppLocalizationsFa extends AppLocalizations {
   String get sshRouteTailcat => 'Tailcat';
 
   @override
-  String get tailcatAddress => 'Tailcat address';
+  String get tailcatAddress => 'نشانی Tailcat';
 
   @override
-  String get tailcatDerpMapUrl => 'Custom DERP map URL';
+  String get tailcatDerpMapUrl => 'نشانی سفارشی نقشه DERP';
 
   @override
   String get tailcatAddressInvalid =>
-      'Invalid Tailcat address (expected tc...)';
+      'نشانی Tailcat نامعتبر است (باید با tc شروع شود)';
 
   @override
   String get tailcatDerpMapUrlInvalid =>
-      'Invalid DERP map URL (expected http:// or https://)';
+      'نشانی نقشه DERP نامعتبر است (باید با http:// یا https:// شروع شود)';
 
   @override
   String get tailcatConflict =>
-      'Tailcat cannot be used together with jump server, proxy, or ProxyCommand.';
+      'Tailcat را نمی‌توان همراه با سرور پرش، پروکسی، Tailscale، ProxyCommand یا Mosh استفاده کرد.';
 
   @override
-  String get tailcatScanQr => 'Scan Tailcat QR';
+  String get tailcatScanQr => 'اسکن QR کد Tailcat';
 
   @override
   String get tailcatLibUnavailableTip =>
-      'Native Tailcat library is not bundled in this build.';
+      'کتابخانه بومی Tailcat در این ساخت گنجانده نشده است.';
 
   @override
   String get sshProxyConflict =>

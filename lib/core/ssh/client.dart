@@ -488,12 +488,24 @@ Future<SSHClient> _genClient(
         }
 
         if (ssh.hasTailcat) {
-          return await TailcatSocket.connect(
-            address: ssh.tailcatAddress!.trim(),
-            port: ssh.port,
-            derpMapUrl: ssh.tailcatDerpMapUrl?.trim(),
-            timeout: timeout,
-          );
+          try {
+            return await TailscaleManager.shared.connectTailcatSsh(
+              ssh.tailcatAddress!.trim(),
+              ssh.port,
+              derpMapUrl: ssh.tailcatDerpMapUrl?.trim(),
+              timeout: timeout,
+            );
+          } on TailscaleErr catch (e, s) {
+            Error.throwWithStackTrace(
+              SSHErr(
+                type: SSHErrType.connect,
+                message: e.message,
+                cause: e,
+                retryable: e.isRetryable,
+              ),
+              s,
+            );
+          }
         }
 
         // Direct

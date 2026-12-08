@@ -102,18 +102,18 @@ final class SshCredential {
   final List<String>? jumpIds;
 
   /// Reusable SOCKS5 / HTTP CONNECT proxy (`SshProxy.id`), mutually exclusive
-  /// with [jumpIds], [tailscaleAccountId], and [proxyCommand].
+  /// with [jumpIds], [tailscaleAccountId], [tailcatAddress], and [proxyCommand].
   final String? proxyId;
 
   /// Reusable userspace Tailscale account (`TailscaleAccount.id`), mutually
-  /// exclusive with [jumpIds], [proxyId], and [proxyCommand].
+  /// exclusive with [jumpIds], [proxyId], [tailcatAddress], and [proxyCommand].
   final String? tailscaleAccountId;
 
   final String? proxyCommand;
 
   /// Tailcat peer address (`tc...`) dialed directly over Tailcat's WireGuard
   /// data plane without a Tailscale account or system VPN. Mutually exclusive
-  /// with [jumpIds], [proxyId], and [proxyCommand].
+  /// with [jumpIds], [proxyId], [tailscaleAccountId], and [proxyCommand].
   ///
   /// Treat as a secret capability token: never log or expose in display strings.
   final String? tailcatAddress;
@@ -362,6 +362,7 @@ final class SshCredential {
   /// streams.
   bool get canUseMosh =>
       moshEnabled &&
+      !hasTailcat &&
       resolvedJumpIds.isEmpty &&
       (proxyId == null || proxyId!.trim().isEmpty) &&
       (tailscaleAccountId == null || tailscaleAccountId!.trim().isEmpty) &&

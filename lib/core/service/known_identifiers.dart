@@ -1,6 +1,7 @@
 import 'package:server_box/core/tailscale/engine.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 
 /// Every string this install knows to be the user's, and what replaces it.

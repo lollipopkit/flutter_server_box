@@ -7802,29 +7802,29 @@ class AppLocalizationsId extends AppLocalizations {
   String get sshRouteTailcat => 'Tailcat';
 
   @override
-  String get tailcatAddress => 'Tailcat address';
+  String get tailcatAddress => 'Alamat Tailcat';
 
   @override
-  String get tailcatDerpMapUrl => 'Custom DERP map URL';
+  String get tailcatDerpMapUrl => 'URL peta DERP kustom';
 
   @override
   String get tailcatAddressInvalid =>
-      'Invalid Tailcat address (expected tc...)';
+      'Alamat Tailcat tidak valid (diharapkan tc...)';
 
   @override
   String get tailcatDerpMapUrlInvalid =>
-      'Invalid DERP map URL (expected http:// or https://)';
+      'URL peta DERP tidak valid (diharapkan http:// atau https://)';
 
   @override
   String get tailcatConflict =>
-      'Tailcat cannot be used together with jump server, proxy, or ProxyCommand.';
+      'Tailcat tidak dapat digunakan bersama server lompatan, proksi, Tailscale, ProxyCommand, atau Mosh.';
 
   @override
-  String get tailcatScanQr => 'Scan Tailcat QR';
+  String get tailcatScanQr => 'Pindai QR Tailcat';
 
   @override
   String get tailcatLibUnavailableTip =>
-      'Native Tailcat library is not bundled in this build.';
+      'Pustaka native Tailcat tidak disertakan dalam build ini.';
 
   @override
   String get sshProxyConflict =>

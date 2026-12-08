@@ -7854,29 +7854,29 @@ class AppLocalizationsRu extends AppLocalizations {
   String get sshRouteTailcat => 'Tailcat';
 
   @override
-  String get tailcatAddress => 'Tailcat address';
+  String get tailcatAddress => 'Адрес Tailcat';
 
   @override
-  String get tailcatDerpMapUrl => 'Custom DERP map URL';
+  String get tailcatDerpMapUrl => 'Пользовательский URL карты DERP';
 
   @override
   String get tailcatAddressInvalid =>
-      'Invalid Tailcat address (expected tc...)';
+      'Недопустимый адрес Tailcat (ожидается tc...)';
 
   @override
   String get tailcatDerpMapUrlInvalid =>
-      'Invalid DERP map URL (expected http:// or https://)';
+      'Недопустимый URL карты DERP (ожидается http:// или https://)';
 
   @override
   String get tailcatConflict =>
-      'Tailcat cannot be used together with jump server, proxy, or ProxyCommand.';
+      'Tailcat нельзя использовать вместе с jump-сервером, прокси, Tailscale, ProxyCommand или Mosh.';
 
   @override
-  String get tailcatScanQr => 'Scan Tailcat QR';
+  String get tailcatScanQr => 'Сканировать QR Tailcat';
 
   @override
   String get tailcatLibUnavailableTip =>
-      'Native Tailcat library is not bundled in this build.';
+      'Нативная библиотека Tailcat не включена в эту сборку.';
 
   @override
   String get sshProxyConflict =>

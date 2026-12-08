@@ -23,8 +23,14 @@ enum SpiValidationError {
   sshProxyConflict,
 
   /// [SshCredential.tailscaleAccountId] cannot be combined with jump servers,
-  /// [SshCredential.proxyId], or [SshCredential.proxyCommand].
+  /// [SshCredential.proxyId], [SshCredential.tailcatAddress], or
+  /// [SshCredential.proxyCommand].
   sshTailscaleConflict,
+
+  /// [SshCredential.tailcatAddress] cannot be combined with jump servers,
+  /// [SshCredential.proxyId], [SshCredential.tailscaleAccountId],
+  /// [SshCredential.proxyCommand], or [SshCredential.moshEnabled].
+  tailcatConflict,
 
   /// Neither [Spi.ssh] nor [Spi.monitorHttp] is configured, and the server
   /// is not [Spi.local].
@@ -257,6 +263,15 @@ extension Spix on Spi {
     final hasProxy = s.proxyId != null && s.proxyId!.trim().isNotEmpty;
     final hasTailscale =
         s.tailscaleAccountId != null && s.tailscaleAccountId!.trim().isNotEmpty;
+    final hasTailcat = s.hasTailcat;
+    if (hasTailcat &&
+        (hasJumpServer ||
+            hasProxy ||
+            hasTailscale ||
+            hasProxyCommand ||
+            s.moshEnabled)) {
+      return SpiValidationError.tailcatConflict;
+    }
     if (hasJumpServer && hasProxyCommand) {
       return SpiValidationError.jumpServerAndProxyCommandConflict;
     }
