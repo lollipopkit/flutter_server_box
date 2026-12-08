@@ -1545,4 +1545,49 @@ void main() {
       expect(Stores.server.fetchOneRaw('s-linked-keep')!.ssh!.proxyId, isNull);
     },
   );
+
+  test(
+    'BackupV2 transitively blocked renames preserve non-colliding fields and disambiguate colliding new inserts',
+    () async {
+      Stores.sshProxy.put(
+        const SshProxy(id: 'p1', name: 'alpha', host: '10.0.0.1', port: 1080),
+      );
+      Stores.sshProxy.put(
+        const SshProxy(id: 'p2', name: 'beta', host: '10.0.0.2', port: 1080),
+      );
+      Stores.sshProxy.put(
+        const SshProxy(id: 'p3', name: 'gamma', host: '10.0.0.3', port: 1080),
+      );
+      final backup = BackupV2(
+        version: BackupV2.formatVer,
+        date: DateTime.now().millisecondsSinceEpoch,
+        spis: const {},
+        snippets: const {},
+        keys: const {},
+        container: const {},
+        history: const {},
+        settings: const {},
+        sshProxies: {
+          // p1 -> beta (blocked transitively by p2 -> gamma -> p3 invalid)
+          'p1': const SshProxy(id: 'p1', name: 'beta', host: '10.0.0.11', port: 1081).toJson(),
+          'p2': const SshProxy(id: 'p2', name: 'gamma', host: '10.0.0.22', port: 1082).toJson(),
+          'p3': const SshProxy(id: 'p3', name: 'delta', host: '10.0.0.33', port: 0).toJson(),
+          // New insert claiming 'alpha', which p1 still holds.
+          'pNew': const SshProxy(id: 'pNew', name: 'alpha', host: '10.0.0.44', port: 1084).toJson(),
+        },
+      );
+      await backup.restoreStores(force: true);
+
+      expect(Stores.sshProxy.fetchOne('p3')?.name, 'gamma');
+      expect(Stores.sshProxy.fetchOne('p3')?.port, 1080);
+      expect(Stores.sshProxy.fetchOne('p2')?.name, 'beta');
+      expect(Stores.sshProxy.fetchOne('p2')?.host, '10.0.0.22');
+      expect(Stores.sshProxy.fetchOne('p1')?.name, 'alpha');
+      expect(Stores.sshProxy.fetchOne('p1')?.host, '10.0.0.11');
+      final inserted = Stores.sshProxy.fetchOne('pNew');
+      expect(inserted, isNotNull);
+      expect(inserted!.name, 'alpha (pNew)');
+      expect(inserted.host, '10.0.0.44');
+    },
+  );
 }

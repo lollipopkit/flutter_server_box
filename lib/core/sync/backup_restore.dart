@@ -985,8 +985,9 @@ extension BackupV2Restore on BackupV2 {
         return (bakTs ?? 0) > (currentTs[id] ?? 0);
       }
 
+      final localById = {for (final local in store.fetch()) idOf(local): local};
       final occupiedNames = <String>{};
-      for (final local in store.fetch()) {
+      for (final local in localById.values) {
         final localId = idOf(local);
         final isUpdated = existingUpdates.containsKey(localId) && wins(localId);
         final isDeleted =
@@ -1001,24 +1002,59 @@ extension BackupV2Restore on BackupV2 {
         }
       }
 
-      void resolveNameCollision(String id, Map<String, Object?> itemMap) {
-        if (!wins(id)) return;
-        final name = itemMap['name'];
-        if (name is! String) return;
+      // Compute transitively blocked updates via a fixed point so blocked
+      // updates keep their existing name (applying their other field changes
+      // without hitting UNIQUE(name)) and new inserts never claim a still-held
+      // name.
+      final movableTargets = <String, String>{};
+      final claimedTargets = <String>{};
+      for (final entry in existingUpdates.entries) {
+        if (!wins(entry.key)) continue;
+        final name = entry.value['name'];
+        if (name is! String) continue;
+        if (claimedTargets.add(name)) {
+          movableTargets[entry.key] = name;
+        } else {
+          final local = localById[entry.key];
+          if (local != null) {
+            entry.value['name'] = nameOf(local);
+            occupiedNames.add(nameOf(local));
+          }
+        }
+      }
+      var changed = true;
+      while (changed) {
+        changed = false;
+        final blocked = <String>[];
+        for (final entry in movableTargets.entries) {
+          if (occupiedNames.contains(entry.value)) {
+            blocked.add(entry.key);
+          }
+        }
+        for (final id in blocked) {
+          movableTargets.remove(id);
+          final local = localById[id];
+          if (local != null) {
+            existingUpdates[id]!['name'] = nameOf(local);
+            if (occupiedNames.add(nameOf(local))) {
+              changed = true;
+            }
+          }
+        }
+      }
+      occupiedNames.addAll(movableTargets.values);
+
+      for (final entry in newInserts.entries) {
+        if (!wins(entry.key)) continue;
+        final name = entry.value['name'];
+        if (name is! String) continue;
         if (occupiedNames.contains(name)) {
-          final unique = _freeUniqueName(name, id, occupiedNames);
-          itemMap['name'] = unique;
+          final unique = _freeUniqueName(name, entry.key, occupiedNames);
+          entry.value['name'] = unique;
           occupiedNames.add(unique);
         } else {
           occupiedNames.add(name);
         }
-      }
-
-      for (final entry in existingUpdates.entries) {
-        resolveNameCollision(entry.key, entry.value);
-      }
-      for (final entry in newInserts.entries) {
-        resolveNameCollision(entry.key, entry.value);
       }
     }
 
