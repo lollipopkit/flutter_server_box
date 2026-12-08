@@ -79,7 +79,7 @@ final class WidgetSync {
   bool _canPublish(Spi spi) =>
       !_deletions.containsKey(spi.id) &&
       !_deletedDuringPush.contains(spi.id) &&
-      Stores.server.fetchOneRaw(spi.id)?.monitorOn != null;
+      Stores.server.fetchOneRaw(spi.id)?.monitorDirect != null;
 
   Future<void> init() async {
     if (!_supported) return;
@@ -112,7 +112,7 @@ final class WidgetSync {
 
     for (final spi in servers) {
       if (!_canPublish(spi) || tokens.containsKey(spi.id)) continue;
-      final monitor = spi.monitorOn;
+      final monitor = spi.monitorDirect;
       if (monitor == null) continue;
       // An edit's revoke at the old address may reach the same agent, and
       // would revoke a replacement minted before it lands. It pushes again
@@ -191,7 +191,7 @@ final class WidgetSync {
 
   bool _movedSince(Spi spi, String endpoint) {
     if (_edits.containsKey(spi.id)) return true;
-    final latest = Stores.server.fetchOneRaw(spi.id)?.monitorOn;
+    final latest = Stores.server.fetchOneRaw(spi.id)?.monitorDirect;
     return latest == null || normalizeAgentEndpoint(latest.addr) != endpoint;
   }
 
@@ -225,7 +225,7 @@ final class WidgetSync {
   /// Servers a widget could show: it speaks to a `monitor` agent over HTTP and
   /// has no SSH client of its own.
   static List<Spi> monitorServers() =>
-      Stores.server.fetch().where((e) => e.monitorOn != null).toList();
+      Stores.server.fetch().where((e) => e.monitorDirect != null).toList();
 
   /// What the native side is currently holding, as metadata only.
   ///
@@ -277,7 +277,7 @@ final class WidgetSync {
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final entries = <Map<String, dynamic>>[];
     for (final spi in ordered) {
-      final monitor = spi.monitorOn;
+      final monitor = spi.monitorDirect;
       if (monitor == null) continue;
       final token = tokens[spi.id];
       entries.add({
@@ -332,7 +332,7 @@ final class WidgetSync {
     ]).then<void>((_) {
       if (!identical(_edits[id], revoke)) return;
       _edits.remove(id);
-      if (Stores.server.fetchOneRaw(id)?.monitorOn != null) unawaited(push());
+      if (Stores.server.fetchOneRaw(id)?.monitorDirect != null) unawaited(push());
     });
     _edits[id] = revoke;
   }
@@ -354,7 +354,7 @@ final class WidgetSync {
       unawaited(revoke.then((_) {
         if (!identical(_deletions[id], revoke)) return;
         _deletions.remove(id);
-        if (Stores.server.fetchOneRaw(id)?.monitorOn != null) unawaited(push());
+        if (Stores.server.fetchOneRaw(id)?.monitorDirect != null) unawaited(push());
       }));
     };
   }

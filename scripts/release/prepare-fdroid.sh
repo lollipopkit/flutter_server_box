@@ -40,6 +40,9 @@ rustup target add --toolchain "$rust_toolchain" "${rust_targets[@]}"
 rustup run "$rust_toolchain" cargo fetch \
   --locked \
   --manifest-path crates/sbm_ffi/Cargo.toml
+# Prefetch the Go modules for `native/tailscale` into $HOME/go/pkg/mod so the
+# offline build hook compiles `libserverbox_tsnet.so` without network access.
+(cd native/tailscale && GOTOOLCHAIN=local go mod download)
 scripts/release/patch-jni-build-id.sh
 if [ "$variant" = all ] || [ "$variant" = arm64 ]; then
   # Ahead of the build, with the pinned NDK: fl_tty's hook then takes it from

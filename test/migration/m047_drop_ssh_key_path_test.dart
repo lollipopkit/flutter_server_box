@@ -7,7 +7,7 @@ import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m004_kv_to_tables.dart';
 import 'package:server_box/data/store/migrations/m034_identity_files.dart';
 import 'package:server_box/data/store/migrations/m047_drop_ssh_key_path.dart';
-import 'package:server_box/data/store/migrations/m050_ssh_tailcat.dart';
+import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/tables.dart';
@@ -59,7 +59,7 @@ void main() {
     await const DropSshKeyPathMigration().apply();
     // Idempotent re-run.
     await const DropSshKeyPathMigration().apply();
-    await const SshTailcatMigration().apply();
+    await const TailscaleAccountMigration().apply();
 
     expect(_serverColumns(), fresh);
   });
@@ -75,6 +75,7 @@ void main() {
     );
 
     await const DropSshKeyPathMigration().apply();
+    await const TailscaleAccountMigration().apply();
 
     final loaded = ServerStore().fetchOneRaw('s1')!;
     expect(loaded.name, 'host');
@@ -100,6 +101,7 @@ void main() {
       );
 
       await const DropSshKeyPathMigration().apply();
+      await const TailscaleAccountMigration().apply();
 
       expect(_serverColumns().containsKey('ssh_key_path'), isFalse);
       expect(
@@ -140,6 +142,7 @@ void main() {
 
       await const KvToTablesMigration().apply();
       await const DropSshKeyPathMigration().apply();
+      await const TailscaleAccountMigration().apply();
 
       expect(_serverColumns().containsKey('ssh_key_path'), isFalse);
       final loaded = ServerStore().fetchOneRaw('late-srv');

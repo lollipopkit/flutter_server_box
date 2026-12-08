@@ -98,30 +98,30 @@ const bmcServerColumns =
     '"bmc_cred_id" TEXT NULL REFERENCES bmc_credential (id) ON DELETE SET NULL, ';
 
 /// The two columns m050 added: last, where `ADD COLUMN` puts them too.
-const sshTailcatColumns =
-    ', "ssh_tailcat_address" TEXT NULL, "ssh_tailcat_derp_map_url" TEXT NULL';
+const tailscaleAccountColumns =
+    ', "ssh_tailscale_account_id" TEXT NULL REFERENCES tailscale_account (id) ON DELETE SET NULL, '
+    '"monitor_tailscale_account_id" TEXT NULL REFERENCES tailscale_account (id) ON DELETE SET NULL';
 
-/// `server` as it was before v51, asserted to have been found.
-String serverDdlBeforeSshTailcat(String fresh) {
-  expect(fresh, contains(sshTailcatColumns));
-  return fresh.replaceFirst(sshTailcatColumns, '');
+/// `server` as it was before m050, asserted to have been found.
+String serverDdlBeforeTailscale(String fresh) {
+  expect(fresh, contains(tailscaleAccountColumns));
+  return fresh.replaceFirst(tailscaleAccountColumns, '');
 }
 
 /// The column m047 dropped, as Drift declared it from v4 to v47.
 const sshKeyPathColumn = '"ssh_key_path" TEXT NULL, ';
 
-/// `server` as it was before v48: today's table less Tailcat columns and
-/// with `ssh_key_path` put back before `ssh_alter_url`, the anchor asserted
-/// to have been found.
+/// `server` as it was before v48: today's table without Tailscale columns and
+/// with `ssh_key_path` put back before `ssh_alter_url`.
 String serverDdlBeforeDropSshKeyPath(String fresh) {
   const anchor = '"ssh_alter_url" TEXT NULL, ';
-  final before = serverDdlBeforeSshTailcat(fresh);
+  final before = serverDdlBeforeTailscale(fresh);
   expect(before, contains(anchor));
   expect(before, isNot(contains('"ssh_key_path"')));
   return before.replaceFirst(anchor, '$sshKeyPathColumn$anchor');
 }
 
-/// The column m046 added: last, where `ADD COLUMN` puts it too.
+/// The column m046 added: last at v47, where `ADD COLUMN` puts it too.
 const sshProxyIdColumn =
     ', "ssh_proxy_id" TEXT NULL REFERENCES ssh_proxy (id) ON DELETE SET NULL';
 

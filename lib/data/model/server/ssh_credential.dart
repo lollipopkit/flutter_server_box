@@ -102,8 +102,12 @@ final class SshCredential {
   final List<String>? jumpIds;
 
   /// Reusable SOCKS5 / HTTP CONNECT proxy (`SshProxy.id`), mutually exclusive
-  /// with [jumpIds], [proxyCommand], and [tailcatAddress].
+  /// with [jumpIds], [tailscaleAccountId], and [proxyCommand].
   final String? proxyId;
+
+  /// Reusable userspace Tailscale account (`TailscaleAccount.id`), mutually
+  /// exclusive with [jumpIds], [proxyId], and [proxyCommand].
+  final String? tailscaleAccountId;
 
   final String? proxyCommand;
 
@@ -178,6 +182,7 @@ final class SshCredential {
     this.alterUrl,
     this.jumpIds,
     this.proxyId,
+    this.tailscaleAccountId,
     this.proxyCommand,
     this.tailcatAddress,
     this.tailcatDerpMapUrl,
@@ -359,8 +364,8 @@ final class SshCredential {
       moshEnabled &&
       resolvedJumpIds.isEmpty &&
       (proxyId == null || proxyId!.trim().isEmpty) &&
-      (proxyCommand == null || proxyCommand!.trim().isEmpty) &&
-      !hasTailcat;
+      (tailscaleAccountId == null || tailscaleAccountId!.trim().isEmpty) &&
+      (proxyCommand == null || proxyCommand!.trim().isEmpty);
 
   SshCredential copyWith({
     String? ip,
@@ -376,6 +381,7 @@ final class SshCredential {
     String? Function()? alterUrl,
     List<String>? Function()? jumpIds,
     String? Function()? proxyId,
+    String? Function()? tailscaleAccountId,
     String? Function()? proxyCommand,
     String? Function()? tailcatAddress,
     String? Function()? tailcatDerpMapUrl,
@@ -412,6 +418,9 @@ final class SshCredential {
       alterUrl: alterUrl != null ? alterUrl() : this.alterUrl,
       jumpIds: jumpIds != null ? jumpIds() : this.jumpIds,
       proxyId: proxyId != null ? proxyId() : this.proxyId,
+      tailscaleAccountId: tailscaleAccountId != null
+          ? tailscaleAccountId()
+          : this.tailscaleAccountId,
       proxyCommand: proxyCommand != null ? proxyCommand() : this.proxyCommand,
       tailcatAddress: tailcatAddress != null
           ? tailcatAddress()
@@ -445,6 +454,7 @@ final class SshCredential {
         // made with.
         forwardAgent == other.forwardAgent &&
         proxyId == other.proxyId &&
+        tailscaleAccountId == other.tailscaleAccountId &&
         proxyCommand == other.proxyCommand &&
         tailcatAddress == other.tailcatAddress &&
         tailcatDerpMapUrl == other.tailcatDerpMapUrl &&
@@ -496,6 +506,7 @@ final class SshCredential {
     // this.
     Object.hashAll(resolvedJumpIds),
     proxyId,
+    tailscaleAccountId,
     proxyCommand,
     tailcatAddress,
     tailcatDerpMapUrl,

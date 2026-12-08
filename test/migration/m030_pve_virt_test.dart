@@ -34,7 +34,7 @@ import 'package:server_box/data/store/migrations/m043_bmc_target.dart';
 import 'package:server_box/data/store/migrations/m045_ssh_mosh.dart';
 import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
 import 'package:server_box/data/store/migrations/m047_drop_ssh_key_path.dart';
-import 'package:server_box/data/store/migrations/m050_ssh_tailcat.dart';
+import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/pve.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/setting.dart';
@@ -153,7 +153,7 @@ void main() {
     await const SshMoshMigration().apply();
     await const SshProxyMigration().apply();
     await const DropSshKeyPathMigration().apply();
-    await const SshTailcatMigration().apply();
+    await const TailscaleAccountMigration().apply();
 
     expect(_xinfo('server'), freshServer);
     expect(_xinfo('server_pve'), freshPve);

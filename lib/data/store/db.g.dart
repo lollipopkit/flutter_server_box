@@ -1314,6 +1314,556 @@ class SshProxiesCompanion extends UpdateCompanion<SshProxyRow> {
   }
 }
 
+class $TailscaleAccountsTable extends TailscaleAccounts
+    with TableInfo<$TailscaleAccountsTable, TailscaleAccountRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TailscaleAccountsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _revMeta = const VerificationMeta('rev');
+  @override
+  late final GeneratedColumn<int> rev = GeneratedColumn<int>(
+    'rev',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
+  );
+  static const VerificationMeta _controlUrlMeta = const VerificationMeta(
+    'controlUrl',
+  );
+  @override
+  late final GeneratedColumn<String> controlUrl = GeneratedColumn<String>(
+    'control_url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _hostnameMeta = const VerificationMeta(
+    'hostname',
+  );
+  @override
+  late final GeneratedColumn<String> hostname = GeneratedColumn<String>(
+    'hostname',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _authModeMeta = const VerificationMeta(
+    'authMode',
+  );
+  @override
+  late final GeneratedColumn<String> authMode = GeneratedColumn<String>(
+    'auth_mode',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('interactive'),
+  );
+  static const VerificationMeta _authKeyMeta = const VerificationMeta(
+    'authKey',
+  );
+  @override
+  late final GeneratedColumn<String> authKey = GeneratedColumn<String>(
+    'auth_key',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _ephemeralMeta = const VerificationMeta(
+    'ephemeral',
+  );
+  @override
+  late final GeneratedColumn<bool> ephemeral = GeneratedColumn<bool>(
+    'ephemeral',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("ephemeral" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    updatedAt,
+    rev,
+    id,
+    name,
+    controlUrl,
+    hostname,
+    authMode,
+    authKey,
+    ephemeral,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'tailscale_account';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<TailscaleAccountRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    if (data.containsKey('rev')) {
+      context.handle(
+        _revMeta,
+        rev.isAcceptableOrUnknown(data['rev']!, _revMeta),
+      );
+    }
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('control_url')) {
+      context.handle(
+        _controlUrlMeta,
+        controlUrl.isAcceptableOrUnknown(data['control_url']!, _controlUrlMeta),
+      );
+    }
+    if (data.containsKey('hostname')) {
+      context.handle(
+        _hostnameMeta,
+        hostname.isAcceptableOrUnknown(data['hostname']!, _hostnameMeta),
+      );
+    }
+    if (data.containsKey('auth_mode')) {
+      context.handle(
+        _authModeMeta,
+        authMode.isAcceptableOrUnknown(data['auth_mode']!, _authModeMeta),
+      );
+    }
+    if (data.containsKey('auth_key')) {
+      context.handle(
+        _authKeyMeta,
+        authKey.isAcceptableOrUnknown(data['auth_key']!, _authKeyMeta),
+      );
+    }
+    if (data.containsKey('ephemeral')) {
+      context.handle(
+        _ephemeralMeta,
+        ephemeral.isAcceptableOrUnknown(data['ephemeral']!, _ephemeralMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  TailscaleAccountRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TailscaleAccountRow(
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      rev: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}rev'],
+      )!,
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      controlUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}control_url'],
+      ),
+      hostname: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}hostname'],
+      ),
+      authMode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}auth_mode'],
+      )!,
+      authKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}auth_key'],
+      ),
+      ephemeral: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}ephemeral'],
+      )!,
+    );
+  }
+
+  @override
+  $TailscaleAccountsTable createAlias(String alias) {
+    return $TailscaleAccountsTable(attachedDatabase, alias);
+  }
+
+  @override
+  bool get withoutRowId => true;
+}
+
+class TailscaleAccountRow extends DataClass
+    implements Insertable<TailscaleAccountRow> {
+  final int updatedAt;
+  final int rev;
+  final String id;
+  final String name;
+  final String? controlUrl;
+  final String? hostname;
+  final String authMode;
+  final String? authKey;
+  final bool ephemeral;
+  const TailscaleAccountRow({
+    required this.updatedAt,
+    required this.rev,
+    required this.id,
+    required this.name,
+    this.controlUrl,
+    this.hostname,
+    required this.authMode,
+    this.authKey,
+    required this.ephemeral,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['updated_at'] = Variable<int>(updatedAt);
+    map['rev'] = Variable<int>(rev);
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    if (!nullToAbsent || controlUrl != null) {
+      map['control_url'] = Variable<String>(controlUrl);
+    }
+    if (!nullToAbsent || hostname != null) {
+      map['hostname'] = Variable<String>(hostname);
+    }
+    map['auth_mode'] = Variable<String>(authMode);
+    if (!nullToAbsent || authKey != null) {
+      map['auth_key'] = Variable<String>(authKey);
+    }
+    map['ephemeral'] = Variable<bool>(ephemeral);
+    return map;
+  }
+
+  TailscaleAccountsCompanion toCompanion(bool nullToAbsent) {
+    return TailscaleAccountsCompanion(
+      updatedAt: Value(updatedAt),
+      rev: Value(rev),
+      id: Value(id),
+      name: Value(name),
+      controlUrl: controlUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(controlUrl),
+      hostname: hostname == null && nullToAbsent
+          ? const Value.absent()
+          : Value(hostname),
+      authMode: Value(authMode),
+      authKey: authKey == null && nullToAbsent
+          ? const Value.absent()
+          : Value(authKey),
+      ephemeral: Value(ephemeral),
+    );
+  }
+
+  factory TailscaleAccountRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TailscaleAccountRow(
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+      rev: serializer.fromJson<int>(json['rev']),
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      controlUrl: serializer.fromJson<String?>(json['controlUrl']),
+      hostname: serializer.fromJson<String?>(json['hostname']),
+      authMode: serializer.fromJson<String>(json['authMode']),
+      authKey: serializer.fromJson<String?>(json['authKey']),
+      ephemeral: serializer.fromJson<bool>(json['ephemeral']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'updatedAt': serializer.toJson<int>(updatedAt),
+      'rev': serializer.toJson<int>(rev),
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'controlUrl': serializer.toJson<String?>(controlUrl),
+      'hostname': serializer.toJson<String?>(hostname),
+      'authMode': serializer.toJson<String>(authMode),
+      'authKey': serializer.toJson<String?>(authKey),
+      'ephemeral': serializer.toJson<bool>(ephemeral),
+    };
+  }
+
+  TailscaleAccountRow copyWith({
+    int? updatedAt,
+    int? rev,
+    String? id,
+    String? name,
+    Value<String?> controlUrl = const Value.absent(),
+    Value<String?> hostname = const Value.absent(),
+    String? authMode,
+    Value<String?> authKey = const Value.absent(),
+    bool? ephemeral,
+  }) => TailscaleAccountRow(
+    updatedAt: updatedAt ?? this.updatedAt,
+    rev: rev ?? this.rev,
+    id: id ?? this.id,
+    name: name ?? this.name,
+    controlUrl: controlUrl.present ? controlUrl.value : this.controlUrl,
+    hostname: hostname.present ? hostname.value : this.hostname,
+    authMode: authMode ?? this.authMode,
+    authKey: authKey.present ? authKey.value : this.authKey,
+    ephemeral: ephemeral ?? this.ephemeral,
+  );
+  TailscaleAccountRow copyWithCompanion(TailscaleAccountsCompanion data) {
+    return TailscaleAccountRow(
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      rev: data.rev.present ? data.rev.value : this.rev,
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      controlUrl: data.controlUrl.present
+          ? data.controlUrl.value
+          : this.controlUrl,
+      hostname: data.hostname.present ? data.hostname.value : this.hostname,
+      authMode: data.authMode.present ? data.authMode.value : this.authMode,
+      authKey: data.authKey.present ? data.authKey.value : this.authKey,
+      ephemeral: data.ephemeral.present ? data.ephemeral.value : this.ephemeral,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TailscaleAccountRow(')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rev: $rev, ')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('controlUrl: $controlUrl, ')
+          ..write('hostname: $hostname, ')
+          ..write('authMode: $authMode, ')
+          ..write('authKey: $authKey, ')
+          ..write('ephemeral: $ephemeral')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    updatedAt,
+    rev,
+    id,
+    name,
+    controlUrl,
+    hostname,
+    authMode,
+    authKey,
+    ephemeral,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TailscaleAccountRow &&
+          other.updatedAt == this.updatedAt &&
+          other.rev == this.rev &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.controlUrl == this.controlUrl &&
+          other.hostname == this.hostname &&
+          other.authMode == this.authMode &&
+          other.authKey == this.authKey &&
+          other.ephemeral == this.ephemeral);
+}
+
+class TailscaleAccountsCompanion extends UpdateCompanion<TailscaleAccountRow> {
+  final Value<int> updatedAt;
+  final Value<int> rev;
+  final Value<String> id;
+  final Value<String> name;
+  final Value<String?> controlUrl;
+  final Value<String?> hostname;
+  final Value<String> authMode;
+  final Value<String?> authKey;
+  final Value<bool> ephemeral;
+  const TailscaleAccountsCompanion({
+    this.updatedAt = const Value.absent(),
+    this.rev = const Value.absent(),
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.controlUrl = const Value.absent(),
+    this.hostname = const Value.absent(),
+    this.authMode = const Value.absent(),
+    this.authKey = const Value.absent(),
+    this.ephemeral = const Value.absent(),
+  });
+  TailscaleAccountsCompanion.insert({
+    this.updatedAt = const Value.absent(),
+    this.rev = const Value.absent(),
+    required String id,
+    required String name,
+    this.controlUrl = const Value.absent(),
+    this.hostname = const Value.absent(),
+    this.authMode = const Value.absent(),
+    this.authKey = const Value.absent(),
+    this.ephemeral = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name);
+  static Insertable<TailscaleAccountRow> custom({
+    Expression<int>? updatedAt,
+    Expression<int>? rev,
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<String>? controlUrl,
+    Expression<String>? hostname,
+    Expression<String>? authMode,
+    Expression<String>? authKey,
+    Expression<bool>? ephemeral,
+  }) {
+    return RawValuesInsertable({
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rev != null) 'rev': rev,
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (controlUrl != null) 'control_url': controlUrl,
+      if (hostname != null) 'hostname': hostname,
+      if (authMode != null) 'auth_mode': authMode,
+      if (authKey != null) 'auth_key': authKey,
+      if (ephemeral != null) 'ephemeral': ephemeral,
+    });
+  }
+
+  TailscaleAccountsCompanion copyWith({
+    Value<int>? updatedAt,
+    Value<int>? rev,
+    Value<String>? id,
+    Value<String>? name,
+    Value<String?>? controlUrl,
+    Value<String?>? hostname,
+    Value<String>? authMode,
+    Value<String?>? authKey,
+    Value<bool>? ephemeral,
+  }) {
+    return TailscaleAccountsCompanion(
+      updatedAt: updatedAt ?? this.updatedAt,
+      rev: rev ?? this.rev,
+      id: id ?? this.id,
+      name: name ?? this.name,
+      controlUrl: controlUrl ?? this.controlUrl,
+      hostname: hostname ?? this.hostname,
+      authMode: authMode ?? this.authMode,
+      authKey: authKey ?? this.authKey,
+      ephemeral: ephemeral ?? this.ephemeral,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (rev.present) {
+      map['rev'] = Variable<int>(rev.value);
+    }
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (controlUrl.present) {
+      map['control_url'] = Variable<String>(controlUrl.value);
+    }
+    if (hostname.present) {
+      map['hostname'] = Variable<String>(hostname.value);
+    }
+    if (authMode.present) {
+      map['auth_mode'] = Variable<String>(authMode.value);
+    }
+    if (authKey.present) {
+      map['auth_key'] = Variable<String>(authKey.value);
+    }
+    if (ephemeral.present) {
+      map['ephemeral'] = Variable<bool>(ephemeral.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TailscaleAccountsCompanion(')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rev: $rev, ')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('controlUrl: $controlUrl, ')
+          ..write('hostname: $hostname, ')
+          ..write('authMode: $authMode, ')
+          ..write('authKey: $authKey, ')
+          ..write('ephemeral: $ephemeral')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
   @override
   final GeneratedDatabase attachedDatabase;
@@ -1830,28 +2380,33 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
       'REFERENCES ssh_proxy (id) ON DELETE SET NULL',
     ),
   );
-  static const VerificationMeta _sshTailcatAddressMeta = const VerificationMeta(
-    'sshTailcatAddress',
-  );
+  static const VerificationMeta _sshTailscaleAccountIdMeta =
+      const VerificationMeta('sshTailscaleAccountId');
   @override
-  late final GeneratedColumn<String> sshTailcatAddress =
+  late final GeneratedColumn<String> sshTailscaleAccountId =
       GeneratedColumn<String>(
-        'ssh_tailcat_address',
+        'ssh_tailscale_account_id',
         aliasedName,
         true,
         type: DriftSqlType.string,
         requiredDuringInsert: false,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'REFERENCES tailscale_account (id) ON DELETE SET NULL',
+        ),
       );
-  static const VerificationMeta _sshTailcatDerpMapUrlMeta =
-      const VerificationMeta('sshTailcatDerpMapUrl');
+  static const VerificationMeta _monitorTailscaleAccountIdMeta =
+      const VerificationMeta('monitorTailscaleAccountId');
   @override
-  late final GeneratedColumn<String> sshTailcatDerpMapUrl =
+  late final GeneratedColumn<String> monitorTailscaleAccountId =
       GeneratedColumn<String>(
-        'ssh_tailcat_derp_map_url',
+        'monitor_tailscale_account_id',
         aliasedName,
         true,
         type: DriftSqlType.string,
         requiredDuringInsert: false,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'REFERENCES tailscale_account (id) ON DELETE SET NULL',
+        ),
       );
   @override
   List<GeneratedColumn> get $columns => [
@@ -1899,8 +2454,8 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
     sshMoshServerPath,
     sshMoshPrediction,
     sshProxyId,
-    sshTailcatAddress,
-    sshTailcatDerpMapUrl,
+    sshTailscaleAccountId,
+    monitorTailscaleAccountId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2248,21 +2803,21 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
         ),
       );
     }
-    if (data.containsKey('ssh_tailcat_address')) {
+    if (data.containsKey('ssh_tailscale_account_id')) {
       context.handle(
-        _sshTailcatAddressMeta,
-        sshTailcatAddress.isAcceptableOrUnknown(
-          data['ssh_tailcat_address']!,
-          _sshTailcatAddressMeta,
+        _sshTailscaleAccountIdMeta,
+        sshTailscaleAccountId.isAcceptableOrUnknown(
+          data['ssh_tailscale_account_id']!,
+          _sshTailscaleAccountIdMeta,
         ),
       );
     }
-    if (data.containsKey('ssh_tailcat_derp_map_url')) {
+    if (data.containsKey('monitor_tailscale_account_id')) {
       context.handle(
-        _sshTailcatDerpMapUrlMeta,
-        sshTailcatDerpMapUrl.isAcceptableOrUnknown(
-          data['ssh_tailcat_derp_map_url']!,
-          _sshTailcatDerpMapUrlMeta,
+        _monitorTailscaleAccountIdMeta,
+        monitorTailscaleAccountId.isAcceptableOrUnknown(
+          data['monitor_tailscale_account_id']!,
+          _monitorTailscaleAccountIdMeta,
         ),
       );
     }
@@ -2451,13 +3006,13 @@ class $ServersTable extends Servers with TableInfo<$ServersTable, ServerRow> {
         DriftSqlType.string,
         data['${effectivePrefix}ssh_proxy_id'],
       ),
-      sshTailcatAddress: attachedDatabase.typeMapping.read(
+      sshTailscaleAccountId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
-        data['${effectivePrefix}ssh_tailcat_address'],
+        data['${effectivePrefix}ssh_tailscale_account_id'],
       ),
-      sshTailcatDerpMapUrl: attachedDatabase.typeMapping.read(
+      monitorTailscaleAccountId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
-        data['${effectivePrefix}ssh_tailcat_derp_map_url'],
+        data['${effectivePrefix}monitor_tailscale_account_id'],
       ),
     );
   }
@@ -2584,9 +3139,11 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
   /// [SshCredential.proxyId]. Last, for the reason [diskCountsNetwork] is.
   final String? sshProxyId;
 
-  /// [SshCredential.tailcatAddress] and [SshCredential.tailcatDerpMapUrl].
-  final String? sshTailcatAddress;
-  final String? sshTailcatDerpMapUrl;
+  /// [SshCredential.tailscaleAccountId] and
+  /// [MonitorHttpCredential.tailscaleAccountId]. Last, for the reason
+  /// [diskCountsNetwork] is.
+  final String? sshTailscaleAccountId;
+  final String? monitorTailscaleAccountId;
   const ServerRow({
     required this.updatedAt,
     required this.rev,
@@ -2632,8 +3189,8 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     this.sshMoshServerPath,
     this.sshMoshPrediction,
     this.sshProxyId,
-    this.sshTailcatAddress,
-    this.sshTailcatDerpMapUrl,
+    this.sshTailscaleAccountId,
+    this.monitorTailscaleAccountId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2746,11 +3303,13 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     if (!nullToAbsent || sshProxyId != null) {
       map['ssh_proxy_id'] = Variable<String>(sshProxyId);
     }
-    if (!nullToAbsent || sshTailcatAddress != null) {
-      map['ssh_tailcat_address'] = Variable<String>(sshTailcatAddress);
+    if (!nullToAbsent || sshTailscaleAccountId != null) {
+      map['ssh_tailscale_account_id'] = Variable<String>(sshTailscaleAccountId);
     }
-    if (!nullToAbsent || sshTailcatDerpMapUrl != null) {
-      map['ssh_tailcat_derp_map_url'] = Variable<String>(sshTailcatDerpMapUrl);
+    if (!nullToAbsent || monitorTailscaleAccountId != null) {
+      map['monitor_tailscale_account_id'] = Variable<String>(
+        monitorTailscaleAccountId,
+      );
     }
     return map;
   }
@@ -2863,12 +3422,13 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       sshProxyId: sshProxyId == null && nullToAbsent
           ? const Value.absent()
           : Value(sshProxyId),
-      sshTailcatAddress: sshTailcatAddress == null && nullToAbsent
+      sshTailscaleAccountId: sshTailscaleAccountId == null && nullToAbsent
           ? const Value.absent()
-          : Value(sshTailcatAddress),
-      sshTailcatDerpMapUrl: sshTailcatDerpMapUrl == null && nullToAbsent
+          : Value(sshTailscaleAccountId),
+      monitorTailscaleAccountId:
+          monitorTailscaleAccountId == null && nullToAbsent
           ? const Value.absent()
-          : Value(sshTailcatDerpMapUrl),
+          : Value(monitorTailscaleAccountId),
     );
   }
 
@@ -2936,11 +3496,11 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
         json['sshMoshPrediction'],
       ),
       sshProxyId: serializer.fromJson<String?>(json['sshProxyId']),
-      sshTailcatAddress: serializer.fromJson<String?>(
-        json['sshTailcatAddress'],
+      sshTailscaleAccountId: serializer.fromJson<String?>(
+        json['sshTailscaleAccountId'],
       ),
-      sshTailcatDerpMapUrl: serializer.fromJson<String?>(
-        json['sshTailcatDerpMapUrl'],
+      monitorTailscaleAccountId: serializer.fromJson<String?>(
+        json['monitorTailscaleAccountId'],
       ),
     );
   }
@@ -2994,8 +3554,12 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       'sshMoshServerPath': serializer.toJson<String?>(sshMoshServerPath),
       'sshMoshPrediction': serializer.toJson<String?>(sshMoshPrediction),
       'sshProxyId': serializer.toJson<String?>(sshProxyId),
-      'sshTailcatAddress': serializer.toJson<String?>(sshTailcatAddress),
-      'sshTailcatDerpMapUrl': serializer.toJson<String?>(sshTailcatDerpMapUrl),
+      'sshTailscaleAccountId': serializer.toJson<String?>(
+        sshTailscaleAccountId,
+      ),
+      'monitorTailscaleAccountId': serializer.toJson<String?>(
+        monitorTailscaleAccountId,
+      ),
     };
   }
 
@@ -3044,8 +3608,8 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     Value<String?> sshMoshServerPath = const Value.absent(),
     Value<String?> sshMoshPrediction = const Value.absent(),
     Value<String?> sshProxyId = const Value.absent(),
-    Value<String?> sshTailcatAddress = const Value.absent(),
-    Value<String?> sshTailcatDerpMapUrl = const Value.absent(),
+    Value<String?> sshTailscaleAccountId = const Value.absent(),
+    Value<String?> monitorTailscaleAccountId = const Value.absent(),
   }) => ServerRow(
     updatedAt: updatedAt ?? this.updatedAt,
     rev: rev ?? this.rev,
@@ -3114,12 +3678,12 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
         ? sshMoshPrediction.value
         : this.sshMoshPrediction,
     sshProxyId: sshProxyId.present ? sshProxyId.value : this.sshProxyId,
-    sshTailcatAddress: sshTailcatAddress.present
-        ? sshTailcatAddress.value
-        : this.sshTailcatAddress,
-    sshTailcatDerpMapUrl: sshTailcatDerpMapUrl.present
-        ? sshTailcatDerpMapUrl.value
-        : this.sshTailcatDerpMapUrl,
+    sshTailscaleAccountId: sshTailscaleAccountId.present
+        ? sshTailscaleAccountId.value
+        : this.sshTailscaleAccountId,
+    monitorTailscaleAccountId: monitorTailscaleAccountId.present
+        ? monitorTailscaleAccountId.value
+        : this.monitorTailscaleAccountId,
   );
   ServerRow copyWithCompanion(ServersCompanion data) {
     return ServerRow(
@@ -3219,12 +3783,12 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
       sshProxyId: data.sshProxyId.present
           ? data.sshProxyId.value
           : this.sshProxyId,
-      sshTailcatAddress: data.sshTailcatAddress.present
-          ? data.sshTailcatAddress.value
-          : this.sshTailcatAddress,
-      sshTailcatDerpMapUrl: data.sshTailcatDerpMapUrl.present
-          ? data.sshTailcatDerpMapUrl.value
-          : this.sshTailcatDerpMapUrl,
+      sshTailscaleAccountId: data.sshTailscaleAccountId.present
+          ? data.sshTailscaleAccountId.value
+          : this.sshTailscaleAccountId,
+      monitorTailscaleAccountId: data.monitorTailscaleAccountId.present
+          ? data.monitorTailscaleAccountId.value
+          : this.monitorTailscaleAccountId,
     );
   }
 
@@ -3275,8 +3839,8 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
           ..write('sshMoshServerPath: $sshMoshServerPath, ')
           ..write('sshMoshPrediction: $sshMoshPrediction, ')
           ..write('sshProxyId: $sshProxyId, ')
-          ..write('sshTailcatAddress: $sshTailcatAddress, ')
-          ..write('sshTailcatDerpMapUrl: $sshTailcatDerpMapUrl')
+          ..write('sshTailscaleAccountId: $sshTailscaleAccountId, ')
+          ..write('monitorTailscaleAccountId: $monitorTailscaleAccountId')
           ..write(')'))
         .toString();
   }
@@ -3327,8 +3891,8 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
     sshMoshServerPath,
     sshMoshPrediction,
     sshProxyId,
-    sshTailcatAddress,
-    sshTailcatDerpMapUrl,
+    sshTailscaleAccountId,
+    monitorTailscaleAccountId,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -3378,8 +3942,8 @@ class ServerRow extends DataClass implements Insertable<ServerRow> {
           other.sshMoshServerPath == this.sshMoshServerPath &&
           other.sshMoshPrediction == this.sshMoshPrediction &&
           other.sshProxyId == this.sshProxyId &&
-          other.sshTailcatAddress == this.sshTailcatAddress &&
-          other.sshTailcatDerpMapUrl == this.sshTailcatDerpMapUrl);
+          other.sshTailscaleAccountId == this.sshTailscaleAccountId &&
+          other.monitorTailscaleAccountId == this.monitorTailscaleAccountId);
 }
 
 class ServersCompanion extends UpdateCompanion<ServerRow> {
@@ -3427,8 +3991,8 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
   final Value<String?> sshMoshServerPath;
   final Value<String?> sshMoshPrediction;
   final Value<String?> sshProxyId;
-  final Value<String?> sshTailcatAddress;
-  final Value<String?> sshTailcatDerpMapUrl;
+  final Value<String?> sshTailscaleAccountId;
+  final Value<String?> monitorTailscaleAccountId;
   const ServersCompanion({
     this.updatedAt = const Value.absent(),
     this.rev = const Value.absent(),
@@ -3474,8 +4038,8 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     this.sshMoshServerPath = const Value.absent(),
     this.sshMoshPrediction = const Value.absent(),
     this.sshProxyId = const Value.absent(),
-    this.sshTailcatAddress = const Value.absent(),
-    this.sshTailcatDerpMapUrl = const Value.absent(),
+    this.sshTailscaleAccountId = const Value.absent(),
+    this.monitorTailscaleAccountId = const Value.absent(),
   });
   ServersCompanion.insert({
     this.updatedAt = const Value.absent(),
@@ -3522,8 +4086,8 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     this.sshMoshServerPath = const Value.absent(),
     this.sshMoshPrediction = const Value.absent(),
     this.sshProxyId = const Value.absent(),
-    this.sshTailcatAddress = const Value.absent(),
-    this.sshTailcatDerpMapUrl = const Value.absent(),
+    this.sshTailscaleAccountId = const Value.absent(),
+    this.monitorTailscaleAccountId = const Value.absent(),
   }) : id = Value(id),
        name = Value(name);
   static Insertable<ServerRow> custom({
@@ -3571,8 +4135,8 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     Expression<String>? sshMoshServerPath,
     Expression<String>? sshMoshPrediction,
     Expression<String>? sshProxyId,
-    Expression<String>? sshTailcatAddress,
-    Expression<String>? sshTailcatDerpMapUrl,
+    Expression<String>? sshTailscaleAccountId,
+    Expression<String>? monitorTailscaleAccountId,
   }) {
     return RawValuesInsertable({
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -3622,9 +4186,10 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
       if (sshMoshServerPath != null) 'ssh_mosh_server_path': sshMoshServerPath,
       if (sshMoshPrediction != null) 'ssh_mosh_prediction': sshMoshPrediction,
       if (sshProxyId != null) 'ssh_proxy_id': sshProxyId,
-      if (sshTailcatAddress != null) 'ssh_tailcat_address': sshTailcatAddress,
-      if (sshTailcatDerpMapUrl != null)
-        'ssh_tailcat_derp_map_url': sshTailcatDerpMapUrl,
+      if (sshTailscaleAccountId != null)
+        'ssh_tailscale_account_id': sshTailscaleAccountId,
+      if (monitorTailscaleAccountId != null)
+        'monitor_tailscale_account_id': monitorTailscaleAccountId,
     });
   }
 
@@ -3673,8 +4238,8 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     Value<String?>? sshMoshServerPath,
     Value<String?>? sshMoshPrediction,
     Value<String?>? sshProxyId,
-    Value<String?>? sshTailcatAddress,
-    Value<String?>? sshTailcatDerpMapUrl,
+    Value<String?>? sshTailscaleAccountId,
+    Value<String?>? monitorTailscaleAccountId,
   }) {
     return ServersCompanion(
       updatedAt: updatedAt ?? this.updatedAt,
@@ -3722,8 +4287,10 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
       sshMoshServerPath: sshMoshServerPath ?? this.sshMoshServerPath,
       sshMoshPrediction: sshMoshPrediction ?? this.sshMoshPrediction,
       sshProxyId: sshProxyId ?? this.sshProxyId,
-      sshTailcatAddress: sshTailcatAddress ?? this.sshTailcatAddress,
-      sshTailcatDerpMapUrl: sshTailcatDerpMapUrl ?? this.sshTailcatDerpMapUrl,
+      sshTailscaleAccountId:
+          sshTailscaleAccountId ?? this.sshTailscaleAccountId,
+      monitorTailscaleAccountId:
+          monitorTailscaleAccountId ?? this.monitorTailscaleAccountId,
     );
   }
 
@@ -3868,12 +4435,14 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
     if (sshProxyId.present) {
       map['ssh_proxy_id'] = Variable<String>(sshProxyId.value);
     }
-    if (sshTailcatAddress.present) {
-      map['ssh_tailcat_address'] = Variable<String>(sshTailcatAddress.value);
+    if (sshTailscaleAccountId.present) {
+      map['ssh_tailscale_account_id'] = Variable<String>(
+        sshTailscaleAccountId.value,
+      );
     }
-    if (sshTailcatDerpMapUrl.present) {
-      map['ssh_tailcat_derp_map_url'] = Variable<String>(
-        sshTailcatDerpMapUrl.value,
+    if (monitorTailscaleAccountId.present) {
+      map['monitor_tailscale_account_id'] = Variable<String>(
+        monitorTailscaleAccountId.value,
       );
     }
     return map;
@@ -3926,8 +4495,8 @@ class ServersCompanion extends UpdateCompanion<ServerRow> {
           ..write('sshMoshServerPath: $sshMoshServerPath, ')
           ..write('sshMoshPrediction: $sshMoshPrediction, ')
           ..write('sshProxyId: $sshProxyId, ')
-          ..write('sshTailcatAddress: $sshTailcatAddress, ')
-          ..write('sshTailcatDerpMapUrl: $sshTailcatDerpMapUrl')
+          ..write('sshTailscaleAccountId: $sshTailscaleAccountId, ')
+          ..write('monitorTailscaleAccountId: $monitorTailscaleAccountId')
           ..write(')'))
         .toString();
   }
@@ -11888,6 +12457,8 @@ abstract class _$AppDb extends GeneratedDatabase {
   late final $PrivateKeysTable privateKeys = $PrivateKeysTable(this);
   late final $BmcCredentialsTable bmcCredentials = $BmcCredentialsTable(this);
   late final $SshProxiesTable sshProxies = $SshProxiesTable(this);
+  late final $TailscaleAccountsTable tailscaleAccounts =
+      $TailscaleAccountsTable(this);
   late final $ServersTable servers = $ServersTable(this);
   late final $ServerTagsTable serverTags = $ServerTagsTable(this);
   late final $ServerEnvsTable serverEnvs = $ServerEnvsTable(this);
@@ -11927,6 +12498,7 @@ abstract class _$AppDb extends GeneratedDatabase {
     privateKeys,
     bmcCredentials,
     sshProxies,
+    tailscaleAccounts,
     servers,
     serverTags,
     serverEnvs,
@@ -11965,6 +12537,20 @@ abstract class _$AppDb extends GeneratedDatabase {
     WritePropagation(
       on: TableUpdateQuery.onTableName(
         'ssh_proxy',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('server', kind: UpdateKind.update)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'tailscale_account',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('server', kind: UpdateKind.update)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'tailscale_account',
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('server', kind: UpdateKind.update)],
@@ -13231,6 +13817,298 @@ typedef $$SshProxiesTableProcessedTableManager =
       SshProxyRow,
       PrefetchHooks Function({bool serversRefs})
     >;
+typedef $$TailscaleAccountsTableCreateCompanionBuilder =
+    TailscaleAccountsCompanion Function({
+      Value<int> updatedAt,
+      Value<int> rev,
+      required String id,
+      required String name,
+      Value<String?> controlUrl,
+      Value<String?> hostname,
+      Value<String> authMode,
+      Value<String?> authKey,
+      Value<bool> ephemeral,
+    });
+typedef $$TailscaleAccountsTableUpdateCompanionBuilder =
+    TailscaleAccountsCompanion Function({
+      Value<int> updatedAt,
+      Value<int> rev,
+      Value<String> id,
+      Value<String> name,
+      Value<String?> controlUrl,
+      Value<String?> hostname,
+      Value<String> authMode,
+      Value<String?> authKey,
+      Value<bool> ephemeral,
+    });
+
+class $$TailscaleAccountsTableFilterComposer
+    extends Composer<_$AppDb, $TailscaleAccountsTable> {
+  $$TailscaleAccountsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get rev => $composableBuilder(
+    column: $table.rev,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get controlUrl => $composableBuilder(
+    column: $table.controlUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get hostname => $composableBuilder(
+    column: $table.hostname,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get authMode => $composableBuilder(
+    column: $table.authMode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get authKey => $composableBuilder(
+    column: $table.authKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get ephemeral => $composableBuilder(
+    column: $table.ephemeral,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$TailscaleAccountsTableOrderingComposer
+    extends Composer<_$AppDb, $TailscaleAccountsTable> {
+  $$TailscaleAccountsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get rev => $composableBuilder(
+    column: $table.rev,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get controlUrl => $composableBuilder(
+    column: $table.controlUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get hostname => $composableBuilder(
+    column: $table.hostname,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get authMode => $composableBuilder(
+    column: $table.authMode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get authKey => $composableBuilder(
+    column: $table.authKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get ephemeral => $composableBuilder(
+    column: $table.ephemeral,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$TailscaleAccountsTableAnnotationComposer
+    extends Composer<_$AppDb, $TailscaleAccountsTable> {
+  $$TailscaleAccountsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<int> get rev =>
+      $composableBuilder(column: $table.rev, builder: (column) => column);
+
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get controlUrl => $composableBuilder(
+    column: $table.controlUrl,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get hostname =>
+      $composableBuilder(column: $table.hostname, builder: (column) => column);
+
+  GeneratedColumn<String> get authMode =>
+      $composableBuilder(column: $table.authMode, builder: (column) => column);
+
+  GeneratedColumn<String> get authKey =>
+      $composableBuilder(column: $table.authKey, builder: (column) => column);
+
+  GeneratedColumn<bool> get ephemeral =>
+      $composableBuilder(column: $table.ephemeral, builder: (column) => column);
+}
+
+class $$TailscaleAccountsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDb,
+          $TailscaleAccountsTable,
+          TailscaleAccountRow,
+          $$TailscaleAccountsTableFilterComposer,
+          $$TailscaleAccountsTableOrderingComposer,
+          $$TailscaleAccountsTableAnnotationComposer,
+          $$TailscaleAccountsTableCreateCompanionBuilder,
+          $$TailscaleAccountsTableUpdateCompanionBuilder,
+          (
+            TailscaleAccountRow,
+            BaseReferences<
+              _$AppDb,
+              $TailscaleAccountsTable,
+              TailscaleAccountRow
+            >,
+          ),
+          TailscaleAccountRow,
+          PrefetchHooks Function()
+        > {
+  $$TailscaleAccountsTableTableManager(
+    _$AppDb db,
+    $TailscaleAccountsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$TailscaleAccountsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$TailscaleAccountsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$TailscaleAccountsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<int> updatedAt = const Value.absent(),
+                Value<int> rev = const Value.absent(),
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String?> controlUrl = const Value.absent(),
+                Value<String?> hostname = const Value.absent(),
+                Value<String> authMode = const Value.absent(),
+                Value<String?> authKey = const Value.absent(),
+                Value<bool> ephemeral = const Value.absent(),
+              }) => TailscaleAccountsCompanion(
+                updatedAt: updatedAt,
+                rev: rev,
+                id: id,
+                name: name,
+                controlUrl: controlUrl,
+                hostname: hostname,
+                authMode: authMode,
+                authKey: authKey,
+                ephemeral: ephemeral,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> updatedAt = const Value.absent(),
+                Value<int> rev = const Value.absent(),
+                required String id,
+                required String name,
+                Value<String?> controlUrl = const Value.absent(),
+                Value<String?> hostname = const Value.absent(),
+                Value<String> authMode = const Value.absent(),
+                Value<String?> authKey = const Value.absent(),
+                Value<bool> ephemeral = const Value.absent(),
+              }) => TailscaleAccountsCompanion.insert(
+                updatedAt: updatedAt,
+                rev: rev,
+                id: id,
+                name: name,
+                controlUrl: controlUrl,
+                hostname: hostname,
+                authMode: authMode,
+                authKey: authKey,
+                ephemeral: ephemeral,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$TailscaleAccountsTable, TailscaleAccountRow>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDb,
+                    $TailscaleAccountsTable,
+                    TailscaleAccountRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$TailscaleAccountsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDb,
+      $TailscaleAccountsTable,
+      TailscaleAccountRow,
+      $$TailscaleAccountsTableFilterComposer,
+      $$TailscaleAccountsTableOrderingComposer,
+      $$TailscaleAccountsTableAnnotationComposer,
+      $$TailscaleAccountsTableCreateCompanionBuilder,
+      $$TailscaleAccountsTableUpdateCompanionBuilder,
+      (
+        TailscaleAccountRow,
+        BaseReferences<_$AppDb, $TailscaleAccountsTable, TailscaleAccountRow>,
+      ),
+      TailscaleAccountRow,
+      PrefetchHooks Function()
+    >;
 typedef $$ServersTableCreateCompanionBuilder = ServersCompanion Function({
   Value<int> updatedAt,
   Value<int> rev,
@@ -13276,8 +14154,8 @@ typedef $$ServersTableCreateCompanionBuilder = ServersCompanion Function({
   Value<String?> sshMoshServerPath,
   Value<String?> sshMoshPrediction,
   Value<String?> sshProxyId,
-  Value<String?> sshTailcatAddress,
-  Value<String?> sshTailcatDerpMapUrl,
+  Value<String?> sshTailscaleAccountId,
+  Value<String?> monitorTailscaleAccountId,
 });
 typedef $$ServersTableUpdateCompanionBuilder = ServersCompanion Function({
   Value<int> updatedAt,
@@ -13324,8 +14202,8 @@ typedef $$ServersTableUpdateCompanionBuilder = ServersCompanion Function({
   Value<String?> sshMoshServerPath,
   Value<String?> sshMoshPrediction,
   Value<String?> sshProxyId,
-  Value<String?> sshTailcatAddress,
-  Value<String?> sshTailcatDerpMapUrl,
+  Value<String?> sshTailscaleAccountId,
+  Value<String?> monitorTailscaleAccountId,
 });
 
 final class $$ServersTableReferences
@@ -13360,6 +14238,47 @@ final class $$ServersTableReferences
       $_db.sshProxies,
     ).filter((f) => f.id.sqlEquals($_column));
     final item = $_typedResult.readTableOrNull(_sshProxyIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $TailscaleAccountsTable _sshTailscaleAccountIdTable(_$AppDb db) => db
+      .tailscaleAccounts
+      .createAlias('server__ssh_tailscale_account_id__tailscale_account__id');
+
+  $$TailscaleAccountsTableProcessedTableManager? get sshTailscaleAccountId {
+    final $_column = $_itemColumn<String>('ssh_tailscale_account_id');
+    if ($_column == null) return null;
+    final manager = $$TailscaleAccountsTableTableManager(
+      $_db,
+      $_db.tailscaleAccounts,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(
+      _sshTailscaleAccountIdTable($_db),
+    );
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $TailscaleAccountsTable _monitorTailscaleAccountIdTable(_$AppDb db) =>
+      db.tailscaleAccounts.createAlias(
+        'server__monitor_tailscale_account_id__tailscale_account__id',
+      );
+
+  $$TailscaleAccountsTableProcessedTableManager? get monitorTailscaleAccountId {
+    final $_column = $_itemColumn<String>('monitor_tailscale_account_id');
+    if ($_column == null) return null;
+    final manager = $$TailscaleAccountsTableTableManager(
+      $_db,
+      $_db.tailscaleAccounts,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(
+      _monitorTailscaleAccountIdTable($_db),
+    );
     if (item == null) return manager;
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: [item]),
@@ -13940,6 +14859,52 @@ class $$ServersTableFilterComposer extends Composer<_$AppDb, $ServersTable> {
           }) => $$SshProxiesTableFilterComposer(
             $db: $db,
             $table: $db.sshProxies,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$TailscaleAccountsTableFilterComposer get sshTailscaleAccountId {
+    final $$TailscaleAccountsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sshTailscaleAccountId,
+      referencedTable: $db.tailscaleAccounts,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TailscaleAccountsTableFilterComposer(
+            $db: $db,
+            $table: $db.tailscaleAccounts,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$TailscaleAccountsTableFilterComposer get monitorTailscaleAccountId {
+    final $$TailscaleAccountsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.monitorTailscaleAccountId,
+      referencedTable: $db.tailscaleAccounts,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TailscaleAccountsTableFilterComposer(
+            $db: $db,
+            $table: $db.tailscaleAccounts,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -14624,6 +15589,52 @@ class $$ServersTableOrderingComposer extends Composer<_$AppDb, $ServersTable> {
     );
     return composer;
   }
+
+  $$TailscaleAccountsTableOrderingComposer get sshTailscaleAccountId {
+    final $$TailscaleAccountsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sshTailscaleAccountId,
+      referencedTable: $db.tailscaleAccounts,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TailscaleAccountsTableOrderingComposer(
+            $db: $db,
+            $table: $db.tailscaleAccounts,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$TailscaleAccountsTableOrderingComposer get monitorTailscaleAccountId {
+    final $$TailscaleAccountsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.monitorTailscaleAccountId,
+      referencedTable: $db.tailscaleAccounts,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TailscaleAccountsTableOrderingComposer(
+            $db: $db,
+            $table: $db.tailscaleAccounts,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$ServersTableAnnotationComposer
@@ -14864,6 +15875,54 @@ class $$ServersTableAnnotationComposer
                 $removeJoinBuilderFromRootComposer,
           ),
     );
+    return composer;
+  }
+
+  $$TailscaleAccountsTableAnnotationComposer get sshTailscaleAccountId {
+    final $$TailscaleAccountsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.sshTailscaleAccountId,
+          referencedTable: $db.tailscaleAccounts,
+          getReferencedColumn: (t) => t.id,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$TailscaleAccountsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.tailscaleAccounts,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return composer;
+  }
+
+  $$TailscaleAccountsTableAnnotationComposer get monitorTailscaleAccountId {
+    final $$TailscaleAccountsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.monitorTailscaleAccountId,
+          referencedTable: $db.tailscaleAccounts,
+          getReferencedColumn: (t) => t.id,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$TailscaleAccountsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.tailscaleAccounts,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
     return composer;
   }
 
@@ -15288,6 +16347,8 @@ class $$ServersTableTableManager
           PrefetchHooks Function({
             bool sshKeyId,
             bool sshProxyId,
+            bool sshTailscaleAccountId,
+            bool monitorTailscaleAccountId,
             bool serverTagsRefs,
             bool serverEnvsRefs,
             bool serverIdentityFilesRefs,
@@ -15363,8 +16424,8 @@ class $$ServersTableTableManager
                 Value<String?> sshMoshServerPath = const Value.absent(),
                 Value<String?> sshMoshPrediction = const Value.absent(),
                 Value<String?> sshProxyId = const Value.absent(),
-                Value<String?> sshTailcatAddress = const Value.absent(),
-                Value<String?> sshTailcatDerpMapUrl = const Value.absent(),
+                Value<String?> sshTailscaleAccountId = const Value.absent(),
+                Value<String?> monitorTailscaleAccountId = const Value.absent(),
               }) => ServersCompanion(
                 updatedAt: updatedAt,
                 rev: rev,
@@ -15410,8 +16471,8 @@ class $$ServersTableTableManager
                 sshMoshServerPath: sshMoshServerPath,
                 sshMoshPrediction: sshMoshPrediction,
                 sshProxyId: sshProxyId,
-                sshTailcatAddress: sshTailcatAddress,
-                sshTailcatDerpMapUrl: sshTailcatDerpMapUrl,
+                sshTailscaleAccountId: sshTailscaleAccountId,
+                monitorTailscaleAccountId: monitorTailscaleAccountId,
               ),
           createCompanionCallback:
               ({
@@ -15459,8 +16520,8 @@ class $$ServersTableTableManager
                 Value<String?> sshMoshServerPath = const Value.absent(),
                 Value<String?> sshMoshPrediction = const Value.absent(),
                 Value<String?> sshProxyId = const Value.absent(),
-                Value<String?> sshTailcatAddress = const Value.absent(),
-                Value<String?> sshTailcatDerpMapUrl = const Value.absent(),
+                Value<String?> sshTailscaleAccountId = const Value.absent(),
+                Value<String?> monitorTailscaleAccountId = const Value.absent(),
               }) => ServersCompanion.insert(
                 updatedAt: updatedAt,
                 rev: rev,
@@ -15506,8 +16567,8 @@ class $$ServersTableTableManager
                 sshMoshServerPath: sshMoshServerPath,
                 sshMoshPrediction: sshMoshPrediction,
                 sshProxyId: sshProxyId,
-                sshTailcatAddress: sshTailcatAddress,
-                sshTailcatDerpMapUrl: sshTailcatDerpMapUrl,
+                sshTailscaleAccountId: sshTailscaleAccountId,
+                monitorTailscaleAccountId: monitorTailscaleAccountId,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -15521,6 +16582,8 @@ class $$ServersTableTableManager
               ({
                 sshKeyId = false,
                 sshProxyId = false,
+                sshTailscaleAccountId = false,
+                monitorTailscaleAccountId = false,
                 serverTagsRefs = false,
                 serverEnvsRefs = false,
                 serverIdentityFilesRefs = false,
@@ -15593,6 +16656,28 @@ class $$ServersTableTableManager
                                 ._sshProxyIdTable(db),
                             referencedColumn: $$ServersTableReferences
                                 ._sshProxyIdTable(db)
+                                .id,
+                          ) as T;
+                        }
+                        if (sshTailscaleAccountId) {
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.sshTailscaleAccountId,
+                            referencedTable: $$ServersTableReferences
+                                ._sshTailscaleAccountIdTable(db),
+                            referencedColumn: $$ServersTableReferences
+                                ._sshTailscaleAccountIdTable(db)
+                                .id,
+                          ) as T;
+                        }
+                        if (monitorTailscaleAccountId) {
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.monitorTailscaleAccountId,
+                            referencedTable: $$ServersTableReferences
+                                ._monitorTailscaleAccountIdTable(db),
+                            referencedColumn: $$ServersTableReferences
+                                ._monitorTailscaleAccountIdTable(db)
                                 .id,
                           ) as T;
                         }
@@ -15944,6 +17029,8 @@ typedef $$ServersTableProcessedTableManager =
       PrefetchHooks Function({
         bool sshKeyId,
         bool sshProxyId,
+        bool sshTailscaleAccountId,
+        bool monitorTailscaleAccountId,
         bool serverTagsRefs,
         bool serverEnvsRefs,
         bool serverIdentityFilesRefs,
@@ -23272,6 +24359,8 @@ class $AppDbManager {
       $$BmcCredentialsTableTableManager(_db, _db.bmcCredentials);
   $$SshProxiesTableTableManager get sshProxies =>
       $$SshProxiesTableTableManager(_db, _db.sshProxies);
+  $$TailscaleAccountsTableTableManager get tailscaleAccounts =>
+      $$TailscaleAccountsTableTableManager(_db, _db.tailscaleAccounts);
   $$ServersTableTableManager get servers =>
       $$ServersTableTableManager(_db, _db.servers);
   $$ServerTagsTableTableManager get serverTags =>

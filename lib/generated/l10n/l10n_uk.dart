@@ -7906,7 +7906,10 @@ class AppLocalizationsUk extends AppLocalizations {
       'SSH-проксі, оскільки його немає у сховищі проксі цього пристрою.';
 
   @override
-  String get settingsCredentials => 'Облікові дані та мережа';
+  String get shareOmittedTailscale => 'Прив’язка до мережі Tailscale.';
+
+  @override
+  String get settingsCredentials => 'Облікові дані';
 
   @override
   String get tray => 'Трей';
@@ -8062,6 +8065,112 @@ class AppLocalizationsUk extends AppLocalizations {
   String get tagAllHidden => 'Усі теги приховано';
 
   @override
+  String get tailscaleAccount => 'Обліковий запис Tailscale';
+
+  @override
+  String get tailscaleAccounts => 'Tailscale';
+
+  @override
+  String get tailscaleAuthMode => 'Автентифікація';
+
+  @override
+  String get tailscaleAuthInteractive => 'Інтерактивний вхід';
+
+  @override
+  String get tailscaleAuthKey => 'Ключ автентифікації';
+
+  @override
+  String get tailscaleControlUrl => 'URL сервера керування';
+
+  @override
+  String get tailscaleHostname => 'Ім’я хоста вузла';
+
+  @override
+  String get tailscaleEphemeral => 'Тимчасовий вузол';
+
+  @override
+  String get tailscaleSession => 'Сесія';
+
+  @override
+  String get tailscaleSignIn => 'Увійти';
+
+  @override
+  String get tailscaleConnect => 'Під’єднати';
+
+  @override
+  String get tailscaleDisconnect => 'Від’єднати';
+
+  @override
+  String get tailscaleLogout => 'Вийти';
+
+  @override
+  String get tailscaleLogoutConfirm =>
+      'Вийти цим пристроєм із tailnet і очистити локальний стан вузла Tailscale?';
+
+  @override
+  String get tailscaleStateConnected => 'Під’єднано';
+
+  @override
+  String get tailscaleStateConnecting => 'Під’єднання';
+
+  @override
+  String get tailscaleStateNeedsLogin => 'Потрібен вхід';
+
+  @override
+  String get tailscaleStateNeedsApproval => 'Потрібне схвалення';
+
+  @override
+  String get tailscaleStateDisconnected => 'Від’єднано';
+
+  @override
+  String get tailscaleUnavailable =>
+      'Userspace Tailscale недоступний у цій збірці.';
+
+  @override
+  String tailscaleAccountInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count серверів використовують цей запис. Їхні прив’язки Tailscale буде очищено.',
+      one:
+          '$count сервер використовує цей запис. Його прив’язку Tailscale буде очищено.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get tailscalePeers => 'Вузли';
+
+  @override
+  String get tailscalePickPeer => 'Вибрати вузол';
+
+  @override
+  String get tailscaleNoPeers => 'У цьому tailnet немає вузлів.';
+
+  @override
+  String tailscalePeersOnline(int online, int total) {
+    return '$online/$total у мережі';
+  }
+
+  @override
+  String tailscaleViewAllPeers(int count) {
+    return 'Показати всі ($count)';
+  }
+
+  @override
+  String tailscaleShowMobileDevices(int count) {
+    return 'Показати мобільні ($count)';
+  }
+
+  @override
+  String get tailscaleBatchImport => 'Пакетний імпорт';
+
+  @override
+  String get sshTailscaleConflict =>
+      'Tailscale не можна поєднувати з jump-сервером, проксі або ProxyCommand.';
+
+  @override
   String termLiveSessions(int count) {
     return '$count актив.';
   }
@@ -8132,4 +8241,10 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get remoteDesktopHideKeyboard => 'Сховати клавіатуру';
+
+  @override
+  String get settingsNetwork => 'Мережа';
+
+  @override
+  String get settingsGroupConnections => 'Підключення';
 }

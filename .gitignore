@@ -114,3 +114,6 @@ android/app/.cxx
 
 # Written by the website build from store/ (scripts/store-tarball.sh).
 website/public/store.tar.gz
+
+# Local-only script configs and seed files (e.g. capture-screenshots.py).
+scripts/.local/

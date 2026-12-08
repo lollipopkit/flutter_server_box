@@ -4,9 +4,10 @@ import 'package:dartssh2/dartssh2.dart';
 import 'package:server_box/core/ssh/algorithms.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/proxy_socket.dart';
-import 'package:server_box/core/ssh/tailcat_socket.dart';
+import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/stores.dart';
 
 /// The host key [ssh]'s server presents, read in the handshake and refused
@@ -19,8 +20,15 @@ Future<HostKeyId?> probeHostKey(
   SshCredential ssh, {
   String? prefer,
   SshProxy? proxy,
-  Duration timeout = const Duration(seconds: 4),
+  TailscaleAccount? tailscaleAccount,
+  Duration? timeout,
 }) async {
+  final usesTailscale =
+      tailscaleAccount != null ||
+      (ssh.tailscaleAccountId?.trim().isNotEmpty ?? false);
+  final effectiveTimeout =
+      timeout ??
+      (usesTailscale ? const Duration(seconds: 15) : const Duration(seconds: 4));
   SSHSocket? socket;
   SSHClient? client;
   final found = Completer<HostKeyId?>();
@@ -37,12 +45,31 @@ Future<HostKeyId?> probeHostKey(
       resolvedProxy = null;
     }
 
+    final tsId = ssh.tailscaleAccountId?.trim();
+    final TailscaleAccount? resolvedTailscale;
+    if (tailscaleAccount != null) {
+      resolvedTailscale = tailscaleAccount;
+    } else if (tsId != null && tsId.isNotEmpty) {
+      resolvedTailscale = Stores.tailscaleAccount.fetchOne(tsId);
+      // Do not bypass a configured Tailscale account by dialing directly.
+      if (resolvedTailscale == null) return;
+    } else {
+      resolvedTailscale = null;
+    }
+
     final connected = resolvedProxy != null
         ? await ProxySocket.connect(
             proxy: resolvedProxy,
             host: ssh.ip,
             port: ssh.port,
-            timeout: timeout,
+            timeout: effectiveTimeout,
+          )
+        : resolvedTailscale != null
+        ? await TailscaleManager.shared.connectSsh(
+            resolvedTailscale,
+            ssh.ip,
+            ssh.port,
+            timeout: effectiveTimeout,
           )
         : ssh.hasTailcat
         ? await TailcatSocket.connect(
@@ -54,7 +81,7 @@ Future<HostKeyId?> probeHostKey(
         : await SSHSocket.connect(
             ssh.ip,
             ssh.port,
-            timeout: timeout,
+            timeout: effectiveTimeout,
           );
     // Too late: the caller has given up, and `finally` has run.
     if (found.isCompleted) {
@@ -82,7 +109,7 @@ Future<HostKeyId?> probeHostKey(
     await client!.done;
   }
 
-  final timer = Timer(timeout, () {
+  final timer = Timer(effectiveTimeout, () {
     if (!found.isCompleted) found.complete(null);
   });
   try {

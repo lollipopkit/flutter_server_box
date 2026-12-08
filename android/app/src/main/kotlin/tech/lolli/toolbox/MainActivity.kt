@@ -41,6 +41,14 @@ class MainActivity: FlutterFragmentActivity() {
     private var notificationPermissionRequestInFlight = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Tailscale's `logpolicy.LogsDir` panics on Android when no writable
+        // logs/cache/tmp env var is set. Set `TS_LOGS_DIR` once before
+        // `FlutterEngine` starts any Dart/Rust/Go threads so Go never calls
+        // `setenv(3)` in a multithreaded process.
+        try {
+            val tsLogsDir = File(cacheDir, "tailscale_logs").apply { mkdirs() }
+            android.system.Os.setenv("TS_LOGS_DIR", tsLogsDir.absolutePath, false)
+        } catch (_: Throwable) {}
         // Before `super`, which is where `configureFlutterEngine` reads the
         // launch intent.
         launchIntentIsStale = savedInstanceState != null ||

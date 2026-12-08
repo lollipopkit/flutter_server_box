@@ -21,6 +21,9 @@ import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/core/ssh/tailcat_ffi.dart';
 import 'package:server_box/core/ssh_discovery/sources.dart';
 import 'package:server_box/core/ssh_discovery/ssh_config.dart';
+import 'package:server_box/core/tailscale/errors.dart';
+import 'package:server_box/core/tailscale/manager.dart';
+import 'package:server_box/core/tailscale/peers.dart';
 import 'package:server_box/core/utils/app_auth.dart';
 import 'package:server_box/core/utils/cert_fingerprint.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
@@ -37,12 +40,14 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 import 'package:server_box/data/model/server/system.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/model/server/wol_cfg.dart';
 import 'package:server_box/data/provider/bmc/bmc_credential.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/ssh_proxy.dart';
+import 'package:server_box/data/provider/server/tailscale_account.dart';
 import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/res/url.dart';
 import 'package:server_box/data/store/entity_store.dart';
@@ -55,10 +60,12 @@ import 'package:server_box/view/page/private_key/edit.dart';
 import 'package:server_box/view/page/server/custom_cmds.dart';
 import 'package:server_box/view/page/server/edit/sections.dart';
 import 'package:server_box/view/page/ssh/proxy/edit.dart';
+import 'package:server_box/view/page/tailscale/edit.dart';
 import 'package:server_box/view/widget/cert_sheet.dart';
 import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/ssh_discovery/view.dart';
 import 'package:server_box/view/widget/tag_manager_sheet.dart';
+import 'package:server_box/view/widget/tailscale_peers_sheet.dart';
 
 part 'actions.dart';
 part 'widget.dart';
@@ -71,7 +78,7 @@ enum ServerEditSection {
   pve,
 }
 
-enum _SshRouteMode { direct, jump, proxy, command, tailcat }
+enum _SshRouteMode { direct, jump, proxy, tailscale, command }
 
 /// What a new server's form starts with, from outside the app. Nothing
 /// secret: see `AddServerLink`.
@@ -84,25 +91,21 @@ final class ServerEditArgs {
   /// Filled into a new server's form. Saved only by the user.
   final ServerDraft? draft;
 
-  /// Pre-filled Tailcat peer address (`tc...`), opening the editor in Tailcat mode.
-  final String? tailcatAddress;
+  /// Pre-selects a userspace Tailscale account for SSH when drafting from a peer.
+  final String? tailscaleAccountId;
 
   /// Opened and scrolled to once the page is laid out.
   final ServerEditSection? section;
 
   const ServerEditArgs(Spi this.spi, {this.section})
     : draft = null,
-      tailcatAddress = null;
+      tailscaleAccountId = null;
 
-  const ServerEditArgs.draft(ServerDraft this.draft)
-    : spi = null,
-      tailcatAddress = null,
-      section = null;
-
-  const ServerEditArgs.tailcat(String this.tailcatAddress)
-    : spi = null,
-      draft = null,
-      section = null;
+  const ServerEditArgs.draft(
+    ServerDraft this.draft, {
+    this.tailscaleAccountId,
+  }) : spi = null,
+       section = null;
 }
 
 class ServerEditPage extends ConsumerStatefulWidget {
@@ -190,8 +193,8 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
   final _routeMode = ValueNotifier<_SshRouteMode>(_SshRouteMode.direct);
   final _jumpServers = <String>[].vn;
   final _proxyId = ValueNotifier<String?>(null);
-  late final bool _tailcatAvailable =
-      ServerEditPage.tailcatAvailableOverride ?? TailcatLibrary.isAvailable();
+  final _sshTailscaleAccountId = ValueNotifier<String?>(null);
+  final _monitorTailscaleAccountId = ValueNotifier<String?>(null);
 
   /// Whether this device has a discovery source at all.
   late final _discoverable = availableSshDiscoveries().then(
@@ -311,6 +314,8 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
     _routeMode.dispose();
     _jumpServers.dispose();
     _proxyId.dispose();
+    _sshTailscaleAccountId.dispose();
+    _monitorTailscaleAccountId.dispose();
     _useSsh.dispose();
     _useMonitorHttp.dispose();
     _preferMonitorHttp.dispose();
@@ -384,6 +389,7 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
     ref.listen(tagRegistryProvider(TagScope.server), _onTagRegistryChanged);
     final tagRegistry = ref.watch(tagRegistryProvider(TagScope.server));
     final proxies = ref.watch(sshProxyProvider).proxies;
+    final tailscaleAccounts = ref.watch(tailscaleAccountProvider).accounts;
     final tagTile = TagTile(
       tags: _tags,
       allTags: tagRegistry.allNameSet,
@@ -446,7 +452,11 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildBehaviourGroup(topAligned: topAligned),
-        _buildOptionalGroup(servers: servers.servers, proxies: proxies),
+        _buildOptionalGroup(
+          servers: servers.servers,
+          proxies: proxies,
+          tailscaleAccounts: tailscaleAccounts,
+        ),
       ],
     );
 
@@ -501,7 +511,10 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
     } else if (widget.args?.draft case final draft?) {
       // A form someone else started; the SSH config offer below would
       // replace what it brought.
-      _initWithDraft(draft);
+      _initWithDraft(
+        draft,
+        tailscaleAccountId: widget.args?.tailscaleAccountId,
+      );
       _nameFocus.requestFocus();
     } else if (widget.args?.tailcatAddress != null) {
       _nameFocus.requestFocus();

@@ -17,13 +17,17 @@ import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/ssh/owning_socket.dart';
 import 'package:server_box/core/ssh/proxy_command_socket.dart';
 import 'package:server_box/core/ssh/proxy_socket.dart';
-import 'package:server_box/core/ssh/tailcat_socket.dart';
+import 'package:server_box/core/tailscale/errors.dart';
+import 'package:server_box/core/tailscale/manager.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:server_box/src/rust/api/control_master.dart' show MuxError;
 
 enum GenSSHClientStatus { socket, key, pwd }
@@ -43,6 +47,14 @@ Future<SSHClient> genClient(
   /// Preloaded SSH proxies keyed by proxy id for isolate mode; otherwise
   /// proxies come from [Stores.sshProxy].
   Map<String, SshProxy>? proxiesById,
+
+  /// Preloaded userspace Tailscale accounts keyed by account id for isolate
+  /// mode; otherwise accounts come from [Stores.tailscaleAccount].
+  Map<String, TailscaleAccount>? tailscaleAccountsById,
+
+  /// Pre-resolved device-local Tailscale state root for isolate mode (where
+  /// `path_provider` platform channels are unavailable).
+  String? tailscaleStateRoot,
   Duration timeout = const Duration(seconds: 5),
 
   /// Handles keyboard-interactive authentication prompts.
@@ -63,6 +75,8 @@ Future<SSHClient> genClient(
   privateKeysByKeyId: privateKeysByKeyId,
   jumpSpisById: jumpSpisById,
   proxiesById: proxiesById,
+  tailscaleAccountsById: tailscaleAccountsById,
+  tailscaleStateRoot: tailscaleStateRoot,
   timeout: timeout,
   onKeyboardInteractive: onKeyboardInteractive,
   knownHostFingerprints: knownHostFingerprints,
@@ -118,6 +132,8 @@ Future<SSHClient> _genClient(
   Map<String, String>? privateKeysByKeyId,
   Map<String, Spi>? jumpSpisById,
   Map<String, SshProxy>? proxiesById,
+  Map<String, TailscaleAccount>? tailscaleAccountsById,
+  String? tailscaleStateRoot,
   Duration timeout = const Duration(seconds: 5),
   SSHKeyboardInteractiveHandler? onKeyboardInteractive,
   Map<String, String>? knownHostFingerprints,
@@ -144,6 +160,9 @@ Future<SSHClient> _genClient(
   final via = switch (ssh) {
     _ when spi.resolvedJumpIds.isNotEmpty => 'jump',
     _ when ssh.proxyId != null && ssh.proxyId!.trim().isNotEmpty => 'ssh_proxy',
+    _ when ssh.tailscaleAccountId != null &&
+        ssh.tailscaleAccountId!.trim().isNotEmpty =>
+      'tailscale',
     _ when ssh.proxyCommand != null => 'proxy',
     _ when ssh.hasTailcat => 'tailcat',
     _ => 'direct',
@@ -307,6 +326,8 @@ Future<SSHClient> _genClient(
                 privateKeysByKeyId: privateKeysByKeyId,
                 jumpSpisById: jumpSpisById,
                 proxiesById: proxiesById,
+                tailscaleAccountsById: tailscaleAccountsById,
+                tailscaleStateRoot: tailscaleStateRoot,
                 timeout: timeout,
                 onKeyboardInteractive: onKeyboardInteractive,
                 knownHostFingerprints: hostKeyCache,
@@ -353,7 +374,9 @@ Future<SSHClient> _genClient(
         if (proxyId != null && proxyId.isNotEmpty) {
           final proxy = proxiesById != null
               ? proxiesById[proxyId]
-              : Stores.sshProxy.fetchOne(proxyId);
+              : (getIt.isRegistered<SshProxyStore>()
+                    ? Stores.sshProxy.fetchOne(proxyId)
+                    : null);
           if (proxy == null) {
             final message = 'SSH proxy not found for ${spi.name}: $proxyId';
             Loggers.app.warning(message);
@@ -387,6 +410,65 @@ Future<SSHClient> _genClient(
               );
             } catch (e) {
               Loggers.app.warning('genClient proxy alterUrl', e);
+              rethrow;
+            }
+          }
+        }
+
+        final tailscaleAccountId = ssh.tailscaleAccountId?.trim();
+        if (tailscaleAccountId != null && tailscaleAccountId.isNotEmpty) {
+          final account = tailscaleAccountsById != null
+              ? tailscaleAccountsById[tailscaleAccountId]
+              : (getIt.isRegistered<TailscaleAccountStore>()
+                    ? Stores.tailscaleAccount.fetchOne(tailscaleAccountId)
+                    : null);
+          if (account == null) {
+            final message =
+                'Tailscale account not found for ${spi.name}: $tailscaleAccountId';
+            Loggers.app.warning(message);
+            throw SSHErr(
+              type: SSHErrType.connect,
+              message: message,
+              retryable: true,
+            );
+          }
+          Future<SSHSocket> dialViaTailscale(String host, int port) async {
+            try {
+              return await TailscaleManager.shared.connectSsh(
+                account,
+                host,
+                port,
+                timeout: timeout,
+                stateRoot: tailscaleStateRoot,
+              );
+            } on TailscaleErr catch (e, s) {
+              Error.throwWithStackTrace(
+                SSHErr(
+                  type: e.isAuthDenial ? SSHErrType.auth : SSHErrType.connect,
+                  message: e.message,
+                  cause: e,
+                  retryable: e.isRetryable,
+                ),
+                s,
+              );
+            }
+          }
+
+          try {
+            return await dialViaTailscale(ssh.ip, ssh.port);
+          } catch (e) {
+            Loggers.app.warning('genClient tailscale', e);
+            if (isProxyDenialError(e)) rethrow;
+            if (e is SSHErr && !e.retryable) rethrow;
+            final res = tryParseAlterUrl();
+            if (res == null) rethrow;
+            try {
+              alterUser = res.$2;
+              dialHost = res.$1;
+              dialPort = res.$3;
+              return await dialViaTailscale(res.$1, res.$3);
+            } catch (e) {
+              Loggers.app.warning('genClient tailscale alterUrl', e);
               rethrow;
             }
           }
@@ -796,6 +878,9 @@ bool isJumpFailoverError(Object error) {
     }
     return true;
   }
+  if (error is TailscaleErr) {
+    return error.isRetryable;
+  }
   return error is TimeoutException ||
       error is SocketException ||
       error is SSHHandshakeError ||
@@ -812,12 +897,16 @@ Future<void> ensureKnownHostKey(
   SSHKeyboardInteractiveHandler? onKeyboardInteractive,
   Map<String, Spi>? jumpSpisById,
   Map<String, SshProxy>? proxiesById,
+  Map<String, TailscaleAccount>? tailscaleAccountsById,
+  String? tailscaleStateRoot,
 }) => _ensureKnownHostKey(
   spi,
   timeout: timeout,
   onKeyboardInteractive: onKeyboardInteractive,
   jumpSpisById: jumpSpisById,
   proxiesById: proxiesById,
+  tailscaleAccountsById: tailscaleAccountsById,
+  tailscaleStateRoot: tailscaleStateRoot,
 );
 
 Future<void> _ensureKnownHostKey(
@@ -826,6 +915,8 @@ Future<void> _ensureKnownHostKey(
   SSHKeyboardInteractiveHandler? onKeyboardInteractive,
   Map<String, Spi>? jumpSpisById,
   Map<String, SshProxy>? proxiesById,
+  Map<String, TailscaleAccount>? tailscaleAccountsById,
+  String? tailscaleStateRoot,
   Set<String>? visitedServerIds,
 }) async {
   final (ssh: _, visited: chainVisitedServerIds) = _enterJumpChain(
@@ -846,6 +937,8 @@ Future<void> _ensureKnownHostKey(
         onKeyboardInteractive: onKeyboardInteractive,
         jumpSpisById: jumpSpisById,
         proxiesById: proxiesById,
+        tailscaleAccountsById: tailscaleAccountsById,
+        tailscaleStateRoot: tailscaleStateRoot,
         visitedServerIds: chainVisitedServerIds,
       );
       cache.addAll(loadKnownHostFingerprints());
@@ -862,6 +955,8 @@ Future<void> _ensureKnownHostKey(
     onKeyboardInteractive: onKeyboardInteractive,
     jumpSpisById: jumpSpisById,
     proxiesById: proxiesById,
+    tailscaleAccountsById: tailscaleAccountsById,
+    tailscaleStateRoot: tailscaleStateRoot,
     knownHostFingerprints: cache,
   );
 

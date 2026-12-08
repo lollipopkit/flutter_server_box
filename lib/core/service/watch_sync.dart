@@ -246,7 +246,7 @@ final class WatchSync {
     for (final id in selectedIds) {
       if (_slots[id]?.deleting ?? false) continue;
       final spi = Stores.server.fetchOneRaw(id);
-      final monitor = spi?.monitorOn;
+      final monitor = spi?.monitorDirect;
       if (spi == null || monitor == null) continue;
 
       final slot = _slot(id);
@@ -289,7 +289,7 @@ final class WatchSync {
     );
     for (final entry in reusable.entries) {
       final spi = Stores.server.fetchOneRaw(entry.key);
-      final monitor = spi?.monitorOn;
+      final monitor = spi?.monitorDirect;
       if (spi == null || monitor == null) continue;
       final slot = _slot(entry.key);
       // Do not overwrite a slot that has already started revoking or minting.
@@ -380,7 +380,7 @@ final class WatchSync {
 
       // 2. Check desired state from the store.
       final spi = Stores.server.fetchOneRaw(slot.id);
-      final monitor = spi?.monitorOn;
+      final monitor = spi?.monitorDirect;
       final excluded = Stores.setting.watchExcludedServerIds
           .fetch()
           .contains(slot.id);
@@ -434,7 +434,7 @@ final class WatchSync {
 
       // Re-check latest selection and credentials before activating.
       final latestSpi = Stores.server.fetchOneRaw(slot.id);
-      final latestMonitor = latestSpi?.monitorOn;
+      final latestMonitor = latestSpi?.monitorDirect;
       final latestExcluded = Stores.setting.watchExcludedServerIds
           .fetch()
           .contains(slot.id);
@@ -523,7 +523,7 @@ final class WatchSync {
       if (_issueToken case final issueToken?) {
         return await issueToken(spi, endpoint);
       }
-      final monitor = spi.monitorOn;
+      final monitor = spi.monitorDirect;
       if (monitor == null) return null;
       final client = MonitorHttpClient(monitor);
       try {
@@ -552,7 +552,7 @@ final class WatchSync {
     final servers =
         Stores.server
             .fetch()
-            .where((e) => e.monitorOn != null && !excluded.contains(e.id))
+            .where((e) => e.monitorDirect != null && !excluded.contains(e.id))
             .toList()
           ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     return servers.map((e) => e.id).toList();
@@ -692,7 +692,7 @@ final class WatchSync {
     final servers = <Map<String, dynamic>>[];
     for (final id in selectedIds) {
       final spi = lookup(id);
-      final monitor = spi?.monitorOn;
+      final monitor = spi?.monitorDirect;
       if (spi == null || monitor == null) continue;
       final token = tokens[id];
       if (token == null || token.isEmpty) continue;

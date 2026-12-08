@@ -1,17 +1,24 @@
+import 'dart:convert';
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/core/tailscale/engine.dart';
+import 'package:server_box/core/tailscale/manager.dart';
+import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/ssh_proxy.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
+import 'package:server_box/src/rust/api/tailscale.dart' as ts_ffi;
 import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/ssh/proxy/edit.dart';
 
@@ -168,6 +175,131 @@ void main() {
     expect(saved2.ssh!.proxyId, isNull);
     expect(saved2.ssh!.resolvedJumpIds, ['srv-jump']);
     expect(saved2.ssh!.proxyCommand, isNull);
+  });
+
+  testWidgets('switches to Tailscale route and persists tailscaleAccountId without conflict', (
+    tester,
+  ) async {
+    const account = TailscaleAccount(
+      id: 'ts-work',
+      name: 'work-tailnet',
+      authMode: TailscaleAuthMode.interactive,
+    );
+    Stores.tailscaleAccount.put(account);
+
+    const target = Spi(
+      id: 'srv-ts',
+      name: 'prod-ts',
+      ssh: SshCredential(ip: '100.64.0.42', pwd: 'pw'),
+    );
+
+    await openEditor(tester, target);
+
+    final tsSeg = find.text(app_locale.l10n.tailscaleAccounts).first;
+    await tester.scrollUntilVisible(
+      tsSeg,
+      200,
+      scrollable: verticalScrollable(),
+    );
+    await tester.tap(tsSeg);
+    await tester.pumpAndSettle();
+
+    final accountRow = find.text('work-tailnet');
+    expect(accountRow, findsOneWidget);
+    await tester.ensureVisible(accountRow);
+    await tester.tap(accountRow);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(FilledButton, libL10n.save));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('open')), findsOneWidget);
+
+    final saved = Stores.server.fetchOneRaw('srv-ts')!;
+    expect(saved.ssh!.tailscaleAccountId, 'ts-work');
+    expect(saved.ssh!.proxyId, isNull);
+    expect(saved.ssh!.resolvedJumpIds, isEmpty);
+    expect(saved.ssh!.proxyCommand, isNull);
+  });
+
+  testWidgets('Tailscale route with no account blocks save instead of silently saving Direct', (
+    tester,
+  ) async {
+    const account = TailscaleAccount(
+      id: 'ts-block',
+      name: 'block-tailnet',
+      authMode: TailscaleAuthMode.interactive,
+    );
+    Stores.tailscaleAccount.put(account);
+    const target = Spi(
+      id: 'srv-ts-empty',
+      name: 'prod-ts-empty',
+      ssh: SshCredential(ip: '100.64.0.55', pwd: 'pw'),
+    );
+
+    await openEditor(tester, target);
+
+    final tsSeg = find.text(app_locale.l10n.tailscaleAccounts).first;
+    await tester.scrollUntilVisible(
+      tsSeg,
+      200,
+      scrollable: verticalScrollable(),
+    );
+    await tester.tap(tsSeg);
+    await tester.pumpAndSettle();
+
+    // Tap Save without choosing a Tailscale account: editor must stay open.
+    await tester.tap(find.widgetWithText(FilledButton, libL10n.save));
+    await tester.pumpAndSettle();
+    expect(find.byType(ServerEditPage), findsOneWidget);
+    expect(find.byKey(const ValueKey('open')), findsNothing);
+  });
+
+  testWidgets('deleting active Tailscale account inline resets route to Direct and saves cleanly', (
+    tester,
+  ) async {
+    const account = TailscaleAccount(
+      id: 'ts-inline-del',
+      name: 'temp-tailnet',
+      authMode: TailscaleAuthMode.interactive,
+    );
+    Stores.tailscaleAccount.put(account);
+    const server = Spi(
+      id: 'srv-ts-del',
+      name: 'app-ts-del',
+      ssh: SshCredential(
+        ip: '100.64.0.99',
+        pwd: 'pw',
+        tailscaleAccountId: 'ts-inline-del',
+      ),
+    );
+
+    await openEditor(tester, server);
+
+    // Open TailscaleAccountEditPage via inline edit button and delete it.
+    final editIcon = find.byTooltip(libL10n.edit).first;
+    await tester.scrollUntilVisible(
+      editIcon,
+      200,
+      scrollable: verticalScrollable(),
+    );
+    await tester.tap(editIcon);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip(libL10n.delete));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, libL10n.ok));
+    await tester.pumpAndSettle();
+
+    // Route has reset to Direct so Save succeeds cleanly with no concurrency error.
+    await tester.tap(find.widgetWithText(FilledButton, libL10n.save));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('open')), findsOneWidget);
+
+    expect(Stores.tailscaleAccount.fetchOne('ts-inline-del'), isNull);
+    expect(
+      Stores.server.fetchOneRaw('srv-ts-del')!.ssh!.tailscaleAccountId,
+      isNull,
+    );
   });
 
   testWidgets('deleting active proxy inline allows saving the server without concurrency error', (
@@ -654,6 +786,286 @@ void main() {
       expect(find.byKey(const ValueKey('open-concurrent')), findsNothing);
     },
   );
+
+  group('Tailscale peer picker', () {
+    late TailscaleManager previousManager;
+
+    setUp(() {
+      previousManager = TailscaleManager.shared;
+    });
+
+    tearDown(() {
+      TailscaleManager.shared = previousManager;
+    });
+
+    Finder textFieldFor(String label) => find.descendant(
+      of: find.byWidgetPredicate((w) => w is Input && w.label == label),
+      matching: find.byType(TextField),
+    );
+
+    String statusJson() => jsonEncode({
+      'BackendState': 'Running',
+      'CurrentTailnet': {
+        'Name': 'lab.ts.net',
+        'MagicDNSSuffix': 'example.ts.net',
+        'MagicDNSEnabled': true,
+      },
+      'Peer': {
+        'a': {
+          'ID': 'p-nas',
+          'HostName': 'nas',
+          'DNSName': 'nas.example.ts.net.',
+          'OS': 'linux',
+          'Online': true,
+          'TailscaleIPs': ['100.64.0.10'],
+        },
+        'b': {
+          'ID': 'p-iphone',
+          'HostName': 'iphone',
+          'DNSName': 'iphone.example.ts.net.',
+          'OS': 'iOS',
+          'Online': true,
+          'TailscaleIPs': ['100.64.0.11'],
+        },
+        'c': {
+          'ID': 'p-backup',
+          'HostName': 'backup',
+          'DNSName': 'backup.example.ts.net.',
+          'OS': 'windows',
+          'Online': false,
+          'TailscaleIPs': ['100.64.0.12'],
+        },
+      },
+    });
+
+    testWidgets(
+      'SSH Route picks a peer, filters mobile devices by default, toggles MagicDNS, and fills Host + blank Name',
+      (tester) async {
+        const acc = TailscaleAccount(
+          id: 'ts-pick-1',
+          name: 'homelab',
+          authMode: TailscaleAuthMode.authKey,
+          authKey: 'tskey-auth-1',
+        );
+        Stores.tailscaleAccount.put(acc);
+        TailscaleManager.shared = TailscaleManager(
+          engine: _FakeTailscaleEngine(statusJson()),
+          stateRootResolver: () async => '/fake/ts',
+          defaultHostnameResolver: () => 'test-device',
+          statusParser: _testParseStatus,
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              serversProvider.overrideWith(() => _StoreServers(const [])),
+              privateKeyProvider.overrideWithValue(const PrivateKeyState()),
+            ],
+            child: MaterialApp(
+              builder: ResponsivePoints.builder,
+              locale: const Locale('en'),
+              localizationsDelegates: const [
+                ...app_locale.appLocalizationsDelegates,
+              ],
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Builder(
+                builder: (context) {
+                  app_locale.l10n = AppLocalizations.of(context)!;
+                  context.setLibL10n();
+                  return Scaffold(
+                    body: Builder(
+                      builder: (context) => TextButton(
+                        key: const ValueKey('open-draft'),
+                        onPressed: () => ServerEditPage.route.go(
+                          context,
+                          args: const ServerEditArgs.draft((
+                            name: null,
+                            host: null,
+                            port: null,
+                            user: null,
+                          )),
+                        ),
+                        child: const Text('Open draft'),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.byKey(const ValueKey('open-draft')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        final sshAdv = find.text(app_locale.l10n.sshAdvanced);
+        await tester.ensureVisible(sshAdv);
+        await tester.tap(sshAdv);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        final tsSeg = find.text(app_locale.l10n.tailscaleAccounts).first;
+        await tester.ensureVisible(tsSeg);
+        await tester.tap(tsSeg);
+        await tester.pump();
+
+        final accRow = find.text('homelab').last;
+        await tester.ensureVisible(accRow);
+        await tester.tap(accRow);
+        await tester.pump();
+
+        final pickBtn = find.text(app_locale.l10n.tailscalePickPeer);
+        await Scrollable.ensureVisible(
+          tester.element(pickBtn),
+          alignment: 0.5,
+        );
+        await tester.pump();
+        await tester.tap(pickBtn);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        expect(find.text('nas'), findsOneWidget);
+        expect(find.text('iphone'), findsNothing);
+        final showMobileChip = find.text(
+          app_locale.l10n.tailscaleShowMobileDevices(1),
+        );
+        expect(showMobileChip, findsOneWidget);
+
+        await tester.tap(showMobileChip);
+        await tester.pump();
+        expect(find.text('iphone'), findsOneWidget);
+
+        await tester.tap(find.text('MagicDNS'));
+        await tester.pump();
+        expect(find.textContaining('nas.example.ts.net'), findsOneWidget);
+
+        await tester.tap(find.text('nas'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        expect(
+          tester.widget<TextField>(textFieldFor(libL10n.host)).controller!.text,
+          'nas.example.ts.net',
+        );
+        expect(
+          tester.widget<TextField>(textFieldFor(libL10n.name)).controller!.text,
+          'nas',
+        );
+      },
+    );
+
+    testWidgets(
+      'Monitor HTTP Tailscale picker formats URL with default port and preserves explicit scheme/port',
+      (tester) async {
+        const acc = TailscaleAccount(
+          id: 'ts-mon-1',
+          name: 'corp-ts',
+          authMode: TailscaleAuthMode.authKey,
+          authKey: 'tskey-auth-1',
+        );
+        Stores.tailscaleAccount.put(acc);
+        TailscaleManager.shared = TailscaleManager(
+          engine: _FakeTailscaleEngine(statusJson()),
+          stateRootResolver: () async => '/fake/ts',
+          defaultHostnameResolver: () => 'test-device',
+          statusParser: _testParseStatus,
+        );
+
+        const server = Spi(
+          id: 'srv-mon-pick',
+          name: 'mon-srv',
+          monitorHttp: MonitorHttpCredential(
+            addr: 'http://100.64.0.1:8080',
+            tailscaleAccountId: 'ts-mon-1',
+          ),
+        );
+        Stores.server.put(server);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              serversProvider.overrideWith(() => _StoreServers([server])),
+              privateKeyProvider.overrideWithValue(const PrivateKeyState()),
+            ],
+            child: MaterialApp(
+              builder: ResponsivePoints.builder,
+              locale: const Locale('en'),
+              localizationsDelegates: const [
+                ...app_locale.appLocalizationsDelegates,
+              ],
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Builder(
+                builder: (context) {
+                  app_locale.l10n = AppLocalizations.of(context)!;
+                  context.setLibL10n();
+                  return Scaffold(
+                    body: Builder(
+                      builder: (context) => TextButton(
+                        key: const ValueKey('open-mon'),
+                        onPressed: () => ServerEditPage.route.go(
+                          context,
+                          args: const ServerEditArgs(server),
+                        ),
+                        child: const Text('Open monitor editor'),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.byKey(const ValueKey('open-mon')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        final pickBtn = find.text(app_locale.l10n.tailscalePickPeer);
+        await Scrollable.ensureVisible(
+          tester.element(pickBtn),
+          alignment: 0.5,
+        );
+        await tester.pump();
+        await tester.tap(pickBtn);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        await tester.tap(find.text('nas'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        expect(
+          tester.widget<TextField>(textFieldFor('URL')).controller!.text,
+          'http://100.64.0.10:8080',
+        );
+        expect(
+          tester.widget<TextField>(textFieldFor(libL10n.name)).controller!.text,
+          'mon-srv',
+        );
+
+        await tester.enterText(textFieldFor('URL'), '');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await Scrollable.ensureVisible(
+          tester.element(pickBtn),
+          alignment: 0.5,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(pickBtn);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        await tester.tap(find.text('nas'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+
+        expect(
+          tester.widget<TextField>(textFieldFor('URL')).controller!.text,
+          'https://100.64.0.10:3770',
+        );
+      },
+    );
+  });
 }
 
 final class _StoreServers extends ServersNotifier {
@@ -686,4 +1098,93 @@ final class _StoreServers extends ServersNotifier {
     Stores.server.update(old, newSpi);
     state = state.copyWith(servers: {...state.servers, newSpi.id: newSpi});
   }
+}
+
+ts_ffi.TailscaleStatusItem _testParseStatus(String raw) {
+  final map = jsonDecode(raw) as Map<String, dynamic>;
+  final tailnetMap = map['CurrentTailnet'] as Map<String, dynamic>?;
+  final peerMap = map['Peer'] as Map<String, dynamic>? ?? const {};
+  return ts_ffi.TailscaleStatusItem(
+    state: map['BackendState'] as String?,
+    tailnet: tailnetMap?['Name'] as String?,
+    magicDnsEnabled: tailnetMap?['MagicDNSEnabled'] as bool? ?? false,
+    magicDnsSuffix: tailnetMap?['MagicDNSSuffix'] as String?,
+    peers: [
+      for (final entry in peerMap.values.whereType<Map<String, dynamic>>())
+        ts_ffi.TailscalePeerItem(
+          id: entry['ID'] as String? ?? '',
+          name: entry['HostName'] as String? ?? '',
+          dnsName: entry['DNSName'] as String?,
+          ips: [
+            for (final ip in entry['TailscaleIPs'] as List<dynamic>? ?? const [])
+              if (ip is String) ip,
+          ],
+          os: entry['OS'] as String?,
+          online: entry['Online'] as bool? ?? false,
+        ),
+    ],
+  );
+}
+
+final class _FakeTailscaleEngine implements TailscaleEngine {
+  _FakeTailscaleEngine(this.rawStatus);
+
+  final String rawStatus;
+  final _handles = <String, int>{};
+  int _next = 1;
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  Future<int> openNode({
+    required TailscaleAccount account,
+    required String stateDir,
+    required String defaultHostname,
+  }) async {
+    return _handles.putIfAbsent(account.id, () => _next++);
+  }
+
+  @override
+  int lookupNode(String accountId) => _handles[accountId] ?? 0;
+
+  @override
+  Future<void> startNode(int handle) async {}
+
+  @override
+  Future<void> startLoginInteractive(int handle) async {}
+
+  @override
+  Future<void> waitUp(int handle, Duration timeout) async {}
+
+  @override
+  Future<TailscaleNodeState> getState(int handle) async =>
+      const TailscaleNodeState(
+        state: TailscaleBackendState.running,
+        ips: ['100.64.0.2'],
+      );
+
+  @override
+  Future<String> statusJson(int handle, Duration timeout) async => rawStatus;
+
+  @override
+  Future<TailscaleConn> dialTcp(
+    int handle,
+    String host,
+    int port,
+    Duration timeout,
+  ) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> logoutNode(int handle, Duration timeout) async {}
+
+  @override
+  Future<void> closeNode(int handle) async {
+    _handles.removeWhere((_, v) => v == handle);
+  }
+
+  @override
+  void setAccountDeleted(String accountId, {required bool deleted}) {}
 }

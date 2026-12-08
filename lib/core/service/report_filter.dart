@@ -16,6 +16,7 @@ import 'package:fl_lib/fl_lib.dart'
         SyncRefused;
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show McpTools;
 import 'package:icloud_storage_plus/models/exceptions.dart';
+import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/data/file/backend/ssh.dart' show SftpUnavailable;
 import 'package:server_box/data/model/app/error.dart';
 import 'package:webdav_client_plus/webdav_client_plus.dart' show WebdavException;
@@ -68,9 +69,23 @@ abstract final class ReportFilter {
     // LK Cloud: unreachable, signed out, a plan without sync or its space
     // used up; and another device writing first three times in a row.
     LkcException() || RemoteChangedException() => false,
+    // Userspace Tailscale network, auth, or account-configuration failures
+    // are external/user conditions rather than app defects.
+    TailscaleErr(:final type) when _tailscaleNonDefect.contains(type) => false,
     // An MCP server the user added, wanting a sign-in or refusing a request.
     Object() when McpTools.isRemoteFailure(error) => false,
     _ => true,
+  };
+
+  static const _tailscaleNonDefect = {
+    TailscaleErrType.authRequired,
+    TailscaleErrType.authFailed,
+    TailscaleErrType.timeout,
+    TailscaleErrType.dialFailed,
+    TailscaleErrType.eof,
+    TailscaleErrType.io,
+    TailscaleErrType.accountNotFound,
+    TailscaleErrType.unavailable,
   };
 
   static const _dioNetwork = {

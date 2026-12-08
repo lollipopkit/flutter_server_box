@@ -27,6 +27,7 @@ SshCredential _$SshCredentialFromJson(Map<String, dynamic> json) =>
           ?.map((e) => e as String)
           .toList(),
       proxyId: json['proxyId'] as String?,
+      tailscaleAccountId: json['tailscaleAccountId'] as String?,
       proxyCommand: json['proxyCommand'] as String?,
       tailcatAddress: json['tailcatAddress'] as String?,
       tailcatDerpMapUrl: json['tailcatDerpMapUrl'] as String?,
@@ -64,6 +65,7 @@ Map<String, dynamic> _$SshCredentialToJson(SshCredential instance) =>
       'alterUrl': ?instance.alterUrl,
       'jumpIds': ?instance.jumpIds,
       'proxyId': ?instance.proxyId,
+      'tailscaleAccountId': ?instance.tailscaleAccountId,
       'proxyCommand': ?instance.proxyCommand,
       'tailcatAddress': ?instance.tailcatAddress,
       'tailcatDerpMapUrl': ?instance.tailcatDerpMapUrl,

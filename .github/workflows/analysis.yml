@@ -49,6 +49,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
+      go: ${{ steps.filter.outputs.go }}
       dart: ${{ steps.filter.outputs.dart }}
       frontend: ${{ steps.filter.outputs.frontend }}
       docs: ${{ steps.filter.outputs.docs }}
@@ -74,7 +75,7 @@ jobs:
 
           # Which filters are answered from the diff: all of them on a pull
           # request, none otherwise.
-          strict=' rust rust_packages dart frontend docs website android docker dual_transport_e2e winget linux_packaging '
+          strict=' rust go rust_packages dart frontend docs website android docker dual_transport_e2e winget linux_packaging '
 
           # A rename lists both paths. A path the PR deletes or renames away
           # is listed once more as `gone:<path>`, for the filters that care
@@ -147,6 +148,7 @@ jobs:
           if [[ -n "$strict" ]]; then
             echo "rust_files=$(jq -Rnc '[inputs | select(length > 0)]' <<< "$rust_files")" >> "$GITHUB_OUTPUT"
           fi
+          emit go "$shared|^native/tailscale/|^hook/"
           # The two submodules' own Rust workspaces (`Rust package tests`).
           emit rust_packages '^\.github/(workflows/analysis\.yml$|actions/)|^packages/(fl_lib|fl_pi_llm)$|^\.config/nextest\.toml$'
           # `crates/` because `flutter test` loads the FFI dylib and the
@@ -176,7 +178,7 @@ jobs:
           # (`ios_multitasking_test.dart`, `privacy_manifest_test.dart`), the
           # Android backup policy (`android_backup_policy_test.dart`) and the
           # DMG release script (`macos_entitlements_test.dart`).
-          dart="$shared|^lib/|^test/|^integration_test/|^crates/|^third_party/|^macos/|^Cargo\.(toml|lock)$|^analysis_options\.yaml$|^docs/(schemas|examples)/|^gone:docs/src/content/docs/|^store/|^assets/|^\.claude/skills/serverbox-help/|^ios/[^/]+/(Info-[A-Za-z]+\.plist|PrivacyInfo\.xcprivacy)$|^ios/Runner\.xcodeproj/project\.pbxproj$|^android/app/src/main/(AndroidManifest\.xml|res/xml/)|^scripts/release/(release-macos-dmg\.sh|verify_android_version_codes\.dart)$"
+          dart="$shared|^lib/|^test/|^integration_test/|^hook/|^native/tailscale/|^crates/|^third_party/|^macos/|^Cargo\.(toml|lock)$|^analysis_options\.yaml$|^docs/(schemas|examples)/|^gone:docs/src/content/docs/|^store/|^assets/|^\.claude/skills/serverbox-help/|^ios/[^/]+/(Info-[A-Za-z]+\.plist|PrivacyInfo\.xcprivacy)$|^ios/Runner\.xcodeproj/project\.pbxproj$|^android/app/src/main/(AndroidManifest\.xml|res/xml/)|^scripts/release/(release-macos-dmg\.sh|verify_android_version_codes\.dart)$"
           emit dart "$dart"
           # What the plan below selects tests from; absent for everything.
           if [[ -n "$strict" ]]; then
@@ -272,6 +274,32 @@ jobs:
 
       - name: Check JNI build-id patch
         run: scripts/release/patch-jni-build-id.sh
+
+  goTests:
+    name: Go Tailscale tests
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
+
+      - name: Test userspace Tailscale bridge
+        working-directory: native/tailscale
+        shell: bash
+        run: |
+          set -euo pipefail
+          tags="$(grep -v '^#' build_tags.txt | grep -v '^$' | paste -sd, -)"
+          go vet -tags="$tags" ./...
+          go test -race -v -tags="$tags" ./...
 
   # Four runners side by side: the workspace's tests, the two Rust workspaces
   # of the submodules (fl_lib's `fl_theme`, which the agent depends on by
@@ -400,7 +428,7 @@ jobs:
       # process per test costs more there than running side by side saves
       # (225 s against cargo test's 209 s for the same tests).
       - if: matrix.os == 'ubuntu-latest' && matrix.part != 'clippy' && steps.plan.outputs.skip != 'true'
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-nextest
 
@@ -483,6 +511,11 @@ jobs:
       - uses: ./.github/actions/setup-flutter
         with:
           cache: true
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
 
       - name: Install dependencies
         run: flutter pub get
@@ -749,6 +782,11 @@ jobs:
 
       - uses: ./.github/actions/setup-flutter
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
+
       # The Files app's view of the systems resolves the guest's links; this is
       # where that is held to staying inside a system.
       - name: Linux files extension tests
@@ -818,6 +856,11 @@ jobs:
 
       - uses: ./.github/actions/setup-flutter
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
+
       - uses: ./.github/actions/build-hook-cache
         with:
           step: restore
@@ -882,6 +925,11 @@ jobs:
       - name: Install Flutter
         uses: ./.github/actions/setup-flutter
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
+
       - uses: ./.github/actions/build-hook-cache
         with:
           step: restore
@@ -893,14 +941,19 @@ jobs:
         run: flutter build windows --debug --no-pub
 
       # `windows/CMakeLists.txt` installs these app-local.
-      - name: Check the VC++ runtime is bundled
+      - name: Check the VC++ runtime and Tailscale DLL
         shell: bash
         run: |
           set -euo pipefail
           dir='build/windows/x64/runner/Debug'
-          for dll in msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do
+          for dll in msvcp140.dll vcruntime140.dll vcruntime140_1.dll serverbox_tsnet.dll; do
             [ -f "$dir/$dll" ] || { echo "::error::$dll is not next to the exe"; exit 1; }
           done
+          imports="$(objdump -p "$dir/serverbox_tsnet.dll")"
+          if grep -iE 'DLL Name:.*(libgcc|libwinpthread|libstdc\+\+)' <<< "$imports"; then
+            echo "::error::serverbox_tsnet.dll dynamically links a MinGW runtime DLL"
+            exit 1
+          fi
 
       # The same script a release compiles (`fl_build`), against this build.
       - name: Compile the installer
@@ -980,7 +1033,7 @@ jobs:
       # suites in it need a device — so without this a change there is unseen
       # until somebody runs it by hand on one.
       - name: Analyze project source
-        run: flutter analyze lib test integration_test
+        run: flutter analyze lib test integration_test hook
 
   # Sharded because `flutter test` compiles test files one at a time — its
   # `TestCompiler` is a queue, and concurrency only applies to running them. On
@@ -1019,6 +1072,11 @@ jobs:
       - uses: ./.github/actions/setup-flutter
         with:
           cache: true
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
 
       - name: Install dependencies
         run: flutter pub get

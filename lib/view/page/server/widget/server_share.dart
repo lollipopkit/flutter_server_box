@@ -412,6 +412,7 @@ abstract final class ServerShareUi {
     ServerShareOmission.bmcCredential => l10n.shareOmittedBmc,
     ServerShareOmission.missingKey => l10n.shareOmittedMissingKey,
     ServerShareOmission.missingProxy => l10n.shareOmittedMissingProxy,
+    ServerShareOmission.tailscale => l10n.shareOmittedTailscale,
   };
 
   /// Each failure gets its own sentence, because each has a different fix.

@@ -44,7 +44,7 @@ import 'package:server_box/data/store/migrations/m046_ssh_proxy.dart';
 import 'package:server_box/data/store/migrations/m047_drop_ssh_key_path.dart';
 import 'package:server_box/data/store/migrations/m048_picker_sort_names.dart';
 import 'package:server_box/data/store/migrations/m049_rd_nullable_server_id.dart';
-import 'package:server_box/data/store/migrations/m050_ssh_tailcat.dart';
+import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/schema.dart';
 
 /// Every migration, ordered, in the one place that names them.
@@ -111,7 +111,7 @@ const kSchemaMigrations = <SchemaMigration>[
   DropSshKeyPathMigration(),
   PickerSortNamesMigration(),
   RemoteDesktopNullableServerIdMigration(),
-  SshTailcatMigration(),
+  TailscaleAccountMigration(),
 ];
 
 /// The steps a restore runs on the settings it brought back, in schema order.

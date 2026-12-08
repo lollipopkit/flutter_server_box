@@ -7844,7 +7844,10 @@ class AppLocalizationsAz extends AppLocalizations {
       'SSH proksisi, çünki bu cihazın proksi anbarında yoxdur.';
 
   @override
-  String get settingsCredentials => 'Giriş məlumatları və şəbəkə';
+  String get shareOmittedTailscale => 'Tailscale şəbəkə bağlantısı.';
+
+  @override
+  String get settingsCredentials => 'Giriş məlumatları';
 
   @override
   String get tray => 'Sistem paneli';
@@ -7999,6 +8002,111 @@ class AppLocalizationsAz extends AppLocalizations {
   String get tagAllHidden => 'Bütün teqlər gizlədilib';
 
   @override
+  String get tailscaleAccount => 'Tailscale Hesabı';
+
+  @override
+  String get tailscaleAccounts => 'Tailscale';
+
+  @override
+  String get tailscaleAuthMode => 'Doğrulama';
+
+  @override
+  String get tailscaleAuthInteractive => 'İnteraktiv giriş';
+
+  @override
+  String get tailscaleAuthKey => 'Auth açarı';
+
+  @override
+  String get tailscaleControlUrl => 'İdarəetmə serveri URL-i';
+
+  @override
+  String get tailscaleHostname => 'Düyün host adı';
+
+  @override
+  String get tailscaleEphemeral => 'Müvəqqəti düyün';
+
+  @override
+  String get tailscaleSession => 'Sessiya';
+
+  @override
+  String get tailscaleSignIn => 'Daxil ol';
+
+  @override
+  String get tailscaleConnect => 'Qoşul';
+
+  @override
+  String get tailscaleDisconnect => 'Ayır';
+
+  @override
+  String get tailscaleLogout => 'Çıxış';
+
+  @override
+  String get tailscaleLogoutConfirm =>
+      'Bu cihaz tailnet-dən çıxarılsın və yerli Tailscale düyün vəziyyəti silinsin?';
+
+  @override
+  String get tailscaleStateConnected => 'Qoşulub';
+
+  @override
+  String get tailscaleStateConnecting => 'Qoşulur';
+
+  @override
+  String get tailscaleStateNeedsLogin => 'Giriş tələb olunur';
+
+  @override
+  String get tailscaleStateNeedsApproval => 'Təsdiq tələb olunur';
+
+  @override
+  String get tailscaleStateDisconnected => 'Ayrılıb';
+
+  @override
+  String get tailscaleUnavailable =>
+      'Bu quruluşda userspace Tailscale mövcud deyil.';
+
+  @override
+  String tailscaleAccountInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count server bu hesabdan istifadə edir. Onların Tailscale bağlantıları silinəcək.',
+      one: '1 server bu hesabdan istifadə edir. Onun Tailscale bağlantısı silinəcək.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get tailscalePeers => 'Düyünlər';
+
+  @override
+  String get tailscalePickPeer => 'Düyün seç';
+
+  @override
+  String get tailscaleNoPeers => 'Bu tailnet-də düyün yoxdur.';
+
+  @override
+  String tailscalePeersOnline(int online, int total) {
+    return '$online/$total onlayn';
+  }
+
+  @override
+  String tailscaleViewAllPeers(int count) {
+    return 'Hamısına bax ($count)';
+  }
+
+  @override
+  String tailscaleShowMobileDevices(int count) {
+    return 'Mobilləri göstər ($count)';
+  }
+
+  @override
+  String get tailscaleBatchImport => 'Toplu idxal';
+
+  @override
+  String get sshTailscaleConflict =>
+      'Tailscale keçid serveri, proksi və ya ProxyCommand ilə birlikdə istifadə edilə bilməz.';
+
+  @override
   String termLiveSessions(int count) {
     return '$count aktiv';
   }
@@ -8069,4 +8177,10 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get remoteDesktopHideKeyboard => 'Klaviaturanı gizlət';
+
+  @override
+  String get settingsNetwork => 'Şəbəkə';
+
+  @override
+  String get settingsGroupConnections => 'Bağlantılar';
 }

@@ -122,7 +122,7 @@ Map<String, ScopedToken> reusableScopedTokens({
   final reusable = <String, ScopedToken>{};
   for (final id in serverIds) {
     if (invalidatedIds.contains(id)) continue;
-    final monitor = lookup(id)?.monitorOn;
+    final monitor = lookup(id)?.monitorDirect;
     final held = existing[id];
     if (monitor == null || held == null) continue;
     if (held.servesEndpoint(monitor.addr, now)) reusable[id] = held;
@@ -156,10 +156,10 @@ void revokeScopedTokensLeftBehind(
   required void Function(Spi) queueWatchRevoke,
   required void Function(Spi) queueWidgetRevoke,
 }) {
-  final previous = old.monitorOn;
+  final previous = old.monitorDirect;
   if (previous == null) return;
 
-  final current = next.monitorOn;
+  final current = next.monitorDirect;
   final movedOn =
       old.id != next.id ||
       current == null ||

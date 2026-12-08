@@ -6,8 +6,12 @@ import 'package:server_box/core/ssh_discovery/cloudflare.dart';
 import 'package:server_box/core/ssh_discovery/ssh_config.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
 import 'package:server_box/core/ssh_discovery/tailscale.dart';
+import 'package:server_box/core/tailscale/engine.dart';
+import 'package:server_box/core/tailscale/manager.dart';
+import 'package:server_box/core/tailscale/peers.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 
 import '../../helpers/rust_lib_helper.dart';
 
@@ -112,6 +116,30 @@ void main() {
         ('fd7a::3', 'fd7a::3', 'fd7a::3', 'fd7a::3 · freebsd'),
       ]);
     });
+
+    test('TailscaleManager.fetchStatus parses status JSON through Rust FFI', () async {
+      final mgr = TailscaleManager(
+        engine: _FakeStatusEngine(status()),
+        stateRootResolver: () async => '/fake/ts',
+        defaultHostnameResolver: () => 'test-host',
+      );
+      const acc = TailscaleAccount(
+        id: 'ts-ffi-1',
+        name: 'Lab',
+        authMode: TailscaleAuthMode.authKey,
+        authKey: 'tskey-auth-1',
+      );
+
+      final TailscaleTailnetStatus parsed = await mgr.fetchStatus(acc);
+      expect(parsed.isRunning, isTrue);
+      expect(parsed.canToggleMagicDns, isTrue);
+      expect(parsed.displayTailnet, 'example.ts.net');
+      expect(parsed.peers.map((p) => (p.name, p.online, p.isMobile, p.ipv4, p.ipv6)), [
+        ('nas', true, false, '100.64.0.3', 'fd7a::1'),
+        ('phone', true, true, '100.64.0.5', 'fd7a::1'),
+        ('desk', false, false, '100.64.0.4', 'fd7a::1'),
+      ]);
+    });
   });
 
   group('Cloudflare', () {
@@ -201,4 +229,62 @@ void main() {
       isFalse,
     );
   });
+}
+
+final class _FakeStatusEngine implements TailscaleEngine {
+  _FakeStatusEngine(this.rawStatus);
+
+  final String rawStatus;
+  final _handles = <String, int>{};
+  int _next = 1;
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  Future<int> openNode({
+    required TailscaleAccount account,
+    required String stateDir,
+    required String defaultHostname,
+  }) async {
+    return _handles.putIfAbsent(account.id, () => _next++);
+  }
+
+  @override
+  int lookupNode(String accountId) => _handles[accountId] ?? 0;
+
+  @override
+  Future<void> startNode(int handle) async {}
+
+  @override
+  Future<void> startLoginInteractive(int handle) async {}
+
+  @override
+  Future<void> waitUp(int handle, Duration timeout) async {}
+
+  @override
+  Future<TailscaleNodeState> getState(int handle) async =>
+      const TailscaleNodeState(state: TailscaleBackendState.running);
+
+  @override
+  Future<String> statusJson(int handle, Duration timeout) async => rawStatus;
+
+  @override
+  Future<TailscaleConn> dialTcp(
+    int handle,
+    String host,
+    int port,
+    Duration timeout,
+  ) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<void> logoutNode(int handle, Duration timeout) async {}
+
+  @override
+  Future<void> closeNode(int handle) async {}
+
+  @override
+  void setAccountDeleted(String accountId, {required bool deleted}) {}
 }

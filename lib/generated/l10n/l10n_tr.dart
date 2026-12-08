@@ -7835,7 +7835,10 @@ class AppLocalizationsTr extends AppLocalizations {
       'SSH vekil sunucusu; çünkü bu cihazın vekil sunucu deposunda bulunmuyor.';
 
   @override
-  String get settingsCredentials => 'Kimlik Bilgileri ve Ağ';
+  String get shareOmittedTailscale => 'Tailscale ağ bağlantısı.';
+
+  @override
+  String get settingsCredentials => 'Kimlik Bilgileri';
 
   @override
   String get tray => 'Sistem tepsisi';
@@ -7992,6 +7995,111 @@ class AppLocalizationsTr extends AppLocalizations {
   String get tagAllHidden => 'Tüm etiketler gizli';
 
   @override
+  String get tailscaleAccount => 'Tailscale Hesabı';
+
+  @override
+  String get tailscaleAccounts => 'Tailscale';
+
+  @override
+  String get tailscaleAuthMode => 'Kimlik doğrulama';
+
+  @override
+  String get tailscaleAuthInteractive => 'Etkileşimli oturum açma';
+
+  @override
+  String get tailscaleAuthKey => 'Auth anahtarı';
+
+  @override
+  String get tailscaleControlUrl => 'Kontrol sunucusu URL’si';
+
+  @override
+  String get tailscaleHostname => 'Düğüm ana bilgisayar adı';
+
+  @override
+  String get tailscaleEphemeral => 'Geçici düğüm';
+
+  @override
+  String get tailscaleSession => 'Oturum';
+
+  @override
+  String get tailscaleSignIn => 'Oturum aç';
+
+  @override
+  String get tailscaleConnect => 'Bağlan';
+
+  @override
+  String get tailscaleDisconnect => 'Bağlantıyı kes';
+
+  @override
+  String get tailscaleLogout => 'Çıkış yap';
+
+  @override
+  String get tailscaleLogoutConfirm =>
+      'Bu cihazın tailnet oturumu kapatılsın ve yerel Tailscale düğüm durumu temizlensin mi?';
+
+  @override
+  String get tailscaleStateConnected => 'Bağlı';
+
+  @override
+  String get tailscaleStateConnecting => 'Bağlanıyor';
+
+  @override
+  String get tailscaleStateNeedsLogin => 'Oturum açma gerekli';
+
+  @override
+  String get tailscaleStateNeedsApproval => 'Onay gerekli';
+
+  @override
+  String get tailscaleStateDisconnected => 'Bağlı değil';
+
+  @override
+  String get tailscaleUnavailable =>
+      'Bu derlemede userspace Tailscale kullanılamıyor.';
+
+  @override
+  String tailscaleAccountInUse(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count sunucu bunu kullanıyor. Tailscale bağlantıları temizlenecek.',
+      one: '1 sunucu bunu kullanıyor. Tailscale bağlantısı temizlenecek.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get tailscalePeers => 'Eşler';
+
+  @override
+  String get tailscalePickPeer => 'Eş seç';
+
+  @override
+  String get tailscaleNoPeers => 'Bu tailnet içinde eş yok.';
+
+  @override
+  String tailscalePeersOnline(int online, int total) {
+    return '$online/$total çevrimiçi';
+  }
+
+  @override
+  String tailscaleViewAllPeers(int count) {
+    return 'Tümünü gör ($count)';
+  }
+
+  @override
+  String tailscaleShowMobileDevices(int count) {
+    return 'Mobilleri göster ($count)';
+  }
+
+  @override
+  String get tailscaleBatchImport => 'Toplu içe aktar';
+
+  @override
+  String get sshTailscaleConflict =>
+      'Tailscale, atlama sunucusu, proxy veya ProxyCommand ile birlikte kullanılamaz.';
+
+  @override
   String termLiveSessions(int count) {
     return '$count aktif';
   }
@@ -8062,4 +8170,10 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get remoteDesktopHideKeyboard => 'Klavyeyi gizle';
+
+  @override
+  String get settingsNetwork => 'Ağ';
+
+  @override
+  String get settingsGroupConnections => 'Bağlantılar';
 }

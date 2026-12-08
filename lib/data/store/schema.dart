@@ -134,7 +134,8 @@ abstract final class SchemaVersion {
   /// v48: `server.ssh_key_path` dropped (moved to `server_identity_file` at v35)
   /// v49: `sshPageSortBy` and `remoteDesktopSortBy` stored by enum name
   /// v50: `remote_desktop_profile.server_id` nullable for direct RDP/VNC hosts
-  /// v51: `server.ssh_tailcat_address` and `server.ssh_tailcat_derp_map_url`
+  /// v51: `tailscale_account` table, `server.ssh_tailscale_account_id`, and
+  ///      `server.monitor_tailscale_account_id`
   static const current = 51;
 
   /// Internal key names in the `'setting'` SQLite KV store.

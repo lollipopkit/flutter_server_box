@@ -34,6 +34,10 @@ enum ServerShareOmission {
 
   /// The server names a proxy id that is not in this device's store.
   missingProxy,
+
+  /// The server uses a userspace Tailscale account, which shares omit so
+  /// device-local tailnet identities and credentials never leave this device.
+  tailscale,
 }
 
 /// Raised when a payload was written by a build that knows more than this one.
@@ -181,6 +185,12 @@ abstract class ServerShare with _$ServerShare {
     if (Stores.bmcTarget.forServer(spi.id)?.credId != null) {
       out.add(ServerShareOmission.bmcCredential);
     }
+    final hasSshTailscale = ssh?.tailscaleAccountId?.trim().isNotEmpty ?? false;
+    final hasMonitorTailscale =
+        spi.monitorHttp?.tailscaleAccountId?.trim().isNotEmpty ?? false;
+    if (hasSshTailscale || hasMonitorTailscale) {
+      out.add(ServerShareOmission.tailscale);
+    }
     return out;
   }
 
@@ -194,6 +204,7 @@ abstract class ServerShare with _$ServerShare {
     required String? keptProxyId,
   }) {
     final ssh = spi.ssh;
+    final monitorHttp = spi.monitorHttp;
     return spi.copyWith(
       ssh: ssh?.copyWith(
         keyId: () => keptKeyIds.firstOrNull,
@@ -201,10 +212,12 @@ abstract class ServerShare with _$ServerShare {
         identityFiles: () => null,
         jumpIds: () => null,
         proxyId: () => keptProxyId,
+        tailscaleAccountId: () => null,
         // Kept. It is a command line the user wrote, not a reference into a
         // store, and it is as likely to be right on the receiving machine as
         // on this one. Dropping it would break a working config silently.
       ),
+      monitorHttp: monitorHttp?.withTailscaleAccountId(null),
     );
   }
 

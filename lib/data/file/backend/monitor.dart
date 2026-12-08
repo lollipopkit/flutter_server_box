@@ -7,6 +7,7 @@ import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/file/file_backend.dart';
 import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_http_credential.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 
 /// [FileBackend] over a `monitor` agent's `/api/v1/fs/*`.
 ///
@@ -26,7 +27,13 @@ class MonitorFileBackend implements FileBackend {
   MonitorFileBackend(
     MonitorHttpCredential monitor, {
     this._permissions = false,
-  }) : _lease = MonitorClientLease(monitor);
+    TailscaleAccount? tailscaleAccount,
+    String? tailscaleStateRoot,
+  }) : _lease = MonitorClientLease(
+         monitor,
+         tailscaleAccount: tailscaleAccount,
+         tailscaleStateRoot: tailscaleStateRoot,
+       );
 
   final MonitorClientLease _lease;
   final bool _permissions;
