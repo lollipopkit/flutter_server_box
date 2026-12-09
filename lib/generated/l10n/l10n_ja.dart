@@ -1878,13 +1878,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get schemaTooNewReinstall => '新しいバージョンを再インストールすれば、すべて元どおり開けます。';
 
   @override
-  String get schemaTooNewExportPlain => 'パスワードなしで書き出す';
-
-  @override
-  String get schemaTooNewPlainWarn =>
-      'ファイルにはすべての SSH 秘密鍵、サーバーのパスワード、API キーが平文で保存されます。このファイルを入手した人は、すべての情報を取得できます。';
-
-  @override
   String get schemaTooNewWipe => 'すべてのデータを削除';
 
   @override

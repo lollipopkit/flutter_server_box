@@ -1995,13 +1995,6 @@ class AppLocalizationsAz extends AppLocalizations {
       'Bütün məlumatları yenidən açmaq üçün daha yeni versiyanı quraşdır.';
 
   @override
-  String get schemaTooNewExportPlain => 'Şifrəsiz ixrac et';
-
-  @override
-  String get schemaTooNewPlainWarn =>
-      'Faylda bütün SSH məxfi açarları, server parolları və API açarları açıq mətn kimi saxlanacaq. Faylı əldə edən şəxs bunların hamısına giriş əldə edə bilər.';
-
-  @override
   String get schemaTooNewWipe => 'Bütün məlumatları sil';
 
   @override

@@ -1882,13 +1882,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get schemaTooNewReinstall => '최신 버전을 다시 설치하면 모든 데이터를 이전처럼 열 수 있습니다.';
 
   @override
-  String get schemaTooNewExportPlain => '암호 없이 내보내기';
-
-  @override
-  String get schemaTooNewPlainWarn =>
-      '파일에 모든 SSH 개인 키, 서버 비밀번호 및 API 키가 평문으로 저장됩니다. 이 파일을 얻은 사람은 모든 정보에 접근할 수 있습니다.';
-
-  @override
   String get schemaTooNewWipe => '모든 데이터 삭제';
 
   @override

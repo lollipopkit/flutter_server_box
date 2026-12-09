@@ -17,15 +17,18 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart'
     show FlutterSecureStorage;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart'
-    show FilledButton, LinearProgressIndicator;
+    show FilledButton, LinearProgressIndicator, TextField;
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/view/page/rescue/rescue_app.dart';
 import 'package:server_box/view/page/rescue/schema_too_new.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
 import '../helpers/deny_file_deletion.dart';
 import '../helpers/test_db.dart';
+
+const _pwd = 'correct horse';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -125,13 +128,26 @@ void main() {
       find.text(libL10n.success).evaluate().isNotEmpty ||
       find.text(libL10n.fail).evaluate().isNotEmpty;
 
-  /// Taps through to a plain export: the warning, then its OK.
-  Future<void> exportPlain(WidgetTester tester) async {
-    await tester.tap(find.text(l10n.schemaTooNewExportPlain));
+  /// Taps through to an export: the password, then its OK.
+  Future<void> export(WidgetTester tester) async {
+    await tester.tap(find.text(libL10n.backup));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
+    await tester.enterText(find.byType(TextField), _pwd);
     await tester.tap(find.text(libL10n.ok).last);
     await tester.pump();
+    // Past the sheet's exit, which is when it answers.
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  /// Whether [file] is a SQLite file that only [_pwd] opens.
+  void expectSealed(File file) {
+    final head = file.readAsBytesSync().take(15).toList();
+    expect(head, isNot(utf8.encode('SQLite format 3')));
+    final db = sqlite3.open(file.path);
+    addTearDown(db.close);
+    db.execute("PRAGMA key = '$_pwd';");
+    expect(db.select('SELECT count(*) FROM sqlite_master;'), isNotEmpty);
   }
 
   Future<void> pump(WidgetTester tester) async {
@@ -160,28 +176,24 @@ void main() {
     expect(find.text(l10n.schemaTooNewReinstall), findsOneWidget);
   });
 
-  testWidgets('it offers a backup, an unencrypted one, and a wipe', (
-    tester,
-  ) async {
+  testWidgets('it offers a backup and a wipe', (tester) async {
     await pump(tester);
 
     expect(find.text(libL10n.backup), findsOneWidget);
-    expect(find.text(l10n.schemaTooNewExportPlain), findsOneWidget);
     expect(find.text(l10n.schemaTooNewWipe), findsOneWidget);
   });
 
-  testWidgets('the unencrypted export warns before it writes anything', (
+  testWidgets('the export asks for a password before it writes anything', (
     tester,
   ) async {
-    // The file holds every private key and password in the clear. Warning
-    // after the fact is not a warning.
+    // The file holds every private key and password.
     await pump(tester);
 
-    await tester.tap(find.text(l10n.schemaTooNewExportPlain));
+    await tester.tap(find.text(libL10n.backup));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.text(l10n.schemaTooNewPlainWarn), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
     expect(
       picker.asked,
       0,
@@ -195,7 +207,7 @@ void main() {
     final tempsBefore = rescueTemps();
     await pump(tester);
 
-    await exportPlain(tester);
+    await export(tester);
     await settleUntil(tester, answered);
 
     expect(tester.takeException(), isNull);
@@ -209,15 +221,13 @@ void main() {
     // Named for the version that wrote the data, which is what a future reader
     // has to match it against. One extension: a save panel on macOS made this
     // `.db.db`.
-    expect(name, matches(RegExp(r'^serverbox-rescue-v23-\d{8}-\d{6}-plain\.db$')));
-    // A whole SQLite file, readable by any tool, since this is the plain path.
-    final head = files.single.readAsBytesSync().take(15).toList();
-    expect(utf8.decode(head), 'SQLite format 3');
+    expect(name, matches(RegExp(r'^serverbox-rescue-v23-\d{8}-\d{6}\.db$')));
+    expectSealed(files.single);
     // Nothing left in the temp directory: the only copy that outlives the
     // export is the one the user put somewhere.
     expect(rescueTemps().difference(tempsBefore), isEmpty);
-    // Nor beside `store.db`, for the same reason: this is the whole database,
-    // in the clear on this path. Compared as URIs, because `picker.dir` is
+    // Nor beside `store.db`, for the same reason: this is the whole database.
+    // Compared as URIs, because `picker.dir` is
     // built by joining onto `tmp.path` with a `/` — on Windows that leaves a
     // forward slash where `listSync` answers with a backslash, and two strings
     // naming one directory are not equal.
@@ -251,13 +261,13 @@ void main() {
           picker.dir.path.joinPath(
             'serverbox-rescue-v23-'
             '${now.add(Duration(seconds: i)).ymdhms(ymdSep: '', hmsSep: '', sep: '-')}'
-            '-plain.db',
+            '.db',
           ),
         )..writeAsStringSync('the user\'s backup'),
     ];
     await pump(tester);
 
-    await exportPlain(tester);
+    await export(tester);
     await settleUntil(tester, answered);
 
     expect(find.text(libL10n.fail), findsNothing);
@@ -266,9 +276,8 @@ void main() {
     }
     final added = saved().where((f) => !sentinels.any((s) => s.path == f.path));
     expect(added, hasLength(1));
-    expect(added.single.path, endsWith('-plain-2.db'));
-    final head = added.single.readAsBytesSync().take(15).toList();
-    expect(utf8.decode(head), 'SQLite format 3');
+    expect(added.single.path, endsWith('-2.db'));
+    expectSealed(added.single);
   });
 
   testWidgets('a temp directory that will not delete still ends the export', (
@@ -289,7 +298,7 @@ void main() {
     });
     await pump(tester);
 
-    await exportPlain(tester);
+    await export(tester);
     await settleUntil(tester, answered);
 
     expect(denied.attempted, isTrue);
@@ -315,7 +324,7 @@ void main() {
     final tempsBefore = rescueTemps();
     await pump(tester);
 
-    await exportPlain(tester);
+    await export(tester);
     await settle(tester);
 
     expect(picker.asked, 1);
@@ -377,7 +386,6 @@ void main() {
     await settle(tester);
 
     expect(find.text(libL10n.backup), findsNothing);
-    expect(find.text(l10n.schemaTooNewExportPlain), findsNothing);
     // And it does not claim the data is gone. It is not: a delete that failed
     // leaves a database this build still cannot open, and saying otherwise is
     // wrong in both directions.

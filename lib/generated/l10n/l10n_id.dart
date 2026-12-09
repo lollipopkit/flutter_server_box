@@ -1990,13 +1990,6 @@ class AppLocalizationsId extends AppLocalizations {
       'Instal kembali versi yang lebih baru itu agar semua data dapat dibuka seperti semula.';
 
   @override
-  String get schemaTooNewExportPlain => 'Ekspor tanpa kata sandi';
-
-  @override
-  String get schemaTooNewPlainWarn =>
-      'File ini akan menyimpan semua kunci privat SSH, kata sandi server, dan kunci API dalam teks biasa. Siapa pun yang mendapatkan file ini akan mendapatkan semuanya.';
-
-  @override
   String get schemaTooNewWipe => 'Hapus semua data';
 
   @override

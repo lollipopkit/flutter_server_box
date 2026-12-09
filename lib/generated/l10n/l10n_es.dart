@@ -2013,13 +2013,6 @@ class AppLocalizationsEs extends AppLocalizations {
       'Vuelve a instalar esa versión más reciente y todo se abrirá como antes.';
 
   @override
-  String get schemaTooNewExportPlain => 'Exportar sin contraseña';
-
-  @override
-  String get schemaTooNewPlainWarn =>
-      'El archivo contendrá en texto sin cifrar todas las claves privadas SSH, contraseñas de servidores y claves API. Quien obtenga el archivo tendrá acceso a todo ello.';
-
-  @override
   String get schemaTooNewWipe => 'Eliminar todos los datos';
 
   @override

@@ -2005,13 +2005,6 @@ class AppLocalizationsRu extends AppLocalizations {
       'Переустановите более новую версию, и все данные снова откроются как прежде.';
 
   @override
-  String get schemaTooNewExportPlain => 'Экспортировать без пароля';
-
-  @override
-  String get schemaTooNewPlainWarn =>
-      'Файл будет содержать в открытом виде все закрытые SSH-ключи, пароли серверов и ключи API. Получивший файл получит доступ ко всему этому.';
-
-  @override
   String get schemaTooNewWipe => 'Удалить все данные';
 
   @override

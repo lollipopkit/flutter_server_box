@@ -47,9 +47,8 @@ file.
 
 Every backup is encrypted: exporting or uploading one asks for a backup
 password first, and the backup is encrypted before it is written or uploaded,
-as an [age](https://age-encryption.org) file in passphrase mode: `age -d` and the backup password open it without ServerBox. The page shown
-when the data was written by a newer version of the app can also export the
-database without a password, and that copy is unencrypted.
+as an [age](https://age-encryption.org) file in passphrase mode: `age -d` and
+the backup password open it without ServerBox.
 Automatic sync requires a non-empty backup password. Synced data is encrypted
 with a sync key, while the sync key itself is stored alongside it as
 `identity.age` and is the only file encrypted directly with the backup password

@@ -1984,13 +1984,6 @@ class AppLocalizationsTr extends AppLocalizations {
       'Daha yeni sürümü yeniden yükleyin; her şey eskisi gibi açılır.';
 
   @override
-  String get schemaTooNewExportPlain => 'Parolasız dışa aktar';
-
-  @override
-  String get schemaTooNewPlainWarn =>
-      'Dosya tüm SSH özel anahtarlarını, sunucu parolalarını ve API anahtarlarını düz metin olarak içerecek. Dosyayı alan kişi bunların tamamına erişebilir.';
-
-  @override
   String get schemaTooNewWipe => 'Tüm verileri sil';
 
   @override

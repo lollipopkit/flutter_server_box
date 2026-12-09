@@ -2000,13 +2000,6 @@ class AppLocalizationsNl extends AppLocalizations {
       'Installeer die nieuwere versie opnieuw; alles wordt dan weer geopend zoals voorheen.';
 
   @override
-  String get schemaTooNewExportPlain => 'Exporteren zonder wachtwoord';
-
-  @override
-  String get schemaTooNewPlainWarn =>
-      'Het bestand bevat alle privésleutels voor SSH, serverwachtwoorden en API-sleutels als platte tekst. Iedereen die het bestand krijgt, krijgt toegang tot al deze gegevens.';
-
-  @override
   String get schemaTooNewWipe => 'Alle gegevens verwijderen';
 
   @override

@@ -498,8 +498,6 @@
   "schemaTooNewTitle": "Estos datos son más recientes que la aplicación",
   "schemaTooNewBody": "Los escribió una versión más reciente de ServerBox (almacenamiento v{stored}); esta versión puede leer hasta v{supported}. No se ha modificado nada.",
   "schemaTooNewReinstall": "Vuelve a instalar esa versión más reciente y todo se abrirá como antes.",
-  "schemaTooNewExportPlain": "Exportar sin contraseña",
-  "schemaTooNewPlainWarn": "El archivo contendrá en texto sin cifrar todas las claves privadas SSH, contraseñas de servidores y claves API. Quien obtenga el archivo tendrá acceso a todo ello.",
   "schemaTooNewWipe": "Eliminar todos los datos",
   "schemaTooNewWipeConfirm": "Se eliminarán todos los servidores, claves, fragmentos y ajustes de este dispositivo, y no se podrá deshacer. Una copia de seguridad exportada aquí sería la única copia restante.",
   "schemaTooNewWipeDone": "Datos eliminados. Abre la aplicación de nuevo para empezar desde cero.",

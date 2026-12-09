@@ -498,8 +498,6 @@
   "schemaTooNewTitle": "Bu veriler uygulamadan daha yeni",
   "schemaTooNewBody": "Bu veriler ServerBox’ın daha yeni bir sürümü tarafından yazılmış (depolama v{stored}); bu sürüm en fazla v{supported} okuyabilir. Hiçbir şey değiştirilmedi.",
   "schemaTooNewReinstall": "Daha yeni sürümü yeniden yükleyin; her şey eskisi gibi açılır.",
-  "schemaTooNewExportPlain": "Parolasız dışa aktar",
-  "schemaTooNewPlainWarn": "Dosya tüm SSH özel anahtarlarını, sunucu parolalarını ve API anahtarlarını düz metin olarak içerecek. Dosyayı alan kişi bunların tamamına erişebilir.",
   "schemaTooNewWipe": "Tüm verileri sil",
   "schemaTooNewWipeConfirm": "Bu cihazdaki tüm sunucular, anahtarlar, snippet’ler ve ayarlar silinecek; bu işlem geri alınamaz. Burada dışa aktarılan bir yedek, geriye kalan tek kopya olur.",
   "schemaTooNewWipeDone": "Veriler silindi. Baştan başlamak için uygulamayı yeniden açın.",

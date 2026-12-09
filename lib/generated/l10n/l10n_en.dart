@@ -1979,13 +1979,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Reinstall the newer version to open all your data again.';
 
   @override
-  String get schemaTooNewExportPlain => 'Export without a password';
-
-  @override
-  String get schemaTooNewPlainWarn =>
-      'The file will contain every SSH private key, server password and API key in plain text. Anyone who gets the file can access them all.';
-
-  @override
   String get schemaTooNewWipe => 'Delete all data';
 
   @override

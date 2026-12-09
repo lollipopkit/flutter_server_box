@@ -2516,14 +2516,6 @@
   "@schemaTooNewReinstall": {
     "description": "User-facing label or message for schema too new reinstall."
   },
-  "schemaTooNewExportPlain": "Export without a password",
-  "@schemaTooNewExportPlain": {
-    "description": "User-facing label or message for schema too new export plain."
-  },
-  "schemaTooNewPlainWarn": "The file will contain every SSH private key, server password and API key in plain text. Anyone who gets the file can access them all.",
-  "@schemaTooNewPlainWarn": {
-    "description": "User-facing label or message for schema too new plain warn."
-  },
   "schemaTooNewWipe": "Delete all data",
   "@schemaTooNewWipe": {
     "description": "User-facing label or message for schema too new wipe."

@@ -1834,13 +1834,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get schemaTooNewReinstall => '请升级到最新版本的 ServerBox 以正常读取全部数据。';
 
   @override
-  String get schemaTooNewExportPlain => '导出无密码副本';
-
-  @override
-  String get schemaTooNewPlainWarn =>
-      '文件将以明文包含所有 SSH 私钥、服务器密码和 API key。任何拿到文件的人都能访问这些内容。';
-
-  @override
   String get schemaTooNewWipe => '删除所有数据';
 
   @override
@@ -9561,13 +9554,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get schemaTooNewReinstall => '請重新安裝較新版本，即可再次開啟所有資料。';
-
-  @override
-  String get schemaTooNewExportPlain => '匯出無密碼副本';
-
-  @override
-  String get schemaTooNewPlainWarn =>
-      '檔案將以明文包含所有 SSH 私鑰、伺服器密碼與 API key。任何取得檔案的人都能存取這些內容。';
 
   @override
   String get schemaTooNewWipe => '刪除所有資料';

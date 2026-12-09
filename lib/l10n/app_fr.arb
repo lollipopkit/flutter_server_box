@@ -498,8 +498,6 @@
   "schemaTooNewTitle": "Ces données sont plus récentes que l’application",
   "schemaTooNewBody": "Elles ont été écrites par une version plus récente de ServerBox (stockage v{stored}) ; cette version peut lire jusqu’à v{supported}. Rien n’a été modifié.",
   "schemaTooNewReinstall": "Réinstallez cette version plus récente pour retrouver toutes vos données.",
-  "schemaTooNewExportPlain": "Exporter sans mot de passe",
-  "schemaTooNewPlainWarn": "Le fichier contiendra en clair toutes les clés privées SSH, les mots de passe des serveurs et les clés API. Toute personne qui obtient le fichier y aura accès.",
   "schemaTooNewWipe": "Supprimer toutes les données",
   "schemaTooNewWipeConfirm": "Tous les serveurs, clés, extraits et réglages de cet appareil seront supprimés, sans possibilité d’annulation. Une sauvegarde exportée ici serait la seule copie restante.",
   "schemaTooNewWipeDone": "Données supprimées. Rouvrez l’application pour repartir de zéro.",

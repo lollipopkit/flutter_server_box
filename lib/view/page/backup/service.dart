@@ -23,11 +23,12 @@ class BackupService {
     required Future<bool> Function(BuildContext) ensurePassword,
   }) async {
     if (!await AppAuth.confirm()) return;
-    if (!context.mounted || !await ensurePassword(context)) return;
-    final password = await SecureStoreProps.bakPwd.read();
-    if (password == null || password.isEmpty || !context.mounted) return;
+    if (!context.mounted) return;
     final kind = source.diagKind;
     try {
+      if (!await ensurePassword(context)) return;
+      final password = await SecureStoreProps.bakPwd.read();
+      if (password == null || password.isEmpty || !context.mounted) return;
       Diag.crumb(SbDiag.backup, 'save', data: {'to': kind});
 
       final path = await BackupArchive.backup(null, SealWithPassword(password));

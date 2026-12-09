@@ -144,15 +144,9 @@ class _SchemaTooNewBody extends ConsumerWidget {
       UIs.height13,
     ],
     FilledButton.icon(
-      onPressed: state.busy ? null : () => _onExportEncrypted(context, ref),
+      onPressed: state.busy ? null : () => _onExport(context, ref),
       icon: const Icon(Icons.lock_outline),
       label: Text(libL10n.backup),
-    ),
-    UIs.height7,
-    TextButton.icon(
-      onPressed: state.busy ? null : () => _onExportPlain(context, ref),
-      icon: const Icon(Icons.lock_open, size: 18),
-      label: Text(l10n.schemaTooNewExportPlain),
     ),
     UIs.height13,
     TextButton.icon(
@@ -201,26 +195,15 @@ extension _Actions on _SchemaTooNewBody {
   /// Named for the version that wrote the data, since that is what a future
   /// reader has to match it against, and for when it was made, so a second
   /// export into the same directory sits beside the first.
-  String _outName(String suffix) {
+  String _outName() {
     final at = DateTime.now().ymdhms(ymdSep: '', hmsSep: '', sep: '-');
-    return 'serverbox-rescue-v${err.stored}-$at$suffix.db';
+    return 'serverbox-rescue-v${err.stored}-$at.db';
   }
 
-  Future<void> _onExportEncrypted(BuildContext context, WidgetRef ref) async {
+  Future<void> _onExport(BuildContext context, WidgetRef ref) async {
     final pwd = await context.showPwdSheet(title: libL10n.pwd);
     if (pwd == null || pwd.isEmpty || !context.mounted) return;
-    await _export(context, ref, password: pwd, suffix: '');
-  }
-
-  Future<void> _onExportPlain(BuildContext context, WidgetRef ref) async {
-    final l10n = context.l10n;
-    final ok = await context.showSheet<bool>(
-      title: libL10n.attention,
-      child: Text(l10n.schemaTooNewPlainWarn),
-      actions: Btnx.cancelRedOk,
-    );
-    if (ok != true || !context.mounted) return;
-    await _export(context, ref, password: null, suffix: '-plain');
+    await _export(context, ref, password: pwd);
   }
 
   /// Writes the copy and hands it to the user: into a directory they pick on
@@ -232,8 +215,7 @@ extension _Actions on _SchemaTooNewBody {
   Future<void> _export(
     BuildContext context,
     WidgetRef ref, {
-    required String? password,
-    required String suffix,
+    required String password,
   }) async {
     // Asked before the export, so a cancel costs nothing and no copy of the
     // database exists while the picker is open.
@@ -254,14 +236,13 @@ extension _Actions on _SchemaTooNewBody {
       destDir = null;
     }
 
-    // Both callers reach here after awaiting a dialog, and desktop has awaited
-    // the picker as well.
+    // Reached after awaiting the password sheet, and on desktop the picker.
     if (!context.mounted) return;
     ref.read(_schemaTooNewProvider.notifier).setBusy(true);
     String? savedTo;
     Object? error;
     // A temp directory, not `Paths.doc`, and removed on every platform: this
-    // file is the entire database, unencrypted on the plain path, and the only
+    // file is the entire database, and the only
     // copy that should outlive this call is the one the user put somewhere.
     // Sync, and symmetric with the sync delete in `finally`. Also what keeps
     // this reachable from a `testWidgets` body: real async file I/O started in
@@ -271,7 +252,7 @@ extension _Actions on _SchemaTooNewBody {
       // Inside the `try`: a temp directory that cannot be made would
       // otherwise leave the page busy, every button off for good.
       final made = dir = Directory.systemTemp.createTempSync('sbx-rescue-');
-      final name = _outName(suffix);
+      final name = _outName();
       final path = made.path.joinPath(name);
       // Awaited: it runs on its own isolate, so the page keeps drawing.
       await DbRescue.exportTo(path, password: password);

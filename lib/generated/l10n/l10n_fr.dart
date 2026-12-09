@@ -2012,13 +2012,6 @@ class AppLocalizationsFr extends AppLocalizations {
       'Réinstallez cette version plus récente pour retrouver toutes vos données.';
 
   @override
-  String get schemaTooNewExportPlain => 'Exporter sans mot de passe';
-
-  @override
-  String get schemaTooNewPlainWarn =>
-      'Le fichier contiendra en clair toutes les clés privées SSH, les mots de passe des serveurs et les clés API. Toute personne qui obtient le fichier y aura accès.';
-
-  @override
   String get schemaTooNewWipe => 'Supprimer toutes les données';
 
   @override

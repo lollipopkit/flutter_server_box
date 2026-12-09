@@ -3480,18 +3480,6 @@ abstract class AppLocalizations {
   /// **'Reinstall the newer version to open all your data again.'**
   String get schemaTooNewReinstall;
 
-  /// User-facing label or message for schema too new export plain.
-  ///
-  /// In en, this message translates to:
-  /// **'Export without a password'**
-  String get schemaTooNewExportPlain;
-
-  /// User-facing label or message for schema too new plain warn.
-  ///
-  /// In en, this message translates to:
-  /// **'The file will contain every SSH private key, server password and API key in plain text. Anyone who gets the file can access them all.'**
-  String get schemaTooNewPlainWarn;
-
   /// User-facing label or message for schema too new wipe.
   ///
   /// In en, this message translates to:

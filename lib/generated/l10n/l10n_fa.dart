@@ -1989,13 +1989,6 @@ class AppLocalizationsFa extends AppLocalizations {
       'برای دسترسی دوباره به همه داده‌های خود، نسخه جدیدتر را دوباره نصب کنید.';
 
   @override
-  String get schemaTooNewExportPlain => 'خروجی گرفتن بدون گذرواژه';
-
-  @override
-  String get schemaTooNewPlainWarn =>
-      'این فایل شامل تمام کلیدهای خصوصی SSH، گذرواژه‌های سرور و کلیدهای API به صورت متن ساده خواهد بود. هر کسی به این فایل دسترسی یابد می‌تواند به همه آن‌ها دسترسی داشته باشد.';
-
-  @override
   String get schemaTooNewWipe => 'حذف همه داده‌ها';
 
   @override

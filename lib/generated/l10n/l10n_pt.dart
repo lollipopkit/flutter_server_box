@@ -1996,13 +1996,6 @@ class AppLocalizationsPt extends AppLocalizations {
       'Reinstale a versão mais recente para abrir tudo como antes.';
 
   @override
-  String get schemaTooNewExportPlain => 'Exportar sem senha';
-
-  @override
-  String get schemaTooNewPlainWarn =>
-      'O arquivo conterá, em texto simples, todas as chaves privadas SSH, senhas de servidores e chaves de API. Quem obtiver o arquivo terá acesso a tudo isso.';
-
-  @override
   String get schemaTooNewWipe => 'Excluir todos os dados';
 
   @override
