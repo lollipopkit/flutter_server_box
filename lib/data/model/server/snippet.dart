@@ -128,7 +128,9 @@ extension SnippetX on Snippet {
   static ffi.SnippetContext _context(Spi? spi) {
     final ssh = spi?.ssh;
     return ffi.SnippetContext(
-      host: ssh?.ip,
+      host: (ssh == null || ssh.hasTailcat || ssh.ip.trim().isEmpty)
+          ? null
+          : ssh.ip,
       port: ssh?.port.toString(),
       user: ssh?.user,
       pwd: ssh?.pwd,

@@ -112,7 +112,9 @@ abstract class ServerShare with _$ServerShare {
   /// key is carried so older builds can import single-key shares.
   /// v3: bundled SSH proxy (`proxy`); still emits v1/v2 when no proxy is
   /// carried so older builds keep importing shares without proxies.
-  static const formatVer = 3;
+  /// v4: Tailcat SSH transport (`tailcatAddress`/`tailcatDerpMapUrl`); still
+  /// emits v1/v2/v3 when no Tailcat route is used.
+  static const formatVer = 4;
 
   /// Packs [spi] and whatever key or proxy it points at.
   ///
@@ -130,8 +132,10 @@ abstract class ServerShare with _$ServerShare {
         : Stores.sshProxy.fetchOne(proxyId);
     final bmcTarget = Stores.bmcTarget.forServer(spi.id);
 
-    final version = proxy != null
+    final version = spi.ssh?.hasTailcat == true
         ? formatVer
+        : proxy != null
+        ? 3
         : (keys.length > 1 ? 2 : 1);
 
     return ServerShare(
@@ -222,6 +226,7 @@ abstract class ServerShare with _$ServerShare {
       keys.isNotEmpty ||
       [
         spi.ssh?.pwd,
+        spi.ssh?.tailcatAddress,
         spi.monitorHttp?.pwd,
         spi.wolCfg?.pwd,
         pve?.pwd,

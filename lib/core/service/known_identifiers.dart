@@ -34,8 +34,12 @@ abstract final class KnownIdentifiers {
       final n = i + 1;
       serverNumbers[spi.id] = n;
       _add(out, spi.name, '<server-$n>');
-      _add(out, spi.ssh?.ip, '<host-$n>');
-      _add(out, spi.ssh?.user, '<user-$n>');
+      final ssh = spi.ssh;
+      _add(out, ssh?.ip, '<host-$n>');
+      _add(out, ssh?.tailcatAddress, '<tailcat-$n>');
+      _add(out, ssh?.tailcatDerpMapUrl, '<derp-$n>');
+      _add(out, _hostOf(ssh?.tailcatDerpMapUrl), '<derp-$n>');
+      _add(out, ssh?.user, '<user-$n>');
       // Both the address as configured and the host inside it: a message may
       // quote the whole URL, and a dio or socket error names the host alone.
       // Longest-first ordering in [substitute] keeps the two from colliding.

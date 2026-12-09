@@ -87,6 +87,30 @@ typedef _ConnIoDart =
 typedef _FreeStrNative = ffi.Void Function(ffi.Pointer<Utf8>);
 typedef _FreeStrDart = void Function(ffi.Pointer<Utf8>);
 
+typedef _TailcatValidateAddrNative =
+    ffi.Int32 Function(ffi.Pointer<Utf8>, ffi.Pointer<ffi.Pointer<Utf8>>);
+typedef _TailcatValidateAddrDart =
+    int Function(ffi.Pointer<Utf8>, ffi.Pointer<ffi.Pointer<Utf8>>);
+
+typedef _TailcatDialTcpNative =
+    ffi.Int32 Function(
+      ffi.Pointer<Utf8>,
+      ffi.Pointer<Utf8>,
+      ffi.Int32,
+      ffi.Int32,
+      ffi.Pointer<ffi.Int32>,
+      ffi.Pointer<ffi.Pointer<Utf8>>,
+    );
+typedef _TailcatDialTcpDart =
+    int Function(
+      ffi.Pointer<Utf8>,
+      ffi.Pointer<Utf8>,
+      int,
+      int,
+      ffi.Pointer<ffi.Int32>,
+      ffi.Pointer<ffi.Pointer<Utf8>>,
+    );
+
 /// Low-level `dart:ffi` wrapper over `native/tailscale` (`serverbox_tsnet`).
 ///
 /// The native library stores active node and connection handles in process-wide
@@ -145,7 +169,15 @@ final class TailscaleNativeBindings {
       ),
       _freeString = lib.lookupFunction<_FreeStrNative, _FreeStrDart>(
         'sbm_ts_free_string',
-      );
+      ),
+      _tailcatValidateAddr = lib
+          .lookupFunction<_TailcatValidateAddrNative, _TailcatValidateAddrDart>(
+            'sbm_tc_validate_addr',
+          ),
+      _tailcatDialTcp = lib
+          .lookupFunction<_TailcatDialTcpNative, _TailcatDialTcpDart>(
+            'sbm_tc_dial_tcp',
+          );
 
   static TailscaleNativeBindings? _cached;
   static bool _loadAttempted = false;
@@ -259,6 +291,8 @@ final class TailscaleNativeBindings {
   final _SetDeletedDart _setAccountDeleted;
   final _GetStrDart _lastError;
   final _FreeStrDart _freeString;
+  final _TailcatValidateAddrDart _tailcatValidateAddr;
+  final _TailcatDialTcpDart _tailcatDialTcp;
 
   (int code, int handle) open({
     required String accountId,
@@ -450,6 +484,66 @@ final class TailscaleNativeBindings {
       }
     } finally {
       calloc.free(outPtr);
+    }
+  }
+
+  (int code, String? error) validateTailcatAddr(String address) {
+    final addrPtr = address.toNativeUtf8();
+    final outErr = calloc<ffi.Pointer<Utf8>>();
+    try {
+      final code = _tailcatValidateAddr(addrPtr, outErr);
+      final errPtr = outErr.value;
+      String? error;
+      if (errPtr != ffi.nullptr) {
+        try {
+          final msg = errPtr.toDartString();
+          error = msg.isEmpty ? null : msg;
+        } finally {
+          _freeString(errPtr);
+        }
+      }
+      return (code, error);
+    } finally {
+      calloc.free(addrPtr);
+      calloc.free(outErr);
+    }
+  }
+
+  (int code, int connId, String? error) dialTailcatTcp(
+    String address,
+    String derpMapUrl,
+    int port,
+    int timeoutMs,
+  ) {
+    final addrPtr = address.toNativeUtf8();
+    final derpPtr = derpMapUrl.toNativeUtf8();
+    final outConn = calloc<ffi.Int32>();
+    final outErr = calloc<ffi.Pointer<Utf8>>();
+    try {
+      final code = _tailcatDialTcp(
+        addrPtr,
+        derpPtr,
+        port,
+        timeoutMs,
+        outConn,
+        outErr,
+      );
+      final errPtr = outErr.value;
+      String? error;
+      if (errPtr != ffi.nullptr) {
+        try {
+          final msg = errPtr.toDartString();
+          error = msg.isEmpty ? null : msg;
+        } finally {
+          _freeString(errPtr);
+        }
+      }
+      return (code, outConn.value, error);
+    } finally {
+      calloc.free(addrPtr);
+      calloc.free(derpPtr);
+      calloc.free(outConn);
+      calloc.free(outErr);
     }
   }
 }

@@ -7870,6 +7870,29 @@ class AppLocalizationsNl extends AppLocalizations {
   String get sshRouteCommand => 'Opdracht';
 
   @override
+  String get sshRouteTailcat => 'Tailcat';
+
+  @override
+  String get tailcatAddress => 'Tailcat-adres';
+
+  @override
+  String get tailcatDerpMapUrl => 'Aangepaste DERP-kaart-URL';
+
+  @override
+  String get tailcatAddressInvalid => 'Ongeldig Tailcat-adres (tc... verwacht)';
+
+  @override
+  String get tailcatDerpMapUrlInvalid =>
+      'Ongeldige DERP-kaart-URL (gebruik https://, of http:// alleen voor loopback- of privé-IP-hosts, zonder ingesloten inloggegevens)';
+
+  @override
+  String get tailcatConflict =>
+      'Tailcat kan niet samen worden gebruikt met jump-server, proxy, Tailscale, ProxyCommand of Mosh.';
+
+  @override
+  String get tailcatScanQr => 'Tailcat-QR scannen';
+
+  @override
   String get sshProxyConflict =>
       'Proxy kan niet samen met een jumpserver of ProxyCommand worden gebruikt.';
 
@@ -7929,7 +7952,7 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get moshUnavailableViaProxy =>
-      'Niet beschikbaar met jumpserver, proxy of ProxyCommand.';
+      'Niet beschikbaar met jumpserver, proxy, Tailscale, Tailcat of ProxyCommand.';
 
   @override
   String moshLastContactFmt(int sec) {

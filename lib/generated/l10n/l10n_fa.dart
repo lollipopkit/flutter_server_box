@@ -7855,6 +7855,30 @@ class AppLocalizationsFa extends AppLocalizations {
   String get sshRouteCommand => 'دستور';
 
   @override
+  String get sshRouteTailcat => 'Tailcat';
+
+  @override
+  String get tailcatAddress => 'نشانی Tailcat';
+
+  @override
+  String get tailcatDerpMapUrl => 'نشانی سفارشی نقشه DERP';
+
+  @override
+  String get tailcatAddressInvalid =>
+      'نشانی Tailcat نامعتبر است (باید با tc شروع شود)';
+
+  @override
+  String get tailcatDerpMapUrlInvalid =>
+      'نشانی نقشه DERP نامعتبر است (از https:// استفاده کنید؛ http:// فقط برای نشانی‌های loopback یا شبکه خصوصی مجاز است و نباید شامل اطلاعات احراز هویت باشد)';
+
+  @override
+  String get tailcatConflict =>
+      'Tailcat را نمی‌توان همراه با سرور پرش، پروکسی، Tailscale، ProxyCommand یا Mosh استفاده کرد.';
+
+  @override
+  String get tailcatScanQr => 'اسکن QR کد Tailcat';
+
+  @override
   String get sshProxyConflict =>
       'پراکسی را نمی‌توان هم‌زمان با سرور واسط یا ProxyCommand استفاده کرد.';
 
@@ -7914,7 +7938,7 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get moshUnavailableViaProxy =>
-      'با سرور واسط، پراکسی یا ProxyCommand در دسترس نیست.';
+      'با سرور واسط، پراکسی، Tailscale، Tailcat یا ProxyCommand در دسترس نیست.';
 
   @override
   String moshLastContactFmt(int sec) {

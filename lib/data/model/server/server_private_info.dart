@@ -23,8 +23,17 @@ enum SpiValidationError {
   sshProxyConflict,
 
   /// [SshCredential.tailscaleAccountId] cannot be combined with jump servers,
-  /// [SshCredential.proxyId], or [SshCredential.proxyCommand].
+  /// [SshCredential.proxyId], [SshCredential.tailcatAddress], or
+  /// [SshCredential.proxyCommand].
   sshTailscaleConflict,
+
+  /// [SshCredential.tailcatAddress] cannot be combined with jump servers,
+  /// [SshCredential.proxyId], [SshCredential.tailscaleAccountId],
+  /// [SshCredential.proxyCommand], or [SshCredential.moshEnabled].
+  tailcatConflict,
+
+  /// [Spi.ssh] is enabled without a direct host/IP or [SshCredential.tailcatAddress].
+  missingSshHost,
 
   /// Neither [Spi.ssh] nor [Spi.monitorHttp] is configured, and the server
   /// is not [Spi.local].
@@ -251,12 +260,24 @@ extension Spix on Spi {
       return SpiValidationError.noConnectionMethod;
     }
     if (s == null) return null;
+    final hasTailcat = s.hasTailcat;
+    if (!hasTailcat && s.ip.trim().isEmpty) {
+      return SpiValidationError.missingSshHost;
+    }
     final hasJumpServer = s.resolvedJumpIds.isNotEmpty;
     final proxy = s.proxyCommand;
     final hasProxyCommand = proxy != null && proxy.trim().isNotEmpty;
     final hasProxy = s.proxyId != null && s.proxyId!.trim().isNotEmpty;
     final hasTailscale =
         s.tailscaleAccountId != null && s.tailscaleAccountId!.trim().isNotEmpty;
+    if (hasTailcat &&
+        (hasJumpServer ||
+            hasProxy ||
+            hasTailscale ||
+            hasProxyCommand ||
+            s.moshEnabled)) {
+      return SpiValidationError.tailcatConflict;
+    }
     if (hasJumpServer && hasProxyCommand) {
       return SpiValidationError.jumpServerAndProxyCommandConflict;
     }
@@ -282,8 +303,14 @@ extension Spix on Spi {
     if (local) return 'localhost';
     final s = ssh;
     // A tunneled server has no address of its own — showing `user@:22` would
-    // be noise, and showing `127.0.0.1` would be wrong on every such server
-    if (s != null) return '${s.user}@${s.ip}:${s.port}';
+    // be noise, and showing `127.0.0.1` would be wrong on every such server.
+    // Tailcat addresses are secret capability tokens and are never shown here.
+    if (s != null) {
+      final host = (s.hasTailcat || s.ip.trim().isEmpty)
+          ? SshCredential.tailcatDisplayHost
+          : s.ip;
+      return '${s.user}@$host:${s.port}';
+    }
     return monitorHttp?.addr ?? id;
   }
 

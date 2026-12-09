@@ -176,7 +176,7 @@ void main() {
     );
 
     final share = ServerShare.of(server);
-    expect(share.version, ServerShare.formatVer);
+    expect(share.version, 3);
     expect(share.proxy, proxy);
     expect(share.spi.ssh!.proxyId, 'p-share');
     expect(share.carriesSecret, isTrue);
@@ -1536,12 +1536,15 @@ void main() {
       );
       await backup.restoreStores(force: true);
 
+      // p3 was malformed so it stayed unchanged; p2 and p1 kept their existing
+      // names while applying their valid host/port updates.
       expect(Stores.sshProxy.fetchOne('p3')?.name, 'gamma');
       expect(Stores.sshProxy.fetchOne('p3')?.port, 1080);
       expect(Stores.sshProxy.fetchOne('p2')?.name, 'beta');
       expect(Stores.sshProxy.fetchOne('p2')?.host, '10.0.0.22');
       expect(Stores.sshProxy.fetchOne('p1')?.name, 'alpha');
       expect(Stores.sshProxy.fetchOne('p1')?.host, '10.0.0.11');
+      // pNew was disambiguated instead of being dropped by UNIQUE(name).
       final inserted = Stores.sshProxy.fetchOne('pNew');
       expect(inserted, isNotNull);
       expect(inserted!.name, 'alpha (pNew)');

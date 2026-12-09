@@ -97,15 +97,26 @@ const bmcServerColumns =
     '"bmc_cert_sha256" TEXT NULL, '
     '"bmc_cred_id" TEXT NULL REFERENCES bmc_credential (id) ON DELETE SET NULL, ';
 
-/// The two columns m050 added: last, where `ADD COLUMN` puts them too.
+/// The two columns m051 added: last, where `ADD COLUMN` puts them too.
+const sshTailcatColumns =
+    ', "ssh_tailcat_address" TEXT NULL, "ssh_tailcat_derp_map_url" TEXT NULL';
+
+/// `server` as it was before m051 (v52), asserted to have been found.
+String serverDdlBeforeSshTailcat(String fresh) {
+  expect(fresh, contains(sshTailcatColumns));
+  return fresh.replaceFirst(sshTailcatColumns, '');
+}
+
+/// The two columns m050 added: last at v51, where `ADD COLUMN` puts them too.
 const tailscaleAccountColumns =
     ', "ssh_tailscale_account_id" TEXT NULL REFERENCES tailscale_account (id) ON DELETE SET NULL, '
     '"monitor_tailscale_account_id" TEXT NULL REFERENCES tailscale_account (id) ON DELETE SET NULL';
 
 /// `server` as it was before m050, asserted to have been found.
 String serverDdlBeforeTailscale(String fresh) {
-  expect(fresh, contains(tailscaleAccountColumns));
-  return fresh.replaceFirst(tailscaleAccountColumns, '');
+  final before = serverDdlBeforeSshTailcat(fresh);
+  expect(before, contains(tailscaleAccountColumns));
+  return before.replaceFirst(tailscaleAccountColumns, '');
 }
 
 /// The column m047 dropped, as Drift declared it from v4 to v47.

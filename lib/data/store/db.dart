@@ -281,6 +281,11 @@ class Servers extends Table with SyncMeta {
       .nullable()
       .references(TailscaleAccounts, #id, onDelete: KeyAction.setNull)();
 
+  /// [SshCredential.tailcatAddress] and [SshCredential.tailcatDerpMapUrl].
+  /// Last, for the reason [diskCountsNetwork] is.
+  TextColumn get sshTailcatAddress => text().nullable()();
+  TextColumn get sshTailcatDerpMapUrl => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 

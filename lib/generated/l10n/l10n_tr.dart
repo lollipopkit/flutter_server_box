@@ -7787,6 +7787,30 @@ class AppLocalizationsTr extends AppLocalizations {
   String get sshRouteCommand => 'Komut';
 
   @override
+  String get sshRouteTailcat => 'Tailcat';
+
+  @override
+  String get tailcatAddress => 'Tailcat adresi';
+
+  @override
+  String get tailcatDerpMapUrl => 'Özel DERP harita URL’si';
+
+  @override
+  String get tailcatAddressInvalid =>
+      'Geçersiz Tailcat adresi (tc... bekleniyor)';
+
+  @override
+  String get tailcatDerpMapUrlInvalid =>
+      'Geçersiz DERP harita URL’si (https:// kullanın; http:// yalnızca loopback veya özel IP adresleri için izinlidir ve gömülü kimlik bilgisi içeremez)';
+
+  @override
+  String get tailcatConflict =>
+      'Tailcat; atlama sunucusu, proxy, Tailscale, ProxyCommand veya Mosh ile birlikte kullanılamaz.';
+
+  @override
+  String get tailcatScanQr => 'Tailcat QR tara';
+
+  @override
   String get sshProxyConflict =>
       'Vekil sunucu, atlama sunucusu veya ProxyCommand ile birlikte kullanılamaz.';
 
@@ -7845,7 +7869,7 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get moshUnavailableViaProxy =>
-      'Atlama sunucusu, vekil sunucu veya ProxyCommand ile kullanılamaz.';
+      'Atlama sunucusu, vekil sunucu, Tailscale, Tailcat veya ProxyCommand ile kullanılamaz.';
 
   @override
   String moshLastContactFmt(int sec) {

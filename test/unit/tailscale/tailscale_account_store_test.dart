@@ -213,6 +213,28 @@ final class _FakeTailscaleEngine implements TailscaleEngine {
       deletedAccountIds.remove(accountId);
     }
   }
+
+  final validatedTailcatAddrs = <String>[];
+  final dialedTailcatTargets = <(String addr, int port, String? derpMapUrl)>[];
+  bool Function(String addr)? onValidateTailcat;
+  _FakeConn Function(String addr, int port, String? derpMapUrl)? onDialTailcat;
+
+  @override
+  bool validateTailcatAddr(String address) {
+    validatedTailcatAddrs.add(address);
+    return onValidateTailcat?.call(address) ?? true;
+  }
+
+  @override
+  Future<TailscaleConn> dialTailcatTcp(
+    String address,
+    int port, {
+    String? derpMapUrl,
+    required Duration timeout,
+  }) async {
+    dialedTailcatTargets.add((address, port, derpMapUrl));
+    return onDialTailcat?.call(address, port, derpMapUrl) ?? _FakeConn();
+  }
 }
 
 void main() {

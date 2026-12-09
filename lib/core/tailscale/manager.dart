@@ -11,6 +11,7 @@ import 'package:server_box/core/tailscale/engine.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/core/tailscale/peers.dart';
 import 'package:server_box/core/tailscale/socket.dart';
+import 'package:server_box/core/tailscale/tailcat_addr.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/src/rust/api/tailscale.dart' as ts_ffi;
 
@@ -608,6 +609,55 @@ final class TailscaleManager {
       conn,
       accountLabel: account.name,
       target: '$host:$port',
+    );
+  }
+
+  /// Validates a Tailcat `tc...` address via the bundled native library.
+  ///
+  /// Returns `true` when valid, `false` when malformed
+  /// ([TailscaleErrType.invalidArg]), or throws [TailscaleErr] when the native
+  /// library is not loaded or hits an internal error.
+  bool validateTailcatAddress(String address) =>
+      _engine.validateTailcatAddr(address);
+
+  /// Validates [address] using pure-Dart syntax checks plus the native CBOR/key
+  /// parser whenever the native library is bundled in this build.
+  bool verifyTailcatAddressIfAvailable(String address) {
+    if (!TailcatAddress.isPlausible(address)) return false;
+    if (!isAvailable) return true;
+    try {
+      return validateTailcatAddress(address);
+    } on TailscaleErr catch (e) {
+      if (e.type == TailscaleErrType.unavailable) return true;
+      Loggers.app.warning('Tailcat address validation failed', e);
+      return false;
+    }
+  }
+
+  /// Dials a [TailscaleSocket] (implementing `SSHSocket`) to [port] on a
+  /// Tailcat peer without requiring a Tailscale account login.
+  Future<TailscaleSocket> connectTailcatSsh(
+    String address,
+    int port, {
+    String? derpMapUrl,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    if (!isAvailable) {
+      throw const TailscaleErr(
+        type: TailscaleErrType.unavailable,
+        message: 'Userspace Tailscale native library is not bundled in this build',
+      );
+    }
+    final conn = await _engine.dialTailcatTcp(
+      address,
+      port,
+      derpMapUrl: derpMapUrl,
+      timeout: timeout,
+    );
+    return TailscaleSocket(
+      conn,
+      accountLabel: 'Tailcat',
+      target: 'tailcat:$port',
     );
   }
 

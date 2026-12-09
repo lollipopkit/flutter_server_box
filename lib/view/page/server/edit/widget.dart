@@ -51,7 +51,13 @@ extension _Widgets on _ServerEditPageState {
     return switch (method) {
       _Method.monitorHttp => _monitor.addrCtrl.text.selfNotEmptyOrNull ?? '',
       _Method.ssh => [
-        if (_ipController.text.trim().isNotEmpty)
+        if (_routeMode.value == _SshRouteMode.tailcat &&
+            _tailcatAddressCtrl.text.trim().isNotEmpty)
+          '${_usernameController.text.selfNotEmptyOrNull ?? 'root'}'
+              '@${SshCredential.tailcatDisplayHost}'
+              ':${_portController.text.selfNotEmptyOrNull ?? '22'}'
+        else if (_routeMode.value != _SshRouteMode.tailcat &&
+            _ipController.text.trim().isNotEmpty)
           '${_usernameController.text.selfNotEmptyOrNull ?? 'root'}'
               '@${_ipController.text.trim()}'
               ':${_portController.text.selfNotEmptyOrNull ?? '22'}',
@@ -164,7 +170,16 @@ extension _Widgets on _ServerEditPageState {
     final on = _methodOn(method);
     final ordinal = on ? '${live.indexOf(method) + 1}' : '—';
     final leads = on && live.firstOrNull == method;
-    final summary = _methodSummary(method);
+    final summaryListenable = switch (method) {
+      _Method.monitorHttp => _monitor.addrCtrl,
+      _Method.ssh => Listenable.merge([
+        _routeMode,
+        _tailcatAddressCtrl,
+        _ipController,
+        _usernameController,
+        _portController,
+      ]),
+    };
 
     return CardX(
       key: ValueKey(method),
@@ -243,13 +258,19 @@ extension _Widgets on _ServerEditPageState {
                           ],
                         ],
                       ),
-                      if (summary.isNotEmpty)
-                        Text(
-                          summary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: UIs.text12Grey,
-                        ),
+                      ListenableBuilder(
+                        listenable: summaryListenable,
+                        builder: (_, _) {
+                          final summary = _methodSummary(method);
+                          if (summary.isEmpty) return UIs.placeholder;
+                          return Text(
+                            summary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: UIs.text12Grey,
+                          );
+                        },
+                      ),
                     ],
                   ),
                 ),
@@ -582,6 +603,7 @@ extension _Widgets on _ServerEditPageState {
           icon: Icons.tune,
           title: l10n.sshAdvanced,
           summary: Text(l10n.sshAdvancedTip),
+          initiallyExpanded: widget.args?.tailcatAddress != null,
           children: [
             _buildSshRoute(
               servers: servers,
@@ -994,16 +1016,11 @@ extension _Widgets on _ServerEditPageState {
         _proxyId,
         _sshTailscaleAccountId,
         _proxyCommandCtrl,
+        _tailcatAddressCtrl,
       ]),
       builder: (_, _) {
         if (!_useSsh.value) return UIs.placeholder;
-        final blockedByProxy = switch (_routeMode.value) {
-          _SshRouteMode.direct => false,
-          _SshRouteMode.jump => _jumpServers.value.isNotEmpty,
-          _SshRouteMode.proxy => _proxyId.value != null,
-          _SshRouteMode.tailscale => _sshTailscaleAccountId.value != null,
-          _SshRouteMode.command => _proxyCommandCtrl.text.trim().isNotEmpty,
-        };
+        final blockedByProxy = _isMoshBlockedByRoute();
         final enabled = _moshEnabled.value && !blockedByProxy;
         final prediction = _moshPrediction.value;
         String predictionLabel(MoshPrediction mode) => switch (mode) {
@@ -1101,7 +1118,15 @@ extension _Widgets on _ServerEditPageState {
     // A password login is the SSH user's; with no SSH host there is none, and
     // saving refuses it.
     return ListenableBuilder(
-      listenable: Listenable.merge([_pve.useToken, _ipController]),
+      listenable: Listenable.merge([
+        _pve.useToken,
+        _useSsh,
+        _local,
+        _ipController,
+        _routeMode,
+        _tailcatAddressCtrl,
+        _tailcatDerpMapCtrl,
+      ]),
       builder: (_, _) => _buildPveAuthModeTile(_pve.useToken.value),
     );
   }
@@ -1232,46 +1257,51 @@ extension _Widgets on _ServerEditPageState {
   /// for. What survives of the exclusivity is the order, which only has to be
   /// asked when there are two things to order.
   Widget _buildSshConnFields() {
-    final hostField = Input(
-      controller: _ipController,
-      type: TextInputType.url,
-      onSubmitted: (_) => _focusScope.requestFocus(_portFocus),
-      node: _ipFocus,
-      label: libL10n.host,
-      icon: BoxIcons.bx_server,
-      hint: 'example.com',
-      suggestion: false,
-    );
-    final portField = Input(
-      controller: _portController,
-      type: TextInputType.number,
-      node: _portFocus,
-      onSubmitted: (_) => _focusScope.requestFocus(_usernameFocus),
-      label: libL10n.port,
-      icon: Bootstrap.number_123,
-      hint: '22',
-      suggestion: false,
-    );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _FieldPair(
-          first: hostField,
-          second: portField,
-          firstFlex: 5,
-          secondFlex: 3,
-        ),
-        Input(
-          controller: _usernameController,
-          type: TextInputType.text,
-          node: _usernameFocus,
-          label: libL10n.user,
-          icon: Icons.account_box,
-          hint: 'root',
-          suggestion: false,
-        ),
-      ],
-    );
+    return _routeMode.listenVal((mode) {
+      final hostField = Input(
+        controller: _ipController,
+        type: TextInputType.url,
+        onSubmitted: (_) => _focusScope.requestFocus(_portFocus),
+        node: _ipFocus,
+        label: libL10n.host,
+        icon: BoxIcons.bx_server,
+        hint: 'example.com',
+        suggestion: false,
+      );
+      final portField = Input(
+        controller: _portController,
+        type: TextInputType.number,
+        node: _portFocus,
+        onSubmitted: (_) => _focusScope.requestFocus(_usernameFocus),
+        label: libL10n.port,
+        icon: Bootstrap.number_123,
+        hint: '22',
+        suggestion: false,
+      );
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (mode != _SshRouteMode.tailcat)
+            _FieldPair(
+              first: hostField,
+              second: portField,
+              firstFlex: 5,
+              secondFlex: 3,
+            )
+          else
+            portField,
+          Input(
+            controller: _usernameController,
+            type: TextInputType.text,
+            node: _usernameFocus,
+            label: libL10n.user,
+            icon: Icons.account_box,
+            hint: 'root',
+            suggestion: false,
+          ),
+        ],
+      );
+    });
   }
 
   /// The agent's own fields.
@@ -1796,6 +1826,7 @@ extension _Widgets on _ServerEditPageState {
         _proxyId,
         _sshTailscaleAccountId,
         _proxyCommandCtrl,
+        _tailcatAddressCtrl,
       ]),
       builder: (context, _) {
         final mode = _routeMode.value;
@@ -1866,6 +1897,7 @@ extension _Widgets on _ServerEditPageState {
                     tailscaleAccounts,
                   ),
                   _SshRouteMode.command => _buildProxyCommand(),
+                  _SshRouteMode.tailcat => _buildTailcatFields(),
                 },
               ],
             ],
@@ -1905,11 +1937,65 @@ extension _Widgets on _ServerEditPageState {
             : account.name;
       case _SshRouteMode.command:
         return l10n.sshRouteCommand;
+      case _SshRouteMode.tailcat:
+        return l10n.sshRouteTailcat;
     }
+  }
+
+  Widget _buildTailcatFields() {
+    final canScan = isMobile || ServerEditPage.tailcatQrScannerOverride != null;
+    final addrInput = Input(
+      controller: _tailcatAddressCtrl,
+      type: TextInputType.visiblePassword,
+      obscureText: true,
+      onReveal: _revealStored(_tailcatAddressCtrl),
+      label: l10n.tailcatAddress,
+      icon: MingCute.link_line,
+      hint: 'tc...',
+      suggestion: false,
+      noWrap: canScan,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (canScan)
+          CardX(
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 3),
+              child: Row(
+                children: [
+                  Expanded(child: addrInput),
+                  Btn.icon(
+                    key: const ValueKey('tailcat_scan_qr'),
+                    text: l10n.tailcatScanQr,
+                    icon: const Icon(Icons.qr_code_scanner),
+                    onTap: _onTapScanTailcatQr,
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          addrInput,
+        Input(
+          controller: _tailcatDerpMapCtrl,
+          type: TextInputType.url,
+          label: l10n.tailcatDerpMapUrl,
+          icon: Icons.public,
+          hint: 'https://tailcat.dev/derpmap.json',
+          suggestion: false,
+        ),
+      ],
+    );
   }
 
   Widget _buildSshRouteSegments(BuildContext context, _SshRouteMode current) {
     final scheme = Theme.of(context).colorScheme;
+    final showTailcat =
+        _tailcatAvailable ||
+        current == _SshRouteMode.tailcat ||
+        _isStoredTailcatRecord(spi?.ssh);
     final segments = [
       SegmentedTab(value: _SshRouteMode.direct, label: l10n.sshRouteDirect),
       SegmentedTab(value: _SshRouteMode.jump, label: l10n.sshRouteJump),
@@ -1919,10 +2005,12 @@ extension _Widgets on _ServerEditPageState {
         label: l10n.tailscaleAccounts,
       ),
       SegmentedTab(value: _SshRouteMode.command, label: l10n.sshRouteCommand),
+      if (showTailcat)
+        SegmentedTab(value: _SshRouteMode.tailcat, label: l10n.sshRouteTailcat),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
-        final wide = constraints.maxWidth >= 420;
+        final wide = constraints.maxWidth >= (segments.length > 5 ? 520 : 420);
         final tabs = SegmentedTabs<_SshRouteMode>(
           trackColor: scheme.surfaceContainerHigh,
           selected: current,

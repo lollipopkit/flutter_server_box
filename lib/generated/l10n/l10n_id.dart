@@ -7802,6 +7802,30 @@ class AppLocalizationsId extends AppLocalizations {
   String get sshRouteCommand => 'Perintah';
 
   @override
+  String get sshRouteTailcat => 'Tailcat';
+
+  @override
+  String get tailcatAddress => 'Alamat Tailcat';
+
+  @override
+  String get tailcatDerpMapUrl => 'URL peta DERP kustom';
+
+  @override
+  String get tailcatAddressInvalid =>
+      'Alamat Tailcat tidak valid (diharapkan tc...)';
+
+  @override
+  String get tailcatDerpMapUrlInvalid =>
+      'URL peta DERP tidak valid (gunakan https://, atau http:// hanya untuk host loopback atau privat, tanpa kredensial tertanam)';
+
+  @override
+  String get tailcatConflict =>
+      'Tailcat tidak dapat digunakan bersama server lompatan, proksi, Tailscale, ProxyCommand, atau Mosh.';
+
+  @override
+  String get tailcatScanQr => 'Pindai QR Tailcat';
+
+  @override
   String get sshProxyConflict =>
       'Proksi tidak dapat digunakan bersamaan dengan server jump atau ProxyCommand.';
 
@@ -7861,7 +7885,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get moshUnavailableViaProxy =>
-      'Tidak tersedia dengan server jump, proksi, atau ProxyCommand.';
+      'Tidak tersedia dengan server jump, proksi, Tailscale, Tailcat, atau ProxyCommand.';
 
   @override
   String moshLastContactFmt(int sec) {

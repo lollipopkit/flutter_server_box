@@ -12,6 +12,7 @@ import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
+import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -45,6 +46,8 @@ Future<void> _v50() async {
   db.execute('PRAGMA foreign_keys = OFF;');
   db.execute('DROP INDEX IF EXISTS idx_server_ssh_tailscale;');
   db.execute('DROP INDEX IF EXISTS idx_server_monitor_tailscale;');
+  db.execute('ALTER TABLE server DROP COLUMN ssh_tailcat_address;');
+  db.execute('ALTER TABLE server DROP COLUMN ssh_tailcat_derp_map_url;');
   db.execute('ALTER TABLE server DROP COLUMN ssh_tailscale_account_id;');
   db.execute('ALTER TABLE server DROP COLUMN monitor_tailscale_account_id;');
   db.execute('DROP TABLE tailscale_account;');
@@ -59,14 +62,13 @@ void main() {
     await SqliteDb.close();
   });
 
-  test('is registered once, from 50, as the latest migration', () {
+  test('is registered once, from 50', () {
     expect(const TailscaleAccountMigration().from, 50);
     expect(const TailscaleAccountMigration().olderBuildsRead, isFalse);
     expect(
       kSchemaMigrations.whereType<TailscaleAccountMigration>(),
       hasLength(1),
     );
-    expect(kSchemaMigrations.last.from, SchemaVersion.current - 1);
   });
 
   test('creates the same table and server column shape as a fresh database', () async {
@@ -99,6 +101,7 @@ void main() {
     );
 
     await const TailscaleAccountMigration().apply();
+    await const SshTailcatMigration().apply();
 
     final accountStore = TailscaleAccountStore();
     const acc = TailscaleAccount(

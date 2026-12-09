@@ -436,7 +436,18 @@ abstract final class ServerShareInstaller {
 
       final a = incoming.ssh, b = existing.ssh;
       if (a != null && b != null) {
-        if (a.ip == b.ip && a.port == b.port && a.user == b.user) {
+        if (a.hasTailcat || b.hasTailcat) {
+          if (a.hasTailcat &&
+              b.hasTailcat &&
+              a.tailcatAddress!.trim() == b.tailcatAddress!.trim() &&
+              a.port == b.port &&
+              a.user == b.user) {
+            return existing;
+          }
+        } else if (a.ip.trim().isNotEmpty &&
+            a.ip == b.ip &&
+            a.port == b.port &&
+            a.user == b.user) {
           return existing;
         }
       }

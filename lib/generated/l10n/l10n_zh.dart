@@ -7388,6 +7388,29 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sshRouteCommand => '命令';
 
   @override
+  String get sshRouteTailcat => 'Tailcat';
+
+  @override
+  String get tailcatAddress => 'Tailcat 地址';
+
+  @override
+  String get tailcatDerpMapUrl => '自定义 DERP 映射 URL';
+
+  @override
+  String get tailcatAddressInvalid => '无效的 Tailcat 地址（应以 tc 开头）';
+
+  @override
+  String get tailcatDerpMapUrlInvalid =>
+      '无效的 DERP 映射 URL（请使用 https://，仅环回或内网地址允许 http://，且不能包含凭据）';
+
+  @override
+  String get tailcatConflict =>
+      'Tailcat 不能与跳板机、代理、Tailscale、ProxyCommand 或 Mosh 同时使用。';
+
+  @override
+  String get tailcatScanQr => '扫描 Tailcat 二维码';
+
+  @override
   String get sshProxyConflict => '代理不能与跳板服务器或 ProxyCommand 同时使用。';
 
   @override
@@ -7436,7 +7459,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get moshServerPath => 'mosh-server 路径';
 
   @override
-  String get moshUnavailableViaProxy => '使用跳板机、代理或 ProxyCommand 时不可用。';
+  String get moshUnavailableViaProxy =>
+      '使用跳板机、代理、Tailscale、Tailcat 或 ProxyCommand 时不可用。';
 
   @override
   String moshLastContactFmt(int sec) {
@@ -15120,6 +15144,29 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get sshRouteCommand => '命令';
 
   @override
+  String get sshRouteTailcat => 'Tailcat';
+
+  @override
+  String get tailcatAddress => 'Tailcat 位址';
+
+  @override
+  String get tailcatDerpMapUrl => '自訂 DERP 對應 URL';
+
+  @override
+  String get tailcatAddressInvalid => '無效的 Tailcat 位址（應以 tc 開頭）';
+
+  @override
+  String get tailcatDerpMapUrlInvalid =>
+      '無效的 DERP 對應 URL（請使用 https://，僅環回或區域網路位址允許 http://，且不可包含憑證）';
+
+  @override
+  String get tailcatConflict =>
+      'Tailcat 不能與跳板機、代理、Tailscale、ProxyCommand 或 Mosh 同時使用。';
+
+  @override
+  String get tailcatScanQr => '掃描 Tailcat QR 碼';
+
+  @override
   String get sshProxyConflict => '代理不能與跳板伺服器或 ProxyCommand 同時使用。';
 
   @override
@@ -15168,7 +15215,8 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get moshServerPath => 'mosh-server 路徑';
 
   @override
-  String get moshUnavailableViaProxy => '使用跳板伺服器、代理或 ProxyCommand 時無法使用。';
+  String get moshUnavailableViaProxy =>
+      '使用跳板伺服器、代理、Tailscale、Tailcat 或 ProxyCommand 時無法使用。';
 
   @override
   String moshLastContactFmt(int sec) {

@@ -101,6 +101,12 @@ Future<SSHClient> genClient(
       message: 'No SSH credential configured for ${spi.name}',
     );
   }
+  if (!ssh.hasTailcat && ssh.ip.trim().isEmpty) {
+    throw SSHErr(
+      type: SSHErrType.connect,
+      message: 'No SSH host or Tailcat address configured for ${spi.name}',
+    );
+  }
 
   final visited = visitedServerIds == null ? <String>{} : {...visitedServerIds};
   final currentServerId = hostKeyServerId(spi);
@@ -112,11 +118,15 @@ Future<SSHClient> genClient(
     );
   }
   // Also detect address-level cycles for cloned servers.
-  final addrKey = 'addr:${ssh.ip}:${ssh.port}';
+  final addrKey = ssh.hasTailcat
+      ? 'tailcat:${ssh.tailcatAddress!.trim()}:${ssh.port}'
+      : 'addr:${ssh.ip}:${ssh.port}';
   if (!visited.add(addrKey)) {
     throw SSHErr(
       type: SSHErrType.connect,
-      message: 'Invalid jump chain: address cycle at ${ssh.ip}:${ssh.port}',
+      message: ssh.hasTailcat
+          ? 'Invalid jump chain: Tailcat cycle at ${spi.name}:${ssh.port}'
+          : 'Invalid jump chain: address cycle at ${ssh.ip}:${ssh.port}',
     );
   }
   return (ssh: ssh, visited: visited);
@@ -160,6 +170,7 @@ Future<SSHClient> _genClient(
         ssh.tailscaleAccountId!.trim().isNotEmpty =>
       'tailscale',
     _ when ssh.proxyCommand != null => 'proxy',
+    _ when ssh.hasTailcat => 'tailcat',
     _ => 'direct',
   };
   if (Diag.enabled) {
@@ -168,7 +179,9 @@ Future<SSHClient> _genClient(
       'ssh connect',
       data: {
         'server': Redact.id(spi.id),
-        'host': Redact.host(ssh.ip),
+        'host': ssh.hasTailcat
+            ? SshCredential.tailcatDisplayHost
+            : Redact.host(ssh.ip),
         'via': via,
       },
     );
@@ -211,8 +224,11 @@ Future<SSHClient> _genClient(
   String? alterUser;
   // Where the socket goes: the configured host, or `alterUrl`'s when the
   // first did not answer. The authorities are scoped to the host dialled.
-  var dialHost = ssh.ip;
+  var dialHost = ssh.hasTailcat
+      ? SshCredential.tailcatDisplayHost
+      : ssh.ip;
   var dialPort = ssh.port;
+  var usedAlterDirect = false;
 
   (String, String, int)? tryParseAlterUrl() {
     final raw = ssh.alterUrl?.trim();
@@ -478,6 +494,47 @@ Future<SSHClient> _genClient(
           );
         }
 
+        if (ssh.hasTailcat) {
+          try {
+            return await TailscaleManager.shared.connectTailcatSsh(
+              ssh.tailcatAddress!.trim(),
+              ssh.port,
+              derpMapUrl: ssh.tailcatDerpMapUrl?.trim(),
+              timeout: timeout,
+            );
+          } on TailscaleErr catch (e, s) {
+            if (e.isRetryable || e.type == TailscaleErrType.unavailable) {
+              Loggers.app.warning('genClient tailcat', e);
+              final res = tryParseAlterUrl();
+              if (res != null) {
+                try {
+                  alterUser = res.$2;
+                  dialHost = res.$1;
+                  dialPort = res.$3;
+                  usedAlterDirect = true;
+                  return await DirectSshSocket.connect(
+                    res.$1,
+                    res.$3,
+                    timeout: timeout,
+                  );
+                } catch (alterErr) {
+                  Loggers.app.warning('genClient tailcat alterUrl', alterErr);
+                  rethrow;
+                }
+              }
+            }
+            Error.throwWithStackTrace(
+              SSHErr(
+                type: SSHErrType.connect,
+                message: e.message,
+                cause: e,
+                retryable: e.isRetryable,
+              ),
+              s,
+            );
+          }
+        }
+
         // Direct
         try {
           return await DirectSshSocket.connect(
@@ -534,12 +591,14 @@ Future<SSHClient> _genClient(
         persistCallback: hostKeyPersist,
         prompt: hostKeyPrompt,
       ),
-      hostCertificateTrust: HostCertAuthority.trustFor(
-        authorities,
-        host: dialHost,
-        port: dialPort,
-        alsoKnownAs: [ssh.ip],
-      ),
+      hostCertificateTrust: ssh.hasTailcat && !usedAlterDirect
+          ? null
+          : HostCertAuthority.trustFor(
+              authorities,
+              host: dialHost,
+              port: dialPort,
+              alsoKnownAs: ssh.ip.trim().isEmpty ? const [] : [ssh.ip],
+            ),
     );
     if (Diag.enabled) {
       Diag.crumb(SbDiag.server, 'ssh connect ok', data: {'via': via});
@@ -859,7 +918,7 @@ bool isJumpFailoverError(Object error) {
     return true;
   }
   if (error is TailscaleErr) {
-    return error.isRetryable;
+    return error.isRetryable || error.type == TailscaleErrType.unavailable;
   }
   return error is TimeoutException ||
       error is SocketException ||
