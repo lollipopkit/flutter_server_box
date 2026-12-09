@@ -240,6 +240,7 @@ final class _AppSettingsNotifier extends Notifier<_AppSettingsState> {
   _AppSettingsNotifier(this.key);
 
   final Object key;
+  var _savedCrashReportSeq = 0;
 
   @override
   _AppSettingsState build() {
@@ -252,9 +253,14 @@ final class _AppSettingsNotifier extends Notifier<_AppSettingsState> {
   }
 
   void _reloadSavedCrashReport() {
+    final seq = ++_savedCrashReportSeq;
     unawaited(
       CrashReport.saved().then((report) {
-        if (!ref.mounted || report == state.savedCrashReport) return;
+        if (!ref.mounted ||
+            seq != _savedCrashReportSeq ||
+            report == state.savedCrashReport) {
+          return;
+        }
         state = state.copyWith(
           savedCrashReport: report,
           revision: state.revision + 1,
@@ -284,6 +290,7 @@ final class _AppSettingsNotifier extends Notifier<_AppSettingsState> {
   }
 
   void clearSavedCrashReport() {
+    _savedCrashReportSeq++;
     state = state.copyWith(
       savedCrashReport: null,
       revision: state.revision + 1,

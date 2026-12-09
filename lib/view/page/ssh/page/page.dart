@@ -126,6 +126,7 @@ final class _SshPageUiState {
     this.introSteps,
     this.bgFilePath,
     this.bgFile,
+    this.bgImageSize,
     this.tmuxRevision = 0,
     this.virtKeysRevision = 0,
   });
@@ -137,6 +138,7 @@ final class _SshPageUiState {
   final List<VirtKeyIntroStep>? introSteps;
   final String? bgFilePath;
   final File? bgFile;
+  final Size? bgImageSize;
   final int tmuxRevision;
   final int virtKeysRevision;
 
@@ -148,6 +150,7 @@ final class _SshPageUiState {
     Object? introSteps = _sshUiUnset,
     Object? bgFilePath = _sshUiUnset,
     Object? bgFile = _sshUiUnset,
+    Object? bgImageSize = _sshUiUnset,
     int? tmuxRevision,
     int? virtKeysRevision,
   }) => _SshPageUiState(
@@ -166,6 +169,9 @@ final class _SshPageUiState {
         ? this.bgFilePath
         : bgFilePath as String?,
     bgFile: identical(bgFile, _sshUiUnset) ? this.bgFile : bgFile as File?,
+    bgImageSize: identical(bgImageSize, _sshUiUnset)
+        ? this.bgImageSize
+        : bgImageSize as Size?,
     tmuxRevision: tmuxRevision ?? this.tmuxRevision,
     virtKeysRevision: virtKeysRevision ?? this.virtKeysRevision,
   );
@@ -207,8 +213,12 @@ final class _SshPageUiNotifier extends Notifier<_SshPageUiState> {
     state = state.copyWith(moshFallbackAvailable: value);
   }
 
-  void setBgFile(String path, File file) {
-    state = state.copyWith(bgFilePath: path, bgFile: file);
+  void setBgFile(String path, File file, {Size? imageSize}) {
+    state = state.copyWith(
+      bgFilePath: path,
+      bgFile: file,
+      bgImageSize: imageSize,
+    );
   }
 
   void bumpTmux() => state = state.copyWith(tmuxRevision: state.tmuxRevision + 1);
@@ -774,7 +784,14 @@ class SSHPageState extends ConsumerState<SSHPage>
         if (hasBg) {
           child = Stack(
             fit: StackFit.expand,
-            children: [..._buildBackground(bgFile, look.opaqueBackground), child],
+            children: [
+              ..._buildBackground(
+                bgFile,
+                look.opaqueBackground,
+                imageSize: ui.bgFilePath == bgFile.path ? ui.bgImageSize : null,
+              ),
+              child,
+            ],
           );
         }
 
@@ -844,21 +861,52 @@ class SSHPageState extends ConsumerState<SSHPage>
   ///
   /// Only called when there is one — see [build], which is also where it is
   /// put in the tree.
-  List<Widget> _buildBackground(File file, Color tint) {
+  List<Widget> _buildBackground(File file, Color tint, {Size? imageSize}) {
+    const maxDim = 4096;
     final opacity = Stores.setting.sshBgOpacity.fetch();
     final blur = Stores.setting.sshBlurRadius.fetch();
     final size = MediaQuery.maybeSizeOf(context);
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
-    final targetPx = size != null && size.longestSide > 0
-        ? (((size.longestSide * dpr) / 256).ceil() * 256).clamp(512, 4096)
-        : 4096;
+    final int cacheW;
+    final int cacheH;
+    if (size != null && !size.isEmpty) {
+      final viewW = (((size.width * dpr) / 256).ceil() * 256)
+          .clamp(512, maxDim)
+          .toDouble();
+      final viewH = (((size.height * dpr) / 256).ceil() * 256)
+          .clamp(512, maxDim)
+          .toDouble();
+      if (imageSize != null && !imageSize.isEmpty) {
+        // Account for BoxFit.cover scale against the source aspect ratio so the
+        // covered display area keeps native pixels while preserving the maxDim
+        // decoded memory cap.
+        final coverScale = math.max(
+          viewW / imageSize.width,
+          viewH / imageSize.height,
+        );
+        final maxAxisScale = math.min(
+          maxDim / imageSize.width,
+          maxDim / imageSize.height,
+        );
+        final scale = math.min(1.0, math.min(coverScale, maxAxisScale));
+        cacheW = (imageSize.width * scale).ceil().clamp(1, maxDim);
+        cacheH = (imageSize.height * scale).ceil().clamp(1, maxDim);
+      } else {
+        final fallback = math.max(viewW, viewH).round();
+        cacheW = fallback;
+        cacheH = fallback;
+      }
+    } else {
+      cacheW = maxDim;
+      cacheH = maxDim;
+    }
     Widget image = Image(
       key: ValueKey(file.path),
       gaplessPlayback: true,
       image: ResizeImage(
         FileImage(file),
-        width: targetPx,
-        height: targetPx,
+        width: cacheW,
+        height: cacheH,
         policy: ResizeImagePolicy.fit,
       ),
       fit: BoxFit.cover,
@@ -892,6 +940,23 @@ class SSHPageState extends ConsumerState<SSHPage>
     ];
   }
 
+  static Future<Size?> _probeBgImageSize(String path) async {
+    ImmutableBuffer? buffer;
+    ImageDescriptor? descriptor;
+    try {
+      buffer = await ImmutableBuffer.fromFilePath(path);
+      descriptor = await ImageDescriptor.encoded(buffer);
+      final w = descriptor.width;
+      final h = descriptor.height;
+      return w > 0 && h > 0 ? Size(w.toDouble(), h.toDouble()) : null;
+    } catch (_) {
+      return null;
+    } finally {
+      descriptor?.dispose();
+      buffer?.dispose();
+    }
+  }
+
   /// The background image at [path], or null while there is none: looked up
   /// once per path (each picture gets a path of its own), off the UI isolate,
   /// the page drawn again when it is found.
@@ -900,13 +965,13 @@ class SSHPageState extends ConsumerState<SSHPage>
       _bgPath = path;
       if (path.isNotEmpty) {
         final file = File(path);
-        unawaited(
-          file.exists().then((found) {
-            if (found && mounted && _bgPath == path) {
-              _uiNotifier.setBgFile(path, file);
-            }
-          }),
-        );
+        unawaited(() async {
+          if (!await file.exists()) return;
+          final imageSize = await _probeBgImageSize(path);
+          if (mounted && _bgPath == path) {
+            _uiNotifier.setBgFile(path, file, imageSize: imageSize);
+          }
+        }());
       }
     }
     return ui.bgFilePath == path ? ui.bgFile : null;
